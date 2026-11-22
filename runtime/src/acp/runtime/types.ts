@@ -38,7 +38,7 @@ export type AcpRuntimeHandle = {
 export type AcpRuntimeMcpServer =
   | { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
   | { type: "http"; name: string; url: string; headers: Array<{ name: string; value: string }> }
-  /** One the client serves inside the ACP connection itself (MCP-over-ACP): Arc's own, on a paired computer. */
+  /** One the client serves inside the ACP connection itself (MCP-over-ACP): Arc's own, for Claude Code. */
   | { type: "acp"; name: string; serverId: string };
 
 /** The computer paired through Sidekick a harness agent's session runs on, and the agent's reach there. */
@@ -104,6 +104,13 @@ export type AcpRuntimeStatus = {
   availableModels?: string[];
   /** The agent's current model for this session, when it states one. */
   currentModel?: string;
+  /**
+   * The effort levels the agent offers for the session's model, by its own names, once it has listed its options;
+   * empty when it lists no effort option. Absent until then.
+   */
+  availableEfforts?: string[];
+  /** The effort the session runs at, when the agent states one. */
+  currentEffort?: string;
   details?: Record<string, unknown>;
 };
 

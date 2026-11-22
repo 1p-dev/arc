@@ -7,6 +7,7 @@ import { loadConfig } from "../../config/config.js";
 import type { SessionParticipant } from "../../config/sessions/types.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { findChannelContactRef, touchContactLastSeen } from "../../flowdown/runtime/contacts.js";
+import { type TurnOrigin, turnProvenanceStamp } from "../../sessions/message-origin.js";
 import {
   buildHarnessSessionRemoteAuthor,
   buildMcpHarnessRemoteAuthor,
@@ -76,7 +77,9 @@ import { sanitizeChatSendMessageInput } from "./chat-send-sanitize.js";
  *
  * A HARNESS SESSION PLAYER ONE STARTED goes through the same door to the one
  * chat it may reach, the session that started it (`sendHarnessSessionReport`,
- * the `manager_respond` tool), named as that session.
+ * the `manager_respond` tool), named as that session. Its message carries the
+ * origin of the harness turn it was sent in, as any session's message carries
+ * its sending turn's; a key's harness states none, and the door judges it.
  *
  * The answer carries the chat's cursor at acceptance (`latestSeq` as
  * `chat.history.page` counts it), read before the delivery, so a read `after`
@@ -188,6 +191,14 @@ type HarnessSpeaker = {
    * `mcp.model`. A speaker without it never has a `/model` read as a command.
    */
   modelCommand?: { keyId: string; hasScope: boolean };
+  /**
+   * Set only for a harness session Player One runs: the turn it speaks from,
+   * whose origin and scheduled jobs its message carries
+   * (`turnProvenanceStamp`). A key's harness has none, so the turn it starts
+   * is judged by its door (`resolveEntryOrigin`: `remote`, or the operator's
+   * under the owner switch).
+   */
+  turn?: TurnOrigin;
 };
 
 export async function sendHarnessChatMessage(
@@ -231,6 +242,16 @@ export async function sendHarnessChatMessage(
  * join is the owner's: that run refuses the steer and the report gets a turn
  * of its own (see the header). A harness session has no contact, so no
  * participant is kept; the tag names it from the stored name.
+ *
+ * IT CARRIES THE HARNESS TURN'S ORIGIN. The report is one session's message to
+ * another, so it is stamped with the turn it was sent in
+ * (`acp/control-plane/harness-turn-origin.ts`), as the harness's `teammate`
+ * sends already are, and the starter's turn it starts is judged as that turn
+ * was. A harness the operator's turn started reports as the operator's, so
+ * the starter may answer it with `teammate` (Frank, 22 Nov 2026: "that
+ * follow-up should be allowed"); one a job or an outside turn drove reports as
+ * that, and is refused as before. A report between turns carries nothing and
+ * is judged at the door: `remote`, outside.
  */
 export async function sendHarnessSessionReport(
   params: {
@@ -239,6 +260,8 @@ export async function sendHarnessSessionReport(
      * never the starter's. The starter is where it goes.
      */
     speaker: { starterSessionKey: string; speakerKey: string };
+    /** The harness session's current turn (`McpSessionActor.turn`), never anything the request carries. */
+    turn: TurnOrigin;
     displayName: string;
     message: string;
     idempotencyKey: string;
@@ -254,6 +277,7 @@ export async function sendHarnessSessionReport(
         }),
         idempotencyScope: params.speaker.speakerKey,
         steerMode: "interrupt",
+        turn: params.turn,
       },
       sessionKey: params.speaker.starterSessionKey,
       message: params.message,
@@ -372,6 +396,7 @@ async function deliverHarnessMessage(
           sourceChannel: MCP_HARNESS_CHANNEL,
           sourceTool: MCP_HARNESS_SOURCE_TOOL,
           remoteAuthor: speaker.remoteAuthor,
+          ...turnProvenanceStamp(speaker.turn),
         },
       },
       steerMode: speaker.steerMode,

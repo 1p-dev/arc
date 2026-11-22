@@ -4,6 +4,7 @@ import {
   type AgentHarnessRow,
   defaultAgentHarnessRow,
   getAgentHarness,
+  getAgentHarnessOrUnavailable,
   listAgentHarnesses,
   removeAgentHarness,
   setAgentHarness,
@@ -64,6 +65,7 @@ describe("agent_harness store", () => {
       model: "gpt-5.5",
       models: ["gpt-5.5", "gpt-5.5-mini"],
       mcpServers: ["github", "linear"],
+      effort: "xhigh",
     };
     await setAgentHarness(robin);
     expect(getAgentHarness("robin")).toEqual(robin);
@@ -79,6 +81,7 @@ describe("agent_harness store", () => {
       model: null,
       models: [],
       mcpServers: [],
+      effort: null,
     });
     expect(listAgentHarnesses()).toHaveLength(1);
   });
@@ -99,6 +102,21 @@ describe("agent_harness store", () => {
       harness: string;
     };
     expect(stored.harness).toBe("some-future-harness");
+  });
+
+  // Frank, 22 Nov 2026: Pi is no harness any more. An agent stored on it reads as no harness row, so nothing runs it as a
+  // harness, and as an unavailable harness agent to the doors that say why it cannot start; never a crash.
+  it("reads a row on a harness this image no longer runs as unavailable, naming what it stored", () => {
+    plant({ agentId: "pip", harness: "pi" });
+    expect(getAgentHarness("pip")).toBeUndefined();
+    expect(listAgentHarnesses()).toEqual([]);
+    expect(getAgentHarnessOrUnavailable("pip")).toEqual({ unavailable: "pi" });
+    expect(getAgentHarnessOrUnavailable("scout")).toBeUndefined();
+    plant({ agentId: "robin", harness: "codex" });
+    expect(getAgentHarnessOrUnavailable("robin")).toMatchObject({
+      agentId: "robin",
+      harness: "codex",
+    });
   });
 
   it("refuses to store a reach or an account it cannot reason about", () => {

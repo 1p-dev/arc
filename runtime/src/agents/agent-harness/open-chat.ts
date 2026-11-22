@@ -18,7 +18,11 @@
  * Its first session runs the model the person picked for the new chat, when
  * they picked one from its list (`harness-chat-model/chat-models.ts`), else
  * the agent's default: the session's route is decided as it starts, by that
- * model's provider (`acp/control-plane/harness-endpoint.ts`).
+ * model's provider (`acp/control-plane/harness-endpoint.ts`). It runs at the
+ * effort they picked, checked against the levels that model takes, else at the
+ * agent's default effort where the model takes it, else at its harness's own
+ * (`harness-chat-model/write.ts` `chooseHarnessChatSettings`, the check every
+ * change of a harness chat's model and effort passes).
  */
 
 import { harnessDefinition } from "../../canon/harnesses/index.js";
@@ -27,7 +31,8 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
-import { harnessChatModelRef, harnessChatModelRefusal, harnessChatModels } from "../harness-chat-model/chat-models.js";
+import { harnessChatModels } from "../harness-chat-model/chat-models.js";
+import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
 import { harnessChatOpenRefusal } from "../harness-permissions/index.js";
 import { resolveHarnessAgentTarget } from "./start-target.js";
 
@@ -47,6 +52,7 @@ export type OpenHarnessChatDeps = {
     /** None on a paired computer, where the transport picks its folder. */
     cwd?: string;
     model?: string;
+    effort?: string;
   }) => Promise<void>;
   /** The models the new chat may use; `harnessChatModels` when none is given. */
   models?: typeof harnessChatModels;
@@ -62,6 +68,7 @@ const DEFAULT_DEPS: OpenHarnessChatDeps = {
       mode: "persistent",
       cwd: params.cwd,
       ...(params.model ? { model: params.model } : {}),
+      ...(params.effort ? { effort: params.effort } : {}),
       backendId: params.cfg.acp?.backend,
     });
   },
@@ -80,6 +87,8 @@ export async function openHarnessAgentChat(
     byPerson: boolean;
     /** The model picked for the new chat (`sessionOverrides.model`), as `provider/model`. */
     model?: string;
+    /** The effort picked for it (`sessionOverrides.thinkingLevel`), in its harness's own words. */
+    effort?: string;
   },
   deps: OpenHarnessChatDeps = DEFAULT_DEPS,
 ): Promise<HarnessChatOpening> {
@@ -98,6 +107,10 @@ export async function openHarnessAgentChat(
   }
   if (resolved.kind === "none") {
     return { kind: "none" };
+  }
+  // Whatever the chat's key, an agent whose harness Arc no longer runs starts nothing, and is told why.
+  if (resolved.kind === "refused" && resolved.unavailable) {
+    return { kind: "refused", message: resolved.error };
   }
   if (!isAcpSessionKey(params.sessionKey)) {
     return {
@@ -123,15 +136,30 @@ export async function openHarnessAgentChat(
     return { kind: "refused", message: refusal };
   }
   const picked = params.model?.trim();
+  const pickedEffort = params.effort?.trim();
   let model = target.row.model ?? undefined;
-  if (picked) {
+  let effort: string | undefined;
+  // The list is read only when something must be checked against it: a pick, or the agent's default effort.
+  if (picked || pickedEffort || target.row.effort) {
     const models = await (deps.models ?? harnessChatModels)({ cfg: params.cfg, sessionKey: params.sessionKey });
-    const ref = models ? harnessChatModelRef(models, picked) : picked;
-    const modelRefusal = models ? harnessChatModelRefusal(models, ref) : undefined;
-    if (modelRefusal) {
-      return { kind: "refused", message: modelRefusal };
+    if (!models) {
+      // Its row could not be read again: the pick is not taken on trust.
+      return {
+        kind: "refused",
+        message: `${harnessDefinition(target.harness).displayName} was not started: the models this chat can use cannot be read now. Try again in a moment.`,
+      };
     }
-    model = ref;
+    const choice = chooseHarnessChatSettings({
+      models,
+      ...(picked ? { model: picked } : {}),
+      // Nothing picked: the agent's default effort, where the model takes it.
+      effort: pickedEffort || null,
+    });
+    if (choice.kind !== "chosen") {
+      return { kind: "refused", message: choice.kind === "refused" ? choice.message : choice.refusal.message };
+    }
+    model = typeof choice.ref === "string" ? choice.ref : model;
+    effort = choice.effort ?? undefined;
   }
   const key = params.sessionKey.trim().toLowerCase();
   const inFlight = opening.get(key);
@@ -146,6 +174,7 @@ export async function openHarnessAgentChat(
         agent: target.harness,
         ...(target.machine === null ? { cwd: target.cwd } : {}),
         ...(model ? { model } : {}),
+        ...(effort ? { effort } : {}),
       });
       log.info(`evt=harness_agent_chat_opened agent=${agentId} harness=${target.harness} session=${params.sessionKey}`);
       return { kind: "opened" };

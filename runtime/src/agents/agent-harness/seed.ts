@@ -31,11 +31,12 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { planProfiledCreation, profiledToolPolicy } from "../agent-profiles/creation.js";
 import { readAgentProfileRow } from "../agent-profiles/store.js";
 import { settleNewAgentRecord } from "../agent-record/settle.js";
+import { genericProfileStrengths, readAgentProfile, writeAgentProfile } from "../agent-registry.js";
 import type { ResolvedToolConfig } from "../tools/policy/agent-groups.js";
 import { DEFAULT_HARNESS_INSTRUCTIONS, seedHarnessHome } from "./home.js";
 import { joinEveryProject } from "./projects.js";
 import type { SeededHarnessAgent } from "./seeded.js";
-import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "./store.js";
+import { type AgentHarnessRow, defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "./store.js";
 import { giveHarnessAgentTag, HARNESS_AGENT_TAG } from "./tag.js";
 
 type SeedLogger = { info: (msg: string) => void; warn: (msg: string) => void };
@@ -84,7 +85,11 @@ export async function settleSeededHarnessAgent(
   const ownRow = readOwnProfileRow(seed.agentId, log);
   const alreadyHarness = ownRow?.provenance === "chosen" && ownRow.profile === "harness";
   const ownHarness = readOwnHarness(seed.agentId, log);
-  if (!ownHarness) {
+  // Only a row known to be absent is a first seeding. One that could not be
+  // read may be there: nothing is written over it, and the home, the tag and
+  // the projects are left as they are (security review of lane H, L4).
+  const firstSeeding = ownHarness.state === "none";
+  if (firstSeeding) {
     try {
       const { written } = await seedHarnessHome({ home: workspace, instructions: DEFAULT_HARNESS_INSTRUCTIONS });
       if (written.length > 0) {
@@ -97,12 +102,13 @@ export async function settleSeededHarnessAgent(
   const { notes } = await settleNewAgentRecord(seed.agentId, {
     keepsStoredRecord: true,
     ...(alreadyHarness ? {} : { chosen: { profile: "harness", toolOverride: harnessToolPlan().override } }),
-    ...(ownHarness ? {} : { harness: defaultAgentHarnessRow(seed.agentId, seed.harness) }),
+    ...(firstSeeding ? { harness: defaultAgentHarnessRow(seed.agentId, seed.harness) } : {}),
   });
   for (const note of notes) {
     log.warn(`agent-harness: ${seed.agentId}: ${note}`);
   }
-  if (!ownHarness) {
+  await describeSeededAgent(seed, log);
+  if (firstSeeding) {
     try {
       giveHarnessAgentTag(seed.agentId);
     } catch (error) {
@@ -138,16 +144,65 @@ export async function checkRegisteredSeed(seed: SeededHarnessAgent, log: SeedLog
     );
     return false;
   }
-  if (readOwnHarness(seed.agentId, log)) {
-    return true;
+  // A row that is there, or that could not be read and so may be, is not written over (review L4).
+  if (readOwnHarness(seed.agentId, log).state === "none") {
+    try {
+      await setAgentHarness(defaultAgentHarnessRow(seed.agentId, seed.harness));
+      log.info(`agent-harness: restored ${seed.agentId}'s missing harness row (${seed.harness})`);
+    } catch (error) {
+      log.warn(`agent-harness: ${seed.agentId}'s harness row could not be restored: ${formatErrorMessage(error)}`);
+    }
   }
-  try {
-    await setAgentHarness(defaultAgentHarnessRow(seed.agentId, seed.harness));
-    log.info(`agent-harness: restored ${seed.agentId}'s missing harness row (${seed.harness})`);
-  } catch (error) {
-    log.warn(`agent-harness: ${seed.agentId}'s harness row could not be restored: ${formatErrorMessage(error)}`);
-  }
+  await describeSeededAgent(seed, log);
   return true;
+}
+
+/** What a seeded agent's gallery card says it is: what its harness is, from the canon's definition. */
+export function seededHarnessAgentDescription(seed: SeededHarnessAgent): string {
+  return harnessDefinition(seed.harness).description;
+}
+
+/**
+ * The description an earlier build gave a seeded agent in place of the generic line, which is still a default and not
+ * a person's text: it said how the agent works in Arc, and not what its harness is.
+ */
+function retiredSeededDescription(seed: SeededHarnessAgent): string {
+  return `Coding agent on ${harnessDefinition(seed.harness).displayName}: give it a task and it works in its own folder.`;
+}
+
+/**
+ * A seeded agent's strengths, which the gallery card and the coordinator read, say what its harness is in place of a
+ * default: no strengths at all, the generic line every agent nobody described gets ("Specialist in general tasks."),
+ * or the description an earlier build gave it (`retiredSeededDescription`). Replaced only while it is still one of
+ * those, so once: what a person wrote, blanked or changed later is never touched, and once the text is replaced there
+ * is nothing left to replace. Never throws: a profile that cannot be read or written is logged and left as it is.
+ */
+export async function describeSeededAgent(seed: SeededHarnessAgent, log: SeedLogger): Promise<void> {
+  try {
+    const profile = readAgentProfile(seed.agentId);
+    const description = seededHarnessAgentDescription(seed);
+    const defaults = [genericProfileStrengths("general"), retiredSeededDescription(seed)];
+    // An empty string is a person's blank, kept as they left it: only no strengths at all, or a default, is replaced.
+    if (
+      profile?.strengths !== undefined &&
+      (profile.strengths === description || !defaults.includes(profile.strengths))
+    ) {
+      return;
+    }
+    await writeAgentProfile({
+      domain: "general",
+      role: "worker",
+      capabilities: ["general-specialist"],
+      antiPatterns: [],
+      preloadSkills: [],
+      ...profile,
+      agentId: seed.agentId,
+      strengths: description,
+    });
+    log.info(`agent-harness: ${seed.agentId} was given its harness's description`);
+  } catch (error) {
+    log.warn(`agent-harness: ${seed.agentId}'s description could not be set: ${formatErrorMessage(error)}`);
+  }
 }
 
 /** Its profile row, undefined when it has none, or null when the read failed (logged). */
@@ -160,11 +215,16 @@ function readOwnProfileRow(agentId: string, log: SeedLogger): ReturnType<typeof 
   }
 }
 
-function readOwnHarness(agentId: string, log: SeedLogger): ReturnType<typeof getAgentHarness> {
+/** Its harness row: there, known to be absent, or not readable now (logged), which is neither. */
+function readOwnHarness(
+  agentId: string,
+  log: SeedLogger,
+): { state: "row"; row: AgentHarnessRow } | { state: "none" } | { state: "unreadable" } {
   try {
-    return getAgentHarness(agentId);
+    const row = getAgentHarness(agentId);
+    return row ? { state: "row", row } : { state: "none" };
   } catch (error) {
     log.warn(`agent-harness: ${agentId}'s harness row could not be read: ${formatErrorMessage(error)}`);
-    return undefined;
+    return { state: "unreadable" };
   }
 }

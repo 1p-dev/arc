@@ -21,12 +21,11 @@
  */
 
 import {
-  DEFAULT_HARNESS_INSTRUCTIONS,
-  HARNESS_HOME_INSTRUCTIONS_FILE,
-  pinHarnessHomeSync,
   readHarnessHomeFileSync,
   replaceHarnessHomeFileSync,
-} from "../agents/agent-harness/home.js";
+  visitHarnessHomesSync,
+} from "../agents/agent-harness/home-files.js";
+import { DEFAULT_HARNESS_INSTRUCTIONS, HARNESS_HOME_INSTRUCTIONS_FILE } from "../agents/agent-harness/home.js";
 import { harnessAgentHome } from "../agents/agent-harness/start-target.js";
 import { listAgentHarnesses } from "../agents/agent-harness/store.js";
 import type { PlayerOneMigration } from "./types.js";
@@ -61,27 +60,20 @@ function isEarlierDefault(bytes: Buffer): boolean {
   return name !== undefined && text === earlierDefaultHarnessInstructions(name);
 }
 
-/** The harness agents whose AGENTS.md is still the old default; replaced when `replace` is set. */
-function earlierDefaults(replace: boolean): string[] {
+/** The harness agents whose AGENTS.md is still the old default, replaced when `replace` is set; and the homes skipped. */
+function earlierDefaults(replace: boolean): { found: string[]; skipped: string[] } {
   const found: string[] = [];
-  for (const row of listAgentHarnesses()) {
-    const pinned = pinHarnessHomeSync(harnessAgentHome(row.agentId));
-    if (!pinned) {
-      continue;
-    }
-    try {
-      const held = readHarnessHomeFileSync(pinned, HARNESS_HOME_INSTRUCTIONS_FILE);
-      if (held && isEarlierDefault(held)) {
-        if (replace) {
-          replaceHarnessHomeFileSync(pinned, HARNESS_HOME_INSTRUCTIONS_FILE, DEFAULT_HARNESS_INSTRUCTIONS);
-        }
-        found.push(row.agentId);
+  const homes = listAgentHarnesses().map((row) => ({ agentId: row.agentId, home: harnessAgentHome(row.agentId) }));
+  const skipped = visitHarnessHomesSync(homes, (agentId, pinned) => {
+    const held = readHarnessHomeFileSync(pinned, HARNESS_HOME_INSTRUCTIONS_FILE);
+    if (held && isEarlierDefault(held)) {
+      if (replace) {
+        replaceHarnessHomeFileSync(pinned, HARNESS_HOME_INSTRUCTIONS_FILE, DEFAULT_HARNESS_INSTRUCTIONS);
       }
-    } finally {
-      pinned.close();
+      found.push(agentId);
     }
-  }
-  return found;
+  });
+  return { found, skipped };
 }
 
 export const migration: PlayerOneMigration = {
@@ -89,10 +81,15 @@ export const migration: PlayerOneMigration = {
   introducedIn: "4.0.38",
   kind: "boot-once",
   run: ({ log }) => {
-    const replaced = earlierDefaults(true);
+    const { found: replaced, skipped } = earlierDefaults(true);
+    if (skipped.length > 0) {
+      log.warn(
+        `evt=${HARNESS_HOME_DEFAULT_INSTRUCTIONS_EVENT}_skipped homes=${skipped.join(",")}: a home that is a link or lies outside the workspaces folder was left alone`,
+      );
+    }
     log.info(
       `evt=${HARNESS_HOME_DEFAULT_INSTRUCTIONS_EVENT} replaced=${replaced.length}${replaced.length ? ` (${replaced.join(", ")})` : ""}: each unchanged old default AGENTS.md of a harness agent is the new one line`,
     );
   },
-  verify: () => earlierDefaults(false).length === 0,
+  verify: () => earlierDefaults(false).found.length === 0,
 };

@@ -101,6 +101,56 @@ describe("opening a chat with a harness agent", () => {
     expect(using.initialize).not.toHaveBeenCalled();
   });
 
+  // Frank, 22 Nov 2026: a new chat's effort, picked with its first message or the agent's default.
+  describe("its first session's effort", () => {
+    const small = fixtureModel("named-small").ref;
+    const listed = (agentDefaultEffort?: string) => ({
+      ...deps(),
+      models: vi.fn(async () => ({
+        agentId: "robin",
+        harness: "claude",
+        models: ["anthropic/claude-opus-4-7", small],
+        source: "agent" as const,
+        agentDefault: "anthropic/claude-opus-4-7",
+        efforts: { "anthropic/claude-opus-4-7": ["low", "high", "max"], [small]: ["low"] },
+        effortLevels: ["low", "high", "max"],
+        ...(agentDefaultEffort ? { agentDefaultEffort } : {}),
+      })),
+    });
+
+    it("is the level picked for the new chat, when its model takes it", async () => {
+      const using = listed();
+      expect(await open({ effort: "max" }, using)).toEqual({ kind: "opened" });
+      expect(using.initialize).toHaveBeenCalledWith(
+        expect.objectContaining({ model: "anthropic/claude-opus-4-7", effort: "max" }),
+      );
+    });
+
+    // Hostile: a level the model does not take starts nothing.
+    it("refuses a picked level its model does not take, and starts nothing", async () => {
+      const using = listed();
+      expect(await open({ model: small, effort: "max" }, using)).toMatchObject({
+        kind: "refused",
+        message: expect.stringContaining("max is not one of the levels"),
+      });
+      expect(using.initialize).not.toHaveBeenCalled();
+    });
+
+    it("is the agent's default where its model takes it, else none, when nothing is picked", async () => {
+      await setAgentHarness({
+        ...defaultAgentHarnessRow("robin", "claude"),
+        model: "anthropic/claude-opus-4-7",
+        effort: "high",
+      });
+      const onDefault = listed("high");
+      await open({}, onDefault);
+      expect(onDefault.initialize).toHaveBeenCalledWith(expect.objectContaining({ effort: "high" }));
+      const onSmall = listed("high");
+      await open({ model: small }, onSmall);
+      expect(onSmall.initialize).toHaveBeenCalledWith(expect.not.objectContaining({ effort: expect.anything() }));
+    });
+  });
+
   it("leaves a chat that already has its harness as it is", async () => {
     const using = deps();
     const entry = { sessionId: "s", updatedAt: 1, acp: { agent: "claude" } } as SessionEntry;
@@ -122,6 +172,25 @@ describe("opening a chat with a harness agent", () => {
       message: expect.stringContaining("agent:robin:acp:<id>"),
     });
     expect(await open({ sessionKey: "agent:robin:main" }, using)).toMatchObject({ kind: "refused" });
+    expect(using.initialize).not.toHaveBeenCalled();
+  });
+
+  // Frank, 22 Nov 2026: Pi is no harness any more. An agent stored on it, in a harness chat or any other, starts
+  // nothing and is told why, rather than running as an ordinary agent or failing on an unknown harness.
+  it("starts nothing for an agent whose harness Arc no longer runs, in any chat, and says why", async () => {
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO agent_harness (agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, created_at, updated_at)
+         VALUES ('pip', 'pi', NULL, 'arc', 'folder', 0, NULL, '[]', '[]', '2026-11-21T00:00:00.000Z', '2026-11-21T00:00:00.000Z')`,
+      )
+      .run();
+    const using = deps();
+    for (const sessionKey of ["agent:pip:acp:4f1c", "agent:pip:main", "agent:pip:aa:4f1c"]) {
+      expect(await open({ sessionKey }, using), sessionKey).toMatchObject({
+        kind: "refused",
+        message: expect.stringContaining("which Arc no longer runs as a coding harness"),
+      });
+    }
     expect(using.initialize).not.toHaveBeenCalled();
   });
 

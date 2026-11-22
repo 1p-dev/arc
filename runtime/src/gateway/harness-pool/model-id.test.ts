@@ -27,8 +27,8 @@ describe("a harness's model id at the endpoint", () => {
   });
 
   it("leaves the id as sent when the harness's pool names no provider, or cannot be read", () => {
-    const pi: HarnessCaller = { ...codex, harness: "pi" };
-    expect(qualifyHarnessModel("some-model", pi, undefined, pools)).toBe("some-model");
+    const opencode: HarnessCaller = { ...codex, harness: "opencode" };
+    expect(qualifyHarnessModel("some-model", opencode, undefined, pools)).toBe("some-model");
     expect(
       qualifyHarnessModel("gpt-6-luna", codex, undefined, () => {
         throw new Error("table unreadable");

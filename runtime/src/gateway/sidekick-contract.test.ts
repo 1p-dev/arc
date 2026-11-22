@@ -69,7 +69,7 @@ import {
   readSidekickToolsFromCaps,
   sidekickCapsAdmitShell,
 } from "../infra/sidekick-mode.js";
-import { SIDEKICK_PROCESS_STREAM_CAP } from "../infra/sidekick-process-stream.js";
+import { SIDEKICK_PROCESS_STREAM_CAP, SIDEKICK_PROCESS_STREAM_RELAY_CAP } from "../infra/sidekick-process-stream.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import {
   DEVICE_HARDWARE_MAX_CHARS,
@@ -203,6 +203,8 @@ describe("the Sidekick contract", () => {
       "process.stream.kill",
       "process.stream.key.put",
       "process.stream.key.remove",
+      "process.stream.relay.write",
+      "process.stream.relay.close",
     ]);
     expect([...SIDEKICK_VERBS_BY_TOOL.files]).toEqual(["fs.list", "fs.stat", "fs.read", "fs.write"]);
   });
@@ -261,6 +263,8 @@ describe("the Sidekick contract", () => {
       "process.stream.kill",
       "process.stream.key.put",
       "process.stream.key.remove",
+      "process.stream.relay.write",
+      "process.stream.relay.close",
     ]);
     for (const verb of SIDEKICK_VERBS_NEEDING_FULL_ACCESS) {
       expect(sidekickToolForVerb(verb)).toBe("shell");
@@ -268,6 +272,9 @@ describe("the Sidekick contract", () => {
     }
     expect(SIDEKICK_PROCESS_STREAM_CAP).toBe("sidekick.process:stream");
     expect(SIDEKICK_PROCESS_STREAM_CAP.startsWith(SIDEKICK_MODE_CAP_PREFIX)).toBe(false);
+    // The companion's `CAP_PROCESS_RELAY` (`core/crates/mode/src/lib.rs`): a build fact, sent in every mode.
+    expect(SIDEKICK_PROCESS_STREAM_RELAY_CAP).toBe("sidekick.process:relay");
+    expect(SIDEKICK_PROCESS_STREAM_RELAY_CAP.startsWith(SIDEKICK_MODE_CAP_PREFIX)).toBe(false);
   });
 
   it("needs Change things or Full access for a shell, and the tick decides", () => {

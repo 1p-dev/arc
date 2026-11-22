@@ -4,9 +4,9 @@ import type { HarnessDefinition } from "./types.js";
  * OpenCode. It has no provider of its own: it runs on whatever accounts it is given. Behind Arc's endpoint it speaks
  * chat completions to the OpenAI surface from a config of Arc's carried inline in `OPENCODE_CONFIG_CONTENT`, the
  * source it reads last, naming one provider (`arc`) and the models the endpoint serves by `arc/<provider>/<model>`.
- * Arc's MCP reaches a session on this installation as an HTTP server in its `session/new`, at the gateway's loopback
- * `/mcp` with the session's credential in its header, held by the session's own process; on a paired computer it has
- * none.
+ * Arc's MCP reaches a session as Arc's stdio bridge in its `session/new`, which its adapter turns into a `local` MCP
+ * server (`{ type: "local", command: [command, ...args], environment }`, read in its 1.19.6 binary), on this
+ * installation and on a paired computer alike; no credential reaches it.
  *
  * Verified on host.example.com on 21 Nov 2026 (lane F, OpenCode 1.19.6). One `opencode acp` process serves every session, with
  * its key, environment and settings the process's. It ignores the ACP fields for a system prompt; it reads
@@ -21,6 +21,8 @@ import type { HarnessDefinition } from "./types.js";
 export const OPENCODE_HARNESS = {
   id: "opencode",
   displayName: "OpenCode",
+  description:
+    "An open-source coding agent with a terminal, desktop and web interface, extended with plugins and MCP servers. Its plan mode only partly keeps it read-only.",
   setupSkill: "opencode-setup",
   install: { npmPackage: "opencode-ai", binary: "opencode", binaryPaths: ["/usr/local/bin/opencode"] },
   acp: {
@@ -38,6 +40,10 @@ export const OPENCODE_HARNESS = {
     models: { kind: "qualified", prefixed: true },
   },
   models: { control: { kind: "bare" } },
+  // Its `effort` option (`thought_level`) offers the session model's variants, and `default`, only for a model that
+  // has any (OpenCode 1.19.6's built-in ACP agent, read from its binary). So no level is known before a session lists
+  // them, and Arc's config for its endpoint gives its models no variants yet.
+  effort: { via: "acp-option", id: "effort", levels: [], throughEndpoint: false },
   settings: { contentEnv: "OPENCODE_CONFIG_CONTENT" },
   systemPrompt: { via: "first-prompt" },
   instructionFile: "AGENTS.md",
@@ -45,6 +51,6 @@ export const OPENCODE_HARNESS = {
     readOnly: { via: "acp-mode", mode: "plan" },
     computer: { via: "acp-mode", mode: "build" },
   },
-  mcp: { arcMcp: "http", transports: ["http", "sse"], overAcp: false, quirks: [] },
+  mcp: { arcMcp: "stdio-bridge", transports: ["http", "sse"], overAcp: false, quirks: [] },
   unverified: ["mcp", "skills"],
 } as const satisfies HarnessDefinition;

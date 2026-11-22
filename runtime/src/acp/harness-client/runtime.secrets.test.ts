@@ -63,7 +63,6 @@ function keyed(sessionKey: string): string {
     sessionKey,
     starterSessionKey: "agent:main:main",
     agent: "claude",
-    url: "http://127.0.0.1:1/mcp",
   });
   return readHarnessSessionMcpAccess(sessionKey)?.token as string;
 }

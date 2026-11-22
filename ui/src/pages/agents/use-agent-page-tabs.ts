@@ -1,6 +1,17 @@
 import { useEffect, useState } from "react";
-import { advancedSubTabFromPath, type AdvancedSubTab } from "./agent-advanced-tabs";
-import { settingsSubTabFromPath, type SettingsSubTab } from "./agent-settings-tabs";
+import {
+  advancedSubTabFromPath,
+  ORDINARY_ADVANCED_SECTIONS,
+  type AdvancedSections,
+  type AdvancedSubTab,
+} from "./agent-advanced-tabs";
+import {
+  ORDINARY_SETTINGS_SECTIONS,
+  RESERVED_SETTINGS_SECTIONS,
+  settingsSubTabFromPath,
+  type SettingsSections,
+  type SettingsSubTab,
+} from "./agent-settings-tabs";
 
 /**
  * The agent page's top tab and its Settings and Advanced sections, as the URL
@@ -14,6 +25,11 @@ import { settingsSubTabFromPath, type SettingsSubTab } from "./agent-settings-ta
  * Settings. The URL now wins whenever the tab it names is on offer: when the
  * tabs arrive, and when the URL changes. Links from before Settings existed are
  * read in their new place by `agentPageLocation` before they reach this hook.
+ *
+ * The sections are the kind of agent's own (`agent-settings-tabs.ts`): a harness
+ * agent opens `/settings` on Model, not Permissions. The roster may describe the
+ * agent as a harness agent after the page mounts, so a change of kind reads the
+ * URL again.
  */
 export function useAgentPageTabs<Tab extends string>(params: {
   urlTab: string | null;
@@ -23,14 +39,22 @@ export function useAgentPageTabs<Tab extends string>(params: {
   fallback: Tab;
   /** A reserved agent (Engram) has one top tab and one section, whatever the URL says. */
   reserved?: { tab: Tab } | null;
+  /** The Settings sections this kind of agent has; an ordinary agent's when none are given. */
+  settings?: SettingsSections;
+  /** The Advanced sections this kind of agent has; an ordinary agent's when none are given. */
+  advanced?: AdvancedSections;
 }) {
   const { urlTab, urlSubTab, tabs, fallback, reserved } = params;
+  const settings = params.settings ?? ORDINARY_SETTINGS_SECTIONS;
+  const advanced = params.advanced ?? ORDINARY_ADVANCED_SECTIONS;
   const namedTab = urlTab ? tabs.find((tab) => tab.toLowerCase() === urlTab.toLowerCase()) : undefined;
   const [topTab, setTopTabState] = useState<Tab>(() => reserved?.tab ?? namedTab ?? fallback);
   const [settingsSubTab, setSettingsSubTabState] = useState<SettingsSubTab>(() =>
-    settingsSubTabFromPath(urlSubTab, Boolean(reserved)),
+    settingsSubTabFromPath(urlSubTab, reserved ? RESERVED_SETTINGS_SECTIONS : settings),
   );
-  const [advancedSubTab, setAdvancedSubTabState] = useState<AdvancedSubTab>(() => advancedSubTabFromPath(urlSubTab));
+  const [advancedSubTab, setAdvancedSubTabState] = useState<AdvancedSubTab>(() =>
+    advancedSubTabFromPath(urlSubTab, advanced),
+  );
 
   useEffect(() => {
     if (reserved || !namedTab) return;
@@ -40,14 +64,14 @@ export function useAgentPageTabs<Tab extends string>(params: {
   const urlNamesSettings = urlTab?.toLowerCase() === "settings";
   useEffect(() => {
     if (reserved || !urlNamesSettings) return;
-    setSettingsSubTabState(settingsSubTabFromPath(urlSubTab, false));
-  }, [reserved, urlNamesSettings, urlSubTab]);
+    setSettingsSubTabState(settingsSubTabFromPath(urlSubTab, settings));
+  }, [reserved, urlNamesSettings, urlSubTab, settings]);
 
   const urlNamesAdvanced = urlTab?.toLowerCase() === "advanced";
   useEffect(() => {
     if (reserved || !urlNamesAdvanced) return;
-    setAdvancedSubTabState(advancedSubTabFromPath(urlSubTab));
-  }, [reserved, urlNamesAdvanced, urlSubTab]);
+    setAdvancedSubTabState(advancedSubTabFromPath(urlSubTab, advanced));
+  }, [reserved, urlNamesAdvanced, urlSubTab, advanced]);
 
   return { topTab, setTopTabState, settingsSubTab, setSettingsSubTabState, advancedSubTab, setAdvancedSubTabState };
 }

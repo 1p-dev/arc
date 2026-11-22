@@ -19,7 +19,6 @@ import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import {
-  harnessSessionHasArcMcp,
   harnessTurnOutsideRefusal,
   resolveAcpAgentPolicyError,
   resolveAcpDispatchPolicyError,
@@ -48,7 +47,6 @@ function ttTag(key: string | undefined): string {
 }
 
 import { isOperatorStopAbortReason, readAbortReason } from "../agents/abort-reason.js";
-import { getAgentHarness } from "../agents/agent-harness/store.js";
 import {
   listAgentIds,
   resolveAgentDir,
@@ -133,6 +131,7 @@ import {
   runMemoryReminderIfNeeded,
   shouldTrackMemoryReminderReplies,
 } from "../auto-reply/reply/agent-runner-memory.js";
+import { maybeHandleHarnessModelDirective } from "../auto-reply/reply/directive-handling.harness-model.js";
 import { normalizeReplyPayload } from "../auto-reply/reply/normalize-reply.js";
 import { drainSystemEventsEntry } from "../auto-reply/reply/session-system-events.js";
 import {
@@ -148,7 +147,6 @@ import {
   shouldAnnounceDisplacement,
   type TraceStep,
 } from "../canon/displacement.js";
-import { harnessDefinitionOf } from "../canon/harnesses/index.js";
 import { curatedSuccessor } from "../catalog/curated-models.js";
 
 /** Compile drops as explainer trace rows, in chain order (the walk's first leg). */
@@ -1193,7 +1191,8 @@ async function agentCommandInternalAdmitted(
       passthroughGeneration = { sessionKey, sessionStore, sessionEntry };
     }
 
-    if (resolvedModelDirective && sessionEntry && sessionKey) {
+    // A harness chat's `/model` is its harness's (below), and Arc's context window says nothing about the harness's.
+    if (resolvedModelDirective && sessionEntry && sessionKey && acpResolution?.kind !== "ready") {
       // Both windows by provider plus id, as the chat directive's fit check
       // reads them (#589): the same id can have a different window on each
       // provider, and a bare read could judge a thread to fit a model it does not.
@@ -1253,6 +1252,47 @@ async function agentCommandInternalAdmitted(
         stream: "lifecycle",
         data: { phase: "start", startedAt },
       });
+
+      // A chat on a coding harness: `/model` takes the picker's check and write (`directive-handling.harness-model.ts`),
+      // never Arc's pin by its routing, which the harness would not read. An agent's message meets the operator's
+      // rules on models kept out of automatic use there.
+      const harnessModelReply =
+        acpResolution?.kind === "ready" && sessionKey && modelDirective.hasDirective
+          ? await maybeHandleHarnessModelDirective({
+              cfg,
+              sessionKey,
+              sessionEntry,
+              sessionStore: sessionStore ?? {},
+              ...(storePath ? { storePath } : {}),
+              directives: {
+                hasModelDirective: true,
+                ...(modelDirective.rawModel ? { rawModelDirective: modelDirective.rawModel } : {}),
+              },
+              ...(opts.senderIsOwner === true || opts.inputProvenance?.kind === "external_user"
+                ? {}
+                : { initiatedBy: "agent" as const }),
+            })
+          : undefined;
+      if (harnessModelReply) {
+        emitAgentEvent({
+          runId,
+          stream: "lifecycle",
+          data: { phase: "end", startedAt, endedAt: Date.now(), aborted: false },
+        });
+        return await deliverAgentCommandResult({
+          cfg,
+          deps,
+          runtime,
+          opts,
+          outboundSession,
+          sessionEntry,
+          result: {
+            payloads: [harnessModelReply],
+            meta: { durationMs: Date.now() - startedAt, aborted: false },
+          } as Awaited<ReturnType<typeof runEmbeddedPiAgent>>,
+          payloads: [harnessModelReply],
+        });
+      }
 
       if (sessionStore && sessionKey) {
         const baseEntry = sessionStore[sessionKey] ?? sessionEntry ?? { sessionId, updatedAt: Date.now() };
@@ -1488,17 +1528,6 @@ async function agentCommandInternalAdmitted(
               entry: sessionEntry,
               agentId: acpAgent,
               systemEntries,
-              // A harness with Arc's MCP answers its manager itself; one without has its last message brought.
-              reportsItself: () => {
-                const definition = harnessDefinitionOf(acpAgent);
-                return definition
-                  ? harnessSessionHasArcMcp({
-                      sessionKey,
-                      definition,
-                      onComputer: (getAgentHarness(sessionAgentId)?.machine ?? null) !== null,
-                    })
-                  : false;
-              },
             });
           } catch (relayError) {
             // The manager loses the word, never the turn.

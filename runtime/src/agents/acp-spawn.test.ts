@@ -309,11 +309,7 @@ describe("spawnAcpDirect", () => {
       childSessionKey: result.childSessionKey,
       agentId: "codex",
       logPath: "/tmp/sess-main.acp-stream.jsonl",
-      reportsItself: expect.any(Function),
     });
-    // A harness that holds Arc's MCP answers its starter itself, so its first task's last message is not sent for it.
-    const watched = hoisted.startAcpSpawnParentStreamRelayMock.mock.calls[0]?.[0] as { reportsItself: () => boolean };
-    expect(typeof watched.reportsItself()).toBe("boolean");
     expect(hoisted.startAcpSpawnParentStreamRelayMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ runId: "run-1" }),
     );

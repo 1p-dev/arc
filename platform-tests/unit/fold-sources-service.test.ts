@@ -46,6 +46,7 @@ describe("Fold Sources service", () => {
       }),
       listProjects: vi.fn(async () => [{ id: PROJECT_ID, name: "Testing" }]),
       listAgentProjectIds: vi.fn(async (agentId) => agentId === "main" ? [PROJECT_ID] : []),
+      projectChangeRefusal: vi.fn(async () => undefined),
       listManualSources: vi.fn(async ({
         query,
         limit,

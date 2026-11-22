@@ -46,7 +46,7 @@ import { SIDEBAR_GROUP_HEADER, SIDEBAR_GROUP_HEADING, SIDEBAR_GROUP_TOGGLE } fro
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
 import { SidebarAgentPicker } from "./SidebarAgentPicker";
 import { useAgentPickerOpen } from "./useAgentPickerOpen";
-import { nestedHarnessKeys, withoutNestedHarnessRows } from "./nested-harness";
+import { latestNestedActivity, nestedHarnessKeys, withoutNestedHarnessRows } from "./nested-harness";
 import { SidebarTeamRows } from "./SidebarTeamRows";
 import { togglesLeadHelpers, useLeadHelperCollapse } from "./lead-helper-collapse";
 import { useSessionTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
@@ -463,15 +463,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // A harness chat an open team draws under its starter is listed there only
   // (nested-harness.ts); under the Helpers filter the flat list is the point.
   const listsChats = chatFilter.chats === "lead" || chatFilter.chats === "all";
-  const sessions = useMemo(
-    () => listsChats
-      ? withoutNestedHarnessRows(
-        mergedSessions,
-        nestedHarnessKeys([activeTeam, activeRootTeam, activeLeadTeam]),
-      )
-      : mergedSessions,
-    [activeLeadTeam, activeRootTeam, activeTeam, listsChats, mergedSessions],
+  const nestedKeys = useMemo(
+    () => listsChats ? nestedHarnessKeys([activeTeam, activeRootTeam, activeLeadTeam]) : new Set<string>(),
+    [activeLeadTeam, activeRootTeam, activeTeam, listsChats],
   );
+  const sessions = useMemo(() => withoutNestedHarnessRows(mergedSessions, nestedKeys), [mergedSessions, nestedKeys]);
+  // The chats drawn nested are gone from the flat list, so the days they were active would lose their headings: their
+  // newest activity counts for the row they hang under (`groupByDay`, below).
+  const nestedActivity = useMemo(() => latestNestedActivity(mergedSessions, nestedKeys), [mergedSessions, nestedKeys]);
   const folderStats = useMemo(
     () => projectOrganisation
       ? aggregateFolderStats(folders.folders, directFolderStats)
@@ -574,7 +573,6 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     [effectivePinnedKeys, folders.folderOf, projectOrganisation, sessions],
   );
   const rowsByFolder = organisedSessions.rowsByFolder;
-  const groups = useMemo(() => groupByDay(organisedSessions.recent), [organisedSessions.recent]);
   // Where the open chat's team slides open (sidebarTeamAnchor): the root's
   // row, a stand-in for it, or the open chat's own row.
   const listedKeys = useMemo(
@@ -602,6 +600,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   }, [standInRoot]);
   const teamAnchorKey = teamAnchor.anchorKey;
   const teamParentKey = teamAnchor.parentKey;
+  // The day groups: the row the nested chats hang under groups by their activity too, and a stand-in for the open
+  // helper's parent joins the group of its own day, not the first group whatever its day.
+  const dayActivity = useMemo(
+    () => teamAnchorKey && nestedActivity !== null ? new Map([[teamAnchorKey, nestedActivity]]) : undefined,
+    [nestedActivity, teamAnchorKey],
+  );
+  const groups = useMemo(
+    () => groupByDay(organisedSessions.recent, { activity: dayActivity, standIn: parentStandIn }),
+    [dayActivity, organisedSessions.recent, parentStandIn],
+  );
   // Clicking the open lead's own row folds its helper list away and clicking
   // it again brings the list back, instead of re-opening the chat already on
   // screen (operator, 2026-09-16). Only that row folds: the helper list under
@@ -1799,7 +1807,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               <div>
                 {/* A direct child of the spaced column, like every row, so
                     the gap to its helper rows is the list's own 2px. */}
-                {gi === 0 && parentStandIn ? renderChatRow(parentStandIn) : null}
+                {group.standIn && parentStandIn ? renderChatRow(parentStandIn) : null}
                 {group.sessions.map((s) => renderChatRow(s))}
               </div>
             </div>

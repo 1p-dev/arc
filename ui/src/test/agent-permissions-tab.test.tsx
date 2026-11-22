@@ -33,7 +33,12 @@ import { agentPermissionSurface } from "@/lib/agent-detail-policy";
 import { PERMISSION_MODE_TONES } from "@/components/permissions/PermissionModeBadge";
 import { EVERYDAY_PROGRAMS, PERMISSION_MODE_DESCRIPTIONS, permissionTabPath, type PermissionMode } from "@/lib/permissionModes";
 import { ADVANCED_SUB_TABS, advancedSubTabFromPath, advancedSubTabPath } from "@/pages/agents/agent-advanced-tabs";
-import { SETTINGS_SUB_TABS, settingsSubTabFromPath, settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
+import {
+  RESERVED_SETTINGS_SECTIONS,
+  SETTINGS_SUB_TABS,
+  settingsSubTabFromPath,
+  settingsSubTabPath,
+} from "@/pages/agents/agent-settings-tabs";
 import { agentPageLocation } from "@/pages/agents/agent-page-subtabs";
 
 type Agent = { id: string; name?: string; sandbox?: boolean; executionKind?: "embedded" | "a2a" };
@@ -416,22 +421,24 @@ describe("agentPermissionSurface", () => {
 describe("the Settings sections", () => {
   it("put Permissions first, as the default at the bare path", () => {
     expect(SETTINGS_SUB_TABS.map((tab) => tab.label)).toEqual(["Permissions", "Models", "Voice", "Memory"]);
-    expect(settingsSubTabFromPath(null, false)).toBe("permissions");
-    expect(settingsSubTabFromPath("nonsense", false)).toBe("permissions");
+    expect(settingsSubTabFromPath(null)).toBe("permissions");
+    expect(settingsSubTabFromPath("nonsense")).toBe("permissions");
+    // Computer is a harness agent's section, not an ordinary agent's.
+    expect(settingsSubTabFromPath("computer")).toBe("permissions");
     expect(settingsSubTabPath("nova", "permissions")).toBe("/agents/nova/settings");
     expect(settingsSubTabPath("nova", "models")).toBe("/agents/nova/settings/models");
-    expect(settingsSubTabFromPath("models", false)).toBe("models");
+    expect(settingsSubTabFromPath("models")).toBe("models");
   });
 
   it("open on Permissions from the card's link", () => {
     const [, , agentId, tab, subTab] = permissionTabPath("nova").split("/");
     expect([agentId, tab]).toEqual(["nova", "settings"]);
-    expect(settingsSubTabFromPath(subTab, false)).toBe("permissions");
+    expect(settingsSubTabFromPath(subTab)).toBe("permissions");
   });
 
   it("keep Engram on Models, at its bare path", () => {
-    expect(settingsSubTabFromPath("permissions", true)).toBe("models");
-    expect(settingsSubTabPath("engram", "models", true)).toBe("/agents/engram/settings");
+    expect(settingsSubTabFromPath("permissions", RESERVED_SETTINGS_SECTIONS)).toBe("models");
+    expect(settingsSubTabPath("engram", "models", RESERVED_SETTINGS_SECTIONS)).toBe("/agents/engram/settings");
   });
 
   it("read a link from before the move in its new place", () => {

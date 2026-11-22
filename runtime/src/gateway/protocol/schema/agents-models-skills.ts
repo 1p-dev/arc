@@ -180,6 +180,14 @@ export const AgentSummarySchema = Type.Object(
       Type.Object(
         {
           id: NonEmptyString,
+          /** The harness's name as the pages say it, from its definition. */
+          displayName: NonEmptyString,
+          /** Where the UI serves the harness's mark from; absent for a harness with none. */
+          logo: Type.Optional(NonEmptyString),
+          /** The colour its composed picture is drawn on; absent for a harness whose picture is not composed from a mark. */
+          avatarTint: Type.Optional(NonEmptyString),
+          /** One of the two agents every installation has, which cannot be deleted. */
+          seeded: Type.Boolean(),
           machine: Type.Union([NonEmptyString, Type.Null()]),
           /** Its home on this installation, absolute; absent when it runs on a paired computer. */
           home: Type.Optional(NonEmptyString),

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { harnessDefinition } from "../../canon/harnesses/index.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
-import { readHarnessAgentIds, registeredExecutionKind } from "./execution-kind.js";
+import { isHarnessAgent, readHarnessAgentIds, registeredExecutionKind, rosterHarnessOf } from "./execution-kind.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 
 /**
@@ -25,6 +26,22 @@ describe("a registration's execution kind with its harness row", () => {
     expect(registeredExecutionKind({ type: "warp-drive" }, true)).toBeNull();
   });
 
+  // Frank, 22 Nov 2026: Pi is no harness any more. An agent a row still names it for stays a harness agent, so a
+  // teammate start or a chat of it goes to the harness doors, which refuse it with the notice, and none runs it as an
+  // ordinary agent; the roster, which lists what can run, leaves it out.
+  it("counts an agent on a harness this image no longer runs as a harness agent, and lists it as none", () => {
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO agent_harness (agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, created_at, updated_at)
+         VALUES ('pip', 'pi', NULL, 'arc', 'folder', 0, NULL, '[]', '[]', '2026-11-21T00:00:00.000Z', '2026-11-21T00:00:00.000Z')`,
+      )
+      .run();
+    expect(isHarnessAgent("pip")).toBe(true);
+    expect(isHarnessAgent("scout")).toBe(false);
+    expect(readHarnessAgentIds().has("pip")).toBe(false);
+  });
+
+  // It drops the table: the last test in this file to read the database.
   it("lists every harness agent, and none while the rows cannot be read", async () => {
     await setAgentHarness(defaultAgentHarnessRow("robin", "claude"));
     await setAgentHarness(defaultAgentHarnessRow("Quill", "codex"));
@@ -40,7 +57,6 @@ describe("the roster's harness view", () => {
   it("carries mayChange, read through the scope mapping, and fits the agents.list schema", async () => {
     const { Value } = await import("@sinclair/typebox/value");
     const { AgentsListResultSchema } = await import("../../gateway/protocol/schema/agents-models-skills.js");
-    const { rosterHarnessOf } = await import("./execution-kind.js");
     const row = { ...defaultAgentHarnessRow("robin", "claude"), machine: "studio" };
     for (const [settings, mayChange] of [
       [{ reach: "folder", readOnly: true }, "nothing"],
@@ -60,5 +76,39 @@ describe("the roster's harness view", () => {
         JSON.stringify([...Value.Errors(AgentsListResultSchema, listed)]),
       ).toBe(true);
     }
+  });
+});
+
+describe("the roster's harness block", () => {
+  it("carries the harness's name and mark from its definition, so no page keeps a table of harnesses", () => {
+    const claude = rosterHarnessOf(defaultAgentHarnessRow("robin", "claude"));
+    const kimi = rosterHarnessOf(defaultAgentHarnessRow("kite", "kimi"));
+
+    expect(claude).toMatchObject({
+      id: "claude",
+      displayName: "Claude Code",
+      logo: "/harness-logos/claude.svg",
+      avatarTint: harnessDefinition("claude").avatarTint,
+    });
+    expect(kimi).toMatchObject({ id: "kimi", displayName: "Kimi Code" });
+  });
+
+  it("says a harness with no mark has none, and names one Arc does not define by its id", () => {
+    const opencode = rosterHarnessOf(defaultAgentHarnessRow("oak", "opencode"));
+    const future = rosterHarnessOf({ ...defaultAgentHarnessRow("fox", "claude"), harness: "futurecode" as never });
+
+    expect(opencode).not.toHaveProperty("logo");
+    // No mark, so no tint to draw one on.
+    expect(opencode).not.toHaveProperty("avatarTint");
+    expect(future).toMatchObject({ id: "futurecode", displayName: "futurecode", seeded: false });
+    expect(future).not.toHaveProperty("logo");
+  });
+
+  it("marks the two seeded agents on their own harnesses, and no other agent, whatever its id", () => {
+    expect(rosterHarnessOf(defaultAgentHarnessRow("claude", "claude")).seeded).toBe(true);
+    expect(rosterHarnessOf(defaultAgentHarnessRow("codex", "codex")).seeded).toBe(true);
+    // An agent a person made, and one that took a seeded id on another harness.
+    expect(rosterHarnessOf(defaultAgentHarnessRow("robin", "claude")).seeded).toBe(false);
+    expect(rosterHarnessOf(defaultAgentHarnessRow("claude", "codex")).seeded).toBe(false);
   });
 });

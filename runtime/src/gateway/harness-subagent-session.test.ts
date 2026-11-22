@@ -39,6 +39,7 @@ function world() {
     rootOf: () => undefined,
     inheritProject: vi.fn(),
     projectLineage: vi.fn(),
+    secretValues: async () => [],
     now: () => (now += 10),
   };
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -142,6 +143,34 @@ describe("a harness subagent's session", () => {
     expect(texts.some((text) => text.includes("First."))).toBe(true);
     expect(texts.some((text) => text.includes("Second.") && text.includes("The model stream dropped."))).toBe(true);
     expect(store.get(harnessSubagentSessionKey(PARENT, "t-9") as string)).toMatchObject({ status: "failed" });
+  });
+
+  it("masks its title, brief and steps of every stored secret and its parent session's own credentials", async () => {
+    const STORED = "plainStoredSecretNoShape0123456789"; // secret-scan-ok: a fixture, stored nowhere
+    const { store, rows, calls, deps, settle } = world();
+    const sink = recordHarnessSubagentSession(
+      { parentSessionKey: PARENT, harness: "claude", childSessionId: "task-1", title: `Use ${STORED}` },
+      { ...deps, secretValues: async (parent) => (parent === PARENT ? [STORED] : []) },
+    );
+    sink?.message(`Log in with ${STORED} and list the tables.`);
+    sink?.event({
+      type: "tool_call",
+      text: "Run (completed)",
+      title: `psql -W ${STORED}`,
+      status: "completed",
+      kind: "execute",
+      toolCallId: "t1",
+      input: `{"command":"psql -W ${STORED}"}`,
+      output: `password: ${STORED}`,
+    });
+    sink?.status("done");
+    await settle();
+    await settle();
+
+    expect(JSON.stringify(rows)).not.toContain(STORED);
+    expect(JSON.stringify(calls)).not.toContain(STORED);
+    expect(JSON.stringify([...store.values()])).not.toContain(STORED);
+    expect(rows[0]).toMatchObject({ role: "user", content: "Log in with [masked] and list the tables." });
   });
 
   it("is none when its parent chat has no row", () => {

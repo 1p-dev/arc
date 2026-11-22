@@ -42,6 +42,7 @@ import {
 import { AgentChatButton } from "@/components/AgentChatButton";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
 import { startAgentForgeSession } from "@/lib/agent-forge-session";
+import { harnessCardLine } from "@/lib/harness-agents";
 import { toast } from "sonner";
 import { canChatWithAgent, isRemoteAgent } from "@/lib/agent-detail-policy";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
@@ -105,6 +106,13 @@ const TAG_COLORS = [
 ];
 
 const PAGE_SIZE = 24;
+
+/**
+ * The room a card keeps under a composed picture for its title. A composed picture leaves a margin of about a fifth of
+ * its height around its mark, which takes up most of what the title needs, so this is the rest, in rem so it holds at
+ * the card's narrowest.
+ */
+const CARD_TITLE_ROOM = "h-[calc(100%-2.5rem)]";
 
 const AGENTS_LEAD =
   "Train an agent for a particular job and let it build up its own process, experience and "
@@ -735,7 +743,11 @@ function ResolvedAgents() {
           const sessionCount = agent.sessions.count;
           const hasActivity = sessionCount > 0;
           const profileStrengths = agent.profile?.strengths;
-          const profileDomain = agent.profile?.domain;
+          // A harness agent says what it runs on where an ordinary agent shows its domain.
+          const line = agent.harness ? harnessCardLine(agent.harness) : agent.profile?.domain;
+          // The line says nothing new when it repeats the name (the seeded Claude Code agent, on Claude Code).
+          const underName = line && line.trim().toLowerCase() !== name.trim().toLowerCase() ? line : undefined;
+          const composedTint = agent.harness?.avatarTint;
           const description = profileStrengths
             || agent.profile?.description
             || (agent.isDefault ? "General-purpose assistant for everyday tasks across the platform." : null)
@@ -767,12 +779,21 @@ function ResolvedAgents() {
               {/* The picture fills the top; the fade at its foot carries the
                   name in white whatever the picture or the theme. The picture
                   is never scaled with a transform, which blurs a face. */}
-              <div className="relative aspect-[4/3] overflow-hidden bg-muted">
+              {/* A picture composed from a mark (a harness agent's, whose roster block names the colour it was drawn on)
+                  is drawn whole on that colour and clear of the title, in the room above it: a mark centred in a square
+                  crops to the card and would sit under the name, whatever its colour. Every other picture fills the top. */}
+              <div
+                className="relative aspect-[4/3] overflow-hidden bg-muted"
+                style={composedTint ? { backgroundColor: composedTint } : undefined}
+                data-card-picture={composedTint ? "composed" : "filled"}
+              >
                 <img
                   src={getAgentAvatarUrl(agent)}
                   onError={handleAvatarError(agent)}
                   alt={name}
-                  className="absolute inset-0 h-full w-full object-cover object-[50%_25%]"
+                  className={composedTint
+                    ? `absolute inset-x-0 top-0 ${CARD_TITLE_ROOM} w-full object-contain`
+                    : "absolute inset-0 h-full w-full object-cover object-[50%_25%]"}
                   draggable={false}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" aria-hidden="true" />
@@ -801,8 +822,10 @@ function ResolvedAgents() {
                         runs -- nothing else on it would tell you. */}
                     {isRemoteAgent(agent) ? <RemoteAgentBadge /> : null}
                   </div>
-                  {profileDomain && (
-                    <div className="mt-0.5 text-[11px] text-white/75 truncate">{profileDomain}</div>
+                  {underName && (
+                    <div className="mt-0.5 text-[11px] text-white/75 truncate" data-card-subline={agent.harness ? "harness" : "domain"}>
+                      {underName}
+                    </div>
                   )}
                 </div>
               </div>

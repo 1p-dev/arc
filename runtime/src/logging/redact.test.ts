@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getDefaultRedactPatterns, redactSensitiveText } from "./redact.js";
+import { getDefaultRedactPatterns, redactSensitiveText, TOKEN_SHAPE_PATTERNS } from "./redact.js";
 
 const defaults = getDefaultRedactPatterns();
 
@@ -102,6 +102,31 @@ describe("redactSensitiveText", () => {
       patterns: defaults,
     });
     expect(output).toBe(["-----BEGIN PRIVATE KEY-----", "…redacted…", "-----END PRIVATE KEY-----"].join("\n"));
+  });
+
+  it("masks a harness session's eh_ credential, which its shell can read from its file", () => {
+    const token = `eh_${"A1b2".repeat(11)}`; // secret-scan-ok: a fixture, minted nowhere
+    const output = redactSensitiveText(`cat "$P1_ARC_MCP_AUTH_FILE"\n${token}`, { mode: "tools", patterns: defaults });
+    expect(output).not.toContain(token);
+    expect(output).not.toContain(token.slice(6, -4));
+  });
+
+  it("reads text full of PEM BEGINs that never end in one pass, and still masks each block of a chain", () => {
+    const pem = new RegExp(TOKEN_SHAPE_PATTERNS.find((pattern) => pattern.startsWith("-----BEGIN")) ?? "", "g");
+    // One pass per BEGIN over this would take minutes and fail the test's time limit.
+    const hostile = "-----BEGIN A-----".repeat(50_000);
+    const started = performance.now();
+    expect(hostile.replace(pem, "x")).toBe(hostile);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    const chain = [
+      "-----BEGIN CERTIFICATE-----",
+      "AAAA",
+      "-----END CERTIFICATE-----",
+      "-----BEGIN CERTIFICATE-----",
+      "BBBB",
+      "-----END CERTIFICATE-----",
+    ].join("\n");
+    expect(chain.replace(pem, "x")).toBe("x\nx");
   });
 
   it("honors custom patterns with flags", () => {

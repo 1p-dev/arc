@@ -5,7 +5,7 @@
  * model variables, key-file paths) and MCP servers. Where its adapter process is shared (Claude Code), every one of
  * them travels in `session/new` (or the load or resume that reopens it), so sibling sessions in that process never see
  * each other's: the environment in the `_meta` field the adapter hands each session's own CLI. Where the harness reads
- * them once per process (Codex, Kimi Code, OpenCode, Pi), the session gets an adapter process of its own and they go
+ * them once per process (Codex, Kimi Code, OpenCode), the session gets an adapter process of its own and they go
  * into that process's environment, the hand-over through the config variable its adapter reads (Codex's
  * `CODEX_CONFIG`). A harness whose definition gives no per-session way for the environment always has its own process.
  *

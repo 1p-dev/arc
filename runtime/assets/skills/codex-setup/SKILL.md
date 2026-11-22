@@ -11,6 +11,8 @@ disable-model-invocation: true
 
 # Codex setup
 
+**To get Codex to do something, start the harness agent `codex` with `teammate` (`acp-router`)**, or one made on Codex that fits the work. It is on every installation and calls models through Arc's own account, so it needs no sign-in of its own. Come here when that start fails saying what is missing, for an agent set to its own login, or for headless `codex exec`.
+
 Get OpenAI Codex working on this instance, on demand. It is **off until set up** —
 nothing is installed or enabled for a tenant until the user asks. Once done, the login
 persists on the durable disk, so this is a one-time setup per account.
@@ -103,14 +105,14 @@ Or start a harness agent on Codex (`acp-router`: `teammate` start with `agentId:
 
 Codex runs on one of the operator's own computers paired through Sidekick as a harness agent whose machine is that computer, which only the operator sets, on the agent's page (`ui-agents`). Arc starts Codex's adapter there over Sidekick and speaks to it as to one on this machine. `machines-sidekick` has the flow; this is Codex's part of it. A server reached over ssh runs it the same way once Sidekick runs there, paired as a computer.
 
-- **There it runs on its own sign-in.** Codex reads Arc's endpoint from a settings home Arc writes on this installation, which Arc cannot write on another computer, so a Codex agent set to Arc's own provider is refused there. Its account is **Its own login**, and the person signs Codex in on that computer (`codex login`). Through Arc's accounts, run it on this installation.
+- **Its account works there as here.** On Arc's own provider Arc writes Codex's settings home for it (`CODEX_HOME`) in Arc's own folder on that computer, `~/.player-one/harnesses/codex`, before each start, and Codex calls its models at this installation's public address with the session's own key. On **Its own login** the person signs Codex in on that computer (`codex login`).
 - **The computer runs Linux or macOS,** its Sidekick connection is in Full access, and it has Node 18 or later with `npx` on its PATH: the adapter is fetched through `npx` and brings its own Codex. Windows is refused for now.
-- **It has no Player One MCP there,** since Codex takes no MCP server inside the ACP connection: it reports with its last message only.
+- **It has the Player One MCP there too,** through the same bridge: Sidekick carries the bridge's lines to Arc over its connection, and no key that opens Arc's tools goes to the computer. A Sidekick too old to carry them refuses the start with a sentence to update it.
 - **Codex's sandbox** needs unprivileged user namespaces, which Ubuntu 24.04 refuses by default (`kernel.apparmor_restrict_unprivileged_userns = 1`); then every command Codex runs fails ("the shell wrapper failed"). The operator's `computer` reach runs it without the sandbox.
 
 ## After setup
 
-- A Codex session Arc starts is connected to Player One's MCP and told on its first prompt: "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter. Before each new step, search with `context_search` on the same MCP." Nothing to set up; `acp-router` says how its starter answers.
+- A Codex session Arc starts is connected to Player One's MCP and told in its first instructions to report with `manager_respond`, to search with `context_search` before it starts a piece of work, and to journal its start and its end. Nothing to set up; `acp-router` says how its starter answers.
 - A Codex session Arc starts on this machine calls its models through Arc's own endpoint when, as it starts, Arc holds a ChatGPT sign-in (or another plan account) for it, with a key of its own for that session, and keeps that for the session's life: Arc keeps the session on one account, and at that account's limit moves it to the next or waits for the reset, as the routing rule for scope `harness:codex` says (`onLimit`, Admin, Harnesses). The accounts it may use are its own list (Admin, Harnesses, or the `harness_pools` tool): ChatGPT sign-ins are in it by themselves, and a key that bills per token only when the operator puts it there; the list's order is the order they are tried in. With no plan account in Arc, Codex uses its own login, as before. Nothing to set up; `oc_acp_test` still checks its own login.
 - A key it needs reaches it as a file, not as text: the operator grants the key to the harness agent (`vault-use`), the `teammate` start names it in `keys`, and the first prompt names the environment variable that holds the file's path. The file stays at that path while the session lasts. Nothing to set up here.
 

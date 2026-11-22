@@ -5,12 +5,12 @@
  *
  * WHAT CHANGES: the account, what it may change (`mayChange`: nothing, its
  * folder or anything, `scope.ts`; or the old spelling, `reach` and
- * `readOnly`), the default model and the models it may use, and its MCP
- * servers. The harness itself stays as it was
- * made: it is part of who the agent is, and its chats are accepted on its
- * row's harness (round contract 3), so to use another harness the operator
- * makes a new agent (the orchestrator, 21 Nov). The machine is the operator's:
- * this installation, or a computer paired through Sidekick.
+ * `readOnly`), the default model, the models it may use and its default
+ * effort, and its MCP servers. The harness itself stays as it was made: it is
+ * part of who the agent is, and its chats are accepted on its row's harness
+ * (round contract 3), so to use another harness the operator makes a new agent
+ * (the orchestrator, 21 Nov). The machine is the operator's: this
+ * installation, or a computer paired through Sidekick.
  *
  * WHO MAY: the operator, as on creation; an agent through the gates a
  * creation has, and never to widen what the operator set: no turning
@@ -30,7 +30,7 @@
  * running now keeps what it started with.
  */
 
-import { harnessIdOf } from "../../canon/harnesses/index.js";
+import { harnessDefinitionOf, harnessIdOf } from "../../canon/harnesses/index.js";
 import type { HarnessReachRequestChange } from "../../canon/permission-requests-harness-reach.js";
 import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -49,6 +49,7 @@ import {
   type HarnessCreator,
   parseHarnessBlock,
 } from "./creation.js";
+import { type HarnessOfferedModels, offeredModelRefusal } from "./offered-models.js";
 import type { AgentHarnessRow } from "./store.js";
 
 /** The fields a change may name. */
@@ -61,6 +62,7 @@ const PATCH_FIELDS = [
   "readOnly",
   "model",
   "models",
+  "effort",
   "mcpServers",
 ] as const;
 
@@ -158,6 +160,11 @@ export type HarnessUpdateDeps = HarnessCreationDeps & {
   announce: (agentId: string) => void;
   /** Ends the agent's open sessions, which reopen with the new settings at their next turn; answers how many. */
   endSessions: (agentId: string, reason: string) => Promise<number>;
+  /**
+   * The models each account offers the agent as its row would be after the change (`offered-models.ts`). Absent:
+   * no model is checked, as where nothing can say what is offered.
+   */
+  offeredModels?: (row: AgentHarnessRow) => Promise<HarnessOfferedModels | undefined>;
   /** Puts a widening that waits for the operator to them on a card in the asking chat. */
   askForAccess: typeof askForAccess;
 };
@@ -217,6 +224,10 @@ export async function updateHarnessAgent(
   }
   if (plan.changed.length === 0) {
     return { ok: true, agentId: current.agentId, harness: plan.row, changed: [] };
+  }
+  const notOffered = await notOfferedRefusal(current, plan.row, deps);
+  if (notOffered) {
+    return notOffered;
   }
   // The servers through the registry's selection (lane D), which checks them
   // again and writes them; a refusal there leaves the row as it was. Then the
@@ -284,4 +295,33 @@ async function askOperator(
     harness: current,
     changed: [],
   };
+}
+
+/**
+ * A default or allowed model the account does not offer, refused with what is offered. Only a model the change adds
+ * or sets is checked, so a row that already holds a model the account no longer serves can still change its other
+ * settings. The refusal is how an agent learns the list.
+ */
+async function notOfferedRefusal(
+  before: AgentHarnessRow,
+  after: AgentHarnessRow,
+  deps: HarnessUpdateDeps,
+): Promise<HarnessCreationRefusal | undefined> {
+  const changed = [
+    ...(after.model !== null && after.model !== before.model ? [after.model] : []),
+    ...after.models.filter((model) => !before.models.includes(model)),
+  ];
+  if (changed.length === 0 || !deps.offeredModels) {
+    return undefined;
+  }
+  const offered = await deps.offeredModels(after).catch(() => undefined);
+  const message = offered
+    ? offeredModelRefusal({
+        account: after.account,
+        offered,
+        changed: [...new Set(changed)],
+        harnessName: harnessDefinitionOf(after.harness)?.displayName ?? after.harness,
+      })
+    : undefined;
+  return message ? refuse("harness_model_not_offered", `${message} Nothing was changed.`) : undefined;
 }

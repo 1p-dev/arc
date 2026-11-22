@@ -7,10 +7,10 @@
  *
  * A harness agent is connected to Arc's MCP as itself (round contract 7), so
  * it is told how to report whether or not anyone started it, wherever it has
- * the MCP (`connected`, from `acp/harness-client/arc-mcp.ts`); a session
- * without it (Kimi Code, OpenCode or Pi on a paired computer, Pi on its own
- * login) is told it reports in its reply. A lookup that fails (the arc check)
- * leaves that line out rather than fail the start.
+ * the MCP (`connected`, from `agents/harness-permissions/arc-mcp.ts`); a
+ * session without it (its credential gone, or a Sidekick too old to carry the
+ * bridge's relay) is told it reports in its reply. A lookup that fails (the
+ * arc check) leaves that line out rather than fail the start.
  */
 
 import { arcHarnessSkillPath, withHarnessFirstPromptBrief } from "../../acp/control-plane/harness-mcp.js";

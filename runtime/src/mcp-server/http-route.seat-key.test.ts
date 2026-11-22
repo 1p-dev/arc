@@ -10,7 +10,8 @@ import {
 } from "../seat-keys/seat-keys.test-helpers.js";
 import { readSeatKeyRow } from "../seat-keys/store.js";
 import { MCP_BUDGET } from "./budget.js";
-import { mcpHttpHandler, resetMcpRateLimitsForTests } from "./http-route.js";
+import { mcpHttpHandler } from "./http-route.js";
+import { resetMcpRateLimitsForTests } from "./request-budget.js";
 
 /**
  * No seat key opens `/mcp`. A machine seat's key once did, for a harness on another machine; that route is gone

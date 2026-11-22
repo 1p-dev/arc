@@ -39,6 +39,17 @@ export type GatewayAgentRow = {
 /** What the roster says of a harness agent's harness (plan `harness-agents`, part 2). */
 export type GatewayAgentHarness = {
   id: string;
+  /** The harness's name as the pages say it (`Claude Code`), from its definition; the id for one Arc does not define. */
+  displayName: string;
+  /** Where the UI serves the harness's mark from, from its definition; absent for a harness with none. */
+  logo?: string;
+  /**
+   * The colour its picture is composed on (a six-digit hex), from its definition: the card draws the picture whole on
+   * it, clear of its title. Absent for a harness whose picture is not composed from a mark.
+   */
+  avatarTint?: string;
+  /** One of the two agents every installation has (`claude`, `codex`), which cannot be deleted. */
+  seeded: boolean;
   machine: string | null;
   /**
    * Its home on this installation, absolute: where its sessions start, and
@@ -58,6 +69,8 @@ export type GatewayAgentHarness = {
   model: string | null;
   models: string[];
   mcpServers: string[];
+  /** Its default reasoning effort, in its harness's own words, or null for its harness's own. */
+  effort: string | null;
 };
 
 export type SessionsListResultBase<TDefaults, TRow> = {

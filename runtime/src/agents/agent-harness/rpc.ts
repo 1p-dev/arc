@@ -9,7 +9,7 @@
  *
  * `agent.harness.set` takes `{ agentId, harness }`, where `harness` names the
  * settings to change: `account`, `mayChange` (nothing, folder or anything),
- * `machine`, `model`, `models`, `mcpServers`, and still the older `reach` and
+ * `machine`, `model`, `models`, `effort`, `mcpServers`, and still the older `reach` and
  * `readOnly`, which must agree with `mayChange` when both are given. It
  * answers `{ agentId, harness, changed }`, `harness` as the roster gives it
  * (`mayChange` beside `reach` and `readOnly`), or `{ error, message }`.
@@ -25,8 +25,10 @@ import { mcpServerNeedsSecret } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import { harnessHasReadOnly } from "./creation.js";
 import { rosterHarnessOf } from "./execution-kind.js";
+import { type HarnessOfferedModels, harnessOfferedModels } from "./offered-models.js";
 import { HARNESS_CHANGE_SCOPES, type HarnessChangeScope } from "./scope.js";
-import { getAgentHarness } from "./store.js";
+import { unavailableHarnessNotice } from "./start-target.js";
+import { getAgentHarnessOrUnavailable } from "./store.js";
 import { defaultHarnessUpdateDeps } from "./update-deps.js";
 import { updateHarnessAgent } from "./update.js";
 
@@ -53,15 +55,18 @@ function readSessionKey(params: unknown): string {
  * three choices of what it may change, narrowest first (`nothing` only where
  * `readOnly` says the harness has a read-only setting), `operatorOnly` marks
  * a server an agent may not give, and `machines` are the computers paired
- * through Sidekick it may run on.
+ * through Sidekick it may run on. The models each account offers an agent
+ * (`models`) are read for one agent, by `agent.harness.get`.
  */
-export function harnessSettingChoices(): {
+export type HarnessSettingChoices = {
   harnesses: string[];
   mayChange: HarnessChangeScope[];
   readOnly: Record<string, boolean>;
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
   machines: string[];
-} {
+};
+
+export function harnessSettingChoices(): HarnessSettingChoices {
   const servers = normalizeConfiguredMcpServers(loadConfig().mcp?.servers);
   return {
     harnesses: [...CREATABLE_HARNESSES],
@@ -78,9 +83,16 @@ export function harnessSettingChoices(): {
 
 export function registerHarnessAgentRpcs(api: Host): void {
   // A harness agent's settings, and what its page may offer.
-  api.registerGatewayMethod("agent.harness.get", ({ params, respond }) => {
+  api.registerGatewayMethod("agent.harness.get", async ({ params, respond }) => {
     const agentId = readAgentId(params);
-    const row = agentId ? getAgentHarness(agentId) : undefined;
+    const row = agentId ? getAgentHarnessOrUnavailable(agentId) : undefined;
+    if (row && "unavailable" in row) {
+      respond(false, {
+        error: "harness_unavailable",
+        message: unavailableHarnessNotice(agentId, row.unavailable),
+      });
+      return;
+    }
     if (!row) {
       respond(false, {
         error: "not_a_harness_agent",
@@ -88,7 +100,12 @@ export function registerHarnessAgentRpcs(api: Host): void {
       });
       return;
     }
-    respond(true, { agentId: row.agentId, harness: rosterHarnessOf(row), choices: harnessSettingChoices() });
+    const models: HarnessOfferedModels = await harnessOfferedModels({ cfg: loadConfig(), row });
+    respond(true, {
+      agentId: row.agentId,
+      harness: rosterHarnessOf(row),
+      choices: { ...harnessSettingChoices(), models },
+    });
   });
 
   // A harness chat's models, new or open: what its picker offers and what its session runs.

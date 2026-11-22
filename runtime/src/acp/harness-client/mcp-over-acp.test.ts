@@ -1,26 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { MCP_BINDING_ERROR, type McpEnvelope, readMcpEnvelope, relayArcMcpMessage } from "./mcp-over-acp.js";
+import type { HarnessMcpAnswer } from "../../mcp-server/harness-session/in-process.js";
+import {
+  MCP_BINDING_ERROR,
+  type McpEnvelope,
+  type McpRelayDeps,
+  readMcpEnvelope,
+  relayArcMcpMessage,
+} from "./mcp-over-acp.js";
 
-const TOKEN = "eh_session-credential-fixture-never-on-the-computer"; // secret-scan-ok: a fixture, no real credential
-const ACCESS = { url: "http://127.0.0.1:18789/mcp", token: TOKEN };
+const SESSION = "agent:claude:acp:over-acp";
 const META = {
   "io.modelcontextprotocol/protocolVersion": "2026-07-28",
   "io.modelcontextprotocol/clientCapabilities": {},
 };
 
-type Sent = { url: string; headers: Record<string, string>; body: Record<string, unknown> };
+type Asked = { sessionKey: string; message: Record<string, unknown> };
 
-/** The gateway's MCP route, answering each request with `answer(body)`. */
-function route(answer: (body: Record<string, unknown>) => unknown, contentType = "application/json") {
-  const sent: Sent[] = [];
-  const fetch = (async (url: string, init: RequestInit) => {
-    const body = JSON.parse(init.body as string) as Record<string, unknown>;
-    sent.push({ url, headers: init.headers as Record<string, string>, body });
-    const payload = JSON.stringify(answer(body));
-    const text = contentType === "text/event-stream" ? `event: message\ndata: ${payload}\n\n` : payload;
-    return new Response(text, { headers: { "content-type": contentType } });
-  }) as unknown as typeof globalThis.fetch;
-  return { sent, deps: { fetch, access: () => ACCESS } };
+/** Arc's MCP door inside the gateway, answering each request with `answer(message)`, or as none. */
+function door(answer: (message: Record<string, unknown>) => unknown, none = false) {
+  const asked: Asked[] = [];
+  const deps: McpRelayDeps = {
+    answer: (async (params: Asked): Promise<HarnessMcpAnswer> => {
+      asked.push(params);
+      return none
+        ? { kind: "none" }
+        : {
+            kind: "answer",
+            message: answer(params.message) as NonNullable<Extract<HarnessMcpAnswer, { kind: "answer" }>["message"]>,
+          };
+    }) as McpRelayDeps["answer"],
+  };
+  return { asked, deps };
 }
 
 function envelope(method: string, params: Record<string, unknown> = { _meta: META }): McpEnvelope {
@@ -28,8 +38,8 @@ function envelope(method: string, params: Record<string, unknown> = { _meta: MET
 }
 
 describe("Arc's MCP answered inside the ACP connection", () => {
-  it("answers server/discover from the route's initialize, in the 2026 revision's shape", async () => {
-    const { sent, deps } = route(() => ({
+  it("answers server/discover from the server's initialize, in the 2026 revision's shape", async () => {
+    const { asked, deps } = door(() => ({
       jsonrpc: "2.0",
       id: 1,
       result: {
@@ -39,8 +49,8 @@ describe("Arc's MCP answered inside the ACP connection", () => {
         instructions: "Report with manager_respond.",
       },
     }));
-    const outcome = await relayArcMcpMessage({ sessionKey: "s", envelope: envelope("server/discover"), deps });
-    expect(sent[0]?.body).toMatchObject({ method: "initialize", params: { protocolVersion: "2025-06-18" } });
+    const outcome = await relayArcMcpMessage({ sessionKey: SESSION, envelope: envelope("server/discover"), deps });
+    expect(asked[0]?.message).toMatchObject({ method: "initialize", params: { protocolVersion: "2025-06-18" } });
     expect(outcome).toEqual({
       result: {
         supportedVersions: ["2026-07-28"],
@@ -51,52 +61,42 @@ describe("Arc's MCP answered inside the ACP connection", () => {
     });
   });
 
-  it("passes a request on with the session's credential, here only, and none of the 2026 envelope", async () => {
-    const { sent, deps } = route(() => ({ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "manager_respond" }] } }));
+  it("passes a request on as the session, inside the gateway, with none of the 2026 envelope", async () => {
+    const { asked, deps } = door(() => ({ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "manager_respond" }] } }));
     const outcome = await relayArcMcpMessage({
-      sessionKey: "s",
+      sessionKey: SESSION,
       envelope: envelope("tools/list", { cursor: "c1", _meta: { ...META, progressToken: 7 } }),
       deps,
     });
     expect(outcome).toEqual({ result: { tools: [{ name: "manager_respond" }] } });
-    expect(sent[0]?.url).toBe(ACCESS.url);
-    expect(sent[0]?.headers.authorization).toBe(`Bearer ${TOKEN}`);
-    expect(sent[0]?.body).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/list",
-      params: { cursor: "c1", _meta: { progressToken: 7 } },
-    });
-    // The credential is in no answer that goes back to the computer.
-    expect(JSON.stringify(outcome)).not.toContain(TOKEN);
+    expect(asked).toEqual([
+      {
+        sessionKey: SESSION,
+        message: { jsonrpc: "2.0", id: 1, method: "tools/list", params: { cursor: "c1", _meta: { progressToken: 7 } } },
+      },
+    ]);
   });
 
-  it("reads an answer the route streams, and hands an MCP error back as the inner outcome", async () => {
-    const { deps } = route(
-      () => ({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: "Unknown tool: rm_rf" } }),
-      "text/event-stream",
-    );
-    expect(await relayArcMcpMessage({ sessionKey: "s", envelope: envelope("tools/call"), deps })).toEqual({
+  it("hands an MCP error back as the inner outcome", async () => {
+    const { deps } = door(() => ({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: "Unknown tool: rm_rf" } }));
+    expect(await relayArcMcpMessage({ sessionKey: SESSION, envelope: envelope("tools/call"), deps })).toEqual({
       error: { code: -32602, message: "Unknown tool: rm_rf" },
     });
   });
 
-  it("refuses another protocol revision, and a session with no credential, before reaching the route", async () => {
-    const { sent, deps } = route(() => ({ jsonrpc: "2.0", id: 1, result: {} }));
+  it("refuses another protocol revision before reaching the door, and a session with no credential plainly", async () => {
+    const { asked, deps } = door(() => ({ jsonrpc: "2.0", id: 1, result: {} }));
     const old = await relayArcMcpMessage({
-      sessionKey: "s",
+      sessionKey: SESSION,
       envelope: envelope("tools/list", { _meta: { "io.modelcontextprotocol/protocolVersion": "2025-06-18" } }),
       deps,
     });
     expect(old).toMatchObject({ error: { code: -32022 } });
+    expect(asked).toEqual([]);
+    const none = door(() => ({}), true);
     await expect(
-      relayArcMcpMessage({
-        sessionKey: "s",
-        envelope: envelope("tools/list"),
-        deps: { ...deps, access: () => undefined },
-      }),
+      relayArcMcpMessage({ sessionKey: SESSION, envelope: envelope("tools/list"), deps: none.deps }),
     ).rejects.toMatchObject({ code: MCP_BINDING_ERROR.serverUnavailable });
-    expect(sent).toEqual([]);
   });
 
   it("refuses an mcp/message that is not one", () => {

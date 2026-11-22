@@ -41,30 +41,34 @@ function harnessChat(): SessionEntry {
   } as SessionEntry;
 }
 
-function run(rawModelDirective: string | undefined, entry: SessionEntry | undefined = harnessChat()) {
-  const stored = { current: entry ? structuredClone(entry) : undefined };
-  const mutateEntry = vi.fn(
-    async (params: { mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined }) => {
-      const next = params.mutate(stored.current);
-      if (next) {
-        stored.current = next;
-      }
-      return next ?? stored.current ?? null;
+function run(
+  rawModelDirective: string | undefined,
+  entry: SessionEntry | undefined = harnessChat(),
+  readModels: (params: { entry?: SessionEntry }) => Promise<HarnessChatModels | undefined> = async () => MODELS,
+) {
+  // The store as the lock holds it: the row is read from here, inside the lock, not from the message's copy.
+  const store: Record<string, SessionEntry> = entry ? { [KEY]: structuredClone(entry) } : {};
+  const stored = {
+    get current() {
+      return store[KEY];
     },
+  };
+  const updateKeys = vi.fn(
+    async (params: { mutate: (store: Record<string, SessionEntry>) => Promise<unknown> }) => await params.mutate(store),
   );
-  const sessionStore: Record<string, SessionEntry> = {};
+  const reads = vi.fn(readModels);
   const reply = maybeHandleHarnessModelDirective(
     {
       cfg,
       sessionKey: KEY,
       sessionEntry: entry,
-      sessionStore,
+      sessionStore: {},
       storePath: "/store/sessions.json",
       directives: { hasModelDirective: true, ...(rawModelDirective ? { rawModelDirective } : {}) },
     },
-    { readModels: vi.fn(async () => MODELS), mutateEntry: mutateEntry as never },
+    { readModels: reads as never, updateKeys: updateKeys as never },
   );
-  return { reply, stored, mutateEntry, entry };
+  return { reply, stored, updateKeys, reads, entry, store };
 }
 
 describe("/model typed in a chat on a coding harness", () => {
@@ -89,13 +93,94 @@ describe("/model typed in a chat on a coding harness", () => {
   });
 
   it("says what the chat runs and may use, for /model alone", async () => {
-    const { reply, mutateEntry } = run(undefined);
+    const { reply, updateKeys } = run(undefined);
     expect((await reply)?.text).toBe(`This chat on Claude Code runs ${TOP.ref}. It can use: ${TOP.ref}, ${SMALL.ref}.`);
-    expect(mutateEntry).not.toHaveBeenCalled();
+    expect(updateKeys).not.toHaveBeenCalled();
+  });
+
+  // Review L3: the list is read inside the lock, from the row it changes, so a narrowing in between is not missed.
+  it("reads the list inside the store's lock, from the row as the lock holds it", async () => {
+    const narrowed = { ...MODELS, models: [TOP.ref] };
+    const { reply, reads, stored } = run(SMALL.ref, harnessChat(), async ({ entry }) =>
+      entry?.acp?.runtimeOptions?.model === TOP.ref ? narrowed : MODELS,
+    );
+    expect((await reply)?.text).toContain(`${SMALL.ref} is not one of the models`);
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(stored.current?.acp?.runtimeOptions?.model).toBe(TOP.ref);
   });
 
   it("leaves a chat Arc runs to the ordinary /model", async () => {
     const ordinary = { sessionId: "s", updatedAt: 1 } as SessionEntry;
     expect(await run(SMALL.ref, ordinary).reply).toBeUndefined();
+  });
+});
+
+/**
+ * `/think` typed in a harness chat (Frank, 22 Nov 2026: effort for harness agents): Arc's own thinking level is not the
+ * harness's, so it takes the picker's check and write too, against the levels the chat's model takes.
+ */
+describe("/think typed in a chat on a coding harness", () => {
+  const EFFORTS: HarnessChatModels = {
+    ...MODELS,
+    efforts: { [TOP.ref]: ["low", "medium", "high"], [SMALL.ref]: ["low"] },
+    effortLevels: ["low", "medium", "high"],
+  };
+
+  function think(level: string | undefined, model?: string) {
+    const store: Record<string, SessionEntry> = { [KEY]: harnessChat() };
+    const updateKeys = vi.fn(
+      async (params: { mutate: (store: Record<string, SessionEntry>) => Promise<unknown> }) =>
+        await params.mutate(store),
+    );
+    const reply = maybeHandleHarnessModelDirective(
+      {
+        cfg,
+        sessionKey: KEY,
+        sessionEntry: harnessChat(),
+        sessionStore: {},
+        storePath: "/store/sessions.json",
+        directives: {
+          hasModelDirective: model !== undefined,
+          ...(model ? { rawModelDirective: model } : {}),
+          hasThinkDirective: true,
+          ...(level ? { rawThinkLevel: level } : {}),
+        },
+      },
+      { readModels: (async () => EFFORTS) as never, updateKeys: updateKeys as never },
+    );
+    return { reply, store, updateKeys };
+  }
+
+  it("sets the session's effort where its control plane reads it, for a level its model takes", async () => {
+    const { reply, store } = think("high");
+    expect((await reply)?.text).toBe(
+      "Effort set to high for this chat on Claude Code: it takes it from its next turn.",
+    );
+    expect(store[KEY]?.acp?.runtimeOptions?.backendExtras).toEqual({ thought_level: "high" });
+    expect(store[KEY]?.thinkingLevel).toBeUndefined();
+  });
+
+  // Hostile: a level the model does not take never reaches its session.
+  it("refuses a level its model does not take, naming the levels, and writes nothing", async () => {
+    const { reply, store } = think("max");
+    expect((await reply)?.text).toContain("max is not one of the levels");
+    expect(store[KEY]?.acp?.runtimeOptions?.backendExtras).toBeUndefined();
+  });
+
+  it("checks a level named with /model against the new model", async () => {
+    const { reply, store } = think("low", SMALL.ref);
+    expect((await reply)?.text).toBe(
+      `Model set to ${SMALL.ref} and effort to low for this chat on Claude Code: it takes them from its next turn.`,
+    );
+    expect(store[KEY]?.acp?.runtimeOptions).toMatchObject({
+      model: SMALL.ref,
+      backendExtras: { thought_level: "low" },
+    });
+  });
+
+  it("says the levels the chat's model takes, for /think alone", async () => {
+    const { reply, updateKeys } = think(undefined);
+    expect((await reply)?.text).toContain("Its effort levels: low, medium, high.");
+    expect(updateKeys).not.toHaveBeenCalled();
   });
 });

@@ -10,7 +10,6 @@ import { reportTurnFor } from "./turn-origin.js";
 const DEFAULT_MAX_RELAY_LIFETIME_MS = 6 * 60 * 60 * 1000;
 // The harness's final answer is relayed verbatim into the parent turn on
 // completion; cap it so a runaway transcript cannot flood the parent context.
-const FINAL_MESSAGE_MAX_CHARS = 16_000;
 
 function compactWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
@@ -32,10 +31,6 @@ function toTrimmedString(value: unknown): string | undefined {
   }
   const trimmed = value.trim();
   return trimmed || undefined;
-}
-
-function toFiniteNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 function resolveAcpStreamLogPathFromSessionFile(sessionFile: string, sessionId: string): string {
@@ -80,14 +75,13 @@ export function resolveAcpSpawnStreamLogPath(params: {
 }
 
 /**
- * Watches a harness run for the session that started it, and
- * tells that session how it ended: the failure when it fails, a timeout when it
- * never ends, and, for a harness without Arc's MCP, its final message when it
- * completes. A harness with the MCP answers with `teammate` or
- * `manager_respond`, as any agent does, so nothing is sent for it when it
- * completes (Frank, 21 Nov: "there should be no auto reply ofc, agents decide
- * who they reply to"); what the runtime itself has to say, a failure or a
- * timeout, still reaches the starter as its entry. Nothing reaches the parent before the run ends: the progress
+ * Watches a harness run for the session that started it, and tells that
+ * session what the runtime itself has to say of it: the failure when it fails,
+ * and a timeout when it never ends. A harness answers with `teammate` or
+ * `manager_respond` on Arc's MCP, as any agent does, so nothing is sent for it
+ * when it completes (Frank, 21 Nov: "there should be no auto reply ofc, agents
+ * decide who they reply to"); every harness has that MCP, on this installation
+ * and on a paired computer (lane L). Nothing reaches the parent before the run ends: the progress
  * snippets, stall notices and start notice that `sessions_spawn`'s
  * `streamTo: "parent"` turned on went with that route (lane G of the harness
  * agents round, 21 November 2026).
@@ -102,11 +96,6 @@ export function startAcpSpawnParentStreamRelay(params: {
   maxRelayLifetimeMs?: number;
   /** The run is the turn a boot resumed after a gateway restart cut it short: its end and its failure say so. */
   afterGatewayRestart?: boolean;
-  /**
-   * Whether the harness answers for itself, asked when its run ends: true when its session holds Arc's MCP
-   * (`harnessSessionHasArcMcp`). Then a completed run sends nothing; otherwise its final message is brought.
-   */
-  reportsItself?: () => boolean;
   /** Called once when the relay ends, whether the run finished, failed or was cancelled. */
   onDispose?: () => void;
   deps?: {
@@ -196,7 +185,7 @@ export function startAcpSpawnParentStreamRelay(params: {
     });
   };
   let eventSequence = 0;
-  const emit = (text: string, contextKey: string, event: "complete" | "error" | "timeout") => {
+  const emit = (text: string, contextKey: string, event: "error" | "timeout") => {
     const cleaned = text.trim();
     if (!cleaned) {
       return;
@@ -250,8 +239,6 @@ export function startAcpSpawnParentStreamRelay(params: {
   };
 
   let disposed = false;
-  let finalText = "";
-  let finalTextTruncated = false;
 
   const relayLifetimeTimer = setTimeout(() => {
     if (disposed) {
@@ -268,31 +255,6 @@ export function startAcpSpawnParentStreamRelay(params: {
 
   const unsubscribe = onAgentEvent((event) => {
     if (disposed || event.runId !== runId) {
-      return;
-    }
-
-    if (event.stream === "assistant") {
-      const data = event.data;
-      const deltaCandidate =
-        (data as { delta?: unknown } | undefined)?.delta ?? (data as { text?: unknown } | undefined)?.text;
-      const delta = typeof deltaCandidate === "string" ? deltaCandidate : undefined;
-      if (!delta || !delta.trim()) {
-        return;
-      }
-      logEvent("assistant_delta", { delta });
-
-      // Keep the whole answer (head-capped) for the completion delivery.
-      if (finalText.length < FINAL_MESSAGE_MAX_CHARS) {
-        const remaining = FINAL_MESSAGE_MAX_CHARS - finalText.length;
-        if (delta.length > remaining) {
-          finalText += delta.slice(0, remaining);
-          finalTextTruncated = true;
-        } else {
-          finalText += delta;
-        }
-      } else {
-        finalTextTruncated = true;
-      }
       return;
     }
 
@@ -314,26 +276,9 @@ export function startAcpSpawnParentStreamRelay(params: {
       return;
     }
     if (phase === "end") {
-      if (params.reportsItself?.() === true) {
-        logEvent("end_left_to_harness");
-        dispose();
-        return;
-      }
-      const startedAt = toFiniteNumber((event.data as { startedAt?: unknown } | undefined)?.startedAt);
-      const endedAt = toFiniteNumber((event.data as { endedAt?: unknown } | undefined)?.endedAt);
-      const durationMs = startedAt != null && endedAt != null && endedAt >= startedAt ? endedAt - startedAt : undefined;
-      const resumedNote = params.afterGatewayRestart ? " (resumed after a gateway restart)" : "";
-      const headline =
-        durationMs != null
-          ? `${relayLabel} run${resumedNote} completed in ${Math.max(1, Math.round(durationMs / 1000))}s.`
-          : `${relayLabel} run${resumedNote} completed.`;
-      // A harness without Arc's MCP cannot send its answer: it is brought, newlines intact.
-      const answer = finalText.trim();
-      const truncatedNote = finalTextTruncated ? "\n\n…(final message truncated)" : "";
-      const completionText = answer
-        ? `${headline}\n\nFinal message from ${relayLabel}:\n\n${answer}${truncatedNote}`
-        : headline;
-      emit(completionText, `${contextPrefix}:done`, "complete");
+      // Every harness answers for itself, with `teammate` or `manager_respond` on Arc's MCP, which every harness has
+      // everywhere (lane L), so nothing is sent for a completed run.
+      logEvent("end_left_to_harness");
       dispose();
       return;
     }

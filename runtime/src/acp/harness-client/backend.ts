@@ -6,15 +6,15 @@
 
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { registerAcpRuntimeBackend, unregisterAcpRuntimeBackend } from "../runtime/registry.js";
-import { sweepStaleHarnessMcpFolders } from "./mcp-credential-sweep.js";
+import { sweepStaleHarnessMcpFolders } from "./arc-mcp-relay-sweep.js";
 import { ARC_ACP_BACKEND_ID, ArcHarnessRuntime } from "./runtime.js";
 
 const log = createSubsystemLogger("harness-client");
 
 /**
  * Registers the backend; the returned function ends every harness session and adapter process it holds. The
- * credential folders a gateway that stopped without closing them left in the temp folder go now
- * (`mcp-credential-sweep.ts`).
+ * relay folders a gateway that stopped without closing them left in the temp folder go now
+ * (`arc-mcp-relay-sweep.ts`).
  */
 export function startArcHarnessBackend(runtime: ArcHarnessRuntime = new ArcHarnessRuntime()): () => Promise<void> {
   registerAcpRuntimeBackend({ id: ARC_ACP_BACKEND_ID, runtime });

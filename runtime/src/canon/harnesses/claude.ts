@@ -26,6 +26,8 @@ const ADAPTER = { package: "@agentclientprotocol/claude-agent-acp", version: "0.
 export const CLAUDE_HARNESS = {
   id: "claude",
   displayName: "Claude Code",
+  description:
+    "Anthropic's coding agent. Plans changes across many files, runs commands and checks its own work, and can split a task across its own subagents. It can be set read-only.",
   logo: "/harness-logos/claude.svg",
   avatarTint: "#F6E7DF",
   setupSkill: "claude-code-setup",
@@ -69,6 +71,10 @@ export const CLAUDE_HARNESS = {
     },
   },
   models: { control: { kind: "catalogue-name", key: "claude" } },
+  // Its `effort` option, in the `thought_level` category, offers the levels the session's model supports, and
+  // `default` (claude-agent-acp 0.109.0, `dist/session-effort.js` `buildEffortConfigOption`); lane F saw these for
+  // Opus, and each held mid-session on the next prompt. A load puts it back to its default, and Arc sets it again.
+  effort: { via: "acp-option", id: "effort", levels: ["low", "medium", "high", "xhigh", "max"], throughEndpoint: true },
   settings: { homeEnv: "CLAUDE_CONFIG_DIR" },
   systemPrompt: { via: "acp", field: "systemPrompt" },
   systemPromptFirstStartOnly: true,

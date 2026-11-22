@@ -2,10 +2,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  HARNESS_JOURNAL_SEARCH_BRIEF,
+  OPERATOR_MAY_NOT_BE_WATCHING_BRIEF,
+} from "../../acp/control-plane/harness-mcp.js";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import { resolveAllAgentsFilePath, resolveHarnessAgentsFilePath } from "../../instructions/store.js";
 import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
+import { harnessSessionBrief } from "./hand-over-session.js";
 import { buildHarnessHandOver, harnessAgentFirstPromptBrief, type HarnessHandOverDeps } from "./hand-over.js";
 import { DEFAULT_HARNESS_PRACTICES } from "./practices.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
@@ -61,7 +66,7 @@ afterEach(() => {
 });
 
 describe("a harness agent's hand-over", () => {
-  it("carries who it is, its home, its files, the site's, the machine's notes and how to search, led by the host rules", async () => {
+  it("carries who it is, its home, its files, the site's and the machine's notes, led by the host rules", async () => {
     fs.writeFileSync(path.join(home(), "ROLE.md"), "Reviews the parser.\n");
     fs.writeFileSync(resolveAllAgentsFilePath(), "Every agent writes British English.\n");
     const handOver = await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps);
@@ -75,7 +80,6 @@ describe("a harness agent's hand-over", () => {
     expect(prompt).toContain("Reviews the parser.");
     expect(prompt).toContain("Every agent writes British English.");
     expect(prompt).toContain("Builds run on the runner, never here.");
-    expect(prompt).toContain("`context_search` on the Player One MCP");
     expect(prompt).toContain("where the two differ, theirs wins");
     expect(prompt).toContain("read its own instruction files");
   });
@@ -140,12 +144,12 @@ describe("a harness agent's hand-over", () => {
     expect(handOver.systemPrompt).not.toContain(path.join(scratch, "state"));
   });
 
-  it("tells a session without Arc's MCP nothing of its tools, and asks for it as its harness runs there", async () => {
-    const asked: Array<{ harness: string; onComputer: boolean }> = [];
+  it("tells a session without Arc's MCP nothing of its tools, and asks for it by the session", async () => {
+    const asked: string[] = [];
     const without: HarnessHandOverDeps = {
       ...deps,
-      hasArcMcp: ({ harness, onComputer }) => {
-        asked.push({ harness, onComputer });
+      hasArcMcp: ({ sessionKey }) => {
+        asked.push(sessionKey);
         return false;
       },
     };
@@ -158,7 +162,30 @@ describe("a harness agent's hand-over", () => {
     expect(handOver.systemPrompt).not.toContain("`teammate`");
     expect(handOver.systemPrompt).toContain("This session is one of your chats in Arc, as agent `robin`.");
     expect(handOver.systemPrompt).toContain("Your manager is agent:main:main. No MCP.");
-    expect(asked).toEqual([{ harness: "kimi", onComputer: false }]);
+    expect(asked).toEqual([KEY]);
+  });
+
+  // Live on host.example.com, 22 Nov 2026: Codex searched and journaled, Claude Code did neither, reading the MCP server's
+  // instructions as background. So the line is in the system prompt it starts with, from the session's own part.
+  it("tells a connected session in its system prompt, once, to search before it starts and to journal its start and end", async () => {
+    const real: HarnessHandOverDeps = { ...deps, sessionPart: harnessSessionBrief };
+    const started = (
+      await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY, starterSessionKey: "agent:main:main" }, real)
+    ).systemPrompt;
+    const opened = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, real)).systemPrompt;
+    for (const prompt of [started, opened]) {
+      expect(prompt).toContain(HARNESS_JOURNAL_SEARCH_BRIEF);
+      expect(prompt.split("`context_search`")).toHaveLength(2);
+    }
+    // Item 3's line comes with a starter only: a chat the operator opened has them in it.
+    expect(started).toContain(OPERATOR_MAY_NOT_BE_WATCHING_BRIEF);
+    expect(opened).not.toContain(OPERATOR_MAY_NOT_BE_WATCHING_BRIEF);
+    // Without Arc's MCP it has neither tool, so it is told neither.
+    const offline = await buildHarnessHandOver(
+      { agentId: "robin", sessionKey: KEY, starterSessionKey: "agent:main:main" },
+      { ...real, hasArcMcp: () => false },
+    );
+    expect(offline.systemPrompt).not.toContain(HARNESS_JOURNAL_SEARCH_BRIEF);
   });
 
   it("names its manager when it has a starter, and no manager line when nobody started it", async () => {
@@ -235,5 +262,89 @@ describe("a blank instruction file in the hand-over", () => {
     expect(prompt).toContain(`File: \`${path.join(home(), "AGENTS.md")}\``);
     expect(prompt).toContain("You're working in Arc.");
     expect(prompt).toContain("Reviews the parser.");
+  });
+});
+
+// Security review of lane H, M3 and L8: the home is agent-writable, so its AGENTS.md or ROLE.md may be a link or a
+// hard link to a file the gateway can read and the harness cannot (the config, a key ring). The hand-over reads
+// both through the held home, and the practices file through one held handle, and pastes in nothing it reached
+// through a link.
+describe("an instruction file that is a link", () => {
+  it("never puts a file reached through a link or a hard link out of the home into the hand-over", async () => {
+    const config = path.join(scratch, "state", "1p.json");
+    const keyring = path.join(scratch, "state", "keyring.json");
+    fs.writeFileSync(config, "SECRET-FROM-STATE\n");
+    fs.writeFileSync(keyring, "KEYRING-FROM-STATE\n");
+    fs.rmSync(path.join(home(), "AGENTS.md"));
+    fs.symlinkSync(config, path.join(home(), "AGENTS.md"));
+    fs.linkSync(keyring, path.join(home(), "ROLE.md"));
+    const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    expect(prompt).not.toContain("SECRET-FROM-STATE");
+    expect(prompt).not.toContain("KEYRING-FROM-STATE");
+    expect(prompt).not.toContain("AGENTS.md — Agent instructions");
+    expect(prompt).not.toContain("ROLE.md — Your role");
+  });
+
+  it("never puts the practices file in when it is a link or a hard link", async () => {
+    const outside = path.join(scratch, "outside.md");
+    fs.writeFileSync(outside, "OUTSIDE-PRACTICES\n");
+    fs.symlinkSync(outside, path.join(scratch, "state", "HARNESS-AGENTS.md"));
+    const linked = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    expect(linked).not.toContain("OUTSIDE-PRACTICES");
+    fs.rmSync(path.join(scratch, "state", "HARNESS-AGENTS.md"));
+    fs.linkSync(outside, path.join(scratch, "state", "HARNESS-AGENTS.md"));
+    const hard = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    expect(hard).not.toContain("OUTSIDE-PRACTICES");
+  });
+
+  it("reads none of the home's files when the home itself is a link", async () => {
+    const elsewhere = path.join(path.dirname(home()), "scout");
+    fs.mkdirSync(elsewhere, { recursive: true });
+    fs.writeFileSync(path.join(elsewhere, "AGENTS.md"), "SCOUT-INSTRUCTIONS\n");
+    fs.rmSync(home(), { recursive: true });
+    fs.symlinkSync(elsewhere, home());
+    const brief = await harnessAgentFirstPromptBrief({ sessionKey: KEY }, deps);
+    expect(brief ?? "").not.toContain("SCOUT-INSTRUCTIONS");
+  });
+});
+
+// Security review of lane H, L9: a heading that says something is an instruction, not a title to drop.
+it("keeps a ROLE.md whose only line is a heading that says something", async () => {
+  fs.writeFileSync(path.join(home(), "ROLE.md"), "# Role: never approve your own PR\n");
+  const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+  expect(prompt).toContain("ROLE.md — Your role");
+  expect(prompt).toContain("never approve your own PR");
+});
+
+// Orchestrator, after lane K's re-read of L8: every file the hand-over injects is held and capped; one over the cap
+// is left out in one line and logged, never pasted in part.
+describe("an instruction file over the cap", () => {
+  const big = (marker: string) => `${marker}\n${"x".repeat(70 * 1024)}\n`;
+
+  it("is left out in one line, for each file the hand-over carries, and none of it is pasted", async () => {
+    fs.writeFileSync(path.join(home(), "AGENTS.md"), big("AGENTS-MARKER"));
+    fs.writeFileSync(path.join(home(), "ROLE.md"), big("ROLE-MARKER"));
+    fs.writeFileSync(resolveAllAgentsFilePath(), big("SITE-MARKER"));
+    fs.writeFileSync(resolveHarnessAgentsFilePath(), big("PRACTICES-MARKER"));
+    const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    for (const marker of ["AGENTS-MARKER", "ROLE-MARKER", "SITE-MARKER", "PRACTICES-MARKER"]) {
+      expect(prompt).not.toContain(marker);
+    }
+    expect(prompt).not.toContain("xxxxxxxxxx");
+    for (const heading of [
+      "AGENTS.md — Agent instructions",
+      "ROLE.md — Your role",
+      "ALL-AGENTS.md — Site-wide instructions",
+      "HARNESS-AGENTS.md — Practices for every harness agent",
+    ]) {
+      expect(prompt).toMatch(new RegExp(`${heading}[^\\n]*left out, 71 KB is over the 64 KB`, "u"));
+    }
+  });
+
+  it("is handed whole when it is within the cap", async () => {
+    fs.writeFileSync(path.join(home(), "AGENTS.md"), "AGENTS-MARKER\nAnswer in haiku.\n");
+    const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    expect(prompt).toContain("AGENTS-MARKER");
+    expect(prompt).not.toContain("left out");
   });
 });

@@ -4,11 +4,10 @@ import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { type AgentHarnessRow, defaultAgentHarnessRow } from "../agent-harness/store.js";
+import { harnessChatModelRef, harnessChatModelRefusal } from "./chat-model-check.js";
 import {
   type HarnessChatModels,
   type HarnessChatModelsDeps,
-  harnessChatModelRef,
-  harnessChatModelRefusal,
   harnessChatModels,
   harnessTurnModel,
 } from "./chat-models.js";
@@ -143,6 +142,18 @@ describe("a harness chat's models", () => {
     expect(await harnessChatModels({ cfg, sessionKey: KEY }, none)).toBeUndefined();
   });
 
+  // Review M2: a failed read of the agent's row never falls through to a wider list than the operator's own.
+  it("is unreadable, not the endpoint's or the catalogue's, when the agent's row cannot be read", async () => {
+    const using = deps({
+      row: () => {
+        throw new Error("database is locked");
+      },
+    });
+    const models = await harnessChatModels({ cfg, sessionKey: KEY, entry: acpEntry() }, using);
+    expect(models).toMatchObject({ harness: "claude", models: [], source: "unreadable" });
+    expect(using.arcModels).not.toHaveBeenCalled();
+  });
+
   it("costs the picker nothing but its list when a read fails", async () => {
     const using = deps({
       row: () => row({ account: "arc" }),
@@ -150,7 +161,10 @@ describe("a harness chat's models", () => {
       poolProviders: async () => Promise.reject(new Error("routing table unreadable")),
       reported: async () => Promise.reject(new Error("no handle")),
     });
-    expect(await harnessChatModels({ cfg, sessionKey: KEY }, using)).toMatchObject({ models: [], source: "none" });
+    expect(await harnessChatModels({ cfg, sessionKey: KEY }, using)).toMatchObject({
+      models: [],
+      source: "unreadable",
+    });
   });
 });
 
@@ -181,8 +195,14 @@ describe("a change of a harness chat's model", () => {
     );
   });
 
-  it("takes any provider/model when nothing names its list, for its harness to answer", () => {
-    expect(harnessChatModelRefusal({ ...models(), models: [], source: "none" }, top().ref)).toBeUndefined();
+  // The security review of lane I, M2: an empty list takes nothing on trust.
+  it("takes no model when its list is empty or could not be read", () => {
+    expect(harnessChatModelRefusal({ ...models(), models: [], source: "none" }, top().ref)).toContain(
+      "no models to choose from",
+    );
+    expect(harnessChatModelRefusal({ ...models(), models: [], source: "unreadable" }, top().ref)).toContain(
+      "cannot be read now",
+    );
   });
 });
 

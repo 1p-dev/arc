@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { harnessDefinition } from "../../canon/harnesses/index.js";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
@@ -187,6 +188,10 @@ describe("agents_list detail", () => {
       expect(main?.harness).toBeUndefined();
       expect(wanda?.harness).toEqual({
         id: "codex",
+        displayName: "Codex",
+        logo: harnessDefinition("codex").logo,
+        avatarTint: harnessDefinition("codex").avatarTint,
+        seeded: false,
         machine: null,
         home: playerOneWorkspaceDir("wanda"),
         account: "arc",
@@ -196,6 +201,7 @@ describe("agents_list detail", () => {
         model: null,
         models: [],
         mcpServers: [],
+        effort: null,
       });
     } finally {
       closePlayerOneDb();

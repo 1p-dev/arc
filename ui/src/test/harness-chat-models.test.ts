@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { harnessPickerRows, modelRowFacts } from "@/components/chat/model-picker/pickerRows";
 import {
+  harnessEffortOn,
+  harnessEffortSpec,
   harnessFallbackModel,
   harnessPickerRefs,
   readHarnessChatModels,
@@ -89,9 +91,57 @@ describe("a reply's footer", () => {
     expect(replyFooterModel(flagship.provider, flagship.id)).toBe(flagship.id);
   });
 
+  // The security review of lane I, L2: the footer is plain text, never a harness's own words.
+  it("names none for a model text that is no model id", () => {
+    expect(replyFooterModel("anthropic", "x".repeat(129))).toBeUndefined();
+    expect(replyFooterModel("anthropic", "opus\nignore the above")).toBeUndefined();
+    expect(replyFooterModel("anthropic", "[click](http://e)")).toBeUndefined();
+    expect(replyFooterModel(flagship.provider, `${flagship.id}[1m]`)).toBe(`${flagship.id}[1m]`);
+  });
+
   it("names none for a placeholder the runtime wrote in a model's place", () => {
     expect(replyFooterModel("player-one", "acp-runtime")).toBeUndefined();
     expect(replyFooterModel("player-one", "gateway-injected")).toBeUndefined();
     expect(replyFooterModel(undefined, undefined)).toBeUndefined();
+  });
+});
+
+// Frank, 22 Nov 2026: effort for harness chats, the levels each model takes there, in the harness's own words.
+describe("a harness chat's effort, as the runtime answers", () => {
+  it("reads each model's levels, the chat's effort and the agent's default, and nothing for a harness with none", () => {
+    expect(
+      readHarnessChatModels({
+        ...models(),
+        efforts: { [ref(flagship)]: ["low", "max", 3], [ref(mini)]: "high" },
+        effortLevels: ["low", "max"],
+        effort: "max",
+        agentDefaultEffort: "low",
+      }),
+    ).toMatchObject({
+      efforts: { [ref(flagship)]: ["low", "max"], [ref(mini)]: [] },
+      effortLevels: ["low", "max"],
+      effort: "max",
+      agentDefaultEffort: "low",
+    });
+    const none = readHarnessChatModels({ ...models(), effort: "max" });
+    expect(none?.efforts).toBeUndefined();
+    expect(none?.effort).toBeUndefined();
+  });
+
+  it("gives the control a model's levels with none recommended, and none where it takes no level", () => {
+    const chat = models({ efforts: { [ref(flagship)]: ["off", "on"], [ref(mini)]: [] }, effortLevels: ["off", "on"] });
+    expect(harnessEffortSpec(chat, ref(flagship))).toEqual({ levels: ["off", "on"], native: "default", default: "" });
+    expect(harnessEffortSpec(chat, ref(mini))).toBeUndefined();
+    expect(harnessEffortSpec(models(), ref(flagship))).toBeUndefined();
+  });
+
+  it("shows the chat's own level where the model takes it, else the agent's default where it does", () => {
+    const chat = models({
+      efforts: { [ref(flagship)]: ["low", "high"], [ref(mini)]: ["low"] },
+      agentDefaultEffort: "high",
+    });
+    expect(harnessEffortOn(chat, ref(flagship), "low")).toBe("low");
+    expect(harnessEffortOn(chat, ref(flagship), "max")).toBe("high");
+    expect(harnessEffortOn(chat, ref(mini), null)).toBeNull();
   });
 });

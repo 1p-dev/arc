@@ -8,7 +8,7 @@ import { openBoundaryFile } from "../infra/boundary-file-read.js";
 import { runCommandWithTimeout } from "../process/exec.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
 import { resolveUserPath } from "../utils.js";
-import { isHarnessAgent } from "./agent-harness/execution-kind.js";
+import { readHarnessAgentState } from "./agent-harness/execution-kind.js";
 import { resolveWorkspaceTemplateDir } from "./workspace-templates.js";
 
 export function resolveDefaultAgentWorkspaceDir(
@@ -416,8 +416,13 @@ export async function ensureAgentWorkspace(params: {
   // agent put there, and its harness reads only those, through the hand-over
   // (agents/agent-harness/home.ts). Seeded here, a home with only an AGENTS.md
   // looked fresh and got main's onboarding playbook (BOOTSTRAP.md) and a
-  // SENTRY.md on its first turn (Frank, 21 Nov 2026). Decided here, from its harness row, for every caller.
-  if (!params.ensureBootstrapFiles || params.agentId === FALLBACK_AGENT_ID || isHarnessAgent(params.agentId)) {
+  // SENTRY.md on its first turn (Frank, 21 Nov 2026). Decided here, from its harness row, for every caller;
+  // a row that cannot be read seeds nothing this turn (review L4).
+  if (
+    !params.ensureBootstrapFiles ||
+    params.agentId === FALLBACK_AGENT_ID ||
+    readHarnessAgentState(params.agentId) !== "ordinary"
+  ) {
     return { dir };
   }
 

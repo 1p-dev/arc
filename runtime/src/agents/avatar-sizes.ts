@@ -28,6 +28,14 @@ export const AGENT_PICTURE_MAX_EDGE = 1024;
 export const PEER_PICTURE_MAX_EDGE = 250;
 
 /**
+ * The longer side of a project's picture as it is kept. Project pictures are
+ * served at `/__avatars__/projects/`, which answers without sign-in, and they
+ * are drawn small, so they stay at the size that may leave the installation
+ * (see `PEER_PICTURE_MAX_EDGE`), whatever size the crop produced.
+ */
+export const PROJECT_PICTURE_MAX_EDGE = 250;
+
+/**
  * How a kept picture was made, recorded on its agent's card beside the digest
  * of what it was made from (`flowdown/runtime/agent-card-names.ts`).
  *

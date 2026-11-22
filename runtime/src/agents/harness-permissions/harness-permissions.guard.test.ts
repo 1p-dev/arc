@@ -99,14 +99,18 @@ const RULES_DEFINED_HERE = [
   "mainJobRunsIsolated",
   "patchReshapesJob",
   "harnessChangeTightens",
-  "harnessArcMcpReaches",
-  "isLoopbackMcpUrl",
   "harnessSessionHasArcMcp",
   "harnessFolderReachSettings",
   "harnessScopeVerdict",
 ];
 /** Names a rule had before it moved into the folder; they must not come back. */
-const RETIRED_NAMES = ["cronJobCreatingSession", "sessionInputTargetRefusal"];
+const RETIRED_NAMES = [
+  "cronJobCreatingSession",
+  "sessionInputTargetRefusal",
+  // Arc's MCP reaches every harness everywhere since lane L; there is no route to check and no loopback address.
+  "harnessArcMcpReaches",
+  "isLoopbackMcpUrl",
+];
 /** The folder-reach hardening's own settings, written only by `computer.ts`'s `harnessFolderReachSettings`. */
 const SETTING_LITERALS = ["allowUnsandboxedCommands", "disableAllHooks"];
 /** The one module that may build an origin-only stamp; every hop uses the paired `turnProvenanceStamp`. */

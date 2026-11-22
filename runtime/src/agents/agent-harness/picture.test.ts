@@ -84,7 +84,10 @@ describe("a harness agent's picture", () => {
   });
 
   it("is none for a harness with no SVG mark, or a copy that is missing", async () => {
-    expect(await composeHarnessPicture("pi", assets)).toEqual({ ok: false, reason: "no_mark" });
+    expect(await composeHarnessPicture("opencode", assets)).toEqual({
+      ok: false,
+      reason: "no_mark",
+    });
     expect(await composeHarnessPicture("gemini", assets)).toEqual({ ok: false, reason: "no_mark" });
     expect(await composeHarnessPicture("claude", path.join(assets, "nowhere"))).toMatchObject({
       ok: false,

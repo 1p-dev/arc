@@ -31,7 +31,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createAvatar } from "@dicebear/core";
 import * as notionists from "@dicebear/notionists";
-import { AVATAR_IMMUTABLE_CACHE_CONTROL, AVATAR_VERSION_PARAM } from "./avatar-cache.js";
+import { AVATAR_IMMUTABLE_CACHE_CONTROL, AVATAR_SVG_SECURITY_HEADERS, AVATAR_VERSION_PARAM } from "./avatar-cache.js";
 
 export const GENERATED_AVATAR_URL_PREFIX = "/__avatars__/generated";
 
@@ -151,8 +151,7 @@ export function handleGeneratedAvatarRequest(req: IncomingMessage, res: ServerRe
     "Content-Length": body.length,
     "Cache-Control":
       version === GENERATED_AVATAR_VERSION ? AVATAR_IMMUTABLE_CACHE_CONTROL : STALE_VERSION_CACHE_CONTROL,
-    "Content-Security-Policy": "default-src 'none'",
-    "X-Content-Type-Options": "nosniff",
+    ...AVATAR_SVG_SECURITY_HEADERS,
   });
   res.end(method === "HEAD" ? undefined : body);
   return true;

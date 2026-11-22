@@ -35,13 +35,15 @@
  * - `computer.ts`: whether a session runs on its paired computer, with which
  *   reach, and what else holds a `folder` session to its folder
  *   (`harnessFolderReachSettings`).
- * - `arc-mcp.ts`: where Arc's own MCP may reach a session (only over ACP on a
- *   computer, Pi only on Arc's settings home) and where its credential may go
- *   (this machine's loopback route only), and whether a session has it now.
+ * - `arc-mcp.ts`: whether a session has Arc's own MCP now (every harness has it,
+ *   here and on a paired computer, while its credential lives).
  * - `approvals.ts`: how the harness's own approval prompts are answered.
  * - `tools.ts`: the tools its session MCP never serves, and as whom it serves
  *   the rest.
  * - `mcp-servers.ts`: who may give it which MCP server.
+ * - `projects.ts`: what being in a project lets it change there: a project's
+ *   knowledge connections and a shared Fold source only through a `manage`
+ *   link (`harnessProjectChangeRefusal`).
  *
  * Every door that asks it:
  *
@@ -75,9 +77,6 @@
  *   `harnessToolDoorLimits`, `harnessToolServed`.
  * - `acp/harness-client/delivery.ts`: `harnessReachModeApplies`,
  *   `harnessFolderReachSettings`.
- * - `acp/harness-client/arc-mcp.ts`, `acp/harness-client/session-facts.ts`:
- *   `harnessArcMcpReaches`, `isLoopbackMcpUrl`, for what a session's Arc MCP
- *   is and where its credential goes.
  * - `acp/harness-client/runtime.ts`, `agents/agent-harness/hand-over.ts`:
  *   `harnessSessionHasArcMcp`, for what a session is told of Arc's tools;
  *   `agents/acp-restart-relay.ts`, for whether a harness started with a task
@@ -91,6 +90,9 @@
  *   `jobTargetRefusal`, `makerStampAfterEdit`, `parentJobsAfterEdit`,
  *   `patchReshapesJob`, as a job is made or edited.
  * - `gateway/server-cron.ts`: `mainJobRunsIsolated`, as a main job fires.
+ * - `context-connections/default-service.ts`,
+ *   `knowledge/fold-sources/default-service.ts`: `harnessProjectChangeRefusal`,
+ *   which their services ask before every changing action.
  *
  * Enforced by the service that owns the data, and so not here (AGENTS.md: a
  * permission is enforced in the service that owns the data): the Vault's grant
@@ -105,7 +107,7 @@
  */
 
 export { decideHarnessPermission, type PermissionDecision, type PermissionOptionView } from "./approvals.js";
-export { harnessArcMcpReaches, harnessSessionHasArcMcp, isLoopbackMcpUrl } from "./arc-mcp.js";
+export { harnessSessionHasArcMcp } from "./arc-mcp.js";
 export {
   checkHarnessComputer,
   harnessFolderReachSettings,
@@ -150,6 +152,7 @@ export {
   scheduledJobMaker,
   type ScheduledMakerDeps,
 } from "./scheduled.js";
+export { harnessProjectChangeRefusal, type HarnessProjectFacts } from "./projects.js";
 export { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "./session.js";
 export {
   harnessChangeTightens,

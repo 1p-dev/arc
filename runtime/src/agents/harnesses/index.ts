@@ -3,7 +3,7 @@
  * definition (`canon/harnesses/`). Extensions reach it through the plugin SDK (`plugin-sdk/acp-runtime`).
  */
 export { harnessBehaviour } from "./behaviour.js";
-export type { EndpointSettingsInput, HarnessBehaviour } from "./types.js";
+export type { EndpointSettingsHome, EndpointSettingsInput, HarnessBehaviour } from "./types.js";
 export {
   harnessEndpointArcModelName,
   harnessEndpointModelValue,

@@ -3,9 +3,9 @@
  * `teammate` start (`team-chat/start-harness.ts`). The session is a persistent
  * chat under its starter, linked to it as a webchat child is (`spawnedBy`, the
  * starter's `childSessionKeys`), in the starter's project, and never bound to
- * the starter's channel thread or delivering to it: its last message reaches
- * the starter by the parent relay (`acp-spawn-parent-stream.ts`), and its
- * reports by `manager_respond`.
+ * the starter's channel thread or delivering to it: it reports by
+ * `manager_respond`, and the parent relay (`acp-spawn-parent-stream.ts`) tells
+ * the starter only of a failure or a timeout.
  *
  * Who may start one is the harness rules' (`harness-permissions/`): the
  * requester is still registered and not sandboxed, ACP is on, and the harness
@@ -24,7 +24,6 @@ import { chooseSessionHarnessModel } from "../acp/control-plane/manager.runtime-
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
-import { harnessDefinition } from "../canon/harnesses/index.js";
 import { loadConfig } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionEntry, resolveStorePath, SessionStore, type SessionEntry } from "../config/sessions.js";
@@ -46,7 +45,6 @@ import { ensureAcpSpawnCwd } from "./acp-spawn-cwd.js";
 import { resolveAcpSpawnStreamLogPath, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
 import { resolveHarnessAgentTarget } from "./agent-harness/start-target.js";
 import {
-  harnessSessionHasArcMcp,
   harnessSpawnRequesterRefusal,
   isAcpEnabledByPolicy,
   resolveAcpAgentPolicyError,
@@ -81,6 +79,8 @@ export type SpawnAcpParams = {
   cwd?: string;
   /** The model the harness runs on, already checked by the caller; absent, its row's or its harness route's. */
   model?: string;
+  /** The effort it runs at, already checked by the caller; absent, its harness's own. */
+  effort?: string;
 };
 
 export type SpawnAcpContext = {
@@ -197,6 +197,7 @@ async function initializeAcpSpawnRuntime(params: {
   acpAgentId: string;
   cwd?: string;
   model?: string;
+  effort?: string;
 }): Promise<AcpSpawnInitializedRuntime> {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.targetAgentId,
@@ -227,6 +228,7 @@ async function initializeAcpSpawnRuntime(params: {
     mode: "persistent",
     cwd: params.cwd,
     ...(params.model ? { model: params.model } : {}),
+    ...(params.effort ? { effort: params.effort } : {}),
     backendId: params.cfg.acp?.backend,
   });
 
@@ -466,6 +468,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       acpAgentId,
       cwd: spawnCwd,
       model: requestedModel,
+      ...(params.effort ? { effort: params.effort } : {}),
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
     modelNotice = await spawnModelNotice(cfg, initializedSession.initialized);
@@ -487,9 +490,8 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   let childRunId: string = childIdem;
   const streamLogPath = parentSessionKey ? resolveAcpSpawnStreamLogPath({ childSessionKey: sessionKey }) : undefined;
   // What the runtime tells the starter of the first task: a failure or a
-  // timeout, and the last message only of a harness without Arc's MCP, which
-  // has no other way to answer. Registered before the dispatch so a fast end
-  // is not missed.
+  // timeout; the harness answers for itself on Arc's MCP. Registered before
+  // the dispatch so a fast end is not missed.
   const startParentRelay = (runId: string) =>
     parentSessionKey
       ? startAcpSpawnParentStreamRelay({
@@ -498,12 +500,6 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
           childSessionKey: sessionKey,
           agentId: targetAgentId,
           logPath: streamLogPath,
-          reportsItself: () =>
-            harnessSessionHasArcMcp({
-              sessionKey,
-              definition: harnessDefinition(acpAgentId),
-              onComputer: target.machine !== null,
-            }),
         })
       : undefined;
   const parentRelay = startParentRelay(childIdem);

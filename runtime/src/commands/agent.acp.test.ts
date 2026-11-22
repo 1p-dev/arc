@@ -92,6 +92,8 @@ function mockConfigWithAcpOverrides(
   loadConfigSpy.mockReturnValue(cfg);
 }
 
+type SessionEntryShape = { modelOverride?: string; acp?: { runtimeOptions?: { model?: string } } };
+
 function writeAcpSessionStore(storePath: string, agent = "codex", extra: Record<string, unknown> = {}) {
   const sessionKey = `agent:${agent}:acp:test`;
   fs.mkdirSync(path.dirname(storePath), { recursive: true });
@@ -445,6 +447,28 @@ describe("agentCommand ACP runtime routing", () => {
     });
   });
 
+  // The security review of lane I, L1: a directive-only /model on the agent RPC wrote Arc's pin, unchecked, and the
+  // harness kept its model.
+  it("a directive-only /model on a harness chat goes through the harness write", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      const runTurn = vi.fn(async () => {});
+      mockAcpManager({ runTurn });
+      await agentCommand(
+        { message: "/model openai/gpt-x", sessionKey: "agent:codex:acp:test", printReply: true },
+        runtime,
+      );
+      expect(runTurn).not.toHaveBeenCalled();
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, SessionEntryShape>;
+      expect(persistedStore["agent:codex:acp:test"]?.modelOverride).toBeUndefined();
+      expect(persistedStore["agent:codex:acp:test"]?.acp?.runtimeOptions?.model).toBeUndefined();
+      const logged = vi
+        .mocked(runtime.log)
+        .mock.calls.map(([first]) => String(first))
+        .join("\n");
+      expect(logged).toContain("openai/gpt-x is not one of the models");
+    });
+  });
+
   it("keeps the placeholder on a reply whose model nothing knows, which the footer shows as none", async () => {
     await withAcpSessionEnvInfo(async ({ storePath }) => {
       await runAcpTurnWithTextDeltas({ chunks: ["ACP_OK"] });
@@ -779,7 +803,9 @@ describe("agentCommand ACP runtime routing", () => {
       });
     });
 
-    it("still tells the manager of a turn that finished, with its answer", async () => {
+    // Every harness has Arc's MCP everywhere (lane L), so a finished turn's answer is the harness's to send, with
+    // `manager_respond` or `teammate`: nothing is brought for it, and its end is not marked cut short.
+    it("tells nothing of a turn that finished either, which the harness answers for itself", async () => {
       await withAcpSessionEnv(async () => {
         const runTurn = createRunTurnFromTextDeltas(["Slept and done."]);
         mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
@@ -789,9 +815,7 @@ describe("agentCommand ACP runtime routing", () => {
         } finally {
           ends.stop();
         }
-        expect(relayed()).toHaveLength(1);
-        expect(relayed()[0]?.input.text).toContain("codex run completed.");
-        expect(relayed()[0]?.input.text).toContain("Slept and done.");
+        expect(relayed()).toEqual([]);
         expect(ends.data).toEqual([expect.not.objectContaining({ cutShort: true })]);
       });
     });

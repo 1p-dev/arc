@@ -1,6 +1,6 @@
 ---
 name: machines-sidekick
-description: "Run a coding harness (Claude Code, Codex, Kimi Code, OpenCode, Pi) on the operator's own computer, PC, Mac, laptop or Linux server paired through Sidekick, or do heavy work there: choose the computer with enough memory from machines list, add it as a machine, check what the harness needs there and install it with the operator's ok, have the operator set a harness agent's machine to that computer on its page, take a seat, start the harness agent with teammate, check one turn, and end it. Load from machines before you start anything on a paired computer."
+description: "Run a coding harness (Claude Code, Codex, Kimi Code, OpenCode) on the operator's own computer, PC, Mac, laptop or Linux server paired through Sidekick, or do heavy work there: choose the computer with enough memory from machines list, add it as a machine, check what the harness needs there and install it with the operator's ok, have the operator set a harness agent's machine to that computer on its page, take a seat, start the harness agent with teammate, check one turn, and end it. Load from machines before you start anything on a paired computer."
 parent: machines
 tier: deferred
 tags: [machines, sidekick, paired computer, my computer, my pc, my mac, laptop, desktop, windows, macos, linux, wsl, harness, harness agent, install harness, run harness, test harness, claude-code, codex, kimi, kimi-code, opencode, pi, heavy work, test suite, remote machine]
@@ -32,15 +32,15 @@ A computer the operator paired through Sidekick (their PC, Mac or Linux server) 
 Check in that computer's own shell (`command -v node npx kimi pi`) and write what you found with `machines update`. Each harness's setup skill, under "On a paired computer", says what it needs there:
 
 - **Claude Code and OpenCode** come through `npx`, so Node 18 or later with `npx` on the PATH is all; Claude Code with `folder` reach also needs bubblewrap on Linux (`command -v bwrap`).
-- **Codex** comes through `npx` too, and **Kimi Code** and **Pi** are installed there. These three read Arc's endpoint from settings Arc writes on this installation, so on another computer they run only on their own login, which the person signs in there; the agent's account is then **Its own login**.
-- **Reach:** with `folder` reach a harness runs in its own sandbox there, which Claude Code and Codex have; Kimi Code, OpenCode and Pi run there only with `computer` reach, the operator's yes, which runs a harness without a sandbox.
+- **Codex** comes through `npx` too, and **Kimi Code** is installed there. On Arc's account Arc writes the settings Codex and Kimi Code read Arc's endpoint from into its own folder on that computer (`~/.player-one/harnesses`) before each start; on **Its own login** the person signs the harness in there.
+- **Reach:** with `folder` reach a harness runs in its own sandbox there, which Claude Code and Codex have; Kimi Code and OpenCode run there only with `computer` reach, the operator's yes, which runs a harness without a sandbox.
 - **This installation needs a public address,** since the harness calls its models there.
 
 Installing changes the person's computer, so ask before you install, in a line naming what and where, and use the official installer from the harness's setup skill. An installer that adds itself to PATH does so for new shells only. Look too for a provider or login the harness already has there and tell the person, so nobody is surprised by what it bills.
 
 ## 3. The harness agent
 
-The machine and `computer` reach are the operator's to set, never an agent's. Ask the operator, in a line, which harness agent should run on that computer, or make one first (`acp-router`: `agent_create` with `harness: { name }`) and ask them to set its machine on its page, with its reach and, for Codex, Kimi Code and Pi, its own login. `oc_agents_list` then shows the computer as the agent's `harness.machine`.
+The machine and `computer` reach are the operator's to set, never an agent's. Ask the operator, in a line, which harness agent should run on that computer, or make one first (`acp-router`: `agent_create` with `harness: { name }`) and ask them to set its machine on its page, with its reach. `oc_agents_list` then shows the computer as the agent's `harness.machine`.
 
 ## 4. Start it, and check one turn first
 
@@ -48,7 +48,7 @@ The machine and `computer` reach are the operator's to set, never an agent's. As
 2. Start the agent with `teammate` start, naming it by `agentId` and leaving `folder` out: a session there starts in its own folder on that computer, and from there it goes where the work is.
 3. Before real work, one turn: a message such as "Reply with the single word pong". It proves the computer, the adapter, the account and the model at once.
 
-Each refusal is a sentence that says what to change: the computer is not connected (ask the person to open Sidekick), its Sidekick is too old for harnesses (ask them to update it), it is not in Full access, it runs Windows, the agent has `folder` reach and the harness has no sandbox there, a Codex, Kimi Code or Pi agent is on Arc's provider, or this installation has no public address. An answer that no account can serve means the harness's list on Admin > Harnesses has no account for its model's provider (OpenCode's and Pi's lists start empty), which the operator adds (`ui-harnesses`).
+Each refusal is a sentence that says what to change: the computer is not connected (ask the person to open Sidekick), its Sidekick is too old for harnesses (ask them to update it), it is not in Full access, it runs Windows, the agent has `folder` reach and the harness has no sandbox there, its Sidekick cannot carry Arc's MCP for a harness other than Claude Code (ask them to update it), or this installation has no public address. An answer that no account can serve means the harness's list on Admin > Harnesses has no account for its model's provider (OpenCode's list starts empty), which the operator adds (`ui-harnesses`).
 
 ## 5. End it
 

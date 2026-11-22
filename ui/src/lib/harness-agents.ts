@@ -13,6 +13,14 @@
 export type AgentHarness = {
   /** The harness's id, such as "claude" or "codex". */
   id: string;
+  /** The harness's name as the pages say it, from the runtime's definition: no page keeps a table of harnesses. */
+  displayName: string;
+  /** Where the UI serves the harness's mark from (a path under its public folder), when the harness has one. */
+  logo?: string;
+  /** The colour its picture is composed on (`#rrggbb`), when it is composed from a mark: a card draws the picture whole on it. */
+  avatarTint?: string;
+  /** One of the two agents every installation has, which cannot be deleted. */
+  seeded: boolean;
   /** A machine's name, or null for this installation. */
   machine: string | null;
   /** Its home on this installation, absolute, where its sessions start; absent when it runs on a paired computer. */
@@ -25,7 +33,17 @@ export type AgentHarness = {
   model: string | null;
   models: string[];
   mcpServers: string[];
+  /** Its default reasoning effort, in its harness's own words, or null for its harness's own; absent from an older runtime. */
+  effort?: string | null;
 };
+
+/**
+ * The line under a harness agent's name on its gallery card, where an ordinary agent shows its domain: what it runs on
+ * (its harness's name, from the roster) and, when that is a computer paired through Sidekick, which one.
+ */
+export function harnessCardLine(harness: Pick<AgentHarness, "displayName" | "machine">): string {
+  return harness.machine ? `${harness.displayName} \u00b7 ${harness.machine}` : harness.displayName;
+}
 
 const harnessByAgent = new Map<string, string>();
 
@@ -40,6 +58,11 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
     Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
   return {
     id: row.id,
+    // A harness Arc does not define is still named by its id.
+    displayName: typeof row.displayName === "string" && row.displayName ? row.displayName : row.id,
+    ...(typeof row.logo === "string" && row.logo ? { logo: row.logo } : {}),
+    ...(typeof row.avatarTint === "string" && /^#[0-9a-f]{6}$/iu.test(row.avatarTint) ? { avatarTint: row.avatarTint } : {}),
+    seeded: row.seeded === true,
     machine: typeof row.machine === "string" ? row.machine : null,
     ...(typeof row.home === "string" && row.home ? { home: row.home } : {}),
     account: row.account,
@@ -48,6 +71,7 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
     model: typeof row.model === "string" ? row.model : null,
     models: names(row.models),
     mcpServers: names(row.mcpServers),
+    ...(typeof row.effort === "string" && row.effort ? { effort: row.effort } : {}),
   };
 }
 

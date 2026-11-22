@@ -23,22 +23,72 @@ describe("one definition per harness", () => {
     }
   });
 
+  it("describes each harness in one or two plain sentences, with nothing about models or how Arc runs it", () => {
+    for (const id of HARNESS_IDS) {
+      const { description } = harnessDefinition(id);
+      expect(description, id).toMatch(/^[A-Z].*\.$/u);
+      expect(description, id).not.toContain("\n");
+      expect(description.length, id).toBeLessThanOrEqual(220);
+      expect(description.split(/(?<=\.) /u).length, id).toBeLessThanOrEqual(3);
+      // Every harness takes its models from the agent's allowed list, so model choice is no difference between them.
+      expect(description, id).not.toMatch(/\bmodels?\b/iu);
+      expect(description, id).not.toMatch(/own folder|in Arc\b/iu);
+    }
+    // No two harnesses are told apart by the same words.
+    expect(new Set(HARNESS_IDS.map((id) => harnessDefinition(id).description)).size).toBe(HARNESS_IDS.length);
+  });
+
   it("signs each harness in its one way", () => {
     expect(Object.fromEntries(HARNESS_IDS.map((id) => [id, HARNESSES[id].login.kind]))).toEqual({
       claude: "canonical-oauth",
       codex: "canonical-oauth",
       kimi: "native-login",
       opencode: "native-login",
-      pi: "native-login",
       gemini: "vault-binding",
     });
     expect(HARNESS_IDS.filter(isCanonicalLoginHarness)).toEqual(["claude", "codex"]);
   });
 
+  // Frank, 22 Nov 2026: effort for harness agents, each harness's way read from its adapter, never named in shared code.
+  it("says how each harness takes effort: its ACP option's id, the levels it takes, and whether Arc's endpoint gets it", () => {
+    const effort = Object.fromEntries(HARNESS_IDS.map((id) => [id, HARNESSES[id].effort]));
+    expect(effort).toEqual({
+      claude: {
+        via: "acp-option",
+        id: "effort",
+        levels: ["low", "medium", "high", "xhigh", "max"],
+        throughEndpoint: true,
+      },
+      codex: {
+        via: "acp-option",
+        id: "reasoning_effort",
+        levels: ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
+        throughEndpoint: true,
+        default: "high",
+      },
+      kimi: { via: "acp-option", id: "thinking", levels: ["off", "on"], throughEndpoint: false },
+      opencode: { via: "acp-option", id: "effort", levels: [], throughEndpoint: false },
+      pi: {
+        via: "acp-option",
+        id: "thought_level",
+        levels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+        throughEndpoint: false,
+      },
+      gemini: { via: "none" },
+    });
+    // A default is one of the levels it takes, or there is none.
+    for (const id of HARNESS_IDS) {
+      const way = HARNESSES[id].effort;
+      if (way.via === "acp-option" && way.default) {
+        expect(way.levels, id).toContain(way.default);
+      }
+    }
+  });
+
   it("refuses a stale Vault binding for a harness on Arc's canonical login, and only for one", () => {
     expect(harnessAllowsVaultBinding("claude")).toBe(false);
     expect(harnessAllowsVaultBinding(" Codex ")).toBe(false);
-    for (const name of ["pi", "opencode", "gemini", "kimi", "custom", undefined]) {
+    for (const name of ["opencode", "gemini", "kimi", "custom", undefined]) {
       expect(harnessAllowsVaultBinding(name)).toBe(true);
     }
   });
@@ -76,8 +126,10 @@ describe("one definition per harness", () => {
   });
 
   it("lists the harnesses routed through Arc's endpoint in words a tool can say", () => {
-    expect(ENDPOINT_HARNESS_IDS).toEqual(["claude", "codex", "kimi", "opencode", "pi"]);
-    expect(harnessRoster(["claude", "codex", "pi"])).toBe("claude (Claude Code), codex (Codex) or pi (Pi)");
+    expect(ENDPOINT_HARNESS_IDS).toEqual(["claude", "codex", "kimi", "opencode"]);
+    expect(harnessRoster(["claude", "codex", "opencode"])).toBe(
+      "claude (Claude Code), codex (Codex) or opencode (OpenCode)",
+    );
     expect(harnessRoster(["kimi", "opencode"], "ids")).toBe("kimi or opencode");
   });
 
@@ -97,15 +149,14 @@ describe("one definition per harness", () => {
     expect(HARNESS_IDS.filter((id) => HARNESSES[id].acp.process === "shared")).toEqual(["claude"]);
   });
 
-  it("gives each harness Arc's MCP by a route its adapter takes", () => {
+  it("gives every harness Arc's MCP by a route its adapter takes", () => {
     expect(HARNESS_IDS.filter((id) => HARNESSES[id].mcp.overAcp)).toEqual(["claude"]);
     expect(Object.fromEntries(HARNESS_IDS.map((id) => [id, HARNESSES[id].mcp.arcMcp]))).toEqual({
       claude: "over-acp",
       codex: "stdio-bridge",
       kimi: "stdio-bridge",
-      opencode: "http",
-      pi: "settings-home",
-      gemini: "none",
+      opencode: "stdio-bridge",
+      gemini: "stdio-bridge",
     });
     for (const id of HARNESS_IDS) {
       const definition = HARNESSES[id];
@@ -113,20 +164,13 @@ describe("one definition per harness", () => {
       if (mcp.arcMcp === "over-acp") {
         expect(mcp.overAcp, id).toBe(true);
       }
-      if (mcp.arcMcp === "http") {
-        expect(mcp.transports, id).toContain("http");
-      }
-      if (mcp.arcMcp === "over-acp" || mcp.arcMcp === "http" || mcp.arcMcp === "stdio-bridge") {
-        expect(mcp.quirks, id).not.toContain("ignores-session-mcp-servers");
+      if (mcp.arcMcp === "stdio-bridge") {
+        // The bridge's relay is the session's because its process is: a shared adapter would share one relay.
+        expect(definition.acp.process, id).toBe("per-session");
       }
       if (definition.acp.serverPasswordEnv) {
         // The password goes in the session's own process environment, which a shared adapter does not have.
         expect(definition.acp.process, id).toBe("per-session");
-      }
-      if (mcp.arcMcp === "settings-home") {
-        // Its MCP config is a file in a settings home Arc writes: only a harness routed through Arc's endpoint has one.
-        expect(definition.endpoint?.settingsProvider, id).toBeTruthy();
-        expect(definition.settings.homeEnv, id).toBeTruthy();
       }
     }
   });

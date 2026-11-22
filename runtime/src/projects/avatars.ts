@@ -2,6 +2,9 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as nodePath from "node:path";
+import { AVATAR_NOSNIFF_HEADERS, AVATAR_SVG_SECURITY_HEADERS } from "../agents/avatar-cache.js";
+import { PROJECT_PICTURE_MAX_EDGE } from "../agents/avatar-sizes.js";
+import { encodeAvatarWebp } from "../branding/transcode.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getProject, updateProject, type Project, type ProjectAvatar } from "./store.js";
 
@@ -10,12 +13,19 @@ const PROJECT_ICON_CACHE_DIRNAME = "project-icon-cache";
 const PROJECT_AVATAR_MAX_BYTES = 2 * 1024 * 1024;
 const PROJECT_ID_PATTERN = /^[a-zA-Z0-9-]{1,128}$/;
 const ICON_REF_PATTERN = /^(mdi|ph|tabler):([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const PROJECT_ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable";
 const ICONIFY_API = "https://api.iconify.design";
 const ICON_SEARCH_LIMIT = 48;
-const PROJECT_ASSET_CORS_HEADERS = {
+/**
+ * On every answer under `/__avatars__/projects` and `/__avatars__/project-icons`:
+ * the CORS headers the Projects page needs, and `nosniff`, so the declared type
+ * is the one a browser uses.
+ */
+const PROJECT_ASSET_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, PUT, OPTIONS",
   "Access-Control-Allow-Headers": "Authorization, Content-Type",
+  ...AVATAR_NOSNIFF_HEADERS,
 } as const;
 
 const POPULAR_ICON_REFS = [
@@ -141,6 +151,23 @@ function validateAvatarImage(buffer: Buffer): void {
   }
 }
 
+/**
+ * A project picture as it is kept: the bytes checked to be a WebP within the
+ * cap, then decoded and written again at no more than `PROJECT_PICTURE_MAX_EDGE`,
+ * turned upright. What was sent is never stored as sent: a trailing payload, a
+ * picture that claims a huge canvas, and a photo's EXIF and GPS tags do not
+ * survive the re-encode, and bytes that do not decode are refused. The route
+ * answers without sign-in, so what it serves is a picture this runtime made.
+ */
+async function encodeProjectAvatar(buffer: Buffer): Promise<Buffer> {
+  validateAvatarImage(buffer);
+  try {
+    return await encodeAvatarWebp(buffer, PROJECT_PICTURE_MAX_EDGE);
+  } catch {
+    throw new Error("invalid_project_avatar_image");
+  }
+}
+
 async function readFileOrNull(file: string): Promise<Buffer | null> {
   try {
     return await fs.readFile(file);
@@ -163,10 +190,10 @@ export async function installProjectAvatarImage(projectIdValue: string, data: Bu
   if (!existing) {
     throw new Error("project_not_found");
   }
-  validateAvatarImage(data);
+  const encoded = await encodeProjectAvatar(data);
   const file = projectAvatarImagePath(projectId);
   const previous = await readFileOrNull(file);
-  await writeAtomic(file, data);
+  await writeAtomic(file, encoded);
   try {
     const project = updateProject(projectId, {
       avatar: { kind: "image", value: avatarRevision() },
@@ -319,11 +346,10 @@ export async function installImportedProjectAvatar(
   sourceFile: string,
   targetProjectId: string,
 ): Promise<() => Promise<void>> {
-  const data = await fs.readFile(sourceFile);
-  validateAvatarImage(data);
+  const encoded = await encodeProjectAvatar(await fs.readFile(sourceFile));
   const destination = projectAvatarImagePath(targetProjectId);
   const previous = await readFileOrNull(destination);
-  await writeAtomic(destination, data);
+  await writeAtomic(destination, encoded);
   return async () => {
     if (previous) {
       await writeAtomic(destination, previous);
@@ -333,14 +359,20 @@ export async function installImportedProjectAvatar(
   };
 }
 
-function sendBuffer(res: ServerResponse, contentType: string, data: Buffer, cacheControl: string): void {
+/** An asset's answer: its headers, and its body unless the request was a HEAD. */
+function sendAsset(
+  res: ServerResponse,
+  method: string | undefined,
+  asset: { contentType: string; data: Buffer; extraHeaders?: Record<string, string> },
+): void {
   res.writeHead(200, {
-    ...PROJECT_ASSET_CORS_HEADERS,
-    "Content-Type": contentType,
-    "Content-Length": data.length,
-    "Cache-Control": cacheControl,
+    ...PROJECT_ASSET_HEADERS,
+    ...asset.extraHeaders,
+    "Content-Type": asset.contentType,
+    "Content-Length": asset.data.length,
+    "Cache-Control": PROJECT_ASSET_CACHE_CONTROL,
   });
-  res.end(data);
+  res.end(method === "HEAD" ? undefined : asset.data);
 }
 
 async function readAvatarBody(req: IncomingMessage): Promise<Buffer> {
@@ -364,7 +396,7 @@ async function readAvatarBody(req: IncomingMessage): Promise<Buffer> {
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   const data = Buffer.from(JSON.stringify(payload));
   res.writeHead(status, {
-    ...PROJECT_ASSET_CORS_HEADERS,
+    ...PROJECT_ASSET_HEADERS,
     "Content-Type": "application/json; charset=utf-8",
     "Content-Length": data.length,
     "Cache-Control": "no-store",
@@ -388,7 +420,7 @@ export async function handleProjectAvatarHttpRequest(
   if (avatarMatch) {
     const projectId = avatarMatch[1];
     if (req.method === "OPTIONS") {
-      res.writeHead(204, PROJECT_ASSET_CORS_HEADERS);
+      res.writeHead(204, PROJECT_ASSET_HEADERS);
       res.end();
       return true;
     }
@@ -409,20 +441,10 @@ export async function handleProjectAvatarHttpRequest(
       }
       const data = await readProjectAvatarImage(projectId);
       if (!data) {
-        res.writeHead(404, PROJECT_ASSET_CORS_HEADERS).end();
+        res.writeHead(404, PROJECT_ASSET_HEADERS).end();
         return true;
       }
-      if (req.method === "HEAD") {
-        res.writeHead(200, {
-          ...PROJECT_ASSET_CORS_HEADERS,
-          "Content-Type": "image/webp",
-          "Content-Length": data.length,
-          "Cache-Control": "public, max-age=31536000, immutable",
-        });
-        res.end();
-      } else {
-        sendBuffer(res, "image/webp", data, "public, max-age=31536000, immutable");
-      }
+      sendAsset(res, req.method, { contentType: "image/webp", data });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       api.logger.warn(`[project-avatar] request failed: ${message}`);
@@ -438,7 +460,7 @@ export async function handleProjectAvatarHttpRequest(
     return false;
   }
   if (req.method === "OPTIONS") {
-    res.writeHead(204, PROJECT_ASSET_CORS_HEADERS);
+    res.writeHead(204, PROJECT_ASSET_HEADERS);
     res.end();
     return true;
   }
@@ -450,20 +472,15 @@ export async function handleProjectAvatarHttpRequest(
     const iconRef = `${iconMatch[1]}:${iconMatch[2]}`;
     await ensureProjectIconAssets([iconRef]);
     const data = await fs.readFile(projectIconPath(iconRef));
-    if (req.method === "HEAD") {
-      res.writeHead(200, {
-        ...PROJECT_ASSET_CORS_HEADERS,
-        "Content-Type": "image/svg+xml; charset=utf-8",
-        "Content-Length": data.length,
-        "Cache-Control": "public, max-age=31536000, immutable",
-      });
-      res.end();
-    } else {
-      sendBuffer(res, "image/svg+xml; charset=utf-8", data, "public, max-age=31536000, immutable");
-    }
+    // An SVG is a document: it carries the policy the generated faces carry, so one opened as a page loads and runs nothing.
+    sendAsset(res, req.method, {
+      contentType: "image/svg+xml; charset=utf-8",
+      data,
+      extraHeaders: AVATAR_SVG_SECURITY_HEADERS,
+    });
   } catch (error) {
     api.logger.warn(`[project-icon] serve failed: ${error instanceof Error ? error.message : String(error)}`);
-    res.writeHead(404, PROJECT_ASSET_CORS_HEADERS).end();
+    res.writeHead(404, PROJECT_ASSET_HEADERS).end();
   }
   return true;
 }

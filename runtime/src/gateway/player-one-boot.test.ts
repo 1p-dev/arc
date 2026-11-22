@@ -160,6 +160,7 @@ vi.mock("../agents/registry/profiles.js", () => ({
 }));
 vi.mock("../agents/registry/builtin-profiles.js", () => ({ BUILTIN_PROFILES: [] }));
 vi.mock("../agents/agent-registry.js", () => ({
+  genericProfileStrengths: (domain: string) => `Specialist in ${domain} tasks.`,
   listPersistedAgentProfiles: stepMocks.step("profiles-load", []),
   writeAgentProfile: vi.fn(),
 }));

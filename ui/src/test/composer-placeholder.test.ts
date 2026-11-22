@@ -48,6 +48,8 @@ describe("composer placeholder", () => {
 describe("who a harness chat's composer speaks to", () => {
   const harness: AgentHarness = {
     id: "claude",
+    displayName: "Claude Code",
+    seeded: false,
     machine: null,
     account: "arc",
     reach: "folder",

@@ -15,7 +15,13 @@ import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 export type HarnessComputerPlan = { name: string; nodeId: string; reach: "folder" | "computer" };
 
 /** What the gateway knows about the computer now. */
-export type HarnessComputerFacts = { connected: boolean; platform?: string; displayName?: string };
+export type HarnessComputerFacts = {
+  connected: boolean;
+  platform?: string;
+  displayName?: string;
+  /** Its Sidekick carries a relay socket beside a process stream (`sidekick.process:relay`), which Arc's bridge needs. */
+  relay?: boolean;
+};
 
 export type HarnessComputerVerdict = { ok: true; reach: "folder" | "computer" } | { ok: false; error: string };
 
@@ -54,6 +60,14 @@ export function checkHarnessComputer(params: {
     return {
       ok: false,
       error: `${definition.displayName} cannot start on ${name} yet: on Windows its adapter starts through cmd.exe, which Sidekick never runs a harness through. Choose a Linux or macOS computer, or this installation, for ${agentId}.`,
+    };
+  }
+  // Arc's MCP reaches every harness there, or the harness does not start there (Frank, 21 Nov 2026: "they should ALL
+  // be working the same way or they're not working"): a bridged harness needs Sidekick to carry its relay.
+  if (definition.mcp.arcMcp === "stdio-bridge" && facts.relay !== true) {
+    return {
+      ok: false,
+      error: `Sidekick on ${name} is too old to give ${definition.displayName} Arc's tools there, so it was not started. Update Sidekick on ${name}, then send again.`,
     };
   }
   if (computer.reach === "computer") {

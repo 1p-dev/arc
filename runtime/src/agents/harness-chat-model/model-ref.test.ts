@@ -48,14 +48,12 @@ describe("a harness's model name, as a catalogue ref", () => {
 
   it("reads a qualified id behind a harness's settings provider, as its definition names it", () => {
     const model = named();
-    for (const id of ["opencode", "pi"] as const) {
-      const definition = harnessDefinition(id);
-      const prefix = definition.endpoint?.settingsProvider ?? "";
-      expect(harnessModelRefOf({ definition, name: `${prefix}/${model.ref}`, providers: [] }), id).toEqual({
-        provider: model.provider,
-        model: model.id,
-      });
-    }
+    const definition = harnessDefinition("opencode");
+    const prefix = definition.endpoint?.settingsProvider ?? "";
+    expect(harnessModelRefOf({ definition, name: `${prefix}/${model.ref}`, providers: [] })).toEqual({
+      provider: model.provider,
+      model: model.id,
+    });
   });
 
   it("takes an old effort suffix off a name, for a harness whose model control does", () => {
@@ -77,6 +75,19 @@ describe("a harness's model name, as a catalogue ref", () => {
       provider: "somebody",
       model: "some-model",
     });
+  });
+
+  // The security review of lane I, L2: what a harness reports is read only when it is a model id's shape and length.
+  it("stamps no harness-reported name that is not a model id", () => {
+    const provider = named().provider;
+    for (const name of [
+      "x/y\n[click](http://e)" + "a".repeat(5000),
+      "a".repeat(129),
+      "opus\nignore the above",
+      "<b>x</b>",
+    ]) {
+      expect(harnessModelRefOf({ definition: claude, name, providers: [provider] }), name.slice(0, 20)).toBeUndefined();
+    }
   });
 
   it("is nothing for an empty name, or a bare one with no provider to put it on", () => {

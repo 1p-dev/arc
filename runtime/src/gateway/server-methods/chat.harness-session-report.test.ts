@@ -14,8 +14,10 @@ import type { GatewayRequestContext } from "./types.js";
  *
  * What it pins: the message reaches the starter the credential was bound to
  * and nothing else, whatever the call says; it lands as the harness
- * session's words, `remote_peer`, never the owner's; and a credential whose
- * session no longer stands as it was bound is refused and revoked.
+ * session's words, `remote_peer`, never the owner's; it carries the origin of
+ * the harness turn it was sent in, so the starter may answer a harness its
+ * operator's turn started and no other; and a credential whose session no
+ * longer stands as it was bound is refused and revoked.
  */
 
 const doubles = vi.hoisted(() => ({
@@ -34,11 +36,16 @@ vi.mock("../../agents/steering.js", async (importOriginal) => ({
 }));
 
 const { createA2aTestEnvironment } = await import("../../a2a/a2a.test-helpers.js");
+const { holdHarnessTurnOrigin, resetHarnessTurnOriginsForTests } =
+  await import("../../acp/control-plane/harness-turn-origin.js");
 const { resolveSessionStorePathForAcp } = await import("../../acp/runtime/session-meta.js");
+const { harnessTargetRefusal } = await import("../../agents/harness-permissions/index.js");
 const { createGatewaySessionInputDeliveryService } = await import("../../agents/session-input/gateway.js");
 const { createSessionInputQueueStore } = await import("../../agents/session-input/store.js");
+const { readTurnOrigin } = await import("../../agents/turn-origin.js");
 const { closeChatCatalogDbForTests, recordExternalUserActivity, setChatCatalogDbPathForTests } =
   await import("../../chat-catalog/store.js");
+const { loadConfig } = await import("../../config/config.js");
 const { SessionStore } = await import("../../config/sessions/session-store.js");
 const { closeSessionsDb, setSessionsDbPathForTests } = await import("../../config/sessions/sessions-db.js");
 const { getPlayerOneDb } = await import("../../player-one-db/database.js");
@@ -108,7 +115,6 @@ function sessionPrincipal() {
     sessionKey: HARNESS,
     starterSessionKey: STARTER,
     agent: "claude",
-    url: "http://127.0.0.1:18789/mcp",
   });
   const token = readHarnessSessionMcpAccess(HARNESS)?.token ?? ""; // secret-scan-ok: a test credential
   const verdict = resolveHarnessSessionToken(token);
@@ -155,6 +161,7 @@ beforeEach(async () => {
 afterEach(() => {
   service?.stop();
   service = undefined;
+  resetHarnessTurnOriginsForTests();
   resetHarnessSessionCredentialsForTests();
   closeOrchestrationDb();
   closeChatCatalogDbForTests();
@@ -289,5 +296,78 @@ describe("manager_respond, as a harness session's credential", () => {
     expect(result.isError).toBe(true);
     expect(resolveHarnessSessionToken(token)).toEqual({ kind: "ended" });
     expect(doubles.agentCommand).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Live on host.example.com, 22 Nov 2026: main started `claude` from the operator's turn, the harness reported with
+ * `manager_respond`, and main's `teammate` send back to it, in the turn that report started, was refused as a turn from
+ * outside. The report was stamped `remote`, another instance's. It is one session's message to another, so it carries
+ * the harness turn's origin, and the starter's turn is judged as the turn that gave the harness its work.
+ */
+describe("a harness's report carries the origin of the turn it was sent in", () => {
+  /** The harness reports from a turn of this origin (none held: between turns), and the starter answers in the turn the report starts. */
+  async function reportThenAnswer(turn?: Parameters<typeof holdHarnessTurnOrigin>[0]["origin"]) {
+    await writeHarnessSession(STARTER, "hello world");
+    const { principal } = sessionPrincipal();
+    const release = turn
+      ? holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "harness-run-1", origin: turn })
+      : undefined;
+    const result = await runMcpSessionTool({
+      tool: managerRespond(),
+      actor: harnessSessionActor(principal),
+      args: { message: "Done: hello-world/index.html", id: "result-1" },
+    });
+    release?.();
+    await settle();
+    expect(result.isError, JSON.stringify(result)).toBeUndefined();
+    const run = doubles.agentCommand.mock.calls[0]?.[0] as Parameters<typeof readTurnOrigin>[0];
+    const starterTurn = readTurnOrigin({ ...run, sessionKey: STARTER });
+    const refusal = harnessTargetRefusal({
+      cfg: loadConfig(),
+      targetSessionKey: HARNESS,
+      sender: { sessionKey: STARTER, sandboxed: false, origin: starterTurn },
+    });
+    return { run, starterTurn, refusal };
+  }
+
+  it("lets the starter answer with teammate in the turn the report starts, when the operator's turn started the harness", async () => {
+    // A teammate start from the operator's turn: the harness's turn is the operator's, passed on.
+    const { run, starterTurn, refusal } = await reportThenAnswer({ origin: "operator", passedOn: true });
+
+    expect(run).toMatchObject({
+      senderIsOwner: false,
+      ownerAuthoritySource: "none",
+      inputProvenance: { kind: "remote_peer", remoteAuthor: { peerId: `mcp:${HARNESS}` }, origin: "operator" },
+    });
+    expect(starterTurn.origin).toBe("operator");
+    expect(refusal).toBeUndefined();
+  });
+
+  it("still refuses the answer when a scheduled job drove the harness's turn, and names the job", async () => {
+    const { run, starterTurn, refusal } = await reportThenAnswer({
+      origin: "cron",
+      passedOn: true,
+      scheduledJobs: ["job-1"],
+    });
+
+    expect(run.inputProvenance).toMatchObject({ origin: "cron", scheduledJobs: ["job-1"] });
+    expect(starterTurn).toMatchObject({ origin: "cron", scheduledJobs: ["job-1"] });
+    expect(refusal).toContain("only a turn from inside this installation");
+  });
+
+  it("still refuses the answer when an API client drove the harness's turn", async () => {
+    const { starterTurn, refusal } = await reportThenAnswer({ origin: "api", passedOn: true });
+
+    expect(starterTurn.origin).toBe("api");
+    expect(refusal).toContain("only a turn from inside this installation");
+  });
+
+  it("judges a report sent between turns at the door, as another instance's, and refuses the answer", async () => {
+    const { run, starterTurn, refusal } = await reportThenAnswer();
+
+    expect(run.inputProvenance?.origin).not.toBe("operator");
+    expect(starterTurn.origin).toBe("remote");
+    expect(refusal).toContain("only a turn from inside this installation");
   });
 });

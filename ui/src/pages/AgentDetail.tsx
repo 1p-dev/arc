@@ -47,12 +47,15 @@ import { AgentPermissionsTab } from "@/components/permissions/AgentPermissionsTa
 import { PermissionModeIcon } from "@/components/permissions/PermissionModeBadge";
 import { useAgentPermissions } from "@/components/permissions/useAgentPermissions";
 import {
-  ADVANCED_SUB_TABS,
   advancedSubTabPath,
+  HARNESS_ADVANCED_SECTIONS,
+  ORDINARY_ADVANCED_SECTIONS,
   type AdvancedSubTab,
 } from "./agents/agent-advanced-tabs";
 import {
-  SETTINGS_SUB_TABS,
+  HARNESS_SETTINGS_SECTIONS,
+  ORDINARY_SETTINGS_SECTIONS,
+  RESERVED_SETTINGS_SECTIONS,
   settingsSubTabPath,
   type SettingsSubTab,
 } from "./agents/agent-settings-tabs";
@@ -66,6 +69,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { AgentIdentity } from "./agents/AgentIdentity";
 import { InfoTab } from "./agents/InfoTab";
 import { HarnessAgentPanel } from "./agents/HarnessAgentPanel";
+import { HarnessModelSection } from "./agents/harness/HarnessModelSection";
+import { HarnessToolsSection } from "./agents/harness/HarnessToolsSection";
 import { AgentDeleteDialog } from "./agents/AgentDeleteDialog";
 import { AgentDangerousActions } from "./agents/AgentDangerousActions";
 import {
@@ -224,10 +229,15 @@ function AgentDetailContent({
   // decides whether Projects appears at all.
   const remoteControls = useMemo(() => remoteAgentControlPolicy(agent), [agent]);
   // A harness agent's page follows its feature table (lib/harness-agent-features.ts).
-  const harnessControls = useMemo(
-    () => harnessAgentControlPolicy(agent, agent ? displayName(agent) : agentId),
-    [agent, agentId],
-  );
+  const harnessControls = useMemo(() => harnessAgentControlPolicy(agent), [agent]);
+  // The sections each kind of agent has under Settings and Advanced, and the
+  // ones its bare paths open (agents/agent-settings-tabs.ts).
+  const settingsSections = isEngram
+    ? RESERVED_SETTINGS_SECTIONS
+    : harnessControls
+      ? HARNESS_SETTINGS_SECTIONS
+      : ORDINARY_SETTINGS_SECTIONS;
+  const advancedSections = harnessControls ? HARNESS_ADVANCED_SECTIONS : ORDINARY_ADVANCED_SECTIONS;
   const harnessHiddenTabs = harnessControls?.hiddenTabs;
   const agentTabs = useMemo<AgentTab[]>(() => {
     if (detailAccess.topTabs) return [...detailAccess.topTabs] as AgentTab[];
@@ -293,6 +303,8 @@ function AgentDetailContent({
     tabs: agentTabs,
     fallback: "Info",
     reserved: isEngram ? { tab: "Settings" } : null,
+    settings: settingsSections,
+    advanced: advancedSections,
   });
   const displayTopTab: AgentTab = isEngram ? "Settings" : topTab;
   // The Chat tab is gone: old /agents/<id>/chat links (and the older
@@ -326,22 +338,20 @@ function AgentDetailContent({
     setTopTabState("Info");
     navigate(`/agents/${agentId}`, { replace: true });
   }, [agentId, isEngram, navigate, projectsEnabled, projectsTabAvailable, topTab]);
-  // Permissions is the first Settings section and the default at the bare
-  // /settings path; Engram has Models only (agents/agent-settings-tabs.ts).
-  const harnessSettingsSections = harnessControls?.settingsSections;
-  const settingsSubTabs = harnessSettingsSections
-    ? SETTINGS_SUB_TABS.filter((tab) => harnessSettingsSections.includes(tab.key))
-    : SETTINGS_SUB_TABS;
+  // Permissions is an ordinary agent's first Settings section and the default
+  // at the bare /settings path; a harness agent opens on Model, and Engram has
+  // Models only (agents/agent-settings-tabs.ts).
+  const settingsSubTabs = settingsSections.tabs;
   const displaySettingsSubTab: SettingsSubTab = isEngram
     ? "models"
     : settingsSubTabs.some((tab) => tab.key === settingsSubTab)
       ? settingsSubTab
-      : (settingsSubTabs[0]?.key ?? settingsSubTab);
+      : settingsSections.fallback;
   const setSettingsSubTab = useCallback((tab: SettingsSubTab) => {
     if (isEngram && tab !== "models") return;
     setSettingsSubTabState(tab);
-    navigate(settingsSubTabPath(agentId, tab, isEngram), { replace: true });
-  }, [isEngram, navigate, agentId]);
+    navigate(settingsSubTabPath(agentId, tab, settingsSections), { replace: true });
+  }, [isEngram, navigate, agentId, settingsSections]);
   // Tools is the first Advanced section (agents/agent-advanced-tabs.ts).
   const setAdvancedSubTab = useCallback((tab: AdvancedSubTab) => {
     if (isEngram) return;
@@ -520,7 +530,7 @@ function AgentDetailContent({
   // Info's and Skills' sections are read from the URL, like Settings' and Advanced's.
   const infoSection = infoSectionFromPath(displayTopTab === "Info" ? urlSubTab : null);
   const skillsSubTab = skillsSubTabFromPath(displayTopTab === "Skills" ? urlSubTab : null);
-  const advancedSubTabs = ADVANCED_SUB_TABS.filter((t) => showPromptSubTab || t.key !== "prompt");
+  const advancedSubTabs = advancedSections.tabs.filter((t) => showPromptSubTab || t.key !== "prompt");
 
   /*
    * The page frame every detail page shares (FlowDetail is the reference):
@@ -599,6 +609,7 @@ function AgentDetailContent({
           gw={gw}
           isEngram={isEngram}
           access={detailAccess}
+          harnessNote={harnessControls?.note ?? null}
           nameEdit={{
             editing: editingName,
             draft: nameDraft,
@@ -635,11 +646,6 @@ function AgentDetailContent({
                 <ImportedProfileRefresh localAgentId={agent.id} />
               </NoticeEnd>
             ) : null}
-          </Notice>
-        ) : null}
-        {harnessControls ? (
-          <Notice tone="info" accent role="status" data-harness-agent-notice="true">
-            <NoticeText>{harnessControls.reason}</NoticeText>
           </Notice>
         ) : null}
 
@@ -701,8 +707,6 @@ function AgentDetailContent({
           <AgentStrengthsEditor agentId={agentId} agentProfile={agent?.profile} />
         )}
 
-        {displayTopTab === "Info" && harnessControls ? <HarnessAgentPanel agentId={agentId} harness={harnessControls.harness} /> : null}
-
         {displayTopTab === "Info" && infoSection !== "strengths" && (
           <InfoTab
             workspaceId={agentWorkspace?.workspace.id}
@@ -729,7 +733,15 @@ function AgentDetailContent({
               />
             )}
 
-            {displaySettingsSubTab === "models" && (
+            {displaySettingsSubTab === "models" && harnessControls && agentId && (
+              <HarnessModelSection agentId={agentId} harness={harnessControls.harness} />
+            )}
+
+            {displaySettingsSubTab === "computer" && harnessControls && agentId && (
+              <HarnessAgentPanel agentId={agentId} harness={harnessControls.harness} />
+            )}
+
+            {displaySettingsSubTab === "models" && !harnessControls && (
               // One section on the page: its header, the Auto pick switch and
               // the model list, each one surface, none inside another.
               <section aria-labelledby="agent-models-heading" data-testid="agent-models" className="space-y-5">
@@ -787,7 +799,11 @@ function AgentDetailContent({
 
         {displayTopTab === "Advanced" && !isEngram && (
           <>
-            {advancedSubTab === "tools" && agentId && (
+            {advancedSubTab === "tools" && agentId && harnessControls && (
+              <HarnessToolsSection agentId={agentId} harness={harnessControls.harness} />
+            )}
+
+            {advancedSubTab === "tools" && agentId && !harnessControls && (
               <AgentToolsTab agentId={agentId} agentLabel={agent?.name} />
             )}
 
