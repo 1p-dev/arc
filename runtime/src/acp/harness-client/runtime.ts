@@ -300,7 +300,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
         return;
       }
       // One that offers no model at all picks its own: Copilot CLI on a Copilot Free sign-in took a model set anyway
-      // and then failed every turn ("Model ... is not available", host.example.com, 22 Nov 2026). Nothing is sent.
+      // and then failed every turn ("Model ... is not available", a test instance, 22 Nov 2026). Nothing is sent.
       log.info(
         `evt=harness-model-not-offered session=${sessionKey} harness=${definition.id} model=${JSON.stringify(value)}`,
       );
