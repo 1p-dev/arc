@@ -300,6 +300,9 @@ while read -r lane; do
     # and on mai the job ran past 25 minutes and was cancelled (v4.0.2 tag
     # battery, run 38821956769). 45 leaves room for install and build.
     ui) t=45 ;;
+    # One file broken out of the ui lane, seconds on the dev box (the install
+    # is most of it); the ceiling the other cheap lanes carry.
+    ui-motion) t=20 ;;
     ui-build | ui-dev-boot | tc-runtime | tc-tests) t=25 ;;
     runtime-line | tc-ui | tc-searchidx) t=20 ;;
     # oxlint --type-aware: 16s on the dev box, and it installs nothing beyond
@@ -327,7 +330,8 @@ while read -r lane; do
   # hosted runners, side by side, they cost about a dollar and take the NAS's
   # three lane slots for none of it. They include the files broken out because
   # they measure time (runtime-agents-timing, runtime-concurrency,
-  # runtime-turn-path), which run steadier on a runner with no neighbours.
+  # runtime-turn-path, ui-motion), which run steadier on a runner with no
+  # neighbours.
   # Everything else, and any lane added later until it is named here, runs on
   # the NAS: the e2e and mesh slices that boot gateways, the big runtime and
   # tests-unit slices, and the type-checks that need 6 GB.
@@ -338,7 +342,7 @@ while read -r lane; do
   # other lanes that install only the runtime tree. Move it back when the NAS
   # has the memory.
   case "$lane" in
-    ui | ui-build | ui-dev-boot | web-sdk | tc-web-sdk | tc-ui | search-indexer | tc-searchidx | \
+    ui | ui-motion | ui-build | ui-dev-boot | web-sdk | tc-web-sdk | tc-ui | search-indexer | tc-searchidx | \
       runtime-lint | runtime-boundaries | runtime-line | runtime-browser | runtime-commands | runtime-auto-reply | \
       runtime-agents-timing | runtime-concurrency | runtime-turn-path) pool=hosted ;;
     *) pool=nas ;;
