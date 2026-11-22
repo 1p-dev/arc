@@ -67,10 +67,7 @@ afterEach(() => {
 
 describe("a config that still names the deleted acpx plugin", () => {
   it("harness_setup answers ok, turns on the acp block and leaves what acpx left under plugins to the boot", async () => {
-    const result = (await createHarnessSetupTool({ agentId: "main" }).execute("setup", { agent: "copilot" })) as Record<
-      string,
-      any
-    >;
+    const result = (await createHarnessSetupTool().execute("setup", { agent: "copilot" })) as Record<string, any>;
 
     expect(result.error).toBeUndefined();
     expect(result.status).toBe("ok");
