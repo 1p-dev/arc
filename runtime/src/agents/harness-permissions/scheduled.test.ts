@@ -15,6 +15,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { CronJob } from "../../cron/types.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
+import { MAX_TURN_SCHEDULED_JOBS } from "../../sessions/turn-scheduled-jobs.js";
 import { type ScheduledMakerDeps, scheduledHarnessTurnRefusal, scheduledJobMaker } from "./scheduled.js";
 
 const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
@@ -181,6 +182,34 @@ describe("a scheduled job's turn drives a harness only when its maker could star
     expect(refusal).toContain("do not include coding harnesses");
   });
 
+  // The orchestrator's follow-up to the review of lane G (eddd3a0a5b): a job a worker's scheduled turn created keeps
+  // the turn's jobs (`Job.scheduledJobs`), so its coordinator, re-run by the runtime long after that turn, still
+  // sends a harness work with them, and is refused by the worker's standing.
+  it("refuses a job's coordinator re-run later, by the maker of the scheduled job its job was created in", async () => {
+    const workers = job({ id: "job-w", makerSessionKey: "agent:worker:main" });
+    const mayStartHarness = vi.fn(async (sessionKey: string) => sessionKey !== "agent:worker:main");
+    const deps = depsFor(undefined, {
+      readJob: vi.fn(async (id: string) => (id === "job-w" ? workers : undefined)),
+      mayStartHarness,
+    });
+    const refusal = await scheduledHarnessTurnRefusal(
+      {
+        sessionKey: HARNESS,
+        origin: OPERATOR,
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: "agent:coordinator:subagent:job-j1-r2",
+          origin: "operator",
+          scheduledJobs: ["job-w"],
+        },
+        cfg,
+      },
+      deps,
+    );
+    expect(refusal).toContain("do not include coding harnesses");
+    expect(mayStartHarness).toHaveBeenCalledWith("agent:worker:main", cfg);
+  });
+
   it("refuses a job that no longer exists to say who made it", async () => {
     expect(await fromRun(depsFor(undefined))).toContain("could not be found to say who made it");
   });
@@ -283,6 +312,81 @@ describe("a scheduled job's turn drives a harness only when its maker could star
 
     it("takes a callback with no stamp whose stored timer the operator wrote", async () => {
       expect(await timer(OPERATOR, {}, depsFor(job({ writtenBy: "operator" })))).toBeUndefined();
+    });
+
+    // The review of lane G (eddd3a0a5b), G2: worker W's job runs in the harness's chat, whose turn sets timer T for
+    // itself. T's callback came back as if set fresh in the harness's own turn; it carries W's job now, and W's
+    // maker could not start the harness.
+    it("refuses a callback whose timer a worker's job's turn set, by the worker's standing", async () => {
+      const workers = job({ id: "job-w", makerSessionKey: "agent:worker:main" });
+      const mayStartHarness = vi.fn(async (sessionKey: string) => sessionKey !== "agent:worker:main");
+      const deps = depsFor(undefined, {
+        readJob: vi.fn(async (id: string) => (id === "job-w" ? workers : undefined)),
+        mayStartHarness,
+      });
+      const refusal = await timer(OPERATOR, { makerSessionKey: HARNESS, parentJobs: ["job-w"] }, deps);
+      expect(refusal).toContain("do not include coding harnesses");
+      expect(mayStartHarness).toHaveBeenCalledWith("agent:worker:main", cfg);
+    });
+
+    it("takes the same callback when the job its timer descends from is the operator's", async () => {
+      const operators = job({ id: "job-w", writtenBy: "operator" });
+      const deps = depsFor(undefined, {
+        readJob: vi.fn(async (id: string) => (id === "job-w" ? operators : undefined)),
+      });
+      expect(await timer(OPERATOR, { makerSessionKey: HARNESS, parentJobs: ["job-w"] }, deps)).toBeUndefined();
+    });
+  });
+
+  // The review of lane G (eddd3a0a5b), L1: a list that would pass the limit is refused whole, never judged on a cut.
+  describe("a turn carrying more scheduled jobs than can be judged", () => {
+    const many = (count: number) => Array.from({ length: count }, (_, index) => `job-${index}`);
+
+    it("is refused without reading a job, though every job it names is the operator's", async () => {
+      const deps = depsFor(job({ writtenBy: "operator" }));
+      const refusal = await scheduledHarnessTurnRefusal(
+        {
+          sessionKey: HARNESS,
+          origin: OPERATOR,
+          inputProvenance: { ...FROM_RUN, scheduledJobs: many(MAX_TURN_SCHEDULED_JOBS + 1) },
+          cfg,
+        },
+        deps,
+      );
+      expect(refusal).toContain("more scheduled jobs than can be judged");
+      expect(deps.readJob).not.toHaveBeenCalled();
+    });
+
+    it("is refused when its parts each pass the limit but their union does not", async () => {
+      const deps = depsFor(job({ writtenBy: "operator" }));
+      const refusal = await scheduledHarnessTurnRefusal(
+        {
+          sessionKey: HARNESS,
+          origin: { ...OPERATOR, scheduledJobs: many(MAX_TURN_SCHEDULED_JOBS) },
+          inputProvenance: { ...FROM_RUN, scheduledJobs: ["job-extra"] },
+          systemEntries: [
+            { type: "timer-callback", data: { source: "timer", timerId: "job-timer", parentJobs: ["job-parent"] } },
+          ],
+          cfg,
+        },
+        deps,
+      );
+      expect(refusal).toContain("more scheduled jobs than can be judged");
+    });
+
+    it("is judged at the limit itself", async () => {
+      const deps = depsFor(job({ writtenBy: "operator" }));
+      const refusal = await scheduledHarnessTurnRefusal(
+        {
+          sessionKey: HARNESS,
+          origin: OPERATOR,
+          inputProvenance: { ...FROM_RUN, scheduledJobs: many(MAX_TURN_SCHEDULED_JOBS) },
+          cfg,
+        },
+        deps,
+      );
+      expect(refusal).toBeUndefined();
+      expect(deps.readJob).toHaveBeenCalledTimes(MAX_TURN_SCHEDULED_JOBS);
     });
   });
 

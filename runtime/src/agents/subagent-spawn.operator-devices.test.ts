@@ -151,6 +151,17 @@ describe("spawnSubagentDirect and the origin of the turn that spawns", () => {
     expect(firstTask()?.inputProvenance).toMatchObject({ origin: "operator" });
   });
 
+  // The review of lane G (eddd3a0a5b), G1: a helper a scheduled turn spawned carried the origin and not the jobs, so
+  // its message to a coding harness was judged as the operator's.
+  it("records on a helper a scheduled turn spawns the jobs that turn descends from, and its first task carries them", async () => {
+    const { holdRunTurnOrigin } = await import("./turn-origin.js");
+    holdRunTurnOrigin("run-scheduled", { origin: "operator", passedOn: false, scheduledJobs: ["job-worker"] });
+    const result = await spawnFrom({ sessionKey: "agent:main:main", runId: "run-scheduled" });
+    expect(result.status, JSON.stringify(result)).toBe("accepted");
+    expect(lineagePatch()).toMatchObject({ messageOrigin: "operator", scheduledJobs: ["job-worker"] });
+    expect(firstTask()?.inputProvenance).toMatchObject({ origin: "operator", scheduledJobs: ["job-worker"] });
+  });
+
   it("records nothing on a helper a turn with no origin spawns, and leaves its first task unstamped", async () => {
     const result = await spawnFrom({ sessionKey: "agent:main:main", runId: "run-nobody-holds" });
     expect(result.status, JSON.stringify(result)).toBe("accepted");

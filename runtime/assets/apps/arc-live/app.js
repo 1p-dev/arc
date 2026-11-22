@@ -32,9 +32,13 @@
     return { ok: true, payload: payload };
   }
 
-  /** The arcs that wrote to the journal most recently, newest first, each named by its top chat. */
+  /**
+   * The arcs that wrote to the journal most recently, newest first, each named by its top chat. The runtime's own
+   * rows count (a teammate's or a started harness's start and finish), so a tree whose sessions wrote nothing of their
+   * own is still offered; the read keeps the journal's scope either way.
+   */
   function loadChoices() {
-    return gw.request("journal.query", { limit: JOURNAL_LIMIT }).then(function (res) {
+    return gw.request("journal.query", { limit: JOURNAL_LIMIT, runtime: true }).then(function (res) {
       var read = answer(res);
       var roots = [];
       (read.ok ? read.payload.entries || [] : []).forEach(function (entry) {

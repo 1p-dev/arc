@@ -37,6 +37,7 @@ function deps(rows: Record<string, AgentHarnessRow>, overrides: Partial<HarnessU
   const writes: AgentHarnessRow[] = [];
   const announced: string[] = [];
   const ended: string[] = [];
+  const asked: Array<Parameters<HarnessUpdateDeps["askForAccess"]>[0]> = [];
   const using: HarnessUpdateDeps = {
     isTurnFromInside: () => true,
     mayStartHarness: async () => true,
@@ -53,18 +54,33 @@ function deps(rows: Record<string, AgentHarnessRow>, overrides: Partial<HarnessU
       ended.push(agentId);
       return 1;
     },
+    askForAccess: async (params) => {
+      asked.push(params);
+      return { ok: true, message: "Asked.", requestId: "req-1", question: "Main asks", alreadyAsked: asked.length > 1 };
+    },
+    // Every model may run by itself, unless a test says the operator keeps it out of automatic use.
+    pinGate: { refusal: () => null, spend: () => true },
     ...overrides,
   };
-  return { using, writes, announced, ended };
+  return { using, writes, announced, ended, asked };
 }
 
 function robin(overrides: Partial<AgentHarnessRow> = {}): Record<string, AgentHarnessRow> {
   return { robin: { ...defaultAgentHarnessRow("robin", "claude"), ...overrides } };
 }
 
-async function change(patch: unknown, editor: HarnessCreator = OPERATOR, rows = robin(), extra = {}) {
+async function change(
+  patch: unknown,
+  editor: HarnessCreator = OPERATOR,
+  rows = robin(),
+  extra: Partial<HarnessUpdateDeps> = {},
+  reason?: string,
+) {
   const made = deps(rows, extra);
-  const result = await updateHarnessAgent({ agentId: "robin", patch, editor }, made.using);
+  const result = await updateHarnessAgent(
+    { agentId: "robin", patch, editor, ...(reason !== undefined ? { reason } : {}) },
+    made.using,
+  );
   return { result, ...made };
 }
 
@@ -72,16 +88,15 @@ describe("the operator changing a harness agent's settings", () => {
   it("changes what it names and keeps the rest, and the pages hear of it", async () => {
     const { result, writes, announced } = await change({
       account: "own",
-      readOnly: true,
+      mayChange: "anything",
       model: "anthropic/claude-opus-4-7",
       models: ["anthropic/claude-opus-4-7", "anthropic/claude-sonnet-5"],
       mcpServers: ["github", "docs"],
-      reach: "computer",
     });
     expect(result).toMatchObject({
       ok: true,
-      changed: ["account", "reach", "readOnly", "model", "models", "mcpServers"],
-      harness: { harness: "claude", machine: null, account: "own", reach: "computer", readOnly: true },
+      changed: ["account", "reach", "model", "models", "mcpServers"],
+      harness: { harness: "claude", machine: null, account: "own", reach: "computer", readOnly: false },
     });
     // The servers through the registry's selection, then the rest over them: the last write is the whole change.
     expect(writes.at(-1)).toMatchObject({ account: "own", reach: "computer", mcpServers: ["github", "docs"] });
@@ -95,6 +110,76 @@ describe("the operator changing a harness agent's settings", () => {
     expect(same.announced).toEqual([]);
     const cleared = await change({ model: null }, OPERATOR, robin({ model: "anthropic/claude-opus-4-7" }));
     expect(cleared.result).toMatchObject({ ok: true, changed: ["model"], harness: { model: null } });
+  });
+
+  // The security review of lane I, M-1: an agent set a harness agent's default to a model the operator keeps out of
+  // automatic use, then started it naming none, and the worker ran on it with no card and no yes spent.
+  it("refuses an agent's default model the operator keeps out of automatic use, and spends their one yes once", async () => {
+    const MODEL = "anthropic/model-kept-out";
+    let grants = 0;
+    const pinGate = {
+      refusal: vi.fn(() => null),
+      spend: vi.fn(() => (grants > 0 ? (grants -= 1) >= 0 : false)),
+    };
+    const refused = await change({ model: MODEL }, AGENT, robin(), { pinGate });
+    expect(refused.result).toMatchObject({ ok: false, error: "model_not_routable" });
+    expect(!refused.result.ok && refused.result.message).toContain("Nothing was changed.");
+    expect(refused.writes).toEqual([]);
+    grants = 1;
+    const granted = await change({ model: MODEL }, AGENT, robin(), { pinGate });
+    expect(granted.result).toMatchObject({ ok: true, changed: ["model"], harness: { model: MODEL } });
+    // The operator's own choice is not gated, and keeping the default asks nothing.
+    const byOperator = await change({ model: MODEL }, OPERATOR, robin(), { pinGate });
+    expect(byOperator.result).toMatchObject({ ok: true });
+    const kept = await change({ readOnly: true }, AGENT, robin({ model: MODEL }), { pinGate });
+    expect(kept.result).toMatchObject({ ok: true });
+    expect(pinGate.spend).toHaveBeenCalledTimes(2);
+  });
+
+  // The re-read of lane I's fixes, note 1: the yes was spent before the server selection, which could still refuse.
+  it("spends no yes on a change refused after the model was asked about", async () => {
+    const pinGate = { refusal: vi.fn(() => null), spend: vi.fn(() => true) };
+    const rows = robin();
+    let reads = 0;
+    // The row is there for the change, and gone by the time the servers are chosen: the selection refuses.
+    const getHarness = (agentId: string) => (reads++ === 0 ? rows[agentId] : undefined);
+    const { result, writes } = await change({ model: "anthropic/model-kept-out", mcpServers: ["docs"] }, AGENT, rows, {
+      pinGate,
+      getHarness,
+    });
+    expect(result).toMatchObject({ ok: false, error: "refused_mcp_server" });
+    expect(pinGate.refusal).toHaveBeenCalledTimes(1);
+    expect(pinGate.spend).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  });
+
+  // The ruling of 22 Nov 2026: a default the operator set is his standing yes for starts on it, one an agent set is
+  // not, so the row says who set it, from who made the change and never from what it named.
+  it("records who set the default model, from who made the change", async () => {
+    const byOperator = await change({ model: "anthropic/model-a" });
+    expect(byOperator.writes.at(-1)).toMatchObject({ model: "anthropic/model-a", modelSetBy: "operator" });
+    const byAgent = await change({ model: "anthropic/model-a" }, AGENT);
+    expect(byAgent.writes.at(-1)).toMatchObject({ model: "anthropic/model-a", modelSetBy: "agent" });
+    // Another setting changed by an agent keeps the operator's default his; a new default from an agent is the agent's.
+    const operators = robin({ model: "anthropic/model-a", modelSetBy: "operator" });
+    const kept = await change({ readOnly: true }, AGENT, operators);
+    expect(kept.writes.at(-1)).toMatchObject({ model: "anthropic/model-a", modelSetBy: "operator" });
+    const taken = await change(
+      { model: "anthropic/model-b" },
+      AGENT,
+      robin({ model: "anthropic/model-a", modelSetBy: "operator" }),
+    );
+    expect(taken.writes.at(-1)).toMatchObject({ model: "anthropic/model-b", modelSetBy: "agent" });
+    expect(taken.result).toMatchObject({ ok: true, changed: ["model"] });
+    const cleared = await change({ model: null }, OPERATOR, robin({ model: "anthropic/model-a", modelSetBy: "agent" }));
+    expect(cleared.writes.at(-1)).toMatchObject({ model: null, modelSetBy: null });
+  });
+
+  // Hostile: who set it is never taken from input.
+  it("refuses a change that names who set the default", async () => {
+    const { result, writes } = await change({ modelSetBy: "operator" }, AGENT);
+    expect(result).toMatchObject({ ok: false, error: "invalid_harness" });
+    expect(writes).toEqual([]);
   });
 
   // Frank, 22 Nov 2026: the agent's default effort, beside its default model.
@@ -137,17 +222,77 @@ describe("the operator changing a harness agent's settings", () => {
     expect((await change({ machine: "gone-box" })).result).toMatchObject({ ok: false, error: "unknown_machine" });
   });
 
-  it("refuses read-only where the harness has no such setting", () => {
-    const plan = planHarnessUpdate(
-      robin().robin,
-      { readOnly: true },
-      {
+  it("refuses read-only where the harness has no such setting, in either spelling", () => {
+    for (const patch of [{ readOnly: true }, { mayChange: "nothing" }]) {
+      const plan = planHarnessUpdate(robin().robin, patch, {
         editor: OPERATOR,
         mcpServers: SERVERS,
         readOnlySupported: () => false,
-      },
+      });
+      expect(plan, JSON.stringify(patch)).toMatchObject({ ok: false, error: "harness_read_only_unsupported" });
+    }
+  });
+
+  it("stores each choice of what it may change as its columns, and refuses a mix that disagrees", async () => {
+    expect((await change({ mayChange: "nothing" })).result).toMatchObject({
+      ok: true,
+      changed: ["readOnly"],
+      harness: { reach: "folder", readOnly: true },
+    });
+    expect((await change({ mayChange: "folder" }, OPERATOR, robin({ reach: "computer" }))).result).toMatchObject({
+      ok: true,
+      changed: ["reach"],
+      harness: { reach: "folder", readOnly: false },
+    });
+    expect((await change({ mayChange: "anything", reach: "computer", readOnly: false })).result).toMatchObject({
+      ok: true,
+      harness: { reach: "computer", readOnly: false },
+    });
+    for (const patch of [
+      { mayChange: "folder", readOnly: true },
+      { mayChange: "anything", reach: "folder" },
+      { mayChange: "nothing", reach: "computer" },
+      { mayChange: "everything" },
+      { reach: "sideways" },
+    ]) {
+      const { result, writes } = await change(patch);
+      expect(result, JSON.stringify(patch)).toMatchObject({ ok: false, error: "invalid_harness" });
+      expect(writes).toEqual([]);
+    }
+  });
+
+  // An older row's read-only computer reach reads as nothing, and a change writes it back as nothing's columns.
+  it("writes an older read-only computer-reach row back as nothing at its next change", async () => {
+    const { result } = await change(
+      { model: "anthropic/claude-sonnet-5" },
+      OPERATOR,
+      robin({ reach: "computer", readOnly: true }),
     );
-    expect(plan).toMatchObject({ ok: false, error: "harness_read_only_unsupported" });
+    expect(result).toMatchObject({ ok: true, harness: { reach: "folder", readOnly: true } });
+  });
+
+  // Frank's ruling, 21 Nov 2026: the operator's yes to anything was for the machine it ran on.
+  it("takes anything back to its folder when the operator moves it onto a paired computer without naming it", async () => {
+    const anything = () => robin({ reach: "computer" });
+    expect((await change({ machine: "runner-host" }, OPERATOR, anything())).result).toMatchObject({
+      ok: true,
+      harness: { machine: "runner-host", reach: "folder", readOnly: false },
+    });
+    expect((await change({ machine: "runner-host", mayChange: "anything" }, OPERATOR, anything())).result).toMatchObject({
+      ok: true,
+      harness: { machine: "runner-host", reach: "computer" },
+    });
+    const onBox = robin({ reach: "computer", machine: "runner-host" });
+    expect((await change({ machine: "lab-mac" }, OPERATOR, onBox)).result).toMatchObject({
+      ok: true,
+      harness: { machine: "lab-mac", reach: "folder" },
+    });
+    expect(
+      (await change({ machine: null }, OPERATOR, robin({ reach: "computer", machine: "runner-host" }))).result,
+    ).toMatchObject({
+      ok: true,
+      harness: { machine: null, reach: "computer" },
+    });
   });
 
   it.each([
@@ -207,24 +352,53 @@ describe("an agent changing a harness agent's settings", () => {
     expect(writes).toEqual([]);
   });
 
-  // Hostile: what only the operator may widen.
-  it("cannot give computer reach, but keeps the computer reach the operator gave when it changes something else", async () => {
-    expect((await change({ reach: "computer" }, AGENT)).result).toMatchObject({ error: "harness_reach_operator" });
+  // Frank's ruling, 21 Nov 2026: on this installation the container is the limit.
+  it("lets an agent widen its folder to anything on this installation, in either spelling, with no card", async () => {
+    for (const patch of [{ mayChange: "anything" }, { reach: "computer" }]) {
+      const { result, asked } = await change(patch, AGENT);
+      expect(result, JSON.stringify(patch)).toMatchObject({
+        ok: true,
+        changed: ["reach"],
+        harness: { reach: "computer" },
+      });
+      expect(asked).toEqual([]);
+    }
     const kept = await change({ model: "anthropic/claude-sonnet-5" }, AGENT, robin({ reach: "computer" }));
     expect(kept.result).toMatchObject({ ok: true, harness: { reach: "computer" } });
   });
 
-  it("can make an agent read-only, and cannot let a read-only agent write again", async () => {
+  it("can make an agent read-only, and keeps a read-only agent read-only when it changes something else", async () => {
     expect((await change({ readOnly: true }, AGENT)).result).toMatchObject({ ok: true, changed: ["readOnly"] });
-    const reading = robin({ readOnly: true });
-    expect((await change({ readOnly: false }, AGENT, reading)).result).toMatchObject({
-      error: "harness_read_only_operator",
+    expect((await change({ mayChange: "nothing" }, AGENT, robin({ reach: "computer" }))).result).toMatchObject({
+      ok: true,
+      harness: { reach: "folder", readOnly: true },
     });
-    expect((await change({ account: "own" }, AGENT, reading)).result).toMatchObject({
+    expect((await change({ account: "own" }, AGENT, robin({ readOnly: true }))).result).toMatchObject({
       ok: true,
       harness: { readOnly: true },
     });
-    expect((await change({ readOnly: false }, OPERATOR, robin({ readOnly: true }))).result).toMatchObject({ ok: true });
+  });
+
+  // Hostile, the orchestrator's decision 1: turning read-only off stays the operator's, however it is spelled.
+  it.each([
+    ["readOnly false", { readOnly: false }],
+    ["computer reach", { reach: "computer" }],
+    ["folder reach and writes", { reach: "folder", readOnly: false }],
+    ["mayChange folder", { mayChange: "folder" }],
+    ["mayChange anything", { mayChange: "anything" }],
+  ])("refuses an agent letting a read-only agent change anything again: %s", async (_what, patch) => {
+    for (const row of [
+      robin({ readOnly: true }),
+      robin({ readOnly: true, machine: "runner-host" }),
+      robin({ readOnly: true, reach: "computer" }),
+    ]) {
+      const { result, writes, asked, announced } = await change(patch, AGENT, row, {}, "it needs to write");
+      expect(result).toMatchObject({ ok: false, error: "harness_read_only_operator" });
+      expect(writes).toEqual([]);
+      expect(asked).toEqual([]);
+      expect(announced).toEqual([]);
+    }
+    expect((await change(patch, OPERATOR, robin({ readOnly: true }))).result).toMatchObject({ ok: true });
   });
 
   it("cannot give an MCP server that needs a secret, and can take one away or keep one the operator gave", async () => {
@@ -319,13 +493,90 @@ describe("which MCP servers need a secret", () => {
 describe("the agent tool's door", () => {
   it("answers as the tool does when the change is refused", async () => {
     const announce = vi.fn();
-    const made = deps(robin(), { announce });
+    const made = deps(robin({ readOnly: true }), { announce });
     const result = await updateHarnessAgent(
       { agentId: "robin", patch: { reach: "computer" }, editor: AGENT },
       made.using,
     );
     expect(result.ok).toBe(false);
     expect(announce).not.toHaveBeenCalled();
+  });
+});
+
+// Frank's ruling, 21 Nov 2026: on a paired computer anything runs the harness with its sandbox off on somebody's own
+// machine, so an agent's widening there waits for the operator's yes on a card, and changes nothing meanwhile.
+describe("an agent widening a harness agent on a paired computer", () => {
+  const onBox = () => robin({ machine: "runner-host" });
+
+  it.each([
+    ["mayChange anything", { mayChange: "anything" }],
+    ["the old spelling, computer reach", { reach: "computer" }],
+  ])("raises a card and writes, announces and ends nothing: %s", async (_what, patch) => {
+    const { result, writes, announced, ended, asked } = await change(patch, AGENT, onBox(), {}, "it installs tools");
+    expect(result).toMatchObject({
+      ok: true,
+      asked: { requestId: "req-1", question: "Main asks", alreadyAsked: false },
+      agentId: "robin",
+      harness: { machine: "runner-host", reach: "folder", readOnly: false },
+      changed: [],
+    });
+    expect(writes).toEqual([]);
+    expect(announced).toEqual([]);
+    expect(ended).toEqual([]);
+    expect(asked).toEqual([
+      {
+        requesterId: "main",
+        targetId: "robin",
+        change: { kind: "harness-reach", from: "folder", to: "anything", machine: "runner-host" },
+        reason: "it installs tools",
+        sessionKey: "agent:main:main",
+        operatorDeviceTurn: { sessionKey: "agent:main:main", agentId: "main", runId: "run-1" },
+      },
+    ]);
+  });
+
+  it("refuses a widening mixed with other changes, so the card carries one alone", async () => {
+    const { result, writes, asked } = await change(
+      { mayChange: "anything", model: "anthropic/claude-sonnet-5" },
+      AGENT,
+      onBox(),
+      {},
+      "it installs tools",
+    );
+    expect(result).toMatchObject({ ok: false, error: "harness_reach_alone" });
+    expect(writes).toEqual([]);
+    expect(asked).toEqual([]);
+  });
+
+  it("asks for a reason first, and asks nothing without one", async () => {
+    const { result, asked } = await change({ mayChange: "anything" }, AGENT, onBox());
+    expect(result).toMatchObject({ ok: false, error: "harness_reach_reason" });
+    expect(asked).toEqual([]);
+  });
+
+  it("passes on a refusal to ask, such as a chat that is not the operator's, and writes nothing", async () => {
+    const refusing: Partial<HarnessUpdateDeps> = {
+      askForAccess: async () => ({ ok: false, denial: "contact", message: "Refused: not the operator's chat." }),
+    };
+    const { result, writes, announced } = await change({ mayChange: "anything" }, AGENT, onBox(), refusing, "why");
+    expect(result).toMatchObject({ ok: false, error: "operator_only", message: "Refused: not the operator's chat." });
+    expect(writes).toEqual([]);
+    expect(announced).toEqual([]);
+  });
+
+  it("still lets it narrow there, which ends its sessions, and lets the operator widen with no card", async () => {
+    const narrowed = await change({ mayChange: "folder" }, AGENT, robin({ machine: "runner-host", reach: "computer" }));
+    expect(narrowed.result).toMatchObject({ ok: true, harness: { reach: "folder" } });
+    expect(narrowed.ended).toEqual(["robin"]);
+    const widened = await change({ mayChange: "anything" }, OPERATOR, onBox());
+    expect(widened.result).toMatchObject({ ok: true, harness: { reach: "computer" } });
+    expect(widened.asked).toEqual([]);
+  });
+
+  it("keeps an agent off the computer itself, card or not", async () => {
+    const { result, asked } = await change({ machine: "lab-mac", mayChange: "anything" }, AGENT, onBox(), {}, "why");
+    expect(result).toMatchObject({ ok: false, error: "harness_machine_operator" });
+    expect(asked).toEqual([]);
   });
 });
 

@@ -495,6 +495,35 @@ describe("loadGatewayPlugins", () => {
     resetRunTurnOriginsForTest();
   });
 
+  // The review of lane G (eddd3a0a5b), G3: the narrowing copied the requester's origin alone, so a plugin's spawn for a
+  // scheduled job's turn lost the job a coding harness's door judges.
+  test("keeps the requester's scheduled jobs on the spawning turn a plugin states", async () => {
+    const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../agents/turn-origin.js");
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    resetRunTurnOriginsForTest();
+    holdRunTurnOrigin(
+      "run-requester",
+      { origin: "operator", passedOn: false, scheduledJobs: ["job-w"] },
+      "agent:main:whatsapp:group:1",
+    );
+    await runtime.spawn({
+      requesterSessionKey: "agent:main:whatsapp:group:1",
+      task: "Do the job",
+      agentId: "worker",
+      sessionKey: "agent:worker:subagent:job-1-task-1",
+      requesterDeviceTurn: {
+        sessionKey: "agent:main:whatsapp:group:1",
+        origin: { origin: "operator", passedOn: false },
+      },
+    });
+    const call = vi.mocked(spawnSubagentDirect).mock.calls.at(-1) as unknown[] | undefined;
+    expect((call?.[1] as { operatorDeviceTurn?: { origin?: unknown } })?.operatorDeviceTurn?.origin).toMatchObject({
+      origin: "operator",
+      scheduledJobs: ["job-w"],
+    });
+    resetRunTurnOriginsForTest();
+  });
+
   test("leaves model and effort absent when the spawner named neither", async () => {
     const runtime = await createSubagentRuntime(serverPluginsModule);
     await runtime.spawn({
@@ -662,6 +691,31 @@ describe("loadGatewayPlugins", () => {
         captureReply: true,
       },
     });
+  });
+
+  // The review of lane G (eddd3a0a5b), G3: a run a plugin starts with a stated origin keeps the target session's jobs
+  // beside it, and the jobs it names itself; it can add jobs to judge, never take one away.
+  test("narrows a stated origin by the target's report, keeping the jobs of both", async () => {
+    const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../agents/turn-origin.js");
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    serverPluginsModule.setFallbackGatewayContext(createTestContext("provenance-jobs"));
+    resetRunTurnOriginsForTest();
+    const target = "agent:researcher:subagent:a2a-thread-1";
+    holdRunTurnOrigin("run-target", { origin: "contact", passedOn: false, scheduledJobs: ["job-w"] }, target);
+    await runtime.run({
+      sessionKey: target,
+      message: "Inspect this",
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: "agent:main:main",
+        origin: "operator",
+        scheduledJobs: ["job-named"],
+      },
+    });
+    expect(getLastDispatchedParams()).toMatchObject({
+      inputProvenance: { origin: "contact", scheduledJobs: ["job-named", "job-w"] },
+    });
+    resetRunTurnOriginsForTest();
   });
 
   test("forwards the originating destination for a delivered same-session continuation", async () => {

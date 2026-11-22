@@ -102,6 +102,9 @@ export default definePluginEntry({
           run: async (ctx) => await runGitHubCopilotAuth(ctx),
         },
       ],
+      // A GitHub Copilot account is in GitHub Copilot CLI's own account pool by itself, as a Claude sign-in is in Claude
+      // Code's: a Copilot CLI session on Arc's account then runs on it through Arc's endpoint (lane M, 22 Nov 2026).
+      familyHarnesses: ["copilot"],
       wizard: {
         setup: {
           choiceId: "github-copilot",

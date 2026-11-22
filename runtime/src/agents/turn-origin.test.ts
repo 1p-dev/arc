@@ -11,7 +11,17 @@ import {
 // (`agents/turn-origin.ts`); the inside-turn rule and the device denial both
 // read the one answer. Nothing later in the run, and no hop, changes it.
 
-const rows = vi.hoisted(() => ({ session: new Map<string, string>(), job: new Map<string, string>(), throws: false }));
+const rows = vi.hoisted(() => ({
+  session: new Map<string, string>(),
+  job: new Map<string, string>(),
+  // The scheduled jobs a row records, and its last turn's origin and jobs (the review of lane G, G1 and G3).
+  sessionJobs: new Map<string, string[]>(),
+  lastTurn: new Map<string, { origin?: string; scheduledJobs?: string[] }>(),
+  // The scheduled jobs of the turn that created a session's job.
+  jobJobs: new Map<string, string[]>(),
+  jobJobsThrow: false,
+  throws: false,
+}));
 
 vi.mock("../sessions/session-origin.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../sessions/session-origin.js")>();
@@ -24,16 +34,31 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => {
       return rows.session.get(sessionKey);
     },
     noticeOriginForSession: (sessionKey: string | undefined) => (sessionKey ? rows.session.get(sessionKey) : undefined),
-    readSessionLastTurnOrigin: () => undefined,
+    readSessionLastTurnOrigin: (sessionKey: string) => rows.lastTurn.get(sessionKey)?.origin,
+    readSessionScheduledJobs: (sessionKey: string) => rows.sessionJobs.get(sessionKey),
+    readSessionLastTurnScheduledJobs: (sessionKey: string) => rows.lastTurn.get(sessionKey)?.scheduledJobs,
   };
 });
 
 vi.mock("../jobs/store/job-origin.js", () => ({
   readJobOriginForSession: (sessionKey: string) => rows.job.get(sessionKey),
+  readJobScheduledJobsForSession: (sessionKey: string) => {
+    if (rows.jobJobsThrow) {
+      throw new Error("job row will not parse");
+    }
+    return rows.jobJobs.get(sessionKey);
+  },
 }));
 
-const { holdRunTurnOrigin, readRunTurnOrigin, readTurnOrigin, reportOriginFor, resetRunTurnOriginsForTest } =
-  await import("./turn-origin.js");
+const {
+  holdRunTurnOrigin,
+  noticeTurnForSession,
+  readRunTurnOrigin,
+  readTurnOrigin,
+  reportOriginFor,
+  reportTurnFor,
+  resetRunTurnOriginsForTest,
+} = await import("./turn-origin.js");
 const { deviceDenialForOrigin } = await import("./tools/policy/operator-devices.js");
 const { isTurnFromInside } = await import("./pins/turn-from-inside.js");
 
@@ -44,6 +69,10 @@ const OPERATOR_TURN = { senderIsOwner: true, ownerAuthoritySource: "connection" 
 beforeEach(() => {
   rows.session.clear();
   rows.job.clear();
+  rows.sessionJobs.clear();
+  rows.lastTurn.clear();
+  rows.jobJobs.clear();
+  rows.jobJobsThrow = false;
   rows.throws = false;
 });
 
@@ -97,6 +126,28 @@ describe("a turn's origin, read when its run starts", () => {
         ).toBe(origin);
       }
     }
+  });
+
+  // Security review of lane N, L2: a harness session's report to its starter is from another session, as the same
+  // harness's `teammate` send is, so nothing reads it as the operator typing. Another instance's message, stamped
+  // `remote` where it entered, is not.
+  it("reads a harness session's report as passed on from another session, and another instance's message as not", () => {
+    const report = {
+      kind: "remote_peer" as const,
+      sourceChannel: "mcp",
+      remoteAuthor: { kind: "agent" as const, displayName: "Claude Code", peerId: "mcp:agent:claude:acp:0123" },
+    };
+    expect(readTurnOrigin({ sessionKey: ROOT, inputProvenance: { ...report, origin: "operator" } })).toMatchObject({
+      origin: "operator",
+      passedOn: true,
+    });
+    // A peer id naming no ACP session is no harness session's report, whatever it carries.
+    expect(
+      readTurnOrigin({
+        sessionKey: ROOT,
+        inputProvenance: { ...report, remoteAuthor: { ...report.remoteAuthor, peerId: "peer-1" }, origin: "remote" },
+      }),
+    ).toMatchObject({ origin: "remote", passedOn: false });
   });
 
   it("keeps an operator's chain inside", () => {
@@ -266,7 +317,7 @@ describe("the origin a report on a session's work carries", () => {
 // key's shape, and the job rides every message the turn sends (`sessions/turn-scheduled-jobs.ts`).
 describe("the scheduled jobs a turn carries", () => {
   it("is its run's job, for a run bound to a chat whose key names no job", () => {
-    const turn = readTurnOrigin({ sessionKey: ROOT, messageOrigin: "operator", scheduledJob: "job-1" });
+    const turn = readTurnOrigin({ sessionKey: ROOT, messageOrigin: "operator", scheduledJobs: ["job-1"] });
     expect(turn).toMatchObject({ origin: "operator", scheduledJobs: ["job-1"] });
   });
 
@@ -279,7 +330,7 @@ describe("the scheduled jobs a turn carries", () => {
         origin: "operator",
         scheduledJobs: ["job-1"],
       },
-      scheduledJob: "job-2",
+      scheduledJobs: ["job-2"],
     });
     expect(turn.scheduledJobs).toEqual(["job-2", "job-1"]);
   });
@@ -291,6 +342,18 @@ describe("the scheduled jobs a turn carries", () => {
       inputSystemEntries: [{ type: "timer-callback", data: { source: "timer", timerId: "timer-9" } }],
     });
     expect(turn.scheduledJobs).toEqual(["timer-9"]);
+  });
+
+  // The review of lane G (eddd3a0a5b), G2: a timer a scheduled turn set carries that turn's jobs on its callback.
+  it("is a timer's and the jobs the timer descends from, from the callback's entry", () => {
+    const turn = readTurnOrigin({
+      sessionKey: ROOT,
+      inputProvenance: { kind: "internal_system", sourceTool: "timer-callback", origin: "operator" },
+      inputSystemEntries: [
+        { type: "timer-callback", data: { source: "timer", timerId: "timer-9", parentJobs: ["job-w", 7, ""] } },
+      ],
+    });
+    expect(turn.scheduledJobs).toEqual(["timer-9", "job-w"]);
   });
 
   it("is none for an ordinary turn, which carries no field for it", () => {
@@ -311,5 +374,77 @@ describe("the scheduled jobs a turn carries", () => {
         { origin: "operator", contextKey: "cron:job-2:auto-disabled" },
       ]),
     ).toMatchObject({ kind: "internal_system", origin: "operator", scheduledJobs: ["job-1", "job-2"] });
+  });
+});
+
+// The review of lane G (eddd3a0a5b), G1, G3 and the continuations found beside them: every hop that reads an origin
+// reads the jobs with it, so none carries the one without the other.
+describe("the scheduled jobs every reader pairs with the origin", () => {
+  it("come with every later turn of a helper a scheduled turn started, from its row", () => {
+    rows.sessionJobs.set(HELPER, ["job-worker"]);
+    const turn = readTurnOrigin({ sessionKey: HELPER, ...OPERATOR_TURN });
+    expect(turn.scheduledJobs).toEqual(["job-worker"]);
+  });
+
+  // The review of lane G (eddd3a0a5b), the orchestrator's follow-up: a job a scheduled turn created, whose coordinator
+  // the runtime re-runs later, carried none of the turn's jobs once that turn was gone.
+  it("come with every turn of a job's coordinator or worker, from the job a scheduled turn created", () => {
+    const coordinator = "agent:coordinator:subagent:job-j1-init";
+    rows.job.set(coordinator, "operator");
+    rows.jobJobs.set(coordinator, ["job-worker"]);
+    const turn = readTurnOrigin({ sessionKey: coordinator, ...OPERATOR_TURN });
+    expect(turn.scheduledJobs).toEqual(["job-worker"]);
+  });
+
+  // Hostile: a job row whose list will not read must not pass as a job with none.
+  it("leave a job's turn unreadable when the job's jobs will not read, so it is outside rather than judged on none", () => {
+    const coordinator = "agent:coordinator:subagent:job-j1-init";
+    rows.job.set(coordinator, "operator");
+    rows.jobJobsThrow = true;
+    const read = readTurnOrigin({
+      sessionKey: coordinator,
+      inputProvenance: { kind: "external_user" },
+      ...OPERATOR_TURN,
+    });
+    expect(read.origin).toBeUndefined();
+    expect(read).not.toHaveProperty("scheduledJobs");
+  });
+
+  // The build with eddd3a0a5b stored a last turn's job as the single `scheduledJob`, and may have reached an instance.
+  it("are read from a row's stored last turn under the old single name too, for its current transcript only", async () => {
+    const { lastTurnScheduledJobsOfSessionRow } = await import("../sessions/session-origin.js");
+    const row = (sessionId: string) => ({
+      sessionId: "s-1",
+      lastTurn: { sessionId, turn: { scheduledJob: "job-old", inputProvenance: { scheduledJobs: ["job-new"] } } },
+    });
+    expect(lastTurnScheduledJobsOfSessionRow(row("s-1"))).toEqual(["job-new", "job-old"]);
+    expect(lastTurnScheduledJobsOfSessionRow(row("s-0"))).toBeUndefined();
+  });
+
+  it.each([
+    ["a lock's grant", { type: "lock", text: "You now hold the lock.", idempotencyKey: "lock:1:granted" }],
+    ["a restart's resume", { type: "gateway-restart", text: "Carry on.", idempotencyKey: "restart:1" }],
+  ])("come with %s, which continues the session's last turn", (_name, entry) => {
+    rows.lastTurn.set(ROOT, { origin: "operator", scheduledJobs: ["job-worker"] });
+    const turn = readTurnOrigin({ sessionKey: ROOT, inputSystemEntry: entry });
+    expect(turn).toMatchObject({ origin: "operator", scheduledJobs: ["job-worker"] });
+  });
+
+  it("come with a report on a session's work: the reporting run's and the session's own", () => {
+    rows.session.set(HELPER, "operator");
+    rows.sessionJobs.set(HELPER, ["job-row"]);
+    holdRunTurnOrigin("run-report", { origin: "operator", passedOn: false, scheduledJobs: ["job-run"] }, HELPER);
+    expect(reportTurnFor({ runId: "run-report", sessionKey: HELPER })).toMatchObject({
+      origin: "operator",
+      scheduledJobs: ["job-run", "job-row"],
+    });
+    expect(reportOriginFor({ runId: "run-report", sessionKey: HELPER })).toBe("operator");
+  });
+
+  it("come with a runtime notice to a session, from its row", () => {
+    rows.session.set(HELPER, "operator");
+    rows.sessionJobs.set(HELPER, ["job-row"]);
+    expect(noticeTurnForSession(HELPER)).toEqual({ origin: "operator", passedOn: true, scheduledJobs: ["job-row"] });
+    expect(noticeTurnForSession(ROOT)).toEqual({ passedOn: true });
   });
 });

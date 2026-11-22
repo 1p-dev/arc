@@ -20,6 +20,7 @@ import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { GatewayAgentHarness } from "../../shared/session-types.js";
+import { scopeOf } from "./scope.js";
 import { isSeededHarnessRow } from "./seeded.js";
 import { harnessAgentHome } from "./start-target.js";
 import { type AgentHarnessRow, getAgentHarnessOrUnavailable, listAgentHarnesses } from "./store.js";
@@ -114,6 +115,7 @@ export function rosterHarnessOf(row: AgentHarnessRow): GatewayAgentHarness {
     machine: row.machine,
     ...(row.machine === null ? { home: harnessAgentHome(row.agentId) } : {}),
     account: row.account,
+    mayChange: scopeOf(row),
     reach: row.reach,
     readOnly: row.readOnly,
     model: row.model,

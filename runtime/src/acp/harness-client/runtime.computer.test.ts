@@ -340,7 +340,7 @@ describe("a harness agent's session on its paired computer", () => {
     facts = { ...facts, platform: "win32" };
     await expect(turn(await onComputer("agent:robin:acp:win"), "hello")).rejects.toThrow(/cmd\.exe/u);
     facts = { ...facts, platform: "freebsd" };
-    await expect(turn(await onComputer("agent:robin:acp:bsd"), "hello")).rejects.toThrow(/computer reach/u);
+    await expect(turn(await onComputer("agent:robin:acp:bsd"), "hello")).rejects.toThrow(/change anything/u);
     facts = { connected: false };
     await expect(turn(await onComputer("agent:robin:acp:off"), "hello")).rejects.toThrow(/not connected/u);
     expect(launches).toEqual([]);

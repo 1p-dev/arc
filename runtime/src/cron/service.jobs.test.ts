@@ -90,6 +90,16 @@ describe("applyJobPatch", () => {
     expect(job).not.toHaveProperty("makerSessionKey");
   });
 
+  it("sets and clears the jobs a job descends from only as the patch states it (`cron/scheduled-lineage.ts`)", () => {
+    const job = createIsolatedAgentTurnJob("job-lineage", undefined, { parentJobs: ["job-t"] });
+    applyJobPatch(job, { name: "renamed" });
+    expect(job.parentJobs).toEqual(["job-t"]);
+    applyJobPatch(job, { parentJobs: [" job-t ", "job-w", "job-w"] });
+    expect(job.parentJobs).toEqual(["job-t", "job-w"]);
+    applyJobPatch(job, { parentJobs: undefined });
+    expect(job).not.toHaveProperty("parentJobs");
+  });
+
   it("clears delivery when switching to main session", () => {
     const job = createIsolatedAgentTurnJob("job-1", {
       mode: "announce",

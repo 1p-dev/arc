@@ -21,11 +21,13 @@ import { createCronTool } from "./cron-tool.js";
 
 /**
  * Provenance is not the model's to write: the tool stamps `createdBy` from the
- * turn it is running inside, and `makerSessionKey` from the session calling it
- * (`agents/harness-permissions/job-maker.ts`), and drops anything the job carried (`cron-tool.test.ts`),
- * so both are deliberately absent from the description.
+ * turn it is running inside, `makerSessionKey` from the session calling it
+ * (`agents/harness-permissions/job-maker.ts`) and `parentJobs` from the jobs
+ * that turn descends from (`cron/scheduled-lineage.ts`), and drops anything
+ * the job carried (`cron-tool.test.ts`), so all three are deliberately absent
+ * from the description.
  */
-const NOT_THE_CALLER_S_TO_SET = new Set(["createdBy", "makerSessionKey"]);
+const NOT_THE_CALLER_S_TO_SET = new Set(["createdBy", "makerSessionKey", "parentJobs"]);
 
 const description = createCronTool().description ?? "";
 

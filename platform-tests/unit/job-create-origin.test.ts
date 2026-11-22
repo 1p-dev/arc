@@ -90,6 +90,24 @@ describe("job_create and the origin of the turn that creates the job", () => {
     expect(job.origin).toBe("operator");
   });
 
+  // The orchestrator's follow-up to the review of lane G (eddd3a0a5b): the job keeps the creating turn's scheduled
+  // jobs too, so its coordinator and workers carry them whoever runs the job later.
+  it("records the scheduled jobs of a scheduled turn that creates the job", async () => {
+    const { job } = await createFrom({
+      sessionKey: "agent:main:whatsapp:group:123",
+      origin: { origin: "operator", passedOn: false, scheduledJobs: ["job-w"] },
+    });
+    expect(job).toMatchObject({ origin: "operator", scheduledJobs: ["job-w"] });
+  });
+
+  it("records no scheduled jobs on a job a turn with none creates", async () => {
+    const { job } = await createFrom({
+      sessionKey: "agent:main:whatsapp:group:123",
+      origin: { origin: "operator", passedOn: false },
+    });
+    expect(job).not.toHaveProperty("scheduledJobs");
+  });
+
   it("records no origin on a job a turn with no origin creates", async () => {
     const { job } = await createFrom({ sessionKey: "agent:main:whatsapp:group:123", runId: "run-nobody-holds" });
     expect(job.origin).toBeUndefined();

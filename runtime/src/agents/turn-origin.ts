@@ -1,19 +1,31 @@
-import { readJobOriginForSession } from "../jobs/store/job-origin.js";
-import { type InputProvenance, readHttpApiSourceChannel } from "../sessions/input-provenance.js";
+import { readJobOriginForSession, readJobScheduledJobsForSession } from "../jobs/store/job-origin.js";
+import {
+  type InputProvenance,
+  isHarnessSessionReport,
+  readHttpApiSourceChannel,
+} from "../sessions/input-provenance.js";
 import {
   type MessageOrigin,
   moreOutsideOrigin,
   resolveTurnOrigin,
   type TurnOrigin,
+  turnProvenanceStamp,
 } from "../sessions/message-origin.js";
 import { isSubagentSessionKey } from "../sessions/session-key-utils.js";
 import {
   noticeOriginForSession,
   readSessionCreatorOrigin,
   readSessionLastTurnOrigin,
+  readSessionLastTurnScheduledJobs,
   readSessionOrigin,
+  readSessionScheduledJobs,
 } from "../sessions/session-origin.js";
-import { mergeScheduledJobs, scheduledJobOfEventContext, scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
+import {
+  mergeScheduledJobs,
+  normalizeScheduledJobs,
+  scheduledJobOfEventContext,
+  scheduledJobsStamp,
+} from "../sessions/turn-scheduled-jobs.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isDeliverableMessageChannel, normalizeMessageChannel } from "../utils/message-channel.js";
 import { readSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
@@ -39,8 +51,8 @@ export type TurnOriginRun = {
   telephonyTurn?: boolean;
   messageChannel?: string;
   messageProvider?: string;
-  /** The scheduled job whose run this is, by id: set by the scheduler's run, never by a hook's (`cron/isolated-agent/run.ts`). */
-  scheduledJob?: string;
+  /** The scheduled jobs whose run this is, by id: set by the scheduler's run, never by a hook's (`cron/isolated-agent/run.ts`). */
+  scheduledJobs?: readonly string[];
 };
 
 /** The channel is an external messaging channel: not the dashboard and not internal. */
@@ -56,18 +68,25 @@ export type ReadTurnOrigin = TurnOrigin & { messageOrigin?: MessageOrigin };
 export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   const sessionKey = run.sessionKey?.trim();
   let sessionOrigin: MessageOrigin | undefined;
+  let sessionJobs: string[] | undefined;
   let jobOrigin: MessageOrigin | undefined;
+  let jobJobs: string[] | undefined;
   let unreadable = false;
   if (sessionKey) {
     try {
       sessionOrigin = readSessionOrigin(sessionKey);
+      // The jobs the session was started with: every turn of a helper a scheduled turn started carries them (G1).
+      sessionJobs = readSessionScheduledJobs(sessionKey);
       jobOrigin = isSubagentSessionKey(sessionKey) ? readJobOriginForSession(sessionKey) : undefined;
+      // And those of the turn that created the job it works for, whoever runs the job later.
+      jobJobs = isSubagentSessionKey(sessionKey) ? readJobScheduledJobsForSession(sessionKey) : undefined;
     } catch {
       unreadable = true;
     }
   }
   const provenance = run.inputProvenance;
-  const fromAnotherSession = provenance?.kind === "inter_session";
+  // A harness session's report is from another session too, as the same harness's `teammate` send is.
+  const fromAnotherSession = provenance?.kind === "inter_session" || isHarnessSessionReport(provenance);
   const systemEntry =
     provenance?.kind === "internal_system" ||
     (!provenance && (run.inputSystemEntry !== undefined || (run.inputSystemEntries?.length ?? 0) > 0));
@@ -75,10 +94,11 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   // A system entry with no stamp: a callback an earlier turn scheduled is
   // outside; any other continues the session's last turn.
   const scheduledEntry = systemEntry && stamped === undefined && isScheduledEntry(run);
-  const lastTurnOrigin =
+  const lastTurn =
     systemEntry && stamped === undefined && !scheduledEntry && sessionKey && !unreadable
-      ? readLastTurnOrigin(sessionKey)
+      ? readLastTurnStamp(sessionKey)
       : undefined;
+  const lastTurnOrigin = lastTurn?.origin;
   const entry = {
     provenanceKind: provenance?.kind,
     httpApi: Boolean(readHttpApiSourceChannel(provenance)),
@@ -118,27 +138,37 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
         }).origin);
   // The scheduled jobs it descends from: its own run's, a timer's whose callback it is, and those the message it takes
   // was sent on behalf of (`sessions/turn-scheduled-jobs.ts`).
+  // An entry that continues the session's last turn (a lock's grant, a restart's resume) carries that turn's jobs, as
+  // it carries its origin; the session's own jobs, and those of the job it works for, come with every turn.
   const scheduledJobs = mergeScheduledJobs(
-    run.scheduledJob ? [run.scheduledJob] : undefined,
+    run.scheduledJobs,
     provenance?.scheduledJobs,
     timerJobsOf(run),
+    lastTurn?.scheduledJobs,
+    sessionJobs,
+    jobJobs,
   );
   return { ...turn, ...scheduledJobsStamp(scheduledJobs), ...(messageOrigin ? { messageOrigin } : {}) };
 }
 
-/** The timers whose callbacks start this turn, by their ids (`cron/service/timer.ts` puts each in its entry's data). */
+/**
+ * The timers whose callbacks start this turn, by their ids, and the jobs the
+ * turns that set them descend from (`cron/service/timer.ts` puts both in each
+ * entry's data).
+ */
 function timerJobsOf(run: TurnOriginRun): string[] | undefined {
-  const ids: string[] = [];
+  const lists: Array<readonly string[] | undefined> = [];
   for (const entry of [run.inputSystemEntry, ...(run.inputSystemEntries ?? [])]) {
     if (typeof entry !== "object" || entry === null || (entry as { type?: unknown }).type !== "timer-callback") {
       continue;
     }
-    const timerId = (entry as { data?: { timerId?: unknown } }).data?.timerId;
-    if (typeof timerId === "string") {
-      ids.push(timerId);
-    }
+    const data = (entry as { data?: { timerId?: unknown; parentJobs?: unknown } }).data;
+    lists.push(
+      typeof data?.timerId === "string" ? [data.timerId] : undefined,
+      normalizeScheduledJobs(data?.parentJobs),
+    );
   }
-  return ids;
+  return mergeScheduledJobs(...lists);
 }
 
 /** The provenance tool a heartbeat a scheduled job woke carries (`infra/sentry-runner.ts`). */
@@ -150,14 +180,18 @@ export const SCHEDULED_EVENT_SOURCE_TOOL = "scheduled-event";
  * events' origins, and none when any event has none (so it is outside).
  */
 export function scheduledEventProvenance(
-  events: readonly { origin?: MessageOrigin; contextKey?: string | null }[],
+  events: readonly { origin?: MessageOrigin; contextKey?: string | null; scheduledJobs?: readonly string[] }[],
 ): InputProvenance {
   let origin: MessageOrigin | undefined = events[0]?.origin;
   for (const event of events) {
     origin = event.origin === undefined || origin === undefined ? undefined : moreOutsideOrigin(origin, event.origin);
   }
   // The jobs whose events these are, so the turn they start carries them.
-  const jobs = events.flatMap((event) => scheduledJobOfEventContext(event.contextKey) ?? []);
+  const jobs = mergeScheduledJobs(
+    ...events.map((event) =>
+      mergeScheduledJobs([scheduledJobOfEventContext(event.contextKey) ?? ""], event.scheduledJobs),
+    ),
+  );
   return {
     kind: "internal_system",
     sourceTool: SCHEDULED_EVENT_SOURCE_TOOL,
@@ -185,16 +219,24 @@ function isScheduledEntry(run: TurnOriginRun): boolean {
  * else the one its row records. A row that will not read gives none, since
  * the session's own record was read just before.
  */
-function readLastTurnOrigin(sessionKey: string): MessageOrigin | undefined {
+function readLastTurnStamp(sessionKey: string): { origin?: MessageOrigin; scheduledJobs?: string[] } {
   const last = readSessionLastTurn([sessionKey]);
   const inMemory = last ? (last.inputProvenance?.origin ?? last.messageOrigin) : undefined;
   if (inMemory) {
-    return inMemory;
+    return turnProvenanceStamp({
+      origin: inMemory,
+      passedOn: false,
+      scheduledJobs: mergeScheduledJobs(last?.inputProvenance?.scheduledJobs, last?.scheduledJobs),
+    });
   }
   try {
-    return readSessionLastTurnOrigin(sessionKey);
+    return turnProvenanceStamp({
+      origin: readSessionLastTurnOrigin(sessionKey),
+      passedOn: false,
+      scheduledJobs: readSessionLastTurnScheduledJobs(sessionKey),
+    });
   } catch {
-    return undefined;
+    return {};
   }
 }
 
@@ -290,13 +332,52 @@ function rememberEndedRunOrigin(runId: string, origin: TurnOrigin): void {
  * it is the session's own.
  */
 export function reportOriginFor(params: { runId?: string; sessionKey?: string }): MessageOrigin | undefined {
-  const sessionOrigin = noticeOriginForSession(params.sessionKey);
+  return reportTurnFor(params).origin;
+}
+
+/**
+ * What a runtime notice to a session carries, or a send made outside a known
+ * turn: the session's notice origin (`noticeOriginForSession`) and the jobs it
+ * was started with (`readSessionScheduledJobs`), paired so a hop never copies
+ * one without the other. No jobs when the store will not read.
+ */
+export function noticeTurnForSession(sessionKey: string | undefined): TurnOrigin {
+  const key = sessionKey?.trim();
+  let scheduledJobs: string[] | undefined;
+  try {
+    scheduledJobs = key ? readSessionScheduledJobs(key) : undefined;
+  } catch {
+    scheduledJobs = undefined;
+  }
+  return {
+    ...turnProvenanceStamp({ origin: noticeOriginForSession(key), passedOn: true, scheduledJobs }),
+    passedOn: true,
+  };
+}
+
+/**
+ * What a report on a session's work carries, paired: the origin above, and the
+ * scheduled jobs the reporting run and the session descend from, so a hop that
+ * stamps a report never copies the one without the other (the review of lane
+ * G, eddd3a0a5b, G3).
+ */
+export function reportTurnFor(params: { runId?: string; sessionKey?: string }): TurnOrigin {
+  const session = noticeTurnForSession(params.sessionKey);
   const id = params.runId?.trim() || (params.sessionKey ? latestRunOfSession.get(params.sessionKey.trim()) : undefined);
   const run = id ? (heldTurnOrigins.get(id)?.origin ?? endedTurnOrigins.get(id)) : undefined;
-  if (!run) {
-    return sessionOrigin;
-  }
-  return sessionOrigin === undefined ? run.origin : moreOutsideOrigin(run.origin, sessionOrigin);
+  const origin = !run
+    ? session.origin
+    : session.origin === undefined
+      ? run.origin
+      : moreOutsideOrigin(run.origin, session.origin);
+  return {
+    ...turnProvenanceStamp({
+      origin,
+      passedOn: true,
+      scheduledJobs: mergeScheduledJobs(run?.scheduledJobs, session.scheduledJobs),
+    }),
+    passedOn: true,
+  };
 }
 
 /**

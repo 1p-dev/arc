@@ -212,6 +212,26 @@ describe("wakeCoordinatorForTaskEvent", () => {
     expect(record.replyTo).toEqual(["spawn-key-1"]);
   });
 
+  // The review of lane G (eddd3a0a5b), G3: the wake stamped the worker's report origin alone, so a coordinator turn a
+  // scheduled job's worker woke lost the job a coding harness's door judges.
+  it("carries the scheduled jobs of the worker's report beside its origin", async () => {
+    const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../../agents/turn-origin.js");
+    holdRunTurnOrigin("run-worker", { origin: "operator", passedOn: false, scheduledJobs: ["job-worker"] }, WORKER);
+    const deliver = deliverSpy();
+    wakeCoordinatorForTaskEvent({
+      jobId: JOB,
+      taskId: TASK,
+      taskTitle: "Ship the thing",
+      eventType: "completed",
+      workerSessionKey: WORKER,
+      sessionInputDeliver: deliver.fn,
+      logger: taggedLogger,
+    });
+    await settle();
+    expect(deliver.calls[0].input.inputProvenance).toMatchObject({ origin: "operator", scheduledJobs: ["job-worker"] });
+    resetRunTurnOriginsForTest();
+  });
+
   it("attributes an unsourced event to the job itself when no worker is named", async () => {
     const deliver = deliverSpy();
     wakeCoordinatorForTaskEvent({

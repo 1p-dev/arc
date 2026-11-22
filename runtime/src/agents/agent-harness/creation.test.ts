@@ -8,8 +8,9 @@ import { type HarnessCreationDeps, type HarnessCreator, planHarnessCreation } fr
  * Making a harness agent (round brief, milestone 3): the harness block, and
  * the gates a harness start has. A sandboxed or jailed creator, a turn that a
  * contact, a peer or a job started, and an agent without coding harnesses in
- * its tools make none; `computer` reach and a paired computer to run on are
- * the operator's.
+ * its tools make none; a paired computer to run on is the operator's. What it
+ * may change starts at its folder unless the creator chooses (Frank's ruling,
+ * 21 Nov 2026).
  */
 
 const AGENT: HarnessCreator = { kind: "agent", sessionKey: "agent:main:main", runId: "run-1" };
@@ -38,6 +39,8 @@ function deps(overrides: Partial<HarnessCreationDeps> = {}): HarnessCreationDeps
       ["claude", "codex", "kimi"].includes(harness)
         ? { own: true }
         : { own: false, model: "anthropic/claude-opus-5-5" },
+    // Every model may run by itself, unless a test says the operator keeps it out of automatic use.
+    pinGate: { refusal: () => null, spend: () => true },
     ...overrides,
   };
 }
@@ -124,6 +127,34 @@ describe("the harness block", () => {
     expect(await plan({ name })).toMatchObject({ ok: true, plan: { row: { harness: name, account: "arc" } } });
   });
 
+  // Frank, 22 Nov 2026: "yes". GitHub Copilot CLI runs on Arc's endpoint through its bring-your-own-key mode.
+  it("makes a harness agent on GitHub Copilot CLI, on Arc's account by default or on its own sign-in", async () => {
+    expect(await plan({ name: "copilot" })).toMatchObject({
+      ok: true,
+      plan: { row: { harness: "copilot", account: "arc" } },
+    });
+    expect(await plan({ name: "copilot", account: "own", readOnly: true })).toMatchObject({
+      ok: true,
+      plan: { row: { harness: "copilot", account: "own", readOnly: true } },
+    });
+  });
+
+  // Arc's endpoint does not serve Gemini's wire, so a Gemini CLI agent runs on its own sign-in, a Vault key, alone.
+  describe("a harness Arc's endpoint cannot serve", () => {
+    it("is made on its own sign-in when no account is named", async () => {
+      expect(await plan({ name: "gemini" })).toMatchObject({
+        ok: true,
+        plan: { row: { harness: "gemini", account: "own", model: null } },
+      });
+    });
+
+    it("is refused Arc's account, saying why", async () => {
+      const refused = await plan({ name: "gemini", account: "arc" });
+      expect(refused).toMatchObject({ ok: false, error: "harness_account_unsupported" });
+      expect(refused.ok ? "" : refused.message).toMatch(/Gemini CLI runs only on its own sign-in/u);
+    });
+  });
+
   // host.example.com, 21 Nov: an agent made on Arc's account with no model was started on its harness's own login, and told to
   // sign it in. A harness with no family and no rule has no model to go through Arc on without one.
   describe("a harness that brings no model of its own, on Arc's account", () => {
@@ -190,7 +221,7 @@ describe("the harness block", () => {
   });
 
   it.each([
-    ["Gemini CLI, which cannot use Arc's endpoint", { name: "gemini" }, "unknown_harness"],
+    ["a harness Arc does not define", { name: "cursor" }, "unknown_harness"],
     ["Pi, which Arc no longer runs as a harness", { name: "pi" }, "unknown_harness"],
     ["no harness", { account: "arc" }, "unknown_harness"],
     [
@@ -212,15 +243,47 @@ describe("the harness block", () => {
     expect(await plan(block)).toMatchObject({ ok: false, error });
   });
 
-  it("refuses computer reach from an agent, saying the operator sets it, and takes it from the operator", async () => {
-    expect(await plan({ name: "claude", reach: "computer" })).toMatchObject({
+  // An agent creator cannot name a machine, so what it makes runs here, where the container is the limit.
+  it("lets an agent creator choose what it may change, in either spelling, never read-only unless chosen", async () => {
+    for (const [block, row] of [
+      [{ name: "claude" }, { reach: "folder", readOnly: false }],
+      [
+        { name: "claude", mayChange: "anything" },
+        { reach: "computer", readOnly: false },
+      ],
+      [
+        { name: "claude", reach: "computer" },
+        { reach: "computer", readOnly: false },
+      ],
+      [
+        { name: "claude", mayChange: "nothing" },
+        { reach: "folder", readOnly: true },
+      ],
+      [
+        { name: "claude", mayChange: "folder" },
+        { reach: "folder", readOnly: false },
+      ],
+    ] as const) {
+      expect(await plan(block), JSON.stringify(block)).toMatchObject({ ok: true, plan: { row } });
+    }
+    expect(await plan({ name: "claude", machine: "runner-host", mayChange: "anything" })).toMatchObject({
       ok: false,
-      error: "harness_reach_operator",
-      message: expect.stringContaining("only the operator sets it"),
+      error: "harness_machine_operator",
     });
-    expect(await plan({ name: "claude", reach: "computer" }, OPERATOR)).toMatchObject({
+    expect(await plan({ name: "claude", machine: "runner-host", mayChange: "anything" }, OPERATOR)).toMatchObject({
       ok: true,
-      plan: { row: { reach: "computer" } },
+      plan: { row: { machine: "runner-host", reach: "computer" } },
+    });
+  });
+
+  it("refuses a mix that disagrees, and nothing for a harness with no read-only setting", async () => {
+    expect(await plan({ name: "claude", mayChange: "folder", readOnly: true })).toMatchObject({
+      ok: false,
+      error: "invalid_harness",
+    });
+    expect(await plan({ name: "codex", mayChange: "nothing" })).toMatchObject({
+      ok: false,
+      error: "harness_read_only_unsupported",
     });
   });
 
@@ -264,6 +327,45 @@ describe("the harness block", () => {
     ["the sandbox", { sandbox: true }],
   ])("refuses %s beside it", async (_what, extra) => {
     expect(await plan("claude", AGENT, deps(), extra)).toMatchObject({ ok: false, error: "not_for_a_harness_agent" });
+  });
+});
+
+// The security review of lane I, M-1: a default model an agent gives at the making meets the operator's rules, as one
+// it names for a chat or a start does.
+describe("a harness agent's default model, given by an agent", () => {
+  const kept = { refusal: () => null, spend: () => false };
+
+  it("is refused when the operator keeps it out of automatic use and gave no yes, and nothing is made", async () => {
+    expect(
+      await plan({ name: "claude", model: "anthropic/model-kept-out" }, AGENT, deps({ pinGate: kept })),
+    ).toMatchObject({
+      ok: false,
+      error: "model_not_routable",
+      message: expect.stringContaining("Nothing was created."),
+    });
+  });
+
+  it("is recorded as set by whoever made the agent, never by the block", async () => {
+    const byAgent = await plan({ name: "claude", model: "anthropic/model-a" }, AGENT);
+    expect(byAgent).toMatchObject({ ok: true, plan: { row: { model: "anthropic/model-a", modelSetBy: "agent" } } });
+    const byOperator = await plan({ name: "claude", model: "anthropic/model-a" }, OPERATOR);
+    expect(byOperator).toMatchObject({ ok: true, plan: { row: { modelSetBy: "operator" } } });
+    // One Arc found for a harness that brings none is its maker's; no default has no setter.
+    expect(await plan({ name: "opencode" }, AGENT)).toMatchObject({ ok: true, plan: { row: { modelSetBy: "agent" } } });
+    expect(await plan("claude", OPERATOR)).toMatchObject({
+      ok: true,
+      plan: { row: { model: null, modelSetBy: null } },
+    });
+    expect(await plan({ name: "claude", model: "anthropic/model-a", modelSetBy: "operator" }, AGENT)).toMatchObject({
+      ok: false,
+      error: "invalid_harness",
+    });
+  });
+
+  it("is not gated when the operator gives it", async () => {
+    expect(
+      (await plan({ name: "claude", model: "anthropic/model-kept-out" }, OPERATOR, deps({ pinGate: kept }))).ok,
+    ).toBe(true);
   });
 });
 

@@ -50,7 +50,11 @@ vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
   readSessionOrigin: () => undefined,
 }));
-vi.mock("../../jobs/store/job-origin.js", () => ({ readJobOriginForSession: () => undefined }));
+vi.mock("../../jobs/store/job-origin.js", () => ({
+  readJobOriginForSession: () => undefined,
+  // No job here records the scheduled jobs of the turn that created it.
+  readJobScheduledJobsForSession: () => undefined,
+}));
 
 const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
 

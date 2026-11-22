@@ -147,7 +147,11 @@ function describeHarnessChat(models: HarnessChatModels): string {
   const name = harnessNameOf(models.harness);
   const runs = models.running ?? models.agentDefault;
   const list = models.models.length > 0 ? models.models.join(", ") : "none that can be read now";
-  const lines = [`${runs ? `This chat on ${name} runs ${runs}. ` : ""}It can use: ${list}.`];
+  const lines = [
+    models.modelFixed
+      ? `${runs ? `This chat on ${name} runs ${runs}. ` : ""}${name} keeps that model for the whole session: start a new chat to use another.`
+      : `${runs ? `This chat on ${name} runs ${runs}. ` : ""}It can use: ${list}.`,
+  ];
   if (models.efforts) {
     const levels = models.effortLevels ?? [];
     lines.push(

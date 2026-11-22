@@ -39,6 +39,8 @@ import { originToRecord } from "../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
+import { queueTeamChatChainForNextTurn } from "../sessions/team-chat-turn-chain.js";
+import type { TeamChatCausalChain } from "../sessions/team-chat.js";
 import { scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ensureAcpSpawnCwd } from "./acp-spawn-cwd.js";
@@ -99,6 +101,12 @@ export type SpawnAcpContext = {
    * the tree records the session's place in its team here.
    */
   afterCreate?: (sessionKey: string) => Promise<void>;
+  /**
+   * The teammate chain the start continues, one hop on from the starting turn's (`startHarnessTeammate`): the
+   * harness's first task answers it, and the start relay's wake of the starter is the next hop, so a loop of starts
+   * and answers is counted to the limit as any exchange is (security review of lane J, M2).
+   */
+  teamChatChain?: TeamChatCausalChain;
 };
 
 export type SpawnAcpResult = {
@@ -421,6 +429,8 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         key: sessionKey,
         spawnedBy: requesterInternalKey,
         messageOrigin: originToRecord(spawningTurnOrigin),
+        // And the scheduled jobs it descends from: every later turn of the harness session carries them (G1).
+        ...scheduledJobsStamp(spawningTurnOrigin.scheduledJobs),
         // The team this chat belongs to, stamped at creation so the
         // helper-chat surfaces read a whole team with one indexed query
         // instead of walking the spawn chain (mirrors subagent-spawn).
@@ -498,8 +508,12 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
           childSessionKey: sessionKey,
           agentId: targetAgentId,
           logPath: streamLogPath,
+          ...(ctx.teamChatChain ? { teamChatChain: ctx.teamChatChain } : {}),
         })
       : undefined;
+  if (ctx.teamChatChain) {
+    queueTeamChatChainForNextTurn(sessionKey, ctx.teamChatChain);
+  }
   const parentRelay = startParentRelay(childIdem);
   try {
     const response = await callGateway<{ runId?: string }>({

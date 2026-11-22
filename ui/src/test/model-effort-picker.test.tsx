@@ -1650,6 +1650,15 @@ describe("a chat with a coding harness", () => {
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(FLAGSHIP), undefined);
   });
 
+  // Lane M's live check, 22 Nov 2026: a harness that keeps its model for a session offers its open chat that model
+  // alone, and the bar says why.
+  it("offers an open chat of a harness that keeps its model only that model, and says so", async () => {
+    renderPicker({ harness: harness({ models: [ref(MINI)], modelFixed: true }) });
+    await openPicker();
+    expect(document.querySelectorAll("[data-model-row]")).toHaveLength(1);
+    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent("keeps the model a chat starts on");
+  });
+
   // Frank, 22 Nov 2026: "big missing part is model effort for these models". A harness chat offers the levels the
   // chosen model takes there, in its harness's words, from the runtime's answer, not the catalogue row's.
   describe("its effort", () => {

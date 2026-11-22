@@ -1191,6 +1191,37 @@ describe("the origin a team-chat message carries", () => {
     expect(delivered(deliverSessionInput)?.input?.inputProvenance).toMatchObject({ origin: "contact" });
   });
 
+  // The review of lane G (eddd3a0a5b), G1: a chat a scheduled turn starts carries that turn's jobs on every turn.
+  it("records on a chat it starts the scheduled jobs the starting turn descends from", async () => {
+    const gateway = vi.fn(async (request: { method: string }) => {
+      if (request.method === "sessions.create" || request.method === "sessions.patch") {
+        return { ok: true };
+      }
+      throw new Error(`unexpected method ${request.method}`);
+    });
+    const deliverSessionInput = queued();
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:main",
+          origin: { origin: "operator", passedOn: false, scheduledJobs: ["job-worker"] },
+        },
+        config: config(),
+        callGateway: gateway as never,
+      },
+      { deliverSessionInput, inheritSessionProjectId: vi.fn(() => "default") },
+    );
+    await execute({ action: "start", agentId: "researcher", message: "Start it" });
+    expect(gateway).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "sessions.patch",
+        params: expect.objectContaining({ messageOrigin: "operator", scheduledJobs: ["job-worker"] }),
+      }),
+    );
+    expect(delivered(deliverSessionInput)?.input?.inputProvenance).toMatchObject({ scheduledJobs: ["job-worker"] });
+  });
+
   it("records no origin on a chat a turn with no origin starts, and its first message carries none", async () => {
     const gateway = vi.fn(async (request: { method: string }) => {
       if (request.method === "sessions.create" || request.method === "sessions.patch") {

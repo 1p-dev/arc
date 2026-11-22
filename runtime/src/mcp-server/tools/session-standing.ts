@@ -14,9 +14,11 @@ const log = createSubsystemLogger("mcp");
 export function requireHarnessSessionStanding(session: HarnessSessionPrincipal, refusal: string): string {
   const standing = readHarnessSessionStanding(session);
   if (!standing.ok) {
-    // The harness process goes on, so its run does: a move's re-mint, or the next turn's, is the same run, and its
-    // bridge keeps Arc's MCP (`harness-session/credential.ts`, "One run of the harness").
-    revokeHarnessSessionCredential(session.sessionKey, Date.now(), { keepRun: true });
+    // Only a changed starter keeps the run: it is the moment between a move's row and its re-mint, and the harness
+    // process goes on, so the re-mint is the same run and its bridge keeps Arc's MCP. A session that is gone, or a
+    // harness turned off, ends the run, so a process the manager never closed gets nothing back when the harness is
+    // turned on again (`harness-session/credential.ts`, "One run of the harness"; security review of lane L).
+    revokeHarnessSessionCredential(session.sessionKey, Date.now(), { keepRun: standing.reason === "starter_changed" });
     log.info(
       `evt=mcp_harness_session_refused credential=${session.credentialId} reason=${standing.reason} session=${session.sessionKey}`,
     );

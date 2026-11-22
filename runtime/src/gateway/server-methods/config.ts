@@ -1,5 +1,6 @@
 import { exec } from "node:child_process";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { harnessLoginsUnchanged } from "../../agents/harnesses/own-login-ref.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { changesReservedEngramAgent } from "../../agents/reserved-agent-policy.js";
 import {
@@ -228,6 +229,35 @@ function requireAgentLeavesSignedRequests(params: {
     errorShape(
       ErrorCodes.INVALID_REQUEST,
       `${params.methodName} refused: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL} (${changed.join(", ")}).`,
+    ),
+  );
+  return false;
+}
+
+/**
+ * Which Vault item a harness signs in with (`acp.logins`) is the operator's yes for every session of that harness to
+ * use it (`agents/harnesses/own-login-ref.ts`): it is written only when the operator approves the card `harness_setup`
+ * raises. An agent's or app's write that changes it is refused here, as `site_admin` refuses it; the operator's is not.
+ */
+function requireAgentLeavesHarnessLogins(params: {
+  client: GatewayClient | null | undefined;
+  methodName: string;
+  currentSource: PlayerOneConfig;
+  next: PlayerOneConfig;
+  respond: RespondFn;
+}): boolean {
+  if (!isAgentConfigWriter(params.client)) {
+    return true;
+  }
+  if (harnessLoginsUnchanged(params.currentSource, params.next)) {
+    return true;
+  }
+  params.respond(
+    false,
+    undefined,
+    errorShape(
+      ErrorCodes.INVALID_REQUEST,
+      `${params.methodName} refused: the Vault item a harness signs in with (acp.logins) changes only when the operator approves the card harness_setup's loginToken raises.`,
     ),
   );
   return false;
@@ -528,6 +558,17 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     if (
+      !requireAgentLeavesHarnessLogins({
+        client,
+        methodName: "config.set",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
       !requireOperatorMovesCronStore({
         client,
         methodName: "config.set",
@@ -629,6 +670,17 @@ export const configHandlers: GatewayRequestHandlers = {
     }
     if (
       !requireAgentLeavesSignedRequests({
+        client,
+        methodName: "config.patch",
+        currentSource: snapshot.config,
+        next: validated.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
+      !requireAgentLeavesHarnessLogins({
         client,
         methodName: "config.patch",
         currentSource: snapshot.config,
@@ -790,6 +842,17 @@ export const configHandlers: GatewayRequestHandlers = {
     }
     if (
       !requireAgentLeavesSignedRequests({
+        client,
+        methodName: "config.apply",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
+      !requireAgentLeavesHarnessLogins({
         client,
         methodName: "config.apply",
         currentSource: snapshot.config,

@@ -13,6 +13,7 @@ import type { ComputerPlace, HarnessComputerSide } from "./computer-session.js";
 import { deliverHarnessSession, harnessNeedsOwnProcess } from "./delivery.js";
 import { harnessAdapterLaunch } from "./launch.js";
 import type { HarnessSessionPlan, LiveSessionDeps } from "./live-session.js";
+import { holdHarnessOwnLoginSecret } from "./own-login-secret.js";
 import { type HarnessSessionRead, readHarnessSessionFacts } from "./session-facts.js";
 import type { AcpLaunch } from "./transport.js";
 
@@ -75,6 +76,13 @@ export async function prepareHarnessOpen(params: {
   if (computerSide) {
     refuseOnComputer(plan, deps, read);
   }
+  // On its own sign-in on this installation: its home in the state dir and, for a harness that signs in with a Vault
+  // token, that token in its own process (`agents/harnesses/own-login.ts`). On a paired computer it signs in there.
+  const ownLogin = read.routed || computerSide || !deps.ownLogin ? undefined : await deps.ownLogin(plan);
+  if (ownLogin && !ownLogin.ok) {
+    throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", ownLogin.reason);
+  }
+  holdHarnessOwnLoginSecret(plan.sessionKey, ownLogin?.token);
   // Arc's own MCP as the harness's route says, beside the servers the agent selected (`arc-mcp.ts`), here and on a
   // computer alike.
   const arc = await deps.arcMcp({ plan, overAcp: arcMcp, computerSide });
@@ -83,6 +91,7 @@ export async function prepareHarnessOpen(params: {
     ...read.facts,
     env: {
       ...read.facts.env,
+      ...ownLogin?.env,
       ...arc.env,
       ...(passwordEnv && params.serverPassword ? { [passwordEnv]: params.serverPassword } : {}),
     },
@@ -116,9 +125,11 @@ export async function prepareHarnessOpen(params: {
     ...(ownProcess ? { sessionEnv: first.processEnv } : {}),
     ...(place ? { onComputer: true } : {}),
   });
+  // Arc's bridge on the command line, for a harness that takes stdio servers only at launch: the process is the session's.
+  const launched = ownProcess && arc.launchArgs ? { ...launch, args: [...launch.args, ...arc.launchArgs] } : launch;
   return {
     // The relay is the session's because the process is (a `stdio-bridge` harness runs one per session).
-    launch: ownProcess && arc.relay ? { ...launch, relay: arc.relay } : launch,
+    launch: ownProcess && arc.relay ? { ...launched, relay: arc.relay } : launched,
     poolKey,
     deliverFor: (support, relayPath) => deliver(support, relayPath).params,
     ...(first.readOnlyMode ? { readOnlyMode: first.readOnlyMode } : {}),
@@ -127,7 +138,7 @@ export async function prepareHarnessOpen(params: {
     routed: read.routed,
     ...(place?.reach === "folder" ? { folders: [place.cwd] } : {}),
     // The whole of what it would open with, secrets included, as a hash only: never logged, never kept as text.
-    signature: hash({ launch: ownProcess ? launch : undefined, poolKey, params: first.params }),
+    signature: hash({ launch: ownProcess ? launched : undefined, poolKey, params: first.params }),
   };
 }
 

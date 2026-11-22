@@ -1,5 +1,10 @@
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
-import { jobTargetRefusal, makerStampAfterEdit, patchReshapesJob } from "../../agents/harness-permissions/index.js";
+import {
+  jobTargetRefusal,
+  makerStampAfterEdit,
+  parentJobsAfterEdit,
+  patchReshapesJob,
+} from "../../agents/harness-permissions/index.js";
 import { loadConfig } from "../../config/config.js";
 import { checkCronDeliveryResolvable } from "../../cron/delivery-preflight.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
@@ -332,6 +337,18 @@ export const cronHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    // So is the lineage of the turn that made it (`cron/scheduled-lineage.ts`).
+    if (jobCreate.parentJobs !== undefined && !clientMayVouchForCronCreatedBy(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "invalid cron.add params: parentJobs is stamped by the runtime from the turn making the job; omit it.",
+        ),
+      );
+      return;
+    }
     // The origin a callback's turn carries is stated by the runtime's own
     // tools, from the turn that set it; no other connection may state one.
     // A job the operator makes in the dashboard's own scheduler, or with
@@ -444,6 +461,7 @@ export const cronHandlers: GatewayRequestHandlers = {
       jobId?: string;
       patch: Record<string, unknown>;
       makerSessionKey?: string;
+      parentJobs?: string[];
     };
     const jobId = p.id ?? p.jobId;
     if (!jobId) {
@@ -507,13 +525,15 @@ export const cronHandlers: GatewayRequestHandlers = {
     // stays bound only to the chat of whoever now made it, and a job that changes kind takes no origin but the
     // operator's own edit's. An edit that reshapes nothing keeps the maker (the review of lane G, N4, accepted).
     const operatorCaller = isOperatorCaller(client);
-    if (p.makerSessionKey !== undefined && !clientMayVouchForCronCreatedBy(client)) {
+    // Who wrote its words, as the edit leaves it (applied below; `cron/written-by.ts`).
+    const writtenStamp = writtenByAfterEdit({ operatorCaller, patch });
+    if ((p.makerSessionKey !== undefined || p.parentJobs !== undefined) && !clientMayVouchForCronCreatedBy(client)) {
       respond(
         false,
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          "invalid cron.update params: makerSessionKey is stamped by the runtime from the session making the change; omit it.",
+          "invalid cron.update params: makerSessionKey and parentJobs are stamped by the runtime from the turn making the change; omit them.",
         ),
       );
       return;
@@ -523,6 +543,16 @@ export const cronHandlers: GatewayRequestHandlers = {
       const makerStamp = makerStampAfterEdit({ operatorCaller, editorSessionKey: p.makerSessionKey, patch });
       if (makerStamp !== "keep") {
         patch.makerSessionKey = makerStamp === "clear" ? undefined : makerStamp.set;
+      }
+      const lineage = parentJobsAfterEdit({
+        operatorCaller,
+        operatorSavedWords: typeof writtenStamp === "object",
+        editorJobs: p.parentJobs,
+        currentParents: current?.parentJobs,
+        patch,
+      });
+      if (lineage !== "keep") {
+        patch.parentJobs = lineage === "clear" ? undefined : lineage.set;
       }
       if (operatorCaller && current && patch.payload && patch.payload.kind !== current.payload.kind) {
         patch.kindChangeOrigin = "operator";
@@ -538,7 +568,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     }
     // Anyone but the operator's own connection editing a job clears who wrote its words; the operator's own
     // save of its message makes them theirs (`cron/written-by.ts`). Never from the wire: the schema has no such param.
-    const stamp = writtenByAfterEdit({ operatorCaller, patch });
+    const stamp = writtenStamp;
     if (stamp === "keep") {
       delete patch.writtenBy;
     } else {

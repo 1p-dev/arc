@@ -223,6 +223,11 @@ export class HarnessConnection {
     return this.listeners.size;
   }
 
+  /** Whether a session listens on it now, under `sessionId`. */
+  listensOn(sessionId: string): boolean {
+    return this.listeners.has(sessionId);
+  }
+
   listen(sessionId: string, listener: SessionListener): () => void {
     this.listeners.set(sessionId, listener);
     return () => {
@@ -253,6 +258,11 @@ export class HarnessConnection {
   /** Ends the processes under the adapter that carry this tag: one session's own (`session-processes.ts`). */
   async stopTagged(tag: { name: string; value: string }): Promise<number> {
     return (await this.channel.stopTagged?.(tag)) ?? 0;
+  }
+
+  /** Whether a process is one of a session's own under the adapter (`session-processes.ts`); false where none is seen. */
+  ownsProcess(params: Parameters<NonNullable<AcpChannel["ownsProcess"]>>[0]): boolean {
+    return this.channel.ownsProcess?.(params) ?? false;
   }
 
   /** Ends the adapter and everything it started. */

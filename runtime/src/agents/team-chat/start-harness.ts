@@ -3,10 +3,18 @@ import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
 import { writeHarnessKeys } from "../../sessions/harness-keys-store.js";
 import { isManagerRole } from "../../sessions/session-role.js";
+import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
+import {
+  nextTeamChatWakeChain,
+  normalizeTeamChatCausalChain,
+  TEAM_CHAT_MAX_CAUSAL_HOPS,
+  teamChatHopLimitReached,
+} from "../../sessions/team-chat.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
 import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
 import { harnessChatModels } from "../harness-chat-model/chat-models.js";
-import { chooseHarnessChatSettings, type HarnessPinGate } from "../harness-chat-model/write.js";
+import type { HarnessPinGate } from "../harness-chat-model/pin-gate.js";
+import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
 import { harnessTeammateStartRefusal, sessionMayStartHarness } from "../harness-permissions/index.js";
 import { isTurnFromInside } from "../pins/turn-from-inside.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
@@ -108,6 +116,8 @@ type HarnessStartSubject = {
   machine: string | null;
   /** Its agent's default effort, which a start that names none starts on where its model takes it. */
   defaultEffort: string | null;
+  /** Its agent's default model was the operator's own choice, which stands as his yes for starts on it. */
+  defaultModelByOperator: boolean;
 };
 
 function readSubject(
@@ -133,6 +143,7 @@ function readSubject(
       start: cwd,
       machine: machine?.name ?? null,
       defaultEffort: row.effort,
+      defaultModelByOperator: row.model !== null && row.modelSetBy === "operator",
     },
   };
 }
@@ -173,6 +184,19 @@ export async function startHarnessTeammate(
   if (startRefusal) {
     return refuse(startRefusal.error, startRefusal.status);
   }
+  // A start is a send of its first task, counted on the starting turn's chain as any send is (security review of
+  // lane J, M2): a turn at the limit starts nothing, and the harness's first task answers the next hop.
+  const parentChain = teamChatTurnChain(starterKey, normalizeTeamChatCausalChain(options.teamChatChain));
+  if (teamChatHopLimitReached(parentChain)) {
+    return {
+      status: "error",
+      code: "team_chat_causal_hop_limit",
+      error: `This team-chat chain reached the ${TEAM_CHAT_MAX_CAUSAL_HOPS}-hop loop limit, so no harness was started. A new independent turn can start one.`,
+      maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
+      hopsRemaining: 0,
+    };
+  }
+  const teamChatChain = nextTeamChatWakeChain(parentChain);
 
   // Its place in the arc, refused by shape and by the founding rule before anything exists.
   const arcStart = parseArcStart(args);
@@ -225,10 +249,9 @@ export async function startHarnessTeammate(
   const namedEffort = readText(args.effort);
   const label = readText(args.label);
   const start = async (): Promise<Answer> => {
-    const settings =
-      namedModel || namedEffort || subject.defaultEffort
-        ? await chooseStartSettings({ subject, cfg, model: namedModel, effort: namedEffort }, deps)
-        : { ok: true as const };
+    // Every start, a plain one included: the model it will run is checked whether it names one or runs the agent's
+    // default (security review of lane I, M-1).
+    const settings = await chooseStartSettings({ subject, cfg, model: namedModel, effort: namedEffort }, deps);
     if (!settings.ok) {
       return refuse(settings.error);
     }
@@ -247,6 +270,7 @@ export async function startHarnessTeammate(
         agentSessionKey: starterKey,
         sandboxed: options.sandboxed,
         operatorDeviceTurn: options.operatorDeviceTurn,
+        teamChatChain,
         afterCreate: async (sessionKey) => {
           if ((placed.team || placed.role) && !(await deps.arcTeams.write({ sessionKey, ...placed }))) {
             throw new Error("The harness's team could not be recorded: the session store has no row for it.");
@@ -299,9 +323,10 @@ export async function startHarnessTeammate(
  * The model and effort a harness agent's start names, checked as every change of its chats' is
  * (`chooseHarnessChatSettings`), against the list its new chat would offer: the model one of its list and allowed as
  * the pin writer allows an agent's pin (one the one rule lets run by itself, or one the operator said yes to, a card or
- * the told start's grant), the effort one of the levels that model takes. A start that names no effort starts on its
- * agent's default where the model takes it. The yes is spent here, before the start, so two starts at once cannot
- * share it.
+ * the told start's grant), the effort one of the levels that model takes. A start that names no model is held to the
+ * same rule for the model it will run, its agent's default, so a default an agent set never carries a model past the
+ * operator's rules; a default the operator set himself is his standing yes for starts on it (`modelSetBy`). A start that names no effort starts on its agent's default where the model takes it. The yes is
+ * spent here, before the start, so two starts at once cannot share it.
  */
 async function chooseStartSettings(
   params: { subject: HarnessStartSubject; cfg: PlayerOneConfig; model: string; effort: string },
@@ -320,6 +345,9 @@ async function chooseStartSettings(
     ...(params.model ? { model: params.model } : {}),
     effort: params.effort || null,
     initiatedBy: "agent",
+    // The model it will run meets the operator's rules either way (review M-1): a named one always, the agent's default
+    // unless the operator chose it himself, which stands as his yes for its starts (the ruling of 22 Nov 2026).
+    gateEffective: !params.subject.defaultModelByOperator,
     ...(deps.pinGate ? { gate: deps.pinGate } : {}),
   });
   if (choice.kind !== "chosen") {

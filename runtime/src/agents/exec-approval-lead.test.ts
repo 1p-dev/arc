@@ -48,6 +48,8 @@ vi.mock("../jobs/store/jobs.js", async (importOriginal) => ({
 
 vi.mock("../jobs/store/job-origin.js", () => ({
   readJobOriginForSession: () => undefined,
+  // No job here records the scheduled jobs of the turn that created it.
+  readJobScheduledJobsForSession: () => undefined,
 }));
 
 vi.mock("../a2a/conversation/hosted-turn.js", async (importOriginal) => ({

@@ -1,3 +1,4 @@
+import { storedTurnScheduledJobs } from "../../../sessions/turn-scheduled-jobs.js";
 import type { SessionLastTurn } from "./session-last-turn.js";
 
 /**
@@ -54,8 +55,8 @@ export const STORED_LAST_TURN_FIELDS = [
   "allowGatewaySubagentBinding",
   "inputProvenance",
   "messageOrigin",
-  // The scheduled job whose run it was: a repeat of the turn carries it as the turn did.
-  "scheduledJob",
+  // The scheduled jobs whose run it was: a repeat of the turn carries them as the turn did.
+  "scheduledJobs",
   "teamChat",
   "ownerNumbers",
   "attended",
@@ -97,13 +98,22 @@ export type EveryLastTurnFieldClassified = MustBeNever<
   Exclude<keyof SessionLastTurn, StoredLastTurnField | SessionPlaceField>
 >;
 
-/** Pure. The allow-listed fields of a record, whatever else it holds. */
+/**
+ * Pure. The allow-listed fields of a record, whatever else it holds. A record
+ * an older build stored with the single `scheduledJob` gives it back as
+ * `scheduledJobs` (`storedTurnScheduledJobs`), so a repeat of that turn still
+ * carries its job.
+ */
 export function pickStoredLastTurnFields(record: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const picked: Record<string, unknown> = {};
   for (const field of STORED_LAST_TURN_FIELDS) {
     if (Object.hasOwn(record, field) && record[field] !== undefined) {
       picked[field] = record[field];
     }
+  }
+  const scheduledJobs = storedTurnScheduledJobs(record);
+  if (scheduledJobs) {
+    picked.scheduledJobs = scheduledJobs;
   }
   return picked;
 }

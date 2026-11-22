@@ -8,11 +8,11 @@
  * - A server an agent adds for itself is only a harness agent's
  *   (`mayHaveOwnMcpServers`). One that names a Vault key needs the operator's
  *   yes on a card first, and so does a local one (a command it runs) for an
- *   agent without `computer` reach or a read-only one, since such a server runs
- *   as a plain process outside the harness's folder sandbox and its read-only
- *   setting (security review of arc/ha-int, H2; the orchestrator's ruling:
- *   only an agent with `computer` reach, writable, already runs any command
- *   with the same rights). At each session start an own server runs only with
+ *   agent that may not change anything (its folder only, or nothing), since
+ *   such a server runs as a plain process outside the harness's folder sandbox
+ *   and its read-only setting (security review of arc/ha-int, H2; the
+ *   orchestrator's ruling: only an agent that may change anything already runs
+ *   any command with the same rights). At each session start an own server runs only with
  *   that yes recorded where it needs one (`ownMcpServerMayRun`).
  * - Creation and change hold a registry server to the same rule
  *   (`mcpServerNeedsSecret`), which reads a secret in its `url` and `args` as
@@ -24,6 +24,7 @@
  */
 
 import { mcpServerCarriesCredential } from "../../config/agent-mcp-server-check.js";
+import { scopeOf } from "../agent-harness/scope.js";
 import { OPERATOR_APPROVAL_PREFIX } from "../harness-mcp-own-store.js";
 
 /**
@@ -59,13 +60,13 @@ export type OwnMcpServerAgent = { reach: "folder" | "computer"; readOnly: boolea
 
 /**
  * A server an agent adds for itself waits for the operator's yes when it names a Vault key, or when it is local
- * and the agent has no `computer` reach or is read-only.
+ * and the agent may not change anything (`agent-harness/scope.ts`: folder or nothing).
  */
 export function ownMcpServerNeedsOperator(server: OwnMcpServerFacts, agent: OwnMcpServerAgent): boolean {
   if (server.vaultItems.length > 0) {
     return true;
   }
-  return server.kind === "local" && (agent.reach !== "computer" || agent.readOnly);
+  return server.kind === "local" && scopeOf(agent) !== "anything";
 }
 
 /** Whether an own server runs at a session's start: one that needs the operator only on their recorded yes. */

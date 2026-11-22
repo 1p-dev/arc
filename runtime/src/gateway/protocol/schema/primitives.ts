@@ -10,7 +10,7 @@ import { INPUT_PROVENANCE_KIND_VALUES } from "../../../sessions/input-provenance
 import { MESSAGE_ORIGINS } from "../../../sessions/message-origin.js";
 import { SESSION_LABEL_MAX_LENGTH } from "../../../sessions/session-label.js";
 import { TEAM_CHAT_DELIVERY_MODES, TEAM_CHAT_DIRECTIONS } from "../../../sessions/team-chat.js";
-import { MAX_TURN_SCHEDULED_JOBS } from "../../../sessions/turn-scheduled-jobs.js";
+import { MAX_KEPT_TURN_SCHEDULED_JOBS } from "../../../sessions/turn-scheduled-jobs.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES, type GatewayClientId } from "../client-info.js";
 
 export const NonEmptyString = Type.String({ minLength: 1 });
@@ -90,7 +90,12 @@ export const InputProvenanceSchema = Type.Object(
     // (`sessions/message-origin.ts`); a hop copies its sender's.
     origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })),
     // The scheduled jobs it was sent on behalf of, copied as the origin is (`sessions/turn-scheduled-jobs.ts`).
-    scheduledJobs: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: MAX_TURN_SCHEDULED_JOBS })),
+    scheduledJobs: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: MAX_KEPT_TURN_SCHEDULED_JOBS })),
+    // The team-chat chain a harness session's report continues, so the turn it starts counts toward the loop limit
+    // (`sessions/team-chat-turn-chain.ts`).
+    chain: Type.Optional(
+      Type.Object({ id: NonEmptyString, hop: Type.Integer({ minimum: 1 }) }, { additionalProperties: false }),
+    ),
   },
   { additionalProperties: false },
 );

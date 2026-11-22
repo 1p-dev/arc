@@ -27,9 +27,9 @@ import { defineMcpSessionTool, McpToolError } from "../tool-definition.js";
  *
  * A KEY, OR A COMMAND OUTSIDE THE SANDBOX, GOES TO THE OPERATOR FIRST
  * (`agents/harness-permissions/mcp-servers.ts`). A server that names a
- * `vault:{id}`, and a local one for an agent without `computer` reach or a
- * read-only one (it would run outside the harness's folder sandbox and its
- * read-only setting), is put to the operator on a permission card in this
+ * `vault:{id}`, and a local one for an agent that may not change anything
+ * (its folder only, or nothing: it would run outside the harness's folder
+ * sandbox and its read-only setting), is put to the operator on a permission card in this
  * chat and added only on their yes, exactly as the card shows it; any other
  * server is added at once, once the one check passes (`checkOwnMcpServer`). A literal key is never
  * taken: it belongs in the Vault. Only a turn that may reach the operator's
@@ -43,7 +43,7 @@ const STANDING_REFUSAL =
 const DESCRIPTION =
   "Your own MCP servers, which only your sessions are given, from your next session. list shows them and the registry servers you are given. " +
   "add takes name and server: a local server is { command, args, env } started with npx, uvx or bunx, a remote one { url (https), headers }. " +
-  "A key is never written in: use a Vault reference, vault:{id}, as an env or header value. A server that holds a key, and a local one unless you have computer reach and may write, waits for the operator's yes on a card: give a reason. " +
+  "A key is never written in: use a Vault reference, vault:{id}, as an env or header value. A server that holds a key, and a local one unless you may change anything, waits for the operator's yes on a card: give a reason. " +
   "Paths name only places inside your home. remove takes name. Prefer a CLI when one does the job.";
 
 export const SESSION_MCP_SERVERS_TOOL = defineMcpSessionTool({
@@ -97,7 +97,7 @@ export const SESSION_MCP_SERVERS_TOOL = defineMcpSessionTool({
     if (!checked.ok) {
       throw new McpToolError("invalid_argument", `Not added: ${checked.reason}.`);
     }
-    // A key, or a local server for an agent without computer reach or a read-only one, waits for the operator
+    // A key, or a local server for an agent that may not change anything, waits for the operator
     // (`harness-permissions/mcp-servers.ts`). An agent with no harness row is refused by the check above.
     const row = getAgentHarness(agentId);
     const reach = { reach: row?.reach ?? "folder", readOnly: row?.readOnly ?? true } as const;
@@ -111,7 +111,7 @@ export const SESSION_MCP_SERVERS_TOOL = defineMcpSessionTool({
     if (!args.reason) {
       throw new McpToolError(
         "invalid_argument",
-        "Not asked: this server waits for the operator's yes (it holds a key, or it runs a command and you have no computer reach or are read-only), so give a reason, one sentence they read on the card.",
+        "Not asked: this server waits for the operator's yes (it holds a key, or it runs a command and you may not change anything), so give a reason, one sentence they read on the card.",
       );
     }
     const turn = actor.turn();

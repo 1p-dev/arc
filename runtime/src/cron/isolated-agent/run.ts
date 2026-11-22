@@ -76,6 +76,7 @@ import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import { scheduledRunOrigin } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
+import { scheduledJobsOfRun } from "../scheduled-lineage.js";
 import type { CronJob, CronRunDeliveryOutcome, CronRunOutcome, CronRunTelemetry } from "../types.js";
 import { operatorWordsOfJob } from "../written-by.js";
 import {
@@ -797,7 +798,7 @@ export async function runCronIsolatedAgentTurn(params: {
               params.messageOrigin ?? params.job.payload.origin ?? scheduledRunOrigin(params.job, params.cfg) ?? "cron",
             // A scheduled job's run carries its job, whatever session it runs in (a job bound to a chat runs under that
             // chat's key), so what it sends a coding harness is judged by the job's maker (the review of lane G, N1).
-            ...(params.messageOrigin === "hook" ? {} : { scheduledJob: params.job.id }),
+            ...(params.messageOrigin === "hook" ? {} : scheduledJobsOfRun(params.job)),
             // Cron runs execute inside the runtime process and need the same
             // explicit subagent late-binding as other runtime-owned runners.
             allowGatewaySubagentBinding: true,

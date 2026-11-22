@@ -23,12 +23,15 @@
  *   teammate's message meets a start's guards.
  * - `scheduled.ts`: a scheduled job's turn gives one work only when the job's
  *   maker could start it, and who that maker is (`scheduledJobMaker`).
- * - `job-maker.ts`: what an edit does to a job's maker stamp
- *   (`makerStampAfterEdit`, `patchReshapesJob`) and which chats a job may be
- *   bound to (`jobTargetRefusal`); cron keeps the stamp.
+ * - `job-maker.ts`: what an edit does to a job's maker stamp and lineage
+ *   (`makerStampAfterEdit`, `parentJobsAfterEdit`, `patchReshapesJob`), which
+ *   chats a job may be bound to (`jobTargetRefusal`) and where a main job
+ *   runs (`mainJobRunsIsolated`); cron keeps the stamps.
  * - `settings.ts`: what an agent may not widen of what the operator set (the
- *   machine, `computer` reach, read-only, a server that needs a secret), and
- *   which change ends an agent's open sessions (`harnessChangeTightens`).
+ *   machine, a server that needs a secret), who may set what a harness agent
+ *   may change and when that waits for the operator's card
+ *   (`harnessScopeVerdict`), and which change ends an agent's open sessions
+ *   (`harnessChangeTightens`).
  * - `computer.ts`: whether a session runs on its paired computer, with which
  *   reach, and what else holds a `folder` session to its folder
  *   (`harnessFolderReachSettings`).
@@ -41,6 +44,9 @@
  * - `projects.ts`: what being in a project lets it change there: a project's
  *   knowledge connections and a shared Fold source only through a `manage`
  *   link (`harnessProjectChangeRefusal`).
+ * - `agent-reading.ts`: whether an agent counts as a harness agent for a
+ *   refusal when its row cannot be read (`readHarnessAgentForRefusal`): a
+ *   seeded id, or a `harness` profile; never every agent during a fault.
  *
  * Every door that asks it:
  *
@@ -57,8 +63,10 @@
  * - `agents/agent-harness/open-chat.ts`: `harnessChatOpenRefusal`.
  * - `agents/agent-harness/creation.ts`, `agents/agent-harness/creation-deps.ts`,
  *   `agents/agent-harness/update.ts`, `agents/agent-harness/rpc.ts`:
- *   `harnessCreatorRefusal`, `harnessSettingRefusal`, `mcpServerNeedsSecret`,
- *   and for a change `harnessChangeTightens`.
+ *   `harnessCreatorRefusal`, `harnessSettingRefusal`, `harnessScopeVerdict`,
+ *   `mcpServerNeedsSecret`, and for a change `harnessChangeTightens`.
+ * - `agents/agent-harness/reach-request.ts`: `harnessScopeVerdict`, as the
+ *   `harness-reach` card is raised and approved.
  * - `commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`: the switches,
  *   the allowed list, `harnessTurnOutsideRefusal` and
  *   `scheduledHarnessTurnRefusal`, where a harness's prompt is delivered.
@@ -82,11 +90,14 @@
  *   `acp/control-plane/harness-mcp-session.ts`: an agent's own servers.
  * - `vault/access.ts`: `harnessRecipientOf`, as `resolveVaultHarnessId`.
  * - `gateway/server-methods/cron.ts`, `agents/tools/cron-tool.ts`:
- *   `jobTargetRefusal`, `makerStampAfterEdit`, `patchReshapesJob`, as a job
- *   is made or edited.
+ *   `jobTargetRefusal`, `makerStampAfterEdit`, `parentJobsAfterEdit`,
+ *   `patchReshapesJob`, as a job is made or edited.
+ * - `gateway/server-cron.ts`: `mainJobRunsIsolated`, as a main job fires.
  * - `context-connections/default-service.ts`,
  *   `knowledge/fold-sources/default-service.ts`: `harnessProjectChangeRefusal`,
  *   which their services ask before every changing action.
+ * - `agents/tools/teammate-tool.ts`: `readHarnessAgentForRefusal`, whether a
+ *   start names a harness agent, and none while that cannot be read.
  *
  * Enforced by the service that owns the data, and so not here (AGENTS.md: a
  * permission is enforced in the service that owns the data): the Vault's grant
@@ -132,7 +143,13 @@ export {
   resolveAcpDispatchPolicyMessage,
   resolveAcpDispatchPolicyState,
 } from "./policy.js";
-export { jobTargetRefusal, makerStampAfterEdit, patchReshapesJob } from "./job-maker.js";
+export {
+  jobTargetRefusal,
+  mainJobRunsIsolated,
+  makerStampAfterEdit,
+  parentJobsAfterEdit,
+  patchReshapesJob,
+} from "./job-maker.js";
 export {
   type ScheduledHarnessTurn,
   scheduledHarnessTurnRefusal,
@@ -140,11 +157,18 @@ export {
   scheduledJobMaker,
   type ScheduledMakerDeps,
 } from "./scheduled.js";
+export {
+  type HarnessAgentReading,
+  type HarnessAgentReadingFacts,
+  readHarnessAgentForRefusal,
+} from "./agent-reading.js";
 export { harnessProjectChangeRefusal, type HarnessProjectFacts } from "./projects.js";
 export { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "./session.js";
 export {
   harnessChangeTightens,
   type HarnessPermissionRefusal,
+  type HarnessScopeVerdict,
+  harnessScopeVerdict,
   type HarnessSettingChange,
   harnessSettingRefusal,
 } from "./settings.js";

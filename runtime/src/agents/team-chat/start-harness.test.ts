@@ -5,9 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import type { ArcTeamFields } from "../../sessions/arc-team.js";
+import { resolveTurnOrigin } from "../../sessions/message-origin.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { SpawnAcpContext, SpawnAcpParams } from "../acp-spawn.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
 import type { HarnessChatModels } from "../harness-chat-model/chat-models.js";
+import { harnessTargetRefusal } from "../harness-permissions/index.js";
 import { startHarnessTeammate, type StartHarnessDeps } from "./start-harness.js";
 
 // The stores the pin writer's check reads, stood in for: the one rule's verdict, the switch and the operator's yes.
@@ -288,6 +291,48 @@ describe("teammate start of a harness agent", () => {
   });
 });
 
+describe("a harness start on the teammate chain (security review of lane J, M2)", () => {
+  it("refuses a harness start from a turn at the hop limit, and starts nothing", async () => {
+    const { deps, spawned } = setup();
+    const answer = await startHarnessTeammate(
+      START,
+      { ...TURN, teamChatChain: { id: "c1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS } },
+      deps,
+    );
+    expect(answer).toMatchObject({ status: "error", code: "team_chat_causal_hop_limit", hopsRemaining: 0 });
+    expect(spawned).toHaveLength(0);
+  });
+
+  it("starts the harness one hop on from its starting turn's chain, or on a new chain from an independent turn", async () => {
+    const { deps, spawned } = setup();
+    await startHarnessTeammate(START, { ...TURN, teamChatChain: { id: "c1", hop: 7 } }, deps);
+    expect(spawned[0]?.ctx.teamChatChain).toEqual({ id: "c1", hop: 8 });
+
+    const fresh = setup();
+    await startHarnessTeammate(START, TURN, fresh.deps);
+    expect(fresh.spawned[0]?.ctx.teamChatChain).toMatchObject({ hop: 1 });
+  });
+
+  it("leaves a turn a harness's manager_respond woke unable to message that harness back, which bounds that loop", () => {
+    // `manager_respond` reaches its starter as a peer's input with no stamp of its own (`chat-send-harness.ts`), so the
+    // turn it wakes is outside, and an outside turn messages no harness: that origin rule, not the chain, ends it.
+    for (const fromAnotherSession of [false, true]) {
+      const origin = resolveTurnOrigin({
+        fromAnotherSession,
+        systemEntry: false,
+        entry: { provenanceKind: "remote_peer" },
+      });
+      expect(
+        harnessTargetRefusal({
+          cfg: {},
+          targetSessionKey: HARNESS_KEY,
+          sender: { sessionKey: MANAGER, sandboxed: false, origin },
+        }),
+      ).toContain("only a turn from inside this installation");
+    }
+  });
+});
+
 // A harness's model is a pin on it, allowed as the pin writer allows an agent's pin, and checked with its effort
 // against the agent's own list, as a change of its chats' is (Frank, 22 Nov 2026: "harnesses too from our agents").
 describe("the model and effort a harness is started on", () => {
@@ -304,6 +349,46 @@ describe("the model and effort a harness is started on", () => {
     const answer = await startHarnessTeammate({ ...START, model: OPUS }, TURN, second.deps);
     expect(answer.error).toContain("models(action=ask_pin");
     expect(second.deps.spawn).not.toHaveBeenCalled();
+  });
+
+  // The security review of lane I, M-1, the reviewer's sequence: a harness agent's default is a model the operator
+  // keeps out of automatic use, and a start names no model. The start is held to the rule for the model it will run.
+  it("refuses a start that names no model when its agent's default is kept out of automatic use, and spends a yes once", async () => {
+    gate.routable = false;
+    const plain = setup();
+    const refused = await startHarnessTeammate(START, TURN, plain.deps);
+    expect(refused).toMatchObject({ status: "error" });
+    expect(refused.error).toContain("models(action=ask_pin");
+    expect(refused.error).toContain("Nothing was started.");
+    expect(plain.deps.spawn).not.toHaveBeenCalled();
+
+    gate.grant = true;
+    const granted = setup();
+    expect(await startHarnessTeammate(START, TURN, granted.deps)).toMatchObject({ status: "accepted" });
+    // One yes is one start.
+    const again = setup();
+    expect((await startHarnessTeammate(START, TURN, again.deps)).error).toContain("models(action=ask_pin");
+    expect(again.deps.spawn).not.toHaveBeenCalled();
+  });
+
+  // The ruling of 22 Nov 2026: a default the operator set himself is his standing yes for starts of that agent; one an
+  // agent set had its yes spent once, at setting, and needs a fresh one for each start.
+  it("starts on a kept-out default the operator set without a fresh yes, and asks one for a default an agent set", async () => {
+    gate.routable = false;
+    await setAgentHarness({ ...defaultAgentHarnessRow("claude", "claude"), model: OPUS, modelSetBy: "operator" });
+    const byOperator = setup();
+    expect(await startHarnessTeammate(START, TURN, byOperator.deps)).toMatchObject({ status: "accepted" });
+
+    await setAgentHarness({ ...defaultAgentHarnessRow("claude", "claude"), model: OPUS, modelSetBy: "agent" });
+    const byAgent = setup();
+    expect((await startHarnessTeammate(START, TURN, byAgent.deps)).error).toContain("models(action=ask_pin");
+    expect(byAgent.deps.spawn).not.toHaveBeenCalled();
+    // A model the start names is asked about whoever set the default.
+    const named = setup();
+    await setAgentHarness({ ...defaultAgentHarnessRow("claude", "claude"), model: OPUS, modelSetBy: "operator" });
+    expect((await startHarnessTeammate({ ...START, model: OTHER }, TURN, named.deps)).error).toContain(
+      "models(action=ask_pin",
+    );
   });
 
   it("lands a named model and effort on the first session", async () => {

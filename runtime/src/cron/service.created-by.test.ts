@@ -161,4 +161,24 @@ describe("cron createdBy", () => {
     expect(restored[0]?.id).toBe(portable.id);
     expect(restored[0]?.makerSessionKey).toBeUndefined();
   });
+
+  // The review of lane G (eddd3a0a5b), G2: the jobs the making turn descends from are the runtime's stamp, as the
+  // maker is, so a backup restore drops them too: a portable file could otherwise name any lineage.
+  it("keeps the jobs a job descends from on disk, and a backup restore drops them", async () => {
+    const { storePath } = await makeStorePath();
+    const portable = await withService(storePath, async (cron) => {
+      await cron.add({ ...addInput("made"), makerSessionKey: "agent:helper:main", parentJobs: ["job-t"] });
+      return (await cron.list({ includeDisabled: true }))[0];
+    });
+    const [stored] = await readStoredJobs(storePath);
+    expect(stored).toMatchObject({ parentJobs: ["job-t"] });
+
+    const { storePath: restoredPath } = await makeStorePath();
+    const restored = await withService(restoredPath, async (cron) => {
+      await cron.restorePortable({ ...portable, parentJobs: ["job-forged"] }, { overwrite: false });
+      return await cron.list({ includeDisabled: true });
+    });
+    expect(restored[0]?.id).toBe(portable.id);
+    expect(restored[0]).not.toHaveProperty("parentJobs");
+  });
 });

@@ -131,7 +131,7 @@ describe("Settings > Computer on a harness agent", () => {
     const request = renderSection();
 
     fireEvent.click(radios().getByRole("radio", { name: "Anything" }));
-    expect(screen.getByText(/Only you can choose this/)).toBeInTheDocument();
+    expect(screen.getByText(/install tools and change any file the container holds/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Apply" }).closest("[data-apply-bar]")).not.toHaveTextContent("restarts");
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 

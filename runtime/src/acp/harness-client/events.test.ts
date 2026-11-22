@@ -32,51 +32,27 @@ describe("harnessUpdateEvent", () => {
     });
   });
 
-  it("reads a step's input and its reported output as text, capped, with known secret shapes masked", () => {
+  it("reads a step's input and its reported output as text, bounded for the masking its reader does", () => {
     const started = harnessUpdateEvent({
       sessionUpdate: "tool_call",
       toolCallId: "b1",
       title: "Run",
       kind: "execute",
       status: "pending",
-      rawInput: { command: "curl -H 'Authorization: Bearer sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789' x" }, // secret-scan-ok: a fixture
+      rawInput: { command: "npm test" },
     });
-    expect(started).toMatchObject({ type: "tool_call", toolCallId: "b1" });
-    expect((started as { input?: string }).input).toContain("curl");
-    expect((started as { input?: string }).input).not.toContain("abcdefghijklmnopqrstuvwxyz0123456789");
+    expect(started).toMatchObject({ type: "tool_call", toolCallId: "b1", input: '{"command":"npm test"}' });
 
+    // Masked and capped where it is shown (`acp-turn-transcript.ts`), exact values first: here only bounded, so a
+    // secret that starts before the cap is whole when it is masked (security re-read of lane J, G4).
     const ended = harnessUpdateEvent({
       sessionUpdate: "tool_call_update",
       toolCallId: "b1",
       status: "completed",
-      content: [{ type: "content", content: { type: "text", text: "x".repeat(HARNESS_STEP_OUTPUT_MAX_CHARS + 50) } }],
-    });
-    expect((ended as { output?: string }).output).toHaveLength(HARNESS_STEP_OUTPUT_MAX_CHARS + "\n…(truncated)".length);
-  });
-
-  it("masks a hostile step output in bounded time, over its head only, and still caps it", () => {
-    // Whatever the harness read (a web page, a file): BEGINs that never end once took one pass each (review L1).
-    const started = performance.now();
-    const ended = harnessUpdateEvent({
-      sessionUpdate: "tool_call_update",
-      toolCallId: "h1",
-      status: "completed",
-      rawOutput: "-----BEGIN A-----".repeat(200_000),
+      rawOutput: "x".repeat(HARNESS_STEP_OUTPUT_MAX_CHARS + 20_000),
     }) as { output?: string };
-    expect(performance.now() - started).toBeLessThan(1_000);
-    expect(ended.output?.length).toBeLessThanOrEqual(HARNESS_STEP_OUTPUT_MAX_CHARS + "\n…(truncated)".length);
     expect(ended.output?.endsWith("\n…(truncated)")).toBe(true);
-  });
-
-  it("masks a PEM block that starts before the cap and ends past it whole", () => {
-    const pem = ["-----BEGIN PRIVATE KEY-----", "Q".repeat(3_000), "-----END PRIVATE KEY-----"].join("\n"); // secret-scan-ok: a fixture
-    const ended = harnessUpdateEvent({
-      sessionUpdate: "tool_call_update",
-      toolCallId: "h2",
-      status: "completed",
-      content: [{ type: "content", content: { type: "text", text: `${"x ".repeat(3_500)}${pem}` } }],
-    }) as { output?: string };
-    expect(ended.output).not.toContain("Q".repeat(16));
+    expect(ended.output?.length).toBeLessThan(HARNESS_STEP_OUTPUT_MAX_CHARS + 10_000);
   });
 
   it("marks one of the harness's own subagents by the tool name its definition names, with its prompt as the brief", () => {

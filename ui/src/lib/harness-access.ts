@@ -37,7 +37,7 @@ export function harnessAccessLine(access: HarnessAccess, machine: string | null)
         : `Its sessions can change files in its folder and the extra folders it is given on ${machine}, and no others.`;
     case "anything":
       return machine === null
-        ? "It can install tools and change any file the container holds. Only you can choose this."
-        : `It can install tools and change any file on ${machine}, with its sandbox off. Only you can choose this.`;
+        ? "It can install tools and change any file the container holds, with the harness's sandbox off."
+        : `It can install tools and change any file on ${machine}, with its sandbox off.`;
   }
 }

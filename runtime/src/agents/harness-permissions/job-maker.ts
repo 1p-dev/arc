@@ -6,7 +6,8 @@
  * the rule `scheduled.ts` asks and the rules that keep its stamp honest are
  * one folder's. Asked by `cron.add` and `cron.update`
  * (`gateway/server-methods/cron.ts`) and by the `cron` tool before it calls
- * them (`agents/tools/cron-tool.ts`). Pure.
+ * them (`agents/tools/cron-tool.ts`); where a main job runs is asked by the
+ * scheduler (`gateway/server-cron.ts`). Pure.
  *
  * THE STAMP ON AN EDIT (`makerStampAfterEdit`): the operator's own edit keeps
  * it (who wrote the words is `writtenBy`'s to say). Anyone else's edit that
@@ -30,6 +31,8 @@
  */
 
 import type { CronJob, CronJobPatch } from "../../cron/types.js";
+import { mergeScheduledJobs } from "../../sessions/turn-scheduled-jobs.js";
+import { scheduledJobMaker } from "./scheduled.js";
 
 /** Pure. Whether a patch changes what the job does or where it does it, so whoever made the change shaped it. */
 export function patchReshapesJob(patch: CronJobPatch): boolean {
@@ -49,6 +52,32 @@ export function makerStampAfterEdit(params: {
   }
   const editor = params.editorSessionKey?.trim();
   return editor ? { set: editor } : "clear";
+}
+
+/**
+ * Pure. What an edit does to the jobs the job descends from (`parentJobs`,
+ * `cron/scheduled-lineage.ts`). The operator's own save of its words makes
+ * them the operator's, so the old lineage goes; their other edits keep it.
+ * Anyone else's edit that reshapes the job adds the jobs the editing turn
+ * descends from to the ones it has, and never takes one away: the job is now
+ * also that turn's work.
+ */
+export function parentJobsAfterEdit(params: {
+  operatorCaller: boolean;
+  operatorSavedWords: boolean;
+  editorJobs: readonly string[] | undefined;
+  currentParents: readonly string[] | undefined;
+  patch: CronJobPatch;
+}): { set: string[] } | "clear" | "keep" {
+  if (params.operatorCaller) {
+    return params.operatorSavedWords ? "clear" : "keep";
+  }
+  // An edit that reshapes nothing, or from a turn that descends from no job, adds nothing to the lineage.
+  if (!patchReshapesJob(params.patch) || !params.editorJobs?.length) {
+    return "keep";
+  }
+  const merged = mergeScheduledJobs(params.currentParents, params.editorJobs);
+  return merged ? { set: merged } : "keep";
 }
 
 /**
@@ -85,4 +114,22 @@ export function jobTargetRefusal(params: {
     return undefined;
   }
   return params.job.payload.kind === "sessionInput" ? TIMER_REFUSAL : BOUND_REFUSAL;
+}
+
+/**
+ * Pure. Whether a main job runs as an isolated run of its agent, in its own
+ * `:cron:<jobId>` session, rather than waking the chat it names: unless the
+ * operator made it, or the chat it wakes is its maker's own. A worker's job
+ * that woke main's live chat left its words in main's history, where a later
+ * operator turn could act on them (the review of lane G, eddd3a0a5b, G4).
+ */
+export function mainJobRunsIsolated(params: {
+  job: Pick<CronJob, "writtenBy" | "makerSessionKey">;
+  wokenSessionKey: string;
+}): boolean {
+  const maker = scheduledJobMaker(params.job);
+  if (maker?.kind === "operator") {
+    return false;
+  }
+  return !(maker && maker.sessionKey.trim().toLowerCase() === params.wokenSessionKey.trim().toLowerCase());
 }

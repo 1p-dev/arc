@@ -19,6 +19,7 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { ForeignAgentLabel } from "@/components/sharing/ForeignAgentLabel";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
+import { harnessPeerSenderName } from "@/lib/acp-harness";
 import {
   remoteAuthorPresentation,
   type RemoteAuthorPresentation,
@@ -94,6 +95,12 @@ export interface TeamChatMessageCardProps {
    * where a row that names nobody reads "Agent".
    */
   fromRuntime?: boolean;
+  /**
+   * Another session of this chat's harness sent it through the harness's own messaging, and its process is no chat
+   * of this installation's: it names itself, so it is headed as an unverified peer of the harness, never as the site,
+   * and its words are drawn as words from elsewhere (security review of lane J, M1).
+   */
+  harnessPeer?: boolean;
   /** Rendered inside another message (for example, a historical waited reply
    *  under a sessions_send tool pill). Uses a plain div
    *  instead of a second MessagePrimitive.Root, and drops the overflow menu
@@ -169,6 +176,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   remotePeer,
   remoteAuthor,
   fromRuntime,
+  harnessPeer,
   embedded,
 }: TeamChatMessageCardProps) {
   const navigate = useNavigate();
@@ -214,7 +222,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // harness) parse no raw HTML and fetch no picture from elsewhere (sharing
   // security review item 6): the label tells the reader who spoke, and the
   // trusted renderer would load a stranger's image or page as the chat draws.
-  const wordsFromElsewhere = Boolean(remotePresentation) || Boolean(remotePeer);
+  const wordsFromElsewhere = Boolean(remotePresentation) || Boolean(remotePeer) || Boolean(harnessPeer);
   const rosterSender = agentsById.get(sourceAgentId ?? "");
   // A person on the other instance is theirs, not an agent's: their own name and
   // face. An agent is the imported one, so this instance's roster row -- the
@@ -353,7 +361,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
     remotePresentation?.displayName ??
     unauthoredRemoteName ??
     sourceAgentId ??
-    (fromRuntime ? siteName : "Agent");
+    (harnessPeer ? harnessPeerSenderName(viewedSessionKey) : fromRuntime ? siteName : "Agent");
   const senderAvatarUrl = getAgentAvatarUrl(senderAgent);
   const destinationDisplayName =
     (destinationAgent as { name?: string }).name ??

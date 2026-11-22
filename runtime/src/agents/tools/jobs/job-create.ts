@@ -20,6 +20,7 @@ import { resolveProjectDefaultWorkspace } from "../../../projects/setup.js";
 import { linkEntity } from "../../../projects/store.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
 import { originToRecord } from "../../../sessions/message-origin.js";
+import { scheduledJobsStamp } from "../../../sessions/turn-scheduled-jobs.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../../../workspaces/files.js";
 import { readRunTurnOrigin } from "../../turn-origin.js";
@@ -726,6 +727,8 @@ export function createJobCreateTool(
         createdByAgent: callerAgentId || undefined,
         createdBySession: createdBySessionKey || callerSessionKey || undefined,
         origin: originToRecord(creatingTurnOrigin),
+        // And the scheduled jobs it descends from: every later turn of the job carries them (`jobs/store/job-origin.ts`).
+        ...scheduledJobsStamp(creatingTurnOrigin.scheduledJobs),
         plan: undefined,
         planUpdatedAt: undefined,
       };

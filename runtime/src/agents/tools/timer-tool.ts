@@ -281,9 +281,9 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
                 : {}),
             }
           : undefined;
-      const settingOrigin = (
-        options?.operatorDeviceTurn?.origin ?? readRunTurnOrigin(options?.operatorDeviceTurn?.runId ?? undefined)
-      ).origin;
+      const settingTurn =
+        options?.operatorDeviceTurn?.origin ?? readRunTurnOrigin(options?.operatorDeviceTurn?.runId ?? undefined);
+      const settingOrigin = settingTurn.origin;
       const created = await callGateway<{
         id?: string;
         state?: { nextRunAtMs?: number };
@@ -296,6 +296,9 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
           sessionKey,
           // The chat setting it made it: the runtime's stamp (`agents/harness-permissions/job-maker.ts`).
           makerSessionKey: sessionKey,
+          // And the jobs the turn setting it descends from: a timer a scheduled turn sets is that turn's work too, and
+          // each callback carries them (`cron/scheduled-lineage.ts`).
+          ...(settingTurn.scheduledJobs?.length ? { parentJobs: [...settingTurn.scheduledJobs] } : {}),
           enabled: true,
           deleteAfterRun: repeatCountValue === 1 ? true : undefined,
           schedule,

@@ -29,6 +29,7 @@ import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/typ
 import { isGatewayDraining } from "../../process/command-queue.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
+import { turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
@@ -569,8 +570,15 @@ export function createGatewaySessionInputDeliveryService(params: {
           // A system entry an earlier turn scheduled carries that turn's
           // origin (`sessions/message-origin.ts`), on the provenance the
           // runtime's own entries have.
-          ...(input.kind === "system" && input.origin
-            ? { inputProvenance: { kind: "internal_system" as const, sourceTool: input.type, origin: input.origin } }
+          // And the scheduled jobs it reports on, paired with the origin (`turnProvenanceStamp`).
+          ...(input.kind === "system" && (input.origin || input.scheduledJobs?.length)
+            ? {
+                inputProvenance: {
+                  kind: "internal_system" as const,
+                  sourceTool: input.type,
+                  ...turnProvenanceStamp({ origin: input.origin, passedOn: true, scheduledJobs: input.scheduledJobs }),
+                },
+              }
             : {}),
           ...(input.kind === "user" && input.sessionOverrides ? { sessionOverrides: input.sessionOverrides } : {}),
           ...(input.kind === "user" && input.extraSystemPrompt ? { extraSystemPrompt: input.extraSystemPrompt } : {}),

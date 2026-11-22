@@ -49,6 +49,12 @@ export type SessionSystemInput = {
    * (`sessions/message-origin.ts`).
    */
   origin?: MessageOrigin;
+  /**
+   * The scheduled jobs the work this entry reports on descends from
+   * (`sessions/turn-scheduled-jobs.ts`): the turn it starts carries them, as a
+   * message's provenance carries them, and they only add jobs to judge.
+   */
+  scheduledJobs?: string[];
   severity?: SystemSeverity;
   rollupKey?: string;
   modelContextLimit?: number;

@@ -1061,6 +1061,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // Where the turn that created the job came from; written once
   // (jobs/store/job-origin.ts).
   migrateAddColumn(db, "jobs", "origin", "TEXT");
+  // The scheduled jobs the turn that created the job descends from, a JSON list;
+  // written once with origin (jobs/store/job-origin.ts).
+  migrateAddColumn(db, "jobs", "scheduledJobs", "TEXT");
 
   migrateAddColumn(db, "runs", "dependsOn", "TEXT NOT NULL DEFAULT '[]'");
   if (!hasColumn(db, "runs", "dependsOn")) {

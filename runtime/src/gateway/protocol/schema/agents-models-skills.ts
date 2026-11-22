@@ -192,11 +192,15 @@ export const AgentSummarySchema = Type.Object(
           /** Its home on this installation, absolute; absent when it runs on a paired computer. */
           home: Type.Optional(NonEmptyString),
           account: Type.Union([Type.Literal("arc"), Type.Literal("own")]),
+          /** What it may change, as `agent-harness/scope.ts` reads the two columns below. */
+          mayChange: Type.Union([Type.Literal("nothing"), Type.Literal("folder"), Type.Literal("anything")]),
           reach: Type.Union([Type.Literal("folder"), Type.Literal("computer")]),
           readOnly: Type.Boolean(),
           model: Type.Union([NonEmptyString, Type.Null()]),
           models: Type.Array(NonEmptyString),
           mcpServers: Type.Array(NonEmptyString),
+          /** Its default effort, in its harness's own words, or null for its harness's own (`rosterHarnessOf`). */
+          effort: Type.Union([NonEmptyString, Type.Null()]),
         },
         { additionalProperties: false },
       ),

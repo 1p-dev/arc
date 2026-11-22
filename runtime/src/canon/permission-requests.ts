@@ -79,6 +79,19 @@
  *   like a model default, and raised only by the `share` tool, which resolves
  *   everything the change names first; its vocabulary and wording are
  *   `permission-requests-share.ts`.
+ * - `mcp-server`: a harness agent adds an MCP server of its own that names a
+ *   Vault key; its wording is `permission-requests-mcp-server.ts`.
+ * - `instructions-edit`: an agent's change to ALL-AGENTS.md,
+ *   HARNESS-AGENTS.md or a project's PROJECT-AGENTS.md, the files every agent
+ *   in a scope loads (Frank, 22 Nov 2026). The card carries the whole new file
+ *   and the revision it replaces; approving writes exactly that, or nothing
+ *   when the file changed since. Instance-wide, and raised only by the
+ *   `instructions` tool; its wording is `permission-requests-instructions.ts`.
+ * - `harness-login`: the operator's yes for a harness that signs in on its own
+ *   with a Vault token (GitHub Copilot CLI, Gemini CLI) to use one Vault item
+ *   for every session of it on its own sign-in. Instance-wide, and raised only
+ *   by `harness_setup`'s `loginToken`; its wording is
+ *   `permission-requests-harness-login.ts`.
  *
  * Who asks: any agent with the tool, for itself or for another agent. For a
  * sandboxed agent only its owner may ask, the same rule its configuration
@@ -95,11 +108,29 @@ import {
   type PermissionMode,
 } from "./exec-permission-modes.js";
 import {
+  describeHarnessLoginChangeAsked,
+  describeHarnessLoginRequestOutcome,
+  type HarnessLoginRequestChange,
+  normalizeHarnessLoginRequestChange,
+} from "./permission-requests-harness-login.js";
+import {
   describeHarnessPoolChangeAsked,
   describeHarnessPoolRequestOutcome,
   normalizeHarnessPoolRequestChange,
   type HarnessPoolRequestChange,
 } from "./permission-requests-harness-pool.js";
+import {
+  describeHarnessReachChangeAsked,
+  describeHarnessReachRequestOutcome,
+  type HarnessReachRequestChange,
+  normalizeHarnessReachRequestChange,
+} from "./permission-requests-harness-reach.js";
+import {
+  describeInstructionsEditChangeAsked,
+  describeInstructionsEditRequestOutcome,
+  type InstructionsEditRequestChange,
+  normalizeInstructionsEditRequestChange,
+} from "./permission-requests-instructions.js";
 import {
   describeMcpServerChangeAsked,
   describeMcpServerRequestOutcome,
@@ -140,6 +171,9 @@ export const PERMISSION_REQUEST_KINDS = [
   "trash-purge",
   "share",
   "mcp-server",
+  "harness-reach",
+  "instructions-edit",
+  "harness-login",
 ] as const;
 
 export type PermissionRequestKind = (typeof PERMISSION_REQUEST_KINDS)[number];
@@ -337,7 +371,10 @@ export type PermissionRequestChange =
   | HarnessPoolRequestChange
   | TrashPurgeRequestChange
   | ShareRequestChange
-  | McpServerRequestChange;
+  | McpServerRequestChange
+  | HarnessReachRequestChange
+  | InstructionsEditRequestChange
+  | HarnessLoginRequestChange;
 
 /**
  * What an `account-place` card shows beside the question, as the last step of adding an account shows it: every kind
@@ -363,11 +400,18 @@ export type AccountPlaceTerms = {
 /** How long the operator's yes to a model pin stays good, in minutes (agents/model-pin-approval.ts). */
 export const MODEL_PIN_GRANT_MINUTES = 30;
 
-/** Which kinds are for a sandboxed agent, and which for one that runs on this computer. */
+/**
+ * Which kinds are for a sandboxed agent, and which for one that runs on this computer. A harness agent runs outside
+ * any jail, so `harness-reach` is for an agent that is not sandboxed.
+ */
 export function permissionRequestKindFitsTarget(kind: PermissionRequestKind, targetSandboxed: boolean): boolean {
   return targetSandboxed
     ? kind === "workspaces" || kind === "sandbox-admin"
-    : kind === "mode" || kind === "tools" || kind === "mcp-server" || permissionRequestKindIsInstanceWide(kind);
+    : kind === "mode" ||
+        kind === "tools" ||
+        kind === "mcp-server" ||
+        kind === "harness-reach" ||
+        permissionRequestKindIsInstanceWide(kind);
 }
 
 /**
@@ -388,7 +432,9 @@ export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind)
     kind === "memory" ||
     kind === "harness-pool" ||
     kind === "trash-purge" ||
-    kind === "share"
+    kind === "share" ||
+    kind === "instructions-edit" ||
+    kind === "harness-login"
   );
 }
 
@@ -774,6 +820,12 @@ export function normalizePermissionRequestChange(
       return normalizeShareRequestChange(raw);
     case "mcp-server":
       return normalizeMcpServerRequestChange(raw);
+    case "harness-reach":
+      return normalizeHarnessReachRequestChange(raw);
+    case "instructions-edit":
+      return normalizeInstructionsEditRequestChange(raw);
+    case "harness-login":
+      return normalizeHarnessLoginRequestChange(raw);
     default:
       return { ok: false, reason: 'kind must be "mode", "tools", "workspaces" or "sandbox-admin"' };
   }
@@ -853,6 +905,12 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return describeShareChangeAsked(change);
     case "mcp-server":
       return describeMcpServerChangeAsked(change);
+    case "harness-reach":
+      return describeHarnessReachChangeAsked(change);
+    case "instructions-edit":
+      return describeInstructionsEditChangeAsked(change);
+    case "harness-login":
+      return describeHarnessLoginChangeAsked(change);
   }
 }
 
@@ -968,6 +1026,15 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "mcp-server") {
     return describeMcpServerRequestOutcome(change, status);
+  }
+  if (change.kind === "harness-reach") {
+    return describeHarnessReachRequestOutcome(parties, change, status);
+  }
+  if (change.kind === "instructions-edit") {
+    return describeInstructionsEditRequestOutcome(change, status);
+  }
+  if (change.kind === "harness-login") {
+    return describeHarnessLoginRequestOutcome(change, status);
   }
   if (change.kind === "model-default") {
     if (change.setting === CHAT_ROUTE_SETTING) {

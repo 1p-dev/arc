@@ -11,15 +11,16 @@
  */
 
 /** Every built-in harness, by its routing name, in the order the pages list them. */
-export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "gemini"] as const;
+export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "gemini", "copilot"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
 /**
  * How a harness signs in when its session does not go through Arc's endpoint: a canonical OAuth account of Arc's
- * projected into its on-disk login (`agents/claude-cli-provision.ts`), its own login in its own home, or an approved
- * Vault binding.
+ * projected into its on-disk login (`agents/claude-cli-provision.ts`), its own login in its own home, or a token from
+ * Arc's Vault in a variable of its session's own process (`vault-token`): the item the operator named for that
+ * harness's own login (`acp.logins.<id>`, `agents/harnesses/own-login.ts`).
  */
-export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "vault-binding"] as const;
+export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "vault-token"] as const;
 export type HarnessLoginKind = (typeof HARNESS_LOGIN_KINDS)[number];
 
 /** The surface of Arc's model endpoint a harness speaks to (a `PROTOCOL_PROXY_ENDPOINTS` id), and its wire there. */
@@ -96,8 +97,14 @@ export type HarnessReach = {
  *   (Claude Code's `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` name rule, `docs/technical/subsystems/machines.md`).
  * - `approves-tools-by-name`: an MCP tool runs only when approved by name in its config
  *   (`mcp_servers.<server>.tools.<tool>.approval_mode = "approve"`), Codex's rule under an approval policy of never.
+ * - `refuses-session-stdio-servers`: its adapter refuses the stdio servers `session/new` names and takes only HTTP and
+ *   SSE ones there (Copilot CLI 1.0.114: "Rejecting non-http/sse MCP server … from client"); a stdio server reaches it
+ *   only at launch (`mcp.launchFlag`), where no secret may go, so an agent's own local server is left out with a notice.
  */
-export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by-name";
+export type HarnessMcpQuirk =
+  | "scrubs-credential-env-names"
+  | "approves-tools-by-name"
+  | "refuses-session-stdio-servers";
 
 /**
  * How Arc's own MCP reaches a session of the harness (decision 12). Every harness has it, on this installation and on a
@@ -139,6 +146,12 @@ export type HarnessEffort =
  *   needs an adapter process of its own (Codex, OpenCode, Kimi Code).
  */
 export type HarnessProcess = "shared" | "per-session";
+
+/**
+ * What a harness's notice is, by the typed entry Arc writes for it (`sessions/system-entry.ts`): a usage limit (the
+ * account's allowance for a period, reached or close) or a rate limit (too many requests just now).
+ */
+export type HarnessNoticeKind = "usage-limit" | "rate-limit";
 
 export type HarnessDefinition = {
   /** Its routing name: the session key's agent segment, its `harness:<id>` scope, its folder in the state dir. */
@@ -194,7 +207,7 @@ export type HarnessDefinition = {
     /**
      * The variable that puts a password on the HTTP server its adapter serves on loopback, which without one answers
      * any process on the machine and drives the session, its shell and Arc's MCP included (`opencode acp` on port 4096
-     * and up, host.example.com, 21 Nov 2026). Arc sets a random one for each session, in that session's own process
+     * and up, a test instance, 21 Nov 2026). Arc sets a random one for each session, in that session's own process
      * environment only.
      */
     serverPasswordEnv?: string;
@@ -220,6 +233,21 @@ export type HarnessDefinition = {
      * after a quiet spell.
      */
     ownTurns?: { endsOn: "usage-with-cost"; originMeta?: string };
+    /**
+     * Where the harness says something that is a notice, not its reply (a usage or rate limit), so Arc writes it as
+     * its own typed entry, as its own chats show one (`acp/harness-client/notices.ts`). Each part names where the
+     * harness puts it; a harness that names none has its notices read as it sends them.
+     *
+     * - `limitRecord`: a usage limit's record, `{ status: "allowed" | "allowed_warning" | "rejected", resetsAt?,
+     *   rateLimitType?, utilization? }` (`resetsAt` in epoch seconds), under this `_meta` key of a `usage_update`, and
+     *   under `failureDataKey` of a failed prompt's error data.
+     * - `failureKind`: the field of a failed prompt's error data that names what failed, and which of its values is
+     *   which notice. Read before the failure's words, which are English and the harness's own.
+     */
+    notices?: {
+      limitRecord?: { metaKey: string; failureDataKey?: string };
+      failureKind?: { field: string; kinds: Readonly<Partial<Record<string, HarnessNoticeKind>>> };
+    };
     /** The adapter and harness versions these facts were seen with. */
     verifiedWith?: string;
   };
@@ -234,6 +262,12 @@ export type HarnessDefinition = {
     stateFolder?: string;
     /** For a canonical-OAuth harness: the file in its home that Arc projects the account into. */
     credentialFile?: string;
+    /**
+     * For a `vault-token` harness: the variable it reads its own sign-in from (Copilot CLI's `COPILOT_GITHUB_TOKEN`,
+     * Gemini CLI's `GEMINI_API_KEY`), filled at each start from the Vault item `acp.logins.<id>` names. It goes only in
+     * the session's own process environment, so the harness runs a process per session (`acp.process`).
+     */
+    tokenEnv?: string;
   };
   /**
    * The provider whose accounts its own login draws on (`anthropic`, `openai-codex`). None for a harness with no
@@ -255,7 +289,15 @@ export type HarnessDefinition = {
     /** The model slots it reads from its environment. */
     slots?: HarnessModelSlots;
   };
-  models: { control: HarnessModelControlNaming };
+  models: {
+    control: HarnessModelControlNaming;
+    /**
+     * `false` for a harness that runs one model for a session's life (GitHub Copilot CLI: its endpoint settings name one
+     * model per process): an open chat of it offers only the model it runs, and a change is refused saying so; a new
+     * chat still picks the model its first session starts on. Absent: it switches mid-session.
+     */
+    switchMidSession?: false;
+  };
   /** How it takes a reasoning effort. */
   effort: HarnessEffort;
   /**
@@ -283,6 +325,13 @@ export type HarnessDefinition = {
     /** Whether it takes an MCP server carried inside the ACP connection (`{ type: "acp" }`, decision 11). */
     overAcp: boolean;
     /**
+     * The flag its adapter takes extra MCP servers in at launch, as JSON (`{ "mcpServers": { <name>: { type: "local",
+     * command, args, env, tools } } }`), for a harness that refuses stdio servers in `session/new`
+     * (`refuses-session-stdio-servers`): Arc's bridge goes there. Only a harness with a process per session has one, so
+     * the flag is the session's own; nothing secret goes in it, since any process on the machine reads a command line.
+     */
+    launchFlag?: string;
+    /**
      * Whether the MCP servers it starts stay in its own process session (it never starts one with `setsid` or Node's
      * `detached`), seen on a live probe. Where true, Sidekick's relay on a paired computer takes a connection only from
      * a process of the harness's own session; elsewhere from any process of the computer's account (lane L, decision 4).
@@ -300,6 +349,6 @@ export type HarnessDefinition = {
   unverified: readonly (
     | keyof HarnessDefinition
     | `reach.${keyof HarnessReach}`
-    | `acp.${"subagentSessions" | "subagentTools" | "ownTurns"}`
+    | `acp.${"subagentSessions" | "subagentTools" | "ownTurns" | "notices"}`
   )[];
 };

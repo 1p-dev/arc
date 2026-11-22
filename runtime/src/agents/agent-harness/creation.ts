@@ -7,18 +7,22 @@
  * WHAT A CREATOR MAY MAKE stays within D-4a22cbaa105a: the harness profile's
  * tools are the worker group's less what the harness does itself
  * (`agent-profiles/table.ts`), and the block adds no tool, skill or profile.
- * Claude Code and Codex only, for now: the other harnesses are verified first
- * (decision 23), and Gemini CLI stays out until it can use Arc's endpoint.
+ * The harnesses `creatable.ts` names, each verified before it joined
+ * (decision 23). Gemini CLI, whose wire Arc's endpoint does not serve, runs on
+ * its own sign-in only: its account defaults to `own`, and `arc` is refused.
  *
  * WHO MAY MAKE ONE, and what an agent may not set, are the harness rules'
  * (`agents/harness-permissions/start.ts`, `harnessCreatorRefusal`, and
  * `settings.ts`): an agent creator's turn is from inside this installation,
  * its tools include coding harnesses, and it is not sandboxed. The operator,
- * through the page, makes one as any agent. A machine of its own, and
- * `computer` reach, are the operator's to set: a harness agent on a computer paired through Sidekick
- * reaches that computer, and a whole computer without the sandbox is the
- * operator's call per machine (decision 16), so an agent asking for either is
- * told who sets it.
+ * through the page, makes one as any agent. A machine of its own is the
+ * operator's to set: a harness agent on a computer paired through Sidekick
+ * reaches that computer, so an agent asking for one is told who sets it.
+ *
+ * WHAT IT MAY CHANGE (`mayChange`, `scope.ts`) starts at its folder unless the
+ * creator chooses otherwise, never read-only by default. An agent creator may
+ * choose anything, since the agent it makes runs on this installation, where
+ * the container is the limit (`harnessScopeVerdict`).
  */
 
 import { harnessDefinition, type HarnessId, harnessIdOf } from "../../canon/harnesses/index.js";
@@ -28,16 +32,20 @@ import { LOCAL_MACHINE_NAME, type MachineRecord } from "../../machines/types.js"
 import { planProfiledCreation, type ProfiledCreationPlan } from "../agent-profiles/creation.js";
 import { harnessDefaultEffortRefusal } from "../harness-chat-model/chat-efforts.js";
 import { HARNESS_MODEL_REF } from "../harness-chat-model/model-ref.js";
+import type { HarnessPinGate } from "../harness-chat-model/pin-gate.js";
 import {
   type HarnessCreator,
   type HarnessCreatorDeps,
   harnessCreatorRefusal,
   type HarnessPermissionRefusal,
+  harnessScopeVerdict,
   harnessSettingRefusal,
   mcpServerNeedsSecret,
 } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
-import type { AgentHarnessRow } from "./store.js";
+import { harnessDefaultModelPinRefusal, harnessModelSetBy, spendHarnessDefaultModelPin } from "./default-model-gate.js";
+import { type HarnessChangeScope, scopeAsked, scopeOf, settingsOf } from "./scope.js";
+import type { AgentHarnessAccount, AgentHarnessRow } from "./store.js";
 
 /** Who is making the agent: the operator on the page, or an agent in its turn (`harness-permissions`). */
 export type { HarnessCreator };
@@ -61,6 +69,8 @@ export type HarnessCreationDeps = HarnessCreatorDeps & {
    * model is found, and such an agent whose harness brings none is refused.
    */
   arcDefaultModel?: (params: { harness: HarnessId; among: readonly string[] }) => Promise<HarnessArcDefaultModel>;
+  /** The operator's rules on models kept out of automatic use; the routing store's when left out (`pin-gate.ts`). */
+  pinGate?: HarnessPinGate;
 };
 
 const MAX_MODELS = 32;
@@ -94,6 +104,7 @@ const KNOWN_FIELDS = new Set([
   "name",
   "machine",
   "account",
+  "mayChange",
   "reach",
   "readOnly",
   "model",
@@ -102,16 +113,31 @@ const KNOWN_FIELDS = new Set([
   "mcpServers",
 ]);
 
+/** The block's fields that say what the agent may change: `mayChange`, or the two columns it is stored as. */
+const SCOPE_FIELDS = ["mayChange", "reach", "readOnly"] as const;
+
 /** Whether a harness has a read-only flag: its definition says so (decision 18). */
 export function harnessHasReadOnly(harness: HarnessId): boolean {
   return harnessDefinition(harness).reach?.readOnly !== undefined;
+}
+
+/**
+ * The accounts a harness can run on, the first its default: Arc's own provider where Arc's endpoint serves its wire
+ * (its definition has an `endpoint`), and its own sign-in always (decision 7). Gemini CLI has its own sign-in only.
+ */
+export function harnessAccounts(harness: HarnessId): AgentHarnessAccount[] {
+  return harnessDefinition(harness).endpoint ? ["arc", "own"] : ["own"];
 }
 
 export type HarnessBlockContext = {
   creator: HarnessCreator;
   /** The one registry (`mcp.servers`), as `normalizeConfiguredMcpServers` reads it. */
   mcpServers: ConfigMcpServers;
-  /** The agent's row before a change (`update.ts`): an agent keeps what the operator set, and only widening is refused. */
+  /**
+   * The agent's row before a change (`update.ts`): an agent keeps what the operator set, and only widening is refused.
+   * The block then carries the row's other settings under the change, but never its `reach` and `readOnly`: what it
+   * may change is read from this row unless the change names it.
+   */
   current?: Omit<AgentHarnessRow, "agentId">;
   /** The definition's read-only flag, given for a test; the definitions' own by default. */
   readOnlySupported?: (harness: HarnessId) => boolean;
@@ -119,11 +145,15 @@ export type HarnessBlockContext = {
   readMachine?: (name: string) => MachineRecord | undefined;
 };
 
-/** The harness block, parsed, with nothing about who asks beyond the widening an agent may not make. Pure. */
+/**
+ * The harness block, parsed, with nothing about who asks beyond the widening an agent may not make. Pure.
+ * `scopeVerdict` is `ask` when what the agent may change widens only on the operator's yes (an agent widening its
+ * folder to anything on a paired computer): the caller raises the card and writes nothing (`update.ts`).
+ */
 export function parseHarnessBlock(
   raw: unknown,
   ctx: HarnessBlockContext,
-): { ok: true; row: Omit<AgentHarnessRow, "agentId"> } | HarnessCreationRefusal {
+): { ok: true; row: Omit<AgentHarnessRow, "agentId">; scopeVerdict: "allow" | "ask" } | HarnessCreationRefusal {
   const block = readBlock(raw);
   if (isRefusal(block)) {
     return block;
@@ -143,39 +173,27 @@ export function parseHarnessBlock(
   if (isRefusal(machine)) {
     return machine;
   }
-  const account = block.account ?? "arc";
+  // A harness whose wire Arc's endpoint does not serve (Gemini CLI) runs on its own sign-in alone.
+  const accounts = harnessAccounts(harness);
+  const account = block.account ?? accounts[0];
   if (account !== "arc" && account !== "own") {
     return refuse(
       "invalid_harness",
       "harness.account is 'arc', Arc's own provider, or 'own', the harness's own login.",
     );
   }
-  const reach = block.reach ?? "folder";
-  if (reach !== "folder" && reach !== "computer") {
-    return refuse("invalid_harness", "harness.reach is 'folder' or 'computer'.");
-  }
-  const reachRefusal = harnessSettingRefusal(ctx.creator, { field: "reach", before: ctx.current?.reach, after: reach });
-  if (reachRefusal) {
-    return reachRefusal;
-  }
-  if (block.readOnly !== undefined && typeof block.readOnly !== "boolean") {
-    return refuse("invalid_harness", "harness.readOnly is true or false.");
-  }
-  const readOnly = block.readOnly === true;
-  if (readOnly && !(ctx.readOnlySupported ?? harnessHasReadOnly)(harness)) {
+  if (!accounts.includes(account)) {
+    const name = harnessDefinition(harness).displayName;
     return refuse(
-      "harness_read_only_unsupported",
-      `${harnessDefinition(harness).displayName} has no read-only setting, so harness.readOnly cannot be set for it.`,
+      "harness_account_unsupported",
+      `${name} runs only on its own sign-in, since Arc's endpoint does not serve its wire, so harness.account is 'own' for it.`,
     );
   }
-  const readOnlyRefusal = harnessSettingRefusal(ctx.creator, {
-    field: "readOnly",
-    before: ctx.current?.readOnly,
-    after: readOnly,
-  });
-  if (readOnlyRefusal) {
-    return readOnlyRefusal;
+  const scoped = readScope(block, harness, machine, ctx);
+  if (isRefusal(scoped)) {
+    return scoped;
   }
+  const { reach, readOnly } = settingsOf(scoped.scope);
   const models = readNames(block.models, MAX_MODELS, MODEL_REF, "harness.models", "models written as provider/model");
   if (isRefusal(models)) {
     return models;
@@ -215,8 +233,50 @@ export function parseHarnessBlock(
   }
   return {
     ok: true,
-    row: { harness, machine, account, reach, readOnly, model, models, mcpServers, effort: effort as string | null },
+    row: {
+      harness,
+      machine,
+      account,
+      reach,
+      readOnly,
+      model,
+      models,
+      mcpServers,
+      effort: effort as string | null,
+      // Who set the default, from who makes the change, never from the block (the ruling of 22 Nov 2026).
+      modelSetBy: harnessModelSetBy(ctx.creator, model, ctx.current),
+    },
+    scopeVerdict: scoped.verdict,
   };
+}
+
+/**
+ * What the agent may change, as the block asks it (`scope.ts`), and whether its editor may set it
+ * (`harnessScopeVerdict`). A move to another paired computer that names no scope takes anything back to its folder:
+ * the operator's yes to anything was for the machine it ran on.
+ */
+function readScope(
+  block: RawBlock,
+  harness: HarnessId,
+  machine: string | null,
+  ctx: HarnessBlockContext,
+): { scope: HarnessChangeScope; verdict: "allow" | "ask" } | HarnessCreationRefusal {
+  const current = ctx.current ?? { reach: "folder" as const, readOnly: false };
+  const asked = scopeAsked(block, current);
+  if (!asked.ok) {
+    return refuse("invalid_harness", asked.message);
+  }
+  const names = SCOPE_FIELDS.some((field) => block[field] !== undefined);
+  const moved = ctx.current !== undefined && machine !== null && machine !== ctx.current.machine;
+  const scope = moved && !names && asked.scope === "anything" ? "folder" : asked.scope;
+  if (scope === "nothing" && !(ctx.readOnlySupported ?? harnessHasReadOnly)(harness)) {
+    return refuse(
+      "harness_read_only_unsupported",
+      `${harnessDefinition(harness).displayName} has no read-only setting, so it cannot be set to change nothing.`,
+    );
+  }
+  const verdict = harnessScopeVerdict(ctx.creator, { machine, before: scopeOf(current), after: scope });
+  return verdict.verdict === "refuse" ? refuse(verdict.error, verdict.message) : { scope, verdict: verdict.verdict };
 }
 
 /** The longest machine name the block may give; the machines list's names are shorter. */
@@ -327,6 +387,13 @@ export async function planHarnessCreation(
   if (!parsed.ok) {
     return parsed;
   }
+  // An agent creator cannot name a machine, so nothing it makes waits for a card; one that would is refused.
+  if (parsed.scopeVerdict === "ask") {
+    return refuse(
+      "harness_reach_operator",
+      "Letting a harness agent change anything on a paired computer waits for the operator's yes. Make it with its folder, then ask with harness_agent_update.",
+    );
+  }
   // A server that needs a secret is the operator's to give, at creation as on a change (review of arc/ha-int, M9).
   for (const name of parsed.row.mcpServers) {
     const refused = harnessSettingRefusal(creator, {
@@ -338,10 +405,22 @@ export async function planHarnessCreation(
       return refused;
     }
   }
-  const row = await withArcDefaultModel(parsed.row, deps);
-  if ("ok" in row) {
-    return row;
+  const pin = { editor: creator, model: parsed.row.model, before: null, gate: deps.pinGate, done: "created" } as const;
+  const pinRefusal = harnessDefaultModelPinRefusal(pin);
+  if (pinRefusal) {
+    return pinRefusal;
   }
+  const found = await withArcDefaultModel(parsed.row, deps);
+  if ("ok" in found) {
+    return found;
+  }
+  // The yes is spent only once nothing else can refuse the making.
+  const spent = spendHarnessDefaultModelPin(pin);
+  if (spent) {
+    return spent;
+  }
+  // A default Arc found for it is its maker's, as one it named would be.
+  const row = { ...found, modelSetBy: harnessModelSetBy(creator, found.model, undefined) };
   return { ok: true, plan: { row, profilePlan: planProfiledCreation({ profile: "harness", deny: [] }) } };
 }
 

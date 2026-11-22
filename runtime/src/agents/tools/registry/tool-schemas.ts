@@ -5,6 +5,7 @@ import { FlowdownCredentialIdentitySchema } from "../../../flowdown/credential-i
 import { OAUTH_PROVIDERS } from "../../../orchestration/types.js";
 import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../../../sessions/public-chat-param.js";
 import { CREATABLE_HARNESSES } from "../../agent-harness/creatable.js";
+import { HARNESS_CHANGE_SCOPES } from "../../agent-harness/scope.js";
 import { CREATABLE_AGENT_PROFILE_LIST } from "../../agent-profiles/choice.js";
 
 export const WorkspaceRefInput = {
@@ -835,11 +836,11 @@ const NEW_AGENT_TOOLS_PARAM = {
 const NEW_AGENT_HARNESS_PARAM = {
   type: "object",
   description:
-    "Makes the new agent a harness agent: its chats run on a coding harness, in its own home, with its AGENTS.md as its instructions. name is claude (Claude Code) or codex (Codex). account is arc (Arc's own provider, the default) or own (the harness's own login). readOnly makes it read-only where the harness has that. model is its default model and models the ones it may use, as provider/model; effort its default effort, one of the levels its harness takes; mcpServers names MCP servers from this installation's list to give it. Not with profile, tools, skills, preloadSkills or sandbox. computer reach and another machine are the operator's to set. Only an agent whose tools include coding harnesses, in a turn from inside this installation, makes one.",
+    "Makes the new agent a harness agent: its chats run on a coding harness, in its own home, with its AGENTS.md as its instructions. name is claude (Claude Code) or codex (Codex). account is arc (Arc's own provider, the default) or own (the harness's own login). mayChange is folder (its own folder, the default), nothing (read-only, where the harness has that) or anything (install tools and change any file, its sandbox off; on this installation the container is the limit). model is its default model and models the ones it may use, as provider/model; effort its default effort, one of the levels its harness takes; mcpServers names MCP servers from this installation's list to give it. Not with profile, tools, skills, preloadSkills or sandbox. Another machine is the operator's to set. Only an agent whose tools include coding harnesses, in a turn from inside this installation, makes one.",
   properties: {
     name: { type: "string", enum: [...CREATABLE_HARNESSES] },
     account: { type: "string", enum: ["arc", "own"] },
-    readOnly: { type: "boolean" },
+    mayChange: { type: "string", enum: [...HARNESS_CHANGE_SCOPES] },
     model: { type: "string" },
     models: { type: "array", items: { type: "string" } },
     effort: { type: "string" },

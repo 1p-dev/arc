@@ -21,5 +21,9 @@ export function defaultHarnessUpdateDeps(): HarnessUpdateDeps {
       const { getAcpSessionManager } = await import("../../acp/control-plane/manager.js");
       return await getAcpSessionManager().endHarnessAgentSessions({ agentId, reason });
     },
+    askForAccess: async (params) => {
+      const { askForAccess } = await import("../tools/permission-request-tool.js");
+      return await askForAccess(params);
+    },
   };
 }

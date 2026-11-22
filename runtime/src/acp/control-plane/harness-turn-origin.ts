@@ -22,8 +22,7 @@
  */
 
 import { holdRunTurnOrigin } from "../../agents/turn-origin.js";
-import { originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
-import { scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
+import { type TurnOrigin, turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { AcpRunTurnInput } from "./manager.types.js";
 
@@ -48,12 +47,8 @@ export function holdHarnessTurnOrigin(params: { sessionKey: string; runId: strin
     return () => {};
   }
   // The turn's origin alone: a reader's `messageOrigin` is the message's, not the turn's.
-  const origin: TurnOrigin = {
-    ...originStamp(params.origin.origin),
-    passedOn: params.origin.passedOn,
-    // The scheduled jobs it descends from, so what the harness sends on its session MCP carries them too.
-    ...scheduledJobsStamp(params.origin.scheduledJobs),
-  };
+  // With the scheduled jobs it descends from, so what the harness sends on its session MCP carries them too.
+  const origin: TurnOrigin = { ...turnProvenanceStamp(params.origin), passedOn: params.origin.passedOn };
   const releaseRun = holdRunTurnOrigin(runId, origin, params.sessionKey);
   const held = { runId, origin };
   currentRunOfSession.set(slot, held);

@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
-import { isHarnessAgent } from "../agent-harness/execution-kind.js";
+import { type HarnessAgentReading, readHarnessAgentForRefusal } from "../harness-permissions/index.js";
 import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import { createAgentChatRuntime } from "../team-chat/runtime.js";
 import { startHarnessTeammate } from "../team-chat/start-harness.js";
@@ -193,9 +193,13 @@ const TeammateToolSchema = Type.Object({
 const HARNESS_START_MOVED =
   "teammate start takes no harness or cwd: a coding harness is an agent of its own, started by its agentId (claude and codex are there already; oc_agents_list shows every harness agent), in its home or in folder, a folder inside it. Nothing was started.";
 
-/** Whether a start's `agentId` names a harness agent, whose start is a harness's (plan `harness-agents`, decision 2). */
-function namesHarnessAgent(agentId: unknown): boolean {
-  return typeof agentId === "string" && agentId.trim() !== "" && isHarnessAgent(agentId.trim());
+/**
+ * Whether a start's `agentId` names a harness agent, whose start is a harness's (plan `harness-agents`, decision 2):
+ * `unreadable` when its row cannot be read and it is one as far as can be told, which starts nothing rather than
+ * the ordinary path (security re-read of lane H, 22 Nov 2026).
+ */
+function namesHarnessAgent(agentId: unknown): HarnessAgentReading {
+  return typeof agentId === "string" && agentId.trim() !== "" ? readHarnessAgentForRefusal(agentId.trim()) : "ordinary";
 }
 
 export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentTool {
@@ -207,7 +211,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
       "Message another agent session: start a chat, send, move a running session to another manager, or reparent a division. action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or label.\n" +
       "action=move: hand a running session below you to another manager without restarting it, when work changes hands.\n" +
       "action=reparent: give a division a new parent; its managers and all below move.\n" +
-      "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. A harness agent's last message comes back here when its turn ends. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
+      "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. A coding harness answers with teammate when it chooses to, or not at all: nothing relays its reply. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
     // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields
     // (compaction-settings-param.ts); `arcTeam`, the old name of `arcDivision`, read as it.
@@ -248,7 +252,14 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
           // The routes before harness agents: a harness is now an agent of its own, started by its id.
           return jsonResult({ status: "error", error: HARNESS_START_MOVED });
         }
-        if (namesHarnessAgent(input.agentId)) {
+        const named = namesHarnessAgent(input.agentId);
+        if (named === "unreadable") {
+          return jsonResult({
+            status: "error",
+            error: `Whether ${String(input.agentId).trim()} runs on a coding harness could not be read just now, so nothing was started. Try again in a moment.`,
+          });
+        }
+        if (named === "harness") {
           // A harness agent, whose harness is configured on it (team-chat/start-harness.ts).
           return jsonResult(await startHarnessTeammate(input, options ?? {}));
         }

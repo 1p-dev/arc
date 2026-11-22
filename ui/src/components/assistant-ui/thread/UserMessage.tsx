@@ -32,6 +32,7 @@ import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider"
 import { UiResponseCard } from "@/components/ui-cards/chat/UiResponseCard";
 import { cardAnswerEntry } from "@/components/ui-cards/chat/uiResponseEntry";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
+import { HARNESS_PEER_SOURCE_TOOL } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
@@ -462,14 +463,18 @@ export const UserMessage = memo(function UserMessage() {
   // reported the agent "posting messages as me"). Checked after the marker
   // cards above so specialised synthetic messages keep their richer cards.
   const interSession = (message.metadata?.custom as Record<string, unknown> | undefined)
-    ?.interSession as { sourceSessionKey?: string } | undefined;
+    ?.interSession as { sourceSessionKey?: string; sourceTool?: string } | undefined;
   if (interSession) {
+    // A message from another session of the chat's harness whose process is no
+    // Arc chat names itself: an unverified peer, never the site.
+    const harnessPeer = interSession.sourceTool === HARNESS_PEER_SOURCE_TOOL && !interSession.sourceSessionKey;
     // The card renders its own MessagePrimitive.Root (assistant-style layout
     // with the avatar outside the Root, mirroring AssistantMessage).
     return (
       <TeamChatMessageCard
         sourceSessionKey={interSession.sourceSessionKey}
-        fromRuntime={!interSession.sourceSessionKey}
+        fromRuntime={!interSession.sourceSessionKey && !harnessPeer}
+        harnessPeer={harnessPeer}
         text={rawText}
         createdAt={message.createdAt}
       />

@@ -714,6 +714,26 @@ describe("gateway sessions patch", () => {
     );
   });
 
+  // The review of lane G (eddd3a0a5b), G1: every later turn of a helper a scheduled turn started carries its jobs.
+  test("records the scheduled jobs a helper's starting turn descends from, for good, and on helpers only", async () => {
+    const key = "agent:main:subagent:child";
+    const entry = expectPatchOk(
+      await runPatch({ storeKey: key, patch: { key, messageOrigin: "operator", scheduledJobs: ["job-worker"] } }),
+    );
+    expect(entry.scheduledJobs).toEqual(["job-worker"]);
+    expectPatchOk(
+      await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, scheduledJobs: ["job-worker"] } }),
+    );
+    expectPatchError(
+      await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, scheduledJobs: ["job-other"] } }),
+      "scheduledJobs cannot be changed once set",
+    );
+    expectPatchError(
+      await runPatch({ patch: { key: MAIN_SESSION_KEY, scheduledJobs: ["job-worker"] } }),
+      "scheduledJobs is only supported",
+    );
+  });
+
   test("keeps a helper an older build stamped as outside: its origin cannot be set inside", async () => {
     const key = "agent:main:subagent:child";
     const legacy = { sessionId: "s-legacy", updatedAt: 1, operatorDeviceDenial: "channel-stranger" } as SessionEntry;

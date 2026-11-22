@@ -12,9 +12,10 @@ import { harnessOfAgent } from "@/lib/harness-agents";
 const ACP_HARNESS_INFO: Record<string, { displayName: string; avatarUrl?: string }> = {
   claude: { displayName: "Claude Code", avatarUrl: "/harness-logos/claude.svg" },
   codex: { displayName: "Codex", avatarUrl: "/harness-logos/codex.svg" },
-  gemini: { displayName: "Gemini CLI", avatarUrl: "/google-logo.png" },
+  gemini: { displayName: "Gemini CLI", avatarUrl: "/harness-logos/gemini.svg" },
   kimi: { displayName: "Kimi Code", avatarUrl: "/provider-logos/kimi.svg" },
   opencode: { displayName: "OpenCode" },
+  copilot: { displayName: "GitHub Copilot CLI", avatarUrl: "/harness-logos/copilot.svg" },
 };
 
 /** The agent a harness chat's key names: the harness itself, or a harness agent (`lib/harness-agents.ts`). */
@@ -33,6 +34,17 @@ export function acpHarnessIdFromSessionKey(
 ): string | null {
   const agentId = acpKeyAgentId(sessionKey);
   return agentId ? (harnessOfAgent(agentId) ?? agentId) : null;
+}
+
+/**
+ * The source a message from another session of a chat's harness is written with (its own messaging, in a turn it
+ * started itself): the runtime's `HARNESS_PEER_SOURCE_TOOL` (`gateway/harness-own-turn.ts`), pinned there.
+ */
+export const HARNESS_PEER_SOURCE_TOOL = "harness-peer";
+
+/** What heads such a message when its process is no Arc chat's: an unverified peer of the harness, never the site. */
+export function harnessPeerSenderName(viewedSessionKey: string | null | undefined): string {
+  return `${acpHarnessDisplayName(acpHarnessIdFromSessionKey(viewedSessionKey))} session, not an Arc chat`;
 }
 
 export function acpHarnessDisplayName(harnessId: string | null | undefined): string {

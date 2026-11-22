@@ -18,6 +18,7 @@ import type {
   TeamMember,
 } from "../../orchestration/types.js";
 import { isMessageOrigin } from "../../sessions/message-origin.js";
+import { normalizeScheduledJobs, scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
 
 // ---------------------------------------------------------------------------
 // SQLite binding helper -- node:sqlite rejects undefined values
@@ -31,6 +32,16 @@ function sql(value: unknown): import("node:sqlite").SQLInputValue {
 // ---------------------------------------------------------------------------
 // Row ↔ Object helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * The scheduled jobs a job row records (its `scheduledJobs` column, a JSON
+ * list), or undefined for none. A value that will not parse throws, as every
+ * JSON column here does, so a reader judging the job refuses rather than
+ * reading it as none.
+ */
+function scheduledJobsOfJobRow(value: unknown): string[] | undefined {
+  return typeof value === "string" && value ? normalizeScheduledJobs(JSON.parse(value)) : undefined;
+}
 
 function rowToJob(row: Record<string, unknown>): Job {
   return {
@@ -49,6 +60,7 @@ function rowToJob(row: Record<string, unknown>): Job {
     createdByAgent: (row.createdByAgent as string) || undefined,
     createdBySession: (row.createdBySession as string) || undefined,
     ...(isMessageOrigin(row.origin) ? { origin: row.origin } : {}),
+    ...scheduledJobsStamp(scheduledJobsOfJobRow(row.scheduledJobs)),
     operatorDeviceDenial: (row.operatorDeviceDenial as string) || undefined,
     operatorSession: (row.operatorSession as string) || undefined,
     plan: (row.plan as string) || undefined,
@@ -175,4 +187,4 @@ function rowToMessage(row: Record<string, unknown>): MailboxMessage {
   };
 }
 
-export { normaliseJobTeam, rowToActivity, rowToJob, rowToMessage, rowToRun, rowToTask, sql };
+export { normaliseJobTeam, rowToActivity, rowToJob, rowToMessage, rowToRun, rowToTask, scheduledJobsOfJobRow, sql };

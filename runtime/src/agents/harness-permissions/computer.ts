@@ -78,7 +78,7 @@ export function checkHarnessComputer(params: {
   }
   return {
     ok: false,
-    error: `${agentId} has folder reach, and ${definition.displayName} has no sandbox on ${name} that could hold it to its folder, so it was not started there. The operator can give ${agentId} computer reach on its page, which runs it without a sandbox on that computer.`,
+    error: `${agentId} may change only its folder, and ${definition.displayName} has no sandbox on ${name} that could hold it to its folder, so it was not started there. The operator can let ${agentId} change anything on its page, which runs it without a sandbox on that computer.`,
   };
 }
 

@@ -51,6 +51,34 @@ describe("a registration's execution kind with its harness row", () => {
   });
 });
 
+// Lane K's agent page reads the roster's harness block for every agent, so it carries what the agent may change,
+// and the block still fits the wire schema `agents.list` answers by (which takes no field it does not name).
+describe("the roster's harness view", () => {
+  it("carries mayChange, read through the scope mapping, and fits the agents.list schema", async () => {
+    const { Value } = await import("@sinclair/typebox/value");
+    const { AgentsListResultSchema } = await import("../../gateway/protocol/schema/agents-models-skills.js");
+    const row = { ...defaultAgentHarnessRow("robin", "claude"), machine: "studio" };
+    for (const [settings, mayChange] of [
+      [{ reach: "folder", readOnly: true }, "nothing"],
+      [{ reach: "folder", readOnly: false }, "folder"],
+      [{ reach: "computer", readOnly: false }, "anything"],
+    ] as const) {
+      const view = rosterHarnessOf({ ...row, ...settings });
+      expect(view.mayChange).toBe(mayChange);
+      const listed = {
+        defaultId: "main",
+        mainKey: "main",
+        scope: "per-sender",
+        agents: [{ id: "robin", harness: view }],
+      };
+      expect(
+        Value.Check(AgentsListResultSchema, listed),
+        JSON.stringify([...Value.Errors(AgentsListResultSchema, listed)]),
+      ).toBe(true);
+    }
+  });
+});
+
 describe("the roster's harness block", () => {
   it("carries the harness's name and mark from its definition, so no page keeps a table of harnesses", () => {
     const claude = rosterHarnessOf(defaultAgentHarnessRow("robin", "claude"));

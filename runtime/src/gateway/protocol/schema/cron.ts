@@ -1,6 +1,7 @@
 import { Type, type TSchema } from "@sinclair/typebox";
 import { CRON_TIME_OF_DAY_PATTERN, CRON_TIMES_MAX, CRON_TIMES_RULES_MAX, CRON_WEEKDAYS } from "../../../cron/times.js";
 import { MESSAGE_ORIGINS } from "../../../sessions/message-origin.js";
+import { MAX_KEPT_TURN_SCHEDULED_JOBS } from "../../../sessions/turn-scheduled-jobs.js";
 import { NonEmptyString } from "./primitives.js";
 
 function cronAgentTurnPayloadSchema(params: { message: TSchema; clearable?: boolean }) {
@@ -368,6 +369,8 @@ export const CronJobSchema = Type.Object(
     createdBy: Type.Optional(CronJobCreatedBySchema),
     // The session that made or last reshaped it, by the runtime's stamp (`agents/harness-permissions/job-maker.ts`); a patch has no such field.
     makerSessionKey: Type.Optional(NonEmptyString),
+    // The jobs the turn that made it descends from, by the runtime's stamp (`cron/scheduled-lineage.ts`).
+    parentJobs: Type.Optional(Type.Array(NonEmptyString, { maxItems: MAX_KEPT_TURN_SCHEDULED_JOBS })),
     // The operator wrote the job's words. Answered, never taken: the gateway sets it from the caller
     // (`cron/written-by.ts`), so the add and patch params have no such field.
     writtenBy: Type.Optional(Type.Literal("operator")),
@@ -411,6 +414,7 @@ export const CronAddParamsSchema = Type.Object(
     createdBy: Type.Optional(CronJobCreatedBySchema),
     // Only the runtime's own backend connection states it, as it vouches for `createdBy`.
     makerSessionKey: Type.Optional(NonEmptyString),
+    parentJobs: Type.Optional(Type.Array(NonEmptyString, { maxItems: MAX_KEPT_TURN_SCHEDULED_JOBS })),
     schedule: CronScheduleSchema,
     sessionTarget: CronSessionTargetSchema,
     wakeMode: CronWakeModeSchema,
@@ -440,6 +444,8 @@ export const CronUpdateParamsSchema = cronIdOrJobIdParams({
   patch: CronJobPatchSchema,
   // The session making the change, which only the runtime's own backend connection states (`agents/harness-permissions/job-maker.ts`).
   makerSessionKey: Type.Optional(NonEmptyString),
+  // The jobs the turn making the change descends from, which only the runtime's own backend connection states.
+  parentJobs: Type.Optional(Type.Array(NonEmptyString, { maxItems: MAX_KEPT_TURN_SCHEDULED_JOBS })),
 });
 
 export const CronRemoveParamsSchema = cronIdOrJobIdParams({});

@@ -44,9 +44,12 @@ describe("the sentence under the choice", () => {
     expect(paired).not.toContain("container");
   });
 
-  it("names the computer for anything, and says only the operator chooses it", () => {
+  it("names the computer for anything, and says the sandbox is off", () => {
     expect(harnessAccessLine("anything", "runner-host")).toContain("any file on runner-host");
-    expect(harnessAccessLine("anything", null)).toContain("Only you can choose this.");
+    expect(harnessAccessLine("anything", "runner-host")).toContain("sandbox off");
+    expect(harnessAccessLine("anything", null)).toContain("sandbox off");
+    // Who may choose it is the runtime's rule (an agent's wider choice waits on a card), not a claim of the page's.
+    expect(harnessAccessLine("anything", null)).not.toContain("Only you");
   });
 
   it("says nothing changes for read only", () => {

@@ -19,15 +19,19 @@
  * request (private-repo/1p/plans/shared-documents/ D7), whose reading and drawing live in
  * `components/sharing/share-permission-change.tsx`. A request to empty chats from
  * the Trash (the `trash` tool's purge) says Delete and No, with no Permissions
- * link: the question names the scope and the count. Any card raised in a turn a
- * share member's words started names that member under the Foreign agent label
- * (finding 5).
+ * link: the question names the scope and the count. A request to change a
+ * shared instruction file (ALL-AGENTS.md, HARNESS-AGENTS.md, a project's
+ * PROJECT-AGENTS.md; the `instructions` tool's edit) shows the whole new file,
+ * since what the card shows is exactly what is written, with no Permissions
+ * link. Any card raised in a turn a share member's words started names that
+ * member under the Foreign agent label (finding 5).
  */
 
 import {
   ArrowRight,
   Check,
   Clock,
+  FileText,
   FolderOpen,
   KeyRound,
   Shield,
@@ -62,6 +66,7 @@ import { readShareChange, type ShareChange } from "@/components/sharing/share-pe
 import { AccountPlaceTerms, readAccountPlaceChange, type AccountPlaceChange } from "./AccountPlaceTerms";
 import { readHarnessPoolChange, type HarnessPoolChange } from "./harness-pool-change";
 import { HarnessPoolTerms } from "./HarnessPoolTerms";
+import { InstructionsEditText } from "./InstructionsEditText";
 
 /** The last stretch of the window, when the card says it will not wait much longer. */
 const EXPIRES_SOON_MS = 60 * 1000;
@@ -108,6 +113,8 @@ type Change =
   | HarnessPoolChange
   /** Chats deleted for good from the Trash; the question names the scope and the exact count. */
   | { kind: "trash-purge"; count: number }
+  /** A shared instruction file's whole new text; the question names the file and who reads it. */
+  | { kind: "instructions-edit"; content: string }
   | { kind: "unknown" };
 
 function readChange(value: unknown): Change {
@@ -184,6 +191,8 @@ function readChange(value: unknown): Change {
       return typeof raw.count === "number" && Number.isInteger(raw.count) && raw.count > 0
         ? { kind: "trash-purge", count: raw.count }
         : { kind: "unknown" };
+    case "instructions-edit":
+      return typeof raw.content === "string" ? { kind: "instructions-edit", content: raw.content } : { kind: "unknown" };
     default:
       return { kind: "unknown" };
   }
@@ -244,7 +253,9 @@ function ChangeIcon({ change }: { change: Change }) {
           ? KeyRound
           : change.kind === "trash-purge"
             ? Trash2
-            : Shield;
+            : change.kind === "instructions-edit"
+              ? FileText
+              : Shield;
   return <Icon aria-hidden className="h-4 w-4 shrink-0" />;
 }
 
@@ -281,6 +292,28 @@ function ChangeDetail({ change }: { change: Change }) {
       <p data-permission-request-trash-note className="mt-1 text-[11px] text-muted-foreground">
         Nothing is deleted if the Trash changes before you answer.
       </p>
+    );
+  }
+  if (change.kind === "instructions-edit") {
+    // The whole file, as it will be written: the card is the operator's one look at it before every agent in scope
+    // reads it on every turn.
+    return (
+      <>
+        {change.content.trim() ? (
+          <pre
+            data-permission-request-instructions-content
+            tabIndex={0}
+            className="mt-1.5 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-2 font-mono text-[11px] text-foreground/85"
+          >
+            <InstructionsEditText text={change.content} />
+          </pre>
+        ) : null}
+        <p data-permission-request-instructions-note className="mt-1 text-[11px] text-muted-foreground">
+          {change.content.trim()
+            ? "Approving writes exactly this text, once. Nothing is written if the file changes before you answer."
+            : "Approving empties the file, once. Nothing is written if the file changes before you answer."}
+        </p>
+      </>
     );
   }
   if (change.kind === "mode") {
@@ -555,6 +588,8 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
               title={
                 deletes
                   ? "Delete these chats for good, now"
+                  : change.kind === "instructions-edit"
+                  ? "Write this text to the file now"
                   : change.kind === "model-pin"
                   ? "Let the agent use this model once"
                   : change.kind === "account-place"
@@ -589,6 +624,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           change.kind !== "model-default" &&
           change.kind !== "model-pin" &&
           change.kind !== "share" &&
+          change.kind !== "instructions-edit" &&
           !deletes &&
           !asksForYes ? (
             <Link

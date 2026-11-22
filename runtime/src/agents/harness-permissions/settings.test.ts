@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { AgentHarnessRow } from "../agent-harness/store.js";
 import { ownMcpServerMayRun, ownMcpServerNeedsOperator } from "./mcp-servers.js";
-import { harnessSettingRefusal } from "./settings.js";
+import { harnessChangeTightens, harnessScopeVerdict, harnessSettingRefusal } from "./settings.js";
 
 /**
  * What an agent may not widen of what the operator set (`settings.ts`), and
@@ -23,24 +24,6 @@ describe("what an agent may not widen", () => {
     );
   });
 
-  it("refuses computer reach unless the operator set it", () => {
-    expect(harnessSettingRefusal(agent, { field: "reach", before: "folder", after: "computer" })?.error).toBe(
-      "harness_reach_operator",
-    );
-    expect(harnessSettingRefusal(agent, { field: "reach", before: undefined, after: "computer" })?.error).toBe(
-      "harness_reach_operator",
-    );
-    expect(harnessSettingRefusal(agent, { field: "reach", before: "computer", after: "computer" })).toBeNull();
-    expect(harnessSettingRefusal(agent, { field: "reach", before: "computer", after: "folder" })).toBeNull();
-  });
-
-  it("lets an agent turn read-only on, never off", () => {
-    expect(harnessSettingRefusal(agent, { field: "readOnly", before: false, after: true })).toBeNull();
-    expect(harnessSettingRefusal(agent, { field: "readOnly", before: true, after: false })?.error).toBe(
-      "harness_read_only_operator",
-    );
-  });
-
   it("refuses a server that needs a secret, naming it", () => {
     const refused = harnessSettingRefusal(agent, { field: "mcpServer", name: "billing", operatorOnly: true });
     expect(refused?.error).toBe("harness_mcp_server_operator");
@@ -50,9 +33,84 @@ describe("what an agent may not widen", () => {
 
   it("leaves every setting to the operator", () => {
     expect(harnessSettingRefusal(operator, { field: "machine", before: null, after: "studio" })).toBeNull();
-    expect(harnessSettingRefusal(operator, { field: "reach", before: "folder", after: "computer" })).toBeNull();
-    expect(harnessSettingRefusal(operator, { field: "readOnly", before: true, after: false })).toBeNull();
     expect(harnessSettingRefusal(operator, { field: "mcpServer", name: "billing", operatorOnly: true })).toBeNull();
+  });
+});
+
+// Frank's ruling, 21 Nov 2026, with the orchestrator's decision 1: read-only off stays the operator's.
+describe("who may set what a harness agent may change", () => {
+  const scopes = ["nothing", "folder", "anything"] as const;
+  const verdict = (editor: typeof agent | typeof operator, machine: string | null, before: string, after: string) =>
+    harnessScopeVerdict(editor, {
+      machine,
+      before: before as (typeof scopes)[number],
+      after: after as (typeof scopes)[number],
+    }).verdict;
+
+  it("lets the operator set any of the three, here and on a paired computer", () => {
+    for (const machine of [null, "studio"]) {
+      for (const before of scopes) {
+        for (const after of scopes) {
+          expect(verdict(operator, machine, before, after)).toBe("allow");
+        }
+      }
+    }
+  });
+
+  it("lets anyone narrow, or keep, what it may change", () => {
+    for (const machine of [null, "studio"]) {
+      expect(verdict(agent, machine, "anything", "folder")).toBe("allow");
+      expect(verdict(agent, machine, "anything", "nothing")).toBe("allow");
+      expect(verdict(agent, machine, "folder", "nothing")).toBe("allow");
+      expect(verdict(agent, machine, "folder", "folder")).toBe("allow");
+      expect(verdict(agent, machine, "nothing", "nothing")).toBe("allow");
+    }
+  });
+
+  it("lets an agent widen its folder to anything here, and asks the operator on a paired computer", () => {
+    expect(verdict(agent, null, "folder", "anything")).toBe("allow");
+    expect(verdict(agent, "studio", "folder", "anything")).toBe("ask");
+  });
+
+  it("refuses an agent letting a read-only one change anything, everywhere, saying who can", () => {
+    for (const machine of [null, "studio"]) {
+      for (const after of ["folder", "anything"]) {
+        const refused = harnessScopeVerdict(agent, { machine, before: "nothing", after: after as "folder" });
+        expect(refused).toMatchObject({ verdict: "refuse", ok: false, error: "harness_read_only_operator" });
+        expect(refused.verdict === "refuse" && refused.message).toContain("only the operator");
+      }
+    }
+  });
+});
+
+describe("which change ends an agent's open sessions", () => {
+  const row = (overrides: Partial<AgentHarnessRow> = {}): AgentHarnessRow => ({
+    agentId: "robin",
+    harness: "claude",
+    machine: null,
+    account: "arc",
+    reach: "folder",
+    readOnly: false,
+    model: null,
+    models: [],
+    mcpServers: [],
+    effort: null,
+    modelSetBy: null,
+    ...overrides,
+  });
+
+  it("is one that narrows what it may change, whatever it narrows to", () => {
+    expect(harnessChangeTightens(row({ reach: "computer" }), row())).toBe(true);
+    expect(harnessChangeTightens(row({ reach: "computer" }), row({ readOnly: true }))).toBe(true);
+    expect(harnessChangeTightens(row(), row({ readOnly: true }))).toBe(true);
+    expect(harnessChangeTightens(row(), row({ reach: "computer" }))).toBe(false);
+    expect(harnessChangeTightens(row({ readOnly: true }), row())).toBe(false);
+  });
+
+  // An older row's read-only computer reach reads as nothing, and is written back as nothing's columns: its sessions
+  // ran without the sandbox, so they end and reopen in it.
+  it("is one that drops an older row's computer reach, though it stays read-only", () => {
+    expect(harnessChangeTightens(row({ reach: "computer", readOnly: true }), row({ readOnly: true }))).toBe(true);
   });
 });
 
@@ -66,8 +124,8 @@ describe("an agent's own MCP server and the operator's yes", () => {
     expect(ownMcpServerNeedsOperator(remote, writable)).toBe(false);
   });
 
-  // Security review of arc/ha-int, H2.
-  it("needs the yes for a local server unless the agent has computer reach and may write", () => {
+  // Security review of arc/ha-int, H2: unless the agent may change anything.
+  it("needs the yes for a local server unless the agent may change anything", () => {
     expect(ownMcpServerNeedsOperator(local, writable)).toBe(false);
     expect(ownMcpServerNeedsOperator(local, { reach: "folder", readOnly: false })).toBe(true);
     expect(ownMcpServerNeedsOperator(local, { reach: "computer", readOnly: true })).toBe(true);

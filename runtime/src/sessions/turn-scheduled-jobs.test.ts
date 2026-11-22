@@ -8,10 +8,13 @@ import { describe, expect, it } from "vitest";
 import { normalizeInputProvenance } from "./input-provenance.js";
 import { narrowStatedOrigin, turnProvenanceStamp } from "./message-origin.js";
 import {
+  MAX_KEPT_TURN_SCHEDULED_JOBS,
   MAX_TURN_SCHEDULED_JOBS,
   mergeScheduledJobs,
   normalizeScheduledJobs,
   scheduledJobOfEventContext,
+  scheduledJobsOverflowed,
+  storedTurnScheduledJobs,
 } from "./turn-scheduled-jobs.js";
 
 describe("the scheduled jobs a turn carries", () => {
@@ -42,10 +45,34 @@ describe("the scheduled jobs a turn carries", () => {
     ).toEqual(["job-2", "job-1"]);
   });
 
-  it("are bounded, once each", () => {
+  // The review of lane G (eddd3a0a5b), L1: a list cut to the limit dropped the jobs past it, so a turn descending from
+  // seventeen jobs was judged on sixteen. It keeps one more than the limit, and that marks it overflowed.
+  it("are bounded once each, keeping one past the limit so an overflow shows and is never cut away", () => {
     const many = Array.from({ length: MAX_TURN_SCHEDULED_JOBS + 5 }, (_, index) => `job-${index}`);
-    expect(mergeScheduledJobs(many, many)).toHaveLength(MAX_TURN_SCHEDULED_JOBS);
+    const kept = mergeScheduledJobs(many, many);
+    expect(kept).toHaveLength(MAX_KEPT_TURN_SCHEDULED_JOBS);
+    expect(scheduledJobsOverflowed(kept)).toBe(true);
+    expect(scheduledJobsOverflowed(normalizeScheduledJobs(many))).toBe(true);
+    expect(scheduledJobsOverflowed(many.slice(0, MAX_TURN_SCHEDULED_JOBS))).toBe(false);
     expect(normalizeScheduledJobs([])).toBeUndefined();
+  });
+
+  it("stay overflowed through every hop that copies them", () => {
+    const many = Array.from({ length: MAX_TURN_SCHEDULED_JOBS + 1 }, (_, index) => `job-${index}`);
+    const sent = turnProvenanceStamp({ origin: "operator", passedOn: false, scheduledJobs: many });
+    const stored = normalizeInputProvenance({ kind: "inter_session", ...sent });
+    expect(scheduledJobsOverflowed(stored?.scheduledJobs)).toBe(true);
+  });
+
+  it("are read from a stored turn under either name: the list, and the single id the build with eddd3a0a5b stored", () => {
+    expect(storedTurnScheduledJobs({ scheduledJobs: ["job-1"] })).toEqual(["job-1"]);
+    expect(storedTurnScheduledJobs({ scheduledJob: "job-old" })).toEqual(["job-old"]);
+    expect(storedTurnScheduledJobs({ scheduledJobs: ["job-1"], scheduledJob: "job-old" })).toEqual([
+      "job-1",
+      "job-old",
+    ]);
+    expect(storedTurnScheduledJobs({ scheduledJob: 7 })).toBeUndefined();
+    expect(storedTurnScheduledJobs(undefined)).toBeUndefined();
   });
 
   it("are read from a scheduled event's context key, and from nothing else", () => {

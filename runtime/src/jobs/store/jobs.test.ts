@@ -19,7 +19,7 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import { readJobOriginForSession } from "./job-origin.js";
+import { readJobOriginForSession, readJobScheduledJobsForSession } from "./job-origin.js";
 import {
   clearJobs,
   countActiveRuns,
@@ -717,5 +717,49 @@ describe("a job's origin", () => {
     await insertRun(mkRun("r2", "j2", { coordinatorSessionKey: "agent:coord:subagent:job-j2-r2" }));
     expect(readJobOriginForSession("agent:coord:subagent:job-j2-r2")).toBeUndefined();
     expect(readJobOriginForSession("agent:main:subagent:nobody")).toBeUndefined();
+  });
+});
+
+/**
+ * A job a scheduled turn created keeps that turn's scheduled jobs for good, and
+ * every later turn of its coordinator and workers carries them, whoever runs the
+ * job later (`jobs/store/job-origin.ts`; the review of lane G, eddd3a0a5b, the
+ * orchestrator's follow-up: a coordinator the runtime re-ran had lost them).
+ */
+describe("the scheduled jobs a job was created in", () => {
+  it("are saved, survive a later save that does not name them, and are read for the job's sessions", async () => {
+    await saveJob(mkJob("j4", { origin: "operator", scheduledJobs: ["job-w"] }));
+    await insertRun(mkRun("r4", "j4", { coordinatorSessionKey: "agent:coord:subagent:job-j4-r4" }));
+    getOrchestrationDb()
+      .prepare(
+        `INSERT INTO job_worker_runs (id, jobId, runId, taskId, agentId, workerSessionKey, spawnedAt, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run("w4", "j4", "r4", "t4", "worker", "agent:worker:subagent:job-j4-r4-w", T0, "running");
+
+    // Hostile: a later save from a snapshot without them, or one naming none or other jobs, sheds nothing.
+    await saveJob(mkJob("j4", { title: "Renamed" }));
+    await saveJob(mkJob("j4", { scheduledJobs: [] }));
+    await saveJob(mkJob("j4", { scheduledJobs: ["job-other"] }));
+    expect((await getJob("j4"))?.scheduledJobs).toEqual(["job-w"]);
+
+    expect(readJobScheduledJobsForSession("agent:coord:subagent:job-j4-r4")).toEqual(["job-w"]);
+    expect(readJobScheduledJobsForSession("agent:worker:subagent:job-j4-r4-w")).toEqual(["job-w"]);
+  });
+
+  it("are absent for a job with none and for a session no job owns", async () => {
+    await saveJob(mkJob("j5"));
+    await insertRun(mkRun("r5", "j5", { coordinatorSessionKey: "agent:coord:subagent:job-j5-r5" }));
+    expect(readJobScheduledJobsForSession("agent:coord:subagent:job-j5-r5")).toBeUndefined();
+    expect((await getJob("j5"))?.scheduledJobs).toBeUndefined();
+    expect(readJobScheduledJobsForSession("agent:main:subagent:nobody")).toBeUndefined();
+  });
+
+  // Hostile: a stored list that will not parse is not read as none.
+  it("throw for a stored list that will not parse, so the turn reading them is refused", async () => {
+    await saveJob(mkJob("j6"));
+    await insertRun(mkRun("r6", "j6", { coordinatorSessionKey: "agent:coord:subagent:job-j6-r6" }));
+    getOrchestrationDb().prepare("UPDATE jobs SET scheduledJobs = ? WHERE id = ?").run("[not json", "j6");
+    expect(() => readJobScheduledJobsForSession("agent:coord:subagent:job-j6-r6")).toThrow();
   });
 });

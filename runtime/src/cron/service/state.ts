@@ -73,7 +73,14 @@ export type CronServiceDeps = {
   maxMissedJobsPerRestart?: number;
   enqueueSystemEvent: (
     text: string,
-    opts?: { agentId?: string; sessionKey?: string; contextKey?: string; origin?: MessageOrigin },
+    opts?: {
+      agentId?: string;
+      sessionKey?: string;
+      contextKey?: string;
+      origin?: MessageOrigin;
+      /** The jobs the event's job carries (`cron/scheduled-lineage.ts`), for the heartbeat it wakes. */
+      scheduledJobs?: string[];
+    },
   ) => void;
   requestSentryNow: (opts?: { reason?: string; agentId?: string; sessionKey?: string }) => void;
   runSentryOnce?: (opts?: {
@@ -103,6 +110,14 @@ export type CronServiceDeps = {
     /** The origin of the turn that set the callback, which the callback's turn carries. */
     origin?: MessageOrigin;
   }) => Promise<"accepted" | "dropped">;
+  /**
+   * Whether a main job runs as an isolated run of its agent, in its own
+   * `:cron:<jobId>` session, instead of waking the chat it names: when anyone
+   * but the operator made it and that chat is not its maker's own
+   * (`agents/harness-permissions/job-maker.ts`, `mainJobRunsIsolated`; the
+   * review of lane G, eddd3a0a5b, G4). Absent, a main job wakes its chat.
+   */
+  mainJobRunsIsolated?: (job: CronJob) => boolean;
   runIsolatedAgentJob: (params: { job: CronJob; message: string; abortSignal?: AbortSignal }) => Promise<
     {
       summary?: string;

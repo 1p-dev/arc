@@ -195,6 +195,7 @@ describe("agents_list detail", () => {
         machine: null,
         home: playerOneWorkspaceDir("wanda"),
         account: "arc",
+        mayChange: "nothing",
         reach: "folder",
         readOnly: true,
         model: null,

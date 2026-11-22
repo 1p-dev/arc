@@ -4,6 +4,8 @@ import {
   advanceTeamChatTurnChain,
   endTeamChatTurnChain,
   holdTeamChatTurnChain,
+  queueTeamChatChainForNextTurn,
+  takeQueuedTeamChatChain,
   teamChatTurnChain,
 } from "./team-chat-turn-chain.js";
 
@@ -55,5 +57,26 @@ describe("the chain a session's running turn answers", () => {
     endTeamChatTurnChain(KEY);
 
     expect(teamChatTurnChain(KEY)).toBeUndefined();
+  });
+});
+
+describe("a chain queued for a session's next turn (a harness's start, its start relay's wake)", () => {
+  it("is taken once by the turn that starts next, the further of what was queued", () => {
+    queueTeamChatChainForNextTurn(KEY, { id: "a", hop: 4 }, 1_000);
+    queueTeamChatChainForNextTurn(KEY, { id: "a", hop: 6 }, 2_000);
+    expect(takeQueuedTeamChatChain(KEY, 3_000)).toEqual({ id: "a", hop: 6 });
+    expect(takeQueuedTeamChatChain(KEY, 3_000)).toBeUndefined();
+  });
+
+  it("reaches the turn running now too, since the message may join it", () => {
+    const release = holdTeamChatTurnChain(KEY, { id: "a", hop: 2 });
+    queueTeamChatChainForNextTurn(KEY, { id: "a", hop: 5 });
+    expect(teamChatTurnChain(KEY)).toEqual({ id: "a", hop: 5 });
+    release();
+  });
+
+  it("is forgotten when no turn took it within half an hour", () => {
+    queueTeamChatChainForNextTurn(KEY, { id: "a", hop: 4 }, 0);
+    expect(takeQueuedTeamChatChain(KEY, 31 * 60_000)).toBeUndefined();
   });
 });

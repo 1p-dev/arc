@@ -370,6 +370,26 @@ describe("cron.add and the session that made the job", () => {
     }
   });
 
+  // The review of lane G (eddd3a0a5b), G2: the jobs the making turn descends from are the runtime's stamp too.
+  it("keeps the parentJobs the runtime's own connection states, and refuses them from any other", async () => {
+    const respond = await callAdd(
+      addParams({ makerSessionKey: "agent:helper:main", parentJobs: ["job-t"] }),
+      runtimeBackendClient(),
+    );
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect(storedCreate()).toMatchObject({ parentJobs: ["job-t"] });
+
+    for (const client of [chatUiClient(), backendClient()]) {
+      addMock.mockClear();
+      const refused = await callAdd(addParams({ parentJobs: ["job-t"] }), client);
+      expect(refused.mock.calls[0]?.[0]).toBe(false);
+      expect(String((refused.mock.calls[0]?.[2] as { message?: string })?.message)).toContain(
+        "parentJobs is stamped by the runtime",
+      );
+      expect(addMock).not.toHaveBeenCalled();
+    }
+  });
+
   it("stamps no maker for the dashboard's own scheduler, whose job is the operator's by writtenBy", async () => {
     const respond = await callAdd(addParams(), chatUiClient());
 
@@ -453,6 +473,65 @@ describe("cron.update and the session that reshapes the job", () => {
       expect(respond.mock.calls[0]?.[0]).toBe(false);
       expect(updateMock).not.toHaveBeenCalled();
     }
+  });
+
+  // The review of lane G (eddd3a0a5b), G2: a job a scheduled turn reshapes is that turn's work too.
+  describe("the jobs the job descends from", () => {
+    it("adds the editing turn's jobs to the ones it has when the edit reshapes it, and keeps them when not", async () => {
+      current = { ...current, parentJobs: ["job-t"] };
+      await callUpdate(
+        {
+          id: "job-abc",
+          makerSessionKey: "agent:helper:main",
+          parentJobs: ["job-w"],
+          patch: { payload: { kind: "agentTurn", message: "x" } },
+        },
+        runtimeBackendClient(),
+      );
+      expect(patchOf()).toMatchObject({ parentJobs: ["job-t", "job-w"] });
+
+      updateMock.mockClear();
+      await callUpdate(
+        { id: "job-abc", makerSessionKey: "agent:helper:main", parentJobs: ["job-w"], patch: { enabled: false } },
+        runtimeBackendClient(),
+      );
+      expect(patchOf()).not.toHaveProperty("parentJobs");
+    });
+
+    it("never takes one away when the editing turn descends from none", async () => {
+      current = { ...current, parentJobs: ["job-t"] };
+      await callUpdate(
+        {
+          id: "job-abc",
+          makerSessionKey: "agent:helper:main",
+          patch: { payload: { kind: "agentTurn", message: "x" } },
+        },
+        runtimeBackendClient(),
+      );
+      expect(patchOf()).not.toHaveProperty("parentJobs");
+    });
+
+    it("clears them when the operator saves the job's words, and keeps them for the operator's other edits", async () => {
+      current = { ...current, parentJobs: ["job-t"] };
+      await callUpdate({ id: "job-abc", patch: { payload: { kind: "agentTurn", message: "mine" } } }, chatUiClient());
+      expect(patchOf()).toHaveProperty("parentJobs", undefined);
+
+      updateMock.mockClear();
+      await callUpdate({ id: "job-abc", patch: { enabled: false } }, chatUiClient());
+      expect(patchOf()).not.toHaveProperty("parentJobs");
+    });
+
+    it("refuses parentJobs from a connection that cannot vouch for them, and changes nothing", async () => {
+      for (const client of [chatUiClient(), backendClient()]) {
+        updateMock.mockClear();
+        const respond = await callUpdate({ id: "job-abc", parentJobs: [], patch: { name: "renamed" } }, client);
+        expect(respond.mock.calls[0]?.[0]).toBe(false);
+        expect(String((respond.mock.calls[0]?.[2] as { message?: string })?.message)).toContain(
+          "parentJobs are stamped by the runtime",
+        );
+        expect(updateMock).not.toHaveBeenCalled();
+      }
+    });
   });
 
   it("refuses an update that turns a job into a timer aimed at another session's chat", async () => {

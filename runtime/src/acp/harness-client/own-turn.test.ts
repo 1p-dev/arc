@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLAUDE_HARNESS, CODEX_HARNESS, type HarnessDefinition } from "../../canon/harnesses/index.js";
 import type { AcpRuntimeEvent } from "../runtime/types.js";
-import { type HarnessOwnTurnEnd, HarnessOwnTurns } from "./own-turn.js";
+import {
+  HARNESS_OWN_TURN_MAX_EVENTS,
+  HARNESS_SILENT_PEER_ROWS_PER_MINUTE,
+  type HarnessOwnTurnEnd,
+  HarnessOwnTurns,
+} from "./own-turn.js";
 
 /**
  * What a harness says between Arc's prompts (`own-turn.ts`): a turn of its own, recorded from the first thing it does
@@ -137,5 +142,31 @@ describe("a turn a harness starts on its own", () => {
     turns.heard(result({ kind: "peer", body: "x".repeat(20_000), verifiedPeerPid: -1 }));
     expect(records[1]?.end?.cause?.body).toHaveLength(8_000);
     expect(records[1]?.end?.cause).not.toHaveProperty("verifiedPeerPid");
+  });
+});
+
+/** Bounds on what a harness can make Arc buffer and write (security review of lane J, L3). */
+describe("an own turn's bounds", () => {
+  it("writes a turn that never goes quiet at its update limit, and goes on in a new one", () => {
+    const { turns, records } = watch({});
+    for (let index = 0; index < HARNESS_OWN_TURN_MAX_EVENTS + 5; index += 1) {
+      turns.heard(text("."));
+    }
+    expect(records[0]?.events).toHaveLength(HARNESS_OWN_TURN_MAX_EVENTS);
+    expect(records[0]?.end).toEqual({ reason: "limit" });
+    expect(records[1]?.events).toHaveLength(5);
+    expect(records[1]?.end).toBeUndefined();
+  });
+
+  it("records only a few silent peer messages a minute, which any local process can send", () => {
+    const { turns, records } = watch({});
+    const peer = result({ kind: "peer", from: "uds:/tmp/x.sock", name: "spam", body: "hi" });
+    for (let index = 0; index < HARNESS_SILENT_PEER_ROWS_PER_MINUTE + 4; index += 1) {
+      turns.heard(peer);
+    }
+    expect(records).toHaveLength(HARNESS_SILENT_PEER_ROWS_PER_MINUTE);
+    vi.advanceTimersByTime(61_000);
+    turns.heard(peer);
+    expect(records).toHaveLength(HARNESS_SILENT_PEER_ROWS_PER_MINUTE + 1);
   });
 });

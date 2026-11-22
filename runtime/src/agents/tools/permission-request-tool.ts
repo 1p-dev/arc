@@ -134,6 +134,14 @@ export function createPermissionRequestTool(options: {
           { status: "refused" },
         );
       }
+      // Every other kind is raised by the tool that owns what it changes, after its own checks (a harness agent's
+      // reach by harness_agent_update, a share by the share tool), so this tool asks only for its own kinds.
+      if (!(PERMISSION_TOOL_REQUEST_KINDS as readonly unknown[]).includes(change.kind)) {
+        return text(
+          `Refused: this tool asks for ${PERMISSION_TOOL_REQUEST_KINDS.join(", ")}. Ask for anything else with the tool that changes it. Nothing was asked.`,
+          { status: "refused" },
+        );
+      }
       const asked = await askForAccess({
         requesterId,
         targetId: typeof agentId === "string" ? agentId : undefined,

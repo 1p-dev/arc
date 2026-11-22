@@ -19,6 +19,15 @@ const log = createSubsystemLogger("harness-client");
 
 /** How long an own turn may say nothing before it is taken as ended, for a harness whose end is not known. */
 export const HARNESS_OWN_TURN_QUIET_MS = 60_000;
+/**
+ * The most updates one own turn takes before it is written and a new one begins: a turn is buffered until it ends, and
+ * a harness that never goes quiet would otherwise never be written (security review of lane J, L3).
+ */
+export const HARNESS_OWN_TURN_MAX_EVENTS = 2_000;
+/** The most text (thinking, text, steps' input and output) one own turn buffers before it is written, as above. */
+export const HARNESS_OWN_TURN_MAX_CHARS = 2_000_000;
+/** How many silent peer messages (a turn that said nothing) one session records a minute; any more are not written. */
+export const HARNESS_SILENT_PEER_ROWS_PER_MINUTE = 6;
 
 /** What started an own turn, as the harness said it (Claude Code's result `origin`); every field is its claim. */
 export type HarnessOwnTurnCause = {
@@ -36,8 +45,11 @@ export type HarnessOwnTurnCause = {
 };
 
 export type HarnessOwnTurnEnd = {
-  /** `result`: the harness said it ended; `prompt`: Arc's prompt took the session; `closed`; `quiet`. */
-  reason: "result" | "prompt" | "closed" | "quiet";
+  /**
+   * `result`: the harness said it ended; `prompt`: Arc's prompt took the session; `closed`; `quiet`; `limit`: it ran to
+   * `HARNESS_OWN_TURN_MAX_EVENTS`, and what follows is a new own turn.
+   */
+  reason: "result" | "prompt" | "closed" | "quiet" | "limit";
   cause?: HarnessOwnTurnCause;
 };
 
@@ -54,6 +66,17 @@ export type HarnessOwnTurnRecorder = (params: {
 }) => HarnessOwnTurnSink | undefined;
 
 type Fields = Record<string, unknown>;
+
+/** About how much text an update adds to a buffered turn. */
+function eventChars(event: AcpRuntimeEvent): number {
+  if (event.type === "text_delta") {
+    return event.text.length;
+  }
+  if (event.type === "tool_call") {
+    return event.text.length + (event.input?.length ?? 0) + (event.output?.length ?? 0);
+  }
+  return 0;
+}
 
 function isFields(value: unknown): value is Fields {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -100,6 +123,12 @@ function makesTurn(event: AcpRuntimeEvent): boolean {
 
 export class HarnessOwnTurns {
   private open: HarnessOwnTurnSink | undefined;
+  /** When the open turn began: a peer's process that started after then did not send what started it. */
+  private openedAt: number | undefined;
+  private openEvents = 0;
+  private openChars = 0;
+  /** When this session last recorded silent peer messages, for their rate (`HARNESS_SILENT_PEER_ROWS_PER_MINUTE`). */
+  private silentPeerRows: number[] = [];
   private quiet: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -108,10 +137,18 @@ export class HarnessOwnTurns {
       definition: HarnessDefinition;
       record?: HarnessOwnTurnRecorder;
       quietMs?: number;
-      /** Which of this gateway's harness sessions a process on this machine belongs to (`session-processes.ts`). */
-      sessionOfProcess?: (pid: number) => string | undefined;
+      /**
+       * Which of this gateway's harness sessions a process on this machine belongs to, started by `startedBy`
+       * (`session-processes.ts`).
+       */
+      sessionOfProcess?: (pid: number, startedBy?: number) => string | undefined;
+      now?: () => number;
     },
   ) {}
+
+  private now(): number {
+    return (this.params.now ?? Date.now)();
+  }
 
   /** Whether an own turn is being recorded now. */
   get running(): boolean {
@@ -127,7 +164,8 @@ export class HarnessOwnTurns {
     if (endsOwnTurn(update, definition.acp.ownTurns)) {
       const cause = this.withSender(readHarnessOwnTurnCause(update, definition.acp.ownTurns?.originMeta));
       // A turn that said nothing still had a cause worth showing: a message that reached it, answered in silence.
-      if (!this.open && cause && cause.kind !== "human") {
+      // Any local process can send those, so only a few a minute are written.
+      if (!this.open && cause && cause.kind !== "human" && this.takeSilentPeerRow()) {
         this.open = this.params.record({ sessionKey: this.params.sessionKey, harness: definition.id });
       }
       this.finish({ reason: "result", ...(cause ? { cause } : {}) });
@@ -145,10 +183,29 @@ export class HarnessOwnTurns {
       if (!this.open) {
         return;
       }
+      this.openedAt = this.now();
       log.info(`evt=harness-own-turn-started session=${this.params.sessionKey} harness=${definition.id}`);
     }
     this.open.event(event);
+    this.openEvents += 1;
+    this.openChars += eventChars(event);
+    if (this.openEvents >= HARNESS_OWN_TURN_MAX_EVENTS || this.openChars >= HARNESS_OWN_TURN_MAX_CHARS) {
+      this.finish({ reason: "limit" });
+      return;
+    }
     this.armQuiet();
+  }
+
+  /** Whether a silent peer message may be recorded now, under the session's rate; counts it when it may. */
+  private takeSilentPeerRow(): boolean {
+    const now = this.now();
+    this.silentPeerRows = this.silentPeerRows.filter((at) => now - at < 60_000);
+    if (this.silentPeerRows.length >= HARNESS_SILENT_PEER_ROWS_PER_MINUTE) {
+      log.warn(`evt=harness-own-turn-silent-peer-dropped session=${this.params.sessionKey}`);
+      return false;
+    }
+    this.silentPeerRows.push(now);
+    return true;
   }
 
   /** A prompt of Arc's takes the session, or the session closes: an own turn still open ends here. */
@@ -163,7 +220,7 @@ export class HarnessOwnTurns {
     if (!cause?.verifiedPeerPid || !this.params.sessionOfProcess) {
       return cause;
     }
-    const fromSessionKey = this.params.sessionOfProcess(cause.verifiedPeerPid);
+    const fromSessionKey = this.params.sessionOfProcess(cause.verifiedPeerPid, this.openedAt ?? this.now());
     return fromSessionKey && fromSessionKey !== this.params.sessionKey ? { ...cause, fromSessionKey } : cause;
   }
 
@@ -178,6 +235,9 @@ export class HarnessOwnTurns {
     this.quiet = undefined;
     const open = this.open;
     this.open = undefined;
+    this.openedAt = undefined;
+    this.openEvents = 0;
+    this.openChars = 0;
     if (!open) {
       return;
     }

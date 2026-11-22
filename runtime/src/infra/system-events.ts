@@ -15,6 +15,8 @@ export type SystemEvent = {
   runAuthority?: SystemEventRunAuthority;
   /** The origin of the turn that scheduled this event, for a scheduled job's (`sessions/message-origin.ts`). */
   origin?: MessageOrigin;
+  /** The jobs a scheduled job's event carries, its own and its parents (`cron/scheduled-lineage.ts`). */
+  scheduledJobs?: string[];
 };
 
 const MAX_EVENTS = 20;
@@ -35,6 +37,7 @@ type SystemEventOptions = {
   contextKey?: string | null;
   runAuthority?: SystemEventRunAuthority;
   origin?: MessageOrigin;
+  scheduledJobs?: string[];
 };
 
 function requireSessionKey(key?: string | null): string {
@@ -107,6 +110,7 @@ export function enqueueSystemEvent(text: string, options: SystemEventOptions) {
     contextKey: normalizedContextKey,
     ...(options.runAuthority ? { runAuthority: options.runAuthority } : {}),
     ...(options.origin ? { origin: options.origin } : {}),
+    ...(options.scheduledJobs?.length ? { scheduledJobs: [...options.scheduledJobs] } : {}),
   });
   if (entry.queue.length > MAX_EVENTS) {
     entry.queue.shift();

@@ -663,6 +663,16 @@ describe("the attributed-peer door's two principals", () => {
     await expect(deliverAttributedPeerSessionInput(harnessDelivery({ origin: "operator" }), "mcp")).rejects.toThrow(
       "the MCP harness door",
     );
+    // Security review of lane N, L3: only a peer naming an ACP session key, never another `mcp:agent:` key or an older
+    // build's seat speaker.
+    for (const peerId of ["mcp:agent:main:main", "mcp:seat:ak_laptop"]) {
+      await expect(
+        deliverAttributedPeerSessionInput(
+          harnessDelivery({ remoteAuthor: { kind: "agent", displayName: "x", peerId }, origin: "operator" }),
+          "mcp",
+        ),
+      ).rejects.toThrow("the MCP harness door");
+    }
     await expect(
       deliverA2aPeerSessionInput({
         sessionKey: "agent:general:a2a:0123456789abcdef",
