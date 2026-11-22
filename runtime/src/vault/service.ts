@@ -2077,10 +2077,18 @@ export class VaultService {
     }
   }
 
+  /**
+   * Only the item's own grants to `harness-login:<harness>` count: read against every grant, a project's share of the
+   * item would match the session's project and stand in for the operator's yes.
+   */
   #harnessLoginApproved(itemId: string, harness: string, context: VaultAuthorizationContext): boolean {
-    return authorizeVaultAction(this.#store.listGrants(itemId), "use", {
+    const principalId = harnessLoginGrantPrincipal(harness);
+    const purposeGrants = this.#store
+      .listGrants(itemId)
+      .filter((grant) => grant.principalType === "integration" && grant.principalId === principalId);
+    return authorizeVaultAction(purposeGrants, "use", {
       principalType: "integration",
-      principalId: harnessLoginGrantPrincipal(harness),
+      principalId,
       ...(context.projectId ? { projectId: context.projectId } : {}),
       consumer: context.consumer,
       purpose: context.purpose,
