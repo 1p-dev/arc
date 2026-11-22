@@ -3,6 +3,12 @@ import { connect, type Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  ensureHarnessSessionCredential,
+  readHarnessSessionMcpAccess,
+  resetHarnessSessionCredentialsForTests,
+  revokeHarnessSessionCredential,
+} from "../../mcp-server/harness-session/credential.js";
 import type { HarnessMcpAnswer } from "../../mcp-server/harness-session/in-process.js";
 import { ARC_MCP_RELAY_MAX_CONNECTIONS, ArcMcpRelaySockets } from "./arc-mcp-relay-socket.js";
 import { ArcMcpRelay, type ArcMcpRelayDeps } from "./arc-mcp-relay.js";
@@ -37,6 +43,7 @@ function setUp() {
       message: { jsonrpc: "2.0", id: params.message.id as number, result: { as: SESSION } },
     })) as ArcMcpRelayDeps["answer"],
     token: () => "eh_socket-fixture", // secret-scan-ok: a fixture, minted nowhere
+    run: () => "hr_socket-fixture",
     catalogue: async () => undefined,
   });
   const clients: Socket[] = [];
@@ -132,5 +139,91 @@ describe("the gateway's relay socket for a bridged session", () => {
     await sockets.close(SESSION);
     expect(fs.existsSync(socketPath)).toBe(false);
     expect(fs.readFileSync(path.join(decoy, "keep"), "utf8")).toBe("x");
+  });
+});
+
+/**
+ * Each socket is one run's (security review of lane L, M1): a harness process Arc lost track of can neither stay
+ * connected after a later launch nor connect again and be answered under the later run.
+ */
+describe("the relay socket of a session's run", () => {
+  const KEY = "agent:codex:acp:socket-run";
+
+  afterEach(() => {
+    resetHarnessSessionCredentialsForTests();
+  });
+
+  function setUpOnRegistry() {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "relay-socket-run-"));
+    const sockets = new ArcMcpRelaySockets({ tmpDir: () => tmp });
+    const asked: string[] = [];
+    const relay = new ArcMcpRelay(KEY, {
+      answer: (async (params: {
+        sessionKey: string;
+        message: { id?: unknown };
+        harnessRun?: string;
+      }): Promise<HarnessMcpAnswer> => {
+        asked.push(params.harnessRun ?? "");
+        return readHarnessSessionMcpAccess(params.sessionKey)?.harnessRun === params.harnessRun
+          ? { kind: "answer", message: { jsonrpc: "2.0", id: params.message.id as number, result: {} } }
+          : { kind: "none" };
+      }) as ArcMcpRelayDeps["answer"],
+      catalogue: async () => undefined,
+    });
+    const clients: Socket[] = [];
+    open.push({ sockets, clients });
+    return { sockets, relay, clients, asked };
+  }
+
+  const ping = (id: number) => `${JSON.stringify({ jsonrpc: "2.0", id, method: "ping" })}\n`;
+
+  it("gives a stale bridge that connects again after a new run nothing, and closes the earlier socket at the next launch", async () => {
+    ensureHarnessSessionCredential({ sessionKey: KEY, starterSessionKey: "agent:main:main", agent: "codex" });
+    const { sockets, relay, clients, asked } = setUpOnRegistry();
+    const first = (await sockets.socketPath(relay)) ?? "";
+    const earlier = connect(first);
+    clients.push(earlier);
+    const earlierRead = lines(earlier);
+    earlier.write(ping(1));
+    expect(await earlierRead.next(2)).toHaveLength(2);
+
+    // The manager let the runtime go, and the next start minted again: another run.
+    revokeHarnessSessionCredential(KEY);
+    ensureHarnessSessionCredential({ sessionKey: KEY, starterSessionKey: "agent:main:main", agent: "codex" });
+
+    // Before the next launch, the lost process's bridge connects again: greeted, then ended at its first line.
+    const stale = connect(first);
+    stale.on("error", () => {});
+    clients.push(stale);
+    const staleRead = lines(stale);
+    const staleClosed = new Promise((resolve) => stale.once("close", resolve));
+    stale.write(ping(2));
+    await staleClosed;
+    expect(staleRead.all()).toEqual(["{}"]);
+    expect(asked).toHaveLength(1);
+
+    // The next launch gets a socket of its own, and the earlier one closes with what is still connected to it.
+    const earlierClosed = new Promise((resolve) => earlier.once("close", resolve));
+    const second = (await sockets.socketPath(relay)) ?? "";
+    expect(second).not.toBe(first);
+    await earlierClosed;
+    expect(fs.existsSync(first)).toBe(false);
+    await expect(
+      new Promise((resolve, reject) => {
+        const late = connect(first);
+        late.once("connect", resolve);
+        late.once("error", reject);
+      }),
+    ).rejects.toThrow();
+    const fresh = connect(second);
+    clients.push(fresh);
+    const freshRead = lines(fresh);
+    fresh.write(ping(3));
+    expect((await freshRead.next(2)).map((text) => JSON.parse(text))).toEqual([
+      {},
+      { jsonrpc: "2.0", id: 3, result: {} },
+    ]);
+    // The same run asks for the same socket.
+    expect(await sockets.socketPath(relay)).toBe(second);
   });
 });
