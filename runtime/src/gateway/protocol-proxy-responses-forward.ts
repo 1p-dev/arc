@@ -124,6 +124,7 @@ export async function forwardResponsesToOpenAi(params: {
     });
   const walk = createAccountWalk({
     provider,
+    model: resolved.model,
     cfg: params.cfg,
     ...(pool.store ? { store: pool.store } : {}),
     ...pool.walkOptions,

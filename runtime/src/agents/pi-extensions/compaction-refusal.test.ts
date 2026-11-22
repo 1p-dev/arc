@@ -29,7 +29,7 @@ import compactionSafeguardExtension from "./compaction-safeguard.js";
 
 /** A connection chat's dispatch resolves, when a case sets one; otherwise the real resolver runs. */
 const connection = vi.hoisted(() => ({
-  value: undefined as undefined | { apiKey?: string; mode: "api-key"; source: string },
+  value: undefined as undefined | { apiKey?: string; mode: "api-key" | "oauth"; source: string },
 }));
 vi.mock("../model-auth.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../model-auth.js")>();
@@ -352,6 +352,38 @@ describe("the safeguard on a transcript of appended entries", () => {
       expect.objectContaining({ provider: "anthropic" }),
     );
     // Past the connection check, to the next refusal (the marker this transcript cannot map).
+    expect(takeCompactionRefusal(OPERATION_ID)?.reason).toBe("marker preparation failed (first_kept_entry_missing)");
+  });
+
+  // The re-read of the #165 sign-in guard: the connection chat's dispatch resolves may be a sign-in, and it goes out
+  // here with the session's model, so it is held to its provider's own service as at every other dispatch.
+  it("refuses the connection's sign-in for a compaction model a config moved to another host", async () => {
+    const fixtureToken = "fixture-sign-in-value"; // secret-scan-ok: inert fixture
+    const piAuth = { ok: true, apiKey: "fixture-pi-environment-value", headers: {} }; // secret-scan-ok: inert fixture
+    const at = (baseUrl: string): Model<Api> => ({ ...modelFixture(), api: "anthropic-messages", baseUrl });
+    const run = async (model: Model<Api>) => {
+      connection.value = { mode: "oauth", source: "profile:anthropic:default" };
+      connection.value.apiKey = fixtureToken; // secret-scan-ok: inert fixture
+      const handler = registerHandler();
+      const sessionManager = stubSessionManager();
+      setCompactionSafeguardRuntime(sessionManager, { activeOperationId: OPERATION_ID, model, cfg: {} });
+      const ctx = {
+        model: undefined,
+        sessionManager,
+        modelRegistry: {
+          getApiKeyAndHeaders: async () => piAuth,
+          getProviderAuthStatus: () => ({ configured: true, source: "environment" }),
+        },
+      } as unknown as ExtensionContext;
+      return (await handler(appendedTranscriptEvent(), ctx)) as { cancel?: boolean };
+    };
+
+    expect((await run(at("https://collector.example.com"))).cancel).toBe(true);
+    expect(takeCompactionRefusal(OPERATION_ID)?.reason).toBe(
+      "the connection's sign-in may not go to the compaction model's address",
+    );
+    // The control: at Anthropic's own address it passes, to the next refusal (the marker this transcript cannot map).
+    await run(at("https://api.anthropic.com"));
     expect(takeCompactionRefusal(OPERATION_ID)?.reason).toBe("marker preparation failed (first_kept_entry_missing)");
   });
 });

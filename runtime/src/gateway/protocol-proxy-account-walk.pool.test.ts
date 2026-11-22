@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
+import { KNOWN_PROVIDERS } from "../agents/providers/known-providers.js";
 import type { AccountWalkPreferences } from "./protocol-proxy-account-walk.js";
 
 // What a harness's pool asks of the Anthropic account walk (`harness-pool/pool.ts`): the account it is on is
@@ -14,6 +15,9 @@ vi.mock("../agents/agent-paths.js", () => ({ resolvePlayerOneCodingAgentDir: () 
 vi.mock("../agents/auth-profiles.js", () => ({ ensureAuthProfileStore: () => ({ version: 1, profiles: {} }) }));
 
 const HOUR = 60 * 60 * 1000;
+
+/** The row the walk's accounts go to: Anthropic's own, so its sign-ins may go there (sign-in-destination.ts). */
+const CLAUDE_ROW = { provider: "anthropic", api: "anthropic-messages", baseUrl: KNOWN_PROVIDERS.anthropic.baseUrl };
 
 function oauth(name: string) {
   return { type: "oauth", provider: "anthropic", access: `tok-${name}`, refresh: "r", expires: Date.now() + HOUR };
@@ -46,7 +50,7 @@ beforeEach(() => {
 
 async function walkOf(s: AuthProfileStore, prefs: AccountWalkPreferences) {
   const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
-  return createAccountWalk({ provider: "anthropic", store: s, agentDir: "/test/agent", ...prefs });
+  return createAccountWalk({ provider: "anthropic", model: CLAUDE_ROW, store: s, agentDir: "/test/agent", ...prefs });
 }
 
 describe("a harness's pool, on the account walk", () => {

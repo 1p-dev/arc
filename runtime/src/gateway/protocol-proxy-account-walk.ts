@@ -6,6 +6,7 @@ import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-helpers/errors.js";
+import { type SignInTarget, signInDestinationRefusal } from "../agents/providers/sign-in-destination.js";
 import { isProviderStatedUsageCooldownActive } from "../canon/availability.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -89,6 +90,12 @@ export type AccountWalkPreferences = {
 export function createAccountWalk(
   params: {
     provider: string;
+    /**
+     * The row the walk's credentials are sent with, on its connection's wire: a sign-in that may not go there
+     * (`sign-in-destination.ts`) is passed over like an account that will not resolve, so a refusal from a host the
+     * config names never hands the next account's sign-in to it.
+     */
+    model: SignInTarget;
     cfg?: PlayerOneConfig;
     agentDir?: string;
     store?: AuthProfileStore;
@@ -149,9 +156,13 @@ export function createAccountWalk(
     }
   };
 
-  const usable = (apiKey: string | undefined): string | undefined => {
-    const trimmed = apiKey?.trim();
-    return trimmed && !isNonSecretApiKeyMarker(trimmed) ? trimmed : undefined;
+  // A credential the walk may hand out: a real one, and, for a sign-in, one the row's address and API may carry.
+  const usable = (auth: { apiKey?: string; mode: string }): string | undefined => {
+    const trimmed = auth.apiKey?.trim();
+    if (!trimmed || isNonSecretApiKeyMarker(trimmed)) {
+      return undefined;
+    }
+    return signInDestinationRefusal(params.model, auth.mode) ? undefined : trimmed;
   };
 
   const next = async (): Promise<AccountAttempt | undefined> => {
@@ -203,7 +214,7 @@ export function createAccountWalk(
           allowProviderPlugins: false,
           ...(keysOnly ? { apiKeyOnly: true } : {}),
         });
-        apiKey = usable(auth.apiKey); // secret-scan-ok: a resolved credential, never logged
+        apiKey = usable(auth); // secret-scan-ok: a resolved credential, never logged
       } catch {
         apiKey = undefined;
       }
@@ -232,7 +243,7 @@ export function createAccountWalk(
         routableFor: "chat",
         ...(keysOnly ? { apiKeyOnly: true } : {}),
       });
-      const apiKey = usable(auth.apiKey); // secret-scan-ok: a resolved credential, never logged
+      const apiKey = usable(auth); // secret-scan-ok: a resolved credential, never logged
       if (!apiKey) {
         return undefined;
       }

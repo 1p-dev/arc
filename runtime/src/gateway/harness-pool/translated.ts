@@ -34,6 +34,8 @@ export async function servedFromHarnessList(params: {
   }
   const walk = createAccountWalk({
     provider: resolved.model.provider,
+    // The account the list chooses is sent with this row: a sign-in only where it may (sign-in-destination.ts).
+    model: resolved.model,
     ...(cfg ? { cfg } : {}),
     ...(pool.store ? { store: pool.store } : {}),
     ...pool.walkOptions,

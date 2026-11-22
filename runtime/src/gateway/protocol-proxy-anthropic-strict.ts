@@ -432,6 +432,8 @@ async function tryAnthropicAccounts(params: {
   const pool = openHarnessPool({ apiKeyId: params.apiKey?.id, provider, cfg: params.cfg });
   const walk = createAccountWalk({
     provider,
+    // Each account goes to this row's URL: a sign-in only where it may (sign-in-destination.ts).
+    model: params.model,
     cfg: params.cfg,
     ...(pool.store ? { store: pool.store } : {}),
     ...pool.walkOptions,

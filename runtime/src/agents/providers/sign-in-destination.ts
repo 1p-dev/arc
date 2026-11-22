@@ -17,6 +17,9 @@ import { providerNeedsDispatchSeam } from "./provider-dispatch.js";
  * known entry has no address of its own Arc knows, so its sign-in is refused.
  */
 
+/** Where a credential would be sent: the model's provider, API and base URL. */
+export type SignInTarget = { provider: string; api: string; baseUrl?: string };
+
 /** The credential kinds that are a sign-in rather than an API key. */
 const SIGN_IN_MODES: ReadonlySet<string> = new Set(["oauth", "token"]);
 
@@ -73,10 +76,7 @@ function ownApis(provider: string): Set<string> {
  * Why a credential of `mode` may not be sent for `model`, as a sentence for the operator, or undefined when it may.
  * A model with no base URL goes to its adapter's own default, the provider's, and passes.
  */
-export function signInDestinationRefusal(
-  model: { provider: string; api: string; baseUrl?: string },
-  mode: string,
-): string | undefined {
+export function signInDestinationRefusal(model: SignInTarget, mode: string): string | undefined {
   if (!SIGN_IN_MODES.has(mode)) {
     return undefined;
   }
@@ -101,4 +101,12 @@ export function signInDestinationRefusal(
     return undefined;
   }
   return `${name}'s sign-in is sent only to ${name}'s own service, and this model is set to go to ${hostOf(model.baseUrl)}. Connect an API key to use that address, or remove it from the provider's settings.`;
+}
+
+/** Throws the refusal, as `SignInDestinationRefusedError`, when a credential of `mode` may not be sent for `model`. */
+export function assertSignInDestination(model: SignInTarget, mode: string): void {
+  const refusal = signInDestinationRefusal(model, mode);
+  if (refusal) {
+    throw new SignInDestinationRefusedError(refusal);
+  }
 }
