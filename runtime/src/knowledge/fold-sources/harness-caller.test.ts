@@ -24,7 +24,7 @@ const FOLD_PROJECT = "20282ba8-2222-4222-8222-222222222222";
 const SHARED = "custom-fold-shared";
 
 type Payload = { ok?: boolean; error?: string };
-const payload = (result: { content: Array<{ text: string }> }): Payload => JSON.parse(result.content[0]!.text);
+const payload = (result: { content: Array<{ text: string }> }): Payload => JSON.parse(result.content[0].text);
 
 describe("a harness agent in every project, through fold_sources", () => {
   let sources: Map<string, SourceRecord>;
