@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { harnessDefinition } from "../../canon/harnesses/index.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
 import { isHarnessAgent, readHarnessAgentIds, registeredExecutionKind, rosterHarnessOf } from "./execution-kind.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
@@ -55,7 +56,12 @@ describe("the roster's harness block", () => {
     const claude = rosterHarnessOf(defaultAgentHarnessRow("robin", "claude"));
     const kimi = rosterHarnessOf(defaultAgentHarnessRow("kite", "kimi"));
 
-    expect(claude).toMatchObject({ id: "claude", displayName: "Claude Code", logo: "/harness-logos/claude.svg" });
+    expect(claude).toMatchObject({
+      id: "claude",
+      displayName: "Claude Code",
+      logo: "/harness-logos/claude.svg",
+      avatarTint: harnessDefinition("claude").avatarTint,
+    });
     expect(kimi).toMatchObject({ id: "kimi", displayName: "Kimi Code" });
   });
 
@@ -64,6 +70,8 @@ describe("the roster's harness block", () => {
     const future = rosterHarnessOf({ ...defaultAgentHarnessRow("fox", "claude"), harness: "futurecode" as never });
 
     expect(opencode).not.toHaveProperty("logo");
+    // No mark, so no tint to draw one on.
+    expect(opencode).not.toHaveProperty("avatarTint");
     expect(future).toMatchObject({ id: "futurecode", displayName: "futurecode", seeded: false });
     expect(future).not.toHaveProperty("logo");
   });
