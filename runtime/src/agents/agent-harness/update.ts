@@ -40,6 +40,7 @@ import {
   type HarnessCreator,
   parseHarnessBlock,
 } from "./creation.js";
+import { harnessDefaultModelPinRefusal } from "./default-model-gate.js";
 import { type HarnessOfferedModels, offeredModelRefusal } from "./offered-models.js";
 import type { AgentHarnessRow } from "./store.js";
 
@@ -161,6 +162,17 @@ export async function updateHarnessAgent(
   const notOffered = await notOfferedRefusal(current, plan.row, deps);
   if (notOffered) {
     return notOffered;
+  }
+  // An agent's new default model meets the operator's rules, its one yes spent now, before anything is written.
+  const pinRefusal = harnessDefaultModelPinRefusal(
+    params.editor,
+    plan.row.model,
+    current.model,
+    deps.pinGate,
+    "changed",
+  );
+  if (pinRefusal) {
+    return pinRefusal;
   }
   // The servers through the registry's selection (lane D), which checks them
   // again and writes them; a refusal there leaves the row as it was. Then the

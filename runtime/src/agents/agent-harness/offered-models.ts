@@ -29,6 +29,14 @@ export type HarnessOfferedModels = {
   own: string[];
   /** What a chat with no default runs on now, as `provider/model`, when it is known. */
   automatic?: string;
+  /**
+   * The effort levels each model takes on each account, in the harness's own words (`chat-efforts.ts`): the levels its
+   * default effort may be, for the model its default names. Absent for a harness that takes no effort at all; a model
+   * with an empty list takes none.
+   */
+  efforts?: { arc: Record<string, string[]>; own: Record<string, string[]> };
+  /** The levels Automatic takes on each account: those of the model a chat with no default runs on. */
+  automaticEfforts?: { arc: string[]; own: string[] };
 };
 
 /** A key the lookups can read as an ACP chat's, and no session holds. */
@@ -55,7 +63,18 @@ export async function harnessOfferedModels(
   const [arc, own] = await Promise.all([offeredOn("arc", params, deps), offeredOn("own", params, deps)]);
   // What Automatic means is what the agent's own account would run, with no default of its own.
   const automatic = (params.row.account === "arc" ? arc : own)?.agentDefault;
-  return { arc: arc?.models ?? [], own: own?.models ?? [], ...(automatic ? { automatic } : {}) };
+  return {
+    arc: arc?.models ?? [],
+    own: own?.models ?? [],
+    ...(automatic ? { automatic } : {}),
+    // Present only where the harness takes an effort at all: both lists say so, or neither does.
+    ...(arc?.efforts && own?.efforts
+      ? {
+          efforts: { arc: arc.efforts, own: own.efforts },
+          automaticEfforts: { arc: arc.effortLevels ?? [], own: own.effortLevels ?? [] },
+        }
+      : {}),
+  };
 }
 
 /**

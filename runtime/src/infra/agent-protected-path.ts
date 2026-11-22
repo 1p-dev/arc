@@ -7,6 +7,10 @@ import { A2A_IDENTITY_DIRNAME, A2A_IDENTITY_FILENAME } from "../a2a/identity.js"
 import { AWS_CONFIG_FILE_ENV, AWS_SHARED_CREDENTIALS_FILE_ENV } from "../agents/aws-credentials.js";
 import { describePermissionChange } from "../canon/exec-permission-modes.js";
 import { resolveConfigHomeFile } from "../canon/paths.js";
+import {
+  describeInstructionFileChangeRefusal,
+  describeInstructionFolderChangeRefusal,
+} from "../canon/permission-requests-instructions.js";
 import { AGENTS_BACKUP_BASENAME, AGENTS_BACKUP_PENDING_BASENAME } from "../config/agent-files-backup-names.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import {
@@ -15,6 +19,7 @@ import {
   resolveDefaultConfigCandidates,
   resolveStateDir,
 } from "../config/paths.js";
+import { holdsSharedInstructionFile, sharedInstructionFileAt } from "../instructions/locations.js";
 import { resolveJournalDbFilePath } from "../player-one-db/journal-store-path.js";
 import { resolveOrchestrationDbPath } from "../player-one-db/orchestration-store-path.js";
 import { resolveBoundaryPath, type ResolvedBoundaryPathKind } from "./boundary-path.js";
@@ -122,6 +127,22 @@ type ResolvedCapability = {
 };
 
 const SQLITE_COMPANION_SUFFIXES = ["", "-wal", "-shm", "-journal"] as const;
+
+/**
+ * The operations that change a file, which the shared instruction files refuse
+ * (ALL-AGENTS.md, HARNESS-AGENTS.md, a project's PROJECT-AGENTS.md: Frank,
+ * 22 Nov 2026, an agent changes them only with the operator's yes on a card).
+ * Reading one stays open: it is in the prompts of the agents it is for. A copy
+ * counts at both ends, so copying one away is refused too.
+ */
+const INSTRUCTION_FILE_CHANGES: ReadonlySet<AgentFileOperation> = new Set([
+  "write",
+  "edit",
+  "patch",
+  "copy",
+  "move",
+  "delete",
+]);
 const DEFAULT_BROKER_RUNTIME_DIR = "/run/player-one-vault";
 /** On globalThis, as the kept policy below is, so the plugin loader's second copy of this module sees the same paths. */
 const REGISTERED_PATHS_SLOT = Symbol.for("player-one.agent-protected-path.registered");
@@ -557,6 +578,13 @@ export class AgentProtectedPathPolicy {
         throw new AgentProtectedPathError(request.operation, spec.reason);
       }
     }
+    // A project's folder, or the projects folder, holds PROJECT-AGENTS.md and nothing the specs above name.
+    if (
+      INSTRUCTION_FILE_CHANGES.has(request.operation) &&
+      holdsSharedInstructionFile(validated.canonicalPath, resolveStateDir(this.#env, this.#homedir))
+    ) {
+      throw new AgentProtectedPathError(request.operation, describeInstructionFolderChangeRefusal());
+    }
     return validated;
   }
 
@@ -826,6 +854,16 @@ export class AgentProtectedPathPolicy {
     canonicalPath: string;
     operation: AgentFileOperation;
   }): Promise<void> {
+    if (INSTRUCTION_FILE_CHANGES.has(params.operation)) {
+      // The real file, after `..`, links and case: a file of the same name anywhere else is an ordinary file.
+      const stateDir = resolveStateDir(this.#env, this.#homedir);
+      const file =
+        sharedInstructionFileAt(params.canonicalPath, stateDir) ??
+        sharedInstructionFileAt(params.absolutePath, stateDir);
+      if (file) {
+        throw new AgentProtectedPathError(params.operation, describeInstructionFileChangeRefusal(file.fileName));
+      }
+    }
     const [specs, capabilities] = await Promise.all([
       this.#getResolvedProtectedPathSpecs(),
       this.#getResolvedCapabilities(),

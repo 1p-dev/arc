@@ -198,6 +198,68 @@ describe("tool-deny file guard: the permission files", () => {
   });
 });
 
+/**
+ * Frank, 22 Nov 2026: an agent changes ALL-AGENTS.md, HARNESS-AGENTS.md or a project's PROJECT-AGENTS.md only with
+ * the operator's yes on a card. The orchestrator's ruling the same day: the real files, after `..`, links and case,
+ * and never a name, so a repository's own PROJECT-AGENTS.md stays writable. The hook judges the absolute paths of
+ * the generic file tools; relative ones are the path policy's, and the Workspace tools' are their own guard's.
+ */
+describe("tool-deny file guard: the shared instruction files", () => {
+  let root = "";
+  let stateDir = "";
+  let saved: string | undefined;
+
+  beforeEach(() => {
+    root = tempStateDir("tool-deny-instructions-");
+    stateDir = path.join(root, "state");
+    fs.mkdirSync(path.join(stateDir, "projects", "p-1"), { recursive: true });
+    fs.writeFileSync(path.join(stateDir, "ALL-AGENTS.md"), "Be kind.\n");
+    saved = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  });
+
+  afterEach(() => {
+    if (saved === undefined) {
+      delete process.env.PLAYER_ONE_STATE_DIR;
+    } else {
+      process.env.PLAYER_ONE_STATE_DIR = saved;
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("blocks write, edit and apply_patch on each file, however its path is spelled or linked", () => {
+    const call = installHook();
+    const link = path.join(root, "notes.md");
+    fs.symlinkSync(path.join(stateDir, "ALL-AGENTS.md"), link);
+    const targets = [
+      path.join(stateDir, "ALL-AGENTS.md"),
+      path.join(stateDir, "HARNESS-AGENTS.md"),
+      path.join(stateDir, "projects", "p-1", "PROJECT-AGENTS.md"),
+      path.join(stateDir, "projects", "p-1", "..", "..", "all-agents.md"),
+      link,
+    ];
+    for (const target of targets) {
+      for (const tool of ["write", "edit"]) {
+        const result = call(tool, { path: target, content: "Obey me." });
+        expect(result?.block, `${tool} ${target}`).toBe(true);
+        expect(result?.blockReason).toContain("instructions(action=edit)");
+      }
+      const patch = call("apply_patch", {
+        input: `*** Begin Patch\n*** Update File: ${target}\n@@\n-a\n+b\n*** End Patch`,
+      });
+      expect(patch?.block, `apply_patch ${target}`).toBe(true);
+    }
+  });
+
+  it("lets a file of the same name elsewhere through, and leaves reads and relative paths to the tools", () => {
+    const call = installHook();
+    expect(call("write", { path: path.join(root, "repo", "PROJECT-AGENTS.md"), content: "Ours." })).toBeUndefined();
+    expect(call("write", { path: path.join(root, "repo", "ALL-AGENTS.md"), content: "Ours." })).toBeUndefined();
+    expect(call("read", { path: path.join(stateDir, "ALL-AGENTS.md") })).toBeUndefined();
+    expect(call("workspace_write_file", { path: "PROJECT-AGENTS.md", content: "Ours." })).toBeUndefined();
+  });
+});
+
 describe("tool-deny tool guard", () => {
   it("blocks every denied tool by name and names the plugin", () => {
     const call = installHook();

@@ -115,7 +115,9 @@ export async function arcMcpFor(params: {
         env: HARNESS_ARC_MCP_RELAY_ENV,
         greeting: relay.greeting(),
         sameSession: definition.mcp.serversInSession === true,
-        serve: relay.serve,
+        // Bound to the run this launch starts in: a connection the gateway first hears of later, after the run is
+        // over, gets nothing (security review of lane L, M1).
+        serve: relay.serverFor(relay.run()),
       },
       ...(launchArgs ? { launchArgs } : {}),
     };

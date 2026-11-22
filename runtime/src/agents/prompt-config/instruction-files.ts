@@ -7,9 +7,12 @@
  *   3. `AGENTS.md`         -- this agent only
  *
  * Every scope renders its heading and resolved file path even when the file
- * does not exist, so an agent asked to record a standing rule can write the
- * right file without being told a path. Only real content is injected: a
- * missing or comment-only file costs its heading line and nothing more.
+ * does not exist, so an agent asked to record a standing rule finds the right
+ * file without being told a path: its own AGENTS.md it writes, and a shared
+ * one it asks the operator to change through the `instructions` tool, since
+ * the file tools refuse those (Frank, 22 Nov 2026). Only real content is
+ * injected: a missing or comment-only file costs its heading line and nothing
+ * more.
  *
  * Paths come from the runtime's exact resolvers. Nothing here rebuilds a path
  * from the state dir, a project name, a Workspace pointer or UI state.
@@ -178,9 +181,12 @@ function renderScope(
   // A file that exists but holds only comments or its own title adds nothing to
   // the prompt, so say it is empty rather than claiming it does not exist.
   const state = read.exists ? "currently empty" : "not created yet";
-  lines.push(
-    `File: \`${scope.filePath}\` — ${state}. Write to it only for a standing rule this whole scope needs on every turn.`,
-  );
+  // A shared file changes only on the operator's yes (Frank, 22 Nov 2026): the file tools refuse it.
+  const how =
+    scope.fileName === AGENT_INSTRUCTIONS_FILENAME
+      ? "Write to it only for a standing rule this whole scope needs on every turn."
+      : "Change it only for a standing rule this whole scope needs on every turn, through instructions(action=edit), which asks the operator on a card.";
+  lines.push(`File: \`${scope.filePath}\` — ${state}. ${how}`);
   return { block: lines.join("\n"), render: { ...scope, present: false, truncated: false } };
 }
 

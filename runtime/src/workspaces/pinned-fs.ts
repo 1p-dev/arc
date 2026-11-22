@@ -66,6 +66,24 @@ export async function readDescriptorRange(fd: number, start: number, length: num
   return buffer.subarray(0, filled);
 }
 
+/**
+ * `readDescriptorRange` for a caller that is synchronous (a boot-once step, the
+ * harness hand-over's held home): at most `length` bytes from `start`, so a
+ * file that grew after it was measured is never read past what was measured.
+ */
+export function readDescriptorRangeSync(fd: number, start: number, length: number): Buffer {
+  const buffer = Buffer.allocUnsafe(length);
+  let filled = 0;
+  while (filled < length) {
+    const bytesRead = fsSync.readSync(fd, buffer, filled, length - filled, start + filled);
+    if (bytesRead === 0) {
+      break;
+    }
+    filled += bytesRead;
+  }
+  return buffer.subarray(0, filled);
+}
+
 /** sha256 of an open file, read in chunks so the file is never held whole. */
 export async function hashDescriptor(fd: number, chunkBytes: number): Promise<string> {
   const hash = createHash("sha256");

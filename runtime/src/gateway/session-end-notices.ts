@@ -176,6 +176,22 @@ export function isTeammateSession(sessionKey: string, row: SessionEndRow | undef
   );
 }
 
+/**
+ * Whether the runtime puts this session's runs on the journal's record
+ * (`journal/lifecycle-events.ts`): a teammate's, and a coding harness's that
+ * another session started (it has a lead). A harness's end is told its own way
+ * (`hasItsOwnTelling`), which is no reason to leave its work off the record: a
+ * harness that writes no journal entry of its own would leave its tree unlisted
+ * where the journal is read (arc-live's picker; live on host.example.com, 22 Nov 2026).
+ * A chat the operator opened with a harness agent has no lead, and none.
+ */
+export function journalsItsRuns(sessionKey: string, row: SessionEndRow | undefined): boolean {
+  return (
+    isTeammateSession(sessionKey, row) ||
+    Boolean(row && leadKeyOf(row) && !isTeamExcludedSessionKey(sessionKey) && isHarnessSession(sessionKey, row))
+  );
+}
+
 export function gatewaySessionEndDeps(): SessionEndNoticeDeps {
   return {
     readRow: (sessionKey) => loadSessionEntry(sessionKey).entry ?? undefined,
@@ -308,7 +324,7 @@ export async function noticeRecoveryGaveUp(run: {
     sessionKey,
     entry: row,
     event: { runId: run.runId, data: { phase: "error" } },
-    teammate: isTeammateSession(sessionKey, row),
+    teammate: journalsItsRuns(sessionKey, row),
   });
   await noticeGatewaySessionEnd({
     sessionKey,

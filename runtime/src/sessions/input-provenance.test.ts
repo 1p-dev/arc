@@ -46,6 +46,19 @@ describe("input provenance", () => {
     });
   });
 
+  // A harness session's report carries its exchange's chain (security review of lane N, finding 1); only a remote
+  // peer's message can, and a malformed one is dropped.
+  it("keeps a team-chat chain on a remote peer's message only", () => {
+    expect(normalizeInputProvenance({ ...REMOTE, chain: { id: "chain-1", hop: 8 } })?.chain).toEqual({
+      id: "chain-1",
+      hop: 8,
+    });
+    expect(normalizeInputProvenance({ ...REMOTE, chain: { id: "chain-1", hop: 0 } })?.chain).toBeUndefined();
+    expect(
+      normalizeInputProvenance({ kind: "inter_session", chain: { id: "chain-1", hop: 8 } })?.chain,
+    ).toBeUndefined();
+  });
+
   it("holds exactly four kinds, so a fifth is a deliberate change", () => {
     expect([...INPUT_PROVENANCE_KIND_VALUES]).toEqual([
       "external_user",

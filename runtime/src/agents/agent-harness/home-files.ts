@@ -16,7 +16,12 @@ import fsSync from "node:fs";
 import path from "node:path";
 import { isSamePath, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import type { HeldInstructionRead } from "../../instructions/store.js";
-import { openContainedFileSync, pinContainedDirectorySync, type PinnedDirectory } from "../../workspaces/pinned-fs.js";
+import {
+  openContainedFileSync,
+  pinContainedDirectorySync,
+  readDescriptorRangeSync,
+  type PinnedDirectory,
+} from "../../workspaces/pinned-fs.js";
 
 /** A home is a folder of its own directly in the workspaces folder; anything else is refused. */
 export function assertHarnessHomePath(home: string, root: string): string {
@@ -79,7 +84,8 @@ export function readHarnessHomeFileSync(pinned: PinnedDirectory, name: string): 
 /**
  * A home file for the hand-over, through one handle: none when the home or the
  * file is missing, the home is a link, or the file is a link or a hard link
- * (refused, never followed), and not read at all when it is over `maxBytes`.
+ * (refused, never followed), not read at all when it is over `maxBytes`, and
+ * read no further than the size it was measured at.
  */
 export function readHarnessHomeHeldSync(home: string, name: string, maxBytes: number): HeldInstructionRead {
   let pinned: PinnedDirectory | undefined;
@@ -102,7 +108,9 @@ export function readHarnessHomeHeldSync(home: string, name: string, maxBytes: nu
       if (held.stat.size > maxBytes) {
         return { kind: "too_large", bytes: held.stat.size };
       }
-      return { kind: "text", text: fsSync.readFileSync(held.fd).toString("utf8") };
+      // At most the size just checked: a file still growing is read only as far as it was measured, never past the
+      // cap (security re-read of lane H, 22 Nov 2026).
+      return { kind: "text", text: readDescriptorRangeSync(held.fd, 0, held.stat.size).toString("utf8") };
     } finally {
       fsSync.closeSync(held.fd);
     }

@@ -223,7 +223,8 @@ export async function harnessChatModels(
     definition,
     account,
     refs: models,
-    current: running ?? agentDefault,
+    // The chat's own model first: the one its next turn sends, which a level is checked against (review L-1).
+    current: pinned ?? running ?? agentDefault,
     ...(running ? { running } : {}),
     ...(reported?.efforts ? { reported: reported.efforts } : {}),
     ...(endpoint ? { served: endpoint } : {}),

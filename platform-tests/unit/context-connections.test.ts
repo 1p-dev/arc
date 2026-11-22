@@ -1954,6 +1954,26 @@ describe("a harness agent in every project, through context_connections", () => 
     expect(refused).toMatchObject({ ok: false });
   });
 
+  /**
+   * Security re-read of lane H (22 Nov 2026): a global link reaches every project, and the global form of
+   * bulk_update checked only the one project the call names, so a manage link to that one was enough.
+   */
+  it("links a shared resource to every project only with a manage link to every project", async () => {
+    const global = { action: "bulk_update", project: "p1", memory_ids: ["mem"], membership_action: "ensure", connection_scope: "global", link_policy: "use" };
+    const { service, state } = makeHarness({ harnessLinks: { claude: { default: "use", p1: "manage", p2: "use" } } });
+    const tool = createContextConnectionsTool("claude", "agent:claude:acp:one", service, () => "p1");
+    const refused = payload(await tool.execute("c1", global));
+    expect(refused).toMatchObject({ ok: false, issues: expect.arrayContaining([expect.objectContaining({ code: "project_access_denied", projectId: "p2" })]) });
+    expect(state.globalWrites).toEqual([]);
+
+    const everywhere = makeHarness({ harnessLinks: { claude: everyProject("manage") } });
+    const allowed = payload(
+      await createContextConnectionsTool("claude", "agent:claude:acp:one", everywhere.service, () => "p1").execute("c2", global),
+    );
+    expect(allowed.ok).not.toBe(false);
+    expect(everywhere.state.globalWrites).toEqual([expect.objectContaining({ entityType: "memory", entityId: "mem", enabled: true })]);
+  });
+
   it("CONTROL: an ordinary member still changes its project as before", async () => {
     const { service, state } = makeHarness({ harnessLinks: { claude: everyProject("use") } });
     const tool = createContextConnectionsTool("main", "agent:main:main", service, () => "p1");

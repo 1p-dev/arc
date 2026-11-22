@@ -228,4 +228,49 @@ describe("mid-turn teammate delivery to a busy agent", () => {
     clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
     expect(teamChatTurnChain(SESSION_KEY)).toBeUndefined();
   });
+
+  // Security review of lane N, finding 1: a harness's `manager_respond` report steered into its starter's busy turn
+  // counts on its chain too, so a starter and its harness stop at the loop limit.
+  it("moves the busy turn's chain to a steered harness report's once the turn reads it", () => {
+    const SESSION_KEY = "agent:writer:subagent:a2a-1";
+    const steered: unknown[] = [];
+    const handle: Parameters<typeof setActiveEmbeddedRun>[1] = {
+      queueMessage: async () => {},
+      steerCustom: (message) => {
+        steered.push(message);
+        return message;
+      },
+      steerMessage: (message) => {
+        steered.push(message);
+        return message;
+      },
+      isStreaming: () => true,
+      isCompacting: () => false,
+      abort: () => {},
+    };
+    setActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+
+    expect(
+      steerIntoActiveRun(SESSION_ID, "Done.", {
+        source: "remote_peer",
+        steerId: "report-1",
+        clientMessageId: "report-1",
+        sessionKey: SESSION_KEY,
+        inputProvenance: {
+          kind: "remote_peer",
+          sourceChannel: "mcp",
+          sourceTool: "player-one-mcp",
+          remoteAuthor: { kind: "agent", displayName: "fix it", peerId: "mcp:agent:claude:acp:child" },
+          origin: "operator",
+          chain: { id: "chain-r", hop: 41 },
+        },
+      }),
+    ).toBe(true);
+    for (const message of steered) {
+      notifyMidTurnSteerDrained(message);
+    }
+    expect(teamChatTurnChain(SESSION_KEY, { id: "chain-r", hop: 2 })).toEqual({ id: "chain-r", hop: 41 });
+
+    clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+  });
 });

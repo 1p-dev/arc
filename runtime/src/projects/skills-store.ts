@@ -9,6 +9,7 @@ import { getPlayerOneDb } from "../player-one-db/database.js";
 import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
 import { isPathInside } from "../security/scan-paths.js";
 import { scanDirectoryWithSummary, type SkillScanSummary } from "../security/skill-scanner.js";
+import { PROJECT_CONTENT_DIRNAME } from "./content-dirname.js";
 import { emitProjectsChanged } from "./events.js";
 import { checkSkillNotesLimit, type SkillNotesLimitExceeded } from "./skill-notes-limit.js";
 
@@ -211,7 +212,7 @@ function normalizeProjectSkillRef(ref: ProjectSkillRef, requireProject = true): 
 function resolveProjectsRoot(): string {
   const stateRootPath = path.resolve(resolveStateDir());
   const stateRoot = fsSync.existsSync(stateRootPath) ? fsSync.realpathSync(stateRootPath) : stateRootPath;
-  const projectsRoot = path.resolve(stateRoot, "projects");
+  const projectsRoot = path.resolve(stateRoot, PROJECT_CONTENT_DIRNAME);
   const stat = lstatSyncOrNull(projectsRoot);
   if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) {
     throw new Error("project_skill_path_escape");

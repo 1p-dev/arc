@@ -17,7 +17,13 @@ import { WORKSPACE_SKILL_ROOTS } from "../../agents/skills/workspace-skill-roots
 import { LEGACY_SENTRY_FILENAME } from "../../agents/workspace.js";
 import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-workspace-files.js";
 import { isSamePath, isWithin } from "../../canon/paths.js";
+import {
+  describeInstructionFileChangeRefusal,
+  describeInstructionFolderChangeRefusal,
+} from "../../canon/permission-requests-instructions.js";
+import { resolveStateDir } from "../../config/paths.js";
 import { getFlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
+import { holdsSharedInstructionFile, sharedInstructionFileAt } from "../../instructions/locations.js";
 import { getJob, getJobIdForSession } from "../../jobs/store/jobs.js";
 import type { Workspace, WorkspaceRef } from "../../orchestration/types.js";
 import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
@@ -429,6 +435,10 @@ export function structuralPathRefusal(args: {
     // what is inside it.
     return null;
   }
+  const shared = sharedInstructionFileRefusal(path.resolve(resolved.workspaceRoot, workspaceRelative), verb);
+  if (shared) {
+    return shared;
+  }
   if (caller && callerIsJailed(caller)) {
     const jailed = jailOwnerMaintainedRefusal(workspaceRelative, verb);
     if (jailed) {
@@ -460,6 +470,27 @@ export function structuralPathRefusal(args: {
     code: "protected_path",
     message: `${subject} and cannot be ${VERB_WORDING[verb]}. ${remedyFor(entry)}`,
   };
+}
+
+/**
+ * The shared instruction files where they really are (`instructions/locations.ts`): a Workspace that reaches the
+ * state dir, such as a project's content folder registered as one, holds them, and an agent changes them only on
+ * the operator's yes (Frank, 22 Nov 2026). A file of the same name anywhere else, a repository's own
+ * `PROJECT-AGENTS.md`, is an ordinary file.
+ */
+function sharedInstructionFileRefusal(
+  target: string,
+  verb: WorkspaceMutationVerb,
+): { code: string; message: string } | null {
+  const stateDir = resolveStateDir();
+  const file = sharedInstructionFileAt(target, stateDir);
+  if (file) {
+    return { code: "shared_instruction_file", message: `${describeInstructionFileChangeRefusal(file.fileName)}.` };
+  }
+  if ((verb === "delete" || verb === "move") && holdsSharedInstructionFile(target, stateDir)) {
+    return { code: "shared_instruction_file", message: `Refused: ${describeInstructionFolderChangeRefusal()}.` };
+  }
+  return null;
 }
 
 function normaliseEntry(entry: string): string {
