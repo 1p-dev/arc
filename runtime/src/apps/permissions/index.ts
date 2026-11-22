@@ -13,7 +13,7 @@
  * - `method-fence.ts`: the methods an app is refused whatever its scopes, and its credential live on every call.
  * - `param-rules.ts`: the parameters an app is refused on a method it may call, as a table (`APP_REFUSED_PARAMS`).
  * - `event-fence.ts`: the broadcast events an app hears.
- * - `sender.ts`: the fields an app's message carries so no turn it starts acts as the owner (`appSenderFields`).
+ * - `sender.ts`: the fields an app's message carries so no turn it starts acts as the owner or runs a command (`appSenderFields`, `appProvenanceMayCommand`).
  *
  * Every door that asks it:
  *
@@ -23,7 +23,7 @@
  * - `gateway/server-methods/chat-append.ts`: `appHostedChatRefusal`, held in the handler because a hosted chat is known
  *   only from the session store, and `appSenderFields(...).queuedInput` on the row it queues.
  * - `gateway/server-methods/chat.ts`: `appSenderFields`, for the owner resolver's connection and the message context.
- * - `gateway/server-methods/agent.ts`: `appSenderFields(...).ownerConnection`, for the owner resolver.
+ * - `gateway/server-methods/agent.ts`: `appSenderFields(...).ownerConnection`, for the owner resolver, and `textMayCommand` with `appProvenanceMayCommand`, so an app's text, sent now or queued, is never a command.
  * - `apps/app-credential.ts`: mints every credential with `APP_CREDENTIAL_SCOPES`.
  * - `gateway/app-connections.ts`: `appConnectionOf`, to close an ended credential's sockets.
  *
@@ -65,4 +65,10 @@ export {
   type AppRefusal,
   type AppRefusedParam,
 } from "./param-rules.js";
-export { ARC_APP_INPUT_PROVENANCE, ARC_APP_SOURCE_CHANNEL, appSenderFields, type AppSenderFields } from "./sender.js";
+export {
+  ARC_APP_INPUT_PROVENANCE,
+  ARC_APP_SOURCE_CHANNEL,
+  appProvenanceMayCommand,
+  appSenderFields,
+  type AppSenderFields,
+} from "./sender.js";
