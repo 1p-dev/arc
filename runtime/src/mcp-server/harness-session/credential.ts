@@ -20,6 +20,20 @@
  * token, which is why the registry is memory only: nothing is written to
  * disk, a backup, a log or a session record.
  *
+ * ONE RUN OF THE HARNESS (`harnessRun`). Each credential belongs to a run,
+ * which lasts as long as the harness process Arc started: it ends only where
+ * the manager lets the session's runtime go (`disconnectHarnessSessionMcp`'s
+ * revoke), since that is when the process is gone or about to be replaced. A re-mint for another starter (a move) keeps the run,
+ * and so does a mint after a revoke that left the run standing
+ * (`revokeHarnessSessionCredential` with `keepRun`, which the session tools
+ * use when the session no longer stands as its credential was bound, as in
+ * the moment between a move's row and its re-mint): the same process goes on.
+ * A mint for another agent or harness starts a new run. The relay's sockets
+ * and streams are bound to the run of the launch they serve, and their
+ * connections end when that run does (`acp/harness-client/arc-mcp-relay.ts`),
+ * so a harness process of an earlier run, one Arc lost track of, never acts
+ * under a credential minted for a later one (security review of lane L, M1).
+ *
  * WHERE THE SECRET GOES. Nowhere: it never leaves the gateway's process (lane
  * L, 22 Nov 2026). Every way a harness reaches Arc's MCP (the definition's
  * `mcp.arcMcp`, read by Arc's ACP client in `acp/harness-client/arc-mcp.ts`)
@@ -62,14 +76,22 @@ export type HarnessSessionPrincipal = {
   agent: string;
 };
 
-/** The session's credential as the gateway holds it; it never leaves the gateway's process (`in-process.ts`). */
-export type HarnessSessionMcpAccess = { token: string };
+/**
+ * The session's credential as the gateway holds it; it never leaves the gateway's process (`in-process.ts`).
+ * `harnessRun` names the run of the harness it belongs to (`hr_...`, never a secret): see "One run of the harness".
+ */
+export type HarnessSessionMcpAccess = { token: string; harnessRun: string };
 
-type Entry = HarnessSessionPrincipal & { tokenHash: string; token: string; issuedAt: number };
+type Entry = HarnessSessionPrincipal & { tokenHash: string; token: string; harnessRun: string; issuedAt: number };
+
+/** A session's run while it lasts, with whom it was minted for, kept through a revoke that leaves the run standing. */
+type Run = { agentId: string; agent: string; harnessRun: string };
 
 type Registry = {
   bySession: Map<string, Entry>;
   byHash: Map<string, Entry>;
+  /** Each session's run, by session slot, from its first mint until the manager lets its runtime go. */
+  runs: Map<string, Run>;
   /** Hashes of revoked tokens, with when they ended. */
   ended: Map<string, number>;
 };
@@ -77,6 +99,7 @@ type Registry = {
 const registry = resolveGlobalSingleton<Registry>(Symbol.for("player-one.mcp.harness-session-credentials"), () => ({
   bySession: new Map(),
   byHash: new Map(),
+  runs: new Map(),
   ended: new Map(),
 }));
 
@@ -110,6 +133,8 @@ function endEntry(entry: Entry, now: number): void {
  * was bound to another agent, starter or harness (the old one is
  * revoked in the same step). Answers whether this call minted, and the
  * credential's id. The agent is the session key's own, never a caller's word.
+ * A re-mint for another starter alone keeps the harness run; any other mint
+ * starts a new one.
  */
 export function ensureHarnessSessionCredential(input: {
   sessionKey: string;
@@ -129,6 +154,10 @@ export function ensureHarnessSessionCredential(input: {
   ) {
     return { credentialId: current.credentialId, minted: false };
   }
+  // The same harness process goes on when only its starter changes (a move), or after a revoke that left its run
+  // standing; another agent or harness is another run.
+  const run = registry.runs.get(sessionSlot(input.sessionKey));
+  const sameRun = run && run.agentId === agentId && run.agent === input.agent;
   if (current) {
     endEntry(current, now);
   }
@@ -141,9 +170,11 @@ export function ensureHarnessSessionCredential(input: {
     agent: input.agent,
     token,
     tokenHash: hashToken(token),
+    harnessRun: sameRun ? run.harnessRun : `hr_${randomBytes(9).toString("base64url")}`,
     issuedAt: now,
   };
   registry.bySession.set(sessionSlot(entry.sessionKey), entry);
+  registry.runs.set(sessionSlot(entry.sessionKey), { agentId, agent: input.agent, harnessRun: entry.harnessRun });
   registry.byHash.set(entry.tokenHash, entry);
   return { credentialId: entry.credentialId, minted: true };
 }
@@ -151,29 +182,38 @@ export function ensureHarnessSessionCredential(input: {
 /**
  * A moved harness session answers to its new manager, and its credential
  * speaks for the session it was minted with, so the move mints one bound to
- * the new manager in the same step (the old one is revoked). A session that
- * holds no credential is left with none: its next turn connects it as usual
- * (`acp/control-plane/harness-mcp.ts`). Answers the new credential's id.
+ * the new manager in the same step (the old one is revoked). So does a
+ * session whose credential a session tool revoked while its run went on, as
+ * one that called a tool between the move's row and this step: its process is
+ * still Arc's, and it keeps Arc's MCP. A session with neither is left with
+ * none: its next turn connects it as usual (`acp/control-plane/harness-mcp.ts`).
+ * Answers the new credential's id.
  */
 export function rebindHarnessSessionCredential(
   sessionKey: string,
   starterSessionKey: string,
   now: number = Date.now(),
 ): string | undefined {
-  const current = registry.bySession.get(sessionSlot(sessionKey));
-  if (!current) {
+  const held = registry.bySession.get(sessionSlot(sessionKey)) ?? registry.runs.get(sessionSlot(sessionKey));
+  if (!held) {
     return undefined;
   }
-  return ensureHarnessSessionCredential({
-    sessionKey: current.sessionKey,
-    starterSessionKey,
-    agent: current.agent,
-    now,
-  }).credentialId;
+  return ensureHarnessSessionCredential({ sessionKey, starterSessionKey, agent: held.agent, now }).credentialId;
 }
 
-/** Revokes the session's credential, if it has one. Answers the revoked credential's id. */
-export function revokeHarnessSessionCredential(sessionKey: string, now: number = Date.now()): string | undefined {
+/**
+ * Revokes the session's credential, if it has one. Answers the revoked credential's id. Its run ends with it, unless
+ * `keepRun` says the harness process goes on (a session tool's refusal of a session that no longer stands as it was
+ * bound): the next mint for the same agent and harness is then the same run ("One run of the harness").
+ */
+export function revokeHarnessSessionCredential(
+  sessionKey: string,
+  now: number = Date.now(),
+  options: { keepRun?: boolean } = {},
+): string | undefined {
+  if (!options.keepRun) {
+    endHarnessRun(sessionKey);
+  }
   const entry = registry.bySession.get(sessionSlot(sessionKey));
   if (!entry) {
     return undefined;
@@ -182,10 +222,23 @@ export function revokeHarnessSessionCredential(sessionKey: string, now: number =
   return entry.credentialId;
 }
 
+/** Ends the session's run, credential or none: the manager has let its runtime go ("One run of the harness"). */
+function endHarnessRun(sessionKey: string): void {
+  registry.runs.delete(sessionSlot(sessionKey));
+}
+
+/**
+ * The session's run while it lasts, through a revoke that left it standing; undefined once it has ended, or before
+ * the first mint. Never a secret (`hr_...`).
+ */
+export function readHarnessSessionRun(sessionKey: string): string | undefined {
+  return registry.runs.get(sessionSlot(sessionKey))?.harnessRun;
+}
+
 /** The session's credential, or undefined when it has none: for the gateway's own door alone (`in-process.ts`). */
 export function readHarnessSessionMcpAccess(sessionKey: string): HarnessSessionMcpAccess | undefined {
   const entry = registry.bySession.get(sessionSlot(sessionKey));
-  return entry ? { token: entry.token } : undefined;
+  return entry ? { token: entry.token, harnessRun: entry.harnessRun } : undefined; // secret-scan-ok: the registry's own field, never sent
 }
 
 /**
@@ -213,6 +266,7 @@ export function resolveHarnessSessionToken(
 
 /** For a test that wants to start from an empty registry. */
 export function resetHarnessSessionCredentialsForTests(): void {
+  registry.runs.clear();
   registry.bySession.clear();
   registry.byHash.clear();
   registry.ended.clear();
