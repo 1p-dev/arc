@@ -2,7 +2,12 @@ import { PAID_EXTRA_METADATA_KEY } from "../../canon/billing-phrase.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { updateAuthProfileStoreWithLock } from "../auth-profiles/store.js";
 import { COPILOT_DEFAULT_API_BASE_URL, readCopilotAccount } from "./github-copilot-api.js";
-import { forgetCopilotHost, lastCopilotHost, rememberCopilotHost, rememberedCopilotHost } from "./github-copilot-request.js";
+import {
+  forgetCopilotHost,
+  lastCopilotHost,
+  rememberCopilotHost,
+  rememberedCopilotHost,
+} from "./github-copilot-request.js";
 
 /**
  * The API host a GitHub token's Copilot requests go to, read from GitHub's account read and remembered per token for a

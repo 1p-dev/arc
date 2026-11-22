@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { forgetCopilotHosts, lastCopilotHost } from "./github-copilot-request.js";
 import { CopilotTokenRefusedError, resolveCopilotApiBase } from "./github-copilot-host.js";
+import { forgetCopilotHosts, lastCopilotHost } from "./github-copilot-request.js";
 
 const TOKEN = "github_pat_fixture"; // secret-scan-ok: inert fixture
 

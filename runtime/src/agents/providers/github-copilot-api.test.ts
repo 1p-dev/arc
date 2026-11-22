@@ -65,16 +65,28 @@ describe("parseCopilotAccount", () => {
 
   it("reads paid extra failing closed: only every snapshot saying overage is not permitted reads as none", () => {
     const api = { endpoints: { api: "https://api.individual.githubcopilot.com" } };
-    for (const quota_snapshots of [undefined, null, "nonsense", {}, { chat: "x" }, { chat: {} }, { chat: { overage_permitted: "false" } }]) {
+    for (const quota_snapshots of [
+      undefined,
+      null,
+      "nonsense",
+      {},
+      { chat: "x" },
+      { chat: {} },
+      { chat: { overage_permitted: "false" } },
+    ]) {
       expect(parseCopilotAccount({ ...api, quota_snapshots })?.paidExtra, JSON.stringify(quota_snapshots)).toBe(true);
     }
     expect(
-      parseCopilotAccount({ ...api, quota_snapshots: { chat: { overage_permitted: false }, other: { overage_permitted: true } } })
-        ?.paidExtra,
+      parseCopilotAccount({
+        ...api,
+        quota_snapshots: { chat: { overage_permitted: false }, other: { overage_permitted: true } },
+      })?.paidExtra,
     ).toBe(true);
     expect(
-      parseCopilotAccount({ ...api, quota_snapshots: { chat: { overage_permitted: false }, other: { overage_permitted: false } } })
-        ?.paidExtra,
+      parseCopilotAccount({
+        ...api,
+        quota_snapshots: { chat: { overage_permitted: false }, other: { overage_permitted: false } },
+      })?.paidExtra,
     ).toBe(false);
   });
 

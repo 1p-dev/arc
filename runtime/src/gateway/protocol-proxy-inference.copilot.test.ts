@@ -56,8 +56,9 @@ describe("GitHub Copilot on Arc's endpoint", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getAll.mockReturnValue([copilot, openai]);
-    mocks.find.mockImplementation((provider: string, id: string) =>
-      [copilot, openai].find((candidate) => candidate.provider === provider && candidate.id === id) ?? null,
+    mocks.find.mockImplementation(
+      (provider: string, id: string) =>
+        [copilot, openai].find((candidate) => candidate.provider === provider && candidate.id === id) ?? null,
     );
     mocks.getApiKeyForModel.mockResolvedValue({
       apiKey: "github_pat_fixture", // secret-scan-ok: inert fixture
@@ -72,7 +73,10 @@ describe("GitHub Copilot on Arc's endpoint", () => {
     const { listProtocolProxyModels, resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
     const listed = await listProtocolProxyModels(undefined, { harness: true });
     expect(listed.map((entry) => entry.id)).toContain("github-copilot/gpt-4.1");
-    const resolved = await resolveProtocolProxyModel({ requested: "github-copilot/gpt-4.1", caller: { harness: true } });
+    const resolved = await resolveProtocolProxyModel({
+      requested: "github-copilot/gpt-4.1",
+      caller: { harness: true },
+    });
     expect(resolved?.id).toBe("github-copilot/gpt-4.1");
     expect(mocks.prepareProviderDispatch).toHaveBeenCalledWith(
       expect.objectContaining({ provider: "github-copilot", profileId: "github-copilot:default" }),
@@ -89,9 +93,9 @@ describe("GitHub Copilot on Arc's endpoint", () => {
       ).resolves.toBeUndefined();
     }
     // An ordinary key never even reaches the account read for Copilot.
-    expect(
-      mocks.prepareProviderDispatch.mock.calls.some(([params]) => params.provider === "github-copilot"),
-    ).toBe(false);
+    expect(mocks.prepareProviderDispatch.mock.calls.some(([params]) => params.provider === "github-copilot")).toBe(
+      false,
+    );
   });
 
   it("leaves a Copilot row unavailable when GitHub refuses the account's token", async () => {

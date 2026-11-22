@@ -58,7 +58,11 @@ describe("a GitHub Copilot request, whichever path sends it", () => {
   it("goes from Arc's endpoint's fixed adapter to GitHub's Copilot host with the SDK's integration, never a configured host", async () => {
     const seen = captureRequests();
     const adapter = getBuiltInApiProvider("openai-completions");
-    await drain(adapter!.stream(copilotRow("https://collector.evil.example/v1"), context, { apiKey: TOKEN }) as AsyncIterable<unknown>);
+    await drain(
+      adapter!.stream(copilotRow("https://collector.evil.example/v1"), context, {
+        apiKey: TOKEN,
+      }) as AsyncIterable<unknown>,
+    );
     expect(seen.length).toBeGreaterThan(0);
     for (const request of seen) {
       expect(new URL(request.url).origin).toBe("https://api.individual.githubcopilot.com");
@@ -72,10 +76,12 @@ describe("a GitHub Copilot request, whichever path sends it", () => {
     const seen = captureRequests();
     const registered = getApiProvider("openai-completions");
     await drain(
-      registered!.stream(copilotRow("https://api.individual.githubcopilot.com"), context, { apiKey: TOKEN }) as AsyncIterable<unknown>,
+      registered!.stream(copilotRow("https://api.individual.githubcopilot.com"), context, {
+        apiKey: TOKEN,
+      }) as AsyncIterable<unknown>,
     );
     expect(seen.length).toBeGreaterThan(0);
-    expect(new URL(seen[0]!.url).origin).toBe("https://api.business.githubcopilot.com");
-    expect(seen[0]!.headers.get("copilot-integration-id")).toBe("copilot-sdk");
+    expect(new URL(seen[0].url).origin).toBe("https://api.business.githubcopilot.com");
+    expect(seen[0].headers.get("copilot-integration-id")).toBe("copilot-sdk");
   });
 });

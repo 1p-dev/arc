@@ -13,10 +13,10 @@ import {
   renderAnthropicMessage,
   type AnthropicDroppedFeature,
 } from "./anthropic-wire.js";
+import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import { servedFromHarnessList } from "./harness-pool/translated.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
 import type { ProtocolProxyEndpoint } from "./protocol-proxy-endpoints.js";
-import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import {
   announceDropped,

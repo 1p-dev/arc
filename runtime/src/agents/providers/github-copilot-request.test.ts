@@ -33,7 +33,9 @@ describe("what every request to GitHub Copilot's API is sent with", () => {
 
   it("names the Copilot SDK's integration on every wire, over a row's own, which a fine-grained token needs", () => {
     for (const api of ["openai-completions", "openai-responses", "anthropic-messages"]) {
-      const model = copilotDispatchModel(row(api, { headers: { "Copilot-Integration-Id": "vscode-chat", "X-Row": "1" } }));
+      const model = copilotDispatchModel(
+        row(api, { headers: { "Copilot-Integration-Id": "vscode-chat", "X-Row": "1" } }),
+      );
       expect(model.headers, api).toEqual({ "Copilot-Integration-Id": "copilot-sdk", "X-Row": "1" });
     }
   });
@@ -75,7 +77,12 @@ describe("what every request to GitHub Copilot's API is sent with", () => {
   });
 
   it("leaves every other provider's model as it was, at the seam every stream passes", () => {
-    const other = { id: "gpt-6-sol", provider: "openai", api: "openai-responses", baseUrl: "https://api.openai.com/v1" };
+    const other = {
+      id: "gpt-6-sol",
+      provider: "openai",
+      api: "openai-responses",
+      baseUrl: "https://api.openai.com/v1",
+    };
     expect(providerDispatchModel(other, "sk-fixture")).toBe(other); // secret-scan-ok: inert fixture
   });
 });

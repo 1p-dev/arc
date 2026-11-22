@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { type ProviderCredentialDestination, providerCredentialDestinationProblem } from "./provider-credential-destination.js";
+import {
+  type ProviderCredentialDestination,
+  providerCredentialDestinationProblem,
+} from "./provider-credential-destination.js";
 import type { VaultItemProvenance, VaultStoredItem } from "./types.js";
 
 // Security review of lane O, finding 4: a GitHub token is GitHub's general credential, so an agent could otherwise
@@ -54,7 +57,9 @@ describe("a GitHub token linking to GitHub Copilot", () => {
       item({ sourceType: "user-prompt", consumers: ["robin"] }, NOW - 2 * HOUR),
       item({ sourceType: "provider-ui-capture", provider: "openai" }),
     ]) {
-      expect(problem(stored), JSON.stringify(stored.metadata.provenance)).toMatch(/was not entered for github-copilot/u);
+      expect(problem(stored), JSON.stringify(stored.metadata.provenance)).toMatch(
+        /was not entered for github-copilot/u,
+      );
     }
   });
 
