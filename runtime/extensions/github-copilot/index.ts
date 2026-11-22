@@ -2,7 +2,12 @@ import { ensureAuthProfileStore, listProfilesForProvider } from "player-one/plug
 import { definePluginEntry, type ProviderAuthContext } from "player-one/plugin-sdk/plugin-entry";
 import { coerceSecretRef, createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
 import { githubCopilotLoginCommand } from "player-one/plugin-sdk/provider-auth-login";
-import { COPILOT_DEFAULT_API_BASE_URL, resolveCopilotApiBase } from "player-one/plugin-sdk/provider-github-copilot";
+import {
+  COPILOT_DEFAULT_API_BASE_URL,
+  copilotModelServed,
+  copilotServedModels,
+  resolveCopilotApiBase,
+} from "player-one/plugin-sdk/provider-github-copilot";
 import { curatedDefaultModelRef, curatedModelDefinitionsForProvider } from "player-one/plugin-sdk/provider-models";
 import { PROVIDER_ID } from "./models.js";
 import { fetchCopilotUsage } from "./usage.js";
@@ -157,12 +162,16 @@ export default definePluginEntry({
               baseUrl = COPILOT_DEFAULT_API_BASE_URL;
             }
           }
-          // The models are the catalogue's github-copilot rows. An id the
-          // catalogue does not name does not resolve: there is no stand-in.
+          // The models are the catalogue's github-copilot rows the connected accounts are served (their plans, from
+          // GitHub's own model list; all of them until an account has GitHub's answer). An id the catalogue does not
+          // name does not resolve: there is no stand-in.
+          const served = copilotServedModels(ensureAuthProfileStore(ctx.agentDir, { allowKeychainPrompt: false }));
           return {
             provider: {
               baseUrl,
-              models: curatedModelDefinitionsForProvider(PROVIDER_ID),
+              models: curatedModelDefinitionsForProvider(PROVIDER_ID).filter((model) =>
+                copilotModelServed(model.id, served),
+              ),
             },
           };
         },

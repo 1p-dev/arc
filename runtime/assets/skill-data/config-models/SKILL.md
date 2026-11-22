@@ -94,6 +94,10 @@ ollama
 
 **`api` is the API adapter, not the provider name.** `alibaba-dashscope` is a provider id; its `api` is most likely `openai-completions` because that's the protocol DashScope speaks. **Do not invent new `api` values.** This is exactly how #63 happened.
 
+A built-in provider's catalogue rows each name their own `api` and keep it. A provider-level `api` (or `baseUrl`) applies over them only when it differs from the default the Accounts page fills in, so a gateway that serves Claude on Anthropic Messages and GPT on Chat Completions keeps both however it was connected; set one only to move every row of that provider. A custom provider's `api` is the wire of every model it serves.
+
+A `baseUrl` or `api` set on a built-in provider carries API keys only. A sign-in (a Claude or ChatGPT subscription, any OAuth or token account) is sent only to the provider's own addresses over its own APIs, so a model moved elsewhere is refused for it, and the run uses the provider's next account. To send a subscription through a proxy, there is no setting: say so rather than writing one.
+
 ## Strict mode -- only the listed keys are allowed
 
 Both `ModelProviderSchema` and `ModelDefinitionSchema` are `.strict()`. **Unknown keys fail the load.**

@@ -3,6 +3,12 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { updateAuthProfileStoreWithLock } from "../auth-profiles/store.js";
 import { COPILOT_DEFAULT_API_BASE_URL, readCopilotAccount } from "./github-copilot-api.js";
 import {
+  COPILOT_MODELS_METADATA_KEY,
+  copilotModelsMetadataValue,
+  copilotServedModelIds,
+  readCopilotModels,
+} from "./github-copilot-models.js";
+import {
   forgetCopilotHost,
   lastCopilotHost,
   rememberCopilotHost,
@@ -17,9 +23,10 @@ import {
  * endpoint (`gateway/protocol-proxy-inference.ts`).
  *
  * A token GitHub refuses fails the dispatch with a sentence naming Accounts, never the token; a read that could not be
- * made keeps the last host known for the token, else an individual plan's. Each read also refreshes the account's
- * stored answer to "does usage past the plan bill" (`PAID_EXTRA_METADATA_KEY`) when it changed, so a budget turned on
- * since the connect is seen (security review of lane O, finding 2).
+ * made keeps the last host known for the token, else an individual plan's. Each read of a stored account also
+ * refreshes its stored facts when they changed: whether usage past the plan bills (`PAID_EXTRA_METADATA_KEY`, so a
+ * budget turned on since the connect is seen; security review of lane O, finding 2), and the models its plan is
+ * served (`COPILOT_MODELS_METADATA_KEY`, from the host's model list, so a plan changed since is seen).
  */
 
 const log = createSubsystemLogger("providers/github-copilot");
@@ -36,8 +43,13 @@ export class CopilotTokenRefusedError extends Error {
 export type CopilotHostDeps = {
   fetchFn?: typeof fetch;
   now?: () => number;
-  /** Stores the account's paid-extra answer when it differs; the auth store's locked writer unless a test gives one. */
-  recordPaidExtra?: (params: { profileId: string; agentDir?: string; paidExtra: boolean }) => Promise<void>;
+  /** Stores the account's facts where they differ; the auth store's locked writer unless a test gives one. */
+  /** Undefined for a fact removes it. */
+  recordFacts?: (params: {
+    profileId: string;
+    agentDir?: string;
+    facts: Record<string, string | undefined>;
+  }) => Promise<void>;
 };
 
 export async function resolveCopilotApiBase(
@@ -60,32 +72,58 @@ export async function resolveCopilotApiBase(
   }
   rememberCopilotHost(token, read.account.apiBaseUrl, now);
   if (params.profileId) {
-    const record = deps.recordPaidExtra ?? recordPaidExtra;
+    const facts: Record<string, string | undefined> = {
+      [PAID_EXTRA_METADATA_KEY]: read.account.paidExtra ? "on" : "off",
+    };
+    const models = await readCopilotModels({
+      token,
+      baseUrl: read.account.apiBaseUrl,
+      ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}),
+    });
+    if (models.ok) {
+      // A list Arc cannot apply the plan's rule to clears the stored answer, so every row is offered rather than none.
+      const served = copilotServedModelIds(models.reply, read.account.sku);
+      facts[COPILOT_MODELS_METADATA_KEY] = served ? copilotModelsMetadataValue(served) : undefined;
+    }
+    const record = deps.recordFacts ?? recordAccountFacts;
     await record({
       profileId: params.profileId,
       ...(params.agentDir ? { agentDir: params.agentDir } : {}),
-      paidExtra: read.account.paidExtra,
+      facts,
     }).catch((error: unknown) => {
       log.warn(
-        `evt=copilot-paid-extra-unrecorded profile=${params.profileId} error=${error instanceof Error ? error.name : "error"}`,
+        `evt=copilot-account-facts-unrecorded profile=${params.profileId} error=${error instanceof Error ? error.name : "error"}`,
       );
     });
   }
   return { token, baseUrl: read.account.apiBaseUrl };
 }
 
-/** Writes the account's paid-extra answer into its credential's metadata, only when it changed. */
-async function recordPaidExtra(params: { profileId: string; agentDir?: string; paidExtra: boolean }): Promise<void> {
-  const value = params.paidExtra ? "on" : "off";
+/** Writes the account's facts into its credential's metadata, only those that changed. */
+async function recordAccountFacts(params: {
+  profileId: string;
+  agentDir?: string;
+  /** Undefined for a fact removes it. */
+  facts: Record<string, string | undefined>;
+}): Promise<void> {
   await updateAuthProfileStoreWithLock({
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
     updater: (store) => {
       const credential = store.profiles[params.profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
-      if (!credential || credential.metadata?.[PAID_EXTRA_METADATA_KEY] === value) {
+      const changed = Object.keys(params.facts).filter((key) => credential?.metadata?.[key] !== params.facts[key]);
+      if (!credential || changed.length === 0) {
         return false;
       }
-      credential.metadata = { ...credential.metadata, [PAID_EXTRA_METADATA_KEY]: value };
-      log.info(`evt=copilot-paid-extra-changed profile=${params.profileId} paidExtra=${value}`);
+      const metadata: Record<string, string> = { ...credential.metadata };
+      for (const [key, value] of Object.entries(params.facts)) {
+        if (value === undefined) {
+          delete metadata[key];
+        } else {
+          metadata[key] = value;
+        }
+      }
+      credential.metadata = metadata;
+      log.info(`evt=copilot-account-facts-changed profile=${params.profileId} facts=${changed.join(",")}`);
       return true;
     },
   });

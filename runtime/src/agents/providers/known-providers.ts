@@ -31,10 +31,14 @@ export interface KnownProvider {
   /** Providers-store `type` (free-form connection tag). */
   type: string;
   /**
-   * Dispatch adapter (matches the curated catalogue / bundled provider). Left
-   * out where the catalogue decides it (curatedProviderApi, xAI): a connection
-   * made from this entry then stores no API, and dispatch reads the
-   * catalogue's, so a change of default reaches every install (#867).
+   * The API a connection made from this entry is filled in with: the wire of
+   * what has no catalogue row to name its own (a live-discovered model, the
+   * connection probe). A catalogue row always keeps its own: a connection's
+   * API replaces a row's only when it differs from this one, so a connection
+   * holding this value made no choice (`row-wire.ts`, #164). Connections
+   * already stored hold it, so it is never changed to follow the catalogue;
+   * the rows carry the wire. Left out where the catalogue decides it (xAI,
+   * #867): a connection made from this entry then stores none.
    */
   api?: string;
   /** Default connection base URL. */
@@ -47,6 +51,12 @@ export interface KnownProvider {
    * the generic curated registration (resolveGenericCuratedProviders).
    */
   baseUrlByApi?: Readonly<Record<string, string>>;
+  /**
+   * APIs the provider's own service also serves at its own addresses, beyond `api` and the ones its catalogue rows
+   * name, so a sign-in may be sent over them (`sign-in-destination.ts`). xAI: Chat Completions, which an operator may
+   * pin a connection to (#867).
+   */
+  otherApis?: readonly string[];
   /** See the file header: true => curated list (discovery off); false => live /models. */
   curated: boolean;
   /** Env var(s) that also carry this provider's key (display/help only). */
@@ -141,14 +151,17 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   // linked (connect-checks.ts). curated:true. The token is the bearer at the
   // host GitHub names for the account, found at each dispatch
   // (agents/providers/github-copilot-request.ts); this is an individual plan's
-  // host, the one used until then. No API: its rows are served on three wires
-  // (Anthropic Messages, Responses, Chat Completions), each row naming its own,
-  // and an API stored with the connection would override every row's (lane O's
-  // live check, 22 Nov 2026: GPT-4.1 sent to Responses, which refuses it).
+  // host, the one used until then. Its rows are served on three wires
+  // (Anthropic Messages, Responses, Chat Completions), each row naming its
+  // own, which it keeps whatever the connection stored (#164). The API is the
+  // one connections have held since September, so a stored copy reads as the
+  // default (lane O's live check, 22 Nov 2026, found GPT-4.1 sent to Responses
+  // when the connection's API replaced every row's).
   "github-copilot": {
     id: "github-copilot",
     displayName: "GitHub Copilot",
     type: "github-copilot",
+    api: "openai-responses",
     baseUrl: COPILOT_DEFAULT_API_BASE_URL,
     curated: true,
     envVars: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
@@ -182,6 +195,8 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     displayName: "xAI (Grok)",
     type: "xai",
     baseUrl: "https://api.x.ai/v1",
+    // Its rows are on Responses; api.x.ai serves Chat Completions too, the API an operator may pin (#867).
+    otherApis: ["openai-completions"],
     curated: true,
     envVars: ["XAI_API_KEY"],
   },
@@ -1159,6 +1174,23 @@ export function isCuratedKnownProvider(id: string): boolean {
 /** Look up a known built-in provider by id (case-insensitive). */
 export function getKnownProvider(id: string): KnownProvider | undefined {
   return KNOWN_PROVIDERS[id.toLowerCase().trim()];
+}
+
+/**
+ * The addresses a known provider's own service answers on: its default base URL, the path of each wire it serves
+ * apart (`baseUrlByApi`) and each region its connect card offers. A sign-in is sent nowhere else
+ * (`sign-in-destination.ts`). Empty for a provider with no entry.
+ */
+export function officialProviderEndpoints(id: string): string[] {
+  const known = getKnownProvider(id);
+  if (!known) {
+    return [];
+  }
+  return [
+    known.baseUrl,
+    ...Object.values(known.baseUrlByApi ?? {}),
+    ...(known.card?.endpoints ?? []).map((endpoint) => endpoint.baseUrl),
+  ];
 }
 
 /**

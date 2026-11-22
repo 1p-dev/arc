@@ -27,6 +27,12 @@ export const COPILOT_REQUEST_HEADERS: Readonly<Record<string, string>> = Object.
   "Copilot-Integration-Id": "copilot-sdk",
 });
 
+/**
+ * The models an account's plan is served, kept on its credential's metadata, comma-separated
+ * (`github-copilot-models.ts` reads and writes it). Here, with no imports, so the auth store can name it.
+ */
+export const COPILOT_MODELS_METADATA_KEY = "copilotModels";
+
 /** Where a person makes the token: a fine-grained token with the "Copilot Requests" permission. */
 export const COPILOT_TOKEN_PAGE_URL = "https://github.com/settings/personal-access-tokens/new";
 

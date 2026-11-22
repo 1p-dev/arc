@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CopilotTokenRefusedError, resolveCopilotApiBase } from "./github-copilot-host.js";
 import { forgetCopilotHosts, lastCopilotHost } from "./github-copilot-request.js";
@@ -41,8 +44,8 @@ describe("resolveCopilotApiBase", () => {
 
   it("refreshes the account's stored paid-extra answer from each read, failing closed when GitHub says nothing", async () => {
     const recorded: Array<{ profileId: string; paidExtra: boolean }> = [];
-    const recordPaidExtra = async (params: { profileId: string; paidExtra: boolean }) => {
-      recorded.push({ profileId: params.profileId, paidExtra: params.paidExtra });
+    const recordFacts = async (params: { profileId: string; facts: Record<string, string | undefined> }) => {
+      recorded.push({ profileId: params.profileId, paidExtra: params.facts.paidExtra === "on" });
     };
     let now = 0;
     for (const [overage, body] of [
@@ -55,10 +58,64 @@ describe("resolveCopilotApiBase", () => {
       const fetchFn = vi.fn(async () => reply(200, body));
       await resolveCopilotApiBase(
         { githubToken: TOKEN, profileId: "github-copilot:default" },
-        { fetchFn, now: () => now, recordPaidExtra },
+        { fetchFn, now: () => now, recordFacts },
       );
       expect(recorded.at(-1)).toEqual({ profileId: "github-copilot:default", paidExtra: overage });
     }
+  });
+
+  // Frank's live bug, 22 Nov 2026: the models an account's plan is served are read again with its other facts, so a
+  // plan changed since the connect is seen.
+  it("refreshes the models the account's plan is served with each read, and reads none for a token with no account", async () => {
+    const freeList = JSON.parse(
+      fs.readFileSync(
+        path.join(
+          path.dirname(fileURLToPath(import.meta.url)),
+          "../../../test/fixtures/github-copilot/models-copilot-free-2026-11-22.json",
+        ),
+        "utf8",
+      ),
+    ) as unknown;
+    const routes = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      return url.endsWith("/models")
+        ? reply(200, freeList)
+        : reply(200, {
+            ...account("https://api.individual.githubcopilot.com"),
+            access_type_sku: "free_limited_copilot",
+          });
+    });
+    const recorded: Array<Record<string, string | undefined>> = [];
+    await resolveCopilotApiBase(
+      { githubToken: TOKEN, profileId: "github-copilot:default" },
+      { fetchFn: routes, now: () => 0, recordFacts: async ({ facts }) => void recorded.push(facts) },
+    );
+    expect(recorded).toEqual([{ paidExtra: "off", copilotModels: "gpt-4.1,gpt-4.1-2025-04-14" }]);
+    forgetCopilotHosts();
+    routes.mockClear();
+    await resolveCopilotApiBase({ githubToken: TOKEN }, { fetchFn: routes, now: () => 0 });
+    expect(routes.mock.calls.map(([input]) => (typeof input === "string" ? input : (input as URL).href))).toEqual([
+      "https://api.github.com/copilot_internal/user",
+    ]);
+  });
+
+  it("clears the stored answer when the list carries no billing to apply Free's rule to, so every row is offered", async () => {
+    const bare = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      return url.endsWith("/models")
+        ? reply(200, { data: [{ id: "gpt-4.1", policy: { state: "enabled" } }] })
+        : reply(200, {
+            ...account("https://api.individual.githubcopilot.com"),
+            access_type_sku: "free_limited_copilot",
+          });
+    });
+    const recorded: Array<Record<string, string | undefined>> = [];
+    await resolveCopilotApiBase(
+      { githubToken: TOKEN, profileId: "github-copilot:default" },
+      { fetchFn: bare, now: () => 0, recordFacts: async ({ facts }) => void recorded.push(facts) },
+    );
+    expect(recorded).toEqual([{ paidExtra: "off", copilotModels: undefined }]);
+    expect(Object.hasOwn(recorded[0], "copilotModels")).toBe(true);
   });
 
   it("fails the dispatch with a sentence that names Accounts, never the token, when GitHub refuses it", async () => {

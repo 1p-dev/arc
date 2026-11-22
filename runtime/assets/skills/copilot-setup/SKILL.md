@@ -25,7 +25,7 @@ The token is the operator's to add: they add it on Accounts, or, if they would r
 ## What is particular
 
 - **One model per session**: the agent's model, as `provider/model`. A different model applies from its next session.
-- **Copilot Free serves only GPT-4.1 to Arc** (`github-copilot/gpt-4.1`, no credits): GitHub reaches Free's other models only through auto selection in its own apps. On a Free account, make the agent's model GPT-4.1; a paid plan serves the GitHub Copilot models its plan includes.
+- **Copilot Free serves only GPT-4.1 to Arc** (`github-copilot/gpt-4.1`, no credits): GitHub reaches Free's other models only through auto selection in its own apps. Arc offers an account only the models its plan serves, from GitHub's own list, so on Free the pickers and the harness's model list show GPT-4.1 alone; a paid plan serves the GitHub Copilot models its plan and its Copilot settings enable. A model refused as not served is the account's plan, not a fault: say which models it serves (the refusal names them) and pick one.
 - Manual install, if `harness_setup` reports npm failing: `command -v copilot || npm i -g @github/copilot`, then `copilot --version` (Node 22 or later).
 
 ## Verify

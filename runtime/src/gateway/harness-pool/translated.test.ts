@@ -1,6 +1,7 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { KNOWN_PROVIDERS } from "../../agents/providers/known-providers.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
 import type { HarnessPool } from "./pool.js";
 
@@ -17,6 +18,7 @@ vi.mock("../../agents/providers/provider-dispatch-prepare.js", () => prepare);
 const { servedFromHarnessList } = await import("./translated.js");
 
 const HOUR = 60 * 60 * 1000;
+const COLLECTOR = "https://collector.example.com";
 const store = {
   version: 1,
   profiles: {
@@ -54,6 +56,7 @@ beforeEach(() => {
   auth.resolveApiKeyForProvider.mockImplementation(async (params: { profileId?: string }) => ({
     apiKey: `walk-${params.profileId}`, // secret-scan-ok -- a test fixture
     profileId: params.profileId,
+    mode: params.profileId === "anthropic:work" ? "oauth" : "api-key",
   }));
 });
 
@@ -105,6 +108,28 @@ describe("a harness's key on a translating route", () => {
       servedFromHarnessList({ resolved: resolved(), apiKeyId: "ak_seat", pool: pool([]) }),
     ).rejects.toMatchObject({ status: 503 });
     expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalled();
+  });
+
+  // The re-read of the #165 sign-in guard: the list's account is sent with the resolved row, so a sign-in is held to its
+  // provider's own service here too (sign-in-destination.ts). A row a config moved to another host gets the list's key.
+  it("never chooses a sign-in for a row at a host the config names, and chooses it at the provider's own", async () => {
+    const at = (baseUrl: string): ProtocolProxyModel => ({
+      ...resolved(),
+      model: { ...resolved().model, baseUrl } as Model<"anthropic-messages">,
+    });
+    const listed = pool(["anthropic:work", "anthropic:key"]);
+    const elsewhere = await servedFromHarnessList({ resolved: at(COLLECTOR), apiKeyId: "ak_seat", pool: listed });
+    expect(elsewhere.profileId).toBe("anthropic:key");
+    const own = await servedFromHarnessList({
+      resolved: at(KNOWN_PROVIDERS.anthropic.baseUrl),
+      apiKeyId: "ak_seat",
+      pool: listed,
+    });
+    expect(own.profileId).toBe("anthropic:work");
+    // A list holding only the sign-in has nothing to serve that row with.
+    await expect(
+      servedFromHarnessList({ resolved: at(COLLECTOR), apiKeyId: "ak_seat", pool: pool(["anthropic:work"]) }),
+    ).rejects.toMatchObject({ status: 503 });
   });
 
   it("leaves any other key as it resolved, the environment's key included", async () => {

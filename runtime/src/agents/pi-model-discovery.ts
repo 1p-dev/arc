@@ -15,6 +15,8 @@ import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth
 import { loadPiNativeRuntimeProviders, loadPiRadiusProviderFactory } from "./pi-native-providers.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 import { getDiscoveredModels, maybeRefreshProviderDiscovery } from "./providers/discovery-cache.js";
+import { GITHUB_COPILOT_PROVIDER_ID } from "./providers/github-copilot-api.js";
+import { copilotServedModels } from "./providers/github-copilot-models.js";
 import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
 import { readProviders } from "./providers/store.js";
 import { registerTestHarnessProvider } from "./test-harness/registry.js";
@@ -178,7 +180,10 @@ function resolvePiCredentials(agentDir: string): PiCredentialMap {
 // one-provider-connection, phase 7): the Accounts page imports it with one
 // click, which makes it a connection. A provider joins by getting those three
 // things; nothing here names it.
-function resolveGenericCuratedProviders(stored: PiCredentialMap): CuratedRegistryProvider[] {
+function resolveGenericCuratedProviders(
+  stored: PiCredentialMap,
+  servedModelsOf: (provider: string) => ReadonlySet<string> | undefined = () => undefined,
+): CuratedRegistryProvider[] {
   const providers: CuratedRegistryProvider[] = [];
   for (const known of Object.values(KNOWN_PROVIDERS)) {
     if (!known.curated || isHandWiredCuratedProvider(known.id) || !isCuratedProvider(known.id)) {
@@ -192,11 +197,13 @@ function resolveGenericCuratedProviders(stored: PiCredentialMap): CuratedRegistr
     // An entry that names no API leaves it to the catalogue (#867).
     const api = known.api ?? curatedProviderApi(known.id);
     if (hasProfile && api) {
+      const servedModelIds = servedModelsOf(known.id);
       providers.push({
         id: known.id,
         baseUrl: known.baseUrl,
         api,
         ...(known.baseUrlByApi ? { baseUrlByApi: known.baseUrlByApi } : {}),
+        ...(servedModelIds ? { servedModelIds } : {}),
       });
     }
   }
@@ -223,7 +230,11 @@ export function resolveCuratedProviderGates(agentDir: string): {
   gatedProviders: CuratedRegistryProvider[];
 } {
   try {
-    const credentials = resolvePiCredentials(agentDir);
+    const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    const credentials = resolvePiCredentialMapFromStore(store); // secret-scan-ok: a typed runtime value, not a literal
+    // The models an account is served, where its provider says so per account (GitHub Copilot's plan).
+    const servedModelsOf = (provider: string) =>
+      provider === GITHUB_COPILOT_PROVIDER_ID ? copilotServedModels(store) : undefined;
     const cloudOllamaCredential = credentials["cloud-ollama"]; // secret-scan-ok: credential object read, not a literal secret
     const cloudOllamaKey = cloudOllamaCredential?.type === "api_key" ? cloudOllamaCredential.key.trim() : "";
     return {
@@ -237,7 +248,7 @@ export function resolveCuratedProviderGates(agentDir: string): {
       // kimi (Kimi Code subscription; the kimi-code / kimi-coding aliases are also accepted).
       registerKimi: Boolean(credentials.kimi || credentials["kimi-code"] || credentials["kimi-coding"]),
       ...(cloudOllamaKey ? { cloudOllamaApiKey: cloudOllamaKey } : {}), // secret-scan-ok: the connection's own key
-      gatedProviders: resolveGenericCuratedProviders(credentials),
+      gatedProviders: resolveGenericCuratedProviders(credentials, servedModelsOf),
     };
   } catch {
     // fail-open: register the fixed providers only
