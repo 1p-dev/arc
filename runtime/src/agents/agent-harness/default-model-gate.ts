@@ -1,6 +1,5 @@
 import { gateHarnessPin, type HarnessPinGate } from "../harness-chat-model/pin-gate.js";
-import type { HarnessCreator } from "../harness-permissions/index.js";
-import type { HarnessCreationRefusal } from "./creation.js";
+import type { HarnessCreationRefusal, HarnessCreator } from "./creation.js";
 
 /**
  * An agent's choice of a harness agent's default model meets the operator's rules on models kept out of automatic
