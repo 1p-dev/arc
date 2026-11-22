@@ -42,7 +42,13 @@ export const COPILOT_HARNESS = {
   logo: "/harness-logos/copilot.svg",
   avatarTint: "#E8E6F2",
   setupSkill: "copilot-setup",
-  install: { npmPackage: "@github/copilot", binary: "copilot", binaryPaths: ["/usr/local/bin/copilot"] },
+  // No install scripts: its platform binary comes from optional dependencies, so it installs under --ignore-scripts.
+  install: {
+    npmPackage: "@github/copilot",
+    binary: "copilot",
+    binaryPaths: ["/usr/local/bin/copilot"],
+    version: "1.0.114",
+  },
   acp: {
     command:
       "copilot --acp --no-auto-update --secret-env-vars=COPILOT_GITHUB_TOKEN,COPILOT_PROVIDER_API_KEY,COPILOT_PROVIDER_BEARER_TOKEN",
