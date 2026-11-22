@@ -3,9 +3,9 @@
  * `teammate` start (`team-chat/start-harness.ts`). The session is a persistent
  * chat under its starter, linked to it as a webchat child is (`spawnedBy`, the
  * starter's `childSessionKeys`), in the starter's project, and never bound to
- * the starter's channel thread or delivering to it: its last message reaches
- * the starter by the parent relay (`acp-spawn-parent-stream.ts`), and its
- * reports by `manager_respond`.
+ * the starter's channel thread or delivering to it: it reports by
+ * `manager_respond`, and the parent relay (`acp-spawn-parent-stream.ts`) tells
+ * the starter only of a failure or a timeout.
  *
  * Who may start one is the harness rules' (`harness-permissions/`): the
  * requester is still registered and not sandboxed, ACP is on, and the harness
@@ -45,7 +45,6 @@ import { ensureAcpSpawnCwd } from "./acp-spawn-cwd.js";
 import { resolveAcpSpawnStreamLogPath, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
 import { resolveHarnessAgentTarget } from "./agent-harness/start-target.js";
 import {
-  harnessSessionHasArcMcp,
   harnessSpawnRequesterRefusal,
   isAcpEnabledByPolicy,
   resolveAcpAgentPolicyError,
@@ -484,9 +483,8 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   let childRunId: string = childIdem;
   const streamLogPath = parentSessionKey ? resolveAcpSpawnStreamLogPath({ childSessionKey: sessionKey }) : undefined;
   // What the runtime tells the starter of the first task: a failure or a
-  // timeout, and the last message only of a harness without Arc's MCP, which
-  // has no other way to answer. Registered before the dispatch so a fast end
-  // is not missed.
+  // timeout; the harness answers for itself on Arc's MCP. Registered before
+  // the dispatch so a fast end is not missed.
   const startParentRelay = (runId: string) =>
     parentSessionKey
       ? startAcpSpawnParentStreamRelay({
@@ -495,7 +493,6 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
           childSessionKey: sessionKey,
           agentId: targetAgentId,
           logPath: streamLogPath,
-          reportsItself: () => harnessSessionHasArcMcp({ sessionKey }),
         })
       : undefined;
   const parentRelay = startParentRelay(childIdem);

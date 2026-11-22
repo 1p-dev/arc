@@ -19,7 +19,6 @@ import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import {
-  harnessSessionHasArcMcp,
   harnessTurnOutsideRefusal,
   resolveAcpAgentPolicyError,
   resolveAcpDispatchPolicyError,
@@ -1529,8 +1528,6 @@ async function agentCommandInternalAdmitted(
               entry: sessionEntry,
               agentId: acpAgent,
               systemEntries,
-              // A harness with Arc's MCP answers its manager itself; one without has its last message brought.
-              reportsItself: () => harnessSessionHasArcMcp({ sessionKey }),
             });
           } catch (relayError) {
             // The manager loses the word, never the turn.

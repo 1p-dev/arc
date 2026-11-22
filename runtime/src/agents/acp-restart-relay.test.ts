@@ -62,7 +62,6 @@ describe("a harness turn resumed after a gateway restart", () => {
         sessionKey: HARNESS,
         entry,
         agentId: "claude",
-        reportsItself: () => false,
         systemEntries: [{ type: "lock" }],
       }),
     ).toBeUndefined();
@@ -72,7 +71,6 @@ describe("a harness turn resumed after a gateway restart", () => {
         sessionKey: HARNESS,
         entry: { sessionId: "s-1", updatedAt: 1 },
         agentId: "claude",
-        reportsItself: () => false,
         systemEntries: [{ type: "gateway-restart" }],
       }),
     ).toBeUndefined();
@@ -81,7 +79,6 @@ describe("a harness turn resumed after a gateway restart", () => {
       sessionKey: HARNESS,
       entry,
       agentId: "claude",
-      reportsItself: () => false,
       systemEntries: [{ type: "gateway-restart" }],
     });
     expect(relay).toBeDefined();
@@ -95,7 +92,6 @@ describe("a harness turn resumed after a gateway restart", () => {
       sessionKey: HARNESS,
       entry,
       agentId: "claude",
-      reportsItself: () => false,
       systemEntries: [{ type: "gateway-restart", data: { resumedBy: "reset" } }],
     });
 
