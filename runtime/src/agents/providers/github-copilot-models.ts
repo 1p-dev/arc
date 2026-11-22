@@ -1,0 +1,151 @@
+import { curatedRowsForProvider } from "../../catalog/curated-models.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { COPILOT_REQUEST_HEADERS, errorClassOf, GITHUB_COPILOT_PROVIDER_ID } from "./github-copilot-api.js";
+
+/**
+ * Which of GitHub Copilot's models an account's plan serves through the API, from GitHub's own answers (Frank's live
+ * bug on host.example.com, 22 Nov 2026: main on Copilot Free was sent Claude Sonnet 5.5, then Gemini 4 Argon, and GitHub
+ * answered "The requested model is not supported" and "model_not_supported").
+ *
+ * The model list (`GET {api}/models` with the token and `COPILOT_REQUEST_HEADERS`) names every model for every plan,
+ * each with `policy.state` (the account's own: `enabled` when its plan and its Copilot settings let it use the model)
+ * and `billing.restricted_to` (the plans it is for). The account read names the plan (`access_type_sku`). Read on a
+ * Copilot Free account on 22 Nov 2026, seven models were `enabled`, but the API answered only GPT-4.1, the one of them
+ * that draws no AI credits: Free reaches its others only through auto selection in GitHub's own apps. So a model is
+ * served when it is enabled for the account, its plan is among those it is restricted to (where Arc can name the
+ * plan), and, on Free, it draws no credits.
+ */
+
+/** The ids an account is served, kept on its credential's metadata, comma-separated. */
+export const COPILOT_MODELS_METADATA_KEY = "copilotModels";
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+/** Whether GitHub's plan name is Copilot Free (`free_limited_copilot`, read 22 Nov 2026). */
+export function isCopilotFreePlan(sku: string | undefined): boolean {
+  return typeof sku === "string" && sku.trim().toLowerCase().startsWith("free");
+}
+
+/** A model whose default tier prices input and output at no credits (GPT-4.1 on 22 Nov 2026). */
+function drawsNoCredits(billing: Record<string, unknown> | undefined): boolean {
+  const prices = record(record(billing?.token_prices)?.default);
+  return prices?.input_price === 0 && prices.output_price === 0;
+}
+
+/**
+ * The ids GitHub's model list serves an account on the plan its account read names, sorted; undefined when the reply
+ * is not a model list.
+ */
+export function copilotServedModelIds(reply: unknown, sku: string | undefined): string[] | undefined {
+  const list = record(reply)?.data;
+  if (!Array.isArray(list)) {
+    return undefined;
+  }
+  const free = isCopilotFreePlan(sku);
+  const served = new Set<string>();
+  for (const entry of list) {
+    const model = record(entry);
+    const id = typeof model?.id === "string" ? model.id.trim() : "";
+    if (!id || record(model?.policy)?.state !== "enabled") {
+      continue;
+    }
+    const billing = record(model?.billing);
+    const restrictedTo = billing?.restricted_to;
+    if (free && Array.isArray(restrictedTo) && !restrictedTo.includes("free")) {
+      continue;
+    }
+    if (free && !drawsNoCredits(billing)) {
+      continue;
+    }
+    served.add(id);
+  }
+  return [...served].toSorted();
+}
+
+export type CopilotModelsRead =
+  | { ok: true; reply: unknown }
+  /** `refused`: the host answered no for this token (400, 401, 403). Otherwise it could not be asked. */
+  | { ok: false; refused: boolean; status?: number; message: string };
+
+/**
+ * GitHub's model list for a token, as Arc's requests reach the host. Never throws, follows no redirect, and names a
+ * failure by its HTTP status or its error's class only, never a message a runtime may fill with the request's headers.
+ */
+export async function readCopilotModels(params: {
+  token: string;
+  baseUrl: string;
+  fetchFn?: typeof fetch;
+  timeoutMs?: number;
+}): Promise<CopilotModelsRead> {
+  const fetchFn = params.fetchFn ?? fetch;
+  try {
+    const response = await fetchFn(`${params.baseUrl}/models`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${params.token}`, Accept: "application/json", ...COPILOT_REQUEST_HEADERS },
+      redirect: "error",
+      signal: AbortSignal.timeout(params.timeoutMs ?? 8000),
+    });
+    if (!response.ok) {
+      // 400 is how the host refuses a token it does not take ("Personal Access Tokens are not supported ...").
+      const refused = response.status === 400 || response.status === 401 || response.status === 403;
+      return { ok: false, refused, status: response.status, message: `HTTP ${response.status}` };
+    }
+    // An answer that is not JSON still accepted the token; it only names no models.
+    return { ok: true, reply: await response.json().catch(() => undefined) };
+  } catch (error) {
+    return { ok: false, refused: false, message: errorClassOf(error) };
+  }
+}
+
+/** The metadata value for a set of served ids. */
+export function copilotModelsMetadataValue(ids: readonly string[]): string {
+  return ids.join(",");
+}
+
+/**
+ * The models the connected GitHub Copilot accounts are served, all accounts together; undefined while no account has
+ * GitHub's answer stored (one connected before Arc read it), so nothing is held back on a guess.
+ */
+export function copilotServedModels(store: AuthProfileStore | undefined): ReadonlySet<string> | undefined {
+  let served: Set<string> | undefined;
+  for (const credential of Object.values(store?.profiles ?? {})) {
+    if (normalizeProviderIdForAuth(credential.provider ?? "") !== GITHUB_COPILOT_PROVIDER_ID) {
+      continue;
+    }
+    const stored = credential.metadata?.[COPILOT_MODELS_METADATA_KEY];
+    if (typeof stored !== "string") {
+      continue;
+    }
+    served ??= new Set();
+    for (const id of stored.split(",")) {
+      if (id.trim()) {
+        served.add(id.trim());
+      }
+    }
+  }
+  return served;
+}
+
+/** Whether a GitHub Copilot model may be offered and sent: served to a connected account, or nothing known yet. */
+export function copilotModelServed(modelId: string, served: ReadonlySet<string> | undefined): boolean {
+  return served === undefined || served.has(modelId.trim());
+}
+
+function nameOf(id: string): string {
+  return curatedRowsForProvider(GITHUB_COPILOT_PROVIDER_ID).find((row) => row.id === id)?.name ?? id;
+}
+
+/** The sentence a turn pinned to a Copilot model the account is not served gets, before any request is made. */
+export function copilotModelRefusal(modelId: string, served: ReadonlySet<string>): string {
+  const offered = curatedRowsForProvider(GITHUB_COPILOT_PROVIDER_ID)
+    .filter((row) => served.has(row.id))
+    .map((row) => row.name);
+  const serves =
+    offered.length > 0
+      ? `It serves ${offered.join(", ")}: pick one of those, or a model on another account.`
+      : "It serves none of the models Arc lists for GitHub Copilot: pick a model on another account.";
+  return `GitHub Copilot does not serve ${nameOf(modelId)} to the connected account: its plan, or the models turned on in its Copilot settings, leave it out. ${serves}`;
+}

@@ -1147,6 +1147,15 @@ function overlayFreshAvailabilityState(
     target.accountKindPlaces = fresh.accountKindPlaces;
     target.accountYes = fresh.accountYes;
     target.accountYesSince = fresh.accountYesSince;
+    // A credential's facts (its metadata, non-secret by contract) are refreshed by its provider's reads while the
+    // runtime runs (GitHub Copilot's paid extra and the models its plan is served); the frozen snapshot must not keep
+    // the facts read at activation. The credential itself stays the snapshot's.
+    for (const [profileId, credential] of Object.entries(target.profiles)) {
+      const freshCredential = fresh.profiles[profileId]; // secret-scan-ok: a typed runtime value, not a literal
+      if (freshCredential?.metadata && freshCredential.provider === credential.provider) {
+        target.profiles[profileId] = { ...credential, metadata: freshCredential.metadata };
+      }
+    }
   } catch {
     // Keep the snapshot's values on any read failure -- never blank cooldowns
     // or resurrect/drop a disable from a failed read.

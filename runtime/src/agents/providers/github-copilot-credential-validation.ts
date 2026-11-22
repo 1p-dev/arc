@@ -1,11 +1,16 @@
 import { PAID_EXTRA_METADATA_KEY } from "../../canon/billing-phrase.js";
 import {
-  COPILOT_REQUEST_HEADERS,
   COPILOT_TOKEN_PAGE_URL,
   isClassicGitHubToken,
   isHeaderSafeToken,
   readCopilotAccount,
 } from "./github-copilot-api.js";
+import {
+  COPILOT_MODELS_METADATA_KEY,
+  copilotModelsMetadataValue,
+  copilotServedModelIds,
+  readCopilotModels,
+} from "./github-copilot-models.js";
 import {
   ProviderCredentialValidationError,
   ProviderCredentialValidationUnavailableError,
@@ -23,8 +28,9 @@ const MAKE_ONE = `Create a fine-grained token on your personal GitHub account wi
  * caught here rather than at the first turn. A classic `ghp_` token is refused without asking: Copilot does not take
  * one, and so is a token an HTTP header cannot carry (a line break, a NUL), whose refusal by the runtime would quote it.
  * No refusal names the token: each says what to do, and a failed request is named by its HTTP status or its error's
- * class only. Redirects are not followed. Answers the account's own fact for the billing phrase: whether usage past
- * the plan can bill (`PAID_EXTRA_METADATA_KEY`, failing closed), stored on the credential.
+ * class only. Redirects are not followed. Answers the account's own facts, stored on the credential: whether usage past
+ * the plan can bill (`PAID_EXTRA_METADATA_KEY`, failing closed), and which models its plan is served
+ * (`COPILOT_MODELS_METADATA_KEY`, `github-copilot-models.ts`).
  */
 export async function validateGitHubCopilotCredential(params: {
   apiKey: string;
@@ -58,41 +64,22 @@ export async function validateGitHubCopilotCredential(params: {
       "This GitHub account's Copilot plan has no chat. Turn Copilot on for the account, or use a token from an account that has it.",
     );
   }
-  const models = await probeModels({ baseUrl: read.account.apiBaseUrl, token, fetchFn, timeoutMs });
-  if (models !== "accepted") {
-    if (models === "unavailable") {
+  const models = await readCopilotModels({ baseUrl: read.account.apiBaseUrl, token, fetchFn, timeoutMs });
+  if (!models.ok) {
+    if (!models.refused) {
       throw new ProviderCredentialValidationUnavailableError(
         "Could not reach GitHub Copilot's API to check the token.",
       );
     }
     throw new ProviderCredentialValidationError(
-      `GitHub Copilot's API did not accept this kind of token (HTTP ${models}). ${MAKE_ONE}`,
+      `GitHub Copilot's API did not accept this kind of token (HTTP ${models.status ?? "?"}). ${MAKE_ONE}`,
     );
   }
-  return { metadata: { [PAID_EXTRA_METADATA_KEY]: read.account.paidExtra ? "on" : "off" } };
-}
-
-async function probeModels(params: {
-  baseUrl: string;
-  token: string;
-  fetchFn: typeof fetch;
-  timeoutMs: number;
-}): Promise<"accepted" | "unavailable" | number> {
-  try {
-    const response = await params.fetchFn(`${params.baseUrl}/models`, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${params.token}`, Accept: "application/json", ...COPILOT_REQUEST_HEADERS },
-      redirect: "error",
-      signal: AbortSignal.timeout(params.timeoutMs),
-    });
-    if (response.ok) {
-      return "accepted";
-    }
-    // 400 is how the host refuses a token it does not take ("Personal Access Tokens are not supported ...").
-    return response.status === 400 || response.status === 401 || response.status === 403
-      ? response.status
-      : "unavailable";
-  } catch {
-    return "unavailable";
-  }
+  const served = copilotServedModelIds(models.reply, read.account.sku);
+  return {
+    metadata: {
+      [PAID_EXTRA_METADATA_KEY]: read.account.paidExtra ? "on" : "off",
+      ...(served ? { [COPILOT_MODELS_METADATA_KEY]: copilotModelsMetadataValue(served) } : {}),
+    },
+  };
 }
