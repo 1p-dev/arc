@@ -183,6 +183,8 @@ function trashFailure(error: unknown, fallback: string): { error: string; messag
       "The chat has transcript generations that cannot be linked safely. Nothing was changed.",
     trash_chat_tree_partially_missing:
       "Part of the linked chat tree is already missing while other transcripts remain. Nothing was changed; run chat recovery before retrying.",
+    trash_chat_never_run_changed:
+      "A linked chat that had never run started or changed while the tree was being moved. Nothing was moved; try again.",
     trash_chat_tree_incomplete:
       "Nothing was moved: items[] must name every chat in the linked tree and nothing else, " +
       "{key, sessionId} each (parentKey and parentRelation are optional).",
