@@ -489,6 +489,46 @@ describe("an ACP harness turn in its transcript", () => {
     });
   });
 
+  it("writes a harness's limit as Arc's own typed entry, once, and one with the failure under the failure's key", () => {
+    const written: Array<Record<string, unknown>> = [];
+    const turn = createAcpTurnTranscript({
+      append: (message) => written.push(message),
+      emit: () => {},
+      now: () => 1,
+      noticeKey: (notice) => (notice.failure ? "run-1:system-error" : `run-1:notice:${notice.kind}`),
+    });
+    const near = { kind: "usage-limit" as const, reached: false, utilization: 0.9 };
+    turn.onEvent({ type: "text_delta", text: "Working on it.", stream: "output" });
+    turn.onEvent({ type: "status", text: "Claude Code is close to its usage limit (90% used).", notice: near });
+    turn.onEvent({ type: "status", text: "Claude Code is close to its usage limit (90% used).", notice: near });
+    turn.onEvent({
+      type: "status",
+      text: "Claude Code reached its usage limit.",
+      notice: { kind: "usage-limit", reached: true, failure: true },
+    });
+    turn.finish({ interrupted: true });
+
+    // What the harness said before it comes first, then each entry, once.
+    expect(written.map((row) => (row.playerOneSystem as { type?: string } | undefined)?.type ?? row.role)).toEqual([
+      "assistant",
+      "usage-limit",
+      "usage-limit",
+    ]);
+    expect(written[1]).toMatchObject({
+      idempotencyKey: "run-1:notice:usage-limit",
+      playerOneSystem: { type: "usage-limit", severity: "warn", data: { source: "acp", reached: false } },
+    });
+    expect(written[2]).toMatchObject({
+      idempotencyKey: "run-1:system-error",
+      playerOneSystem: { severity: "error", data: { failure: true } },
+    });
+
+    // A turn that keys no notices writes none.
+    const plain = harnessTurn();
+    plain.turn.onEvent({ type: "status", text: "limit", notice: near });
+    expect(plain.written).toEqual([]);
+  });
+
   it("names a harness tool as a transcript identifier, from its kind", () => {
     expect(harnessToolName("read")).toBe("harness_read");
     expect(harnessToolName(" Execute ")).toBe("harness_execute");

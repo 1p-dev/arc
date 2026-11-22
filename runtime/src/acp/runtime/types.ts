@@ -123,6 +123,24 @@ export type AcpRuntimeDoctorReport = {
   details?: string[];
 };
 
+/**
+ * A harness's notice, a usage or rate limit, read where its definition says it puts one
+ * (`acp/harness-client/notices.ts`), which its turn writes as Arc's own typed entry.
+ */
+export type AcpHarnessNotice = {
+  kind: "usage-limit" | "rate-limit";
+  /** The limit is reached, not only close; a rate limit is always reached. */
+  reached: boolean;
+  /** When it lifts, in epoch milliseconds, when the harness said. */
+  resetsAt?: number;
+  /** Which limit, in the harness's words (`five_hour`, `seven_day`). */
+  limit?: string;
+  /** How much of it is used, from 0 to 1, when the harness said. */
+  utilization?: number;
+  /** It came with the turn's failure, so its entry stands for the failure's. */
+  failure?: boolean;
+};
+
 export type AcpRuntimeEvent =
   | {
       type: "text_delta";
@@ -136,6 +154,8 @@ export type AcpRuntimeEvent =
       tag?: AcpSessionUpdateTag;
       used?: number;
       size?: number;
+      /** A notice the harness gave (a usage or rate limit): the turn writes it as Arc's own typed entry. */
+      notice?: AcpHarnessNotice;
     }
   | {
       type: "tool_call";

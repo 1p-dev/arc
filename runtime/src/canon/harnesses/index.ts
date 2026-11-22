@@ -31,6 +31,7 @@ export type {
   HarnessMcpQuirk,
   HarnessModelControlNaming,
   HarnessModelSlots,
+  HarnessNoticeKind,
   HarnessAcpQuirk,
   HarnessProcess,
   HarnessReach,

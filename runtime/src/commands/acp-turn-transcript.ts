@@ -1,8 +1,9 @@
 import { HARNESS_STEP_INPUT_MAX_CHARS, HARNESS_STEP_OUTPUT_MAX_CHARS } from "../acp/harness-client/events.js";
-import type { AcpRuntimeEvent } from "../acp/runtime/types.js";
+import type { AcpHarnessNotice, AcpRuntimeEvent } from "../acp/runtime/types.js";
 import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
 import { createHarnessTextStream } from "../agents/tool-result-mask/harness-text-stream.js";
 import { scrubAndCapHarnessText, scrubHarnessText } from "../agents/tool-result-mask/harness-text.js";
+import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 
 /**
  * One ACP harness turn written into its session's transcript as it happens,
@@ -67,6 +68,12 @@ export type AcpTurnTranscriptSink = {
    * read at each step; known secret shapes are masked whatever it gives.
    */
   storedSecrets?: () => readonly string[];
+  /**
+   * The idempotency key of the typed entry a harness's notice is written as (a usage or rate limit,
+   * `acp/harness-client/notices.ts`); without it no notice is written. One with the turn's failure takes the
+   * failure's own key, so the gateway's entry for that failure is not written beside it.
+   */
+  noticeKey?: (notice: AcpHarnessNotice) => string;
 };
 
 const TERMINAL_TOOL_STATUSES = new Set(["completed", "failed", "cancelled", "canceled", "error", "rejected"]);
@@ -305,6 +312,31 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     }
   };
 
+  /**
+   * A harness's notice as Arc's own typed entry (`usage-limit`, `rate-limit`), once a turn for each kind, after what
+   * the harness said before it.
+   */
+  const writtenNotices = new Set<string>();
+  const writeNotice = (text: string, notice: AcpHarnessNotice) => {
+    const key = sink.noticeKey?.(notice);
+    if (!key || writtenNotices.has(key)) {
+      return;
+    }
+    writtenNotices.add(key);
+    flushSegment();
+    sink.append(
+      buildSystemEntryMessage({
+        type: notice.kind,
+        text: scrub(text),
+        severity: notice.reached ? "error" : "warn",
+        rollupKey: `harness:${notice.kind}`,
+        data: { source: "acp", ...notice },
+        idempotencyKey: key,
+        now: sink.now(),
+      }) as unknown as Record<string, unknown>,
+    );
+  };
+
   const onTextEvent = (event: Extract<AcpRuntimeEvent, { type: "text_delta" }>) => {
     if (event.stream === "thought") {
       wholeTurn.markBoundary();
@@ -349,6 +381,9 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
       if (event.type === "tool_call") {
         onToolEvent(event);
         return;
+      }
+      if (event.type === "status" && event.notice) {
+        writeNotice(event.text, event.notice);
       }
       if (event.type !== "done" && event.type !== "error") {
         // Status, plan and usage updates end the current text segment, as before.

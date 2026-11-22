@@ -472,6 +472,33 @@ describe("Arc's ACP client as the arc backend", () => {
     expect((last as { message: string }).message).toContain("claude is not authenticated");
   });
 
+  // Frank (22 Nov): "are we showing system messages from harnesses (they have occasional system messages like limits)".
+  it("reads a limit from where the harness's definition says it puts one, near in a usage update and reached in a failure", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:limits",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    const near = (await turn(handle, "#limit-near")).filter((event) => event.type === "status" && event.notice);
+    expect(near).toEqual([
+      {
+        type: "status",
+        text: expect.stringContaining("Claude Code is close to its usage limit (90% used)"),
+        notice: { kind: "usage-limit", reached: false, resetsAt: 1795400000000, limit: "five_hour", utilization: 0.9 },
+      },
+    ]);
+
+    const hit = await turn(handle, "#limit-hit");
+    // The limit's entry comes before the failure, read from its record rather than the failure's English words.
+    expect(hit.at(-2)).toMatchObject({
+      type: "status",
+      notice: { kind: "usage-limit", reached: true, failure: true, resetsAt: 1795400000000, limit: "five_hour" },
+    });
+    expect(hit.at(-1)).toMatchObject({ type: "error" });
+  });
+
   it("sets a model by the harness's own option and reports it, and types a refused mode as an unsupported control", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
     const handle = await ensureOpen({

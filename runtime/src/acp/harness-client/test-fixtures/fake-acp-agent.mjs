@@ -86,6 +86,35 @@ async function prompt(id, params) {
   if (text.includes("#crash")) {
     process.exit(3);
   }
+  if (text.includes("#limit-hit")) {
+    // As claude-agent-acp 0.109.0 fails a prompt when the account is out: its kind, and the account's rate-limit record.
+    send({
+      id,
+      error: {
+        code: -32603,
+        message: "Internal error: You've hit your session limit",
+        data: {
+          errorKind: "rate_limit",
+          rateLimit: { status: "rejected", resetsAt: 1795400000, rateLimitType: "five_hour" },
+        },
+      },
+    });
+    return;
+  }
+  if (text.includes("#limit-near")) {
+    // As it carries the record on the next usage update when the account is close to its limit.
+    update(params.sessionId, {
+      sessionUpdate: "usage_update",
+      used: 5,
+      size: 200,
+      _meta: {
+        "_claude/rateLimit": { status: "allowed_warning", utilization: 0.9, resetsAt: 1795400000, rateLimitType: "five_hour" },
+      },
+    });
+    update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Still going." } });
+    send({ id, result: { stopReason: "end_turn" } });
+    return;
+  }
   if (text.includes("#auth")) {
     send({ id, error: { code: -32000, message: "Authentication required" } });
     return;

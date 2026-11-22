@@ -50,6 +50,13 @@ export const CLAUDE_HARNESS = {
     // A turn Claude Code starts itself ends at its result's usage, which alone carries a cost; the result's origin
     // (a peer session's message, a task's notification) rides that update (claude-agent-acp 0.109.0, `acp-agent.js`).
     ownTurns: { endsOn: "usage-with-cost", originMeta: "_claude/origin" },
+    // claude-agent-acp 0.109.0 carries the account's rate-limit record on the next `usage_update` and on a failed
+    // prompt's error data, and names a failure's kind in `errorKind` (`acp-agent.ts`, `result-end.ts`; read from its
+    // source, not yet seen live).
+    notices: {
+      limitRecord: { metaKey: "_claude/rateLimit", failureDataKey: "rateLimit" },
+      failureKind: { field: "errorKind", kinds: { rate_limit: "rate-limit" } },
+    },
     verifiedWith: "claude-agent-acp 0.109.0, Claude Code 2.1.328",
   },
   home: ".claude",
@@ -96,5 +103,5 @@ export const CLAUDE_HARNESS = {
    * flags say (Claude Code 2.1.328: `MCP_PROTOCOL_NEGOTIATION` is `legacy` or `auto`).
    */
   spawnEnv: { MCP_PROTOCOL_NEGOTIATION: "auto" },
-  unverified: ["reach.folder", "reach.network"],
+  unverified: ["reach.folder", "reach.network", "acp.notices"],
 } as const satisfies HarnessDefinition;
