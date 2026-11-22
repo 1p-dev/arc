@@ -2,8 +2,8 @@
  * harness_setup -- generic, harness-agnostic "make this coding harness ready" tool, for any harness Arc defines
  * (`canon/harnesses/`). Arc's own ACP client runs every harness and is part of the gateway, so nothing is installed or
  * restarted: the tool turns on the `acp` block through the sanctioned config writer (schema-validate, lock, dated
- * backup, atomic write; a hand-rolled write crash-loops the tenant), clears what the retired acpx plugin left in the
- * config, readies the harness's sign-in where Arc can, and says the next step. Idempotent.
+ * backup, atomic write; a hand-rolled write crash-loops the tenant), readies the harness's sign-in where Arc can, and
+ * says the next step. Idempotent.
  *
  * It replaces oc_acpx_setup, which enabled and configured the acpx plugin. A canonical OAuth harness gets its exact
  * CLI credential file projected; a native-login harness keeps its own login in its own home, which this tool cannot
@@ -30,9 +30,6 @@ import { clearHarnessLogin, readHarnessLoginItem } from "../harnesses/own-login-
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { mutateConfigSafely } from "./site-admin.js";
-
-/** The backend the acpx plugin registered under, which old configs still name; read as Arc's client. */
-const RETIRED_ACPX_PLUGIN_ID = "acpx";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -78,7 +75,7 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
   return {
     name: "harness_setup",
     label: "Ready a coding harness",
-    description: `Ready a coding harness (${HARNESS_IDS.join(" | ")}) to run on Arc's own ACP client the safe way: idempotently turn on the acp config block through the sanctioned config writer, clear the retired acpx plugin's entries, prepare the harness's sign-in where Arc can, then report status and the next step. Installs nothing and needs no restart. Run before oc_acp_test.`,
+    description: `Ready a coding harness (${HARNESS_IDS.join(" | ")}) to run on Arc's own ACP client the safe way: idempotently turn on the acp config block through the sanctioned config writer, prepare the harness's sign-in where Arc can, then report status and the next step. Installs nothing and needs no restart. Run before oc_acp_test.`,
     parameters: {
       type: "object",
       properties: {
@@ -176,15 +173,8 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
       let loginRefAfter: string | undefined;
       const writeResult = await mutateConfigSafely(
         (config) => {
-          // What the acpx plugin left: its allow entry and its config. Arc's client reads none of it.
-          if (config.plugins && typeof config.plugins === "object") {
-            if (Array.isArray(config.plugins.allow)) {
-              config.plugins.allow = config.plugins.allow.filter((id: unknown) => id !== RETIRED_ACPX_PLUGIN_ID);
-            }
-            if (config.plugins.entries && typeof config.plugins.entries === "object") {
-              delete config.plugins.entries[RETIRED_ACPX_PLUGIN_ID];
-            }
-          }
+          // What the retired acpx plugin left under `plugins` is the boot's legacy migration's to remove
+          // (`config/retired-acpx-plugin.ts`), not this tool's.
           // Who may drive ACP (allowedAgents, defaultAgent) is a separate, explicit decision: kept as it is.
           // A backend named in config (the retired `acpx`) is dropped: the gateway's one backend is Arc's client.
           const acp: Record<string, unknown> = typeof config.acp === "object" && config.acp !== null ? config.acp : {};

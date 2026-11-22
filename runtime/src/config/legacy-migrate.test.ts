@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { migrateLegacyConfig } from "./legacy-migrate.js";
 import { WHISPER_BASE_AUDIO_MODEL } from "./legacy-migrate.test-helpers.js";
-import { findLegacyConfigIssues } from "./legacy.js";
+import { findLegacyConfigIssues, legacyIssuesForValidation } from "./legacy.js";
 import { RETIRED_WEB_SEARCH_KEY_PATHS } from "./retired-web-search-keys.js";
 
 describe("legacy migrate audio transcription", () => {
@@ -632,6 +632,18 @@ describe("legacy migrate the deleted acpx plugin", () => {
         expect.stringContaining("Removed acpx from plugins.deny"),
       ]),
     );
+  });
+
+  it("loads with its name in the allow and deny lists as stored, so every write's diff sees a removal of it", () => {
+    // host.example.com and mai, 22 Nov 2026: a loaded list without the name hid it from every write, the boot's included.
+    const { refused, checked } = legacyIssuesForValidation(structuredClone(stored));
+    expect(refused).toEqual([]);
+    const plugins = (checked as typeof stored).plugins;
+    expect(plugins.allow).toEqual(["acpx", "telegram"]);
+    expect(plugins.deny).toEqual(["acpx"]);
+    // The entry is a key of its own: taken out on load, and unset by name by the boot's write.
+    expect(plugins.entries).toEqual({ telegram: { enabled: true } });
+    expect(migrateLegacyConfig(structuredClone(stored)).unsetPaths).toEqual([["plugins", "entries", "acpx"]]);
   });
 
   it("changes nothing for a config that never named it", () => {
