@@ -106,6 +106,30 @@
       "hasChildren": false
     },
     {
+      "path": "acp.logins",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "ACP Harness Sign-in Tokens",
+      "help": "By harness id, the Vault reference (vault:{id}) of the token a harness that signs in with one (GitHub Copilot CLI, Gemini CLI) is given on its own sign-in. Operator-only: set with harness_setup from a turn the operator drives.",
+      "hasChildren": true
+    },
+    {
+      "path": "acp.logins.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "acp.maxConcurrentSessions",
       "kind": "core",
       "type": "integer",
