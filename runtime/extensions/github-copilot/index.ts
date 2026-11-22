@@ -101,6 +101,13 @@ export default definePluginEntry({
       docsPath: "/providers/models",
       envVars: COPILOT_ENV_VARS,
       auth: [
+        {
+          id: "device",
+          label: "GitHub device login",
+          hint: "Browser device-code flow",
+          kind: "device_code",
+          run: async (ctx) => await runGitHubCopilotAuth(ctx),
+        },
         // The way Accounts connects it: a fine-grained token with the Copilot Requests permission, pasted and kept in
         // the Vault like any key (lane O, 22 Nov 2026). Copilot CLI takes the same token.
         createProviderApiKeyAuthMethod({
@@ -121,13 +128,6 @@ export default definePluginEntry({
             groupHint: "A GitHub token",
           },
         }),
-        {
-          id: "device",
-          label: "GitHub device login",
-          hint: "Browser device-code flow",
-          kind: "device_code",
-          run: async (ctx) => await runGitHubCopilotAuth(ctx),
-        },
       ],
       // A GitHub Copilot account is in GitHub Copilot CLI's own account pool by itself, as a Claude sign-in is in Claude
       // Code's: a Copilot CLI session on Arc's account then runs on it through Arc's endpoint (lane M, 22 Nov 2026).

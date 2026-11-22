@@ -22,7 +22,8 @@ function account(extra: Record<string, unknown> = {}) {
 }
 
 function github(routes: { account?: Response; models?: Response }) {
-  return vi.fn(async (url: string) => {
+  return vi.fn(async (input: string | URL | Request) => {
+    const url = String(input);
     if (url === "https://api.github.com/copilot_internal/user") {
       return routes.account ?? reply(200, account());
     }

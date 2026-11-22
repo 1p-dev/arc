@@ -10,6 +10,17 @@
   "providerAuthChoices": [
     {
       "provider": "github-copilot",
+      "method": "device",
+      "kind": "device_code",
+      "choiceId": "github-copilot",
+      "choiceLabel": "GitHub Copilot",
+      "choiceHint": "Device login with your GitHub account",
+      "groupId": "copilot",
+      "groupLabel": "Copilot",
+      "groupHint": "GitHub + local proxy"
+    },
+    {
+      "provider": "github-copilot",
       "method": "token",
       "kind": "api_key",
       "choiceId": "github-copilot-token",
@@ -21,17 +32,6 @@
       "cliFlag": "--github-copilot-token",
       "cliOption": "--github-copilot-token <token>",
       "cliDescription": "GitHub fine-grained token with the Copilot Requests permission"
-    },
-    {
-      "provider": "github-copilot",
-      "method": "device",
-      "kind": "device_code",
-      "choiceId": "github-copilot",
-      "choiceLabel": "GitHub Copilot",
-      "choiceHint": "Device login with your GitHub account",
-      "groupId": "copilot",
-      "groupLabel": "Copilot",
-      "groupHint": "GitHub + local proxy"
     }
   ],
   "configSchema": {

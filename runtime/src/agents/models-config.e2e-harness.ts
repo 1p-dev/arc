@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, vi } from "vitest";
+import { forgetCopilotApiHosts } from "../../extensions/github-copilot/api-host.js";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
 import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -142,8 +143,12 @@ export async function withUnsetCopilotTokenEnv<T>(fn: () => Promise<T>): Promise
 /** The host GitHub's account read names in these tests (one of GitHub's Copilot hosts, as the extension requires). */
 export const COPILOT_TEST_API_BASE_URL = "https://api.business.githubcopilot.com";
 
-/** GitHub's account read answering with the account's API host (`extensions/github-copilot/api-host.ts`). */
+/**
+ * GitHub's account read answering with the account's API host (`extensions/github-copilot/api-host.ts`). The host it
+ * remembers per token is forgotten first, so each test reads it again.
+ */
 export function mockCopilotAccountRead(): MockFn {
+  forgetCopilotApiHosts();
   const fetchMock = vi.fn().mockResolvedValue({
     ok: true,
     status: 200,
