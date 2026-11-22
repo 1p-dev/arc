@@ -102,7 +102,7 @@ This is the opposite of Step 3. A harness (Claude Code, Codex, Kimi Code, OpenCo
 - else the **catalogue's recommended coding model** for the harness's provider, for subscription-billed harnesses (Claude Code, Codex), translated to the harness's own id (a bare Codex model id plus a separate high-reasoning option, or Claude `opus`);
 - if the harness rejects the id, it falls back to its own default.
 
-To change a running session's model, use the chat's model picker or `/acp model`, which Arc sends to the adapter as an ACP config option. A harness can only use models its account has. Do not encode Codex reasoning effort in the model id; current adapters take it as a separate session option.
+To change a running session's model or effort, use the chat's model picker, or `/model` and `/think` typed in its chat, which Arc sends to the adapter as ACP config options at its next turn. A harness can only use models its account has, and only the effort levels its harness takes for the model; one that takes none (Gemini CLI) shows no effort. Do not encode Codex reasoning effort in the model id; current adapters take it as a separate session option.
 
 ## Harness setup is one-time — record it ready, don't re-run it
 

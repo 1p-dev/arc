@@ -6,13 +6,8 @@ import { isManagerRole } from "../../sessions/session-role.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
 import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
 import { harnessTeammateStartRefusal, sessionMayStartHarness } from "../harness-permissions/index.js";
-import { modelKey } from "../model-key.js";
-import {
-  formatNotRoutablePinRefusal,
-  resolveAgentNotRoutablePinRefusal,
-  resolveRefFromTool,
-  spendAgentNotRoutablePinGrant,
-} from "../model-pin-approval.js";
+import { harnessChatModels } from "../harness-chat-model/chat-models.js";
+import { chooseHarnessChatSettings, type HarnessPinGate } from "../harness-chat-model/write.js";
 import { isTurnFromInside } from "../pins/turn-from-inside.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
 import {
@@ -41,19 +36,22 @@ import type { AgentChatRuntimeOptions } from "./target.js";
  *
  * Who may start one is the harness rules' (`agents/harness-permissions/`): a
  * turn from inside the installation, by an agent whose tools include coding
- * harnesses. A model named for it is a pin on the harness, so it is allowed as
- * a teammate start's is: the manager's arc brief counts as being told
- * (`tools/teammate-outside-routing.ts`, through the one gate,
+ * harnesses. A model and an effort named for it pass the check every change of
+ * a harness chat's passes (`harness-chat-model/write.ts`
+ * `chooseHarnessChatSettings`): the model one of the agent's list, the effort
+ * one of the levels that model takes, and the model a pin on the harness, so
+ * it is allowed as a teammate start's is: the manager's arc brief counts as
+ * being told (`tools/teammate-outside-routing.ts`, through the one gate,
  * `agents/agent-model-choice.ts`), and the pin writer's own check decides
- * (`agents/model-pin-approval.ts`).
+ * (`agents/model-pin-approval.ts`), its one yes spent before the start, so two
+ * starts at once cannot share it. Its first session starts with them.
  */
 
 /** What a harness agent's start cannot take, and why, in the sentence the refusal gives. */
 const NOT_FOR_A_HARNESS: Record<string, string> = {
   skills: "a harness loads no Arc skills; name what it must read in message",
   tools: "a harness brings its own tools",
-  auto: "a harness's model is its harness route's, or the one you name with model",
-  effort: "a harness's effort is the level on its harness route",
+  auto: "a harness's model is its agent's default, or the one you name with model",
   pinnedFiles: "a harness cannot hold pins; name the files it must read in message, by absolute path",
   pinnedText: "a harness cannot hold pins; put the text in message",
   compaction: "a harness compacts its own context",
@@ -73,6 +71,10 @@ export type StartHarnessDeps = {
   };
   /** The `keys` check and the record of them on the new session; the real ones when left out. */
   harnessKeys?: { resolve: HarnessStartKeys; write: typeof writeHarnessKeys; record?: HarnessKeyStartRecord };
+  /** The models and efforts the agent's new chat may use; `harnessChatModels` when left out. */
+  models?: typeof harnessChatModels;
+  /** The operator's rules on models kept out of automatic use; the routing store's when left out. */
+  pinGate?: HarnessPinGate;
 };
 
 const DEFAULT_DEPS: StartHarnessDeps = {
@@ -104,6 +106,8 @@ type HarnessStartSubject = {
   home: string;
   start: string;
   machine: string | null;
+  /** Its agent's default effort, which a start that names none starts on where its model takes it. */
+  defaultEffort: string | null;
 };
 
 function readSubject(
@@ -118,8 +122,19 @@ function readSubject(
   if (target.kind === "refused") {
     return no(refuse(target.error));
   }
-  const { agentId: id, harness, home, cwd, machine } = target.target;
-  return { ok: true, subject: { agentId: id, harness, folder, home, start: cwd, machine: machine?.name ?? null } };
+  const { agentId: id, harness, home, cwd, machine, row } = target.target;
+  return {
+    ok: true,
+    subject: {
+      agentId: id,
+      harness,
+      folder,
+      home,
+      start: cwd,
+      machine: machine?.name ?? null,
+      defaultEffort: row.effort,
+    },
+  };
 }
 
 /**
@@ -207,11 +222,15 @@ export async function startHarnessTeammate(
   const harnessKeys = keys.ok ? keys.keys : [];
 
   const namedModel = readText(args.model);
+  const namedEffort = readText(args.effort);
   const label = readText(args.label);
   const start = async (): Promise<Answer> => {
-    const model = namedModel ? takeHarnessModel(namedModel, cfg) : undefined;
-    if (model && !model.ok) {
-      return refuse(model.error);
+    const settings =
+      namedModel || namedEffort || subject.defaultEffort
+        ? await chooseStartSettings({ subject, cfg, model: namedModel, effort: namedEffort }, deps)
+        : { ok: true as const };
+    if (!settings.ok) {
+      return refuse(settings.error);
     }
     const spawned = await deps.spawn(
       {
@@ -221,7 +240,8 @@ export async function startHarnessTeammate(
         ...(label ? { label } : {}),
         ...(readText(args.title) ? { title: readText(args.title) } : {}),
         ...(readText(args.description) ? { description: readText(args.description) } : {}),
-        ...(model?.ok ? { model: model.model } : {}),
+        ...(settings.model ? { model: settings.model } : {}),
+        ...(settings.effort ? { effort: settings.effort } : {}),
       },
       {
         agentSessionKey: starterKey,
@@ -253,6 +273,8 @@ export async function startHarnessTeammate(
       harness,
       ...startedWhere(subject),
       ...(label ? { label } : {}),
+      ...(settings.model ? { model: settings.model } : {}),
+      ...(settings.effort ? { effort: settings.effort } : {}),
       ...(placed.team ? { arcDivision: placed.team } : {}),
       ...(placed.role ? { role: placed.role } : {}),
       ...(harnessKeys.length > 0
@@ -274,26 +296,36 @@ export async function startHarnessTeammate(
 }
 
 /**
- * The model a harness is started on, read and allowed as the pin writer
- * allows an agent's pin: one the one rule lets run by itself, or one the
- * operator said yes to (a card, or the told start's grant). The yes is spent
- * before the start, so two starts at once cannot share it.
+ * The model and effort a harness agent's start names, checked as every change of its chats' is
+ * (`chooseHarnessChatSettings`), against the list its new chat would offer: the model one of its list and allowed as
+ * the pin writer allows an agent's pin (one the one rule lets run by itself, or one the operator said yes to, a card or
+ * the told start's grant), the effort one of the levels that model takes. A start that names no effort starts on its
+ * agent's default where the model takes it. The yes is spent here, before the start, so two starts at once cannot
+ * share it.
  */
-export function takeHarnessModel(
-  raw: string,
-  cfg?: PlayerOneConfig,
-): { ok: true; model: string } | { ok: false; error: string } {
-  const ref = resolveRefFromTool(raw, cfg);
-  if (!ref) {
-    return { ok: false, error: `model "${raw}" names no model: write it as provider/model.` };
+async function chooseStartSettings(
+  params: { subject: HarnessStartSubject; cfg: PlayerOneConfig; model: string; effort: string },
+  deps: StartHarnessDeps,
+): Promise<{ ok: true; model?: string; effort?: string } | { ok: false; error: string }> {
+  const sessionKey = `agent:${params.subject.agentId}:acp:start`;
+  const models = await (deps.models ?? harnessChatModels)({ cfg: params.cfg, sessionKey });
+  if (!models) {
+    return { ok: false, error: `${params.subject.agentId} runs on no coding harness this installation knows. Nothing was started.` };
   }
-  const refusal = resolveAgentNotRoutablePinRefusal(ref);
-  if (refusal) {
-    return { ok: false, error: refusal.message };
+  const choice = chooseHarnessChatSettings({
+    models,
+    ...(params.model ? { model: params.model } : {}),
+    effort: params.effort || null,
+    initiatedBy: "agent",
+    ...(deps.pinGate ? { gate: deps.pinGate } : {}),
+  });
+  if (choice.kind !== "chosen") {
+    const message = choice.kind === "refused" ? choice.message : choice.refusal.message;
+    return { ok: false, error: `${message} Nothing was started.` };
   }
-  const model = modelKey(ref.provider, ref.model);
-  if (!spendAgentNotRoutablePinGrant(ref)) {
-    return { ok: false, error: formatNotRoutablePinRefusal(model) };
-  }
-  return { ok: true, model };
+  return {
+    ok: true,
+    ...(typeof choice.ref === "string" ? { model: choice.ref } : {}),
+    ...(choice.effort ? { effort: choice.effort } : {}),
+  };
 }

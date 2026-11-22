@@ -1714,9 +1714,10 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                       trigger reading "GPT-6 Sol · High", one panel with the
                       models and the effort control; a bottom sheet on a phone.
                       A chat with a coding harness gets the same picker with
-                      its harness's models and no effort (its harness keeps
-                      that), once they are read, and no context gauge: a
-                      harness reports no usage of its own here. */}
+                      its harness's models and the effort levels each takes
+                      there (none where its harness takes no effort), once
+                      they are read, and no context gauge: a harness reports
+                      no usage of its own here. */}
                   {harnessChat ? (
                     harnessModels && (harnessModels.models.length > 0 || modelState?.effectiveModel) ? (
                       <ComposerModelControlsReveal ready={modelControlsReady}>

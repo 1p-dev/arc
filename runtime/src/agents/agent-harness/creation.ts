@@ -26,6 +26,7 @@ import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../conf
 import { resolveMcpServerSelection } from "../../config/mcp-selection.js";
 import { LOCAL_MACHINE_NAME, type MachineRecord } from "../../machines/types.js";
 import { planProfiledCreation, type ProfiledCreationPlan } from "../agent-profiles/creation.js";
+import { harnessDefaultEffortRefusal } from "../harness-chat-model/chat-efforts.js";
 import { HARNESS_MODEL_REF } from "../harness-chat-model/model-ref.js";
 import {
   type HarnessCreator,
@@ -89,7 +90,17 @@ function isRefusal(value: unknown): value is HarnessCreationRefusal {
   return typeof value === "object" && value !== null && (value as { ok?: unknown }).ok === false;
 }
 
-const KNOWN_FIELDS = new Set(["name", "machine", "account", "reach", "readOnly", "model", "models", "mcpServers"]);
+const KNOWN_FIELDS = new Set([
+  "name",
+  "machine",
+  "account",
+  "reach",
+  "readOnly",
+  "model",
+  "models",
+  "effort",
+  "mcpServers",
+]);
 
 /** Whether a harness has a read-only flag: its definition says so (decision 18). */
 export function harnessHasReadOnly(harness: HarnessId): boolean {
@@ -176,6 +187,16 @@ export function parseHarnessBlock(
   if (model !== null && models.length > 0 && !models.includes(model)) {
     return refuse("invalid_harness", "harness.model is one of harness.models when you give both.");
   }
+  const effort = block.effort === undefined || block.effort === null ? null : block.effort;
+  if (effort !== null) {
+    const why =
+      typeof effort === "string"
+        ? harnessDefaultEffortRefusal(harnessDefinition(harness), effort)
+        : "harness.effort is one level, written as one word, such as high.";
+    if (why) {
+      return refuse("invalid_harness", why);
+    }
+  }
   const mcpServers = readNames(
     block.mcpServers,
     MAX_SERVERS,
@@ -194,7 +215,7 @@ export function parseHarnessBlock(
   }
   return {
     ok: true,
-    row: { harness, machine, account, reach, readOnly, model, models, mcpServers },
+    row: { harness, machine, account, reach, readOnly, model, models, mcpServers, effort: effort as string | null },
   };
 }
 

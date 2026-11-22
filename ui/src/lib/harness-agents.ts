@@ -31,6 +31,8 @@ export type AgentHarness = {
   model: string | null;
   models: string[];
   mcpServers: string[];
+  /** Its default reasoning effort, in its harness's own words, or null for its harness's own. */
+  effort: string | null;
 };
 
 /**
@@ -66,6 +68,7 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
     model: typeof row.model === "string" ? row.model : null,
     models: names(row.models),
     mcpServers: names(row.mcpServers),
+    effort: typeof row.effort === "string" && row.effort ? row.effort : null,
   };
 }
 

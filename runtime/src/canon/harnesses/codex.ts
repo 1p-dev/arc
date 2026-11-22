@@ -14,7 +14,8 @@ export const CODEX_ACP_VERSION = "1.13.1";
 /**
  * The id codex-acp gives its effort option. ACP names effort by its config option category, `thought_level`, and
  * codex-acp advertises its effort option as `reasoning_effort` in that category (src/ModelConfigOption.ts,
- * REASONING_EFFORT_CONFIG_ID), answering any id it does not know with JSON-RPC -32602 "Invalid params".
+ * REASONING_EFFORT_CONFIG_ID, `createReasoningEffortConfigOption`: the model's supported efforts), answering any id it
+ * does not know with JSON-RPC -32602 "Invalid params".
  */
 export const CODEX_ACP_EFFORT_CONFIG_ID = "reasoning_effort";
 
@@ -46,8 +47,6 @@ export const CODEX_HARNESS = {
   acp: {
     command: `npx -y ${ADAPTER.package}@${ADAPTER.version}`,
     adapter: ADAPTER,
-    effortOptionId: CODEX_ACP_EFFORT_CONFIG_ID,
-    defaultEffort: "high",
     linuxDefaultMode: "agent-full-access",
     process: "per-session",
     bundledCli: { version: "0.156.1", overrideEnv: "CODEX_PATH" },
@@ -65,6 +64,16 @@ export const CODEX_HARNESS = {
   provider: "openai-codex",
   endpoint: { surface: "openai", wire: "responses", settingsProvider: "p1", models: { kind: "served-id" } },
   models: { control: { kind: "bare-without-effort" } },
+  // Lane F saw low to ultra for GPT-6 on its own login, held mid-session; a served model's are its catalogue row's
+  // (`agents/harnesses/codex-model-catalog.ts`). High, the platform's resting effort for autonomous work, unless the
+  // chat, the agent or its route names one.
+  effort: {
+    via: "acp-option",
+    id: CODEX_ACP_EFFORT_CONFIG_ID,
+    levels: ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
+    throughEndpoint: true,
+    default: "high",
+  },
   settings: { homeEnv: "CODEX_HOME", configEnv: "CODEX_CONFIG" },
   systemPrompt: { via: "config", key: "developer_instructions" },
   systemPromptFirstStartOnly: true,

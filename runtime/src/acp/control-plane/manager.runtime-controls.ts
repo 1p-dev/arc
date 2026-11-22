@@ -6,7 +6,7 @@ import {
   resolveHarnessRoute,
 } from "../../agents/harness-model.js";
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
-import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { HARNESS_EFFORT_CATEGORY, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -216,13 +216,15 @@ export async function applyManagerRuntimeControls(params: {
   // refused control the session set aborts the turn.
   let defaultedMode = false;
   const defaultedConfigKeys = new Set<string>();
-  // The defaults a harness's definition names (`acp.defaultEffort`, `acp.linuxDefaultMode`): Codex's effort, high,
+  // The defaults a harness's definition names (`effort.default`, `acp.linuxDefaultMode`): Codex's effort, high,
   // the platform's resting effort for autonomous work unless the routed entry names one, and its no-inner-sandbox mode
   // on Linux, since its own sandbox (bubblewrap) cannot start in a tenant's container (lane F, 21 Nov 2026). Effort is
   // sent under its ACP category, which the backend maps to the adapter's own option id; it stays apart from the model
   // id. An explicit per-session setting always wins.
-  const harnessAcp = harnessDefinitionOf(params.meta.agent)?.acp;
-  if (harnessAcp?.defaultEffort) {
+  const definition = harnessDefinitionOf(params.meta.agent);
+  const harnessAcp = definition?.acp;
+  const effortDefault = definition?.effort.via === "acp-option" ? definition.effort.default : undefined;
+  if (effortDefault) {
     const extras = options.backendExtras ?? {};
     const hasExplicitEffort = ["thought_level", "reasoning_effort", "effort"].some(
       (key) => normalizeText(extras[key]) !== undefined,
@@ -230,9 +232,9 @@ export async function applyManagerRuntimeControls(params: {
     if (!hasExplicitEffort) {
       options = {
         ...options,
-        backendExtras: { ...extras, thought_level: routedThinking ?? harnessAcp.defaultEffort },
+        backendExtras: { ...extras, [HARNESS_EFFORT_CATEGORY]: routedThinking ?? effortDefault },
       };
-      defaultedConfigKeys.add("thought_level");
+      defaultedConfigKeys.add(HARNESS_EFFORT_CATEGORY);
     }
   }
   if (harnessAcp?.linuxDefaultMode && !normalizeText(options.runtimeMode) && platform === "linux") {
@@ -352,7 +354,10 @@ export async function applyManagerRuntimeControls(params: {
               });
               continue;
             }
-            if (defaultedConfigKeys.has(key) && isRefusedControl(err)) {
+            // An effort the harness refuses, the session's own included, keeps the harness's own and the turn runs:
+            // a chat's level is checked against what its model offers (`agents/harness-chat-model/`), and a session
+            // whose model changed under it must not lose its turns for an effort its new model lacks.
+            if ((defaultedConfigKeys.has(key) || key === HARNESS_EFFORT_CATEGORY) && isRefusedControl(err)) {
               // Not sent again while the controls stay the same: the
               // signature below is stored as for an accepted one.
               log.warn("harness refused the default for a config option; keeping its own", {

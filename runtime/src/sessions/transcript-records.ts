@@ -10,8 +10,10 @@ export type TranscriptSeqEntryKind = "message" | "compaction" | "model_change" |
 
 export const INBOUND_CONTEXT_CUSTOM_TYPE = "player-one.inbound_context";
 export const MID_TURN_MESSAGE_CUSTOM_TYPE = "player-one.mid_turn_message";
-const MODEL_SNAPSHOT_CUSTOM_TYPE = "model-snapshot";
-const THINKING_SNAPSHOT_CUSTOM_TYPE = "thinking-snapshot";
+/** The custom record a run writes when the model it runs on changes; the chat draws its divider from it. */
+export const MODEL_SNAPSHOT_CUSTOM_TYPE = "model-snapshot";
+/** Its twin for the effort a run runs at. */
+export const THINKING_SNAPSHOT_CUSTOM_TYPE = "thinking-snapshot";
 
 /** Is `customType` a mid-turn message's, as this build writes it or as an older build did? */
 export function isMidTurnMessageCustomType(customType: unknown): boolean {

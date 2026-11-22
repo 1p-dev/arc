@@ -38,6 +38,10 @@ export const OPENCODE_HARNESS = {
     models: { kind: "qualified", prefixed: true },
   },
   models: { control: { kind: "bare" } },
+  // Its `effort` option (`thought_level`) offers the session model's variants, and `default`, only for a model that
+  // has any (OpenCode 1.19.6's built-in ACP agent, read from its binary). So no level is known before a session lists
+  // them, and Arc's config for its endpoint gives its models no variants yet.
+  effort: { via: "acp-option", id: "effort", levels: [], throughEndpoint: false },
   settings: { contentEnv: "OPENCODE_CONFIG_CONTENT" },
   systemPrompt: { via: "first-prompt" },
   instructionFile: "AGENTS.md",

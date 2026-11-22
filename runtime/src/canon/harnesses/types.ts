@@ -121,6 +121,24 @@ export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by
 export type HarnessArcMcpRoute = "over-acp" | "stdio-bridge" | "http" | "settings-home" | "none";
 
 /**
+ * How a harness takes a reasoning effort, for its chats' picker (`agents/harness-chat-model/chat-models.ts`) and Arc's
+ * ACP client, which sends it (`acp/harness-client/runtime.ts`).
+ * - `acp-option`: a session config option in ACP's `thought_level` category (`session/set_config_option`), found by
+ *   that category once the session lists its options, and by `id` before then. `levels` is every value it takes,
+ *   lowest first, in the harness's own words. A chat offers the levels its model takes: on Arc's account the catalogue's
+ *   levels for the model that are among these, and only where `throughEndpoint` (a session through Arc's endpoint lists
+ *   no such option where Arc's settings for the harness name no model as reasoning); on its own login those the open
+ *   session lists, else these. `default` is the level Arc sets when nothing else names one.
+ * - `none`: it takes none, or none is known, and its chats offer no effort.
+ */
+/** ACP's config option category for reasoning effort, the key Arc names a session's effort by (`backendExtras`). */
+export const HARNESS_EFFORT_CATEGORY = "thought_level";
+
+export type HarnessEffort =
+  | { via: "acp-option"; id: string; levels: readonly string[]; throughEndpoint: boolean; default?: string }
+  | { via: "none" };
+
+/**
  * How a harness's ACP adapter holds sessions (lane F, 21 Nov 2026).
  * - `shared`: one adapter process serves many sessions, each with its own key, environment and instructions
  *   (Claude Code; each session still runs its own Claude Code process under it).
@@ -163,10 +181,6 @@ export type HarnessDefinition = {
     command: string;
     /** The adapter's npm package and version (an exact pin or a range) when the command runs one through npx. */
     adapter?: { package: string; version: string };
-    /** The config option id it takes effort under, where that is not the ACP category `thought_level`. */
-    effortOptionId?: string;
-    /** The effort Arc sets when nothing else named one. */
-    defaultEffort?: string;
     /** The session mode Arc sets on Linux when nothing else named one. */
     linuxDefaultMode?: string;
     /**
@@ -248,6 +262,8 @@ export type HarnessDefinition = {
     slots?: HarnessModelSlots;
   };
   models: { control: HarnessModelControlNaming };
+  /** How it takes a reasoning effort. */
+  effort: HarnessEffort;
   /**
    * The variable that moves its home, the one that carries its settings inline, and the one its adapter reads config
    * overrides from as JSON (Codex's `CODEX_CONFIG`, which carries `developer_instructions` for its process).

@@ -43,6 +43,8 @@ export type AgentHarnessRow = {
   model: string | null;
   /** The models it may use, from Arc's catalog. */
   models: string[];
+  /** The default reasoning effort, in its harness's own words, or null for its harness's own. */
+  effort: string | null;
   /** Names of `mcp.servers` entries it is given; Arc's own MCP is always given. */
   mcpServers: string[];
 };
@@ -57,9 +59,10 @@ type Row = {
   model: string | null;
   models_json: string;
   mcp_servers_json: string;
+  effort: string | null;
 };
 
-const COLUMNS = "agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json";
+const COLUMNS = "agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, effort";
 
 function isAccount(value: string): value is AgentHarnessAccount {
   return (HARNESS_ACCOUNTS as readonly string[]).includes(value);
@@ -93,6 +96,7 @@ function rowOf(row: Row | undefined): AgentHarnessRow | undefined {
     model: row.model || null,
     models: names(row.models_json),
     mcpServers: names(row.mcp_servers_json),
+    effort: row.effort || null,
   };
 }
 
@@ -131,7 +135,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
   await runPlayerOneDbWrite(() => {
     db.prepare(
       `INSERT INTO ${AGENT_HARNESS_TABLE} (${COLUMNS}, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(agent_id) DO UPDATE SET
          harness = excluded.harness,
          machine = excluded.machine,
@@ -141,6 +145,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
          model = excluded.model,
          models_json = excluded.models_json,
          mcp_servers_json = excluded.mcp_servers_json,
+         effort = excluded.effort,
          updated_at = excluded.updated_at`,
     ).run(
       key,
@@ -152,6 +157,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
       row.model,
       JSON.stringify(row.models),
       JSON.stringify(row.mcpServers),
+      row.effort,
       now,
       now,
     );
@@ -170,8 +176,8 @@ export function removeAgentHarness(agentId: string): void {
 /**
  * A new harness agent's row before anyone changes it: this instance, Arc's own
  * account (decision 7), its home and extra folders (decision 16), writes
- * allowed (decision 18), the harness's own default model and no MCP server
- * beyond Arc's.
+ * allowed (decision 18), the harness's own default model and effort, and no
+ * MCP server beyond Arc's.
  */
 export function defaultAgentHarnessRow(agentId: string, harness: HarnessId): AgentHarnessRow {
   return {
@@ -184,5 +190,6 @@ export function defaultAgentHarnessRow(agentId: string, harness: HarnessId): Age
     model: null,
     models: [],
     mcpServers: [],
+    effort: null,
   };
 }

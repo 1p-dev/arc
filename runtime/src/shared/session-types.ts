@@ -59,6 +59,8 @@ export type GatewayAgentHarness = {
   model: string | null;
   models: string[];
   mcpServers: string[];
+  /** Its default reasoning effort, in its harness's own words, or null for its harness's own. */
+  effort: string | null;
 };
 
 export type SessionsListResultBase<TDefaults, TRow> = {

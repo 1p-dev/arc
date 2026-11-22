@@ -81,6 +81,8 @@ export type SpawnAcpParams = {
   cwd?: string;
   /** The model the harness runs on, already checked by the caller; absent, its row's or its harness route's. */
   model?: string;
+  /** The effort it runs at, already checked by the caller; absent, its harness's own. */
+  effort?: string;
 };
 
 export type SpawnAcpContext = {
@@ -197,6 +199,7 @@ async function initializeAcpSpawnRuntime(params: {
   acpAgentId: string;
   cwd?: string;
   model?: string;
+  effort?: string;
 }): Promise<AcpSpawnInitializedRuntime> {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.targetAgentId,
@@ -227,6 +230,7 @@ async function initializeAcpSpawnRuntime(params: {
     mode: "persistent",
     cwd: params.cwd,
     ...(params.model ? { model: params.model } : {}),
+    ...(params.effort ? { effort: params.effort } : {}),
     backendId: params.cfg.acp?.backend,
   });
 
@@ -464,6 +468,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       acpAgentId,
       cwd: spawnCwd,
       model: requestedModel,
+      ...(params.effort ? { effort: params.effort } : {}),
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
     modelNotice = await spawnModelNotice(cfg, initializedSession.initialized);
