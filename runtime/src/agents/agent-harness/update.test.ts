@@ -306,3 +306,48 @@ describe("the agent tool's door", () => {
     expect(announce).not.toHaveBeenCalled();
   });
 });
+
+describe("a default or allowed model the account does not offer", () => {
+  const offeredModels = vi.fn(async () => ({
+    arc: ["anthropic/claude-opus-4-7", "anthropic/claude-sonnet-5"],
+    own: ["anthropic/claude-haiku-4-5"],
+  }));
+
+  it("is refused for the operator and an agent alike, naming what is offered, and writes nothing", async () => {
+    for (const editor of [OPERATOR, AGENT]) {
+      const { result, writes } = await change({ model: "anthropic/claude-haiku-4-5" }, editor, robin(), {
+        offeredModels,
+      });
+
+      expect(result).toMatchObject({ ok: false, error: "harness_model_not_offered" });
+      expect(result.ok ? "" : result.message).toContain(
+        "Offered: anthropic/claude-opus-4-7, anthropic/claude-sonnet-5.",
+      );
+      expect(writes).toEqual([]);
+    }
+  });
+
+  it("is judged on the account the row will have, so changing both at once is checked together", async () => {
+    const { result } = await change({ account: "own", model: "anthropic/claude-haiku-4-5" }, OPERATOR, robin(), {
+      offeredModels,
+    });
+
+    expect(result).toMatchObject({ ok: true, harness: { account: "own", model: "anthropic/claude-haiku-4-5" } });
+  });
+
+  it("checks only the models a change adds or sets, so a row holding one the account no longer serves can still change", async () => {
+    const holding = robin({ model: "anthropic/claude-gone", models: ["anthropic/claude-gone"] });
+
+    const asked = vi.fn(async () => ({ arc: ["anthropic/claude-opus-4-7"], own: [] }));
+    const { result } = await change({ readOnly: true }, OPERATOR, holding, { offeredModels: asked });
+
+    expect(result).toMatchObject({ ok: true, changed: ["readOnly"] });
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing where no list is wired, as in a caller that cannot say what is offered", async () => {
+    const { result } = await change({ model: "anthropic/anything" }, OPERATOR, robin());
+
+    expect(result).toMatchObject({ ok: true });
+  });
+});

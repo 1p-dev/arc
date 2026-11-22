@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
+import { createRequire } from "node:module";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
@@ -50,9 +51,28 @@ import { flowArchiveSegment } from "../../runtime/src/backup/pack.js";
 import {
   configureProjectAvatarStorage,
   installProjectAvatarImage,
+  readProjectAvatarImage,
 } from "../../runtime/src/projects/avatars.js";
 
-const PROJECT_WEBP = Buffer.from("RIFF\x04\x00\x00\x00WEBP", "binary");
+/**
+ * A real, small WebP: a project's picture is decoded and written again when it is installed, so a made-up header is
+ * refused. What the backup carries is the stored picture, read back with `storedProjectWebp`. `sharp` is the
+ * runtime's dependency, so it is resolved from the runtime's own manifest.
+ */
+let PROJECT_WEBP: Buffer;
+
+beforeAll(async () => {
+  const sharp = createRequire(new URL("../../runtime/package.json", import.meta.url))("sharp") as (input: {
+    create: { width: number; height: number; channels: 3; background: string };
+  }) => { webp(): { toBuffer(): Promise<Buffer> } };
+  PROJECT_WEBP = await sharp({ create: { width: 32, height: 32, channels: 3, background: "#4f46e5" } }).webp().toBuffer();
+});
+
+async function storedProjectWebp(): Promise<Buffer> {
+  const stored = await readProjectAvatarImage(DEFAULT_PROJECT_ID);
+  if (!stored) throw new Error("the project picture was not stored");
+  return stored;
+}
 
 let directory = "";
 let workspaceRoot = "";
@@ -297,7 +317,7 @@ describe("Memory Space and contact-list backup", () => {
     );
     expect(exportedProject).toMatchObject({
       avatar: { kind: "image" },
-      avatarAsset: { bytes: PROJECT_WEBP.length },
+      avatarAsset: { bytes: (await storedProjectWebp()).length },
     });
     expect(manifest.memberships).toContainEqual(
       expect.objectContaining({ entityType: "memory", sourceEntityId: "research", access: "manage" }),
@@ -307,7 +327,7 @@ describe("Memory Space and contact-list backup", () => {
     ]);
     expect(nodeFs.readFileSync(
       nodePath.join(importExtractDir(importId), exportedProject!.avatarAsset!.path),
-    )).toEqual(PROJECT_WEBP);
+    )).toEqual(await storedProjectWebp());
     expect(nodeFs.readFileSync(nodePath.join(staging, "manifest.json"), "utf-8"))
       .not.toContain("FOLD_TOKEN");
     expect(nodeFs.readFileSync(

@@ -29,7 +29,7 @@ import type { SectionWrittenAtCreation } from "../agent-record/plugin-state-sect
 import { settleNewAgentRecord } from "../agent-record/settle.js";
 // `persistAgentProfile` was the seam's name for this; the runtime calls it
 // by its own.
-import { writeAgentProfile } from "../agent-registry.js";
+import { genericProfileStrengths, writeAgentProfile } from "../agent-registry.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { setAgentOwner } from "../sandbox/ownership.js";
 import {
@@ -621,7 +621,7 @@ export function createAgentCreateTool(
           domain,
           role: "worker",
           capabilities: [`${domain}-specialist`],
-          strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
+          strengths: strengths ?? description ?? genericProfileStrengths(domain),
           antiPatterns: [],
           ...(resolvedSearchKeywords.length > 0 ? { searchKeywords: resolvedSearchKeywords } : {}),
           preloadSkills: resolvedPreloadSkills,

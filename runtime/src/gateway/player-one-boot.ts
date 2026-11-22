@@ -322,7 +322,8 @@ export function runPlayerOneBootSequence({
         // that lands during the imports or the reads ends the pass there,
         // rather than after it has read and listed everything for nothing.
         signal.throwIfAborted();
-        const { listPersistedAgentProfiles, writeAgentProfile } = await import("../agents/agent-registry.js");
+        const { genericProfileStrengths, listPersistedAgentProfiles, writeAgentProfile } =
+          await import("../agents/agent-registry.js");
         const { BUILTIN_PROFILES } = await import("../agents/registry/builtin-profiles.js");
         signal.throwIfAborted();
 
@@ -376,7 +377,7 @@ export function runPlayerOneBootSequence({
             domain,
             role: "worker" as const,
             capabilities: [`${domain}-specialist`],
-            strengths: `Specialist in ${domain} tasks.`,
+            strengths: genericProfileStrengths(domain),
             antiPatterns: [] as string[],
             preloadSkills: preloadMap[entry.id] ?? [],
           };

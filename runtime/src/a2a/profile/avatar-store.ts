@@ -14,9 +14,9 @@
  * A LEAF, DELIBERATELY. `gateway/session-utils.ts` builds the roster's avatar
  * URLs on every `agents.list`, so it has to be able to ask this module whether
  * a file exists without dragging the A2A store, the database or anything else
- * into that graph. Nothing here imports beyond `node:fs`, `node:path` and the
- * canon path resolver, and `plugin-graph-budget.test.ts` is what keeps it that
- * way.
+ * into that graph. Nothing here imports beyond `node:fs`, `node:path`, the
+ * canon path resolver and `agents/avatar-cache.ts` (itself a leaf), and
+ * `plugin-graph-budget.test.ts` is what keeps it that way.
  *
  * THE PATH GOES THROUGH THE CANON RESOLVER, because AGENTS.md says every path
  * does: the state directory is `/data/state` on k8s and somewhere under the
@@ -41,6 +41,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { AVATAR_OPEN_FLAGS } from "../../agents/avatar-cache.js";
 import { playerOneStatePath, isWithin } from "../../canon/paths.js";
 
 /** Under the state dir, beside the other A2A state. */
@@ -186,16 +187,34 @@ export function findA2aSharedAvatar(key: string): A2aSharedAvatarFile | null {
     if (!filePath) {
       continue;
     }
-    try {
-      const stat = fs.statSync(filePath);
-      if (stat.isFile()) {
-        return { filePath, contentType: type.contentType, modifiedMs: stat.mtimeMs, size: stat.size };
-      }
-    } catch {
-      // Not this extension.
+    const stat = statRegularFileSync(filePath);
+    if (stat) {
+      return { filePath, contentType: type.contentType, modifiedMs: stat.mtimeMs, size: stat.size };
     }
   }
   return null;
+}
+
+/**
+ * The stat of a plain file, opened once and never through a link, or null. A
+ * link at `<key>.<ext>` (planted, or left by a restore) is not followed to a
+ * file elsewhere, a folder or a pipe is no picture, and the answer is the
+ * opened file's own, so nothing is checked by path and then read by path.
+ */
+function statRegularFileSync(filePath: string): fs.Stats | null {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(filePath, AVATAR_OPEN_FLAGS);
+    const stat = fs.fstatSync(fd);
+    return stat.isFile() ? stat : null;
+  } catch {
+    // Not this extension, or not a plain file.
+    return null;
+  } finally {
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+    }
+  }
 }
 
 /**

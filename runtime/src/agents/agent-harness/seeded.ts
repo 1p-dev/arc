@@ -24,3 +24,11 @@ export const SEEDED_HARNESS_AGENTS: readonly SeededHarnessAgent[] = [
 export function isSeededHarnessAgentId(agentId: string): boolean {
   return SEEDED_HARNESS_AGENTS.some((seed) => seed.agentId === agentId);
 }
+
+/**
+ * Whether a harness row is one of the two seeded agents: the id AND the harness it was seeded on. An ordinary agent
+ * that took a seeded id, on another harness, is not.
+ */
+export function isSeededHarnessRow(row: { agentId: string; harness: string }): boolean {
+  return SEEDED_HARNESS_AGENTS.some((seed) => seed.agentId === row.agentId && seed.harness === row.harness);
+}

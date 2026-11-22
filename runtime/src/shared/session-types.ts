@@ -39,6 +39,12 @@ export type GatewayAgentRow = {
 /** What the roster says of a harness agent's harness (plan `harness-agents`, part 2). */
 export type GatewayAgentHarness = {
   id: string;
+  /** The harness's name as the pages say it (`Claude Code`), from its definition; the id for one Arc does not define. */
+  displayName: string;
+  /** Where the UI serves the harness's mark from, from its definition; absent for a harness with none. */
+  logo?: string;
+  /** One of the two agents every installation has (`claude`, `codex`), which cannot be deleted. */
+  seeded: boolean;
   machine: string | null;
   /**
    * Its home on this installation, absolute: where its sessions start, and
