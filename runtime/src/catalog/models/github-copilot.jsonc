@@ -26,8 +26,8 @@
 // GitHub AI Credits at the per-token rates shown in the pricing tables" (rates page; 1 AI credit = $0.01). An
 // interaction draws the allowance at those same per-token rates, so each row's `cost` carries its rate from the rates
 // page (read 2026-09-25): its cost grade then says how fast the row spends the allowance, and a pick by need prefers
-// the row that draws fewest credits. Each row's context window is its default tier's prompt limit, so the
-// long-context rates never apply. Every account is on a plan (`plan: "always"`), so a turn is still recorded at $0 (ruling, 2026-09-24),
+// the row that draws fewest credits. Each row's context window leaves room for its default tier's prompt limit and no
+// more, so the long-context rates never apply. Every account is on a plan (`plan: "always"`), so a turn is still recorded at $0 (ruling, 2026-09-24),
 // and the account note says what happens past the allowance.
 //
 // Premium-request multipliers are not carried: "On June 1, 2026, GitHub moved to usage-based billing. The model
@@ -38,9 +38,12 @@
 //
 // Limits, from the API's model list (22 Nov 2026), which gives each model a context window, a prompt limit, an output
 // limit and its prices in two tiers where it has two (a default tier up to a prompt size, then long context):
-//   contextWindow: the default tier's prompt limit (200K for Claude and Gemini, 272K for GPT), so the row's cost, the
-//     default tier's, holds for every request; one tier only (Kimi K3) gives its prompt limit. The 1M windows past
-//     that bill at the long-context rates, which no row carries.
+//   contextWindow: the default tier's prompt limit (200K for Claude and Gemini, 272K for GPT; one tier only, Kimi K3
+//     and GPT-4.1, its prompt limit) plus the output limit, within the list's window. A row's context window holds its
+//     prompt and its output, as on every provider here, so a prompt fills at most the default tier and the row's cost,
+//     the default tier's, holds for every request. The 1M windows past that bill at the long-context rates, which no
+//     row carries. (Until lane O's live check on 22 Nov 2026 the window was the prompt limit alone, so a harness on
+//     GPT-4.1 was given 47,616 prompt tokens where Copilot takes 64,000, and Copilot CLI refused to start a turn.)
 //   maxTokens: the list's output limit.
 //
 // Wire: GitHub documents no API. Each family runs on the endpoint the provider path used for it until now (pi-ai's
@@ -138,7 +141,7 @@
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image"],
-      "contextWindow": 200000,
+      "contextWindow": 328000,
       "maxTokens": 128000,
       "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
       // Anthropic's row's grades (an estimate there: no independent timing yet); the timing is borrowed.
@@ -172,7 +175,7 @@
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image"],
-      "contextWindow": 200000,
+      "contextWindow": 328000,
       "maxTokens": 128000,
       "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 10, Claude Opus 5.5 high (adaptive) index 53.6;
@@ -211,7 +214,7 @@
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
-      "contextWindow": 200000,
+      "contextWindow": 264000,
       "maxTokens": 64000,
       "cost": { "input": 10, "output": 50, "cacheRead": 0.25, "cacheWrite": 12.5 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 9, Claude Fable 5.1 high (adaptive) index 51.2;
@@ -244,7 +247,7 @@
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
-      "contextWindow": 272000,
+      "contextWindow": 400000,
       "maxTokens": 128000,
       "cost": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 9, GPT-6 Astra high index 50.9; speed 4 at low,
@@ -269,7 +272,7 @@
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
-      "contextWindow": 272000,
+      "contextWindow": 400000,
       "maxTokens": 128000,
       "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, GPT-6 Sol high index 42.8; speed 5 at low,
@@ -294,7 +297,7 @@
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
-      "contextWindow": 272000,
+      "contextWindow": 400000,
       "maxTokens": 128000,
       "cost": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-6 Luna high index 32.1; speed 6 at low,
@@ -322,7 +325,7 @@
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
-      "contextWindow": 272000,
+      "contextWindow": 400000,
       "maxTokens": 128000,
       "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
       // No Artificial Analysis measurement yet (we hold no API key for it), so both grades are estimates, read
@@ -351,7 +354,7 @@
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
-      "contextWindow": 200000,
+      "contextWindow": 265536,
       "maxTokens": 65536,
       // GitHub's promotional rate, "through December 31, 2026" (rates page, read 2026-09-25). Revisit then, and carry
       // the standard rate GitHub publishes in its place.
@@ -383,7 +386,7 @@
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
-      "contextWindow": 200000,
+      "contextWindow": 265536,
       "maxTokens": 65536,
       // GitHub's promotional rate, "until December 1, 2026" (rates page, read 2026-11-12). Revisit on 2026-12-01 and carry
       // the standard rate GitHub publishes in its place (Google's own is $4/$20, $0.20 cached).
@@ -415,7 +418,7 @@
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
-      "contextWindow": 917504,
+      "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 0 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, Kimi K3 max index 43.6; speed 0 at its own
@@ -446,7 +449,7 @@
       "api": "openai-completions",
       "reasoning": false,
       "input": ["text", "image"],
-      "contextWindow": 64000,
+      "contextWindow": 80384,
       "maxTokens": 16384,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
       // Grades: power 3, an estimate. Artificial Analysis no longer scores GPT-4.1 (its page shows no Intelligence Index

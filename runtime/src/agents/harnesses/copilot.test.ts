@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import { harnessEndpointHome } from "./endpoint-home.js";
 import { harnessEndpointModelValue, harnessEndpointSpawn } from "./endpoint.js";
 import { harnessBehaviour } from "./index.js";
@@ -65,6 +66,26 @@ describe("a routed GitHub Copilot CLI", () => {
 
   it("goes through no endpoint for a session the gateway handed no OpenAI surface", () => {
     expect(harnessEndpointSpawn("copilot", { ...ACCESS, endpoints: {} })).toBeUndefined();
+  });
+});
+
+// Lane O's live check, 22 Nov 2026: on Copilot Free, GPT-4.1 is the one model the API serves, and its row's window was
+// the prompt limit alone, so Copilot CLI was given 47,616 prompt tokens, too few for its own and Arc's tools, and
+// refused to start a turn. Copilot's model list gives GPT-4.1 a 64,000-token prompt and a 16,384-token output.
+describe("GitHub Copilot CLI on a GitHub Copilot account's GPT-4.1", () => {
+  it("is given the whole prompt GitHub serves GPT-4.1 with", () => {
+    const { row } = realCatalogue.all().find((handle) => handle.ref === "github-copilot/gpt-4.1")!;
+    const access = {
+      ...ACCESS,
+      models: {
+        main: "gpt-4.1",
+        provider: "github-copilot",
+        served: [{ id: "gpt-4.1", names: {}, contextWindow: row.contextWindow, maxTokens: row.maxTokens }], // secret-scan-ok: a model's token limits, no secret
+      },
+    };
+    const environment = harnessEndpointSpawn("copilot", access)?.environment;
+    expect(environment?.COPILOT_PROVIDER_MAX_PROMPT_TOKENS).toBe("64000");
+    expect(environment?.COPILOT_PROVIDER_MAX_OUTPUT_TOKENS).toBe("16384");
   });
 });
 
