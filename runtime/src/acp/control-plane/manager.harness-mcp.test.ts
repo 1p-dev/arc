@@ -734,9 +734,11 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
 
     expect(sent[0]).not.toContain("Your manager is");
     expect(sent[0]).not.toContain("manager_respond");
-    expect(sent[0]?.endsWith(`\n\n---\n\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n${HARNESS_JOURNAL_SEARCH_BRIEF}\n\nfix the test`)).toBe(
-      true,
-    );
+    expect(
+      sent[0]?.endsWith(
+        `\n\n---\n\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n${HARNESS_JOURNAL_SEARCH_BRIEF}\n\nfix the test`,
+      ),
+    ).toBe(true);
   });
 });
 

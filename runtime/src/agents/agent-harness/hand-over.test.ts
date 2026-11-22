@@ -2,13 +2,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  HARNESS_JOURNAL_SEARCH_BRIEF,
+  OPERATOR_MAY_NOT_BE_WATCHING_BRIEF,
+} from "../../acp/control-plane/harness-mcp.js";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import { resolveAllAgentsFilePath, resolveHarnessAgentsFilePath } from "../../instructions/store.js";
 import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
-import { HARNESS_JOURNAL_SEARCH_BRIEF, OPERATOR_MAY_NOT_BE_WATCHING_BRIEF } from "../../acp/control-plane/harness-mcp.js";
-import { buildHarnessHandOver, harnessAgentFirstPromptBrief, type HarnessHandOverDeps } from "./hand-over.js";
 import { harnessSessionBrief } from "./hand-over-session.js";
+import { buildHarnessHandOver, harnessAgentFirstPromptBrief, type HarnessHandOverDeps } from "./hand-over.js";
 import { DEFAULT_HARNESS_PRACTICES } from "./practices.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 

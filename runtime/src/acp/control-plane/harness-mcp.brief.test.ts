@@ -50,7 +50,9 @@ describe("a harness session's first prompt", () => {
   it("leads a chat with no manager too, ahead of that a turn is its whole run and that it has no one to report to", () => {
     expect(
       withHarnessFirstPromptBrief("Hello.", { handOver: HAND_OVER, managerName: undefined, connected: true }),
-    ).toBe(`${HAND_OVER}\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n${HARNESS_JOURNAL_SEARCH_BRIEF}\n\nHello.`);
+    ).toBe(
+      `${HAND_OVER}\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n${HARNESS_JOURNAL_SEARCH_BRIEF}\n\nHello.`,
+    );
     // Not connected: nothing about the MCP's tools, and that its reply is its report.
     expect(
       withHarnessFirstPromptBrief("Hello.", { handOver: HAND_OVER, managerName: undefined, connected: false }),

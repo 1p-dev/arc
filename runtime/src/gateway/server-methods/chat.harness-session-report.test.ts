@@ -311,7 +311,9 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
   async function reportThenAnswer(turn?: Parameters<typeof holdHarnessTurnOrigin>[0]["origin"]) {
     await writeHarnessSession(STARTER, "hello world");
     const { principal } = sessionPrincipal();
-    const release = turn ? holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "harness-run-1", origin: turn }) : undefined;
+    const release = turn
+      ? holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "harness-run-1", origin: turn })
+      : undefined;
     const result = await runMcpSessionTool({
       tool: managerRespond(),
       actor: harnessSessionActor(principal),
