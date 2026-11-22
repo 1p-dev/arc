@@ -69,6 +69,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { AgentIdentity } from "./agents/AgentIdentity";
 import { InfoTab } from "./agents/InfoTab";
 import { HarnessAgentPanel } from "./agents/HarnessAgentPanel";
+import { HarnessModelSection } from "./agents/harness/HarnessModelSection";
 import { AgentDeleteDialog } from "./agents/AgentDeleteDialog";
 import { AgentDangerousActions } from "./agents/AgentDangerousActions";
 import {
@@ -732,7 +733,7 @@ function AgentDetailContent({
             )}
 
             {displaySettingsSubTab === "models" && harnessControls && agentId && (
-              <HarnessAgentPanel agentId={agentId} harness={harnessControls.harness} part="model" />
+              <HarnessModelSection agentId={agentId} harness={harnessControls.harness} />
             )}
 
             {displaySettingsSubTab === "computer" && harnessControls && agentId && (

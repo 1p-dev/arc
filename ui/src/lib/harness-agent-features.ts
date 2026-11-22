@@ -87,11 +87,6 @@ export function harnessSettingsDraft(harness: AgentHarness): HarnessSettingsDraf
   };
 }
 
-/** A list typed as text, one per comma or line, blanks dropped. */
-export function readModelList(text: string): string[] {
-  return [...new Set(text.split(/[\n,]/).map((item) => item.trim()).filter(Boolean))];
-}
-
 /** What `agent.harness.set` is sent: only the settings the draft changed, or null when it changed none. */
 export function harnessSettingsPatch(
   before: AgentHarness,
