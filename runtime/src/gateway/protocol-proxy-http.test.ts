@@ -322,7 +322,7 @@ describe("scoped raw inference endpoint", () => {
   });
 
   it("dispatches Chat, Responses, and models only to raw handlers", async () => {
-    const { token } = apiKeys.createApiKey({ name: "routes" });
+    const { token, record } = apiKeys.createApiKey({ name: "routes" });
     const headers = { authorization: `Bearer ${token}` };
     const chat = await runRequest({
       url: "/proxy/openai/v1/chat/completions",
@@ -351,7 +351,8 @@ describe("scoped raw inference endpoint", () => {
       responses.res,
       expect.objectContaining({ maxBodyBytes: 654 }),
     );
-    expect(rawHandlers.models).toHaveBeenCalledWith(models.res, { cfg: undefined });
+    // The key's id goes along, so the list can leave out what only a harness session's key is served.
+    expect(rawHandlers.models).toHaveBeenCalledWith(models.res, { cfg: undefined, apiKey: { id: record.id } });
   });
 
   it("returns route-local 404 and 405 errors without dispatch", async () => {

@@ -1,3 +1,4 @@
+import { PROVIDER_OWN_SOURCE_TYPES } from "./provenance.js";
 import type { VaultStoredItem } from "./types.js";
 
 /**
@@ -19,6 +20,12 @@ export type ProviderCredentialDestination = {
   storedBaseUrl?: string;
   /** The agent whose `providers` tool asked, when an agent did. */
   requestedBy?: string;
+  /**
+   * The provider's keys are another service's general credential (a GitHub token is GitHub Copilot's key), so an item
+   * links to it only when it names this provider or was typed for this connection, never an unattributed token stored
+   * for something else (git, the GitHub CLI, an MCP server). Its known entry says so (`attributedKeysOnly`).
+   */
+  attributedOnly?: boolean;
 };
 
 /** How long after capture an item counts as typed for the connection being made now. */
@@ -57,6 +64,23 @@ function isFreshCaptureFor(params: {
 }
 
 /**
+ * The item is this provider's own: typed for it on Accounts or linked to it there, and never exposed to a model, or
+ * was typed for this connection just now (re-review of lane O, B: an imported `GH_TOKEN` labelled for GitHub Copilot
+ * never becomes a Copilot account, whatever an earlier import wrote).
+ */
+function attributedTo(provider: string, item: VaultStoredItem, requestedBy: string | undefined, now: number): boolean {
+  const provenance = item.metadata.provenance;
+  const namedProvider = provenance?.provider?.trim().toLowerCase();
+  const ownSource =
+    namedProvider === provider &&
+    item.metadata.exposure !== "legacy-exposed" &&
+    // Typed on the provider's card or linked to it on Accounts. An environment or config import names a provider by a
+    // variable's name alone (`GH_TOKEN` is a git token), so it never makes the item the provider's own.
+    PROVIDER_OWN_SOURCE_TYPES.has(provenance?.sourceType ?? "");
+  return ownSource || isFreshCaptureFor({ provider, item, requestedBy, now });
+}
+
+/**
  * Why an existing Vault item may not be sent to this destination, or
  * undefined when it may.
  *
@@ -88,6 +112,9 @@ export function providerCredentialDestinationProblem(params: {
   now: number;
 }): string | undefined {
   const { provider, item, destination } = params;
+  if (destination.attributedOnly && !attributedTo(provider, item, destination.requestedBy, params.now)) {
+    return `credentialRef was not entered for ${provider}: a token stored for something else does not become a ${provider} account. Enter it for ${provider} (its card on Accounts, or a secret field asked for it)`;
+  }
   const target = destination.baseUrl?.trim() ? trimSlash(destination.baseUrl) : undefined;
   if (destination.ownEndpoint || (target && destination.official.map(trimSlash).includes(target))) {
     return undefined;

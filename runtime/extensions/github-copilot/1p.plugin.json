@@ -18,6 +18,20 @@
       "groupId": "copilot",
       "groupLabel": "Copilot",
       "groupHint": "GitHub + local proxy"
+    },
+    {
+      "provider": "github-copilot",
+      "method": "token",
+      "kind": "api_key",
+      "choiceId": "github-copilot-token",
+      "choiceLabel": "GitHub Copilot token",
+      "groupId": "copilot",
+      "groupLabel": "Copilot",
+      "groupHint": "A GitHub token",
+      "optionKey": "githubCopilotToken",
+      "cliFlag": "--github-copilot-token",
+      "cliOption": "--github-copilot-token <token>",
+      "cliDescription": "GitHub fine-grained token with the Copilot Requests permission"
     }
   ],
   "configSchema": {

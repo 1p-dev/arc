@@ -44,31 +44,15 @@ describe("one definition per harness", () => {
       codex: "canonical-oauth",
       kimi: "native-login",
       opencode: "native-login",
-      gemini: "vault-token",
-      copilot: "vault-token",
+      gemini: "none",
+      copilot: "none",
     });
     expect(HARNESS_IDS.filter(isCanonicalLoginHarness)).toEqual(["claude", "codex"]);
   });
 
-  it("gives a harness that signs in with a Vault token the variable it reads, in a process of the session's own", () => {
-    // The token goes only into the session's own process environment (`agents/harnesses/own-login.ts`): a shared
-    // adapter would hand one session's sign-in to every other.
-    for (const id of HARNESS_IDS) {
-      const { acp, login } = HARNESSES[id];
-      if (login.kind === "vault-token") {
-        expect(login.tokenEnv, id).toMatch(/^[A-Z][A-Z0-9_]+$/u);
-        expect(acp.process, id).toBe("per-session");
-      } else {
-        expect(login.tokenEnv, id).toBeUndefined();
-      }
-    }
-    expect(HARNESSES.copilot.login.tokenEnv).toBe("COPILOT_GITHUB_TOKEN");
-    expect(HARNESSES.gemini.login.tokenEnv).toBe("GEMINI_API_KEY");
-  });
-
-  it("keeps a Vault-token sign-in out of the harness's shell where the harness can", () => {
+  it("keeps the endpoint key, and any GitHub token, out of Copilot CLI's shell", () => {
     // Copilot CLI's `--secret-env-vars` takes the named variables out of its shell and its MCP servers' environment
-    // (a test instance, 22 Nov 2026): its sign-in and its endpoint key are named there, by name only.
+    // (a test instance, 22 Nov 2026): its endpoint key and a GitHub token the environment might carry, by name only.
     const command = HARNESSES.copilot.acp.command;
     const named = /--secret-env-vars=(\S+)/u.exec(command)?.[1]?.split(",") ?? [];
     expect(named).toEqual(expect.arrayContaining(["COPILOT_GITHUB_TOKEN", "COPILOT_PROVIDER_API_KEY"]));
@@ -155,6 +139,16 @@ describe("one definition per harness", () => {
     expect(canonicalLoginHarnessOf("kimi")).toBeUndefined();
     expect(canonicalLoginHarnessOf("google")).toBeUndefined();
     expect(canonicalLoginHarnessOf("github-copilot")).toBeUndefined();
+  });
+
+  // A harness with no sign-in of its own in Arc runs only through Arc's endpoint, so without a route there it could not
+  // run at all (lane T, 22 Nov 2026: Gemini CLI's route is Gemini's own wire, `/proxy/google`).
+  it("gives every harness with no sign-in of its own a route through Arc's endpoint", () => {
+    for (const id of HARNESS_IDS) {
+      if (HARNESSES[id].login.kind === "none") {
+        expect(HARNESSES[id].endpoint, id).toBeDefined();
+      }
+    }
   });
 
   it("lists the harnesses routed through Arc's endpoint in words a tool can say", () => {

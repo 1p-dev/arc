@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai";
 import { anthropicOAuthUserAgent } from "../agents/anthropic-oauth.js";
+import { providerNeedsDispatchSeam } from "../agents/providers/provider-dispatch.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { isRequestBodyLimitError, readRequestBodyWithLimit } from "../infra/http-body.js";
@@ -124,8 +125,14 @@ function harnessOf(
   return { harness: main ? { main } : {} };
 }
 
-function isAnthropicWire(entry: ProtocolProxyModel): boolean {
-  return entry.model.api === "anthropic-messages";
+/**
+ * An Anthropic-wire model this endpoint may forward to: never one of a provider whose requests must pass the dispatch
+ * seam (GitHub Copilot: its account's host and its integration header), since this endpoint sends the caller's body
+ * and headers as they came (re-review of lane O, C). Its rows are left out of the list it reads anyway, served only
+ * to a harness session's key; this holds whatever that list holds.
+ */
+function isForwardableAnthropicWire(entry: ProtocolProxyModel): boolean {
+  return entry.model.api === "anthropic-messages" && !providerNeedsDispatchSeam(entry.model.provider);
 }
 
 /**
@@ -145,7 +152,7 @@ export async function resolveStrictAnthropicModel(params: {
    */
   harness?: { main?: { provider?: string; id: string } };
 }): Promise<StrictAnthropicTarget> {
-  const models = (await listProtocolProxyModels(params.cfg)).filter(isAnthropicWire);
+  const models = (await listProtocolProxyModels(params.cfg)).filter(isForwardableAnthropicWire);
   if (models.length === 0) {
     throw new ProtocolRequestError(
       404,

@@ -43,6 +43,7 @@ const SEED = [
   "team_chat_display",
   "memory_accounts",
   "harness_pools",
+  "harness_setup",
   "trash",
 ];
 

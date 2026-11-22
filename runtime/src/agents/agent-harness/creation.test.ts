@@ -127,23 +127,17 @@ describe("the harness block", () => {
     expect(await plan({ name })).toMatchObject({ ok: true, plan: { row: { harness: name, account: "arc" } } });
   });
 
-  // Frank, 22 Nov 2026: "yes". GitHub Copilot CLI runs on Arc's endpoint through its bring-your-own-key mode.
-  it("makes a harness agent on GitHub Copilot CLI, on Arc's account by default or on its own sign-in", async () => {
-    expect(await plan({ name: "copilot" })).toMatchObject({
-      ok: true,
-      plan: { row: { harness: "copilot", account: "arc" } },
+  // Frank, 22 Nov 2026: every harness talks only to Arc's endpoint, so no key enters its process. GitHub Copilot CLI and
+  // Gemini CLI have no sign-in of their own in Arc: they are made on Arc's account, and their own login is refused.
+  describe("a harness with no sign-in of its own (GitHub Copilot CLI, Gemini CLI)", () => {
+    it.each(["copilot", "gemini"])("makes %s on Arc's account when no account is named", async (name) => {
+      expect(await plan({ name })).toMatchObject({ ok: true, plan: { row: { harness: name, account: "arc" } } });
     });
-    expect(await plan({ name: "copilot", account: "own", readOnly: true })).toMatchObject({
-      ok: true,
-      plan: { row: { harness: "copilot", account: "own", readOnly: true } },
-    });
-  });
 
-  // Lane T, 22 Nov 2026: Arc's endpoint serves Gemini's own wire (`/proxy/google`), so Gemini CLI runs on Arc's account.
-  it("makes a harness agent on Gemini CLI on Arc's account when no account is named", async () => {
-    expect(await plan({ name: "gemini" })).toMatchObject({
-      ok: true,
-      plan: { row: { harness: "gemini", account: "arc" } },
+    it.each(["copilot", "gemini"])("refuses %s its own login, saying it runs through Arc", async (name) => {
+      const refused = await plan({ name, account: "own" });
+      expect(refused).toMatchObject({ ok: false, error: "harness_account_unsupported" });
+      expect(refused.ok ? "" : refused.message).toMatch(/runs only on Arc's account/u);
     });
   });
 

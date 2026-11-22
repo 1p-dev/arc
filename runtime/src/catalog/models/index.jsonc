@@ -22,12 +22,16 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 221,
-  "news": "## Kimi Code\n\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed** are now on Kimi Code. K3.1 Pro needs a Plus or Moderato plan or higher, and HighSpeed a Pro or Allegretto plan or higher.\n- **Kimi for Coding**, the Kimi Code default, now runs **Kimi K2.8 Preview** in place of Kimi K2.7 Code.",
+  "revision": 222,
+  "news": "## GitHub Copilot\n\n- **GitHub Copilot can be added on Accounts** with a fine-grained GitHub token that has the Copilot Requests permission.\n- **Claude Sonnet 5.5** is now on GitHub Copilot and its default, in place of Claude Sonnet 5.\n- **GPT-4.1** is back on GitHub Copilot: it draws no AI credits, and it is the one model Copilot Free serves to Player One.\n- GPT-5.3-Codex, GPT-6.1 Terra, GPT-6.2 Astra, GPT-6.2 Sol, Gemini 4 Carbon and Grok 4.7 are no longer served through Copilot's API, so a chat or setting that names one moves to the nearest model that is.",
   // The news items published before this one, newest first, at most 5, so an instance that jumps a few revisions
   // still shows what it skipped. A revision that clears news moves the published item here unchanged, and the
   // publish gate refuses one that drops or edits a published item, unless that publish passes --replace-news.
   "newsHistory": [
+    {
+      "revision": 221,
+      "text": "## Kimi Code\n\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed** are now on Kimi Code. K3.1 Pro needs a Plus or Moderato plan or higher, and HighSpeed a Pro or Allegretto plan or higher.\n- **Kimi for Coding**, the Kimi Code default, now runs **Kimi K2.8 Preview** in place of Kimi K2.7 Code.",
+    },
     {
       "revision": 219,
       "text": "## OpenAI Codex\n\nOpenAI Codex now uses **GPT-6.2 Sol** by default, in place of GPT-6 Sol. GPT-6 Sol stays available, and a chat or setting that names it keeps it. OpenAI lists GPT-6.2 for Plus, Pro, Enterprise and Edu but not Business, so on a ChatGPT Business workspace choose GPT-6 Sol.",
@@ -341,14 +345,14 @@
       "evidence": "independent",
       "reference": "zai/glm-5.3-flash",
     },
+    // GPT-4.1: no current source grades it (Artificial Analysis shows no index for it, 2026-11-22); named so its one
+    // row (GitHub Copilot, where it is the base model every plan serves) can carry its provider grades.
+    "gpt-4.1": {
+      "name": "GPT-4.1",
+    },
     "gpt-5.3": {
       "name": "GPT-5.3",
       "reference": "openai/gpt-5.3",
-    },
-    "gpt-5.3-codex": {
-      "name": "GPT-5.3-Codex",
-      "grades": { "overall": 7, "coding": 6, "agent": 7 },
-      "evidence": "independent",
     },
     // GPT-6 Astra's API row was superseded by GPT-6.2 Astra on 2026-11-18, so the family keeps its maker's price as a list
     // price for the rows still on it (GitHub Copilot): $10.00 input, $50.00 output and $1.00 cached input

@@ -1,4 +1,5 @@
 import { amazonBedrockConnectionProblem } from "./bedrock-connection.js";
+import { validateGitHubCopilotCredential } from "./github-copilot-credential-validation.js";
 import {
   KimiCredentialValidationError,
   KimiCredentialValidationUnavailableError,
@@ -24,8 +25,15 @@ export function providerConnectionProblem(write: ProviderConnectionWrite): strin
   return amazonBedrockConnectionProblem(write);
 }
 
-/** Proves a key before it is linked: resolves when the provider takes it, throws when it refuses or cannot be asked. */
-export type ProviderCredentialCheck = (params: { apiKey: string; baseUrl?: string }) => Promise<void>;
+/**
+ * Proves a key before it is linked: resolves when the provider takes it, throws when it refuses or cannot be asked.
+ * It may answer facts about the account the provider told it, stored as the credential's metadata (GitHub Copilot:
+ * whether usage past the plan bills).
+ */
+export type ProviderCredentialCheck = (params: {
+  apiKey: string;
+  baseUrl?: string;
+}) => Promise<void | { metadata?: Record<string, string> }>;
 
 const CREDENTIAL_CHECKS: Readonly<Record<string, ProviderCredentialCheck>> = {
   // Kimi Code and the Kimi API take keys that are not interchangeable, so a key
@@ -35,6 +43,9 @@ const CREDENTIAL_CHECKS: Readonly<Record<string, ProviderCredentialCheck>> = {
   // Judgment-only: no chat model exists for the Test button to probe, so the
   // key is proven here or not linked at all.
   typesafe: ({ apiKey, baseUrl }) => validateTypeSafeProviderCredential({ apiKey, baseUrl }),
+  // A GitHub token: Copilot's API takes only some kinds, and whether the plan bills past its allowance is the
+  // account's own answer (lane O, 22 Nov 2026).
+  "github-copilot": ({ apiKey }) => validateGitHubCopilotCredential({ apiKey }),
 };
 
 /** The check a provider runs on a key before `providers.connect` links it, or undefined when it runs none. */

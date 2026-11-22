@@ -22,6 +22,7 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { piMessagesApi } from "@earendil-works/pi-ai/api/pi-messages.lazy";
 import { withEndpointKeyHeader } from "./endpoint-key-header.js";
 import { wrapAssistantStreamSpecialTokens } from "./model-special-token-stream.js";
+import { providerDispatchModel } from "./providers/provider-dispatch.js";
 import { withRequestContract } from "./request-contract.js";
 
 export type ApiStreamFunction = (
@@ -68,10 +69,12 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
   api: TApi,
   streamFn: StreamFunction<TApi, TOptions>,
 ): ApiStreamFunction {
-  return (model, context, options) => {
-    if (model.api !== api) {
-      throw new Error(`Mismatched api: ${model.api} expected ${api}`);
+  return (requested, context, options) => {
+    if (requested.api !== api) {
+      throw new Error(`Mismatched api: ${requested.api} expected ${api}`);
     }
+    // A provider's own request facts (GitHub Copilot's host and integration header), whatever path sent it.
+    const model = providerDispatchModel(requested, options?.apiKey);
     const sendOptions = withEndpointKeyHeader(model, withRequestContract(model, options)) as TOptions;
     return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, sendOptions), model);
   };
@@ -81,10 +84,11 @@ function wrapStreamSimple<TApi extends Api>(
   api: TApi,
   streamFn: StreamFunction<TApi, SimpleStreamOptions>,
 ): ApiStreamSimpleFunction {
-  return (model, context, options) => {
-    if (model.api !== api) {
-      throw new Error(`Mismatched api: ${model.api} expected ${api}`);
+  return (requested, context, options) => {
+    if (requested.api !== api) {
+      throw new Error(`Mismatched api: ${requested.api} expected ${api}`);
     }
+    const model = providerDispatchModel(requested, options?.apiKey);
     const sendOptions = withEndpointKeyHeader(model, withRequestContract(model, options));
     return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, sendOptions), model);
   };
@@ -152,10 +156,17 @@ const BUILTIN_APIS: ReadonlyArray<readonly [Api, ProviderStreams]> = [
 type BuiltInStreams = Pick<ProviderStreams, "stream" | "streamSimple">;
 
 function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
+  // The provider's own request facts here too (`providers/provider-dispatch.ts`): Arc's endpoint sends through these
+  // fixed adapters, and a GitHub Copilot request without them reached the wrong host with no integration header.
   return {
-    stream: (model, context, options) => streams.stream(model, context, withEndpointKeyHeader(model, options)),
-    streamSimple: (model, context, options) =>
-      streams.streamSimple(model, context, withEndpointKeyHeader(model, options)),
+    stream: (requested, context, options) => {
+      const model = providerDispatchModel(requested, options?.apiKey);
+      return streams.stream(model, context, withEndpointKeyHeader(model, options));
+    },
+    streamSimple: (requested, context, options) => {
+      const model = providerDispatchModel(requested, options?.apiKey);
+      return streams.streamSimple(model, context, withEndpointKeyHeader(model, options));
+    },
   };
 }
 

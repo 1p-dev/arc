@@ -680,6 +680,19 @@ describe("raw OpenAI protocol translation", () => {
     expect(JSON.stringify(logger.warn.mock.calls)).not.toContain("provider-secret");
   });
 
+  // #155: OpenCode's turns on a Claude model failed as "Upstream inference failed" with nothing in the log to say the
+  // provider refused the request; its own status is logged beside the caller's, its words are not.
+  it("logs the provider's own status when it refused the request", async () => {
+    inference.resolve.mockResolvedValue(resolved);
+    const refused = Object.assign(new Error("provider words /data/auth-profiles.json"), { status: 400 });
+    inference.run.mockReturnValue(eventStream({ error: refused }));
+    logger.warn.mockClear();
+    const failed = await runChat({ model: resolved.id, messages: [{ role: "user", content: "hi" }] });
+    expect(failed.res.statusCode).toBe(502);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("(status 502, upstream 400)"));
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain("auth-profiles");
+  });
+
   it("enforces the configured body limit before model resolution", async () => {
     const { res } = await runChat(
       {

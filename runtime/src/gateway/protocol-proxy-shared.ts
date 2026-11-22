@@ -22,7 +22,11 @@ import { DEFAULT_INPUT_IMAGE_MAX_BYTES, DEFAULT_INPUT_IMAGE_MIMES } from "../med
 import { recordClientUsage } from "./client-usage-store.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
-import { resolveProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import {
+  type ProtocolProxyCaller,
+  resolveProtocolProxyModel,
+  type ProtocolProxyModel,
+} from "./protocol-proxy-inference.js";
 import { logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
 import { emptyPromptSummary, summarisePrompt, type PromptPart, type PromptSummary } from "./usage-db/prompt-summary.js";
 import { recordUsageEvent, type UsageOutcome } from "./usage-db/store.js";
@@ -658,6 +662,8 @@ export async function resolveRequestModel(
   body: unknown,
   cfg?: PlayerOneConfig,
   preferredProfile?: string,
+  /** The calling key: a harness session's may be served a provider kept to harnesses (GitHub Copilot). */
+  caller: ProtocolProxyCaller = { harness: false },
 ): Promise<ProtocolProxyModel> {
   if (!isObject(body)) {
     throw new ProtocolRequestError(400, "Request body must be a JSON object.");
@@ -670,6 +676,7 @@ export async function resolveRequestModel(
     requested,
     cfg,
     ...(preferredProfile ? { preferredProfile } : {}),
+    caller,
   });
   if (!resolved) {
     throw new ProtocolRequestError(404, "Requested model is unavailable.");

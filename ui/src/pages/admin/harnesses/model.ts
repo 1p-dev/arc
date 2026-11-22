@@ -32,6 +32,12 @@ export const DEFAULT_HARNESS = "claude";
  */
 export const ALWAYS_HARNESSES = ["claude", "codex", "kimi", "opencode", "gemini", "copilot"] as const;
 
+/**
+ * The harnesses with no sign-in of their own in Arc (the runtime's login kind `none`, held to it by
+ * `harnesses.ui-parity.test.ts`): they run only on an account of their list, so with none listed they cannot run.
+ */
+export const NO_OWN_LOGIN_HARNESSES: readonly string[] = ["gemini", "copilot"];
+
 export const HARNESSES_ROUTE = "/admin/harnesses";
 
 /** The harness `/admin/harnesses[/<name>]` names: the default at the bare path. */

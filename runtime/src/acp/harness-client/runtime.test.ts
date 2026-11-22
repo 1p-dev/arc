@@ -79,8 +79,6 @@ function makeRuntime(definitions: Record<string, HarnessDefinition>, cancelGrace
     prepareOwnLogin: async (definition) => {
       ownLogins.push(definition.id);
     },
-    // A harness that signs in with a Vault token (Gemini CLI) is given none here: its own sign-in is not under test.
-    ownLogin: async () => ({ ok: true, env: {} }),
     sharedProcessCwd: () => dir,
     // Arc's MCP door is the gateway's own; a bridged session here asks for no catalogue of it.
     relayDeps: { catalogue: async () => undefined },

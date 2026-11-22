@@ -4,7 +4,7 @@ import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { registerProviders, requireProvider } from "./testkit.js";
 
-const resolveCopilotApiTokenMock = vi.hoisted(() => vi.fn());
+const resolveCopilotApiBaseMock = vi.hoisted(() => vi.fn());
 const buildOllamaProviderMock = vi.hoisted(() => vi.fn());
 const buildVllmProviderMock = vi.hoisted(() => vi.fn());
 const buildSglangProviderMock = vi.hoisted(() => vi.fn());
@@ -131,11 +131,11 @@ describe("provider discovery contract", () => {
         listProfilesForProvider: listProfilesForProviderMock,
       };
     });
-    vi.doMock("../../../extensions/github-copilot/token.js", async () => {
-      const actual = await vi.importActual<object>("../../../extensions/github-copilot/token.js");
+    vi.doMock("player-one/plugin-sdk/provider-github-copilot", async () => {
+      const actual = await vi.importActual<object>("player-one/plugin-sdk/provider-github-copilot");
       return {
         ...actual,
-        resolveCopilotApiToken: resolveCopilotApiTokenMock,
+        resolveCopilotApiBase: resolveCopilotApiBaseMock,
       };
     });
     vi.doMock("player-one/plugin-sdk/provider-setup", async () => {
@@ -197,7 +197,7 @@ describe("provider discovery contract", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    resolveCopilotApiTokenMock.mockReset();
+    resolveCopilotApiBaseMock.mockReset();
     buildOllamaProviderMock.mockReset();
     buildVllmProviderMock.mockReset();
     buildSglangProviderMock.mockReset();
@@ -244,15 +244,14 @@ describe("provider discovery contract", () => {
         resolveProviderApiKey: () => ({ apiKey: undefined }),
       }),
     ).resolves.toBeNull();
-    expect(resolveCopilotApiTokenMock).not.toHaveBeenCalled();
+    expect(resolveCopilotApiBaseMock).not.toHaveBeenCalled();
   });
 
   it("keeps GitHub Copilot connection-token base URL resolution provider-owned, never an env token", async () => {
     setGithubCopilotProfileSnapshot();
-    resolveCopilotApiTokenMock.mockResolvedValueOnce({
-      token: "copilot-api-token", // secret-scan-ok: inert fixture
-      baseUrl: "https://copilot-proxy.example.com",
-      expiresAt: Date.now() + 60_000,
+    resolveCopilotApiBaseMock.mockResolvedValueOnce({
+      token: "profile-token", // secret-scan-ok: inert fixture
+      baseUrl: "https://api.business.githubcopilot.com",
     });
 
     await expect(
@@ -265,13 +264,12 @@ describe("provider discovery contract", () => {
       }),
     ).resolves.toEqual({
       provider: {
-        baseUrl: "https://copilot-proxy.example.com",
+        baseUrl: "https://api.business.githubcopilot.com",
         models: githubCopilotCatalogueModels(),
       },
     });
-    expect(resolveCopilotApiTokenMock).toHaveBeenCalledWith({
+    expect(resolveCopilotApiBaseMock).toHaveBeenCalledWith({
       githubToken: "profile-token", // secret-scan-ok: inert fixture
-      env: expect.any(Object),
     });
   });
 

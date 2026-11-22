@@ -12544,8 +12544,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["advanced"],
     },
     "acp.logins": {
-      label: "ACP Harness Sign-in Tokens",
-      help: "By harness id, the Vault reference (vault:{id}) of the token a harness that signs in with one (GitHub Copilot CLI, Gemini CLI) is given on its own sign-in. Operator-only: set with harness_setup from a turn the operator drives.",
+      label: "ACP Harness Sign-in Tokens (retired)",
+      help: "Retired and unread: harnesses that once signed in with a Vault token (GitHub Copilot CLI, Gemini CLI) now run through Arc's endpoint on an account from their list. Kept so an older config still loads.",
       tags: ["advanced"],
     },
     "models.mode": {

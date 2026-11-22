@@ -4,27 +4,20 @@ import type { HarnessDefinition } from "./types.js";
  * GitHub Copilot CLI (`@github/copilot`, a Node loader for a native binary per platform). `copilot --acp` speaks ACP
  * over stdio; GitHub calls its ACP server a public preview (docs.github.com, "ACP server"; launched 28 Jan 2026).
  *
- * Two accounts, like every harness Arc runs:
- * - **Arc's own provider**: Copilot's bring-your-own-key mode, from its environment alone (`COPILOT_PROVIDER_*`, which
- *   need no GitHub sign-in): chat completions to Arc's OpenAI surface with the session's endpoint key, and the session's
- *   model, listed by its bare id (`COPILOT_PROVIDER_MODEL_ID`) and sent by the qualified id that surface takes
- *   (`COPILOT_PROVIDER_WIRE_MODEL`). The variables give it one model per process, so its session lists that model and
- *   `auto` only, and a chat's switch to another is refused by it: Arc sets the session's own model back, and the
- *   switch takes at its next session (`agents/harnesses/copilot.ts`; live on a test instance, 22 Nov 2026).
- * - **Its own sign-in**: a GitHub token in `COPILOT_GITHUB_TOKEN`, which it reads before `GH_TOKEN`, `GITHUB_TOKEN` and a
- *   saved `copilot login`, filled from the Vault item the operator approved for it on its card (`acp.logins.copilot`): a fine-grained
- *   personal access token with the "Copilot Requests" permission, from a personal account (a classic `ghp_` token is
- *   ignored). Its models are then GitHub's for that account. Copilot Free has a monthly allowance of requests (seen on
- *   a test instance, 22 Nov 2026: a one-word reply cost 0.15 of its credits).
+ * One account, Arc's (Frank, 22 Nov 2026: every harness talks only to Arc's endpoint, so no key enters its process):
+ * Copilot's bring-your-own-key mode, from its environment alone (`COPILOT_PROVIDER_*`, which need no GitHub sign-in):
+ * chat completions to Arc's OpenAI surface with the session's endpoint key, and the session's model, listed by its bare
+ * id (`COPILOT_PROVIDER_MODEL_ID`) and sent by the qualified id that surface takes (`COPILOT_PROVIDER_WIRE_MODEL`). The
+ * variables give it one model per process, so its session lists that model and `auto` only, and a chat's switch to
+ * another is refused by it: Arc sets the session's own model back, and the switch takes at its next session
+ * (`agents/harnesses/copilot.ts`; live on a test instance, 22 Nov 2026). A person's GitHub Copilot plan serves it the
+ * same way: a GitHub Copilot account (Accounts) joins its list by itself, and Arc's endpoint sends its requests to
+ * Copilot's API with that account's token (`extensions/github-copilot`). Its own GitHub sign-in is never used.
  * Its home (`COPILOT_HOME`) is a folder in the state dir, so its settings and sessions survive a redeploy.
- *
- * On its own sign-in (a test instance, 22 Nov 2026, a Copilot Free account, the token in `COPILOT_GITHUB_TOKEN`): `session/new`
- * and its later updates offered no model option and no `models` field, so on Copilot Free its chats run on whatever
- * GitHub picks and offer no model switch; a paid plan's list is unseen. It wrote no token into its home.
  *
  * Live through Arc on a test instance on 22 Nov 2026 (471128913e): a harness agent on Arc's account (a Kimi Code account in its
  * list) answered, called Arc's `context_search` through the bridge on its command line, and in plan mode wrote no
- * file; one on its own sign-in, the Vault item named for it, answered.
+ * file.
  *
  * Seen on a test instance on 22 Nov 2026 (lane M, Copilot CLI 1.0.114, against a stand-in model through its BYOK variables).
  * One process per session: its key and its sign-in are the process's. It advertises `loadSession`, `close` and `list`,
@@ -38,18 +31,24 @@ import type { HarnessDefinition } from "./types.js";
  * `reasoning_effort`. It refuses stdio MCP servers from the client ("Rejecting non-http/sse MCP server … from client"),
  * and takes them at launch in `--additional-mcp-config`, which augments its MCP config for that process; a local
  * server it starts inherits its environment (seen), less the variables `--secret-env-vars` names.
- * `--secret-env-vars` keeps the named variables out of its shell and its MCP servers' environment: its sign-in and its
- * endpoint key are named there (seen: neither reached a shell command).
+ * `--secret-env-vars` keeps the named variables out of its shell and its MCP servers' environment: its endpoint key and
+ * any GitHub token the environment might carry are named there (seen: neither reached a shell command).
  */
 export const COPILOT_HARNESS = {
   id: "copilot",
   displayName: "GitHub Copilot CLI",
   description:
-    "GitHub's coding agent for the terminal. It runs its own subagents and reads AGENTS.md; its plan mode blocks file edits but is no guarantee. On its own sign-in, Copilot Free has a monthly allowance of requests.",
+    "GitHub's coding agent for the terminal. It runs its own subagents and reads AGENTS.md; its plan mode blocks file edits but is no guarantee.",
   logo: "/harness-logos/copilot.svg",
   avatarTint: "#E8E6F2",
   setupSkill: "copilot-setup",
-  install: { npmPackage: "@github/copilot", binary: "copilot", binaryPaths: ["/usr/local/bin/copilot"] },
+  // No install scripts: its platform binary comes from optional dependencies, so it installs under --ignore-scripts.
+  install: {
+    npmPackage: "@github/copilot",
+    binary: "copilot",
+    binaryPaths: ["/usr/local/bin/copilot"],
+    version: "1.0.114",
+  },
   acp: {
     command:
       "copilot --acp --no-auto-update --secret-env-vars=COPILOT_GITHUB_TOKEN,COPILOT_PROVIDER_API_KEY,COPILOT_PROVIDER_BEARER_TOKEN",
@@ -57,15 +56,14 @@ export const COPILOT_HARNESS = {
     verifiedWith: "GitHub Copilot CLI 1.0.114, live on a test instance 22 Nov 2026",
   },
   home: ".copilot",
-  login: { kind: "vault-token", tokenEnv: "COPILOT_GITHUB_TOKEN" },
+  login: { kind: "none" },
   provider: "github-copilot",
   endpoint: { surface: "openai", wire: "chat-completions", models: { kind: "served-id" } },
   // One model per session: its endpoint settings give its process one (`COPILOT_PROVIDER_MODEL_ID`), and its session
-  // refuses any other ("not one of this session's models"); on its own sign-in no session offered a model option
-  // (lane M, 22 Nov).
+  // refuses any other ("not one of this session's models") (lane M, 22 Nov).
   models: { control: { kind: "bare" }, switchMidSession: false },
   // Its `reasoning_effort` option, for a model that has one (`copilot --help`: none to max, the levels depending on the
-  // model). Neither a bring-your-own-key session nor a Copilot Free one listed it on a test instance, so it is unseen.
+  // model). No bring-your-own-key session listed it on a test instance, so it is unseen.
   effort: {
     via: "acp-option",
     id: "reasoning_effort",

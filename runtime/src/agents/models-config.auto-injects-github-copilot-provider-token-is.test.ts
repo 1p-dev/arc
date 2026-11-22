@@ -14,7 +14,8 @@ import { withEnvAsync } from "../test-utils/env.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import {
   installModelsConfigTestHooks,
-  mockCopilotTokenExchangeSuccess,
+  COPILOT_TEST_API_BASE_URL,
+  mockCopilotAccountRead,
   withModelsTempHome as withTempHome,
   withUnsetCopilotTokenEnv,
 } from "./models-config.e2e-harness.js";
@@ -26,12 +27,15 @@ const PROFILE_TOKEN = "gh-profile-token"; // secret-scan-ok: inert fixture
 
 // The catalog takes its GitHub token from the stored token profile only, never
 // COPILOT_GITHUB_TOKEN, GH_TOKEN or GITHUB_TOKEN (plan one-provider-connection, phase 7).
-async function storeCopilotTokenProfile(agentDir: string): Promise<void> {
+// Each test stores its own token: the plugin remembers an account's host per token, in the plugin loader's own copy of
+// the module, so a token another test read would answer from memory with no request to see.
+async function storeCopilotTokenProfile(agentDir: string, fixture?: string): Promise<void> {
+  const token = fixture ?? PROFILE_TOKEN; // secret-scan-ok: inert fixture
   await fs.mkdir(agentDir, { recursive: true });
   saveAuthProfileStore(
     {
       version: 1,
-      profiles: { "github-copilot:default": { type: "token", provider: "github-copilot", token: PROFILE_TOKEN } }, // secret-scan-ok: inert fixture
+      profiles: { "github-copilot:default": { type: "token", provider: "github-copilot", token } }, // secret-scan-ok: inert fixture
     },
     agentDir,
   );
@@ -41,7 +45,7 @@ describe("models-config", () => {
   it("auto-injects github-copilot provider when a token profile is stored", async () => {
     await withTempHome(async (home) => {
       await withUnsetCopilotTokenEnv(async () => {
-        mockCopilotTokenExchangeSuccess();
+        mockCopilotAccountRead();
         const agentDir = path.join(home, "agent-default-base-url");
         await storeCopilotTokenProfile(agentDir);
         await ensurePlayerOneModelsJson({ models: { providers: {} } }, agentDir);
@@ -51,7 +55,7 @@ describe("models-config", () => {
           providers: Record<string, { baseUrl?: string; models?: Array<{ id: string }> }>;
         };
 
-        expect(parsed.providers["github-copilot"]?.baseUrl).toBe("https://api.copilot.example");
+        expect(parsed.providers["github-copilot"]?.baseUrl).toBe(COPILOT_TEST_API_BASE_URL);
         // The models are the catalogue's github-copilot rows.
         const rowIds = curatedRowsForProvider("github-copilot").map((row) => row.id);
         expect(rowIds.length).toBeGreaterThan(0);
@@ -69,14 +73,15 @@ describe("models-config", () => {
           GITHUB_TOKEN: "github-token", // secret-scan-ok: inert fixture
         },
         async () => {
-          const fetchMock = mockCopilotTokenExchangeSuccess();
+          const fetchMock = mockCopilotAccountRead();
           const agentDir = path.join(home, "agent-profile-and-env");
-          await storeCopilotTokenProfile(agentDir);
+          const token = `${PROFILE_TOKEN}-env-test`; // secret-scan-ok: inert fixture
+          await storeCopilotTokenProfile(agentDir, token);
 
           await ensurePlayerOneModelsJson({ models: { providers: {} } }, agentDir);
 
           const [, opts] = fetchMock.mock.calls[0] as [string, { headers?: Record<string, string> }];
-          expect(opts?.headers?.Authorization).toBe(`Bearer ${PROFILE_TOKEN}`);
+          expect(opts?.headers?.Authorization).toBe(`Bearer ${token}`);
         },
       );
     });
@@ -91,7 +96,7 @@ describe("models-config", () => {
           GITHUB_TOKEN: "github-token", // secret-scan-ok: inert fixture
         },
         async () => {
-          const fetchMock = mockCopilotTokenExchangeSuccess();
+          const fetchMock = mockCopilotAccountRead();
           const agentDir = path.join(home, "agent-env-only");
 
           await ensurePlayerOneModelsJson({ models: { providers: {} } }, agentDir);

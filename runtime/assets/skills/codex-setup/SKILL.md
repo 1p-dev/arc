@@ -1,6 +1,6 @@
 ---
 name: codex-setup
-description: "Install and set up OpenAI Codex on this instance as a coding harness: install the codex CLI, turn on ACP with harness_setup, connect the operator's OpenAI or Codex account with their permission, verify with oc_acp_test; then run it headless with codex exec (write sandbox, streaming through cli_mirror, model choice). Also what Codex needs on one of the operator's own computers paired through Sidekick (Linux or macOS), where a harness agent the operator set to that computer runs it on its own sign-in there. For install, set up, connect or headless codex exec requests; starting a harness agent on a working harness is acp-router. Sibling of claude-code-setup."
+description: "What is particular to OpenAI Codex as a coding harness: it runs on a ChatGPT plan (a ChatGPT sign-in on Accounts) or an OpenAI API key the operator approves for it, installing the codex CLI for headless codex exec (write sandbox, streaming through cli_mirror, model choice, analytics opt-out), and what it needs on one of the operator's own computers paired through Sidekick (Linux or macOS). Setting it up for someone until it answers is acp-router's journey with harness_setup; starting a harness agent on a working harness is acp-router. Sibling of claude-code-setup."
 metadata:
   player-one:
     emoji: "⌁"
@@ -11,77 +11,22 @@ disable-model-invocation: true
 
 # Codex setup
 
-**To get Codex to do something, start the harness agent `codex` with `teammate` (`acp-router`)**, or one made on Codex that fits the work. It is on every installation and calls models through Arc's own account, so it needs no sign-in of its own. Come here when that start fails saying what is missing, for an agent set to its own login, or for headless `codex exec`.
+**To get Codex to do something, start the harness agent `codex` with `teammate` (`acp-router`)**, or one made on Codex that fits the work. It is on every installation and calls models through Arc's own account.
 
-Get OpenAI Codex working on this instance, on demand. It is **off until set up** —
-nothing is installed or enabled for a tenant until the user asks. Once done, the login
-persists on the durable disk, so this is a one-time setup per account.
+**To set it up for someone, follow "Getting a harness working" in `acp-router`:** `harness_setup({ agent: "codex" })` says the ways it runs, what stands and the one next step, and the operator's only part is signing in to ChatGPT on Accounts when no ChatGPT sign-in is connected. An OpenAI API key can run it too, on an OpenAI model, once the operator approves the key for Codex on a card; the setup's checks name the steps. Its sessions run the Codex their adapter fetches (`npx -y @agentclientprotocol/codex-acp@1.13.1`, Codex 0.156.1), so nothing is installed for them.
 
-Same four steps as `claude-code-setup`, different package and account. Arc's own ACP client and the `harness_setup` / `oc_acp_test` tools are shared by all harnesses; only the install package and which account you connect differ.
+This skill holds what is particular to Codex: running it headless, and running it on a paired computer.
 
-## What "working" needs (three things)
+## Installing the CLI, for headless use
 
-1. **The CLI is present**: the `codex` binary, for `codex exec` and the setup checks. A session Arc starts runs the Codex its adapter bundles (`npx -y @agentclientprotocol/codex-acp@1.13.1`, Codex 0.156.1), not the one on PATH.
-2. **ACP is on**: the `acp` config, which `harness_setup` turns on.
-3. **Codex is authenticated** — the user's OpenAI/Codex account.
-
-Arc's ACP client is part of the gateway and is ready when it starts, so there is nothing to install or restart for it. You install only the `codex` CLI, sudo-free.
-
-## The flow
-
-### 1. Install the `codex` CLI (if missing)
-
-Persistent and sudo-free. It lands in the configured tools directory and survives restarts:
+The `codex` binary is for `codex exec` and the person's own use, never for a harness agent's sessions. Persistent and sudo-free, in the configured tools directory (`toolbox`). Codex sends anonymous usage analytics to OpenAI by default and has no environment opt-out, so seed the config file's (kept as it is when the section already exists):
 
 ```bash
 command -v codex || npm i -g @openai/codex
 codex --version
-# Codex sends anonymous usage analytics to OpenAI by default and has no env
-# opt-out; seed the config-file opt-out (kept as-is if the section already exists):
 mkdir -p ~/.codex
 grep -qs '^\[analytics\]' ~/.codex/config.toml || printf '\n[analytics]\nenabled = false\n' >> ~/.codex/config.toml
 ```
-
-(See `toolbox`.) Skip if `codex --version` already works, but still make sure the
-`[analytics]` opt-out above is in place.
-
-### 2. Turn on ACP
-
-```
-harness_setup({ agent: "codex" })
-```
-
-Idempotently turns on `acp.enabled` and `acp.dispatch.enabled` via the sanctioned writer (never hand-edit `1p.json`) and projects Arc's Codex sign-in into `~/.codex/auth.json`. It needs no restart. **Read its `nextStep`**: it says exactly what's left. `cliInstalled: false` means step 1 is still to do.
-
-### 3. Connect the user's OpenAI/Codex account — ASK PERMISSION FIRST
-
-Codex runs on the user's OpenAI/Codex (ChatGPT) subscription. **Always ask permission
-before wiring an account into the coding harness — even if OpenAI is already connected for
-models.** Tell, don't quiz:
-
-> To let Codex run here, I'll connect it to your OpenAI/Codex account. It uses your
-> ChatGPT/OpenAI plan. Shall I set that up? (yes/no)
-
-On **yes**:
-- If their **openai-codex** OAuth isn't connected, walk them through connecting it
-  (Settings → connect Codex / the OAuth flow). Connecting **auto-provisions** the Codex
-  login: the runtime projects the canonical `openai-codex` OAuth into `~/.codex/auth.json`
-  (deriving the required `account_id` + `id_token` from the access token — the Codex schema
-  needs them). **No manual `codex login`.** Live-verified: ChatGPT Pro → `codex exec` runs.
-- If it's already connected, confirm and provision the login.
-- It survives restarts (durable PVC home), like Claude Code.
-
-Don't proceed without a yes.
-
-### 4. Verify (the gate)
-
-```
-oc_acp_test({ agent: "codex" })
-```
-
-- **PASS** (`ok: true`: a normal model reply) → done. Tell the user Codex is ready.
-- **Auth error** (`error` says codex is not authenticated) → the login isn't valid; ask permission and have them **reconnect** their OpenAI/Codex account (re-provisions `~/.codex/auth.json`), then re-test.
-- **Any other `error`** → it names the real cause (for example an adapter npm could not fetch, or Codex's own usage notice); fix that, then re-test.
 
 ## Running Codex non-interactively (after setup)
 
@@ -112,15 +57,14 @@ Codex runs on one of the operator's own computers paired through Sidekick as a h
 
 ## After setup
 
-- A Codex session Arc starts is connected to Player One's MCP and told in its first instructions to report with `manager_respond`, to search with `context_search` before it starts a piece of work, and to journal its start and its end. Nothing to set up; `acp-router` says how its starter answers.
-- A Codex session Arc starts on this machine calls its models through Arc's own endpoint when, as it starts, Arc holds a ChatGPT sign-in (or another plan account) for it, with a key of its own for that session, and keeps that for the session's life: Arc keeps the session on one account, and at that account's limit moves it to the next or waits for the reset, as the routing rule for scope `harness:codex` says (`onLimit`, Admin, Harnesses). The accounts it may use are its own list (Admin, Harnesses, or the `harness_pools` tool): ChatGPT sign-ins are in it by themselves, and a key that bills per token only when the operator puts it there; the list's order is the order they are tried in. With no plan account in Arc, Codex uses its own login, as before. Nothing to set up; `oc_acp_test` still checks its own login.
-- A key it needs reaches it as a file, not as text: the operator grants the key to the harness agent (`vault-use`), the `teammate` start names it in `keys`, and the first prompt names the environment variable that holds the file's path. The file stays at that path while the session lasts. Nothing to set up here.
+- For the *working method* once it is running, see `codexish`.
+- A Codex session Arc starts reports with `manager_respond`, searches with `context_search` and journals its work, through Player One's MCP; `acp-router` says how its starter answers.
+- At an account's limit Arc moves a session on Arc's account to the next account in its list or waits, as Admin › Harnesses says (`ui-harnesses`).
 
 ## Do not
 
-- **Don't hand-edit `1p.json`** — use `harness_setup`.
-- **Don't connect their account without an explicit yes** this turn.
-- **Don't expect a non-OpenAI model** — Codex uses its own provider only.
+- **Don't hand-edit `1p.json`**: use `harness_setup`.
+- **Don't sign the harness in yourself** (`codex login`): a ChatGPT sign-in is the operator's, on Accounts, and Arc projects it.
 
 ## Linked skills
 

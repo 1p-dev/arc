@@ -1,34 +1,29 @@
 /**
  * harness_setup -- generic, harness-agnostic "make this coding harness ready" tool, for any harness Arc defines
- * (`canon/harnesses/`). Arc's own ACP client runs every harness and is part of the gateway, so nothing is installed or
- * restarted: the tool turns on the `acp` block through the sanctioned config writer (schema-validate, lock, dated
- * backup, atomic write; a hand-rolled write crash-loops the tenant), readies the harness's sign-in where Arc can, and
- * says the next step. Idempotent.
+ * (`canon/harnesses/`). Arc's own ACP client runs every harness and is part of the gateway, so nothing is restarted:
+ * the tool turns on the `acp` block through the sanctioned config writer (schema-validate, lock, dated backup, atomic
+ * write; a hand-rolled write crash-loops the tenant), readies the harness's sign-in where Arc can, installs the
+ * harness's CLI where its sessions run it (`harnesses/cli-install.ts`), and answers whether a harness agent on it
+ * works now: each check, who sets what is missing, the ways the harness can run, and the one next step
+ * (`harnesses/setup-report.ts`). Idempotent.
  *
  * It replaces oc_acpx_setup, which enabled and configured the acpx plugin. A canonical OAuth harness gets its exact
  * CLI credential file projected; a native-login harness keeps its own login in its own home, which this tool cannot
- * see, so oc_acp_test is the authoritative check for it. A harness that signs in on its own with a Vault token (GitHub
- * Copilot CLI, Gemini CLI) is told which Vault item through the operator's card: `loginToken` raises a `harness-login`
- * card naming the harness and the item's title and kind, and only its Allow writes `acp.logins.<harness>` and the
- * item's purpose grant (`agents/harnesses/own-login-request.ts`; security review of lane M, M2). An empty `loginToken`,
- * which only narrows, removes both, from a turn the operator drives.
+ * see, so oc_acp_test is the authoritative check for it. A harness with no sign-in of its own in Arc (GitHub Copilot
+ * CLI, Gemini CLI) runs only through Arc's endpoint, on an account of its list: its readiness is that list's (lane O,
+ * 22 Nov 2026, replacing the Vault-token sign-in and its `loginToken`).
  */
 
-import fs from "node:fs";
-import path from "node:path";
 import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
 import { HARNESS_IDS, harnessDefinitionOf } from "../../canon/harnesses/index.js";
-import { playerOneStatePath } from "../../canon/paths.js";
 import {
   hasCanonicalCliCredentialFile,
   provisionCliFromCanonical,
   resolveCanonicalCliHarness,
 } from "../claude-cli-provision.js";
 import type { CliProvisionResult } from "../cli-credentials.js";
-import { HARNESS_LOGINS_CONFIG_KEY, harnessLoginTokenEnv, parseHarnessLoginRef } from "../harnesses/own-login-ref.js";
-import { clearHarnessLogin, readHarnessLoginItem } from "../harnesses/own-login-request.js";
-import { askForAccess } from "./permission-request-tool.js";
-import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import { DEFAULT_HARNESS_CLI_INSTALLER, DEFAULT_HARNESS_READINESS_DEPS } from "../harnesses/setup-readiness-deps.js";
+import { type HarnessSetupReportDeps, reportHarnessSetup } from "../harnesses/setup-report.js";
 import { mutateConfigSafely } from "./site-admin.js";
 
 function ok(data: Record<string, unknown>) {
@@ -38,52 +33,29 @@ function err(code: string, message: string) {
   return { status: "error", error: code, message };
 }
 
-/** The harness's CLI, where an image bakes it, on-demand installs land, or the runtime's PATH finds it. */
-function findCli(binary: string, baked: readonly string[]): string | null {
-  const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  const candidates = [
-    ...baked,
-    playerOneStatePath("tools", "npm", "bin", binary),
-    ...dirs.map((dir) => path.join(dir, binary)),
-  ];
-  return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
-}
-
-/** What the tool knows of the turn it runs in: who asks, in which chat, and whether the operator is driving it. */
+/** What the tool knows of the turn it runs in: whether the operator is driving it. */
 export type HarnessSetupToolContext = {
   senderIsOwner?: boolean;
-  agentId?: string;
-  sessionKey?: string;
-  operatorDeviceTurn?: OperatorDeviceTurn;
+  /** The CLI's installer and the readiness reads; the live ones unless a test hands in its own. */
+  reportDeps?: HarnessSetupReportDeps;
 };
-
-/** What `loginToken` asks for: nothing, to clear the reference, or to name an item. */
-type LoginTokenAsk = { kind: "none" } | { kind: "clear" } | { kind: "set"; itemId: string } | { kind: "invalid" };
-
-function readLoginTokenAsk(value: unknown): LoginTokenAsk {
-  if (value === undefined || value === null) {
-    return { kind: "none" };
-  }
-  if (typeof value === "string" && value.trim() === "") {
-    return { kind: "clear" };
-  }
-  const itemId = parseHarnessLoginRef(value);
-  return itemId ? { kind: "set", itemId } : { kind: "invalid" };
-}
 
 export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
   return {
     name: "harness_setup",
     label: "Ready a coding harness",
-    description: `Ready a coding harness (${HARNESS_IDS.join(" | ")}) to run on Arc's own ACP client the safe way: idempotently turn on the acp config block through the sanctioned config writer, prepare the harness's sign-in where Arc can, then report status and the next step. Installs nothing and needs no restart. Run before oc_acp_test.`,
+    // The operator's own setup (security review of lane R, M3): it installs a CLI for good, writes the acp config and
+    // reads every connected account's name and billing for a harness's list, which owner-only harness_pools guards.
+    ownerOnly: true,
+    description: `Ready a coding harness (${HARNESS_IDS.join(" | ")}) to run on Arc's own ACP client the safe way: idempotently turn on the acp config block through the sanctioned config writer, prepare the harness's sign-in where Arc can, install its CLI where its sessions run it, then answer whether a harness agent on it works now: \`ready\`, \`checks\` (each with who fixes it and how), \`options\` (the ways it can run, to tell the person) and \`nextStep\`. Needs no restart. Run again after each fix until ready. Main and owner only.`,
     parameters: {
       type: "object",
       properties: {
         agent: { type: "string", description: "The harness, by its routing name. Default 'claude'." },
-        loginToken: {
+        agentId: {
           type: "string",
           description:
-            "Only for a harness that signs in on its own with a token from the Vault (copilot, gemini): the Vault reference of that token, written vault:{id}. Nothing is written until the operator approves it on a card in this chat, naming the harness and the item. An empty string removes it, in a turn the operator drives.",
+            "The harness agent to check, by id. Default: the one with the harness's own id (claude, codex), else the first made on the harness.",
         },
         confirmedDangerouslySkipValidation: {
           type: "boolean",
@@ -93,75 +65,18 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
+      if (context.senderIsOwner !== true) {
+        return err(
+          "operator_only",
+          "Setting up a coding harness is the operator's: it installs software and reads their accounts. Ask them to say so in a chat of their own. Nothing was changed.",
+        );
+      }
       const named = (typeof params.agent === "string" && params.agent.trim()) || "claude";
       const harness = harnessDefinitionOf(named);
       if (!harness) {
         return err("unknown_harness", `No harness named '${named}'. Known: ${HARNESS_IDS.join(", ")}.`);
       }
       const agent = harness.id;
-      const loginAsk = readLoginTokenAsk(params.loginToken);
-      const tokenEnv = harnessLoginTokenEnv(harness);
-      if (loginAsk.kind !== "none") {
-        if (!tokenEnv) {
-          return err(
-            "no_login_token",
-            `${harness.displayName} does not sign in with a token from the Vault, so loginToken does not apply to it. Nothing was changed.`,
-          );
-        }
-        if (loginAsk.kind === "invalid") {
-          return err(
-            "invalid_login_token",
-            "loginToken is one Vault reference written vault:{id}, as the Vault gave it, and nothing else. Nothing was changed.",
-          );
-        }
-        if (loginAsk.kind === "clear" && context.senderIsOwner !== true) {
-          return err(
-            "operator_only",
-            `Only the operator takes away the Vault item ${harness.displayName} signs in with. Ask them to say so in a chat with you. Nothing was changed.`,
-          );
-        }
-      }
-      // A named item is the operator's to approve, on a card: nothing is written now (security review of lane M, M2).
-      let loginCard: Record<string, unknown> | undefined;
-      if (loginAsk.kind === "set") {
-        const item = await readHarnessLoginItem(loginAsk.itemId);
-        if (!item.ok) {
-          return err("login_item_refused", `Refused: ${item.reason}. Nothing was asked.`);
-        }
-        const requesterId = context.agentId?.trim();
-        if (!requesterId) {
-          return err(
-            "caller_identity_required",
-            "A caller agent identity is required to ask the operator. Nothing was asked.",
-          );
-        }
-        const asking = await askForAccess({
-          requesterId,
-          change: {
-            kind: "harness-login",
-            harness: agent,
-            itemId: loginAsk.itemId,
-            itemTitle: item.title,
-            itemKind: item.kind,
-          },
-          reason: `${harness.displayName} signs in on its own with a token from the Vault.`,
-          ...(context.sessionKey ? { sessionKey: context.sessionKey } : {}),
-          operatorDeviceTurn: context.operatorDeviceTurn ?? { sessionKey: context.sessionKey, agentId: requesterId },
-        });
-        if (!asking.ok) {
-          return err(asking.denial ? "operator_only" : "ask_refused", asking.message);
-        }
-        loginCard = {
-          asked: true,
-          pending: true,
-          requestId: asking.requestId,
-          question: asking.question,
-          ...(asking.alreadyAsked ? { alreadyAsked: true } : {}),
-        };
-      }
-      if (loginAsk.kind === "clear") {
-        await clearHarnessLogin(agent);
-      }
       const canonical = resolveCanonicalCliHarness(agent);
       let projection: CliProvisionResult | null = null;
       let canonicalCredentialPresent = false;
@@ -169,8 +84,6 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
         projection = await provisionCliFromCanonical(canonical);
         canonicalCredentialPresent = hasCanonicalCliCredentialFile(canonical);
       }
-      // Whether a reference stands for the harness once the write is done, read inside the write.
-      let loginRefAfter: string | undefined;
       const writeResult = await mutateConfigSafely(
         (config) => {
           // What the retired acpx plugin left under `plugins` is the boot's legacy migration's to remove
@@ -182,50 +95,43 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
           const next: Record<string, unknown> = { ...acp, enabled: true, dispatch: { ...dispatch, enabled: true } };
           delete next.backend;
           config.acp = next;
-          const loginsAfter = next[HARNESS_LOGINS_CONFIG_KEY];
-          loginRefAfter =
-            typeof loginsAfter === "object" && loginsAfter !== null
-              ? parseHarnessLoginRef((loginsAfter as Record<string, unknown>)[agent])
-              : undefined;
         },
         { confirmedDangerouslySkipValidation: params.confirmedDangerouslySkipValidation === true },
       );
       if (!writeResult.ok) {
         return err(writeResult.error, writeResult.message);
       }
-      const cliPath = findCli(harness.install.binary, harness.install.binaryPaths);
       const backendRegistered = Boolean(getAcpRuntimeBackend("arc"));
-      // null = unknown: a native login lives inside the harness's own home, invisible from here.
-      const loginNamed = tokenEnv ? loginRefAfter !== undefined : undefined;
-      const authConnected = canonical
-        ? projection?.provisioned === true || canonicalCredentialPresent
-        : (loginNamed ?? null);
-      const nextStep = tokenEnv
-        ? loginCard
-          ? `The operator decides on the card in this chat whether ${harness.displayName} signs in with that Vault item; nothing is written until they approve. Then start a one-line session of a harness agent on ${harness.displayName} to verify; the ${harness.setupSkill} skill says how.`
-          : loginNamed
-            ? `Ready: a ${agent} session on its own sign-in is given the Vault item approved for it, in ${tokenEnv}, once the operator has approved it on its card.${harness.endpoint ? ` One on Arc's account runs through Arc's endpoint instead.` : ""} Start a one-line session of a harness agent on ${harness.displayName} to verify; the ${harness.setupSkill} skill says how.`
-            : `${harness.displayName} signs in on its own with a token from the Vault, and none is approved for it. Ask: harness_setup({ agent: "${agent}", loginToken: "vault:{id}" }) raises a card the operator approves.${harness.endpoint ? ` Meanwhile its agents can run on Arc's account.` : ""} The ${harness.setupSkill} skill says which token.`
-        : authConnected === false
-          ? `Connect the ${harness.provider} OAuth account in Arc, then re-run setup. The canonical login could not be projected (${projection?.provisioned === false ? projection.reason : "unavailable"}).`
-          : canonical
-            ? `Ready: the canonical ${harness.provider} OAuth login is available to ${agent}. Run oc_acp_test({agent:"${agent}"}) to verify.`
-            : `Ready: a ${agent} session runs through Arc's endpoint when Arc holds an account in its list (Admin, Harnesses), and otherwise on its own native login, kept in its harness home. Run oc_acp_test({agent:"${agent}"}) to verify its own login; the ${harness.setupSkill} skill says how to check the route through Arc.`;
+      // null = unknown: a native login lives inside the harness's own home, invisible from here; and a harness with no
+      // sign-in of its own has none to connect.
+      const authConnected = canonical ? projection?.provisioned === true || canonicalCredentialPresent : null;
+      const askedAgent = typeof params.agentId === "string" ? params.agentId.trim() : "";
+      const report = await reportHarnessSetup({
+        harness,
+        ...(askedAgent ? { agentId: askedAgent } : {}),
+        own: { connected: authConnected },
+        deps: context.reportDeps ?? { cli: DEFAULT_HARNESS_CLI_INSTALLER, readiness: DEFAULT_HARNESS_READINESS_DEPS },
+      });
+      const { nextStep, nextStepBy } = report;
       return ok({
         agent,
         enabled: true,
         configChanged: (writeResult.diff?.changes?.length ?? 0) > 0,
         backup: writeResult.backup,
         adapter: harness.acp.command,
-        cliInstalled: cliPath !== null,
+        cli: report.cli,
+        cliInstalled: report.cli.path !== null,
         authKind: harness.login.kind,
         authConnected,
-        ...(tokenEnv ? { loginToken: loginCard ? "asked" : loginNamed ? "named" : "missing" } : {}),
-        ...(loginCard ? { loginCard } : {}),
         canonicalCredentialPresent,
         provisioned: projection,
         backendRegistered,
+        ...(report.agentId ? { agentId: report.agentId } : {}),
+        ready: report.ready,
+        checks: report.checks,
+        options: report.options,
         nextStep,
+        nextStepBy,
         message: `${harness.displayName} is set up to run on Arc's ACP client. ${nextStep}`,
       });
     },

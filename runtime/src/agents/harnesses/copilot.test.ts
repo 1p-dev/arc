@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copilotOwnLoginHome } from "./copilot.js";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import { harnessEndpointHome } from "./endpoint-home.js";
 import { harnessEndpointModelValue, harnessEndpointSpawn } from "./endpoint.js";
 import { harnessBehaviour } from "./index.js";
@@ -54,17 +54,47 @@ describe("a routed GitHub Copilot CLI", () => {
     expect(harnessEndpointModelValue("copilot", ACCESS, "claude-haiku-5-5")).toBe("claude-haiku-5-5");
   });
 
-  it("keeps its routed sessions' home apart from its own sign-in's, both in the state dir, and writes no settings file", () => {
+  it("keeps its routed sessions' home in the state dir, and writes no settings file", () => {
     expect(harnessEndpointHome("copilot", "/state")).toBe("/state/copilot/arc-endpoint");
-    expect(copilotOwnLoginHome("/state")).toBe("/state/copilot/own");
     // Its settings home on a paired computer is the folder the caller names there.
     const remote = harnessEndpointSpawn("copilot", ACCESS, "/home/sam/.player-one/harnesses/copilot");
     expect(remote?.environment.COPILOT_HOME).toBe("/home/sam/.player-one/harnesses/copilot");
     expect(remote?.settings).toBeUndefined();
-    expect(harnessBehaviour("copilot").ownLoginEnvironment?.()).toEqual({ COPILOT_HOME: copilotOwnLoginHome() });
+    // It has no sign-in of its own in Arc, so nothing readies one.
+    expect(harnessBehaviour("copilot").ownLogin).toBeUndefined();
   });
 
   it("goes through no endpoint for a session the gateway handed no OpenAI surface", () => {
     expect(harnessEndpointSpawn("copilot", { ...ACCESS, endpoints: {} })).toBeUndefined();
+  });
+});
+
+// Lane O's live check, 22 Nov 2026: GitHub Copilot's API limits a request's prompt and its output separately, and a
+// Copilot row's window is its default tier's prompt limit, so Copilot CLI on a Copilot row is given the window itself
+// as its prompt limit, never the window less the output (GPT-4.1 was given 47,616 tokens of GitHub's 64,000).
+describe("GitHub Copilot CLI on a GitHub Copilot account's rows", () => {
+  const onCopilotRow = (id: string) => {
+    const { row } = realCatalogue.all().find((handle) => handle.ref === `github-copilot/${id}`)!;
+    const { contextWindow, maxTokens } = row;
+    const access = {
+      ...ACCESS,
+      models: {
+        main: id,
+        provider: "github-copilot",
+        served: [{ id, names: {}, contextWindow, maxTokens }],
+      },
+    };
+    return harnessEndpointSpawn("copilot", access)?.environment;
+  };
+
+  it("is given GPT-4.1's whole prompt, the 64,000 tokens GitHub serves it with", () => {
+    expect(onCopilotRow("gpt-4.1")).toMatchObject({
+      COPILOT_PROVIDER_MAX_PROMPT_TOKENS: "64000",
+      COPILOT_PROVIDER_MAX_OUTPUT_TOKENS: "16384",
+    });
+  });
+
+  it("is given a Claude row's default-tier prompt, no more, so its requests stay on the default tier's rates", () => {
+    expect(onCopilotRow("claude-sonnet-5.5")?.COPILOT_PROVIDER_MAX_PROMPT_TOKENS).toBe("200000");
   });
 });

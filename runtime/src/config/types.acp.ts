@@ -46,8 +46,10 @@ export type AcpConfig = {
   stream?: AcpStreamConfig;
   runtime?: AcpRuntimeConfig;
   /**
-   * By harness id, the Vault reference (`vault:{id}`) of the token a harness that signs in with one (`login.kind`
-   * `vault-token`) is given on its own sign-in (`agents/harnesses/own-login.ts`). Operator-only.
+   * Accepted and unread. A build of 22 Nov 2026 kept here, by harness id, the Vault item a harness signed in with on its
+   * own (GitHub Copilot CLI, Gemini CLI). Those harnesses now run only through Arc's endpoint, on an account of their
+   * list (lane O), so nothing reads it; it stays in the schema because a test instance's stored config still holds it,
+   * and a key the schema refuses would stop that config loading.
    */
   logins?: Record<string, string>;
 };

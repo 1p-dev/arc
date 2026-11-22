@@ -1,6 +1,6 @@
 ---
 name: claude-code-setup
-description: "Install and set up Claude Code on this instance as a coding harness: install the claude CLI without sudo, turn on ACP with harness_setup, connect the operator's Claude account with their permission, verify with oc_acp_test; then run it headless with claude --print (permission mode, streaming through cli_mirror, model choice). Also what Claude Code needs on one of the operator's own computers paired through Sidekick (Linux or macOS), where a harness agent the operator set to that computer runs it with no sign-in there. For install, set up, connect, not-authenticated or headless claude --print requests; starting a harness agent on a working harness is acp-router. Sibling of codex-setup."
+description: "What is particular to Claude Code as a coding harness: it runs on a Claude subscription (a Claude sign-in on Accounts; a Claude API key does not start it), installing the claude CLI without sudo for headless claude --print (permission mode, streaming through cli_mirror, model choice), and what it needs on one of the operator's own computers paired through Sidekick (Linux or macOS). Setting it up for someone until it answers is acp-router's journey with harness_setup; starting a harness agent on a working harness is acp-router. Sibling of codex-setup."
 metadata:
   player-one:
     emoji: "🧰"
@@ -11,72 +11,20 @@ disable-model-invocation: true
 
 # Claude Code setup
 
-**To get Claude Code to do something, start the harness agent `claude` with `teammate` (`acp-router`)**, or one made on Claude Code that fits the work. It is on every installation and calls models through Arc's own account, so it needs no sign-in of its own. Come here when that start fails saying what is missing, for an agent set to its own login, or for headless `claude --print`.
+**To get Claude Code to do something, start the harness agent `claude` with `teammate` (`acp-router`)**, or one made on Claude Code that fits the work. It is on every installation and calls models through Arc's own account.
 
-Get Claude Code working on this instance, on demand. It is **off until set up** —
-nothing is installed or enabled for a tenant until the user asks. Once done, the
-login persists across restarts and image rolls (it's stored on the durable disk),
-so this is a one-time setup per account.
+**To set it up for someone, follow "Getting a harness working" in `acp-router`:** `harness_setup({ agent: "claude" })` says the ways it runs, what stands and the one next step, and the operator's only part is signing in to Claude on Accounts when no Claude sign-in is connected. Claude Code runs on a Claude subscription: a Claude API key bills per use and does not start it (its `options` say so), so a person with only a key needs a Claude sign-in. Its sessions run the Claude Code their adapter fetches (`npx -y @agentclientprotocol/claude-agent-acp@0.109.0`, Claude Code 2.1.328), so nothing is installed for them.
 
-This is the **Claude Code** flavour. `codex-setup` / `gemini-setup` are the same four steps with a different package and account — keep the shape identical when you add them. Arc's own ACP client and the tools below are shared by all harnesses.
+This skill holds what is particular to Claude Code: running it headless, and running it on a paired computer.
 
-## What "working" needs (three things)
+## Installing the CLI, for headless use
 
-1. **The CLI is present**: the `claude` binary, for `claude --print` and the setup checks. A session Arc starts runs the Claude Code its adapter bundles (`npx -y @agentclientprotocol/claude-agent-acp@0.109.0`, Claude Code 2.1.328), not the one on PATH.
-2. **ACP is on**: the `acp` config, which `harness_setup` turns on.
-3. **Claude Code is authenticated** — the user's Claude account, projected into the
-   CLI's login file.
-
-Arc's ACP client is part of the gateway and is ready when it starts, so there is nothing to install or restart for it. You install only the `claude` CLI, and you never need sudo.
-
-## The flow
-
-### 1. Install the `claude` CLI (if missing)
-
-Persistent and sudo-free. It lands in the configured tools directory and survives restarts:
+The `claude` binary is for `claude --print` and the person's own use, never for a harness agent's sessions. Persistent and sudo-free, in the configured tools directory (`toolbox`):
 
 ```bash
 command -v claude || npm i -g @anthropic-ai/claude-code
 claude --version
 ```
-
-(See `toolbox` for how persistent installs work.) Skip if `claude --version` already
-works.
-
-### 2. Turn on ACP
-
-```
-harness_setup({ agent: "claude" })
-```
-
-This idempotently turns on `acp.enabled` and `acp.dispatch.enabled` through the sanctioned config writer (never hand-edit `1p.json`) and projects Arc's Claude sign-in into Claude Code's login file. It needs no restart. **Read its `nextStep`**: it says what's left (connect the account, or ready). `cliInstalled: false` means step 1 is still to do.
-
-### 3. Connect the user's Claude account — ASK PERMISSION FIRST
-
-Claude Code logs in with the user's own Claude account (same Anthropic OAuth used
-for models). **Always ask permission before wiring an account into the coding
-harness — even if Anthropic is already connected for models.** Tell, don't quiz:
-
-> To let Claude Code run here, I'll connect it to your Claude account (the same one
-> you use for models). It uses your Claude subscription. Shall I set that up? (yes/no)
-
-On **yes**:
-- If their Anthropic account isn't connected yet, walk them through connecting it
-  (Settings → connect Claude / the OAuth flow). Connecting **auto-provisions** the
-  Claude Code login.
-- If it's already connected, confirm and provision the login.
-
-Don't proceed without a yes.
-
-### 4. Verify (the gate)
-
-```
-oc_acp_test({ agent: "claude" })
-```
-
-- **PASS** (`ok: true`: a normal model reply) → done. Tell the user Claude Code is ready.
-- **"claude is not authenticated"** in `error` → the login isn't valid. Most common cause: an older account connected before the Claude Code scope fix. Ask permission and have them **reconnect** their Claude account, then re-test.
-- **Any other `error`** → it names the real cause (for example an adapter npm could not fetch); fix that, then re-test.
 
 ## Running Claude Code non-interactively (after setup)
 
@@ -124,18 +72,15 @@ Claude Code runs on one of the operator's own computers paired through Sidekick 
 
 ## After setup
 
-- Use Claude Code in chat via the streaming `claude --print` recipe above, or start the harness agent `claude`, or one made on Claude Code (`acp-router`).
-- It survives restarts — no need to redo this unless they disconnect their account.
-- For the *working method* once it's running, see `claudeish`.
-- A Claude Code session Arc starts is connected to Player One's MCP and told in its first instructions to report with `manager_respond`, to search with `context_search` before it starts a piece of work, and to journal its start and its end. Nothing to set up; `acp-router` says how its starter answers.
-- A Claude Code session Arc starts on this machine calls its models through Arc's own endpoint when, as it starts, Arc holds a Claude sign-in (or another plan account) for it, with a key of its own for that session, and keeps that for the session's life: Arc keeps the session on one account, and at that account's limit moves it to the next or waits for the reset, as the routing rule for scope `harness:claude` says (`onLimit`, Admin, Harnesses). The accounts it may use are its own list (Admin, Harnesses, or the `harness_pools` tool): Claude sign-ins are in it by themselves, and a key that bills per token only when the operator puts it there; the list's order is the order they are tried in. With no plan account in Arc, Claude Code uses its own login, as before. Nothing to set up; `oc_acp_test` still checks its own login.
-- A key it needs reaches it as a file, not as text: the operator grants the key to the harness agent (`vault-use`), the `teammate` start names it in `keys`, and the first prompt names the environment variable that holds the file's path. The file stays at that path while the session lasts. Nothing to set up here.
+- For the *working method* once it is running, see `claudeish`.
+- A Claude Code session Arc starts reports with `manager_respond`, searches with `context_search` and journals its work, through Player One's MCP; `acp-router` says how its starter answers.
+- At an account's limit Arc moves a session on Arc's account to the next account in its list or waits, as Admin › Harnesses says (`ui-harnesses`).
 
 ## Do not
 
-- **Don't hand-edit `1p.json`** — use `harness_setup` (a bad write crash-loops the instance).
-- **Don't connect their account without an explicit yes** this turn.
-- **Don't claim it works on faith** — `oc_acp_test` with `ok: true` is the proof.
+- **Don't hand-edit `1p.json`**: use `harness_setup` (a bad write crash-loops the instance).
+- **Don't sign the harness in yourself:** a Claude sign-in is the operator's, on Accounts, and Arc projects it.
+- **Don't claim it works on faith:** a session that answers is the proof.
 
 ## Linked skills
 

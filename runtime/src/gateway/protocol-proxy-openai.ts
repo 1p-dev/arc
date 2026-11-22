@@ -648,8 +648,16 @@ function sendProtocolError(res: ServerResponse, status: number, message: string)
   replyJson(res, status, { error: { message, type } });
 }
 
+/**
+ * The provider's own status beside the one the caller is given: a request the provider refused (a 400) reaches the
+ * caller as a 502, so without it a harness's "Upstream inference failed" says nothing of whether the request or the
+ * provider failed (#155, OpenCode on a Claude model). The provider's words stay out, since they can carry its paths.
+ */
 function logProviderFailure(resolved: ProtocolProxyModel, error: unknown): void {
-  log.warn(`raw inference failed for ${resolved.id} (status ${providerFailureStatus(error)})`);
+  const upstream = (error as { status?: unknown } | undefined)?.status;
+  log.warn(
+    `raw inference failed for ${resolved.id} (status ${providerFailureStatus(error)}${typeof upstream === "number" ? `, upstream ${upstream}` : ""})`,
+  );
 }
 
 function logStreamStalled(resolved: ProtocolProxyModel | undefined, caller: ProxyUsageKey | undefined): void {
@@ -678,9 +686,12 @@ function callerStalled(error: unknown, signal: AbortSignal, res: ServerResponse)
 
 export async function handleProtocolProxyModelsRequest(
   res: ServerResponse,
-  opts: Pick<RawOpenAiOptions, "cfg">,
+  opts: Pick<RawOpenAiOptions, "cfg"> & { apiKey?: { id?: string } },
 ): Promise<void> {
-  const models = await listProtocolProxyModels(opts.cfg);
+  // A harness session's key is listed the providers kept to harnesses (GitHub Copilot) too; any other key is not.
+  const models = await listProtocolProxyModels(opts.cfg, {
+    harness: resolveHarnessCaller(opts.apiKey?.id)?.harness !== undefined,
+  });
   sendJson(res, 200, {
     object: "list",
     data: models.map((entry) => ({
@@ -720,7 +731,8 @@ export async function handleProtocolProxyChatRequest(
       caller,
       keyId: opts.apiKey?.id,
       cfg: opts.cfg,
-      resolve: async (request) => await resolveRequestModel(request, opts.cfg),
+      resolve: async (request) =>
+        await resolveRequestModel(request, opts.cfg, undefined, { harness: caller?.harness !== undefined }),
     });
     // A harness's key is served from its harness's own list of accounts, as on every route.
     resolved = await servedFromHarnessList({ resolved, apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
@@ -1001,7 +1013,8 @@ export async function handleProtocolProxyResponsesRequest(
       caller,
       keyId: opts.apiKey?.id,
       cfg: opts.cfg,
-      resolve: async (request) => await resolveRequestModel(request, opts.cfg, keeps),
+      resolve: async (request) =>
+        await resolveRequestModel(request, opts.cfg, keeps, { harness: caller?.harness !== undefined }),
     });
     assertRequestOpen(abort.signal);
     // A provider whose upstream speaks this wire itself says so, and the request goes upstream as the caller wrote it.

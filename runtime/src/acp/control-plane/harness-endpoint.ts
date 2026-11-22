@@ -122,7 +122,11 @@ function named(harness: string): string {
  * while none can be made (its chat halted, the seat store busy at a renewal) is not given the harness's own login. A
  * route that cannot be decided records the harness's own login, as it answers.
  */
-export async function routeHarnessSession(params: RouteHarnessSessionParams): Promise<boolean> {
+export async function routeHarnessSession(input: RouteHarnessSessionParams): Promise<boolean> {
+  // A harness with no sign-in of its own in Arc (GitHub Copilot CLI, Gemini CLI) is always on Arc's account, whatever
+  // its row or its start says: a session the endpoint cannot route is refused, never run on a login of its own.
+  const params: RouteHarnessSessionParams =
+    harnessDefinitionOf(input.agent)?.login.kind === "none" ? { ...input, account: "arc" } : input;
   let routed = false;
   let decision: RouteDecision | undefined;
   try {
@@ -134,9 +138,12 @@ export async function routeHarnessSession(params: RouteHarnessSessionParams): Pr
   const refusal = decision?.routed ? decision.refused : decision;
   if (refusal && params.account === "arc") {
     log.info(`evt=harness-endpoint-arc-account-unrouted session=${params.sessionKey} harness=${params.agent}`);
+    const ownLogin = harnessDefinitionOf(params.agent)?.login.kind !== "none";
     throw new AcpRuntimeError(
       "ACP_SESSION_INIT_FAILED",
-      `This agent runs ${named(params.agent)} on Arc's account, and ${refusal.why}, so it was not started on ${named(params.agent)}'s own login. ${refusal.fix}`,
+      ownLogin
+        ? `This agent runs ${named(params.agent)} on Arc's account, and ${refusal.why}, so it was not started on ${named(params.agent)}'s own login. ${refusal.fix}`
+        : `This agent runs ${named(params.agent)} through Arc's endpoint, and ${refusal.why}, so it was not started. ${refusal.fix}`,
     );
   }
   return routed;
@@ -156,7 +163,10 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
   if (params.runtime.routesThroughEndpoint?.({ agent: harness }) !== true) {
     return await unrouted({
       why: "this installation's harness backend cannot point it at Arc's endpoint",
-      fix: "Set the agent to its own login in its settings.",
+      fix:
+        harnessDefinitionOf(harness)?.login.kind === "none"
+          ? `${named(harness)} has no sign-in of its own in Arc and runs only through Arc's endpoint, so it cannot run here.`
+          : "Set the agent to its own login in its settings.",
     });
   }
   const pinned = params.pinnedModel ? { pinned: params.pinnedModel } : {};

@@ -44,7 +44,6 @@ import {
 } from "../../update-gate/index.js";
 import { agentNameFrom, isImportedAgentEntry } from "../agent-name.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.js";
-import { HARNESS_LOGINS_CONFIG_KEY } from "../harnesses/own-login-ref.js";
 import { ENGRAM_AGENT_ID, systemAgentRefusal } from "../policy/system-agents.js";
 import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import {
@@ -1065,17 +1064,6 @@ export function applyConfigOp(
       message: `Refusing update_config: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL}.`,
     };
   }
-  // Which Vault item a harness signs in with is the operator's yes for its sessions to use it
-  // (`agents/harnesses/own-login-ref.ts`): only `harness_setup` in a turn the operator drives writes it.
-  if (section === "acp" && Object.keys(updates).some((key) => key.split(".")[0] === HARNESS_LOGINS_CONFIG_KEY)) {
-    return {
-      ok: false,
-      error: "operator_only",
-      message:
-        "Refusing update_config: the Vault item a harness signs in with (acp.logins) is the operator's to name, with harness_setup's loginToken in a turn they drive.",
-    };
-  }
-
   // Where the scheduler keeps its jobs is the operator's (`cron/store-move-guard.ts`).
   if (section === "cron" && Object.hasOwn(updates, "store")) {
     return {

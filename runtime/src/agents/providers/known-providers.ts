@@ -21,6 +21,7 @@
 // (here). Do not scatter per-provider endpoint constants across the UI again.
 
 import { bedrockRegionFromBaseUrl, isAwsRegionName } from "../amazon-bedrock-region.js";
+import { COPILOT_DEFAULT_API_BASE_URL, COPILOT_TOKEN_PAGE_URL } from "./github-copilot-api.js";
 
 export interface KnownProvider {
   /** Canonical provider id (matches the dispatch + auth-profile provider id). */
@@ -60,6 +61,12 @@ export interface KnownProvider {
    * own auth methods are the truth.
    */
   agentConnectableAuth?: "api_key";
+  /**
+   * The provider's key is another service's general credential (a GitHub token for GitHub Copilot), so a Vault item
+   * links to it only when it names this provider or was typed for the connection
+   * (`vault/provider-credential-destination.ts`).
+   */
+  attributedKeysOnly?: true;
   /**
    * The generic connect card's copy. Set it and the Accounts page offers this
    * provider under "Add a provider" with an API-key form, built from these
@@ -128,20 +135,38 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://chatgpt.com/backend-api",
     curated: true,
   },
-  // GitHub Copilot: a Copilot plan, connected by the plugin's GitHub device
-  // login, so no generic card. curated:true, registered by the generic curated
-  // gate on the device login's token profile or a GitHub token in the env.
-  // The plugin exchanges that token for a Copilot API token, which names the
-  // real host for each dispatch (prepareRuntimeAuth); this is the individual
-  // plan's default host, the one the plugin falls back to.
+  // GitHub Copilot: a Copilot plan, connected on Accounts with a GitHub
+  // fine-grained token that has the Copilot Requests permission (lane O,
+  // 22 Nov 2026), kept in the Vault like any key and proved before it is
+  // linked (connect-checks.ts). curated:true. The token is the bearer at the
+  // host GitHub names for the account, found at each dispatch
+  // (agents/providers/github-copilot-request.ts); this is an individual plan's
+  // host, the one used until then. No API: its rows are served on three wires
+  // (Anthropic Messages, Responses, Chat Completions), each row naming its own,
+  // and an API stored with the connection would override every row's (lane O's
+  // live check, 22 Nov 2026: GPT-4.1 sent to Responses, which refuses it).
   "github-copilot": {
     id: "github-copilot",
     displayName: "GitHub Copilot",
     type: "github-copilot",
-    api: "openai-responses",
-    baseUrl: "https://api.individual.githubcopilot.com",
+    baseUrl: COPILOT_DEFAULT_API_BASE_URL,
     curated: true,
     envVars: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
+    // A GitHub token is GitHub's general credential: one stored for git or an MCP server never becomes a Copilot
+    // account (security review of lane O, finding 4).
+    attributedKeysOnly: true,
+    card: {
+      auth: "api_key",
+      description: "Subscription, uses your Copilot plan's allowance",
+      keyPlaceholder: "github_pat_...",
+      keyHelp: {
+        url: COPILOT_TOKEN_PAGE_URL,
+        linkText: "Create a fine-grained GitHub token",
+        hint: "on your personal account, with the Copilot Requests permission (Account permissions). Classic tokens (ghp_...) will not work.",
+      },
+      docsUrl: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli",
+      logo: "github-copilot.svg",
+    },
   },
   google: {
     id: "google",

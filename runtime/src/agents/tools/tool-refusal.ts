@@ -577,11 +577,7 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // A coding harness Arc's client cannot run: its backend is not registered, or it has no sign-in Arc can use yet.
   "backend_missing",
   "harness_not_runnable",
-  // A harness's own sign-in from the Vault (`harness_setup`'s `loginToken`): for a harness that signs in another way, or
-  // not one Vault reference; and an account a harness cannot run on (Gemini CLI on Arc's).
-  "no_login_token",
-  "invalid_login_token",
-  "login_item_refused",
+  // An account a harness cannot run on (GitHub Copilot CLI and Gemini CLI have no sign-in of their own in Arc).
   "harness_account_unsupported",
   "unknown_harness",
   "unknown_model",

@@ -198,11 +198,17 @@ export type NewAccountPlacement = {
 export function placementsForNewAccount(facts: {
   accountKind: AccountKind | undefined;
   keyless?: boolean;
+  /** Its provider said usage past its plan bills (`billing-phrase.ts`, `PAID_EXTRA_METADATA_KEY`). */
+  chargedApart?: boolean;
   servedKinds: readonly RoutableKind[];
   planCoveredKinds: ReadonlySet<RoutableKind>;
   holdBillingUses: boolean;
 }): NewAccountPlacement[] {
-  const phrase = billingPhraseOfRow({ accountKind: facts.accountKind, keyless: facts.keyless });
+  const phrase = billingPhraseOfRow({
+    accountKind: facts.accountKind,
+    keyless: facts.keyless,
+    chargedApart: facts.chargedApart,
+  });
   const canBill = phraseCanBill(phrase);
   return facts.servedKinds.map((kind) => {
     const proposed = placementForNewAccount({

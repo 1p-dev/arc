@@ -432,10 +432,6 @@ export const VAULT_READ_AUDIT_ACTIONS: ReadonlySet<string> = new Set([
   "harness_key_file",
   // A harness agent's own MCP server was handed a value at its session's start.
   "harness_mcp_value",
-  // A harness session on its own sign-in was handed the token the operator approved for that harness: one row per open.
-  "harness_login_token",
-  // The operator's card for a harness's sign-in read an item's title and kind (no value).
-  "harness_login_check",
   // Metadata and listings.
   "item_get",
   "item_list",
