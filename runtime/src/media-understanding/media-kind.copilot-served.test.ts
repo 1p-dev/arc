@@ -54,7 +54,11 @@ const ADAPTERS = new Map<string, MediaUnderstandingProvider>(
     { id, describeImage: async () => ({ text: "" }) } as unknown as MediaUnderstandingProvider,
   ]),
 );
-const sources = { stored: () => NONE, providerOrder: () => ["github-copilot", "openai"], ignored: () => new Set<string>() };
+const sources = {
+  stored: () => NONE,
+  providerOrder: () => ["github-copilot", "openai"],
+  ignored: () => new Set<string>(),
+};
 
 function describing(authStore: AuthProfileStore, connected = ["github-copilot", "openai"]) {
   return mediaKindOrder("image-description", {
@@ -79,7 +83,10 @@ describe("describing images on a Copilot Free account", () => {
     expect(copilotKeys(order.candidates)).toEqual(["github-copilot/gpt-4.1"]);
     expect(order.candidates[0]?.key).toBe("github-copilot/gpt-4.1");
     const refused = order.passedOver.find((entry) => entry.row.key === "github-copilot/claude-sonnet-5.5");
-    expect(refused).toMatchObject({ drop: "provider_unavailable", detail: "the account's plan does not serve this model" });
+    expect(refused).toMatchObject({
+      drop: "provider_unavailable",
+      detail: "the account's plan does not serve this model",
+    });
   });
 
   it("offers every Copilot row as before while the account's plan is not known yet", () => {
