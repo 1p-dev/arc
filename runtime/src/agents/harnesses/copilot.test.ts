@@ -69,24 +69,33 @@ describe("a routed GitHub Copilot CLI", () => {
   });
 });
 
-// Lane O's live check, 22 Nov 2026: on Copilot Free, GPT-4.1 is the one model the API serves, and its row's window was
-// the prompt limit alone, so Copilot CLI was given 47,616 prompt tokens, too few for its own and Arc's tools, and
-// refused to start a turn. Copilot's model list gives GPT-4.1 a 64,000-token prompt and a 16,384-token output.
-describe("GitHub Copilot CLI on a GitHub Copilot account's GPT-4.1", () => {
-  it("is given the whole prompt GitHub serves GPT-4.1 with", () => {
-    const { row } = realCatalogue.all().find((handle) => handle.ref === "github-copilot/gpt-4.1")!;
+// Lane O's live check, 22 Nov 2026: GitHub Copilot's API limits a request's prompt and its output separately, and a
+// Copilot row's window is its default tier's prompt limit, so Copilot CLI on a Copilot row is given the window itself
+// as its prompt limit, never the window less the output (GPT-4.1 was given 47,616 tokens of GitHub's 64,000).
+describe("GitHub Copilot CLI on a GitHub Copilot account's rows", () => {
+  const onCopilotRow = (id: string) => {
+    const { row } = realCatalogue.all().find((handle) => handle.ref === `github-copilot/${id}`)!;
     const { contextWindow, maxTokens } = row;
     const access = {
       ...ACCESS,
       models: {
-        main: "gpt-4.1",
+        main: id,
         provider: "github-copilot",
-        served: [{ id: "gpt-4.1", names: {}, contextWindow, maxTokens }],
+        served: [{ id, names: {}, contextWindow, maxTokens }],
       },
     };
-    const environment = harnessEndpointSpawn("copilot", access)?.environment;
-    expect(environment?.COPILOT_PROVIDER_MAX_PROMPT_TOKENS).toBe("64000");
-    expect(environment?.COPILOT_PROVIDER_MAX_OUTPUT_TOKENS).toBe("16384");
+    return harnessEndpointSpawn("copilot", access)?.environment;
+  };
+
+  it("is given GPT-4.1's whole prompt, the 64,000 tokens GitHub serves it with", () => {
+    expect(onCopilotRow("gpt-4.1")).toMatchObject({
+      COPILOT_PROVIDER_MAX_PROMPT_TOKENS: "64000",
+      COPILOT_PROVIDER_MAX_OUTPUT_TOKENS: "16384",
+    });
+  });
+
+  it("is given a Claude row's default-tier prompt, no more, so its requests stay on the default tier's rates", () => {
+    expect(onCopilotRow("claude-sonnet-5.5")?.COPILOT_PROVIDER_MAX_PROMPT_TOKENS).toBe("200000");
   });
 });
 

@@ -1,4 +1,5 @@
 import { COPILOT_HARNESS } from "../../canon/harnesses/index.js";
+import { promptTokenLimit } from "../providers/prompt-limit.js";
 import { qualifiedEndpointModels } from "./endpoint-models.js";
 import type { HarnessBehaviour } from "./types.js";
 
@@ -32,10 +33,7 @@ export const COPILOT_BEHAVIOUR: HarnessBehaviour = {
     environment: ({ baseUrl, token, models }, home) => {
       const { main, served } = qualifiedEndpointModels(models);
       const model = served.find((entry) => entry.ref === main) ?? served[0];
-      const promptTokens =
-        model?.contextWindow && model.contextWindow > (model.maxTokens ?? 0)
-          ? model.contextWindow - (model.maxTokens ?? 0)
-          : undefined;
+      const promptTokens = model && models?.provider ? promptTokenLimit(models.provider, model) : undefined;
       return {
         [COPILOT_HARNESS.settings.homeEnv]: home.dir,
         [PROVIDER_ENV.baseUrl]: baseUrl,
