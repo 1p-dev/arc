@@ -141,12 +141,14 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   // linked (connect-checks.ts). curated:true. The token is the bearer at the
   // host GitHub names for the account, found at each dispatch
   // (agents/providers/github-copilot-request.ts); this is an individual plan's
-  // host, the one used until then.
+  // host, the one used until then. No API: its rows are served on three wires
+  // (Anthropic Messages, Responses, Chat Completions), each row naming its own,
+  // and an API stored with the connection would override every row's (lane O's
+  // live check, 22 Nov 2026: GPT-4.1 sent to Responses, which refuses it).
   "github-copilot": {
     id: "github-copilot",
     displayName: "GitHub Copilot",
     type: "github-copilot",
-    api: "openai-responses",
     baseUrl: COPILOT_DEFAULT_API_BASE_URL,
     curated: true,
     envVars: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
