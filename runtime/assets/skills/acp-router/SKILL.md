@@ -1,7 +1,7 @@
 ---
 name: acp-router
-description: "Start, message or continue work in a coding harness (Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, GitHub Copilot CLI) by starting its harness agent with teammate, make a harness agent of your own, give it keys and a folder in its home, and diagnose a failed start, a permission denial, 'ACP backend unavailable' or a login error with oc_acp_test and providers_info; first-time setup through harness_setup. Read before starting any harness. Not for code the agent writes itself (coding-router); installing and connecting a harness is its setup skill (claude-code-setup, codex-setup, copilot-setup, gemini-setup and the rest)."
-tags: [authentication, diagnostic, launcher, repair, harness-agent, teammate]
+description: "Start, message or continue work in a coding harness (Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, GitHub Copilot CLI) by starting its harness agent with teammate, make a harness agent of your own, give it keys and a folder in its home, diagnose a failed start, a permission denial, 'ACP backend unavailable' or a login error with oc_acp_test and providers_info, and set a harness up for someone until it answers ('I want Claude Code', 'a coding agent on my ChatGPT plan', 'something cheap'): harness_setup's options, checks and next step. Read before starting or setting up any harness. Not for code the agent writes itself (coding-router); what is particular to one harness (headless use, a paired computer) is its setup skill (claude-code-setup, codex-setup, copilot-setup, gemini-setup and the rest)."
+tags: [authentication, diagnostic, launcher, repair, harness-agent, teammate, setup, onboarding, options]
 user-invocable: false
 ---
 
@@ -10,6 +10,15 @@ user-invocable: false
 A coding harness runs as a **harness agent**: an ordinary agent whose profile names the harness it runs on, its machine, account, what it may change (`mayChange`: nothing, its folder or anything), models and MCP servers. Every installation has `claude` (Claude Code) and `codex` (Codex); the operator or an agent makes more, each with its own name, instructions and settings, on Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI or GitHub Copilot CLI. `oc_agents_list` shows each one with its settings as `harness`; its page is in `ui-agents`.
 
 When someone asks for work "in Claude Code" or "in Codex", start `claude` or `codex`, or a harness agent made on that harness when one fits the work better. For Kimi Code, OpenCode, Gemini CLI or GitHub Copilot CLI, use one made on it, or make one (below).
+
+## Getting a harness working
+
+When someone asks for a harness ("I want Claude Code", "a coding agent on my ChatGPT plan", "something cheap", "Kimi"), the job ends with a harness agent that answers. The operator's part is at most adding an account on Accounts and answering one card where a use can bill; everything else is yours, with sensible defaults. *Why: Frank, 22 Nov 2026, "so there's not 100 places for people to go before its working for them".*
+
+1. **Say the options, recommend one.** Load `harness_setup` by exact name and run it for the harness (`agent`, and `agentId` for an agent they named). Its `options` are the ways that harness runs, from its definition and the catalogue: say them in a line or two (which account, a plan or per use) and recommend one, then go on unless they choose another. Recommend Arc's account on a plan they already have connected; per use only where they have no plan, saying that it bills; its own sign-in when they ask for it or Arc's endpoint does not serve the harness. *Why: on Arc's account Arc moves it between accounts at a limit and shows its sessions on Admin › Harnesses.* For a want rather than a harness, match it to a harness and an account they hold (`harness_pools` `list` shows what each could run on).
+2. **Fix what `checks` says, until `ready`.** `nextStep` is the first failing check. With `nextStepBy: "agent"` take it yourself, with the tool it names (`harness_pools` `add`, `agent_create`, `harness_agent_update`, `routing`), then run `harness_setup` again. With `"operator"` tell them in one line, with its link, and stop until they say it is done: adding an account is done on [Accounts](/admin/accounts), the usual way. A key, as distinct from a sign-in, you may connect for them in the chat instead (`provider-setup`); a sign-in (Claude, ChatGPT) is theirs. Before a step that raises a card, say how the account bills.
+3. **Leave the rest at its defaults.** Arc's account, the automatic model, Its folder, the harness's own effort, Arc's MCP only. Where no harness agent runs the harness, make one named for it (`kimi`, `opencode`) in the current project. Change a default only when the person asked, or a check names it.
+4. **Check it answers.** Once `ready`, give it the person's task if they gave one, else one line (`teammate` start, asking it to reply that it is ready), and tell them when it answers that it is ready and how to reach it. `oc_acp_test` tests the harness's own login only: use it for an agent on its own login, or to find why a start failed.
 
 ## Starting one
 
@@ -55,7 +64,7 @@ When Claude Code hits its account's usage limit, Arc moves it to the next accoun
 
 ## Setup, diagnostics and recovery
 
-For any harness's setup, load `harness_setup` and `oc_acp_test` by exact tool name. Run setup first, then the bounded smoke test. Setup turns on the `acp` config and prepares the harness's sign-in where Arc can (for Kimi Code and OpenCode the login is the harness's own, so the smoke test is the check; for Gemini CLI and GitHub Copilot CLI its `loginToken` says whether a Vault item is approved, and asking for one raises the operator's card). It installs nothing and needs no restart.
+Setting a harness up is "Getting a harness working" above. `harness_setup` turns on the `acp` config, prepares the harness's sign-in where Arc can (for Gemini CLI and GitHub Copilot CLI its `loginToken` says whether a Vault item is approved, and asking for one raises the operator's card), installs the CLI where the harness's sessions run it, and needs no restart.
 
 When a start fails or an account's validity is unclear, load `providers_info` and `oc_acp_test` by exact tool name. Call `providers_info` first: `current: true` is the account the provider proved most recently, and `accountOrder` is the fallback order. Then call `oc_acp_test({ agent: "<harness>" })`: one isolated, read-only turn with the same model selection as a full session, whose `authProfileId` is the account actually tested. Use it as evidence when something failed, not as a check before every session.
 

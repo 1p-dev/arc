@@ -1,6 +1,6 @@
 ---
 name: kimi-setup
-description: "Install and set up the Kimi Code CLI (Moonshot AI) as a coding harness: the kimi binary, ACP turned on with harness_setup, and either the operator's Kimi Code membership key in Arc, which routes Kimi through Arc's own endpoint, or Kimi's own login; verify. Also what Kimi needs on one of the operator's own computers paired through Sidekick (Linux or macOS), where a harness agent the operator set to that computer runs it on its own login there. For install, set up, connect or headless kimi -p requests; starting a harness agent on a working harness is acp-router. Sibling of claude-code-setup and codex-setup."
+description: "What is particular to the Kimi Code CLI (Moonshot AI) as a coding harness: its plan is a Kimi Code membership key on Accounts, a Moonshot Open Platform key bills and needs the operator's approval, its own login is /login in a terminal, harness_setup installs its CLI, and what it needs on one of the operator's own computers paired through Sidekick (Linux or macOS). Setting it up for someone until it answers is acp-router's journey with harness_setup; starting a harness agent on a working harness is acp-router. Sibling of claude-code-setup and codex-setup."
 metadata:
   player-one:
     emoji: "🌙"
@@ -11,59 +11,20 @@ disable-model-invocation: true
 
 # Kimi setup
 
-Get the Kimi Code CLI working on this instance, on demand. It is **off until set up**: nothing is installed or enabled until the user asks. Same four steps as `claude-code-setup` and `codex-setup`: Kimi Code's own family is the Kimi Code membership, as Claude sign-ins are Claude Code's.
+**To set Kimi Code up for someone, follow "Getting a harness working" in `acp-router`:** `harness_setup({ agent: "kimi" })` installs the `kimi` CLI its sessions run (`@moonshot-ai/kimi-code`, the Node distribution), says the ways it runs, what stands and the one next step. No harness agent runs Kimi Code until one is made (`agent_create` with `harness: { name: "kimi" }`, named `kimi`).
 
-## What "working" needs (three things)
+What is particular to Kimi Code:
 
-1. **The CLI is present**: the `kimi` binary (`@moonshot-ai/kimi-code`, the Node distribution; the legacy Python `kimi-cli` is unmaintained, so don't install that one).
-2. **ACP is on**: the `acp` config, which `harness_setup` turns on.
-3. **An account to run on**, one of:
-   - **A Kimi Code membership key connected in Arc** (Accounts, the Kimi Code provider). It is in Kimi Code's list by itself, and a Kimi session then runs through Arc's own endpoint with no login of its own.
-   - **Kimi's own login** (`/login` inside the CLI), used when Arc holds no account for it.
-
-Arc's ACP client is part of the gateway and is ready when it starts, so there is nothing to install or restart for it.
-
-## The flow
-
-### 1. Install the `kimi` CLI (if missing)
-
-Persistent and sudo-free, in the configured tools directory (`toolbox`):
+- **Its plan is a Kimi Code membership key**, which the person makes in the Kimi Code console and connects on Accounts (the Kimi Code provider), or gives you through a secret field for `providers` to connect (`provider-setup`). It joins Kimi Code's list by itself, and every session then runs through Arc. A Moonshot Open Platform key bills per use: it serves Kimi Code once the operator approves it for Kimi Code on a card, and only for a Moonshot model chosen for it.
+- **Its own login** is `/login` inside `kimi`, in a terminal, kept in `~/.kimi-code`. Arc cannot see it or complete it, so recommend Arc's account; `oc_acp_test({ agent: "kimi" })` checks that login and fails for a Kimi Code with none, even while its sessions through Arc work.
+- Through Arc, Arc gives it a home of its own per provider (`KIMI_CODE_HOME`, inside the state folder, so its sessions persist) listing only the models the endpoint serves from that provider, the session's model as the default, so its subagents run on it too.
+- **It has the Player One MCP** through Arc's bridge, which gives Kimi its tools as the session opens (Kimi takes no tools that arrive later), so it reports with `manager_respond`, journals, searches with `context_search` and messages other agents with `teammate`, as its agent's tool policy allows (`acp-router`).
+- Headless, outside a harness agent: `kimi -p`. A shell install, where the CLI is wanted without setup (`toolbox`):
 
 ```bash
 command -v kimi || npm i -g @moonshot-ai/kimi-code
 kimi --version
 ```
-
-### 2. Turn on ACP
-
-```
-harness_setup({ agent: "kimi" })
-```
-
-It turns on `acp.enabled` and `acp.dispatch.enabled` through the sanctioned writer (never hand-edit `1p.json`) and needs no restart. Read its `nextStep`. Its `authConnected` is null: Kimi's own login is in its own home, which setup cannot see, so step 4 is the check.
-
-### 3. Connect the account: ASK PERMISSION FIRST
-
-Kimi runs on the user's Kimi Code membership. Ask before wiring an account into a coding harness, even one already connected for chat:
-
-> To let Kimi Code run here, I'll use your Kimi Code membership. It draws on your plan's quota. Shall I set that up? (yes/no)
-
-On **yes**:
-- If their Kimi Code key is not connected in Arc, have them connect it on Accounts (the key comes from the Kimi Code console). It joins Kimi Code's list by itself, and every Kimi session then goes through Arc.
-- If it is already connected, confirm it shows in **Admin, Harnesses, Kimi Code**.
-- A Moonshot Open Platform key bills per token: it serves Kimi only once the operator puts it in Kimi Code's list with their yes (the `harness_pools` card), and only for a Moonshot model chosen for Kimi. `ui-harnesses` says how to ask.
-- Without an account in Arc, Kimi's own `/login` works as before. Never copy a key in from another harness or provider slot.
-
-### 4. Verify
-
-- **Through Arc:** start a one-line session of a harness agent on Kimi Code (`acp-router`; make one with `harness: { name: "kimi" }` when there is none) and check it answers. On **Admin, Harnesses, Kimi Code** the session shows on its account. `oc_acp_test` checks only Kimi's own login, so it fails for a Kimi that has none even when sessions run through Arc.
-- **On its own login:** `oc_acp_test({ agent: "kimi" })`. PASS is `ok: true`, a normal model reply; an auth error means the login is not valid, so redo step 3.
-
-## After setup
-
-- A Kimi session Arc starts on this machine calls its models through Arc's own endpoint when, as it starts, Arc holds an account for it in Kimi Code's list for the provider its model comes from, with a key of its own for that session, and keeps that for the session's life. Its model is the routing rule for scope `harness:kimi`, else the catalogue's Kimi Code coding model. Arc gives it a Kimi home of its own for the provider its model comes from (`KIMI_CODE_HOME`, inside the state folder, so its sessions persist) whose config lists only the models the endpoint serves from that provider, the session's model as the default, so its subagents run on it too. At an account's limit Arc moves the session to the next or waits for the reset, as the rule's `onLimit` says (Admin, Harnesses). With no such account, Kimi uses its own login in `~/.kimi-code`, as before; a config an older build of Arc wrote there, naming only Arc's old proxy, is removed first.
-- Kimi work goes to a harness agent on Kimi Code, started with `teammate` (`coding-router`, `acp-router`). Its adapter command is `kimi acp`, from Kimi Code's definition in Arc.
-- **It has the Player One MCP:** Arc starts a small bridge for each session that hands that session's messages to Arc, which answers them as the session, and gives Kimi its tools as the session opens (Kimi takes no tools that arrive later), so it reports with `manager_respond`, keeps its journal with `journal`, searches with `context_search` and messages other agents with `teammate`, as its agent's tool policy allows (`acp-router`).
 
 ## On a paired computer
 
@@ -78,7 +39,7 @@ Kimi Code runs on one of the operator's own computers paired through Sidekick as
 ## Do not
 
 - **Don't hand-edit `1p.json`**: use `harness_setup`.
-- **Don't connect an account or sign in without an explicit yes** this turn.
+- **Don't install the legacy Python `kimi-cli`**: it is unmaintained, and the definition names the Node one.
 - **Don't copy credentials between harnesses.**
 
 ## Linked skills

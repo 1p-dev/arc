@@ -27,3 +27,28 @@ describe.each(HARNESS_IDS.map((id) => [id, HARNESSES[id]] as const))("%s's setup
     expect(installs.filter((name) => name !== npmPackage)).toEqual([]);
   });
 });
+
+// Setting a harness up for someone ends with it working, not with a list of pages (Frank, 22 Nov 2026): one journey,
+// in acp-router, driven by harness_setup's answer, and each setup skill points at it rather than quizzing the person
+// before a plan account that cannot bill. Copilot's and Gemini's skills join this list when they point at it.
+const JOURNEY_SETUP_SKILLS = ["claude", "codex", "kimi", "opencode"] as const;
+
+describe("setting a harness up for someone", () => {
+  const router = fs.readFileSync(path.join(skills, "acp-router", "SKILL.md"), "utf8");
+
+  it("is one journey in acp-router, read from harness_setup's answer", () => {
+    expect(router).toContain("## Getting a harness working");
+    for (const field of ["options", "checks", "nextStep", "nextStepBy", "ready"]) {
+      expect(router).toContain(`\`${field}`);
+    }
+    expect(router).toContain("[Accounts](/admin/accounts)");
+  });
+
+  it.each(JOURNEY_SETUP_SKILLS)("%s's setup skill points at it and asks no yes or no before a plan account", (id) => {
+    const text = fs.readFileSync(path.join(skills, HARNESSES[id].setupSkill, "SKILL.md"), "utf8");
+    expect(text).toContain('"Getting a harness working" in `acp-router`');
+    expect(text).toContain(`harness_setup({ agent: "${id}" })`);
+    expect(text).not.toMatch(/\(yes\/no\)/u);
+    expect(text).not.toMatch(/ASK PERMISSION FIRST/u);
+  });
+});
