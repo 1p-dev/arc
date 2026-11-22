@@ -8,7 +8,7 @@ import type { InputProvenance } from "../sessions/input-provenance.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
-import { isHarnessSession, isTeammateSession, noticeGatewaySessionEnd } from "./session-end-notices.js";
+import { isHarnessSession, isTeammateSession, journalsItsRuns, noticeGatewaySessionEnd } from "./session-end-notices.js";
 import { loadSessionEntry } from "./session-utils.js";
 import type { GatewaySessionRow, SessionRunStatus } from "./session-utils.types.js";
 
@@ -372,16 +372,16 @@ export async function persistGatewaySessionLifecycleEvent(params: {
         senderHalted,
       }),
   });
-  // A teammate's task in and out, on the journal's record without its tokens
-  // (`journal/lifecycle-events.ts`; a failure there never reaches the run).
   const teammate = isTeammateSession(sessionEntry.canonicalKey, sessionEntry.entry);
   // A page showing the arc live sees the run start or end (`arc-live/session-announce.ts`).
   announceSessionRun({ sessionKey: sessionEntry.canonicalKey, entry: sessionEntry.entry, teammate });
+  // A teammate's task in and out, and a started harness's, on the journal's record without its tokens
+  // (`journal/lifecycle-events.ts`; a failure there never reaches the run).
   await writeLifecycleTaskEvent({
     sessionKey: sessionEntry.canonicalKey,
     entry: sessionEntry.entry,
     event: params.event,
-    teammate,
+    teammate: journalsItsRuns(sessionEntry.canonicalKey, sessionEntry.entry),
   });
   // And its manager told that it ended, was stopped or died, from the row as
   // it was at the run's end, with the run's own start, which says which run it
