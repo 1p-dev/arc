@@ -128,3 +128,21 @@ describe("Arc's workspace files leave the harness homes, once", () => {
     expect(fs.existsSync(path.join(home, "SENTRY.md"))).toBe(true);
   });
 });
+
+// Security review of lane H, L5: a home swapped for a link, even to another agent's workspace inside the root.
+describe("a harness home that is a link", () => {
+  it("is left alone, and does not stop the step for the other homes", async () => {
+    const scout = playerOneWorkspaceDir("scout");
+    fs.mkdirSync(scout, { recursive: true });
+    fs.writeFileSync(path.join(scout, "BOOTSTRAP.md"), BOOTSTRAP);
+    await setAgentHarness(defaultAgentHarnessRow("claude", "claude"));
+    fs.symlinkSync(scout, playerOneWorkspaceDir("claude"));
+    const codex = await seededHome("codex");
+
+    expect(await boot()).toEqual([expect.objectContaining({ outcome: "ran" })]);
+
+    expect(fs.readFileSync(path.join(scout, "BOOTSTRAP.md"), "utf8")).toBe(BOOTSTRAP);
+    expect(fs.readdirSync(codex)).toEqual(["AGENTS.md"]);
+    expect(lines).toContainEqual(expect.stringContaining("harness_home_workspace_files_skipped homes=claude"));
+  });
+});

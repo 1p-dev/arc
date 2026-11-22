@@ -30,6 +30,8 @@ import {
   HARNESS_AGENTS_FILENAME,
   PROJECT_AGENTS_FILENAME,
   hasMeaningfulInstructionContent,
+  type HeldInstructionRead,
+  readInstructionFileHeldByPath,
   resolveAllAgentsFilePath,
   resolveHarnessAgentsFilePath,
   resolveProjectAgentsFilePath,
@@ -84,7 +86,12 @@ export type InstructionScopeRender = {
   truncated: boolean;
   /** What the prompt left out of this file, when it was over the limit. */
   cut?: InstructionPromptCut | null;
+  /** How the file is read in a held read when not through its own folder (the agent's file, in a harness's home). */
+  read?: InstructionScopeReader;
 };
+
+/** A file read through a held handle, at most `maxBytes` of it (`instructions/store.ts`). */
+export type InstructionScopeReader = (maxBytes: number) => Promise<HeldInstructionRead> | HeldInstructionRead;
 
 export type PersistentInstructionsResult = {
   text: string;
@@ -117,15 +124,37 @@ function fitForPrompt(scope: { fileName: string; filePath: string }, content: st
  * a rounding error next to the skill and bootstrap reads that surround it, so
  * correctness wins outright here.
  */
-type ScopeRead = { exists: boolean; content: string | null };
+type ScopeRead = { exists: boolean; content: string | null; tooLarge?: number };
 
-async function readScope(filePath: string, fileName: string): Promise<ScopeRead> {
+/**
+ * One scope's file. By its path for an Arc agent's prompt; for a held read
+ * (`heldMaxBytes`, the harness hand-over) through one handle that follows no
+ * link, and a file over the cap is reported, never read.
+ */
+async function readScope(
+  spec: { filePath: string; fileName: string; read?: InstructionScopeReader },
+  heldMaxBytes?: number,
+): Promise<ScopeRead> {
   let raw: string;
   try {
-    raw = await fs.readFile(filePath, "utf-8");
+    if (heldMaxBytes === undefined) {
+      raw = await fs.readFile(spec.filePath, "utf-8");
+    } else {
+      const held = spec.read
+        ? await spec.read(heldMaxBytes)
+        : await readInstructionFileHeldByPath(spec.filePath, heldMaxBytes);
+      if (held.kind === "none") {
+        return { exists: false, content: null };
+      }
+      if (held.kind === "too_large") {
+        return { exists: true, content: null, tooLarge: held.bytes };
+      }
+      raw = held.text;
+    }
   } catch {
     return { exists: false, content: null };
   }
+  const fileName = spec.fileName;
   const trimmed = raw.trim();
   const meaningful = trimmed.length > 0 && hasMeaningfulInstructionContent(fileName, trimmed);
   return { exists: true, content: meaningful ? trimmed : null };
@@ -172,7 +201,7 @@ export async function buildPersistentInstructionsSection(params: {
   // three reads are independent, so serialising them would add two avoidable
   // round-trips to the hot prompt-build path.
   const specs = resolveInstructionScopeSpecs(params);
-  const contents = await Promise.all(specs.map((spec) => readScope(spec.filePath, spec.fileName)));
+  const contents = await Promise.all(specs.map((spec) => readScope(spec)));
   const rendered = specs.map((spec, index) => renderScope(spec, contents[index] ?? { exists: false, content: null }));
 
   return {
@@ -195,10 +224,27 @@ export async function readPresentInstructionScopes(params: {
   includeAgentScope: boolean;
   /** The practices every harness agent is handed (`HARNESS-AGENTS.md`), after the site file: a harness agent's hand-over only. */
   includeHarnessScope?: boolean;
+  /**
+   * Read every file through one handle that follows no link, and leave out
+   * one over this many bytes, saying so (`tooLarge`): the harness hand-over
+   * (security review of lane H, L8).
+   */
+  heldMaxBytes?: number;
+  /**
+   * How the agent's own AGENTS.md is held when not through its folder: a
+   * harness agent's home is agent-writable, so its hand-over reads through the
+   * held home (`agent-harness/home-files.ts`).
+   */
+  agentScopeReader?: InstructionScopeReader;
 }): Promise<PresentInstructionScope[]> {
   const specs = resolveInstructionScopeSpecs(params);
-  const contents = await Promise.all(specs.map((spec) => readScope(spec.filePath, spec.fileName)));
+  const contents = await Promise.all(specs.map((spec) => readScope(spec, params.heldMaxBytes)));
   return specs.flatMap((spec, index) => {
+    const tooLarge = contents[index]?.tooLarge;
+    if (tooLarge !== undefined) {
+      const { fileName, heading, scopeNote, filePath } = spec;
+      return [{ fileName, heading, scopeNote, filePath, content: "", cut: null, tooLarge }];
+    }
     const content = contents[index]?.content;
     if (!content) {
       return [];
@@ -230,6 +276,8 @@ export type PresentInstructionScope = {
   content: string;
   /** What the prompt left out of the file, when it was over the limit. */
   cut: InstructionPromptCut | null;
+  /** Its size in bytes when a held read left it out for being over the cap; its content is then empty. */
+  tooLarge?: number;
 };
 
 function resolveInstructionScopeSpecs(params: {
@@ -237,6 +285,7 @@ function resolveInstructionScopeSpecs(params: {
   workspaceDir: string;
   includeAgentScope: boolean;
   includeHarnessScope?: boolean;
+  agentScopeReader?: InstructionScopeReader;
 }): InstructionScopeRender[] {
   const specs: InstructionScopeRender[] = [];
 
@@ -295,6 +344,7 @@ function resolveInstructionScopeSpecs(params: {
       filePath: nodePath.join(params.workspaceDir, AGENT_INSTRUCTIONS_FILENAME),
       present: false,
       truncated: false,
+      ...(params.agentScopeReader ? { read: params.agentScopeReader } : {}),
     });
   }
 

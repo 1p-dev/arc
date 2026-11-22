@@ -39,6 +39,9 @@
  * - `tools.ts`: the tools its session MCP never serves, and as whom it serves
  *   the rest.
  * - `mcp-servers.ts`: who may give it which MCP server.
+ * - `projects.ts`: what being in a project lets it change there: a project's
+ *   knowledge connections and a shared Fold source only through a `manage`
+ *   link (`harnessProjectChangeRefusal`).
  *
  * Every door that asks it:
  *
@@ -85,6 +88,9 @@
  * - `gateway/server-methods/cron.ts`, `agents/tools/cron-tool.ts`:
  *   `jobTargetRefusal`, `makerStampAfterEdit`, `patchReshapesJob`, as a job
  *   is made or edited.
+ * - `context-connections/default-service.ts`,
+ *   `knowledge/fold-sources/default-service.ts`: `harnessProjectChangeRefusal`,
+ *   which their services ask before every changing action.
  *
  * Enforced by the service that owns the data, and so not here (AGENTS.md: a
  * permission is enforced in the service that owns the data): the Vault's grant
@@ -138,6 +144,7 @@ export {
   scheduledJobMaker,
   type ScheduledMakerDeps,
 } from "./scheduled.js";
+export { harnessProjectChangeRefusal, type HarnessProjectFacts } from "./projects.js";
 export { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "./session.js";
 export {
   harnessChangeTightens,

@@ -61,20 +61,34 @@ const READ_FAILURE_LOG_EVERY_MS = 10 * 60_000;
 let readFailureLoggedAt: number | undefined;
 
 /**
+ * Whether an agent is a harness agent, known either way, or not readable now
+ * (logged, as `isHarnessAgent` logs it). For a caller that must fail closed:
+ * `ensureAgentWorkspace` seeds nothing into a home it cannot tell is not a
+ * harness agent's (security review of lane H, L4).
+ */
+export function readHarnessAgentState(agentId: string): "harness" | "ordinary" | "unreadable" {
+  try {
+    return getAgentHarness(agentId) !== undefined ? "harness" : "ordinary";
+  } catch (error) {
+    logReadFailure(agentId, error);
+    return "unreadable";
+  }
+}
+
+/**
  * Whether an agent is a harness agent. A row that cannot be read answers no,
  * and is said: the agent is then held to the rules of an ordinary agent, whose
  * tools its registration already narrows to the harness profile's.
  */
 export function isHarnessAgent(agentId: string): boolean {
-  try {
-    return getAgentHarness(agentId) !== undefined;
-  } catch (error) {
-    const now = Date.now();
-    if (readFailureLoggedAt === undefined || now - readFailureLoggedAt >= READ_FAILURE_LOG_EVERY_MS) {
-      readFailureLoggedAt = now;
-      log.warn(`whether agent ${agentId} is a harness agent could not be read: ${formatErrorMessage(error)}`);
-    }
-    return false;
+  return readHarnessAgentState(agentId) === "harness";
+}
+
+function logReadFailure(agentId: string, error: unknown): void {
+  const now = Date.now();
+  if (readFailureLoggedAt === undefined || now - readFailureLoggedAt >= READ_FAILURE_LOG_EVERY_MS) {
+    readFailureLoggedAt = now;
+    log.warn(`whether agent ${agentId} is a harness agent could not be read: ${formatErrorMessage(error)}`);
   }
 }
 

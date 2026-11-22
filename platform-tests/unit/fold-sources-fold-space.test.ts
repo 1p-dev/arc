@@ -30,6 +30,7 @@ describe("connecting a Fold Space as a Fold Source", () => {
       resolveProject: vi.fn(async () => PROJECT_ID),
       listProjects: vi.fn(async () => [{ id: PROJECT_ID, name: "Testing" }]),
       listAgentProjectIds: vi.fn(async () => [PROJECT_ID]),
+      projectChangeRefusal: vi.fn(async () => undefined),
       listManualSources: vi.fn(async () => ({
         items: [],
         total: 0,

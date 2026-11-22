@@ -2,7 +2,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { joinEveryProject } from "../agents/agent-harness/projects.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agents/agent-harness/store.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { closePlayerOneDb } from "../player-one-db/database.js";
@@ -13,11 +12,7 @@ import {
   getProjectLink,
   linkEntity,
   projectMembershipSet,
-  setSessionProjectId,
 } from "../projects/store.js";
-import { createVaultAgentContext } from "../vault/access.js";
-import { authorizeVaultAction } from "../vault/policy.js";
-import type { VaultAuthorizationContext, VaultGrant } from "../vault/types.js";
 import { SEEDED_HARNESS_AGENTS_IN_PROJECTS_ID, migration } from "./2026-11-21-seeded-harness-agents-in-projects.js";
 import { PLAYER_ONE_MIGRATIONS, runPlayerOneMigrations } from "./index.js";
 import type { PlayerOneMigrationLogger } from "./types.js";
@@ -27,8 +22,9 @@ import type { PlayerOneMigrationLogger } from "./types.js";
  * has in every project it already has (Frank, 21 Nov 2026: they join every
  * project the way General does), driven through the common runner as boot
  * drives it: as ordinary members with `use` access, only the seeded two, and
- * once, so a project that removes one keeps it out. And the membership is
- * plain: a project-wide Vault grant still does not reach a harness agent.
+ * once, so a project that removes one keeps it out. That the membership is
+ * plain is pinned where it is used: the Vault (`mcp-server/harness-session/vault-tool.membership.test.ts`)
+ * and a project's connections and Fold sources (`agents/harness-permissions/projects.test.ts`).
  */
 
 const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
@@ -120,53 +116,5 @@ describe("the seeded harness agents join every project, once", () => {
   it("is marked at once where they are not seeded yet: they join every project as they are first seeded", () => {
     createProject({ name: "Testing" });
     expect(boot()).toEqual([expect.objectContaining({ outcome: "adopted" })]);
-  });
-});
-
-// Hostile (ARC PR REVIEWS' condition on this item): joining a project gives a
-// harness agent what any member gets, never a grant that agents get only by being
-// added on purpose.
-describe("a seeded harness agent in a project", () => {
-  const grantToProject = (projectId: string): VaultGrant => ({
-    id: "grant-project",
-    itemId: "item-a",
-    principalType: "project",
-    principalId: projectId,
-    projectId,
-    effect: "allow",
-    actions: ["discover", "use"],
-    createdBy: { principalType: "operator", principalId: "operator-ui" },
-    createdAt: 1,
-  });
-
-  it("cannot discover or use a key shared with the whole project, which an ordinary member can", async () => {
-    const testing = createProject({ name: "Testing" });
-    await setAgentHarness(defaultAgentHarnessRow("claude", "claude"));
-    joinEveryProject("claude");
-    expect(getProjectLink(testing.id, "agent", "claude")?.access).toBe("use");
-
-    // Claude Code's chat in that project, as its session MCP asks the Vault.
-    const sessionKey = "agent:claude:acp:0b5e";
-    setSessionProjectId(sessionKey, testing.id);
-    const harness = createVaultAgentContext(
-      { harness: { recipientId: "claude" }, sessionKey, config: {} },
-      { consumer: "harness-key-file", purpose: "a key file for one harness turn" },
-    );
-    expect(harness).toMatchObject({ principalType: "harness", principalId: "claude", projectId: testing.id });
-    const grants = [grantToProject(testing.id)];
-    expect(authorizeVaultAction(grants, "discover", harness)).toBe(false);
-    expect(authorizeVaultAction(grants, "use", harness)).toBe(false);
-
-    // The grant is live: an ordinary member's chat in the project uses it.
-    const member: VaultAuthorizationContext = {
-      principalType: "agent",
-      principalId: "general",
-      agentId: "general",
-      projectId: testing.id,
-      sessionKey: "agent:general:main",
-      consumer: "agent-tool",
-      purpose: "use a key",
-    };
-    expect(authorizeVaultAction(grants, "use", member)).toBe(true);
   });
 });

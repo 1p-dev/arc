@@ -146,6 +146,13 @@ export type ContextConnectionsServiceDependencies = {
     entityType: "agent" | "memory" | "workspace",
     entityId: string,
   ): Awaitable<ConnectionProjectRecord[]>;
+  /**
+   * Why a member may not change what a project holds, or undefined: the
+   * harness rules' answer (`agents/harness-permissions`,
+   * `harnessProjectChangeRefusal`), which holds a harness agent to a `manage`
+   * link. Asked for every changing action.
+   */
+  projectChangeRefusal(agentId: string, projectId: string): Awaitable<string | undefined>;
   setEntityProjects(
     entityType: "agent" | "memory" | "workspace",
     entityId: string,
@@ -533,7 +540,11 @@ export function createContextConnectionsService(
     return uniqueStrings(await Promise.all(ids.map(async (id) => (await deps.resolveMemoryId?.(id)) ?? id)));
   }
 
-  async function requireProjectAccess(projectId: string, context: ContextConnectionsCallContext): Promise<void> {
+  async function requireProjectAccess(
+    projectId: string,
+    context: ContextConnectionsCallContext,
+    intent: "read" | "change",
+  ): Promise<void> {
     if (!context.requireProjectAccess) {
       return;
     }
@@ -566,11 +577,27 @@ export function createContextConnectionsService(
         ],
       );
     }
+    // Membership is enough to read; to change, a harness agent needs a manage link (security review of lane H, H1).
+    const refusal = intent === "change" ? await deps.projectChangeRefusal(context.callerAgentId, projectId) : undefined;
+    if (refusal) {
+      const message = refusal;
+      throw new ContextConnectionsError("project_access_denied", message, [
+        {
+          code: "project_access_denied",
+          message,
+          entityType: "project",
+          entityId: projectId,
+          projectId,
+          agentId: context.callerAgentId,
+        },
+      ]);
+    }
   }
 
   async function resolveSingleProject(
     value: string | undefined,
     context: ContextConnectionsCallContext,
+    intent: "read" | "change",
   ): Promise<ConnectionProjectRecord> {
     const requested = cleanString(value) || cleanString(context.currentProjectId);
     if (!requested) {
@@ -586,7 +613,7 @@ export function createContextConnectionsService(
     if (!project) {
       throw new ContextConnectionsError("project_not_found", "Project not found.");
     }
-    await requireProjectAccess(projectId, context);
+    await requireProjectAccess(projectId, context, intent);
     return project;
   }
 
@@ -652,7 +679,7 @@ export function createContextConnectionsService(
     if (!(CONTEXT_CONNECTION_MEMBERSHIP_FILTERS as readonly string[]).includes(membership)) {
       throw new ContextConnectionsError("invalid_membership_filter", "Unknown membership filter.");
     }
-    const project = await resolveSingleProject(input.project, context);
+    const project = await resolveSingleProject(input.project, context, "read");
     const query = cleanString(input.query).toLocaleLowerCase();
     const requestedLimit = input.limit ?? DEFAULT_PAGE_SIZE;
     if (!Number.isInteger(requestedLimit) || requestedLimit < 1) {
@@ -935,7 +962,7 @@ export function createContextConnectionsService(
     input: ContextConnectionsPreviewInput,
     context: ContextConnectionsCallContext,
   ): Promise<ContextConnectionsPreviewResult> {
-    const project = await resolveSingleProject(input.project, context);
+    const project = await resolveSingleProject(input.project, context, "read");
     const agentId = cleanString(input.agentId);
     const [
       agents,
@@ -1167,7 +1194,7 @@ export function createContextConnectionsService(
       }
       for (const project of projects) {
         try {
-          await requireProjectAccess(project.id, context);
+          await requireProjectAccess(project.id, context, "change");
         } catch (error) {
           if (error instanceof ContextConnectionsError) {
             appendValidationError(issues, error, project.id);
@@ -1190,7 +1217,7 @@ export function createContextConnectionsService(
         throw new Error("project_not_found");
       }
       try {
-        await requireProjectAccess(projectId, context);
+        await requireProjectAccess(projectId, context, "change");
       } catch (error) {
         if (error instanceof ContextConnectionsError) {
           appendValidationError(issues, error, projectId);
@@ -1834,12 +1861,20 @@ export function createContextConnectionsService(
   async function removeStaleSources(
     context: ContextConnectionsCallContext,
   ): Promise<ContextConnectionsRemoveStaleResult> {
+    // Instance-wide, so it changes every project: a harness agent needs a manage link to each (review H1).
+    if (context.requireProjectAccess && context.callerAgentId) {
+      for (const project of await deps.listProjects()) {
+        const refusal = await deps.projectChangeRefusal(context.callerAgentId, project.id);
+        if (refusal) {
+          throw new ContextConnectionsError("project_access_denied", refusal);
+        }
+      }
+    }
     const removed = await deps.removeStaleSources();
     const projectIds = uniqueStrings(removed.flatMap((source) => source.projectIds));
     if (removed.length > 0) {
       await deps.emitUpdated(projectIds, { projectIds, removedSourceIds: removed.map((source) => source.id) });
     }
-    void context;
     return { removed };
   }
 
@@ -1862,7 +1897,7 @@ export function createContextConnectionsService(
         throw new ContextConnectionsError("connected_memory_owner_only", connectedMemoryRefusal(memory));
       }
     }
-    const project = await resolveSingleProject(input.project, context);
+    const project = await resolveSingleProject(input.project, context, "change");
     if (!deps.updateInheritance) {
       throw new ContextConnectionsError("inheritance_unavailable", "Knowledge inheritance is not available here.");
     }

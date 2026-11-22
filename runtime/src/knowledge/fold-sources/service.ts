@@ -75,6 +75,13 @@ export type FoldSourcesServiceDependencies = {
   resolveProject(value: string): Awaitable<string>;
   listProjects(): Awaitable<FoldSourceProjectSummary[]>;
   listAgentProjectIds(agentId: string): Awaitable<string[]>;
+  /**
+   * Why a member may not change a project's Fold sources, or undefined: the
+   * harness rules' answer (`agents/harness-permissions`,
+   * `harnessProjectChangeRefusal`), which holds a harness agent to a `manage`
+   * link. Asked for every project a create, an update or a delete touches.
+   */
+  projectChangeRefusal(agentId: string, projectId: string): Awaitable<string | undefined>;
   listManualSources(input: ManualFoldSourcePageRequest): Awaitable<ManualFoldSourcePageResult>;
   getManualSource(id: string): Awaitable<ManualFoldSourceRecord | null>;
   findSourceByIdentity(endpointUrl: string, foldProjectId: string): Awaitable<ManualFoldSourceRecord | null>;
@@ -350,6 +357,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
   async function resolveProject(
     requested: string | undefined,
     context: FoldSourcesCallContext,
+    intent: "read" | "change",
   ): Promise<FoldSourceProjectSummary> {
     const value = requested?.trim() || context.currentProjectId?.trim();
     if (!value) {
@@ -370,8 +378,19 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
       if (!caller || !(await deps.listAgentProjectIds(caller)).includes(id)) {
         throw new FoldSourcesError("project_access_denied", "This agent is not part of the project.");
       }
+      if (intent === "change") {
+        await requireProjectChange(caller, id);
+      }
     }
     return project;
+  }
+
+  /** A harness agent changes a project's sources only with a manage link to it (security review of lane H, H1). */
+  async function requireProjectChange(caller: string, projectId: string): Promise<void> {
+    const refusal = await deps.projectChangeRefusal(caller, projectId);
+    if (refusal) {
+      throw new FoldSourcesError("project_access_denied", refusal);
+    }
   }
 
   async function requireSourceAccess(
@@ -387,6 +406,11 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     const allowed = caller ? new Set(await deps.listAgentProjectIds(caller)) : new Set<string>();
     if (projectIds.some((projectId) => !allowed.has(projectId))) {
       throw sharedSourceRefusal(source, attempted);
+    }
+    if (caller) {
+      for (const projectId of projectIds) {
+        await requireProjectChange(caller, projectId);
+      }
     }
     return projectIds;
   }
@@ -516,7 +540,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
   }
 
   async function list(input: FoldSourcesListInput, context: FoldSourcesCallContext): Promise<FoldSourcesListResult> {
-    const project = await resolveProject(input.project, context);
+    const project = await resolveProject(input.project, context, "read");
     const requestedLimit = Number(input.limit);
     const limit = Number.isFinite(requestedLimit)
       ? Math.min(Math.max(Math.trunc(requestedLimit), 1), MAX_PAGE_SIZE)
@@ -556,7 +580,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     input: FoldSourceCreateInput,
     context: FoldSourcesCallContext,
   ): Promise<FoldSourceMutationResult> {
-    const project = await resolveProject(input.project, context);
+    const project = await resolveProject(input.project, context, "change");
     const displayName = cleanName(input.displayName);
     const backend = cleanFoldSourceBackend(input.backend);
     const endpointUrl = normaliseFoldEndpoint(input.endpointUrl);
@@ -658,7 +682,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     input: FoldSourceUpdateInput,
     context: FoldSourcesCallContext,
   ): Promise<FoldSourceMutationResult> {
-    const project = await resolveProject(input.project, context);
+    const project = await resolveProject(input.project, context, "change");
     const id = cleanSourceId(input.id);
     const current = await deps.getManualSource(id);
     if (!current) {
@@ -760,7 +784,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     input: FoldSourceDeleteInput,
     context: FoldSourcesCallContext,
   ): Promise<FoldSourceDeleteResult> {
-    await resolveProject(input.project, context);
+    await resolveProject(input.project, context, "change");
     const id = cleanSourceId(input.id);
     const source = await deps.getManualSource(id);
     if (!source) {
