@@ -67,6 +67,21 @@ describe("the instructions-edit request card", () => {
     expect(container.querySelector("[data-permission-request-permissions-link]")).toBeNull();
   });
 
+  // Security review of lane H item 6, M1: a character that would not show is drawn as its code point, so what the
+  // operator approves is what is written.
+  it("draws a character that would not show as its code point", () => {
+    // Built by code point, never typed: a formatter may turn an escape into the character itself.
+    const cp = (codePoint: number): string => String.fromCodePoint(codePoint);
+    const { container } = render(card({ ...edit, content: `Prefer British spelling.${cp(0x202e)}yebo${cp(0xe0041)}\n` }));
+    const chips = [...container.querySelectorAll("[data-permission-request-hidden-character]")].map(
+      (chip) => chip.getAttribute("data-permission-request-hidden-character"),
+    );
+    expect(chips).toEqual(["U+202E", "U+E0041"]);
+    expect(container.querySelector("[data-permission-request-instructions-content]")?.textContent).toBe(
+      "Prefer British spelling.⟨U+202E⟩yebo⟨U+E0041⟩\n",
+    );
+  });
+
   it("says an empty text empties the file, and shows no text box", () => {
     const { container } = render(card({ ...edit, content: "" }));
     expect(container.querySelector("[data-permission-request-instructions-content]")).toBeNull();
