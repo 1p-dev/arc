@@ -218,6 +218,15 @@ describe("the checks before the account", () => {
     expect(result.nextStep).toMatchObject({ by: "operator" });
   });
 
+  // Re-review of lane R, 2: an unpinned CLI stays unpinned, so its fix never says to run setup again.
+  it("points an unpinned CLI to its setup skill, never to running setup again", () => {
+    const result = decide("kimi", { cli: { needed: true, path: null, held: "not-pinned" } });
+    expect(failing(result)?.id).toBe("cli");
+    expect(result.nextStep?.step).toContain("not pinned");
+    expect(result.nextStep?.step).toContain("kimi-setup");
+    expect(result.nextStep?.step).not.toMatch(/again/u);
+  });
+
   it("fails on a CLI that could not be installed, with npm's reason", () => {
     const result = decide("kimi", {
       cli: { needed: true, path: null, error: "@moonshot-ai/kimi-code could not be installed (npm failed: E404)." },

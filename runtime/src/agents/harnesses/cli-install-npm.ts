@@ -11,11 +11,16 @@
  * - an environment built from scratch: `buildAgentRuntimeBaseEnv` keeps no credential by name (the gateway's own token
  *   among them) and, on the vault-native profile, only the allowed names, and every `npm_config_*` is dropped so
  *   nothing in it reconfigures npm; the cache directory is passed back on its own;
+ * - npm started by an absolute path, the copy that ships beside the Node running Arc, run by that Node: never a name
+ *   looked up on the PATH, which agents can write (re-review of lane R, 1), and the same on Windows, where a `.cmd`
+ *   shim would otherwise need a shell (as `process/exec.ts`'s `resolveNpmArgvForWindows` avoids it);
  * - its own process group, so a deadline ends npm and everything it started;
  * - npm's output kept to its error code (`E404`), never its words, which can carry a registry's text or paths.
  */
 
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { endProcessTree } from "../../process/kill-tree.js";
@@ -23,8 +28,35 @@ import { endProcessTree } from "../../process/kill-tree.js";
 /** The registry every harness CLI comes from. */
 export const HARNESS_NPM_REGISTRY = "https://registry.npmjs.org/";
 
-/** How npm ran: its exit code, its own error code when it printed one, and whether the deadline ended it. */
-export type HarnessNpmRun = { code: number | null; errorCode?: string; timedOut: boolean };
+/**
+ * How npm ran: its exit code, its own error code when it printed one, and whether the deadline ended it; `missing` when
+ * no npm ships beside the Node running Arc, so nothing ran.
+ */
+export type HarnessNpmRun = { code: number | null; errorCode?: string; timedOut: boolean; missing?: true };
+
+/** The program and leading arguments that start npm. */
+export type HarnessNpmCommand = { file: string; args: string[] };
+
+/**
+ * npm's own CLI script beside the Node that runs Arc, run by that Node: `<prefix>/lib/node_modules/npm` for a Node in
+ * `<prefix>/bin` (POSIX), `<node dir>/node_modules/npm` on Windows. Null when it ships in neither place.
+ */
+export function harnessNpmCommand(
+  params: { execPath?: string; platform?: NodeJS.Platform; exists?: (file: string) => boolean } = {},
+): HarnessNpmCommand | null {
+  const execPath = params.execPath ?? process.execPath;
+  const platform = params.platform ?? process.platform;
+  const exists = params.exists ?? ((file: string) => fs.existsSync(file));
+  const paths = platform === "win32" ? path.win32 : path.posix;
+  const nodeDir = paths.dirname(execPath);
+  const cli = ["npm", "bin", "npm-cli.js"];
+  const candidates =
+    platform === "win32"
+      ? [paths.join(nodeDir, "node_modules", ...cli)]
+      : [paths.join(nodeDir, "..", "lib", "node_modules", ...cli)];
+  const found = candidates.find((candidate) => exists(candidate));
+  return found ? { file: execPath, args: [found] } : null;
+}
 
 /** The command line of an install of one exact package version (`<name>@<version>`) into a prefix. */
 export function harnessNpmInstallArgs(spec: string, prefix: string): string[] {
@@ -74,14 +106,19 @@ const OUTPUT_KEPT = 8_000;
 export async function runHarnessNpmInstall(
   args: string[],
   timeoutMs: number,
-  env: Record<string, string> = harnessNpmEnv(),
+  opts: { env?: Record<string, string>; npm?: HarnessNpmCommand | null } = {},
 ): Promise<HarnessNpmRun> {
+  const npm = opts.npm === undefined ? harnessNpmCommand() : opts.npm;
+  if (!npm) {
+    return { code: null, timedOut: false, missing: true };
+  }
+  const env = opts.env ?? harnessNpmEnv();
   let pid: number | undefined;
   try {
     return await withTimeout(
       () =>
         new Promise<HarnessNpmRun>((resolve, reject) => {
-          const child = spawn("npm", args, {
+          const child = spawn(npm.file, [...npm.args, ...args], {
             env,
             stdio: ["ignore", "ignore", "pipe"],
             detached: process.platform !== "win32",

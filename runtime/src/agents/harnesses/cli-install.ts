@@ -43,13 +43,14 @@ export function findHarnessCli(harness: HarnessDefinition, env: NodeJS.ProcessEn
 
 /**
  * What became of the CLI: not needed by its sessions, already there, installed now, an install that failed (with a
- * short reason of Arc's, never npm's own words), or one held back before it ran (the harness is not allowed here).
+ * short reason of Arc's, never npm's own words), or one held back before it ran: the harness is not allowed here, or
+ * its definition pins no version, which no retry changes.
  */
 export type HarnessCliState =
   | { needed: false; path: string | null }
   | { needed: true; path: string; installed: "already" | "now" }
   | { needed: true; path: null; error: string }
-  | { needed: true; path: null; held: "not-allowed" };
+  | { needed: true; path: null; held: "not-allowed" | "not-pinned" };
 
 export type HarnessCliDeps = {
   find: (harness: HarnessDefinition) => string | null;
@@ -86,11 +87,13 @@ export function createHarnessCliInstaller(deps: HarnessCliDeps): HarnessCliInsta
     if (installed) {
       return { needed: true, path: installed, installed: "now" };
     }
-    const why = run.timedOut
-      ? `npm did not finish within ${INSTALL_TIMEOUT_MS / 60_000} minutes`
-      : run.code === 0
-        ? `npm finished but no ${harness.install.binary} binary was found`
-        : `npm failed${run.errorCode ? ` with ${run.errorCode}` : run.code !== null ? ` (exit ${run.code})` : ""}`;
+    const why = run.missing
+      ? "no npm ships beside the Node that runs Arc"
+      : run.timedOut
+        ? `npm did not finish within ${INSTALL_TIMEOUT_MS / 60_000} minutes`
+        : run.code === 0
+          ? `npm finished but no ${harness.install.binary} binary was found`
+          : `npm failed${run.errorCode ? ` with ${run.errorCode}` : run.code !== null ? ` (exit ${run.code})` : ""}`;
     const error = `${spec} could not be installed: ${why}.`;
     failed.set(spec, { until: deps.now() + HARNESS_CLI_RETRY_AFTER_MS, error });
     return { needed: true, path: null, error };
@@ -98,29 +101,27 @@ export function createHarnessCliInstaller(deps: HarnessCliDeps): HarnessCliInsta
   return {
     find: (harness) => deps.find(harness),
     ensure: async (harness) => {
-      const found = deps.find(harness);
       if (!harnessSessionsRunCli(harness)) {
-        return { needed: false, path: found };
+        return { needed: false, path: deps.find(harness) };
       }
+      const version = harness.install.version;
+      const spec = version ? `${harness.install.npmPackage}@${version}` : undefined;
+      // An install already running is joined before the binary is looked for: npm writes it before it has finished,
+      // so a second call must not report a CLI it found half-written (re-review of lane R, 3).
+      const already = spec ? running.get(spec) : undefined;
+      if (already) {
+        return await already;
+      }
+      const found = deps.find(harness);
       if (found) {
         return { needed: true, path: found, installed: "already" };
       }
-      const version = harness.install.version;
-      if (!version) {
-        return {
-          needed: true,
-          path: null,
-          error: `${harness.displayName}'s definition pins no version of ${harness.install.npmPackage}, so Arc does not install it.`,
-        };
+      if (!spec) {
+        return { needed: true, path: null, held: "not-pinned" };
       }
-      const spec = `${harness.install.npmPackage}@${version}`;
       const cooling = failed.get(spec);
       if (cooling && cooling.until > deps.now()) {
         return { needed: true, path: null, error: `${cooling.error} Try again in a few minutes.` };
-      }
-      const already = running.get(spec);
-      if (already) {
-        return await already;
       }
       const attempt = install(harness, spec).finally(() => running.delete(spec));
       running.set(spec, attempt);
