@@ -37,7 +37,13 @@ export const CLAUDE_HARNESS = {
     process: "shared",
     sessionEnv: { via: "acp-meta", field: "claudeCode.options.env" },
     bundledCli: { version: "2.1.328", overrideEnv: "CLAUDE_CODE_EXECUTABLE" },
-    subagentTools: { metaField: "claudeCode.toolName", names: ["Agent", "Task"] },
+    // A subagent's report starts with a `<tools-used-before-summary>` block naming the tools it used, written for
+    // Claude's own model (live on host.example.com, 21 Nov 2026); the step's result leaves it out.
+    subagentTools: {
+      metaField: "claudeCode.toolName",
+      names: ["Agent", "Task"],
+      stripTags: ["tools-used-before-summary"],
+    },
     subagentSessions: { form: "rfd", seen: "claude-agent-acp 0.109.0, live on host.example.com 21 Nov 2026" },
     // A turn Claude Code starts itself ends at its result's usage, which alone carries a cost; the result's origin
     // (a peer session's message, a task's notification) rides that update (claude-agent-acp 0.109.0, `acp-agent.js`).
