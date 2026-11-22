@@ -70,6 +70,19 @@ function account(row: HarnessPoolRow): ReadinessAddable {
   };
 }
 
+/**
+ * What failed, by name alone: an errno code (`EBUSY`) or the error's class, never its message, which can carry a path or
+ * a provider's words, and bounded, since it goes to the agent (security review of lane R, L6).
+ */
+function unreadableName(error: unknown): string {
+  const code = (error as { code?: unknown } | undefined)?.code;
+  if (typeof code === "string" && /^[A-Z][A-Z0-9_]{1,40}$/u.test(code)) {
+    return code;
+  }
+  const name = error instanceof Error ? error.name : "";
+  return /^[A-Za-z][A-Za-z0-9]{0,40}$/u.test(name) ? name : "Error";
+}
+
 /** Arc's account as a start of the agent would read it now; `unreadable` when the accounts cannot be read. */
 export async function readArcAccountFacts(
   harness: HarnessDefinition,
@@ -93,6 +106,6 @@ export async function readArcAccountFacts(
       addable: (view.addable ?? []).map(account),
     };
   } catch (error) {
-    return { unreadable: error instanceof Error ? error.message : String(error) };
+    return { unreadable: unreadableName(error) };
   }
 }

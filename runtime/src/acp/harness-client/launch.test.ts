@@ -1,5 +1,8 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CLAUDE_HARNESS, CODEX_HARNESS, GEMINI_HARNESS, HARNESSES } from "../../canon/harnesses/index.js";
+import { CLAUDE_HARNESS, CODEX_HARNESS, GEMINI_HARNESS, HARNESSES, KIMI_HARNESS } from "../../canon/harnesses/index.js";
 import { splitShellArgs } from "../../utils/shell-argv.js";
 import { harnessAdapterCommand, harnessAdapterLaunch, prepareHarnessOwnLogin } from "./launch.js";
 
@@ -11,6 +14,26 @@ describe("harnessAdapterLaunch", () => {
       command: "npx",
       args: ["-y", "@agentclientprotocol/claude-agent-acp@0.109.0"],
     });
+  });
+
+  // Security review of lane R, L5: with no npm prefix on the PATH (bare metal), harness_setup installs into the state
+  // dir's tools, which the PATH does not hold; the launch starts the copy the check found, not a bare name that fails.
+  it("starts a harness's own CLI from where harness_setup installs it, and leaves a paired computer's name alone", () => {
+    const prefix = fs.mkdtempSync(path.join(os.tmpdir(), "launch-cli-"));
+    try {
+      fs.mkdirSync(path.join(prefix, "bin"));
+      fs.writeFileSync(path.join(prefix, "bin", "kimi"), "#!/bin/sh\n", { mode: 0o755 });
+      const sourceEnv = { PATH: "/nonexistent-bin", NPM_CONFIG_PREFIX: prefix };
+      expect(harnessAdapterLaunch({ definition: KIMI_HARNESS, cwd: "/w", sourceEnv }).command).toBe(
+        path.join(prefix, "bin", "kimi"),
+      );
+      expect(harnessAdapterLaunch({ definition: KIMI_HARNESS, cwd: "/w", sourceEnv, onComputer: true }).command).toBe(
+        "kimi",
+      );
+      expect(harnessAdapterLaunch({ definition: CLAUDE_HARNESS, cwd: "/w", sourceEnv }).command).toBe("npx");
+    } finally {
+      fs.rmSync(prefix, { recursive: true, force: true });
+    }
   });
 
   it("hands the adapter no credential of the gateway's, by name or by value", () => {

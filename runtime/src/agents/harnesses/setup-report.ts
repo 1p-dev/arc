@@ -6,12 +6,12 @@
  */
 
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
-import { ensureHarnessCli, type HarnessCliDeps, type HarnessCliState } from "./cli-install.js";
+import { type HarnessCliInstaller, type HarnessCliState, harnessSessionsRunCli } from "./cli-install.js";
 import { harnessSetupOptions, type HarnessSetupOption } from "./setup-options.js";
 import { type HarnessReadinessDeps, pickHarnessAgent, readArcAccountFacts } from "./setup-readiness-read.js";
 import { decideHarnessReadiness, type HarnessSetupCheck, type OwnLoginFacts } from "./setup-readiness.js";
 
-export type HarnessSetupReportDeps = { cli: HarnessCliDeps; readiness: HarnessReadinessDeps };
+export type HarnessSetupReportDeps = { cli: HarnessCliInstaller; readiness: HarnessReadinessDeps };
 
 export type HarnessSetupReport = {
   cli: HarnessCliState;
@@ -25,6 +25,22 @@ export type HarnessSetupReport = {
   nextStepBy: "agent" | "operator";
 };
 
+/** The CLI: installed where needed for a harness this installation allows; for any other, only looked for. */
+async function cliFor(
+  harness: HarnessDefinition,
+  allowed: boolean,
+  installer: HarnessCliInstaller,
+): Promise<HarnessCliState> {
+  if (allowed) {
+    return await installer.ensure(harness);
+  }
+  const path = installer.find(harness);
+  if (!harnessSessionsRunCli(harness)) {
+    return { needed: false, path };
+  }
+  return path ? { needed: true, path, installed: "already" } : { needed: true, path: null, held: "not-allowed" };
+}
+
 export async function reportHarnessSetup(params: {
   harness: HarnessDefinition;
   /** The harness agent asked about; the harness's seeded or first agent when none. */
@@ -33,16 +49,18 @@ export async function reportHarnessSetup(params: {
   deps: HarnessSetupReportDeps;
 }): Promise<HarnessSetupReport> {
   const { harness, deps } = params;
-  const cli = await ensureHarnessCli(harness, deps.cli);
+  // Allowed before anything is installed: a harness the operator has not allowed here is never put on the disk.
+  const cfg = deps.readiness.config();
+  const allowed = deps.readiness.allowed(cfg, harness.id);
+  const cli = await cliFor(harness, allowed, deps.cli);
   const agent = pickHarnessAgent(harness, params.agentId, deps.readiness);
   const row = "row" in agent ? agent.row : undefined;
   const onArc = (row?.account ?? (harness.endpoint ? "arc" : "own")) === "arc";
   const arc = onArc && harness.endpoint ? await readArcAccountFacts(harness, row, deps.readiness) : undefined;
-  const cfg = deps.readiness.config();
   const readiness = decideHarnessReadiness({
     harness,
     cli,
-    allowed: deps.readiness.allowed(cfg, harness.id),
+    allowed,
     agent,
     ...(arc ? { arc } : {}),
     own: params.own,

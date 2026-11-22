@@ -75,6 +75,13 @@ function cliCheck(harness: HarnessDefinition, cli: HarnessCliState): HarnessSetu
       says: `${harness.displayName}'s sessions run the copy its adapter fetches, so its CLI is not needed${cli.path ? ` (one is at ${cli.path})` : ""}.`,
     };
   }
+  if ("held" in cli) {
+    return {
+      id: "cli",
+      ok: false,
+      says: `${harness.install.binary} is not installed, and Arc installs nothing for a harness this installation does not allow.`,
+    };
+  }
   if ("error" in cli) {
     return {
       id: "cli",
@@ -82,7 +89,7 @@ function cliCheck(harness: HarnessDefinition, cli: HarnessCliState): HarnessSetu
       says: cli.error,
       fix: {
         by: "agent",
-        step: `Run harness_setup again; if npm fails the same way, report its words to the operator.`,
+        step: `Run harness_setup again in a few minutes; if it fails the same way, tell the operator what it says.`,
       },
     };
   }
@@ -150,7 +157,6 @@ export function decideHarnessReadiness(facts: HarnessReadinessFacts): HarnessRea
   const { harness } = facts;
   const row = "row" in facts.agent ? facts.agent.row : undefined;
   const checks: HarnessSetupCheck[] = [
-    cliCheck(harness, facts.cli),
     { id: "acp", ok: true, says: "ACP is on." },
     facts.allowed
       ? { id: "allowed", ok: true, says: `${harness.displayName} is allowed on this installation.` }
@@ -163,6 +169,8 @@ export function decideHarnessReadiness(facts: HarnessReadinessFacts): HarnessRea
             step: `The operator adds ${harness.id} to the allowed agents in the ACP settings, or empties that list.`,
           },
         },
+    // The CLI after the allowed list: a harness the operator has not allowed is not installed, and its fix is theirs.
+    cliCheck(harness, facts.cli),
     // The account before the agent: an account is the operator's one step, so the agent asks for it first, and a
     // harness agent made once its list holds an account is given the first model that account serves.
     (row?.account ?? (harness.endpoint ? "arc" : "own")) === "own"

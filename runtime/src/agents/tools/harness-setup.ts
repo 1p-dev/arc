@@ -26,7 +26,7 @@ import {
 import type { CliProvisionResult } from "../cli-credentials.js";
 import { HARNESS_LOGINS_CONFIG_KEY, harnessLoginTokenEnv, parseHarnessLoginRef } from "../harnesses/own-login-ref.js";
 import { clearHarnessLogin, readHarnessLoginItem } from "../harnesses/own-login-request.js";
-import { DEFAULT_HARNESS_CLI_DEPS, DEFAULT_HARNESS_READINESS_DEPS } from "../harnesses/setup-readiness-deps.js";
+import { DEFAULT_HARNESS_CLI_INSTALLER, DEFAULT_HARNESS_READINESS_DEPS } from "../harnesses/setup-readiness-deps.js";
 import { type HarnessSetupReportDeps, reportHarnessSetup } from "../harnesses/setup-report.js";
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
@@ -67,7 +67,10 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
   return {
     name: "harness_setup",
     label: "Ready a coding harness",
-    description: `Ready a coding harness (${HARNESS_IDS.join(" | ")}) to run on Arc's own ACP client the safe way: idempotently turn on the acp config block through the sanctioned config writer, prepare the harness's sign-in where Arc can, install its CLI where its sessions run it, then answer whether a harness agent on it works now: \`ready\`, \`checks\` (each with who fixes it and how), \`options\` (the ways it can run, to tell the person) and \`nextStep\`. Needs no restart. Run again after each fix until ready.`,
+    // The operator's own setup (security review of lane R, M3): it installs a CLI for good, writes the acp config and
+    // reads every connected account's name and billing for a harness's list, which owner-only harness_pools guards.
+    ownerOnly: true,
+    description: `Ready a coding harness (${HARNESS_IDS.join(" | ")}) to run on Arc's own ACP client the safe way: idempotently turn on the acp config block through the sanctioned config writer, prepare the harness's sign-in where Arc can, install its CLI where its sessions run it, then answer whether a harness agent on it works now: \`ready\`, \`checks\` (each with who fixes it and how), \`options\` (the ways it can run, to tell the person) and \`nextStep\`. Needs no restart. Run again after each fix until ready. Main and owner only.`,
     parameters: {
       type: "object",
       properties: {
@@ -90,6 +93,12 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
+      if (context.senderIsOwner !== true) {
+        return err(
+          "operator_only",
+          "Setting up a coding harness is the operator's: it installs software and reads their accounts. Ask them to say so in a chat of their own. Nothing was changed.",
+        );
+      }
       const named = (typeof params.agent === "string" && params.agent.trim()) || "claude";
       const harness = harnessDefinitionOf(named);
       if (!harness) {
@@ -209,7 +218,7 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
         harness,
         ...(askedAgent ? { agentId: askedAgent } : {}),
         own: { connected: authConnected, ...(ownLoginStep ? { step: ownLoginStep } : {}) },
-        deps: context.reportDeps ?? { cli: DEFAULT_HARNESS_CLI_DEPS, readiness: DEFAULT_HARNESS_READINESS_DEPS },
+        deps: context.reportDeps ?? { cli: DEFAULT_HARNESS_CLI_INSTALLER, readiness: DEFAULT_HARNESS_READINESS_DEPS },
       });
       const nextStep = loginCardStep ?? report.nextStep;
       const nextStepBy = loginCardStep ? "operator" : report.nextStepBy;

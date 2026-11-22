@@ -183,6 +183,12 @@ export type HarnessDefinition = {
     binary: string;
     /** Where an image bakes the binary, checked before the runtime's PATH. */
     binaryPaths: readonly string[];
+    /**
+     * The exact version `harness_setup` installs, for a harness whose sessions run its own CLI (`agents/harnesses/
+     * cli-install.ts`): the one its ACP facts were seen with (`acp.verifiedWith`). A harness whose sessions need its CLI
+     * and that names none is never installed by Arc, since an unpinned install takes whatever the registry serves.
+     */
+    version?: string;
   };
   acp: {
     /** The command that starts its ACP adapter. */

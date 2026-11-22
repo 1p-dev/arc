@@ -10,6 +10,7 @@ import {
   provisionCliFromCanonical,
   resolveCanonicalCliHarness,
 } from "../../agents/claude-cli-provision.js";
+import { findHarnessCli } from "../../agents/harnesses/cli-install.js";
 import { harnessOwnLoginPreparation } from "../../agents/harnesses/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
@@ -83,7 +84,23 @@ export function harnessAdapterLaunch(params: {
       env[override] = "";
     }
   }
-  return { command, args, cwd: params.cwd, env };
+  return { command: localCliCommand(params, command), args, cwd: params.cwd, env };
+}
+
+/**
+ * On this installation, a command that is the harness's own CLI starts the copy `harness_setup` checked, found the same
+ * way (`findHarnessCli`): on the PATH, or where Arc installs it when no npm prefix is on the PATH (bare metal names
+ * none, so an install into the state dir's tools is off the PATH there, and a bare name would fail ENOENT while the
+ * check said ready; security review of lane R, L5). On a paired computer the name is that computer's to resolve.
+ */
+function localCliCommand(
+  params: { definition: HarnessDefinition; sourceEnv?: Record<string, string | undefined>; onComputer?: boolean },
+  command: string,
+): string {
+  if (params.onComputer || command !== params.definition.install.binary) {
+    return command;
+  }
+  return findHarnessCli(params.definition, params.sourceEnv ?? process.env) ?? command;
 }
 
 export type HarnessLoginDeps = {
