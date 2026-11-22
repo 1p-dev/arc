@@ -24,7 +24,7 @@ import {
 } from "../../agents/spawned-context.js";
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
-import { appSenderFields } from "../../apps/permissions/index.js";
+import { appProvenanceMayCommand, appSenderFields } from "../../apps/permissions/index.js";
 import { sessionIndexGetSessionId, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
@@ -555,7 +555,12 @@ export const agentHandlers: GatewayRequestHandlers = {
     // anybody but the operator. One rule for every `remote_peer` turn (an A2A
     // peer, a public link's visitor, a file transfer's notice, a coding
     // harness) and an app's turn on /v1, owned by `inputProvenanceAllowsCommands`.
-    const textMayCommand = inputProvenanceAllowsCommands(declaredInputProvenance);
+    // An Arc app's text is never a command either, sent now or queued earlier (`apps/permissions/`), as
+    // `chat.send` already refuses it one.
+    const textMayCommand =
+      inputProvenanceAllowsCommands(declaredInputProvenance) &&
+      appSenderFields(client).textMayCommand &&
+      appProvenanceMayCommand(declaredInputProvenance);
     // A CODING HARNESS'S TURN (private-repo/1p/plans/easy-mcp/PLAN.md, "Harness
     // messages"): a `remote_peer` row the harness door wrote, dispatched by the
     // durable queue, whose channel is the harness's. The door, not the
