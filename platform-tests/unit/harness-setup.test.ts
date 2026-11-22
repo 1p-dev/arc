@@ -57,7 +57,55 @@ vi.mock("../../runtime/src/agents/tools/permission-request-tool.js", () => ({
   }),
 }));
 
+import type { HarnessSetupReportDeps } from "../../runtime/src/agents/harnesses/setup-report.js";
 import { createHarnessSetupTool } from "../../runtime/src/agents/tools/harness-setup.js";
+
+/** What the report's reads find: the route a start would take, whether the CLI is there, and npm's installs. */
+const reads = vi.hoisted(() => ({
+  route: "routes" as "routes" | "no-model" | "no-account",
+  cliThere: true,
+  npm: [] as string[][],
+}));
+
+function fakeReportDeps(): HarnessSetupReportDeps {
+  return {
+    cli: {
+      find: (harness) => (reads.cliThere ? `/state/tools/npm/bin/${harness.install.binary}` : null),
+      npm: async (args) => {
+        reads.npm.push(args);
+        reads.cliThere = true;
+        return { code: 0, output: "added 1 package", timedOut: false };
+      },
+      prefix: () => "/state/tools/npm",
+      prefixFromEnv: () => true,
+    },
+    readiness: {
+      config: () => ({}),
+      allowed: () => true,
+      agentRow: (agentId) => ({
+        agentId,
+        harness: agentId as never,
+        machine: null,
+        account: agentId === "gemini" || agentId === "copilot" ? "own" : "arc",
+        reach: "folder",
+        readOnly: false,
+        model: null,
+        models: [],
+        effort: null,
+        mcpServers: [],
+        modelSetBy: null,
+      }),
+      agentRows: () => [],
+      routingAccount: async () => reads.route,
+      servedModels: async () => ({
+        provider: "anthropic",
+        ...(reads.route === "routes" ? { main: "claude-opus-5-5" } : {}),
+        served: [],
+      }),
+      poolView: async () => ({ list: [], addable: [] }),
+    },
+  };
+}
 
 async function run(
   agent: string,
@@ -65,7 +113,10 @@ async function run(
   senderIsOwner = false,
   context: { agentId?: string; sessionKey?: string } = { agentId: "robin", sessionKey: "agent:robin:main" },
 ): Promise<Record<string, any>> {
-  return (await createHarnessSetupTool({ senderIsOwner, ...context }).execute("t1", { agent, ...extra })) as Record<string, any>;
+  return (await createHarnessSetupTool({ senderIsOwner, ...context, reportDeps: fakeReportDeps() }).execute("t1", {
+    agent,
+    ...extra,
+  })) as Record<string, any>;
 }
 
 function resetCard() {
@@ -214,9 +265,41 @@ describe("harness_setup", () => {
     });
   });
 
-  it("says a native-login harness's own login is for oc_acp_test to check", async () => {
-    const result = await run("kimi");
-    expect(result.authConnected).toBeNull();
-    expect(result.nextStep).toMatch(/oc_acp_test/);
+  // Frank, 22 Nov 2026: the operator adds the account on Accounts; the agent's setup sets everything else.
+  describe("the answer: whether a harness agent on it works now", () => {
+    it("is ready, with the checks it read and the ways the harness runs, when a start would route", async () => {
+      reads.route = "routes";
+      reads.cliThere = true;
+      const result = await run("claude");
+      expect(result).toMatchObject({ status: "ok", ready: true, agentId: "claude", nextStepBy: "agent" });
+      expect(result.checks.map((check: { id: string }) => check.id)).toEqual(["cli", "acp", "allowed", "account", "agent"]);
+      expect(result.options.find((option: { recommended: boolean }) => option.recommended)?.account).toBe("arc");
+      expect(result.nextStep).toMatch(/teammate/);
+    });
+
+    it("says the account is the operator's step, on Accounts, when none can serve it", async () => {
+      reads.route = "no-account";
+      const result = await run("claude");
+      expect(result).toMatchObject({ ready: false, nextStepBy: "operator" });
+      expect(result.nextStep).toContain("(/admin/accounts)");
+    });
+
+    it("installs the CLI a harness's sessions run, and reports it installed", async () => {
+      reads.route = "routes";
+      reads.cliThere = false;
+      reads.npm = [];
+      const result = await run("kimi");
+      expect(reads.npm).toEqual([["install", "-g", "@moonshot-ai/kimi-code"]]);
+      expect(result.cli).toMatchObject({ needed: true, installed: "now" });
+      expect(result.cliInstalled).toBe(true);
+    });
+
+    it("keeps a sign-in card waiting for the operator as the next step", async () => {
+      resetCard();
+      written.logins = undefined;
+      const result = await run("copilot", { loginToken: "vault:{item-copilot-1}" }, true);
+      expect(result).toMatchObject({ ready: false, nextStepBy: "operator" });
+      expect(result.nextStep).toContain("card");
+    });
   });
 });

@@ -551,7 +551,7 @@ RUN mkdir -p /etc/gemini-cli \
 # promised toolbox persistence). /data/state/tools is on the PVC, so installs here
 # persist. The dirs are created at boot by start.sh -- the PVC mounts over
 # /data/state at runtime, so a build-time mkdir under it would be hidden.
-# Set AFTER the build-time global installs (claude-code, playwright, above) so those
+# Set AFTER the build-time global installs (playwright and mcporter, above) so those
 # still bake into /usr/local and are never redirected onto the runtime mount.
 ENV PLAYER_ONE_TOOLS=/data/state/tools
 ENV TOOLBOX_DIR=${PLAYER_ONE_TOOLS}

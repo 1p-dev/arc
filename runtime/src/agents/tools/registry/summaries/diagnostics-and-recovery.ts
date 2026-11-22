@@ -63,7 +63,7 @@ export const DIAGNOSTIC_AND_RECOVERY_SUMMARIES: Readonly<Record<string, string>>
   oc_flush_model_caches:
     "Drops the gateway's in-process model, provider, auth and pricing caches so they reload from disk without a restart. For a retired model still in the picker or a refreshed token not taking effect.",
   harness_setup:
-    "Safely readies a coding harness to run on Arc's own ACP client and prepares its sign-in; it installs nothing and needs no restart. Run it before oc_acp_test.",
+    "Readies a coding harness on Arc's own ACP client (turns ACP on, prepares its sign-in, installs its CLI where its sessions need it) and answers whether a harness agent on it works now: each check, who fixes what is missing, the ways it can run, and the next step. Needs no restart.",
   oc_acp_test:
     "Runs one bounded turn against a coding harness (Claude Code, Codex, ...) on Arc's own ACP client and reports whether it works, surfacing the real error. Use after harness_setup or when a harness session fails.",
 };
