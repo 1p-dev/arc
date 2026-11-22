@@ -169,6 +169,7 @@ describe("persisting a run's lifecycle", () => {
 
   it("tells nothing for a session that is not a teammate's, and still journals what its row allows", async () => {
     mocks.teammate.mockReturnValue(false);
+    mocks.journals.mockReturnValue(false);
     mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:main", entry: ENTRY });
 
     await persistGatewaySessionLifecycleEvent({
@@ -179,5 +180,6 @@ describe("persisting a run's lifecycle", () => {
     expect(mocks.notice).not.toHaveBeenCalled();
     expect(mocks.write).toHaveBeenCalledWith(expect.objectContaining({ teammate: false }));
     mocks.teammate.mockReturnValue(true);
+    mocks.journals.mockReturnValue(true);
   });
 });
