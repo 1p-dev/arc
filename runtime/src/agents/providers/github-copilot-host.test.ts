@@ -44,7 +44,7 @@ describe("resolveCopilotApiBase", () => {
 
   it("refreshes the account's stored paid-extra answer from each read, failing closed when GitHub says nothing", async () => {
     const recorded: Array<{ profileId: string; paidExtra: boolean }> = [];
-    const recordFacts = async (params: { profileId: string; facts: Record<string, string> }) => {
+    const recordFacts = async (params: { profileId: string; facts: Record<string, string | undefined> }) => {
       recorded.push({ profileId: params.profileId, paidExtra: params.facts.paidExtra === "on" });
     };
     let now = 0;
@@ -85,7 +85,7 @@ describe("resolveCopilotApiBase", () => {
             access_type_sku: "free_limited_copilot",
           });
     });
-    const recorded: Array<Record<string, string>> = [];
+    const recorded: Array<Record<string, string | undefined>> = [];
     await resolveCopilotApiBase(
       { githubToken: TOKEN, profileId: "github-copilot:default" },
       { fetchFn: routes, now: () => 0, recordFacts: async ({ facts }) => void recorded.push(facts) },
@@ -112,7 +112,7 @@ describe("resolveCopilotApiBase", () => {
       { fetchFn: bare, now: () => 0, recordFacts: async ({ facts }) => void recorded.push(facts) },
     );
     expect(recorded).toEqual([{ paidExtra: "off", copilotModels: undefined }]);
-    expect(Object.hasOwn(recorded[0]!, "copilotModels")).toBe(true);
+    expect(Object.hasOwn(recorded[0], "copilotModels")).toBe(true);
   });
 
   it("fails the dispatch with a sentence that names Accounts, never the token, when GitHub refuses it", async () => {
