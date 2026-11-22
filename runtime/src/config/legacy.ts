@@ -48,12 +48,13 @@ export function findLegacyConfigIssues(raw: unknown, sourceRaw?: unknown): Legac
  * What validation makes of a config's legacy entries: the issues that refuse
  * it, and the copy it checks. A key this build retired and accepts on load
  * (a rule's `acceptOnLoad`) is taken out of a copy rather than refusing the
- * config; the config as given is never changed.
+ * config, and one it accepts as stored (`acceptAsStored`) stays in it; the
+ * config as given is never changed.
  */
 export function legacyIssuesForValidation(raw: unknown): { refused: LegacyConfigIssue[]; checked: unknown } {
   const matched = matchedLegacyConfigRules(raw);
   const refused = matched
-    .filter((rule) => !rule.acceptOnLoad)
+    .filter((rule) => !rule.acceptOnLoad && !rule.acceptAsStored)
     .map((rule) => ({ path: rule.path.join("."), message: rule.message }));
   const accepted = matched.filter((rule) => rule.acceptOnLoad);
   if (accepted.length === 0 || !raw || typeof raw !== "object") {
