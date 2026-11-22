@@ -141,7 +141,10 @@ describe("the harness block", () => {
 
   // Lane T, 22 Nov 2026: Arc's endpoint serves Gemini's own wire (`/proxy/google`), so Gemini CLI runs on Arc's account.
   it("makes a harness agent on Gemini CLI on Arc's account when no account is named", async () => {
-    expect(await plan({ name: "gemini" })).toMatchObject({ ok: true, plan: { row: { harness: "gemini", account: "arc" } } });
+    expect(await plan({ name: "gemini" })).toMatchObject({
+      ok: true,
+      plan: { row: { harness: "gemini", account: "arc" } },
+    });
   });
 
   // host.example.com, 21 Nov: an agent made on Arc's account with no model was started on its harness's own login, and told to

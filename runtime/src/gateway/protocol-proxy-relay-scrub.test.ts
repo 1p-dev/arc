@@ -25,7 +25,7 @@ describe("a relayed reply", () => {
   });
 
   it("sends each whole line at once, so a stream's events are not held back", () => {
-    const { perChunk } = relay(['data: {"a":1}\n\n', 'data: {"b":', '2}\n\n']);
+    const { perChunk } = relay(['data: {"a":1}\n\n', 'data: {"b":', "2}\n\n"]);
     expect(perChunk).toEqual(['data: {"a":1}\n\n', "", 'data: {"b":2}\n\n']);
   });
 
@@ -33,7 +33,11 @@ describe("a relayed reply", () => {
     const text = "Grüße 👋 from Gemini\n";
     const bytes = encode(text);
     const scrubber = new SecretScrubber(KEY);
-    const out = [scrubber.push(bytes.subarray(0, 4)), scrubber.push(bytes.subarray(4, 9)), scrubber.push(bytes.subarray(9))];
+    const out = [
+      scrubber.push(bytes.subarray(0, 4)),
+      scrubber.push(bytes.subarray(4, 9)),
+      scrubber.push(bytes.subarray(9)),
+    ];
     expect(Buffer.concat([...out, scrubber.end()]).equals(Buffer.from(bytes))).toBe(true);
   });
 
