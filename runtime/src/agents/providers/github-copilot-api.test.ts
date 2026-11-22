@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   copilotApiOrigin,
   isClassicGitHubToken,
+  isGitHubCopilotProvider,
   isHeaderSafeToken,
   parseCopilotAccount,
   readCopilotAccount,
@@ -177,5 +178,16 @@ describe("readCopilotAccount", () => {
       Accept: "application/json",
       "Copilot-Integration-Id": "copilot-sdk",
     });
+  });
+});
+
+describe("isGitHubCopilotProvider", () => {
+  it("reads Copilot's id as the account lookup does, and nothing else", () => {
+    for (const provider of ["github-copilot", "GitHub-Copilot", "GITHUB-COPILOT", " github-copilot\t"]) {
+      expect(isGitHubCopilotProvider(provider), provider).toBe(true);
+    }
+    for (const provider of ["", undefined, "copilot", "github", "github-copilot-evil", "github_copilot", "openai"]) {
+      expect(isGitHubCopilotProvider(provider), String(provider)).toBe(false);
+    }
   });
 });

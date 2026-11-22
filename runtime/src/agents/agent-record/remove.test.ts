@@ -119,6 +119,7 @@ describe("the one removal of everything stored about an agent", () => {
         "profile_row",
         "harness_row",
         "own_mcp_servers",
+        "harness_homes",
         "tags",
         "applied_updates",
         "project_links",

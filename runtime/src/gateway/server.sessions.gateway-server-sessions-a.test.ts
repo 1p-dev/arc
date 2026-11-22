@@ -18,6 +18,7 @@ import {
   transitionChatSessionIdentity,
 } from "../chat-catalog/store.js";
 import { createSessionTranscriptHeader, loadSessionStore, SessionStore } from "../config/sessions.js";
+import { SPAWN_TITLE_SOURCE } from "../sessions/spawn-chat-identity.js";
 import { deleteTrashItems, getTrashItem, putTrashItem } from "../trash/store.js";
 import { captureChatTrashProof } from "./chat-trash-proof.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
@@ -2141,6 +2142,63 @@ describe("gateway server sessions", () => {
     expect(threadBindingMocks.unbindThreadBindingsBySessionKey).not.toHaveBeenCalled();
 
     ws.close();
+  });
+
+  // #166: a harness start refused before its first turn was removed by this
+  // delete, which left the catalogue row its spawn had written (its name and
+  // project, no generation). The row then kept its starting chat out of Trash.
+  test("sessions.delete ephemeral cleanup removes a never-run chat's catalogue row, and keeps one that binds a generation", async () => {
+    const { dir } = await createSessionStoreDir();
+    await writeSingleLineSession(dir, "sess-ran", "it ran");
+    const neverRan = "agent:main:acp:never-run-166";
+    const ran = "agent:main:acp:ran-166";
+    await writeSessionStore({
+      entries: {
+        main: { sessionId: "sess-main", updatedAt: Date.now() },
+        [ran]: { sessionId: "sess-ran", updatedAt: Date.now(), spawnedBy: "agent:main:main" },
+      },
+    });
+    const timestamp = new Date().toISOString();
+    importChats([
+      {
+        sessionKey: ran,
+        sessionId: "sess-ran",
+        agentId: "main",
+        title: "Ran",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+    ]);
+
+    const { ws } = await openInternalClient();
+    try {
+      // What the spawn does before its start is refused: the row, then its name.
+      const patched = await rpcReq(ws, "sessions.patch", { key: neverRan, spawnedBy: "agent:main:main" });
+      expect(patched.ok).toBe(true);
+      const titled = await rpcReq(ws, "sessions.title.set", {
+        sessionKey: neverRan,
+        title: "Refused start",
+        source: SPAWN_TITLE_SOURCE,
+      });
+      expect(titled.ok).toBe(true);
+      expect(getChat(neverRan)).toMatchObject({ title: "Refused start", sessionId: "" });
+
+      for (const key of [neverRan, ran]) {
+        const deleted = await rpcReq<{ deleted?: boolean }>(ws, "sessions.delete", {
+          key,
+          internalDeleteKind: "ephemeral",
+          deleteTranscript: true,
+          emitLifecycleHooks: false,
+        });
+        expect(deleted.ok, key).toBe(true);
+        expect(deleted.payload?.deleted, key).toBe(true);
+      }
+      expect(getChat(neverRan)).toBeNull();
+      expect(getChat(ran)?.sessionId).toBe("sess-ran");
+    } finally {
+      deleteChats([neverRan, ran]);
+      ws.close();
+    }
   });
 
   test("sessions.delete permanently purges live and previously archived transcripts", async () => {

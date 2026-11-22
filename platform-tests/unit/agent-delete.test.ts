@@ -596,6 +596,8 @@ describe("agent_delete confirm lock", () => {
         stored_sandbox_suggestions: true,
         stored_legacy_context_defaults: false,
         stored_profile_row: true,
+        // Files under the state dir, not the database that cannot open.
+        stored_harness_homes: true,
         stored_harness_row: true,
         stored_own_mcp_servers: true,
         stored_vault_harness_grants: true,

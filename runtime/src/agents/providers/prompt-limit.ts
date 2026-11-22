@@ -1,11 +1,11 @@
-import { GITHUB_COPILOT_PROVIDER_ID } from "./github-copilot-api.js";
+import { isGitHubCopilotProvider } from "./github-copilot-api.js";
 
 /**
- * The providers whose catalogue rows give the prompt limit alone as the context window: their API limits a request's
+ * Whether a provider's catalogue rows give the prompt limit alone as the context window: its API limits a request's
  * prompt and its output separately (GitHub Copilot's model list: a prompt limit per pricing tier and an output limit).
  * Every other row's window holds the prompt and the output together.
  */
-const WINDOW_IS_PROMPT_LIMIT: ReadonlySet<string> = new Set([GITHUB_COPILOT_PROVIDER_ID]);
+const windowIsPromptLimit = (provider: string) => isGitHubCopilotProvider(provider);
 
 /**
  * The most prompt tokens a request to a row may hold, for a client told its prompt limit (Copilot CLI's
@@ -20,7 +20,7 @@ export function promptTokenLimit(
   if (!window || window <= 0) {
     return undefined;
   }
-  if (WINDOW_IS_PROMPT_LIMIT.has(provider)) {
+  if (windowIsPromptLimit(provider)) {
     return window;
   }
   const output = model.maxTokens ?? 0;

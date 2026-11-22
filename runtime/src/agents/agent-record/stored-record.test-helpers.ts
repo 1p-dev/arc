@@ -5,6 +5,7 @@
  * cannot pass by not looking at a place.
  */
 import fs from "node:fs";
+import path from "node:path";
 import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { loadExecApprovals, saveExecApprovals } from "../../infra/exec-approvals.js";
@@ -17,6 +18,7 @@ import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "../age
 import { readAgentProfileRow, recordChosenAgentProfile } from "../agent-profiles/store.js";
 import { agentProfilePath } from "../agent-registry.js";
 import { listAgentOwnMcpServers, putAgentOwnMcpServer } from "../harness-mcp-own-store.js";
+import { harnessAgentHomes } from "../harnesses/agent-homes.js";
 import { persistPreloadSkills } from "../registry/preload-skills.js";
 import { getAgentTitle, setAgentTitle } from "../registry/title.js";
 import { getAgentOwner, setAgentOwner } from "../sandbox/ownership.js";
@@ -64,8 +66,18 @@ export function execApprovalsName(agentId: string): boolean {
  * update, a project membership and a contact card. Needs the orchestration
  * store and 1p.db to open.
  */
+/** What a Gemini CLI session leaves in the agent's own home: its memory and a saved session. */
+export function seedHarnessAgentHomes(agentId: string): void {
+  for (const home of harnessAgentHomes(agentId)) {
+    fs.mkdirSync(path.join(home.dir, ".gemini", "tmp", "chats"), { recursive: true });
+    fs.writeFileSync(path.join(home.dir, ".gemini", "GEMINI.md"), `- ${agentId}'s own memory\n`);
+    fs.writeFileSync(path.join(home.dir, ".gemini", "tmp", "chats", "session-1.json"), "{}");
+  }
+}
+
 export async function seedStoredRecord(agentId: string): Promise<void> {
   await seedPluginStateRecord(agentId);
+  seedHarnessAgentHomes(agentId);
   seedExecApprovals(agentId);
   await recordChosenAgentProfile({ agentId, profile: "worker" });
   await setAgentHarness(defaultAgentHarnessRow(agentId, "claude"));
@@ -124,6 +136,7 @@ export function storedRecordLeftovers(agentId: string): string[] {
     ["profile_row", readAgentProfileRow(agentId) !== undefined],
     ["harness_row", getAgentHarness(agentId) !== undefined],
     ["own_mcp_servers", listAgentOwnMcpServers(agentId).length > 0],
+    ["harness_homes", harnessAgentHomes(agentId).some((home) => fs.existsSync(home.dir))],
     ["tags", getAgentTags(agentId).length > 0],
     ["applied_updates", count("applied_updates") > 0],
     ["workspace_rows", count("workspaces") > 0],

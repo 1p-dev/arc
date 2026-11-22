@@ -1,17 +1,15 @@
-import { GITHUB_COPILOT_PROVIDER_ID } from "./github-copilot-api.js";
+import { isGitHubCopilotProvider } from "./github-copilot-api.js";
 import { resolveCopilotApiBase } from "./github-copilot-host.js";
 
 /**
- * The providers whose accounts Arc's endpoint serves only to a harness session whose own list holds the account,
- * never to an ordinary endpoint key: a person's GitHub Copilot plan is for their own use, through Arc's own agents and
- * harnesses, and an endpoint key handed to another app would share it, which GitHub's terms forbid (section H; security
- * review of lane O, finding 5).
+ * Whether Arc's endpoint may serve this provider's models to the calling key. GitHub Copilot's accounts go only to a
+ * harness session whose own list holds the account, never to an ordinary endpoint key: a person's Copilot plan is for
+ * their own use, through Arc's own agents and harnesses, and an endpoint key handed to another app would share it,
+ * which GitHub's terms forbid (section H; security review of lane O, finding 5). Copilot however it is spelt
+ * (`isGitHubCopilotProvider`).
  */
-export const ENDPOINT_HARNESS_ONLY_PROVIDERS: ReadonlySet<string> = new Set([GITHUB_COPILOT_PROVIDER_ID]);
-
-/** Whether Arc's endpoint may serve this provider's models to the calling key. */
 export function endpointServesProvider(provider: string, caller: { harness: boolean }): boolean {
-  return caller.harness || !ENDPOINT_HARNESS_ONLY_PROVIDERS.has(provider);
+  return caller.harness || !isGitHubCopilotProvider(provider);
 }
 
 /**
@@ -24,7 +22,7 @@ export async function prepareProviderDispatch(params: {
   profileId?: string;
   agentDir?: string;
 }): Promise<void> {
-  if (params.provider !== GITHUB_COPILOT_PROVIDER_ID) {
+  if (!isGitHubCopilotProvider(params.provider)) {
     return;
   }
   await resolveCopilotApiBase({

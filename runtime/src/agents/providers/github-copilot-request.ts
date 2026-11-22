@@ -3,7 +3,7 @@ import {
   COPILOT_DEFAULT_API_BASE_URL,
   COPILOT_REQUEST_HEADERS,
   copilotApiOrigin,
-  GITHUB_COPILOT_PROVIDER_ID,
+  isGitHubCopilotProvider,
 } from "./github-copilot-api.js";
 
 /**
@@ -69,7 +69,7 @@ export function forgetCopilotHosts(): void {
 
 /** The model a request to Copilot's API is sent with; any other provider's model is returned as it is. */
 export function copilotDispatchModel<M extends DispatchModel>(model: M, apiKey?: string): M {
-  if (model.provider !== GITHUB_COPILOT_PROVIDER_ID) {
+  if (!isGitHubCopilotProvider(model.provider)) {
     return model;
   }
   const baseUrl =

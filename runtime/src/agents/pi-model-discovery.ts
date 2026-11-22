@@ -15,7 +15,7 @@ import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth
 import { loadPiNativeRuntimeProviders, loadPiRadiusProviderFactory } from "./pi-native-providers.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 import { getDiscoveredModels, maybeRefreshProviderDiscovery } from "./providers/discovery-cache.js";
-import { GITHUB_COPILOT_PROVIDER_ID } from "./providers/github-copilot-api.js";
+import { isGitHubCopilotProvider } from "./providers/github-copilot-api.js";
 import { copilotServedModels } from "./providers/github-copilot-models.js";
 import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
 import { readProviders } from "./providers/store.js";
@@ -234,7 +234,7 @@ export function resolveCuratedProviderGates(agentDir: string): {
     const credentials = resolvePiCredentialMapFromStore(store); // secret-scan-ok: a typed runtime value, not a literal
     // The models an account is served, where its provider says so per account (GitHub Copilot's plan).
     const servedModelsOf = (provider: string) =>
-      provider === GITHUB_COPILOT_PROVIDER_ID ? copilotServedModels(store) : undefined;
+      isGitHubCopilotProvider(provider) ? copilotServedModels(store) : undefined;
     const cloudOllamaCredential = credentials["cloud-ollama"]; // secret-scan-ok: credential object read, not a literal secret
     const cloudOllamaKey = cloudOllamaCredential?.type === "api_key" ? cloudOllamaCredential.key.trim() : "";
     return {

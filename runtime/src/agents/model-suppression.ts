@@ -2,7 +2,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { resolveProviderBuiltInModelSuppression } from "../plugins/provider-runtime.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import { normalizeProviderId } from "./provider-id.js";
-import { GITHUB_COPILOT_PROVIDER_ID } from "./providers/github-copilot-api.js";
+import { isGitHubCopilotProvider } from "./providers/github-copilot-api.js";
 import { accountsServeModel, copilotModelRefusal, copilotServedModels } from "./providers/github-copilot-models.js";
 
 /**
@@ -12,7 +12,7 @@ import { accountsServeModel, copilotModelRefusal, copilotServedModels } from "./
  * since the provider's plugin owns a connectable provider and so is not asked catalogue hooks (#824).
  */
 function accountServedModelSuppression(provider: string, modelId: string) {
-  if (provider !== GITHUB_COPILOT_PROVIDER_ID) {
+  if (!isGitHubCopilotProvider(provider)) {
     return undefined;
   }
   const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
