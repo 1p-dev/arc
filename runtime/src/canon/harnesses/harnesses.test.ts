@@ -68,7 +68,7 @@ describe("one definition per harness", () => {
 
   it("keeps a Vault-token sign-in out of the harness's shell where the harness can", () => {
     // Copilot CLI's `--secret-env-vars` takes the named variables out of its shell and its MCP servers' environment
-    // (host.example.com, 22 Nov 2026): its sign-in and its endpoint key are named there, by name only.
+    // (a test instance, 22 Nov 2026): its sign-in and its endpoint key are named there, by name only.
     const command = HARNESSES.copilot.acp.command;
     const named = /--secret-env-vars=(\S+)/u.exec(command)?.[1]?.split(",") ?? [];
     expect(named).toEqual(expect.arrayContaining(["COPILOT_GITHUB_TOKEN", "COPILOT_PROVIDER_API_KEY"]));

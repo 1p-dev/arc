@@ -2046,6 +2046,9 @@ export const chatHandlers: GatewayRequestHandlers = {
       }
 
       let agentRunStarted = false;
+      // A harness's turn written by its own writer (`dispatch-acp.ts`): its message, steps and reply are in the
+      // transcript, so this writes neither, only a final the turn did not stream (a failure's text).
+      let acpTurnWritten = false;
       let steerAccepted = false;
       // Tell clients how a mid-turn steer was routed. "steered" means pi
       // drained an accepted steer or requeued one lost at the final seam.
@@ -2157,6 +2160,9 @@ export const chatHandlers: GatewayRequestHandlers = {
             }
           },
           onModelSelected,
+          onAcpTurnWritten: () => {
+            acpTurnWritten = true;
+          },
         },
       })
         .then(async () => {
@@ -2175,7 +2181,7 @@ export const chatHandlers: GatewayRequestHandlers = {
             // Steered sends are the exception: pi persists the drained copy at
             // the seam it actually entered the run, so persisting here would
             // duplicate the message (and at the wrong transcript position).
-            if (!steerAccepted) {
+            if (!steerAccepted && !acpTurnWritten) {
               await persistInboundUserTurn();
             }
             const btwReplies = deliveredReplies.map((entry) => entry.payload).filter(isBtwReplyPayload);
@@ -2207,14 +2213,19 @@ export const chatHandlers: GatewayRequestHandlers = {
               // transcript on this path, so its reply is those blocks and any final (an error) after them. A
               // command's reply is its final alone; an agent run writes its own.
               const acpMeta = loadSessionEntry(sessionKey).entry?.acp ?? entry?.acp;
-              const combinedReply = chatSendReplyText(deliveredReplies, { acpTurn: Boolean(acpMeta) });
+              // A turn its writer wrote has its streamed reply there already: only a final it did not stream is left.
+              const combinedReply = chatSendReplyText(deliveredReplies, {
+                acpTurn: Boolean(acpMeta) && !acpTurnWritten,
+              });
               let message: Record<string, unknown> | undefined;
               if (combinedReply) {
                 const { storePath: latestStorePath, entry: latestEntry } = loadSessionEntry(sessionKey);
                 const sessionId = latestEntry?.sessionId ?? entry?.sessionId ?? clientRunId;
                 // A harness turn's reply names the model it ran on, as the agent RPC's writer does (`harnessTurnModel`);
                 // a command's reply in a harness chat is Arc's own and names none.
-                const turnModel = chatSendReplyIsHarnessTurn(deliveredReplies, { acpTurn: Boolean(acpMeta) })
+                const turnModel = chatSendReplyIsHarnessTurn(deliveredReplies, {
+                  acpTurn: Boolean(acpMeta) && !acpTurnWritten,
+                })
                   ? await harnessTurnModel({ cfg, sessionKey, meta: latestEntry?.acp ?? acpMeta }).catch(
                       () => undefined,
                     )

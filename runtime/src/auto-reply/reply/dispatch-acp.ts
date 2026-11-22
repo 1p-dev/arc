@@ -7,6 +7,7 @@ import { toAcpRuntimeError } from "../../acp/runtime/errors.js";
 import { resolveAcpThreadSessionDetailLines } from "../../acp/runtime/session-identifiers.js";
 import { isSessionIdentityPending, resolveSessionIdentityFromMeta } from "../../acp/runtime/session-identity.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
+import { harnessTurnModel } from "../../agents/harness-chat-model/chat-models.js";
 import {
   harnessTurnOutsideRefusal,
   resolveAcpAgentPolicyError,
@@ -32,6 +33,7 @@ import { isCommandEnabled, maybeResolveTextAlias, shouldHandleTextCommands } fro
 import type { FinalizedMsgContext } from "../templating.js";
 import { createAcpReplyProjector } from "./acp-projector.js";
 import { createAcpDispatchDeliveryCoordinator } from "./dispatch-acp-delivery.js";
+import { openDispatchTranscript } from "./dispatch-acp-transcript.js";
 import type { ReplyDispatcher, ReplyDispatchKind } from "./reply-dispatcher.js";
 
 type DispatchProcessedRecorder = (
@@ -183,6 +185,10 @@ export async function tryDispatchAcpReply(params: {
   shouldSendToolSummaries: boolean;
   bypassForCommand: boolean;
   onReplyStart?: () => Promise<void> | void;
+  /** The run's id, which keys its user message in the transcript (`chat.send` writes it under the same one). */
+  runId?: string;
+  /** The turn was written into the transcript by its own writer (`GetReplyOptions.onAcpTurnWritten`). */
+  onTurnWritten?: () => void;
   recordProcessed: DispatchProcessedRecorder;
   markIdle: (reason: string) => void;
 }): Promise<AcpDispatchAttemptResult | null> {
@@ -327,25 +333,60 @@ export async function tryDispatchAcpReply(params: {
     }
 
     secretValues = await harnessSecretValues(sessionKey);
-    await acpManager.runTurn(
-      withHarnessTurnOrigin(
-        {
+    // The turn is written as the `agent` RPC writes one, by the one writer: its message, its steps with what each was
+    // called with and reported, and its reply, all masked (`commands/acp-turn-writer.ts`). Before, this route kept only
+    // the reply's text, which `chat.send` wrote, and a channel's turn nothing at all.
+    const transcript = openDispatchTranscript({
+      cfg: params.cfg,
+      sessionKey,
+      runId: params.runId ?? `acp-dispatch:${generateSecureUuid()}`,
+      userText: promptText,
+      ...(params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {}),
+      turnModel: async () => {
+        const now = acpManager.resolveSession({ cfg: params.cfg, sessionKey });
+        return await harnessTurnModel({
           cfg: params.cfg,
           sessionKey,
-          text: promptText,
-          attachments: attachments.length > 0 ? attachments : undefined,
-          mode: "prompt",
-          requestId: resolveAcpRequestId(params.ctx),
-          ...(params.abortSignal ? { signal: params.abortSignal } : {}),
-          onEvent: async (event) => {
-            for (const shown of scrubbed.onEvent(event)) {
-              await projector.onEvent(shown);
-            }
+          meta: now.kind === "ready" ? now.meta : undefined,
+        });
+      },
+    });
+    const transcriptWritten = () => {
+      if (transcript && (transcript.wroteUserTurn || transcript.hasOutput())) {
+        params.onTurnWritten?.();
+      }
+    };
+    try {
+      await acpManager.runTurn(
+        withHarnessTurnOrigin(
+          {
+            cfg: params.cfg,
+            sessionKey,
+            text: promptText,
+            attachments: attachments.length > 0 ? attachments : undefined,
+            mode: "prompt",
+            requestId: resolveAcpRequestId(params.ctx),
+            ...(params.abortSignal ? { signal: params.abortSignal } : {}),
+            onEvent: async (event) => {
+              transcript?.onEvent(event);
+              for (const shown of scrubbed.onEvent(event)) {
+                await projector.onEvent(shown);
+              }
+            },
+            ...(transcript
+              ? {
+                  onTurnStart: () => transcript.start(),
+                  onTurnSettled: ({ failed, cancelled }: { failed: boolean; cancelled: boolean }) =>
+                    transcript.settle({ interrupted: failed || cancelled, failed }),
+                }
+              : {}),
           },
-        },
-        turnOrigin,
-      ),
-    );
+          turnOrigin,
+        ),
+      );
+    } finally {
+      transcriptWritten();
+    }
 
     await releaseHeld();
     await projector.flush(true);
