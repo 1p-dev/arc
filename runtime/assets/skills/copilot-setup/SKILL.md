@@ -38,7 +38,7 @@ copilot --version
 harness_setup({ agent: "copilot" })
 ```
 
-It turns on `acp.enabled` and `acp.dispatch.enabled` through the sanctioned writer and needs no restart. Its `loginToken` says whether a Vault item is approved for Copilot's own sign-in (`named`, `missing`, or `asked` while a card waits); read its `nextStep`.
+It turns on `acp.enabled` and `acp.dispatch.enabled` through the sanctioned writer and needs no restart. Its `loginToken` says whether a Vault item is named for Copilot's own sign-in (`named`, `missing`, or `asked` while a card waits); a named item works only once the operator has approved it on its card, and a session on an unapproved one is refused saying so. Read its `nextStep`.
 
 ### 3. Its own sign-in, if wanted: ASK FIRST, and only the operator approves it
 
