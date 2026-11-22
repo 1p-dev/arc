@@ -1,13 +1,14 @@
 import fs from "node:fs";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { type AccountYes, isAccountPlace, isAccountYesVia } from "../../canon/account-routability.js";
-import { isBillingPhrase } from "../../canon/billing-phrase.js";
+import { isBillingPhrase, PAID_EXTRA_METADATA_KEY } from "../../canon/billing-phrase.js";
 import { normalizeLegacyAuthProfileStore } from "../../canon/legacy-names.js";
 import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { resolveOAuthPath } from "../../config/paths.js";
-import { isValidEnvSecretRefId } from "../../config/types.secrets.js";
+import { coerceSecretRef, isValidEnvSecretRefId } from "../../config/types.secrets.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
+import { COPILOT_MODELS_METADATA_KEY } from "../providers/github-copilot-api.js";
 import { withAuthStoreTransactionLock } from "./auth-store-transaction-lock.js";
 import {
   AUTH_STORE_LOCK_OPTIONS,
@@ -1119,6 +1120,49 @@ export function ensureAuthProfileStore(
  * would produce. If the disk read fails or the store is currently unreadable,
  * keep the snapshot's values rather than blanking them.
  */
+/** The account facts a provider's reads refresh on a credential's metadata while the runtime runs. */
+const REFRESHED_ACCOUNT_FACT_KEYS: readonly string[] = [PAID_EXTRA_METADATA_KEY, COPILOT_MODELS_METADATA_KEY];
+
+/**
+ * Whether two copies of a profile hold the same secret: the same Vault reference, or the same inline value where
+ * neither has one. Compared in memory only; nothing here is logged.
+ */
+function isSameCredential(a: AuthProfileCredential, b: AuthProfileCredential): boolean {
+  if (a.type !== b.type || a.provider !== b.provider) {
+    return false;
+  }
+  const [refA, refB] = [coerceSecretRef(secretRefOf(a)), coerceSecretRef(secretRefOf(b))];
+  if (refA || refB) {
+    return Boolean(refA && refB && refA.source === refB.source && refA.provider === refB.provider && refA.id === refB.id);
+  }
+  const inline = inlineSecretOf(a);
+  return typeof inline === "string" && inline.length > 0 && inline === inlineSecretOf(b);
+}
+
+/** The reference a credential's secret is held by, if any. */
+function secretRefOf(entry: AuthProfileCredential): unknown {
+  switch (entry.type) {
+    case "api_key":
+      return entry.keyRef;
+    case "token":
+      return entry.tokenRef;
+    default:
+      return entry.oauthRef;
+  }
+}
+
+/** A credential's own value where it holds one inline (a refresh token for a sign-in). */
+function inlineSecretOf(entry: AuthProfileCredential): string | undefined {
+  switch (entry.type) {
+    case "api_key":
+      return entry.key; // secret-scan-ok: a typed field, compared in memory and never logged
+    case "token":
+      return entry.token; // secret-scan-ok: a typed field, compared in memory and never logged
+    default:
+      return entry.refresh; // secret-scan-ok: a typed field, compared in memory and never logged
+  }
+}
+
 function overlayFreshAvailabilityState(
   target: AuthProfileStore,
   agentDir: string | undefined,
@@ -1147,13 +1191,23 @@ function overlayFreshAvailabilityState(
     target.accountKindPlaces = fresh.accountKindPlaces;
     target.accountYes = fresh.accountYes;
     target.accountYesSince = fresh.accountYesSince;
-    // A credential's facts (its metadata, non-secret by contract) are refreshed by its provider's reads while the
-    // runtime runs (GitHub Copilot's paid extra and the models its plan is served); the frozen snapshot must not keep
-    // the facts read at activation. The credential itself stays the snapshot's.
+    // An account's facts its provider's reads refresh while the runtime runs (GitHub Copilot's paid extra and the
+    // models its plan is served); the frozen snapshot must not keep the facts read at activation. Only those facts,
+    // and only while the account on disk is the snapshot's own credential: a different token reconnected under the
+    // same label keeps the snapshot's facts until the runtime takes the new credential up (review of lane O).
     for (const [profileId, credential] of Object.entries(target.profiles)) {
       const freshCredential = fresh.profiles[profileId]; // secret-scan-ok: a typed runtime value, not a literal
-      if (freshCredential?.metadata && freshCredential.provider === credential.provider) {
-        target.profiles[profileId] = { ...credential, metadata: freshCredential.metadata };
+      if (!freshCredential || !isSameCredential(credential, freshCredential)) {
+        continue;
+      }
+      const facts = Object.fromEntries(
+        REFRESHED_ACCOUNT_FACT_KEYS.flatMap((key) => {
+          const value = freshCredential.metadata?.[key];
+          return typeof value === "string" ? [[key, value]] : [];
+        }),
+      );
+      if (Object.keys(facts).length > 0) {
+        target.profiles[profileId] = { ...credential, metadata: { ...credential.metadata, ...facts } };
       }
     }
   } catch {

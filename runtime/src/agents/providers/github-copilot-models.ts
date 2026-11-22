@@ -1,7 +1,12 @@
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
-import { COPILOT_REQUEST_HEADERS, errorClassOf, GITHUB_COPILOT_PROVIDER_ID } from "./github-copilot-api.js";
+import {
+  COPILOT_MODELS_METADATA_KEY,
+  COPILOT_REQUEST_HEADERS,
+  errorClassOf,
+  GITHUB_COPILOT_PROVIDER_ID,
+} from "./github-copilot-api.js";
 
 /**
  * Which of GitHub Copilot's models an account's plan serves through the API, from GitHub's own answers (Frank's live
@@ -17,8 +22,7 @@ import { COPILOT_REQUEST_HEADERS, errorClassOf, GITHUB_COPILOT_PROVIDER_ID } fro
  * plan), and, on Free, it draws no credits.
  */
 
-/** The ids an account is served, kept on its credential's metadata, comma-separated. */
-export const COPILOT_MODELS_METADATA_KEY = "copilotModels";
+export { COPILOT_MODELS_METADATA_KEY } from "./github-copilot-api.js";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
