@@ -80,6 +80,16 @@ describe("validateGitHubCopilotCredential", () => {
     });
   });
 
+  it("stores no models answer when the list carries no billing to apply Free's rule to, and still connects", async () => {
+    const fetchFn = github({
+      account: reply(200, account({ access_type_sku: "free_limited_copilot" })),
+      models: reply(200, { data: [{ id: "gpt-4.1", policy: { state: "enabled" } }] }),
+    });
+    await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
+      metadata: { paidExtra: "off" },
+    });
+  });
+
   it("stores no models answer when the host's list cannot be read, and still connects", async () => {
     const fetchFn = github({
       models: { ok: true, status: 200, json: async () => Promise.reject(new SyntaxError("x")) } as unknown as Response,

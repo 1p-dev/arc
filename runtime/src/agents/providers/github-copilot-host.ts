@@ -44,7 +44,12 @@ export type CopilotHostDeps = {
   fetchFn?: typeof fetch;
   now?: () => number;
   /** Stores the account's facts where they differ; the auth store's locked writer unless a test gives one. */
-  recordFacts?: (params: { profileId: string; agentDir?: string; facts: Record<string, string> }) => Promise<void>;
+  /** Undefined for a fact removes it. */
+  recordFacts?: (params: {
+    profileId: string;
+    agentDir?: string;
+    facts: Record<string, string | undefined>;
+  }) => Promise<void>;
 };
 
 export async function resolveCopilotApiBase(
@@ -67,15 +72,18 @@ export async function resolveCopilotApiBase(
   }
   rememberCopilotHost(token, read.account.apiBaseUrl, now);
   if (params.profileId) {
-    const facts: Record<string, string> = { [PAID_EXTRA_METADATA_KEY]: read.account.paidExtra ? "on" : "off" };
+    const facts: Record<string, string | undefined> = {
+      [PAID_EXTRA_METADATA_KEY]: read.account.paidExtra ? "on" : "off",
+    };
     const models = await readCopilotModels({
       token,
       baseUrl: read.account.apiBaseUrl,
       ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}),
     });
-    const served = models.ok ? copilotServedModelIds(models.reply, read.account.sku) : undefined;
-    if (served) {
-      facts[COPILOT_MODELS_METADATA_KEY] = copilotModelsMetadataValue(served);
+    if (models.ok) {
+      // A list Arc cannot apply the plan's rule to clears the stored answer, so every row is offered rather than none.
+      const served = copilotServedModelIds(models.reply, read.account.sku);
+      facts[COPILOT_MODELS_METADATA_KEY] = served ? copilotModelsMetadataValue(served) : undefined;
     }
     const record = deps.recordFacts ?? recordAccountFacts;
     await record({
@@ -95,7 +103,8 @@ export async function resolveCopilotApiBase(
 async function recordAccountFacts(params: {
   profileId: string;
   agentDir?: string;
-  facts: Record<string, string>;
+  /** Undefined for a fact removes it. */
+  facts: Record<string, string | undefined>;
 }): Promise<void> {
   await updateAuthProfileStoreWithLock({
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
@@ -105,7 +114,15 @@ async function recordAccountFacts(params: {
       if (!credential || changed.length === 0) {
         return false;
       }
-      credential.metadata = { ...credential.metadata, ...params.facts };
+      const metadata: Record<string, string> = { ...credential.metadata };
+      for (const [key, value] of Object.entries(params.facts)) {
+        if (value === undefined) {
+          delete metadata[key];
+        } else {
+          metadata[key] = value;
+        }
+      }
+      credential.metadata = metadata;
       log.info(`evt=copilot-account-facts-changed profile=${params.profileId} facts=${changed.join(",")}`);
       return true;
     },

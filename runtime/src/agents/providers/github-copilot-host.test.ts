@@ -99,6 +99,22 @@ describe("resolveCopilotApiBase", () => {
     ]);
   });
 
+  it("clears the stored answer when the list carries no billing to apply Free's rule to, so every row is offered", async () => {
+    const bare = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      return url.endsWith("/models")
+        ? reply(200, { data: [{ id: "gpt-4.1", policy: { state: "enabled" } }] })
+        : reply(200, { ...account("https://api.individual.githubcopilot.com"), access_type_sku: "free_limited_copilot" });
+    });
+    const recorded: Array<Record<string, string | undefined>> = [];
+    await resolveCopilotApiBase(
+      { githubToken: TOKEN, profileId: "github-copilot:default" },
+      { fetchFn: bare, now: () => 0, recordFacts: async ({ facts }) => void recorded.push(facts) },
+    );
+    expect(recorded).toEqual([{ paidExtra: "off", copilotModels: undefined }]);
+    expect(Object.hasOwn(recorded[0]!, "copilotModels")).toBe(true);
+  });
+
   it("fails the dispatch with a sentence that names Accounts, never the token, when GitHub refuses it", async () => {
     const fetchFn = vi.fn(async () => reply(401, { message: "Bad credentials" }));
     const error = await resolveCopilotApiBase({ githubToken: TOKEN }, { fetchFn }).catch((e: unknown) => e);

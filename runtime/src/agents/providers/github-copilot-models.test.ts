@@ -10,6 +10,7 @@ import {
   copilotServedModelIds,
   copilotServedModels,
   readCopilotModels,
+  readCopilotServedModels,
 } from "./github-copilot-models.js";
 
 /**
@@ -120,6 +121,40 @@ describe("the models GitHub serves a Copilot account", () => {
       ],
     };
     expect(copilotServedModelIds(odd, FREE_SKU)).toEqual(["zero-priced"]);
+  });
+});
+
+// Live on host.example.com, 22 Nov 2026: GitHub's list without an API version carries no billing block, every model read as
+// priced, and Copilot Free stored an empty answer that offered it nothing. A list the plan's rule cannot read stores no
+// answer at all, so every row is offered, as for an account connected before Arc read one.
+describe("a model list the plan's rule cannot read", () => {
+  const withoutBilling = { data: FREE_LIST.data.map(({ id, policy }) => ({ id, policy })) };
+
+  it("stores no answer when the list carries no billing for Free's rule", () => {
+    expect(readCopilotServedModels(withoutBilling, FREE_SKU)).toEqual({ ok: false, missing: "billing" });
+    expect(copilotServedModelIds(withoutBilling, FREE_SKU)).toBeUndefined();
+  });
+
+  it("stores no answer when the list enables models but the rule serves none", () => {
+    const allPriced = {
+      data: FREE_LIST.data.map((model) => ({
+        ...model,
+        billing: { token_prices: { default: { input_price: 1, output_price: 1 } } },
+      })),
+    };
+    expect(readCopilotServedModels(allPriced, FREE_SKU)).toEqual({ ok: false, missing: "served_models" });
+  });
+
+  it("still stores an answer of none when the list enables no model for the account", () => {
+    const noneEnabled = { data: FREE_LIST.data.map((model) => ({ ...model, policy: { state: "disabled" } })) };
+    expect(readCopilotServedModels(noneEnabled, FREE_SKU)).toEqual({ ok: true, ids: [] });
+  });
+
+  it("serves a paid plan from its policy alone, billing or not", () => {
+    expect(readCopilotServedModels({ data: [{ id: "gpt-4.1", policy: { state: "enabled" } }] }, "copilot_pro")).toEqual({
+      ok: true,
+      ids: ["gpt-4.1"],
+    });
   });
 });
 

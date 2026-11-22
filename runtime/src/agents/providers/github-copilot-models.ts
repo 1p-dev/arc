@@ -1,4 +1,5 @@
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import {
@@ -7,6 +8,8 @@ import {
   errorClassOf,
   GITHUB_COPILOT_PROVIDER_ID,
 } from "./github-copilot-api.js";
+
+const log = createSubsystemLogger("providers/github-copilot");
 
 /**
  * Which of GitHub Copilot's models an account's plan serves through the API, from GitHub's own answers (Frank's live
@@ -47,24 +50,39 @@ function drawsNoCredits(billing: Record<string, unknown> | undefined): boolean {
   return prices?.input_price === 0 && prices.output_price === 0;
 }
 
+/** Why GitHub's model list gave no answer Arc stores: no list, or no billing to apply the plan's rule with. */
+export type CopilotServedModelsUnread = "model_list" | "billing" | "served_models";
+
 /**
- * The ids GitHub's model list serves an account on the plan its account read names, sorted; undefined when the reply
- * is not a model list.
+ * The ids GitHub's model list serves an account on the plan its account read names, sorted, or why there is no answer
+ * to store. An answer of none while the list enables models for the account is never stored (an empty list would
+ * offer the account nothing): live on host.example.com on 22 Nov 2026 the list came without its billing block, every model
+ * read as priced, and Copilot Free was served nothing. With no answer every row is offered, as for an account
+ * connected before Arc read one.
  */
-export function copilotServedModelIds(reply: unknown, sku: string | undefined): string[] | undefined {
+export function readCopilotServedModels(
+  reply: unknown,
+  sku: string | undefined,
+): { ok: true; ids: string[] } | { ok: false; missing: CopilotServedModelsUnread } {
   const list = record(reply)?.data;
   if (!Array.isArray(list)) {
-    return undefined;
+    return { ok: false, missing: "model_list" };
   }
   const free = isCopilotFreePlan(sku);
   const served = new Set<string>();
+  let enabled = 0;
+  let priced = 0;
   for (const entry of list) {
     const model = record(entry);
     const id = typeof model?.id === "string" ? model.id.trim() : "";
     if (!id || record(model?.policy)?.state !== "enabled") {
       continue;
     }
+    enabled += 1;
     const billing = record(model?.billing);
+    if (record(record(billing?.token_prices)?.default)) {
+      priced += 1;
+    }
     const restrictedTo = billing?.restricted_to;
     if (free && Array.isArray(restrictedTo) && !restrictedTo.includes("free")) {
       continue;
@@ -74,7 +92,20 @@ export function copilotServedModelIds(reply: unknown, sku: string | undefined): 
     }
     served.add(id);
   }
-  return [...served].toSorted();
+  if (served.size === 0 && enabled > 0) {
+    return { ok: false, missing: free && priced === 0 ? "billing" : "served_models" };
+  }
+  return { ok: true, ids: [...served].toSorted() };
+}
+
+/** The served ids to store, or undefined (store none, offer every row), logging why once per read. */
+export function copilotServedModelIds(reply: unknown, sku: string | undefined): string[] | undefined {
+  const read = readCopilotServedModels(reply, sku);
+  if (!read.ok) {
+    log.warn(`evt=copilot-served-models-unread missing=${read.missing} plan=${isCopilotFreePlan(sku) ? "free" : "paid"}`);
+    return undefined;
+  }
+  return read.ids;
 }
 
 export type CopilotModelsRead =
