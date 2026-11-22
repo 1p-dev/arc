@@ -367,7 +367,9 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
   },
   // The acpx plugin was deleted when Arc's own ACP client took over every harness session (harness agents round,
   // 21 Nov 2026). Its entry and its name in the allow and deny lists only warned at every start; the boot drops them.
-  // Accepted on load, so no reader refuses a config for it before the boot has rewritten the file.
+  // Accepted, so no reader refuses a config for it before the boot has rewritten the file: the entry is taken out on
+  // load and unset by the boot's write, and the name stays in the loaded list (`acceptAsStored`), so the boot's write
+  // and any other that drops it change the list the file holds.
   {
     path: ["plugins", "entries", RETIRED_ACPX_PLUGIN_ID],
     message: `plugins.entries.${RETIRED_ACPX_PLUGIN_ID} was removed with its plugin (${RETIRED_ACPX_NOTE}) and is removed automatically on load.`,
@@ -382,16 +384,11 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
   },
   ...(["allow", "deny"] as const).map((list) => ({
     path: ["plugins", list],
-    message: `plugins.${list} names ${RETIRED_ACPX_PLUGIN_ID}, removed with its plugin (${RETIRED_ACPX_NOTE}); the name is removed automatically on load.`,
+    message: `plugins.${list} names ${RETIRED_ACPX_PLUGIN_ID}, removed with its plugin (${RETIRED_ACPX_NOTE}); the name is removed automatically at the next start.`,
     match: (value: unknown) => Array.isArray(value) && value.includes(RETIRED_ACPX_PLUGIN_ID),
-    // The list stays, without the name: the write sets the whole list, so there is no path to unset.
-    acceptOnLoad: (root: Record<string, unknown>) => {
-      const plugins = getRecord(root.plugins);
-      const names = plugins?.[list];
-      if (plugins && Array.isArray(names)) {
-        plugins[list] = names.filter((name) => name !== RETIRED_ACPX_PLUGIN_ID);
-      }
-      return [];
-    },
+    // Not taken out on load: a loaded list without the name left every write's diff blind to it, so the boot logged
+    // its removal and the file kept it, and harness_setup's removal read back as a lost write (host.example.com and mai,
+    // 22 Nov 2026). Validation warns for it as a removed plugin's name (validation.ts).
+    acceptAsStored: true as const,
   })),
 ];
