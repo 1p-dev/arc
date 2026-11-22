@@ -68,12 +68,6 @@ describe("one definition per harness", () => {
       },
       kimi: { via: "acp-option", id: "thinking", levels: ["off", "on"], throughEndpoint: false },
       opencode: { via: "acp-option", id: "effort", levels: [], throughEndpoint: false },
-      pi: {
-        via: "acp-option",
-        id: "thought_level",
-        levels: ["off", "minimal", "low", "medium", "high", "xhigh"],
-        throughEndpoint: false,
-      },
       gemini: { via: "none" },
     });
     // A default is one of the levels it takes, or there is none.

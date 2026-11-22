@@ -132,6 +132,7 @@ import {
   shouldTrackMemoryReminderReplies,
 } from "../auto-reply/reply/agent-runner-memory.js";
 import { maybeHandleHarnessModelDirective } from "../auto-reply/reply/directive-handling.harness-model.js";
+import { extractThinkDirective } from "../auto-reply/reply/directives.js";
 import { normalizeReplyPayload } from "../auto-reply/reply/normalize-reply.js";
 import { drainSystemEventsEntry } from "../auto-reply/reply/session-system-events.js";
 import {
@@ -1008,6 +1009,13 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
         sessionKey,
       })
     : null;
+  // In a chat on a coding harness, `/think` sets the harness's effort beside `/model`, by the same write
+  // (`directive-handling.harness-model.ts`), so a message of those two alone is a directive-only turn there too.
+  const harnessThink =
+    acpResolution?.kind === "ready" && inlineDirectivesEnabled ? extractThinkDirective(message) : undefined;
+  const harnessDirectiveOnly = Boolean(
+    harnessThink && (modelDirective.hasDirective || harnessThink.hasDirective) && !harnessThink.cleaned.trim(),
+  );
 
   if (ttPrep) {
     const ttEnd = Date.now();
@@ -1047,7 +1055,8 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
     acpManager,
     acpResolution,
     modelDirective,
-    isDirectiveOnly,
+    harnessThink,
+    isDirectiveOnly: isDirectiveOnly || harnessDirectiveOnly,
   };
 }
 
@@ -1094,6 +1103,7 @@ async function agentCommandInternalAdmitted(
     acpManager,
     acpResolution,
     modelDirective,
+    harnessThink,
     isDirectiveOnly,
   } = prepared;
   let sessionEntry = prepared.sessionEntry;
@@ -1253,11 +1263,11 @@ async function agentCommandInternalAdmitted(
         data: { phase: "start", startedAt },
       });
 
-      // A chat on a coding harness: `/model` takes the picker's check and write (`directive-handling.harness-model.ts`),
-      // never Arc's pin by its routing, which the harness would not read. An agent's message meets the operator's
-      // rules on models kept out of automatic use there.
+      // A chat on a coding harness: `/model` and `/think` take the picker's check and write
+      // (`directive-handling.harness-model.ts`), never Arc's pin by its routing or its own thinking level, which the
+      // harness would not read. An agent's message meets the operator's rules on models kept out of automatic use there.
       const harnessModelReply =
-        acpResolution?.kind === "ready" && sessionKey && modelDirective.hasDirective
+        acpResolution?.kind === "ready" && sessionKey && (modelDirective.hasDirective || harnessThink?.hasDirective)
           ? await maybeHandleHarnessModelDirective({
               cfg,
               sessionKey,
@@ -1265,8 +1275,10 @@ async function agentCommandInternalAdmitted(
               sessionStore: sessionStore ?? {},
               ...(storePath ? { storePath } : {}),
               directives: {
-                hasModelDirective: true,
+                hasModelDirective: modelDirective.hasDirective,
                 ...(modelDirective.rawModel ? { rawModelDirective: modelDirective.rawModel } : {}),
+                hasThinkDirective: harnessThink?.hasDirective === true,
+                ...(harnessThink?.rawLevel ? { rawThinkLevel: harnessThink.rawLevel } : {}),
               },
               ...(opts.senderIsOwner === true || opts.inputProvenance?.kind === "external_user"
                 ? {}

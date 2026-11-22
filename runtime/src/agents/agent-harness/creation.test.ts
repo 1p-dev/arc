@@ -38,6 +38,8 @@ function deps(overrides: Partial<HarnessCreationDeps> = {}): HarnessCreationDeps
       ["claude", "codex", "kimi"].includes(harness)
         ? { own: true }
         : { own: false, model: "anthropic/claude-opus-5-5" },
+    // Every model may run by itself, unless a test says the operator keeps it out of automatic use.
+    pinGate: { refusal: () => null, spend: () => true },
     ...overrides,
   };
 }
@@ -264,6 +266,26 @@ describe("the harness block", () => {
     ["the sandbox", { sandbox: true }],
   ])("refuses %s beside it", async (_what, extra) => {
     expect(await plan("claude", AGENT, deps(), extra)).toMatchObject({ ok: false, error: "not_for_a_harness_agent" });
+  });
+});
+
+// The security review of lane I, M-1: a default model an agent gives at the making meets the operator's rules, as one
+// it names for a chat or a start does.
+describe("a harness agent's default model, given by an agent", () => {
+  const kept = { refusal: () => null, spend: () => false };
+
+  it("is refused when the operator keeps it out of automatic use and gave no yes, and nothing is made", async () => {
+    expect(await plan({ name: "claude", model: "anthropic/model-kept-out" }, AGENT, deps({ pinGate: kept }))).toMatchObject({
+      ok: false,
+      error: "model_not_routable",
+      message: expect.stringContaining("Nothing was created."),
+    });
+  });
+
+  it("is not gated when the operator gives it", async () => {
+    expect(
+      (await plan({ name: "claude", model: "anthropic/model-kept-out" }, OPERATOR, deps({ pinGate: kept }))).ok,
+    ).toBe(true);
   });
 });
 

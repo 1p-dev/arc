@@ -92,7 +92,11 @@ function mockConfigWithAcpOverrides(
   loadConfigSpy.mockReturnValue(cfg);
 }
 
-type SessionEntryShape = { modelOverride?: string; acp?: { runtimeOptions?: { model?: string } } };
+type SessionEntryShape = {
+  modelOverride?: string;
+  thinkingLevel?: string;
+  acp?: { runtimeOptions?: { model?: string; backendExtras?: Record<string, string> } };
+};
 
 function writeAcpSessionStore(storePath: string, agent = "codex", extra: Record<string, unknown> = {}) {
   const sessionKey = `agent:${agent}:acp:test`;
@@ -461,6 +465,41 @@ describe("agentCommand ACP runtime routing", () => {
       const persistedStore = loadSessionStore(storePath, "test") as Record<string, SessionEntryShape>;
       expect(persistedStore["agent:codex:acp:test"]?.modelOverride).toBeUndefined();
       expect(persistedStore["agent:codex:acp:test"]?.acp?.runtimeOptions?.model).toBeUndefined();
+      const logged = vi
+        .mocked(runtime.log)
+        .mock.calls.map(([first]) => String(first))
+        .join("\n");
+      expect(logged).toContain("openai/gpt-x is not one of the models");
+    });
+  });
+
+  // The security review of lane I, L-4: `/think` on the agent RPC never reached the harness, and `/model X /think Y`
+  // went to the harness as a prompt with the effort dropped.
+  it("a directive-only /think on a harness chat sets the harness's effort, not Arc's thinking level", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      const runTurn = vi.fn(async () => {});
+      mockAcpManager({ runTurn });
+      await agentCommand({ message: "/think high", sessionKey: "agent:codex:acp:test", printReply: true }, runtime);
+      expect(runTurn).not.toHaveBeenCalled();
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, SessionEntryShape>;
+      const row = persistedStore["agent:codex:acp:test"];
+      expect(row?.acp?.runtimeOptions?.backendExtras).toEqual({ thought_level: "high" });
+      expect(row?.thinkingLevel).toBeUndefined();
+    });
+  });
+
+  it("a /model with a /think on a harness chat takes both through the harness write, and prompts nothing", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      const runTurn = vi.fn(async () => {});
+      mockAcpManager({ runTurn });
+      await agentCommand(
+        { message: "/model openai/gpt-x /think high", sessionKey: "agent:codex:acp:test", printReply: true },
+        runtime,
+      );
+      expect(runTurn).not.toHaveBeenCalled();
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, SessionEntryShape>;
+      expect(persistedStore["agent:codex:acp:test"]?.acp?.runtimeOptions?.model).toBeUndefined();
+      expect(persistedStore["agent:codex:acp:test"]?.acp?.runtimeOptions?.backendExtras).toBeUndefined();
       const logged = vi
         .mocked(runtime.log)
         .mock.calls.map(([first]) => String(first))
