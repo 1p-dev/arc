@@ -7,8 +7,10 @@ import type { HarnessDefinition } from "./types.js";
  * Two accounts, like every harness Arc runs:
  * - **Arc's own provider**: Copilot's bring-your-own-key mode, from its environment alone (`COPILOT_PROVIDER_*`, which
  *   need no GitHub sign-in): chat completions to Arc's OpenAI surface with the session's endpoint key, and the session's
- *   model by the qualified id that surface takes (`COPILOT_MODEL`). The variables give it one model per process, so
- *   its session lists that model and `auto` only (`agents/harnesses/copilot.ts`).
+ *   model, listed by its bare id (`COPILOT_PROVIDER_MODEL_ID`) and sent by the qualified id that surface takes
+ *   (`COPILOT_PROVIDER_WIRE_MODEL`). The variables give it one model per process, so its session lists that model and
+ *   `auto` only, and a chat's switch to another is refused by it: Arc sets the session's own model back, and the
+ *   switch takes at its next session (`agents/harnesses/copilot.ts`; live on host.example.com, 22 Nov 2026).
  * - **Its own sign-in**: a GitHub token in `COPILOT_GITHUB_TOKEN`, which it reads before `GH_TOKEN`, `GITHUB_TOKEN` and a
  *   saved `copilot login`, filled from the Vault item the operator named for it (`acp.logins.copilot`): a fine-grained
  *   personal access token with the "Copilot Requests" permission, from a personal account (a classic `ghp_` token is
@@ -53,7 +55,7 @@ export const COPILOT_HARNESS = {
   home: ".copilot",
   login: { kind: "vault-token", tokenEnv: "COPILOT_GITHUB_TOKEN" },
   provider: "github-copilot",
-  endpoint: { surface: "openai", wire: "chat-completions", models: { kind: "qualified", prefixed: false } },
+  endpoint: { surface: "openai", wire: "chat-completions", models: { kind: "served-id" } },
   models: { control: { kind: "bare" } },
   // Its `reasoning_effort` option, for a model that has one (`copilot --help`: none to max, the levels depending on the
   // model). Neither a bring-your-own-key session nor a Copilot Free one listed it on host.example.com, so it is unseen.
