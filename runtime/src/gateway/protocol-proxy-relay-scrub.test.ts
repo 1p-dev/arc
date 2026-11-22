@@ -37,6 +37,14 @@ describe("a relayed reply", () => {
     expect(Buffer.concat([...out, scrubber.end()]).equals(Buffer.from(bytes))).toBe(true);
   });
 
+  it("holds back no more than could be the start of the key, however long a line is", () => {
+    const scrubber = new SecretScrubber(KEY);
+    const line = "x".repeat(100_000);
+    const sent = scrubber.push(encode(line));
+    expect(sent.length).toBe(line.length - (KEY.length - 1));
+    expect(decode(sent) + decode(scrubber.end())).toBe(line);
+  });
+
   it("scrubs the end of a reply that has no line break", () => {
     expect(relay([`{"k":"${KEY.slice(0, 10)}`, `${KEY.slice(10)}"}`]).out).toBe(`{"k":"${REDACTED}"}`);
   });

@@ -4,53 +4,66 @@
  * hands it to the caller. The endpoint key a harness holds is its session's alone; the account's key is not, and must
  * stay in the gateway.
  *
- * A credential holds no line break, so the bytes are scrubbed a whole line at a time: everything up to the last line
- * break goes out at once, and only a partial line waits for the next chunk. An SSE event ends in a blank line, so a
- * stream's events are never held back. Splitting at the byte 0x0A is safe in UTF-8, where it is never part of a
- * multi-byte character.
+ * It works on bytes, so a reply without the key goes out exactly as it came. Every whole occurrence in what has arrived
+ * is replaced, and only the bytes at the end that could still be the start of one are held for the next chunk: fewer
+ * than the key's length, and never past a line break, since a key holds none. So an SSE event, which ends in a blank
+ * line, is never held back, and what is held stays small however long a line is.
  */
 
 const NEWLINE = 0x0a;
 export const REDACTED = "[redacted]";
+const REDACTED_BYTES = Buffer.from(REDACTED);
 
-/** Takes `secret` out of `text`; a secret too short to be one is left alone, as the session redactor does. */
+/** A value shorter than this is not taken for a credential, as the session redactor does. */
+const MIN_SECRET_LENGTH = 8;
+
+/** Takes `secret` out of `text`. */
 export function withoutSecret(text: string, secret: string): string {
-  return secret.length >= 8 && text.includes(secret) ? text.split(secret).join(REDACTED) : text;
+  return secret.length >= MIN_SECRET_LENGTH && text.includes(secret) ? text.split(secret).join(REDACTED) : text;
+}
+
+function replaced(bytes: Buffer, secret: Buffer): Buffer {
+  let at = bytes.indexOf(secret);
+  if (at < 0) {
+    return bytes;
+  }
+  const parts: Buffer[] = [];
+  let from = 0;
+  while (at >= 0) {
+    parts.push(bytes.subarray(from, at), REDACTED_BYTES);
+    from = at + secret.length;
+    at = bytes.indexOf(secret, from);
+  }
+  parts.push(bytes.subarray(from));
+  return Buffer.concat(parts);
 }
 
 export class SecretScrubber {
-  readonly #secret: string;
-  #held: Uint8Array = new Uint8Array(0);
-  readonly #decoder = new TextDecoder();
-  readonly #encoder = new TextEncoder();
+  readonly #secret: Buffer;
+  #held: Buffer = Buffer.alloc(0);
 
   constructor(secret: string) {
-    this.#secret = secret;
+    this.#secret = Buffer.from(secret.length >= MIN_SECRET_LENGTH ? secret : ""); // secret-scan-ok: no literal, the value to scrub
   }
 
-  #scrub(bytes: Uint8Array): Uint8Array {
-    if (bytes.length === 0) {
-      return bytes;
-    }
-    const text = this.#decoder.decode(bytes);
-    const clean = withoutSecret(text, this.#secret);
-    return clean === text ? bytes : this.#encoder.encode(clean);
-  }
-
-  /** The bytes of `chunk` that may go out now: every whole line, scrubbed. */
+  /** The bytes of `chunk` that may go out now, the key taken out. */
   push(chunk: Uint8Array): Uint8Array {
-    const joined = new Uint8Array(this.#held.length + chunk.length);
-    joined.set(this.#held, 0);
-    joined.set(chunk, this.#held.length);
-    const cut = joined.lastIndexOf(NEWLINE) + 1;
-    this.#held = joined.slice(cut);
-    return this.#scrub(joined.subarray(0, cut));
+    const joined = this.#held.length > 0 ? Buffer.concat([this.#held, chunk]) : Buffer.from(chunk);
+    if (this.#secret.length === 0) {
+      return joined;
+    }
+    const clean = replaced(joined, this.#secret);
+    // What could still be the start of the key: at most its length less one, and nothing before a line break.
+    const tail = Math.min(this.#secret.length - 1, clean.length - (clean.lastIndexOf(NEWLINE) + 1));
+    const cut = clean.length - tail;
+    this.#held = Buffer.from(clean.subarray(cut));
+    return clean.subarray(0, cut);
   }
 
-  /** What is left at the end of the reply, scrubbed. */
+  /** What is left at the end of the reply. */
   end(): Uint8Array {
     const rest = this.#held;
-    this.#held = new Uint8Array(0);
-    return this.#scrub(rest);
+    this.#held = Buffer.alloc(0);
+    return rest;
   }
 }

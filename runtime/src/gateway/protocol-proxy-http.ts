@@ -138,14 +138,14 @@ export async function handleProtocolProxyHttpRequest(
 
   // An endpoint that names its callers takes only those, on whichever listener it is reached.
   const listenerAccepts = opts.acceptApiKey;
-  const acceptApiKey = endpoint.callers // secret-scan-ok: a predicate over key ids, not a key
+  const admits = endpoint.callers
     ? (apiKeyId: string) => (listenerAccepts?.(apiKeyId) ?? true) && keyMayCallSurface(endpoint, apiKeyId)
     : listenerAccepts;
   const authorization = await authorizeProtocolProxyRequestOrReply({
     req,
     res,
     auth: opts.auth,
-    acceptApiKey, // secret-scan-ok: a predicate over key ids, not a key
+    acceptApiKey: admits, // secret-scan-ok: a predicate over key ids, not a key
     wire,
     trustedProxies: opts.trustedProxies,
     allowRealIpFallback: opts.allowRealIpFallback,
