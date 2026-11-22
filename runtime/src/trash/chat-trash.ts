@@ -15,6 +15,7 @@ import {
 import { getOrchestrationDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/store.js";
 import { leadLinkOf } from "../sessions/session-lineage.js";
+import { deleteNeverRunChatRows, isNeverRunChat } from "./never-run-chat.js";
 import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
 import { getTrashItem, putTrashItem } from "./store.js";
 import type { TrashItemInput } from "./types.js";
@@ -319,6 +320,19 @@ function assertAuthoritativeTrashTree(
       hasNoRowAnywhere(key, member.agentId)
     );
   };
+  // A member that never ran (`never-run-chat.ts`, #166) still has its row, so a
+  // caller names it and the move removes the row; like the member nothing
+  // knows, it is not held to a session id it never had.
+  const isNeverRunMember = (key: string): boolean => {
+    const member = authoritative.get(key);
+    return (
+      key !== rootKey &&
+      member !== undefined &&
+      !member.sessionId?.trim() &&
+      !submitted.get(key)?.sessionId &&
+      isNeverRunChat(key)
+    );
+  };
   const missing = [...authoritative.keys()].filter((key) => !submitted.has(key) && !isAbsentMember(key)).toSorted();
   const extra = [...submitted.keys()].filter((key) => !authoritative.has(key)).toSorted();
   if (missing.length > 0 || extra.length > 0) {
@@ -330,7 +344,7 @@ function assertAuthoritativeTrashTree(
   for (const [key, item] of submitted) {
     const member = authoritative.get(key)!;
     const sessionId = member.sessionId?.trim() || "";
-    if (isAbsentMember(key)) {
+    if (isAbsentMember(key) || isNeverRunMember(key)) {
       continue;
     }
     if (!sessionId) {
@@ -774,6 +788,7 @@ export function trashChatMoveTreeResult(
     title: string | null;
     existing: boolean;
     noRow?: boolean;
+    neverRun?: boolean;
   }> = [];
   for (const item of items) {
     const existing = getTrashItem(CHAT_TRASH_TYPE, item.key);
@@ -807,11 +822,13 @@ export function trashChatMoveTreeResult(
     }
     const indexed = indexedChat(item.key);
     const input = trashInputForItem({ item, indexed, inheritedProjectId, deletedAt });
+    const unboundChild = item.key !== rootKey && !item.sessionId && input.snapshot.currentSessionId === "";
     prepared.push({
       input,
       title: indexed?.title ?? item.title ?? null,
       existing: false,
-      noRow: item.key !== rootKey && !indexed && !item.sessionId && input.snapshot.currentSessionId === "",
+      noRow: unboundChild && !indexed,
+      neverRun: unboundChild && indexed !== null && isNeverRunChat(item.key, getDb()),
     });
   }
 
@@ -825,10 +842,16 @@ export function trashChatMoveTreeResult(
 
   let absent = prepared.filter((entry) => !entry.existing && entry.input.snapshot.lineageStatus === "current_absent");
   // A child with no row anywhere beside chats that do exist is already absent,
-  // and the rest move. Every other absent chat keeps the refusal below.
-  if (absent.length > 0 && absent.length < prepared.length && absent.every((entry) => entry.noRow)) {
+  // and the rest move. So is a child that never ran, whose row is all there is
+  // of it (`never-run-chat.ts`, issue #166): its row goes with the move. Every
+  // other absent chat keeps the refusal below.
+  const neverRunKeys: string[] = [];
+  if (absent.length > 0 && absent.length < prepared.length && absent.every((entry) => entry.noRow || entry.neverRun)) {
     for (const entry of absent) {
       prepared.splice(prepared.indexOf(entry), 1);
+      if (entry.neverRun) {
+        neverRunKeys.push(entry.input.entityKey);
+      }
     }
     absent = [];
   }
@@ -854,6 +877,7 @@ export function trashChatMoveTreeResult(
     if (hasNewItems) {
       assertAuthoritativeTrashTree(rootKey, items, loadAuthoritativeGroup, "before_commit");
     }
+    deleteNeverRunChatRows(db, neverRunKeys);
     for (const entry of prepared) {
       ensureIndexedChat(entry.input, entry.title);
       if (!entry.existing) {

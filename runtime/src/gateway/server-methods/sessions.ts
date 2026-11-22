@@ -59,6 +59,7 @@ import { leadKeyOf, leadLinkOf } from "../../sessions/session-lineage.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import { endSharesForDeletedChat } from "../../sharing/lifecycle.js";
+import { removeNeverRunChat } from "../../trash/never-run-chat.js";
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
 import { markUiCardsSessionStale } from "../../ui-cards/index.js";
@@ -148,6 +149,7 @@ import type {
 import { assertValidParams } from "./validation.js";
 
 const sessionGroupLog = createSubsystemLogger("session-group");
+const sessionDeleteLog = createSubsystemLogger("sessions/delete");
 
 /**
  * The one session-key gate for `sessions.*`.
@@ -2844,6 +2846,20 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       // The seat keys made for its seats end with it, as with a halt; the
       // delete's runtime cleanup above has ended its harness. Never throws.
       await endSeatKeysOfSession(target.canonicalKey ?? key, "session-gone");
+    }
+    if (deleted && internalDeleteKind === "ephemeral") {
+      // A chat that never ran leaves only its catalogue row, which its spawn
+      // wrote with the chat's name and project before the start was refused:
+      // left, it read as a child whose transcript had gone missing and kept its
+      // starting chat out of Trash (#166). A row that binds a generation stays.
+      // Last, so nothing above writes the row again.
+      try {
+        removeNeverRunChat(target.canonicalKey ?? key);
+      } catch (error) {
+        sessionDeleteLog.warn(
+          `the catalogue row of never-run chat ${target.canonicalKey ?? key} was kept: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
 
     let purged: string[] = [];

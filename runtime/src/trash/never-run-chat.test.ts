@@ -1,0 +1,276 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * [BEHAVIOUR, issue #166] A Gemini CLI start refused before its first turn left its chat's catalogue row: the spawn had
+ * named the chat and filed it under its starter's project, and the ephemeral delete that cleaned the start up removed
+ * the store entry and nothing else. The row, with no generation, read as a child whose transcript had gone missing, and
+ * Trash refused the starting chat with "Part of the linked chat tree is already missing". A chat that never ran has
+ * nothing but that row, so the delete removes it, and a Trash move of the tree around one left behind removes it too.
+ * A row that binds a generation, a key the runtime store still holds, and a chat Trash has a record of are not that
+ * chat, and keep the handling they had.
+ */
+const sessionStoreMocks = vi.hoisted(() => ({
+  get: vi.fn<(storePath: string, sessionKey: string) => unknown>(() => undefined),
+}));
+vi.mock("../config/io.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  loadConfig: () => ({}),
+}));
+vi.mock("../config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveStorePath: (_store: string | undefined, options: { agentId: string }) =>
+    `/test-state/agents/${options.agentId}/sessions/sessions.json`,
+  SessionStore: {
+    get: (storePath: string, sessionKey: string) => sessionStoreMocks.get(storePath, sessionKey),
+  },
+}));
+
+import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../player-one-db/orchestration-store.js";
+import {
+  setTrashProofCaptureForTests,
+  trashChatMoveTreeResult,
+  type AuthoritativeChatTrashGroup,
+} from "./chat-trash.js";
+import { deleteNeverRunChatRows, removeNeverRunChat } from "./never-run-chat.js";
+import { putTrashItem } from "./store.js";
+
+const ROOT_KEY = "agent:main:dashboard:aaaaaaaa-1111-2222-3333-444444444444";
+const NEVER_KEY = "agent:t-gemini:acp:bbbbbbbb-1111-2222-3333-444444444444";
+const NEIGHBOUR_KEY = "agent:t-gemini:acp:bbbbbbbb-1111-2222-3333-4444444444445";
+const PROJECT = "project-lane-t";
+
+let directory = "";
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "player-one-never-run-chat-"));
+  setChatCatalogDbPathForTests(join(directory, "1p.db"));
+  setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
+  sessionStoreMocks.get.mockReset();
+  sessionStoreMocks.get.mockReturnValue(undefined);
+  getChatCatalogDb();
+  getOrchestrationDb();
+  setTrashProofCaptureForTests((params) => presentProof(params) as never);
+});
+
+afterEach(() => {
+  setTrashProofCaptureForTests(null);
+  closeChatCatalogDbForTests();
+  closeOrchestrationDb();
+  setChatCatalogDbPathForTests(null);
+  setOrchestrationDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+/** A catalogue row and its project row, as a spawn writes them; `sessionId` "" is a chat that never ran. */
+function seedRow(sessionKey: string, sessionId: string, title: string): void {
+  const timestamp = "2026-11-22T17:00:00.000Z";
+  const agentId = sessionKey.split(":")[1] ?? "main";
+  const db = getChatCatalogDb();
+  db.prepare(
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, projectId, title, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(sessionKey, sessionId, agentId, PROJECT, title, timestamp, timestamp);
+  db.prepare("INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)").run(
+    sessionKey,
+    PROJECT,
+    timestamp,
+  );
+}
+
+function rows(): Array<{ key: string; sessionId: string }> {
+  return (
+    getChatCatalogDb().prepare("SELECT sessionKey AS key, sessionId FROM session_index").all() as Array<{
+      key: string;
+      sessionId: string;
+    }>
+  ).toSorted((a, b) => a.key.localeCompare(b.key));
+}
+
+function projectKeys(): string[] {
+  return (getChatCatalogDb().prepare("SELECT session_key AS key FROM session_projects").all() as Array<{ key: string }>)
+    .map((row) => row.key)
+    .toSorted();
+}
+
+/** A chat whose transcript is on disk: the shape that takes the real move. */
+function presentProof(params: {
+  sessionKey: string;
+  agentId: string;
+  currentSessionId: string;
+  parentKey?: string | null;
+  parentRelation?: "spawnedBy" | "parentSessionKey" | null;
+}) {
+  return {
+    version: 1 as const,
+    capturedAt: "2026-11-22T17:00:00.000Z",
+    sessionKey: params.sessionKey,
+    agentId: params.agentId,
+    currentSessionId: params.currentSessionId,
+    parent:
+      params.parentKey && params.parentRelation ? { key: params.parentKey, relation: params.parentRelation } : null,
+    generationIds: [params.currentSessionId],
+    generations: [
+      {
+        sessionId: params.currentSessionId,
+        candidatePaths: [`/test-state/agents/${params.agentId}/sessions/${params.currentSessionId}.jsonl`],
+        headerTimestamp: "2026-11-22T17:00:00.000Z",
+        headerTimestampMs: Date.parse("2026-11-22T17:00:00.000Z"),
+        variants: [],
+      },
+    ],
+    lineageStatus: "complete" as const,
+    missing: [],
+    probeErrors: [],
+    issues: [],
+  };
+}
+
+describe("a chat that never ran, removed by the ephemeral delete", () => {
+  it("loses its row and project row, and only its own: a neighbour's blank row and a bound row stay", () => {
+    seedRow(NEVER_KEY, "", "Lane T live check");
+    seedRow(NEIGHBOUR_KEY, "", "Another refused start");
+    seedRow(ROOT_KEY, "sid-root", "Starter");
+
+    expect(removeNeverRunChat(` ${NEVER_KEY} `)).toBe(true);
+
+    expect(rows()).toEqual(
+      [
+        { key: ROOT_KEY, sessionId: "sid-root" },
+        { key: NEIGHBOUR_KEY, sessionId: "" },
+      ].toSorted((a, b) => a.key.localeCompare(b.key)),
+    );
+    expect(projectKeys()).toEqual([NEIGHBOUR_KEY, ROOT_KEY].toSorted());
+    // Nothing there is not an error.
+    expect(removeNeverRunChat(NEVER_KEY)).toBe(false);
+    expect(removeNeverRunChat("")).toBe(false);
+  });
+
+  it("keeps a row that binds a generation", () => {
+    seedRow(NEVER_KEY, "sid-ran", "Ran once");
+    expect(removeNeverRunChat(NEVER_KEY)).toBe(false);
+    expect(rows()).toEqual([{ key: NEVER_KEY, sessionId: "sid-ran" }]);
+  });
+
+  it("keeps the row while the runtime store holds the key, even with no generation, or cannot be read", () => {
+    seedRow(NEVER_KEY, "", "Starting");
+    sessionStoreMocks.get.mockImplementation((_path, key) => (key === NEVER_KEY ? {} : undefined));
+    expect(removeNeverRunChat(NEVER_KEY)).toBe(false);
+    sessionStoreMocks.get.mockImplementation(() => {
+      throw new Error("store unreadable");
+    });
+    expect(removeNeverRunChat(NEVER_KEY)).toBe(false);
+    expect(rows()).toEqual([{ key: NEVER_KEY, sessionId: "" }]);
+    expect(projectKeys()).toEqual([NEVER_KEY]);
+  });
+
+  it("keeps the row of a chat Trash has a record of", () => {
+    seedRow(NEVER_KEY, "", "In Trash");
+    putTrashItem({
+      entityType: "chat",
+      entityKey: NEVER_KEY,
+      parentKey: null,
+      parentRelation: null,
+      projectId: PROJECT,
+      title: "In Trash",
+      deletedAt: "2026-11-22T17:01:00.000Z",
+      snapshot: presentProof({ sessionKey: NEVER_KEY, agentId: "t-gemini", currentSessionId: "sid-trashed" }),
+    });
+    expect(removeNeverRunChat(NEVER_KEY)).toBe(false);
+    expect(rows()).toEqual([{ key: NEVER_KEY, sessionId: "" }]);
+  });
+
+  it("refuses inside a transaction when the chat started since it was checked, so the caller rolls back", () => {
+    seedRow(NEVER_KEY, "", "Starting");
+    const db = getChatCatalogDb();
+    sessionStoreMocks.get.mockImplementation((_path, key) =>
+      key === NEVER_KEY ? { sessionId: "sid-new" } : undefined,
+    );
+    db.exec("BEGIN IMMEDIATE");
+    expect(() => deleteNeverRunChatRows(db, [NEVER_KEY])).toThrow(`trash_chat_never_run_changed:${NEVER_KEY}`);
+    db.exec("ROLLBACK");
+    expect(rows()).toEqual([{ key: NEVER_KEY, sessionId: "" }]);
+  });
+});
+
+describe("a Trash move of a chat tree with a child that never ran (#166)", () => {
+  function group(childSessionId?: string): AuthoritativeChatTrashGroup {
+    return {
+      rootKey: ROOT_KEY,
+      activeKey: ROOT_KEY,
+      members: [
+        { key: ROOT_KEY, sessionId: "sid-root", agentId: "main", childKeys: [NEVER_KEY], role: "root" },
+        {
+          key: NEVER_KEY,
+          ...(childSessionId ? { sessionId: childSessionId } : {}),
+          agentId: "t-gemini",
+          parentKey: ROOT_KEY,
+          parentRelation: "spawnedBy",
+          childKeys: [],
+          role: "child",
+        },
+      ],
+    };
+  }
+
+  beforeEach(() => {
+    seedRow(ROOT_KEY, "sid-root", "Lane T live check");
+    seedRow(NEVER_KEY, "", "Lane T live check");
+  });
+
+  it("moves the starting chat, and the child's row and project row go with the move", () => {
+    const result = trashChatMoveTreeResult(
+      ROOT_KEY,
+      [{ key: ROOT_KEY, sessionId: "sid-root" }, { key: NEVER_KEY }],
+      () => group(),
+    );
+    expect(result.alreadyAbsentKeys).toEqual([]);
+    expect(result.items.map((item) => item.sessionKey)).toEqual([ROOT_KEY]);
+    expect(rows()).toEqual([{ key: ROOT_KEY, sessionId: "sid-root" }]);
+    expect(projectKeys()).toEqual([ROOT_KEY]);
+  });
+
+  it("asks for the child by name when items leave it out, since its row is still there to remove", () => {
+    expect(() => trashChatMoveTreeResult(ROOT_KEY, [{ key: ROOT_KEY, sessionId: "sid-root" }], () => group())).toThrow(
+      `trash_chat_tree_incomplete:before_prepare:missing=${NEVER_KEY}:extra=none`,
+    );
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("still refuses the tree while the runtime store holds the child, even with no generation", () => {
+    sessionStoreMocks.get.mockImplementation((_path, key) => (key === NEVER_KEY ? {} : undefined));
+    expect(() =>
+      trashChatMoveTreeResult(ROOT_KEY, [{ key: ROOT_KEY, sessionId: "sid-root" }, { key: NEVER_KEY }], () => group()),
+    ).toThrow("trash_chat_tree_partially_missing");
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("still refuses when the tree names a generation for the child", () => {
+    expect(() =>
+      trashChatMoveTreeResult(ROOT_KEY, [{ key: ROOT_KEY, sessionId: "sid-root" }, { key: NEVER_KEY }], () =>
+        group("sid-child"),
+      ),
+    ).toThrow(/^trash_chat_session_id_missing:/u);
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("moves nothing, and keeps the child's row, when the child starts before the move commits", () => {
+    // It starts once the move's transaction is open: the commit-time check sees it.
+    sessionStoreMocks.get.mockImplementation((_path, key) =>
+      key === NEVER_KEY && getChatCatalogDb().isTransaction ? { sessionId: "sid-started" } : undefined,
+    );
+    expect(() =>
+      trashChatMoveTreeResult(ROOT_KEY, [{ key: ROOT_KEY, sessionId: "sid-root" }, { key: NEVER_KEY }], () => group()),
+    ).toThrow(`trash_chat_tree_session_id_missing:before_commit:${NEVER_KEY}`);
+    expect(rows()).toHaveLength(2);
+    expect(projectKeys()).toEqual([NEVER_KEY, ROOT_KEY].toSorted());
+    expect(getChatCatalogDb().prepare("SELECT COUNT(*) AS n FROM trash_index").get()).toEqual({ n: 0 });
+  });
+});
