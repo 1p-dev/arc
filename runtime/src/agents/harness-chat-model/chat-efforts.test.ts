@@ -52,8 +52,9 @@ describe("the effort levels a harness chat offers", () => {
   });
 
   it("on Arc's account, are none where a session through the endpoint is offered no effort option", () => {
+    // Kimi Code takes thinking on its own login, and none through Arc's endpoint (Pi, the first example, is gone).
     const levels = harnessEffortLevels({
-      definition: harnessDefinition("pi"),
+      definition: harnessDefinition("kimi"),
       account: "arc",
       refs: [A],
       current: A,
