@@ -1,4 +1,6 @@
-import type { HarnessAccess } from "@/lib/harness-agents";
+// Relative, not `@/`: `platform-tests/unit/harness-access.parity.test.ts` imports this file, and its type-check does not
+// resolve the UI's alias.
+import type { HarnessAccess } from "./harness-agents";
 
 /**
  * What a harness agent may change, as the page says it: one choice in place of the two settings it is stored in
