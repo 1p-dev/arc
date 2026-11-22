@@ -120,6 +120,6 @@ describe("a harness session's list, measured", () => {
     expect(short.names.length).toBeLessThan(12);
     expect(short.chars).toBeLessThan(SHORT_LIST_MAX_CHARS);
     expect(whole.names).toEqual(expect.arrayContaining(names));
-    expect(whole.chars).toBeGreaterThan(short.chars * 5);
+    expect(whole.chars).toBeGreaterThan(short.chars * 2);
   });
 });

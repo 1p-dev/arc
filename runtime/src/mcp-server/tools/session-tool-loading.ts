@@ -189,7 +189,8 @@ export function buildSessionToolLoadingTools(params: SessionToolLoadingParams): 
       "Call one of your agent's Arc tools that is not in your tool list, by its exact name, with its arguments: the same tool, checked and run exactly as a direct call. tools_search with `name` gives its arguments.",
     inputSchema: {
       name: z.string().min(1).max(NAME_MAX).describe("The tool's exact name."),
-      arguments: z.record(z.string(), z.unknown()).optional().describe("Its arguments, as its schema says."),
+      // An open object rather than a record: no `propertyNames` in its schema, which not every model's API takes.
+      arguments: z.looseObject({}).optional().describe("Its arguments, as its schema says."),
     },
     async run(ctx, args) {
       const tool = byName.get(args.name);
