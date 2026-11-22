@@ -41,6 +41,10 @@ import {
   instructionFileSaveRefusal,
   instructionPromptWarning,
 } from "./prompt-limit.js";
+import { describeHiddenCharacter, firstHiddenCharacter, normalizeInstructionText } from "./visible-text.js";
+
+/** The code a write answers when the text holds a character nobody reading it sees (`visible-text.ts`). */
+export const INSTRUCTION_FILE_HIDDEN_CHARACTER = "instruction_file_hidden_character";
 
 // The names live in the leaf `locations.ts`, which the path policy reads without this store.
 export { AGENT_INSTRUCTIONS_FILENAME, ALL_AGENTS_FILENAME, HARNESS_AGENTS_FILENAME, PROJECT_AGENTS_FILENAME };
@@ -255,7 +259,7 @@ export function normalizeInstructionContent(value: unknown): string {
   if (typeof value !== "string") {
     throw new Error("instruction_content_required");
   }
-  return value.replace(/\r\n?/g, "\n");
+  return normalizeInstructionText(value);
 }
 
 /**
@@ -328,9 +332,17 @@ export async function writeInstructionFile(input: WriteInstructionFileInput): Pr
   const content = normalizeInstructionContent(input?.content);
   // Measured the way the prompt reads the file, in characters, so the editor
   // never refuses what a prompt would carry whole, nor accepts what it would cut.
-  const refusal = instructionFileSaveRefusal(instructionFileName(assertInstructionScope(input?.scope)), content);
+  const fileName = instructionFileName(assertInstructionScope(input?.scope));
+  const refusal = instructionFileSaveRefusal(fileName, content);
   if (refusal) {
     throw new Error(`${INSTRUCTION_FILE_TOO_LARGE}: ${refusal}`);
+  }
+  // Every write, the operator's page and an approved card alike, holds only text that can be seen (review M1).
+  const hidden = firstHiddenCharacter(content);
+  if (hidden) {
+    throw new Error(
+      `${INSTRUCTION_FILE_HIDDEN_CHARACTER}: ${fileName} was not written: ${describeHiddenCharacter(hidden)}.`,
+    );
   }
   const filePath = resolveInstructionFilePath(input);
   return await writeQueue.enqueue(filePath, async () => {

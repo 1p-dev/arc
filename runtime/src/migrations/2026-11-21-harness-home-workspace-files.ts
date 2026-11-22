@@ -57,7 +57,11 @@ function seededCopies(prepared: SeededFiles, remove: boolean): { found: string[]
     for (const file of prepared.files) {
       const seeded = remove
         ? removeHarnessHomeFileIfUnchangedSync(pinned, file.name, file.content)
-        : Boolean(readHarnessHomeFileSync(pinned, file.name)?.equals(Buffer.from(file.content, "utf8")));
+        : Boolean(
+            readHarnessHomeFileSync(pinned, file.name, Buffer.byteLength(file.content, "utf8"))?.equals(
+              Buffer.from(file.content, "utf8"),
+            ),
+          );
       if (seeded) {
         found.push(`${agentId}/${file.name}`);
       }

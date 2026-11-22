@@ -9,7 +9,8 @@
  * operator's own client, so this card is how an agent changes them.
  *
  * The change carries the whole new file, so what the card shows is what is
- * written, and the revision it replaces: at Allow the file is read again and
+ * written (and so it holds no character the operator would not see:
+ * `instructions/visible-text.ts`), and the revision it replaces: at Allow the file is read again and
  * written only if it is still that revision (`instructions/edit-request.ts`);
  * otherwise nothing is written and the card says to ask again. Approve writes
  * it once and keeps nothing for a next time; No and expiry write nothing.
@@ -17,6 +18,11 @@
 
 import { ALL_AGENTS_FILENAME, HARNESS_AGENTS_FILENAME, PROJECT_AGENTS_FILENAME } from "../instructions/locations.js";
 import { INSTRUCTION_PROMPT_MAX_CHARS } from "../instructions/prompt-limit.js";
+import {
+  describeHiddenCharacter,
+  firstHiddenCharacter,
+  normalizeInstructionText,
+} from "../instructions/visible-text.js";
 
 export const INSTRUCTIONS_EDIT_SCOPES = ["site", "harness", "project"] as const;
 export type InstructionsEditScope = (typeof INSTRUCTIONS_EDIT_SCOPES)[number];
@@ -65,10 +71,15 @@ export function normalizeInstructionsEditRequestChange(
   if (!scope) {
     return { ok: false, reason: `scope is one of ${INSTRUCTIONS_EDIT_SCOPES.join(", ")}` };
   }
-  if (typeof raw.content !== "string" || raw.content.includes("\0")) {
+  if (typeof raw.content !== "string") {
     return { ok: false, reason: "content is the whole new file, as text" };
   }
-  const content = raw.content.replace(/\r\n?/gu, "\n");
+  const content = normalizeInstructionText(raw.content);
+  // What the card shows is what is written: no character the operator would not see (review of item 6, M1).
+  const hidden = firstHiddenCharacter(content);
+  if (hidden) {
+    return { ok: false, reason: `content was not asked for: ${describeHiddenCharacter(hidden)}` };
+  }
   if (content.length > INSTRUCTION_PROMPT_MAX_CHARS) {
     return {
       ok: false,

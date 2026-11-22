@@ -4,7 +4,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { playerOneWorkspaceDir, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { __testing } from "../../workspaces/pinned-fs.js";
-import { pinHarnessHomeSync, removeHarnessHomeFileIfUnchangedSync, replaceHarnessHomeFileSync } from "./home-files.js";
+import {
+  pinHarnessHomeSync,
+  readHarnessHomeFileSync,
+  removeHarnessHomeFileIfUnchangedSync,
+  replaceHarnessHomeFileSync,
+} from "./home-files.js";
 import { DEFAULT_HARNESS_INSTRUCTIONS, seedHarnessHome } from "./home.js";
 
 /**
@@ -121,5 +126,23 @@ describe("changing a file in a held home", () => {
     expect(() => pinHarnessHomeSync(playerOneWorkspaceDir("robin"))).toThrow();
     await expect(seedHarnessHome({ home: playerOneWorkspaceDir("robin"), instructions: "x\n" })).rejects.toThrow();
     expect(fs.existsSync(path.join(scout, "AGENTS.md"))).toBe(false);
+  });
+
+  // Security review of lane H item 6, L3: the boot steps compare a home file with a text of known length, so a
+  // larger file is not that text and is never read whole.
+  it("reads a home file no larger than the text it is compared with, and nothing of a larger one", () => {
+    const home = playerOneWorkspaceDir("robin");
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(path.join(home, "SENTRY.md"), "seeded\n");
+    fs.writeFileSync(path.join(home, "AGENTS.md"), "x".repeat(1024 * 1024));
+    const pinned = pinHarnessHomeSync(home);
+    try {
+      expect(readHarnessHomeFileSync(pinned!, "SENTRY.md", 7)?.toString("utf8")).toBe("seeded\n");
+      expect(readHarnessHomeFileSync(pinned!, "AGENTS.md", 7)).toBeUndefined();
+      expect(removeHarnessHomeFileIfUnchangedSync(pinned!, "AGENTS.md", "seeded\n")).toBe(false);
+    } finally {
+      pinned?.close();
+    }
+    expect(fs.statSync(path.join(home, "AGENTS.md")).size).toBe(1024 * 1024);
   });
 });
