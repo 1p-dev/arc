@@ -44,9 +44,34 @@ describe("one definition per harness", () => {
       codex: "canonical-oauth",
       kimi: "native-login",
       opencode: "native-login",
-      gemini: "vault-binding",
+      gemini: "vault-token",
+      copilot: "vault-token",
     });
     expect(HARNESS_IDS.filter(isCanonicalLoginHarness)).toEqual(["claude", "codex"]);
+  });
+
+  it("gives a harness that signs in with a Vault token the variable it reads, in a process of the session's own", () => {
+    // The token goes only into the session's own process environment (`agents/harnesses/own-login.ts`): a shared
+    // adapter would hand one session's sign-in to every other.
+    for (const id of HARNESS_IDS) {
+      const { acp, login } = HARNESSES[id];
+      if (login.kind === "vault-token") {
+        expect(login.tokenEnv, id).toMatch(/^[A-Z][A-Z0-9_]+$/u);
+        expect(acp.process, id).toBe("per-session");
+      } else {
+        expect(login.tokenEnv, id).toBeUndefined();
+      }
+    }
+    expect(HARNESSES.copilot.login.tokenEnv).toBe("COPILOT_GITHUB_TOKEN");
+    expect(HARNESSES.gemini.login.tokenEnv).toBe("GEMINI_API_KEY");
+  });
+
+  it("keeps a Vault-token sign-in out of the harness's shell where the harness can", () => {
+    // Copilot CLI's `--secret-env-vars` takes the named variables out of its shell and its MCP servers' environment
+    // (host.example.com, 22 Nov 2026): its sign-in and its endpoint key are named there, by name only.
+    const command = HARNESSES.copilot.acp.command;
+    const named = /--secret-env-vars=(\S+)/u.exec(command)?.[1]?.split(",") ?? [];
+    expect(named).toEqual(expect.arrayContaining(["COPILOT_GITHUB_TOKEN", "COPILOT_PROVIDER_API_KEY"]));
   });
 
   // Frank, 22 Nov 2026: effort for harness agents, each harness's way read from its adapter, never named in shared code.
@@ -69,6 +94,12 @@ describe("one definition per harness", () => {
       kimi: { via: "acp-option", id: "thinking", levels: ["off", "on"], throughEndpoint: false },
       opencode: { via: "acp-option", id: "effort", levels: [], throughEndpoint: false },
       gemini: { via: "none" },
+      copilot: {
+        via: "acp-option",
+        id: "reasoning_effort",
+        levels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+        throughEndpoint: false,
+      },
     });
     // A default is one of the levels it takes, or there is none.
     for (const id of HARNESS_IDS) {
@@ -117,10 +148,11 @@ describe("one definition per harness", () => {
     expect(canonicalLoginHarnessOf("openai-codex")).toBe("codex");
     expect(canonicalLoginHarnessOf("kimi")).toBeUndefined();
     expect(canonicalLoginHarnessOf("google")).toBeUndefined();
+    expect(canonicalLoginHarnessOf("github-copilot")).toBeUndefined();
   });
 
   it("lists the harnesses routed through Arc's endpoint in words a tool can say", () => {
-    expect(ENDPOINT_HARNESS_IDS).toEqual(["claude", "codex", "kimi", "opencode"]);
+    expect(ENDPOINT_HARNESS_IDS).toEqual(["claude", "codex", "kimi", "opencode", "copilot"]);
     expect(harnessRoster(["claude", "codex", "opencode"])).toBe(
       "claude (Claude Code), codex (Codex) or opencode (OpenCode)",
     );
@@ -151,6 +183,7 @@ describe("one definition per harness", () => {
       kimi: "stdio-bridge",
       opencode: "stdio-bridge",
       gemini: "stdio-bridge",
+      copilot: "stdio-bridge",
     });
     for (const id of HARNESS_IDS) {
       const definition = HARNESSES[id];
@@ -160,6 +193,12 @@ describe("one definition per harness", () => {
       }
       if (mcp.arcMcp === "stdio-bridge") {
         // The bridge's relay is the session's because its process is: a shared adapter would share one relay.
+        expect(definition.acp.process, id).toBe("per-session");
+      }
+      if (mcp.launchFlag || mcp.quirks.includes("refuses-session-stdio-servers")) {
+        // A stdio server reaches it only in its launch arguments, which are the session's only in a process of its own.
+        expect(mcp.launchFlag, id).toBeTruthy();
+        expect(mcp.quirks, id).toContain("refuses-session-stdio-servers");
         expect(definition.acp.process, id).toBe("per-session");
       }
       if (definition.acp.serverPasswordEnv) {

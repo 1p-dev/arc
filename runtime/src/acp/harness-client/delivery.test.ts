@@ -3,6 +3,7 @@ import {
   CLAUDE_HARNESS,
   CODEX_HARNESS,
   GEMINI_HARNESS,
+  type HarnessDefinition,
   KIMI_HARNESS,
   OPENCODE_HARNESS,
 } from "../../canon/harnesses/index.js";
@@ -78,7 +79,9 @@ describe("deliverHarnessSession", () => {
   });
 
   it("refuses a read-only session of a harness with no read-only it can be held to, with a sentence", () => {
-    for (const definition of [CODEX_HARNESS, GEMINI_HARNESS]) {
+    // Gemini CLI has a read-only plan mode now; one with none stands in beside Codex.
+    const noReadOnly: HarnessDefinition = { ...GEMINI_HARNESS, reach: {} };
+    for (const definition of [CODEX_HARNESS, noReadOnly]) {
       const result = deliverHarnessSession({ definition, facts: { ...FACTS, readOnly: true }, support: SUPPORT });
       expect(result.ok).toBe(false);
       expect(!result.ok && result.error).toContain("read-only");

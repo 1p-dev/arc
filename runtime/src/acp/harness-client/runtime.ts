@@ -15,6 +15,7 @@ import {
   harnessEndpointModelValue,
   harnessRoutesThroughEndpoint,
 } from "../../agents/harnesses/index.js";
+import { readHarnessOwnLogin } from "../../agents/harnesses/own-login.js";
 import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
@@ -59,6 +60,7 @@ export type ArcHarnessRuntimeDeps = {
   definitionOf?: (agent: string | undefined) => HarnessDefinition | undefined;
   transport?: AcpTransport;
   prepareOwnLogin?: LiveSessionDeps["prepareOwnLogin"];
+  ownLogin?: LiveSessionDeps["ownLogin"];
   /** The gateway's own relay sockets for bridged sessions here (`arc-mcp-relay-socket.ts`). */
   sockets?: ArcMcpRelaySockets;
   /** How a session's relay answers and finds its catalogue (`arc-mcp-relay.ts`); tests hand in their own. */
@@ -115,6 +117,8 @@ export class ArcHarnessRuntime implements AcpRuntime {
           holders: this.mcp,
         }),
       prepareOwnLogin: deps.prepareOwnLogin ?? ((definition) => prepareHarnessOwnLogin(definition)),
+      ownLogin:
+        deps.ownLogin ?? ((plan) => readHarnessOwnLogin({ definition: plan.definition, sessionKey: plan.sessionKey })),
       sharedProcessCwd: deps.sharedProcessCwd ?? (() => resolvePlayerOneStateDir()),
       ...(deps.computer ? { computer: deps.computer } : {}),
       ...(deps.relayMcp ? { relayMcp: deps.relayMcp } : {}),
@@ -284,6 +288,15 @@ export class ArcHarnessRuntime implements AcpRuntime {
             bareModel(input.value.trim()),
           )
         : input.value.trim();
+    // An adapter with no model option lists its models in ACP's older `models` field and takes one with
+    // `session/set_model` (Gemini CLI 0.70.0).
+    if (key === "model" && !findConfigOption(session.sessionState, "model") && session.sessionState.legacyModels) {
+      await this.control(session, `session/set_model for "${value}"`, () =>
+        session.request("session/set_model", { modelId: value }),
+      );
+      session.recordLegacyModel(value);
+      return;
+    }
     // The manager names effort by its ACP category; the adapter knows the option by its own id
     // (codex-acp's `reasoning_effort`, Claude Code's `effort`).
     const configId =

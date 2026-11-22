@@ -127,6 +127,22 @@ describe("a harness agent's own MCP servers for one session", () => {
     expect(result.notices[0]).toContain(notice);
   });
 
+  it("leaves a local server out, unfilled, for a harness that takes local servers only on its command line", async () => {
+    // GitHub Copilot CLI 1.0.114 refuses a stdio server in `session/new`; its command line is no place for a value.
+    const fillRef = vi.fn(granted);
+    const result = await buildHarnessSessionMcpServers({
+      registry,
+      names: ["github", "linear"],
+      quirks: ["refuses-session-stdio-servers"],
+      fillRef,
+    });
+    expect(result.servers.map((server) => server.name)).toEqual(["linear"]);
+    expect(result.notices).toEqual([expect.stringMatching(/^The MCP server github was left out: .*command line/u)]);
+    expect(JSON.stringify(result.notices)).not.toContain(SECRET);
+    // Only the remote server's header asked the Vault.
+    expect(fillRef).toHaveBeenCalledTimes(1);
+  });
+
   it("takes each name once, in the order the profile names them", async () => {
     const result = await buildHarnessSessionMcpServers({
       registry,

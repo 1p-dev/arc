@@ -26,6 +26,7 @@
  */
 
 import { randomBytes } from "node:crypto";
+import type { HarnessOwnLogin } from "../../agents/harnesses/own-login.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -36,6 +37,7 @@ import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-sessio
 import type { HarnessConnection, SessionListener } from "./connection.js";
 import { harnessNeedsOwnProcess } from "./delivery.js";
 import type { relayArcMcpMessage } from "./mcp-over-acp.js";
+import { releaseHarnessOwnLoginSecret } from "./own-login-secret.js";
 import { type HarnessOwnTurnRecorder, HarnessOwnTurns } from "./own-turn.js";
 import { HARNESS_SESSION_TAG_ENV, harnessSessionTag, withoutHarnessSessionSecrets } from "./session-facts.js";
 import { type PreparedHarnessOpen, prepareHarnessOpen } from "./session-open-plan.js";
@@ -85,6 +87,12 @@ export type LiveSessionDeps = {
   /** How Arc's MCP answers inside the connection (`arc-mcp-over-acp.ts`); the gateway's own route when absent. */
   relayMcp?: typeof relayArcMcpMessage;
   prepareOwnLogin(definition: HarnessDefinition): Promise<void>;
+  /**
+   * What a session on its own sign-in on this installation is started with (`agents/harnesses/own-login.ts`): its
+   * home's variables and, for a harness that signs in with a Vault token, that token, or why it cannot start. None
+   * gives nothing beyond the harness's own login.
+   */
+  ownLogin?(plan: HarnessSessionPlan): Promise<HarnessOwnLogin>;
   /** Where a shared adapter process runs; a session's own runs in the session's folder. */
   sharedProcessCwd(): string;
   /** How a paired computer is reached; none where the gateway reaches none (a test, a minimal gateway). */
@@ -123,7 +131,12 @@ export class HarnessLiveSession {
   /** Whether it has had a prompt (or was opened from a stored id, which had): only such a session is ever resumed. */
   private prompted = false;
   /** The mode and options set on it, set again after any reopen. */
-  private readonly applied = { mode: undefined as string | undefined, options: new Map<string, string>() };
+  private readonly applied = {
+    mode: undefined as string | undefined,
+    options: new Map<string, string>(),
+    /** A model set with ACP's older `session/set_model`, for an adapter with no model option (Gemini CLI). */
+    legacyModel: undefined as string | undefined,
+  };
   /** What a session on a paired computer needs beyond one here. */
   private readonly computerSide: HarnessComputerSide | undefined;
   /** Arc's MCP inside the ACP connection, for a harness that takes it so, here and on a computer. */
@@ -262,6 +275,14 @@ export class HarnessLiveSession {
   }
 
   /** Records an option set on the session, so a reopen sets it again. */
+  /** A model set with `session/set_model`: kept, so a reopened session is set to it again. */
+  recordLegacyModel(model: string): void {
+    this.applied.legacyModel = model;
+    if (this.state.legacyModels) {
+      this.state = { ...this.state, legacyModels: { ...this.state.legacyModels, current: model } };
+    }
+  }
+
   recordOption(configId: string, value: string, answer: unknown): void {
     this.applied.options.set(configId, value);
     const next = sessionStateFromAnswer(answer).configOptions;
@@ -311,6 +332,7 @@ export class HarnessLiveSession {
     this.ownTurns.end("closed");
     this.subagents.closed();
     this.releaseOnClose();
+    releaseHarnessOwnLoginSecret(this.plan.sessionKey);
     await this.computerSide?.release("closed");
     const pending = this.pending;
     this.pending = undefined;
@@ -592,6 +614,9 @@ export class HarnessLiveSession {
           `evt=harness-default-mode-refused session=${this.plan.sessionKey} harness=${definition.id} mode=${definition.acp.defaultMode} error=${JSON.stringify(String(error))}`,
         );
       });
+    }
+    if (this.applied.legacyModel) {
+      await this.request("session/set_model", { modelId: this.applied.legacyModel });
     }
     for (const [configId, value] of this.applied.options) {
       const answer = await this.request("session/set_config_option", { configId, value });
