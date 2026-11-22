@@ -79,7 +79,11 @@ describe("a harness's key on a translating route", () => {
   // Re-review of lane O, E: what the provider needs read before a request (GitHub Copilot: the account's API host) is
   // read for the account the list chose, not only for the one resolution found.
   it("reads what the provider needs for the account the list chose, and is refused when the provider refuses it", async () => {
-    await servedFromHarnessList({ resolved: resolved("anthropic:key"), apiKeyId: "ak_seat", pool: pool(["anthropic:work"]) });
+    await servedFromHarnessList({
+      resolved: resolved("anthropic:key"),
+      apiKeyId: "ak_seat",
+      pool: pool(["anthropic:work"]),
+    });
     expect(prepare.prepareProviderDispatch).toHaveBeenCalledWith({
       provider: "anthropic",
       apiKey: "walk-anthropic:work", // secret-scan-ok -- a test fixture
@@ -88,7 +92,11 @@ describe("a harness's key on a translating route", () => {
     });
     prepare.prepareProviderDispatch.mockRejectedValueOnce(new Error("refused"));
     await expect(
-      servedFromHarnessList({ resolved: resolved("anthropic:key"), apiKeyId: "ak_seat", pool: pool(["anthropic:work"]) }),
+      servedFromHarnessList({
+        resolved: resolved("anthropic:key"),
+        apiKeyId: "ak_seat",
+        pool: pool(["anthropic:work"]),
+      }),
     ).rejects.toMatchObject({ status: 503 });
   });
 

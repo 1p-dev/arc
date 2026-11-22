@@ -12,7 +12,10 @@ const WINDOW_IS_PROMPT_LIMIT: ReadonlySet<string> = new Set([GITHUB_COPILOT_PROV
  * `COPILOT_PROVIDER_MAX_PROMPT_TOKENS`): the window itself where the window is the prompt limit, else the window less
  * the output limit. Undefined when the row gives too little to say.
  */
-export function promptTokenLimit(provider: string, model: { contextWindow?: number; maxTokens?: number }): number | undefined {
+export function promptTokenLimit(
+  provider: string,
+  model: { contextWindow?: number; maxTokens?: number },
+): number | undefined {
   const window = model.contextWindow;
   if (!window || window <= 0) {
     return undefined;

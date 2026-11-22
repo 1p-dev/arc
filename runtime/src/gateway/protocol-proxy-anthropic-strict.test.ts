@@ -388,7 +388,9 @@ describe("strict Anthropic endpoint: which models it serves", () => {
     await expect(resolveStrictAnthropicModel({ requested: "github-copilot/claude-sonnet-5.5" })).rejects.toMatchObject({
       status: 404,
     });
-    await expect(resolveStrictAnthropicModel({ requested: "claude-sonnet-5.5" })).rejects.toMatchObject({ status: 404 });
+    await expect(resolveStrictAnthropicModel({ requested: "claude-sonnet-5.5" })).rejects.toMatchObject({
+      status: 404,
+    });
     const harness = { main: { provider: "github-copilot", id: "claude-sonnet-5.5" } };
     await expect(resolveStrictAnthropicModel({ requested: "claude-opus-4-8", harness })).rejects.toMatchObject({
       status: 404,
