@@ -193,12 +193,8 @@ async function buildHarnessAgentBrief(
       }`,
       ...home,
       "When you move into a repository, read its own instruction files (such as AGENTS.md or CLAUDE.md) and follow them; Arc never writes those files for you.",
+      // Searching and the journal are the session part's (`HARNESS_JOURNAL_SEARCH_BRIEF`), said once there.
       "What your starter or the person writes to you comes after these instructions, and where the two differ, theirs wins.",
-      ...(connected
-        ? [
-            "Before each new step, search with `context_search` on the Player One MCP: it finds what this installation knows.",
-          ]
-        : []),
     ].join("\n"),
     instructions,
     ...(role ? [role] : []),

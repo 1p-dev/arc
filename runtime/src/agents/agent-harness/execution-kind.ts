@@ -109,6 +109,7 @@ export function rosterHarnessOf(row: AgentHarnessRow): GatewayAgentHarness {
     id: row.harness,
     displayName: definition?.displayName ?? row.harness,
     ...(definition?.logo ? { logo: definition.logo } : {}),
+    ...(definition?.avatarTint ? { avatarTint: definition.avatarTint } : {}),
     seeded: isSeededHarnessRow(row),
     machine: row.machine,
     ...(row.machine === null ? { home: harnessAgentHome(row.agentId) } : {}),
@@ -118,5 +119,6 @@ export function rosterHarnessOf(row: AgentHarnessRow): GatewayAgentHarness {
     model: row.model,
     models: [...row.models],
     mcpServers: [...row.mcpServers],
+    effort: row.effort,
   };
 }

@@ -7,11 +7,13 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  HARNESS_JOURNAL_SEARCH_BRIEF,
   HARNESS_TURN_ENDS_BRIEF,
   harnessManagerBrief,
   MANAGER_RESPOND_BRIEF,
   NO_MANAGER_MCP_BRIEF,
   NO_PLAYER_ONE_MCP_BRIEF,
+  OPERATOR_MAY_NOT_BE_WATCHING_BRIEF,
   withHarnessFirstPromptBrief,
 } from "./harness-mcp.js";
 
@@ -48,7 +50,9 @@ describe("a harness session's first prompt", () => {
   it("leads a chat with no manager too, ahead of that a turn is its whole run and that it has no one to report to", () => {
     expect(
       withHarnessFirstPromptBrief("Hello.", { handOver: HAND_OVER, managerName: undefined, connected: true }),
-    ).toBe(`${HAND_OVER}\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n\nHello.`);
+    ).toBe(
+      `${HAND_OVER}\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n${HARNESS_JOURNAL_SEARCH_BRIEF}\n\nHello.`,
+    );
     // Not connected: nothing about the MCP's tools, and that its reply is its report.
     expect(
       withHarnessFirstPromptBrief("Hello.", { handOver: HAND_OVER, managerName: undefined, connected: false }),
@@ -57,12 +61,33 @@ describe("a harness session's first prompt", () => {
 
   it("tells a connected session how to report and journal, and one without the MCP that its reply is its report", () => {
     expect(MANAGER_RESPOND_BRIEF).toContain("`manager_respond`");
-    expect(MANAGER_RESPOND_BRIEF).toContain("`journal`");
+    expect(HARNESS_JOURNAL_SEARCH_BRIEF).toContain("`journal`");
+    expect(HARNESS_JOURNAL_SEARCH_BRIEF).toContain("`context_search`");
+    // Said once, after how to report.
+    const connected = withHarnessFirstPromptBrief("Fix it.", { managerName: "lc-manager", connected: true });
+    expect(connected.split(HARNESS_JOURNAL_SEARCH_BRIEF)).toHaveLength(2);
+    expect(connected.indexOf(MANAGER_RESPOND_BRIEF)).toBeLessThan(connected.indexOf(HARNESS_JOURNAL_SEARCH_BRIEF));
     const without = withHarnessFirstPromptBrief("Fix it.", { managerName: "lc-manager", connected: false });
     expect(without).toBe(`${harnessManagerBrief("lc-manager")}\n${NO_PLAYER_ONE_MCP_BRIEF}\n\nFix it.`);
     for (const tool of ["manager_respond", "journal", "context_search", "teammate"]) {
       expect(without).not.toContain(tool);
     }
+  });
+
+  // Live on host.example.com, 22 Nov 2026: a harness another session started should know the operator may not be watching.
+  it("tells a harness another session started that the operator may not be watching, and to ask its manager", () => {
+    for (const connected of [true, false]) {
+      const prompt = withHarnessFirstPromptBrief("Fix it.", { managerName: "main", connected });
+      expect(prompt).toContain(OPERATOR_MAY_NOT_BE_WATCHING_BRIEF);
+      // The way to reach the manager follows it: the MCP's report tool, or the reply without the MCP.
+      expect(prompt.indexOf(OPERATOR_MAY_NOT_BE_WATCHING_BRIEF)).toBeLessThan(
+        prompt.indexOf(connected ? MANAGER_RESPOND_BRIEF : NO_PLAYER_ONE_MCP_BRIEF),
+      );
+    }
+    // A chat the operator opened with the agent has the operator in it.
+    expect(withHarnessFirstPromptBrief("Hello.", { managerName: undefined, connected: true })).not.toContain(
+      OPERATOR_MAY_NOT_BE_WATCHING_BRIEF,
+    );
   });
 
   it("is unchanged without one, and a blank one counts as none", () => {

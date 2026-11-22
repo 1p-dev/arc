@@ -17,10 +17,11 @@ export { CODEX_ACP_EFFORT_CONFIG_ID, CODEX_ACP_VERSION, CODEX_HARNESS } from "./
 export { GEMINI_HARNESS } from "./gemini.js";
 export { KIMI_HARNESS } from "./kimi.js";
 export { OPENCODE_HARNESS } from "./opencode.js";
-export { HARNESS_IDS, HARNESS_LOGIN_KINDS } from "./types.js";
+export { HARNESS_EFFORT_CATEGORY, HARNESS_IDS, HARNESS_LOGIN_KINDS } from "./types.js";
 export type {
   HarnessArcMcpRoute,
   HarnessDefinition,
+  HarnessEffort,
   HarnessEndpointModelNaming,
   HarnessEndpointSurface,
   HarnessEndpointWire,

@@ -17,6 +17,8 @@ export type AgentHarness = {
   displayName: string;
   /** Where the UI serves the harness's mark from (a path under its public folder), when the harness has one. */
   logo?: string;
+  /** The colour its picture is composed on (`#rrggbb`), when it is composed from a mark: a card draws the picture whole on it. */
+  avatarTint?: string;
   /** One of the two agents every installation has, which cannot be deleted. */
   seeded: boolean;
   /** A machine's name, or null for this installation. */
@@ -31,6 +33,8 @@ export type AgentHarness = {
   model: string | null;
   models: string[];
   mcpServers: string[];
+  /** Its default reasoning effort, in its harness's own words, or null for its harness's own; absent from an older runtime. */
+  effort?: string | null;
 };
 
 /**
@@ -57,6 +61,7 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
     // A harness Arc does not define is still named by its id.
     displayName: typeof row.displayName === "string" && row.displayName ? row.displayName : row.id,
     ...(typeof row.logo === "string" && row.logo ? { logo: row.logo } : {}),
+    ...(typeof row.avatarTint === "string" && /^#[0-9a-f]{6}$/iu.test(row.avatarTint) ? { avatarTint: row.avatarTint } : {}),
     seeded: row.seeded === true,
     machine: typeof row.machine === "string" ? row.machine : null,
     ...(typeof row.home === "string" && row.home ? { home: row.home } : {}),
@@ -66,6 +71,7 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
     model: typeof row.model === "string" ? row.model : null,
     models: names(row.models),
     mcpServers: names(row.mcpServers),
+    ...(typeof row.effort === "string" && row.effort ? { effort: row.effort } : {}),
   };
 }
 

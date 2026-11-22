@@ -114,3 +114,73 @@ describe("/model typed in a chat on a coding harness", () => {
     expect(await run(SMALL.ref, ordinary).reply).toBeUndefined();
   });
 });
+
+/**
+ * `/think` typed in a harness chat (Frank, 22 Nov 2026: effort for harness agents): Arc's own thinking level is not the
+ * harness's, so it takes the picker's check and write too, against the levels the chat's model takes.
+ */
+describe("/think typed in a chat on a coding harness", () => {
+  const EFFORTS: HarnessChatModels = {
+    ...MODELS,
+    efforts: { [TOP.ref]: ["low", "medium", "high"], [SMALL.ref]: ["low"] },
+    effortLevels: ["low", "medium", "high"],
+  };
+
+  function think(level: string | undefined, model?: string) {
+    const store: Record<string, SessionEntry> = { [KEY]: harnessChat() };
+    const updateKeys = vi.fn(
+      async (params: { mutate: (store: Record<string, SessionEntry>) => Promise<unknown> }) =>
+        await params.mutate(store),
+    );
+    const reply = maybeHandleHarnessModelDirective(
+      {
+        cfg,
+        sessionKey: KEY,
+        sessionEntry: harnessChat(),
+        sessionStore: {},
+        storePath: "/store/sessions.json",
+        directives: {
+          hasModelDirective: model !== undefined,
+          ...(model ? { rawModelDirective: model } : {}),
+          hasThinkDirective: true,
+          ...(level ? { rawThinkLevel: level } : {}),
+        },
+      },
+      { readModels: (async () => EFFORTS) as never, updateKeys: updateKeys as never },
+    );
+    return { reply, store, updateKeys };
+  }
+
+  it("sets the session's effort where its control plane reads it, for a level its model takes", async () => {
+    const { reply, store } = think("high");
+    expect((await reply)?.text).toBe(
+      "Effort set to high for this chat on Claude Code: it takes it from its next turn.",
+    );
+    expect(store[KEY]?.acp?.runtimeOptions?.backendExtras).toEqual({ thought_level: "high" });
+    expect(store[KEY]?.thinkingLevel).toBeUndefined();
+  });
+
+  // Hostile: a level the model does not take never reaches its session.
+  it("refuses a level its model does not take, naming the levels, and writes nothing", async () => {
+    const { reply, store } = think("max");
+    expect((await reply)?.text).toContain("max is not one of the levels");
+    expect(store[KEY]?.acp?.runtimeOptions?.backendExtras).toBeUndefined();
+  });
+
+  it("checks a level named with /model against the new model", async () => {
+    const { reply, store } = think("low", SMALL.ref);
+    expect((await reply)?.text).toBe(
+      `Model set to ${SMALL.ref} and effort to low for this chat on Claude Code: it takes them from its next turn.`,
+    );
+    expect(store[KEY]?.acp?.runtimeOptions).toMatchObject({
+      model: SMALL.ref,
+      backendExtras: { thought_level: "low" },
+    });
+  });
+
+  it("says the levels the chat's model takes, for /think alone", async () => {
+    const { reply, updateKeys } = think(undefined);
+    expect((await reply)?.text).toContain("Its effort levels: low, medium, high.");
+    expect(updateKeys).not.toHaveBeenCalled();
+  });
+});

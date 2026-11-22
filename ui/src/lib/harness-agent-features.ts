@@ -8,14 +8,17 @@ import type { AgentHarness } from "@/lib/harness-agents";
  *
  * APPLIES: its chats, name and picture, its Role and Instructions (the ROLE.md
  * and AGENTS.md in its home, which its harness reads at every session start),
- * its strengths, its home (the Workspace tab), its projects and its memory.
+ * its strengths, its home (the Workspace tab), its projects and its memory,
+ * and its model and effort: the levels its harness takes, in its chats' picker
+ * and on a `teammate` start, and a default effort on the agent
+ * (`agent.harness.set` `effort`), where its harness takes one at all.
  * Its harness settings are Settings > Model and Settings > Computer, and its
  * MCP servers are Advanced > Tools (`pages/agents/harness/`); the sections each
  * kind of agent has are in `pages/agents/agent-settings-tabs.ts` and
  * `agent-advanced-tabs.ts`.
  * REFUSED: Arc's skills (the harness brings its own, so the Skills tab is not
- * here), effort, pins and compaction, the permission modes (its harness approves
- * its own requests), and core teams. LATER: voice, channels, jobs and
+ * here), pins and compaction, the permission modes (its harness approves its
+ * own requests), and core teams. LATER: voice, channels, jobs and
  * schedules. In its chats the composer keeps attachments and voice notes, which
  * reach a harness turn as files and text, and offers no Speak Back or call,
  * which need Arc's own voice (`agentSupportsSpokenReplies`).

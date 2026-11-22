@@ -26,7 +26,7 @@ const COMMANDS: SlashCommand[] = [
 
   // Model
   { command: "/model", description: "Show or switch model", category: "model", harness: true },
-  { command: "/think", description: "Set effort (off…high/xhigh/max/adaptive — model dependent)", category: "model" },
+  { command: "/think", description: "Set effort (off…high/xhigh/max/adaptive — model dependent)", category: "model", harness: true },
   { command: "/fast", description: "Toggle fast mode (on/off)", category: "model" },
   { command: "/reasoning", description: "Toggle reasoning output (on/off/stream)", category: "model" },
 

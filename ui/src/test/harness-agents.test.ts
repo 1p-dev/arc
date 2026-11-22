@@ -49,6 +49,9 @@ describe("the roster's harness block", () => {
     });
     expect(readAgentHarness(undefined)).toBeUndefined();
     expect(readAgentHarness({ ...CLAUDE_HARNESS, seeded: true })?.seeded).toBe(true);
+    // Its default effort, when it has one; none reads as the harness's own.
+    expect(readAgentHarness({ ...CLAUDE_HARNESS, effort: "max" })?.effort).toBe("max");
+    expect(readAgentHarness({ ...CLAUDE_HARNESS, effort: null })?.effort).toBeUndefined();
     expect(readAgentHarness({ ...CLAUDE_HARNESS, reach: "everywhere" })).toBeUndefined();
     expect(readAgentHarness({ ...CLAUDE_HARNESS, id: "" })).toBeUndefined();
   });

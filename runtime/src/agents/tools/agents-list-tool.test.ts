@@ -190,6 +190,7 @@ describe("agents_list detail", () => {
         id: "codex",
         displayName: "Codex",
         logo: harnessDefinition("codex").logo,
+        avatarTint: harnessDefinition("codex").avatarTint,
         seeded: false,
         machine: null,
         home: playerOneWorkspaceDir("wanda"),
@@ -199,6 +200,7 @@ describe("agents_list detail", () => {
         model: null,
         models: [],
         mcpServers: [],
+        effort: null,
       });
     } finally {
       closePlayerOneDb();

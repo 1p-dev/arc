@@ -1,8 +1,11 @@
 /**
  * What an open session's adapter has said about it: its config options (model, effort, mode and the rest) and its
  * modes, from the `session/new`, `load` or `resume` answer and every `config_option_update` and `current_mode_update`
- * since. Read for its models (the manager's model check), and to find an option's id by its ACP category. Pure.
+ * since. Read for its models (the manager's model check) and its effort, and to find an option's id by its ACP
+ * category. Pure.
  */
+
+import { HARNESS_EFFORT_CATEGORY } from "../../canon/harnesses/index.js";
 
 type Fields = Record<string, unknown>;
 
@@ -112,4 +115,23 @@ export function sessionModels(state: HarnessSessionState): { available: string[]
     return { available: option.values, ...(option.currentValue ? { current: option.currentValue } : {}) };
   }
   return state.legacyModels ?? { available: [] };
+}
+
+/** The value an effort option offers for the harness's own choice, which names no level (Claude Code's and OpenCode's). */
+const EFFORT_DEFAULT_VALUE = "default";
+
+/**
+ * The effort levels the session offers for its model now and the one it runs at, by the harness's own names, without
+ * its `default` (no level). Undefined until the session lists its options; none offered when it lists no effort option.
+ */
+export function sessionEfforts(state: HarnessSessionState): { available: string[]; current?: string } | undefined {
+  const option = findConfigOption(state, HARNESS_EFFORT_CATEGORY);
+  if (!option) {
+    return state.configOptions.length > 0 ? { available: [] } : undefined;
+  }
+  const current = option.currentValue && option.currentValue !== EFFORT_DEFAULT_VALUE ? option.currentValue : undefined;
+  return {
+    available: option.values.filter((value) => value !== EFFORT_DEFAULT_VALUE),
+    ...(current ? { current } : {}),
+  };
 }

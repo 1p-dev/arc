@@ -26,6 +26,7 @@ import { harnessSubagentSessionKey } from "../sessions/harness-subagent.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { applyUiResponseStampToUserMessage } from "../ui-cards/stamp.js";
+import { harnessTurnSnapshots, type TurnSnapshot } from "./acp-turn-snapshots.js";
 import { createAcpTurnTranscript } from "./acp-turn-transcript.js";
 import type { AgentCommandOpts } from "./agent/types.js";
 
@@ -54,11 +55,13 @@ export function createAcpTurnTranscriptWriter(
      */
     live?: boolean;
     /**
-     * The model and provider the harness ran the turn on (`harnessTurnModel`), read once, when the turn's first reply
-     * row is written: by then the turn's controls have set it. None known leaves the rows as
-     * `ACP_TURN_ASSISTANT_SHAPE` writes them, with the placeholder the chat shows as no model.
+     * The model and provider the harness ran the turn on (`harnessTurnModel`), and the effort, read once, when the
+     * turn's first reply row is written: by then the turn's controls have set them. None known leaves the rows as
+     * `ACP_TURN_ASSISTANT_SHAPE` writes them, with the placeholder the chat shows as no model. A model or effort that
+     * changed since the transcript last recorded one is recorded before that row, which draws the chat's divider
+     * (`acp-turn-snapshots.ts`).
      */
-    turnModel?: () => Promise<{ provider: string; model: string } | undefined>;
+    turnModel?: () => Promise<{ provider: string; model: string; effort?: string } | undefined>;
     /** The values its steps are masked of (`agents/tool-result-mask/harness-secrets.ts`); a test gives its own. */
     secretValues?: (sessionKey: string) => Promise<readonly string[]>;
   },
@@ -94,16 +97,31 @@ export function createAcpTurnTranscriptWriter(
       `ACP transcript ${what} failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
     );
   };
-  let turnModel: Promise<{ provider: string; model: string } | undefined> | undefined;
+  let turnModel: Promise<{ provider: string; model: string; effort?: string } | undefined> | undefined;
   const modelOfTurn = () => {
     turnModel ??= (params.turnModel?.() ?? Promise.resolve(undefined)).catch(() => undefined);
     return turnModel;
   };
+  let snapshotsWritten = false;
   const appendNow = async (row: Record<string, unknown>) => {
     if (!appender || writeFailed) {
       return;
     }
     const model = row.role === "assistant" ? await modelOfTurn() : undefined;
+    if (model && !snapshotsWritten) {
+      snapshotsWritten = true;
+      const initiatedBy = (opened?.sessionEntry ?? params.sessionEntry)?.modelInitiatedBy;
+      // A divider that cannot be written costs the chat its line, never the reply.
+      await appender
+        .appendSnapshots((entries) =>
+          harnessTurnSnapshots(entries, { ...model, ...(initiatedBy ? { initiatedBy } : {}) }),
+        )
+        .catch((error: unknown) => {
+          log.warn(
+            `ACP transcript divider failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+    }
     await appender.append(model ? { ...row, provider: model.provider, model: model.model } : row);
     wroteAny = true;
   };
@@ -233,12 +251,27 @@ export class GuardedTranscriptAppender {
   }
 
   async append(message: Record<string, unknown>): Promise<void> {
+    await this.underLock((manager) => {
+      manager.appendMessage(message as never);
+    });
+  }
+
+  /** The records `make` asks for, from the transcript as it stands, appended as one write. */
+  async appendSnapshots(make: (entries: readonly unknown[]) => TurnSnapshot[]): Promise<void> {
+    await this.underLock((manager) => {
+      for (const snapshot of make(manager.getEntries())) {
+        manager.appendCustomEntry(snapshot.customType, snapshot.data);
+      }
+    });
+  }
+
+  private async underLock(write: (manager: SessionManager) => void): Promise<void> {
     const lock = await acquireSessionWriteLock({ sessionFile: this.sessionFile });
     try {
       if (fileSize(this.sessionFile) !== this.lastSize) {
         this.sessionManager = guardSessionManager(SessionManager.open(this.sessionFile), this.guardOpts);
       }
-      this.sessionManager.appendMessage(message as never);
+      write(this.sessionManager);
       // A new session's manager keeps a user row in memory until an assistant row exists.
       flushSessionManagerWithoutAssistant(this.sessionManager);
       this.lastSize = fileSize(this.sessionFile);

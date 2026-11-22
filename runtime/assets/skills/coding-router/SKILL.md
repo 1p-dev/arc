@@ -11,6 +11,8 @@ disable-model-invocation: true
 
 # Coding Router
 
+**First, a harness agent already here.** When the request names a harness ("get Claude Code to…", "have Codex…") or the work goes to one, look in `oc_agents_list` for a harness agent on it (`claude` and `codex` are on every installation) and start it with `teammate` (`acp-router`). Naming the harness is the person's choice, so ask nothing first. Offer setup (`claude-code-setup` and its siblings) only when no harness agent on that harness exists, or its start fails saying what is missing. *Why: a harness agent calls models through Arc's own account and needs no sign-in of its own, so a setup question stalls work that was ready to start.*
+
 ## Objective
 
 A coding request just arrived. Before you start typing, do two things: **pick the right mechanism**, and **be honest with the user about what this platform is and isn't best at.** Arc's in-chat agent loop is excellent for bounded, well-scoped code work. It is *not* the strongest tool for large, open-ended, multi-file engineering — for that, a specialised coding harness (Claude Code, Codex) will produce materially better results, and the user deserves to know that rather than watch a general loop grind through it.
@@ -45,7 +47,7 @@ The platform's value is that everything lives in one place — your context, mem
 
   Frame it as a recommendation the user can override, not a refusal. Example wording: *"This is a sizeable, multi-part change. A dedicated coding tool like Claude Code or Codex will usually do this better than me working in chat — want me to hand it to one, or shall I take it on here?"*
 
-  **When the user has said they are away or offline** ("I'm going out", "I'll be offline all day"), do not ask: nobody is there to answer, so the work would wait for hours, which is why `work-router`'s job rule starts a job for them without asking. Pick the default yourself: a harness whose setup skill's NOTES record it as installed and verified on this instance, run on this machine; with none recorded, stay inline, since setting one up needs their sign-in and changes config they have not seen. Say which you chose and why in a line they will see when they are back, and carry on.
+  **When the user has said they are away or offline** ("I'm going out", "I'll be offline all day"), do not ask: nobody is there to answer, so the work would wait for hours, which is why `work-router`'s job rule starts a job for them without asking. Pick the default yourself: a harness agent already here, run on this machine; with none, stay inline, since setting one up needs their sign-in and changes config they have not seen. Say which you chose and why in a line they will see when they are back, and carry on.
 
 **Unsure which tier?** If a task looks bounded but you discover mid-way it's sprawling (more files, design calls, cross-cutting), stop and re-classify upward — surface the harness option then. Cheap to escalate, expensive to deliver a half-built mess from the wrong tool.
 
@@ -102,7 +104,7 @@ This is the opposite of Step 3. A harness (Claude Code, Codex, Kimi Code, OpenCo
 - else the **catalogue's recommended coding model** for the harness's provider, for subscription-billed harnesses (Claude Code, Codex), translated to the harness's own id (a bare Codex model id plus a separate high-reasoning option, or Claude `opus`);
 - if the harness rejects the id, it falls back to its own default.
 
-To change a running session's model, use the chat's model picker or `/acp model`, which Arc sends to the adapter as an ACP config option. A harness can only use models its account has. Do not encode Codex reasoning effort in the model id; current adapters take it as a separate session option.
+To change a running session's model or effort, use the chat's model picker, or `/model` and `/think` typed in its chat, which Arc sends to the adapter as ACP config options at its next turn. A harness can only use models its account has, and only the effort levels its harness takes for the model; one that takes none (Gemini CLI) shows no effort. Do not encode Codex reasoning effort in the model id; current adapters take it as a separate session option.
 
 ## Harness setup is one-time — record it ready, don't re-run it
 
