@@ -16,6 +16,10 @@ import type { HarnessDefinition } from "./types.js";
  *   host.example.com, 22 Nov 2026: a one-word reply cost 0.15 of its credits).
  * Its home (`COPILOT_HOME`) is a folder in the state dir, so its settings and sessions survive a redeploy.
  *
+ * On its own sign-in (host.example.com, 22 Nov 2026, a Copilot Free account, the token in `COPILOT_GITHUB_TOKEN`): `session/new`
+ * and its later updates offered no model option and no `models` field, so on Copilot Free its chats run on whatever
+ * GitHub picks and offer no model switch; a paid plan's list is unseen. It wrote no token into its home.
+ *
  * Seen on host.example.com on 22 Nov 2026 (lane M, Copilot CLI 1.0.114, against a stand-in model through its BYOK variables).
  * One process per session: its key and its sign-in are the process's. It advertises `loadSession`, `close` and `list`,
  * HTTP and SSE MCP servers, no extra folders and no system prompt; a system prompt in `session/new` (the spec field or
