@@ -27,7 +27,8 @@ describe("a routed GitHub Copilot CLI", () => {
       COPILOT_PROVIDER_TYPE: "openai",
       COPILOT_PROVIDER_WIRE_API: "completions",
       COPILOT_PROVIDER_API_KEY: ACCESS.token, // secret-scan-ok: a test fixture
-      COPILOT_MODEL: "anthropic/claude-sonnet-5-5",
+      COPILOT_PROVIDER_MODEL_ID: "claude-sonnet-5-5",
+      COPILOT_PROVIDER_WIRE_MODEL: "anthropic/claude-sonnet-5-5",
       COPILOT_PROVIDER_MAX_PROMPT_TOKENS: "936000",
       COPILOT_PROVIDER_MAX_OUTPUT_TOKENS: "64000",
     });
@@ -41,13 +42,16 @@ describe("a routed GitHub Copilot CLI", () => {
 
   it("names the first served model when the session's own is not served, and none when nothing is", () => {
     const unserved = { ...ACCESS, models: { ...ACCESS.models, main: "claude-opus-9" } };
-    expect(harnessEndpointSpawn("copilot", unserved)?.environment.COPILOT_MODEL).toBe("anthropic/claude-haiku-5-5");
+    expect(harnessEndpointSpawn("copilot", unserved)?.environment.COPILOT_PROVIDER_WIRE_MODEL).toBe(
+      "anthropic/claude-haiku-5-5",
+    );
     const empty = { ...ACCESS, models: { provider: "anthropic", served: [] } };
-    expect(harnessEndpointSpawn("copilot", empty)?.environment).not.toHaveProperty("COPILOT_MODEL");
+    expect(harnessEndpointSpawn("copilot", empty)?.environment).not.toHaveProperty("COPILOT_PROVIDER_WIRE_MODEL");
   });
 
-  it("knows a served model by its qualified id", () => {
-    expect(harnessEndpointModelValue("copilot", ACCESS, "claude-haiku-5-5")).toBe("anthropic/claude-haiku-5-5");
+  it("is set to a served model by the bare id it lists it by, as Arc names it", () => {
+    // Its session listed `kimi-for-coding` for COPILOT_PROVIDER_MODEL_ID and refused `kimi/kimi-for-coding` (host.example.com).
+    expect(harnessEndpointModelValue("copilot", ACCESS, "claude-haiku-5-5")).toBe("claude-haiku-5-5");
   });
 
   it("keeps its routed sessions' home apart from its own sign-in's, both in the state dir, and writes no settings file", () => {

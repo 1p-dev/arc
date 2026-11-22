@@ -289,7 +289,15 @@ export type HarnessDefinition = {
     /** The model slots it reads from its environment. */
     slots?: HarnessModelSlots;
   };
-  models: { control: HarnessModelControlNaming };
+  models: {
+    control: HarnessModelControlNaming;
+    /**
+     * `false` for a harness that runs one model for a session's life (GitHub Copilot CLI: its endpoint settings name one
+     * model per process): an open chat of it offers only the model it runs, and a change is refused saying so; a new
+     * chat still picks the model its first session starts on. Absent: it switches mid-session.
+     */
+    switchMidSession?: false;
+  };
   /** How it takes a reasoning effort. */
   effort: HarnessEffort;
   /**

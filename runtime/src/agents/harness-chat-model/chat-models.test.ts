@@ -168,6 +168,45 @@ describe("a harness chat's models", () => {
   });
 });
 
+// Lane M's live check, 22 Nov 2026: GitHub Copilot CLI on Arc's accounts runs one model per session, and a pick of
+// another fell back cleanly and did nothing. A harness whose definition says it keeps its model for a session offers an
+// open chat only the model it runs, and says why it takes no other; a new chat still picks its first.
+describe("a harness that keeps its model for a session", () => {
+  const copilotRow = () => ({ ...defaultAgentHarnessRow("robin", "copilot"), account: "arc" as const });
+  const copilotChat = (model?: string) =>
+    ({
+      ...acpEntry({ agent: "copilot", ...(model ? { runtimeOptions: { model } } : {}) }),
+    }) as SessionEntry;
+
+  it("offers an open chat only the model it runs, and a new chat the whole list", async () => {
+    const using = deps({ row: copilotRow, arcModels: vi.fn(async () => served(top(), small())) });
+    const open = await harnessChatModels({ cfg, sessionKey: KEY, entry: copilotChat(small().ref) }, using);
+    expect(open).toMatchObject({ harness: "copilot", models: [small().ref], modelFixed: true });
+    const fresh = await harnessChatModels({ cfg, sessionKey: KEY }, using);
+    expect(fresh?.models).toEqual([top().ref, small().ref]);
+    expect(fresh?.modelFixed).toBeUndefined();
+  });
+
+  it("refuses another model for an open chat, saying the harness keeps its model for the session", async () => {
+    const using = deps({ row: copilotRow, arcModels: vi.fn(async () => served(top(), small())) });
+    const open = await harnessChatModels({ cfg, sessionKey: KEY, entry: copilotChat(small().ref) }, using);
+    expect(open && harnessChatModelRefusal(open, top().ref)).toBe(
+      `Model not changed: GitHub Copilot CLI keeps the model a session starts on for the whole session, here ${small().ref}. Start a new chat to use another.`,
+    );
+    expect(open && harnessChatModelRefusal(open, small().ref)).toBeUndefined();
+  });
+
+  it("leaves every other harness's open chat its whole list", async () => {
+    const using = deps({ row: () => row({ account: "arc" }) });
+    const open = await harnessChatModels(
+      { cfg, sessionKey: KEY, entry: acpEntry({ runtimeOptions: { model: small().ref } }) },
+      using,
+    );
+    expect(open?.models).toEqual([top().ref, small().ref]);
+    expect(open?.modelFixed).toBeUndefined();
+  });
+});
+
 describe("a change of a harness chat's model", () => {
   const models = (): HarnessChatModels => ({
     agentId: "robin",

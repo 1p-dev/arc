@@ -49,7 +49,7 @@ Copilot's own sign-in draws on the person's GitHub Copilot plan. Copilot Free ha
 2. On **yes**, the person makes the token on GitHub themselves: a **fine-grained personal access token**, owned by their personal account, with the account permission **Copilot Requests**. A classic token (`ghp_...`) does not work. They store it in the Vault with a secret field in a form card, never in the chat.
 3. The operator names it, in a turn they are driving: `harness_setup({ agent: "copilot", loginToken: "vault:{id}" })`. From any other turn it is refused (`operator_only`). An empty `loginToken` removes it.
 
-Arc gives the token to each Copilot session on its own sign-in in `COPILOT_GITHUB_TOKEN`, in that session's own process only, never on a command line, in a log or in Copilot's own config, and keeps it out of Copilot's shell. Copilot's own `copilot login` is not used.
+On Copilot Free there is no model to choose: GitHub picks it, and Arc sends none. Arc gives the token to each Copilot session on its own sign-in in `COPILOT_GITHUB_TOKEN`, in that session's own process only, never on a command line, in a log or in Copilot's own config, and keeps it out of Copilot's shell. Copilot's own `copilot login` is not used.
 
 ### 4. Verify
 
