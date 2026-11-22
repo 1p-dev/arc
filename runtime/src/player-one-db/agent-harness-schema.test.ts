@@ -39,6 +39,7 @@ describe("the agent_harness schema", () => {
         "created_at",
         "updated_at",
         "effort",
+        "model_set_by",
       ]);
     } finally {
       db.close();

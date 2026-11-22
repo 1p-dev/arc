@@ -326,6 +326,26 @@ describe("the model and effort a harness is started on", () => {
     expect(again.deps.spawn).not.toHaveBeenCalled();
   });
 
+  // The ruling of 22 Nov 2026: a default the operator set himself is his standing yes for starts of that agent; one an
+  // agent set had its yes spent once, at setting, and needs a fresh one for each start.
+  it("starts on a kept-out default the operator set without a fresh yes, and asks one for a default an agent set", async () => {
+    gate.routable = false;
+    await setAgentHarness({ ...defaultAgentHarnessRow("claude", "claude"), model: OPUS, modelSetBy: "operator" });
+    const byOperator = setup();
+    expect(await startHarnessTeammate(START, TURN, byOperator.deps)).toMatchObject({ status: "accepted" });
+
+    await setAgentHarness({ ...defaultAgentHarnessRow("claude", "claude"), model: OPUS, modelSetBy: "agent" });
+    const byAgent = setup();
+    expect((await startHarnessTeammate(START, TURN, byAgent.deps)).error).toContain("models(action=ask_pin");
+    expect(byAgent.deps.spawn).not.toHaveBeenCalled();
+    // A model the start names is asked about whoever set the default.
+    const named = setup();
+    await setAgentHarness({ ...defaultAgentHarnessRow("claude", "claude"), model: OPUS, modelSetBy: "operator" });
+    expect((await startHarnessTeammate({ ...START, model: OTHER }, TURN, named.deps)).error).toContain(
+      "models(action=ask_pin",
+    );
+  });
+
   it("lands a named model and effort on the first session", async () => {
     const { deps, spawned } = setup();
     expect(await startHarnessTeammate({ ...START, model: OPUS, effort: "max" }, TURN, deps)).toMatchObject({

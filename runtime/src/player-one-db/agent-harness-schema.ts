@@ -27,7 +27,10 @@ import type { DatabaseSync } from "node:sqlite";
  *
  * `effort` (added later, by `ALTER TABLE`) is the agent's default reasoning
  * effort, in its harness's own words, or null for its harness's own; a row
- * written before it reads as null.
+ * written before it reads as null. `model_set_by` (added with it) says who set
+ * the default model, `operator` or `agent`, written by the runtime from who
+ * made the change, never from what it named; null, as for a row written
+ * before it, counts as no operator's choice.
  *
  * `agent_id` is the agent's registered id as `agentProfileRowKey` spells it,
  * not a foreign key, since registrations live in files. The row goes with its
@@ -56,5 +59,8 @@ export function ensureAgentHarnessSchema(db: DatabaseSync): void {
   );
   if (!present.has("effort")) {
     db.exec("ALTER TABLE agent_harness ADD COLUMN effort TEXT");
+  }
+  if (!present.has("model_set_by")) {
+    db.exec("ALTER TABLE agent_harness ADD COLUMN model_set_by TEXT");
   }
 }

@@ -38,7 +38,7 @@ import {
   mcpServerNeedsSecret,
 } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
-import { harnessDefaultModelPinRefusal } from "./default-model-gate.js";
+import { harnessDefaultModelPinRefusal, harnessModelSetBy, spendHarnessDefaultModelPin } from "./default-model-gate.js";
 import type { AgentHarnessRow } from "./store.js";
 
 /** Who is making the agent: the operator on the page, or an agent in its turn (`harness-permissions`). */
@@ -219,7 +219,19 @@ export function parseHarnessBlock(
   }
   return {
     ok: true,
-    row: { harness, machine, account, reach, readOnly, model, models, mcpServers, effort: effort as string | null },
+    row: {
+      harness,
+      machine,
+      account,
+      reach,
+      readOnly,
+      model,
+      models,
+      mcpServers,
+      effort: effort as string | null,
+      // Who set the default, from who makes the change, never from the block (the ruling of 22 Nov 2026).
+      modelSetBy: harnessModelSetBy(ctx.creator, model, ctx.current),
+    },
   };
 }
 
@@ -342,14 +354,22 @@ export async function planHarnessCreation(
       return refused;
     }
   }
-  const pinRefusal = harnessDefaultModelPinRefusal(creator, parsed.row.model, null, deps.pinGate, "created");
+  const pin = { editor: creator, model: parsed.row.model, before: null, gate: deps.pinGate, done: "created" } as const;
+  const pinRefusal = harnessDefaultModelPinRefusal(pin);
   if (pinRefusal) {
     return pinRefusal;
   }
-  const row = await withArcDefaultModel(parsed.row, deps);
-  if ("ok" in row) {
-    return row;
+  const found = await withArcDefaultModel(parsed.row, deps);
+  if ("ok" in found) {
+    return found;
   }
+  // The yes is spent only once nothing else can refuse the making.
+  const spent = spendHarnessDefaultModelPin(pin);
+  if (spent) {
+    return spent;
+  }
+  // A default Arc found for it is its maker's, as one it named would be.
+  const row = { ...found, modelSetBy: harnessModelSetBy(creator, found.model, undefined) };
   return { ok: true, plan: { row, profilePlan: planProfiledCreation({ profile: "harness", deny: [] }) } };
 }
 

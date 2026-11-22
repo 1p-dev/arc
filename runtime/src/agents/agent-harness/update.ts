@@ -40,7 +40,7 @@ import {
   type HarnessCreator,
   parseHarnessBlock,
 } from "./creation.js";
-import { harnessDefaultModelPinRefusal } from "./default-model-gate.js";
+import { harnessDefaultModelPinRefusal, spendHarnessDefaultModelPin } from "./default-model-gate.js";
 import { type HarnessOfferedModels, offeredModelRefusal } from "./offered-models.js";
 import type { AgentHarnessRow } from "./store.js";
 
@@ -84,8 +84,9 @@ export function planHarnessUpdate(
       "A harness agent keeps the harness it was made on. To use another harness, make a new agent.",
     );
   }
-  const { agentId, harness, ...settings } = current;
-  const before = { harness, ...settings };
+  // Who set the default is the runtime's to write, from who makes the change, so it is never part of the block.
+  const { agentId, harness, modelSetBy: _setBy, ...settings } = current;
+  const { agentId: _id, ...before } = current;
   const parsed = parseHarnessBlock(
     { name: harness, ...settings, ...given },
     {
@@ -111,7 +112,7 @@ export function planHarnessUpdate(
   }
   const row: AgentHarnessRow = { agentId, ...parsed.row };
   const changed = (Object.keys(parsed.row) as Array<keyof typeof parsed.row>).filter(
-    (key) => JSON.stringify(parsed.row[key]) !== JSON.stringify(before[key]),
+    (key) => key !== "modelSetBy" && JSON.stringify(parsed.row[key]) !== JSON.stringify(before[key]),
   );
   return { ok: true, row, changed };
 }
@@ -163,14 +164,15 @@ export async function updateHarnessAgent(
   if (notOffered) {
     return notOffered;
   }
-  // An agent's new default model meets the operator's rules, its one yes spent now, before anything is written.
-  const pinRefusal = harnessDefaultModelPinRefusal(
-    params.editor,
-    plan.row.model,
-    current.model,
-    deps.pinGate,
-    "changed",
-  );
+  // An agent's new default model meets the operator's rules, asked now; its one yes is spent after the last refusal.
+  const pin = {
+    editor: params.editor,
+    model: plan.row.model,
+    before: current.model,
+    gate: deps.pinGate,
+    done: "changed",
+  } as const;
+  const pinRefusal = harnessDefaultModelPinRefusal(pin);
   if (pinRefusal) {
     return pinRefusal;
   }
@@ -185,6 +187,12 @@ export async function updateHarnessAgent(
     if (!selected.ok) {
       return refuse("refused_mcp_server", selected.error);
     }
+  }
+  // Nothing after here refuses the change (review of lane I's fixes, note 1): a refused one never spends the yes. A
+  // grant spent in between by another choice still refuses the model, with the servers already chosen above.
+  const spent = spendHarnessDefaultModelPin(pin);
+  if (spent) {
+    return spent;
   }
   if (plan.changed.some((key) => key !== "mcpServers")) {
     await deps.setHarness(plan.row);
