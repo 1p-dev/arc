@@ -26,6 +26,8 @@ const ADAPTER = { package: "@agentclientprotocol/claude-agent-acp", version: "0.
 export const CLAUDE_HARNESS = {
   id: "claude",
   displayName: "Claude Code",
+  description:
+    "Anthropic's coding agent. Plans changes across many files, runs commands and checks its own work, and can split a task across its own subagents. It can be set read-only.",
   logo: "/harness-logos/claude.svg",
   avatarTint: "#F6E7DF",
   setupSkill: "claude-code-setup",
@@ -37,6 +39,17 @@ export const CLAUDE_HARNESS = {
     process: "shared",
     sessionEnv: { via: "acp-meta", field: "claudeCode.options.env" },
     bundledCli: { version: "2.1.328", overrideEnv: "CLAUDE_CODE_EXECUTABLE" },
+    // A subagent's report starts with a `<tools-used-before-summary>` block naming the tools it used, written for
+    // Claude's own model (live on host.example.com, 21 Nov 2026); the step's result leaves it out.
+    subagentTools: {
+      metaField: "claudeCode.toolName",
+      names: ["Agent", "Task"],
+      stripTags: ["tools-used-before-summary"],
+    },
+    subagentSessions: { form: "rfd", seen: "claude-agent-acp 0.109.0, live on host.example.com 21 Nov 2026" },
+    // A turn Claude Code starts itself ends at its result's usage, which alone carries a cost; the result's origin
+    // (a peer session's message, a task's notification) rides that update (claude-agent-acp 0.109.0, `acp-agent.js`).
+    ownTurns: { endsOn: "usage-with-cost", originMeta: "_claude/origin" },
     verifiedWith: "claude-agent-acp 0.109.0, Claude Code 2.1.328",
   },
   home: ".claude",
@@ -74,5 +87,14 @@ export const CLAUDE_HARNESS = {
   },
   mcp: { arcMcp: "over-acp", transports: ["http", "sse"], overAcp: true, quirks: ["scrubs-credential-env-names"] },
   skills: { user: "~/.claude/skills", project: ".claude/skills" },
+  /**
+   * Arc's MCP reaches Claude Code over ACP, which the adapter serves to the CLI as an MCP 2026-07-28 HTTP endpoint that
+   * takes no `initialize` (the ACP SDK's `McpOverAcpHttpBridge`). Claude Code opens an HTTP server with `server/discover`
+   * unless its cached `tengu_mcp_protocol_negotiation_http` flag is false, and then sends a legacy `initialize`, which
+   * the endpoint answers 400 ("player-one failed to start … CLIENT_HTTP_NOT_IMPLEMENTED", mai, 21 Nov 2026: the gateway
+   * user's own `~/.claude.json` held that flag false; host.example.com's held no flags). `auto` makes it negotiate whatever its
+   * flags say (Claude Code 2.1.328: `MCP_PROTOCOL_NEGOTIATION` is `legacy` or `auto`).
+   */
+  spawnEnv: { MCP_PROTOCOL_NEGOTIATION: "auto" },
   unverified: ["reach.folder", "reach.network"],
 } as const satisfies HarnessDefinition;

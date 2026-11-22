@@ -17,9 +17,10 @@ import { describe, expect, it } from "vitest";
  * - a rule read by hand outside the folder: the operator's list of allowed harnesses (`acp.allowedAgents`, by a
  *   path or destructured) outside the config's own schema and types, or the coding-harness mark (`TOOLS_ACP_HARNESS`,
  *   or `oc_sessions_spawn` looked up in an allowlist by hand) outside the tool groups that define it;
- * - a rule the folder owns defined outside it (the scheduled job's maker, which settings change ends a session,
- *   Arc's MCP reach and loopback check, the folder-reach settings), a retired name of one, or the folder-reach
- *   settings' own literals written outside it. Comments are left out, so a comment may still say why.
+ * - a rule the folder owns defined outside it (the scheduled job's maker, what an edit does to its stamp and which
+ *   chats a job may be bound to, which settings change ends a session, Arc's MCP reach and loopback check, the
+ *   folder-reach settings), a retired name of one, or the folder-reach settings' own literals written outside it.
+ *   Comments are left out, so a comment may still say why.
  *
  * Every path the header names must exist, so the list cannot go stale.
  */
@@ -82,17 +83,27 @@ const ACP_ALLOWED_BY_PATH = /\bacp\??\.allowedAgents\b/;
 const ACP_ALLOWED_DESTRUCTURED = /\{[^}]*\ballowedAgents\b[^}]*\}\s*=\s*[^;\n]*\bacp\b/;
 /** The mark read by hand from an allowlist (`.has("oc_sessions_spawn")`), not through `sessionMayStartHarness`. */
 const MARK_LITERAL_READ = /\.(has|includes)\(\s*["']oc_sessions_spawn["']\s*\)/;
-/** Rules whose one definition is in the folder (the maker, tightening, Arc's MCP reach, folder-reach settings). */
+/**
+ * Rules whose one definition is in the folder (the maker and what keeps its stamp honest, where a job may be bound,
+ * tightening, Arc's MCP reach, folder-reach settings).
+ */
 const RULES_DEFINED_HERE = [
   "scheduledJobMaker",
+  "jobTargetRefusal",
+  "makerStampAfterEdit",
+  "patchReshapesJob",
   "harnessChangeTightens",
-  "harnessArcMcpReaches",
-  "isLoopbackMcpUrl",
   "harnessSessionHasArcMcp",
   "harnessFolderReachSettings",
 ];
 /** Names a rule had before it moved into the folder; they must not come back. */
-const RETIRED_NAMES = ["cronJobCreatingSession"];
+const RETIRED_NAMES = [
+  "cronJobCreatingSession",
+  "sessionInputTargetRefusal",
+  // Arc's MCP reaches every harness everywhere since lane L; there is no route to check and no loopback address.
+  "harnessArcMcpReaches",
+  "isLoopbackMcpUrl",
+];
 /** The folder-reach hardening's own settings, written only by `computer.ts`'s `harnessFolderReachSettings`. */
 const SETTING_LITERALS = ["allowUnsandboxedCommands", "disableAllHooks"];
 /** The tool groups that define the coding-harness mark and spread it into the role groups. */

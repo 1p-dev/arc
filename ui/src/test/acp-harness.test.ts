@@ -37,7 +37,8 @@ describe("acp harness identity mapping", () => {
     expect(acpHarnessDisplayName("gemini")).toBe("Gemini CLI");
     expect(acpHarnessDisplayName("kimi")).toBe("Kimi Code");
     expect(acpHarnessDisplayName("opencode")).toBe("OpenCode");
-    expect(acpHarnessDisplayName("pi")).toBe("Pi");
+    // Pi is no harness any more (22 Nov 2026): a stored "pi" reads as its raw id.
+    expect(acpHarnessDisplayName("pi")).toBe("pi");
     expect(acpHarnessDisplayName("some-future-harness")).toBe("some-future-harness");
   });
 
@@ -47,7 +48,6 @@ describe("acp harness identity mapping", () => {
     expect(acpHarnessAvatarUrl("gemini")).toBe("/google-logo.png");
     expect(acpHarnessAvatarUrl("kimi")).toBe("/provider-logos/kimi.svg");
     expect(acpHarnessAvatarUrl("opencode")).toBeUndefined();
-    expect(acpHarnessAvatarUrl("pi")).toBeUndefined();
   });
 
   it("builds an agent-like identity for avatar/name surfaces", () => {

@@ -6,10 +6,11 @@ import { inheritSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { findArcTeamLeadInTree, readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { parseArcStart } from "../../sessions/arc-team.js";
-import { originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
+import { turnProvenanceStamp, type TurnOrigin } from "../../sessions/message-origin.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
+import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
 import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import {
   nextTeamChatWakeChain,
@@ -218,7 +219,12 @@ export function createAgentChatRuntime(
     if (!TEAM_CHAT_ACTIONS.has(action)) {
       return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
     }
-    const parentChain = normalizeTeamChatCausalChain(options.teamChatChain);
+    // The turn's own chain, or further when a teammate message reached the turn since it started (a steer into a
+    // busy agent, a harness's turn): the loop limit counts the exchange, not the turn (`team-chat-turn-chain.ts`).
+    const parentChain = teamChatTurnChain(
+      context.requesterSessionKey,
+      normalizeTeamChatCausalChain(options.teamChatChain),
+    );
     // Where the sending turn came from (`sessions/message-origin.ts`), read
     // once with the context (`agents/harness-permissions/drive.ts`).
     const senderOrigin: TurnOrigin = context.senderOrigin;
@@ -498,7 +504,7 @@ export function createAgentChatRuntime(
               kind: "inter_session",
               sourceSessionKey: posted.exchange.outgoing.fromSessionKey,
               sourceTool: "teammate",
-              ...originStamp(senderOrigin.origin),
+              ...turnProvenanceStamp(senderOrigin),
             },
           },
         ],
@@ -586,7 +592,7 @@ export function createAgentChatRuntime(
         kind: "inter_session",
         sourceSessionKey: exchange.outgoing.fromSessionKey,
         sourceTool: "teammate",
-        ...originStamp(senderOrigin.origin),
+        ...turnProvenanceStamp(senderOrigin),
       },
     };
 

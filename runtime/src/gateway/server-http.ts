@@ -10,6 +10,7 @@ import type { TlsOptions } from "node:tls";
 import type { WebSocketServer } from "ws";
 // The light surface, not `api.ts`, which loads the Slack web client (see light-runtime-api.ts).
 import { handleSlackHttpRequest } from "../../extensions/slack/light-runtime-api.js";
+import { serveAgentAvatarToOutside } from "../agents/avatar-outside.js";
 import { resolveAgentAvatar } from "../agents/identity-avatar.js";
 import { handleBrowserLoginHttpRequest, handleBrowserLoginUpgrade } from "../browser/human-login.js";
 import { HOOK_TOKEN_HEADER } from "../canon/wire-headers.js";
@@ -1299,6 +1300,9 @@ export function createGatewayHttpServer(opts: {
             handleControlUiAvatarRequest(req, res, {
               basePath: controlUiBasePath,
               resolveAvatar: (agentId) => resolveAgentAvatar(agentId),
+              // Read without sign-in, so a picture goes through the one guard every such route uses:
+              // the 250 px derivative, decoded before it is sent, never the kept full-size file.
+              serveLocalAvatar: serveAgentAvatarToOutside,
             }),
         });
         requestStages.push({

@@ -39,6 +39,8 @@ const ADAPTER = { package: "@agentclientprotocol/codex-acp", version: CODEX_ACP_
 export const CODEX_HARNESS = {
   id: "codex",
   displayName: "Codex",
+  description:
+    "OpenAI's coding agent for the terminal. It can review uncommitted changes, a commit or a branch and report findings without touching your files. Arc cannot set it read-only.",
   logo: "/harness-logos/codex.svg",
   avatarTint: "#ECEDEE",
   setupSkill: "codex-setup",
@@ -51,6 +53,13 @@ export const CODEX_HARNESS = {
     linuxDefaultMode: "agent-full-access",
     process: "per-session",
     bundledCli: { version: "0.156.1", overrideEnv: "CODEX_PATH" },
+    // A subagent's start is a tool call naming its collaboration tool, the brief in `rawInput.prompt` (live on host.example.com,
+    // 21 Nov 2026). No `subagentSessions`: codex-acp 1.13.1 has a `subagent_spawned` form, but with the capability
+    // declared, Codex 0.156.1's multi-agent tools (v1) never announced the child, and its updates were held for an
+    // announcement that never came, so the subagent's work vanished from the chat (live, 21 Nov). Without it they
+    // reach the parent's session, as steps of the parent. A later item: every harness should work the same (Frank,
+    // 21 Nov), so recheck with each codex-acp after 1.13.1 and set `subagentSessions` once it announces the child.
+    subagentTools: { metaField: "codex.collaboration.tool", names: ["spawnAgent"] },
     verifiedWith: "codex-acp 1.13.1, Codex 0.156.1",
   },
   home: ".codex",

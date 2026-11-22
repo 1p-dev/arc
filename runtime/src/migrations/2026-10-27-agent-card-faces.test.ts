@@ -31,7 +31,10 @@ import type { PlayerOneMigration, PlayerOneMigrationLogger } from "./types.js";
  */
 
 const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** `RIFF`, a size, then `WEBP`: what every picture the store keeps starts with now (`agents/avatar-sizes.ts`). */
+function isWebp(bytes: Buffer | null | undefined): boolean {
+  return Boolean(bytes) && bytes!.toString("latin1", 0, 4) === "RIFF" && bytes!.toString("latin1", 8, 12) === "WEBP";
+}
 const ONE_PIXEL_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
@@ -148,7 +151,7 @@ describe("the agent card faces migration", () => {
       expect(resolveAgentEmoji(agentId), agentId).toBe(emoji);
       expect(card(agentId)?.avatarSource, agentId).toBe("operator");
       const bytes = storedBytes(agentId);
-      expect(bytes?.subarray(0, 8), agentId).toEqual(PNG_SIGNATURE);
+      expect(isWebp(bytes), agentId).toBe(true);
     }
     // The names layer one gave stay; the old files stay on disk, unread.
     expect(resolveAgentName(config, "writer")).toBe("Wren");
@@ -264,9 +267,9 @@ describe("the agent card faces migration", () => {
 
     const summary = await boot([migrationFor({ agents: { list } } as PlayerOneConfig)]);
 
-    // The polyglot is cleaned by the re-encode: a PNG, without the payload.
+    // The polyglot is cleaned by the re-encode: a WebP, without the payload.
     const cleaned = storedBytes("polyglot");
-    expect(cleaned?.subarray(0, 8)).toEqual(PNG_SIGNATURE);
+    expect(isWebp(cleaned)).toBe(true);
     expect(cleaned?.includes(Buffer.from("<script>"))).toBe(false);
     // The others never reach their cards.
     for (const agentId of ["bomb", "svg", "linked"]) {

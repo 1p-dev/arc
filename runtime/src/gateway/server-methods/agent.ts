@@ -24,7 +24,7 @@ import {
 } from "../../agents/spawned-context.js";
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
-import { appSenderFields } from "../../apps/permissions/index.js";
+import { appProvenanceMayCommand, appSenderFields } from "../../apps/permissions/index.js";
 import { sessionIndexGetSessionId, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
@@ -57,6 +57,7 @@ import {
   parseAgentSessionKey,
 } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
+import { harnessSubagentSendRefusal } from "../../sessions/harness-subagent.js";
 import {
   inputProvenanceAllowsCommands,
   normalizeInputProvenance,
@@ -554,7 +555,12 @@ export const agentHandlers: GatewayRequestHandlers = {
     // anybody but the operator. One rule for every `remote_peer` turn (an A2A
     // peer, a public link's visitor, a file transfer's notice, a coding
     // harness) and an app's turn on /v1, owned by `inputProvenanceAllowsCommands`.
-    const textMayCommand = inputProvenanceAllowsCommands(declaredInputProvenance);
+    // An Arc app's text is never a command either, sent now or queued earlier (`apps/permissions/`), as
+    // `chat.send` already refuses it one.
+    const textMayCommand =
+      inputProvenanceAllowsCommands(declaredInputProvenance) &&
+      appSenderFields(client).textMayCommand &&
+      appProvenanceMayCommand(declaredInputProvenance);
     // A CODING HARNESS'S TURN (private-repo/1p/plans/easy-mcp/PLAN.md, "Harness
     // messages"): a `remote_peer` row the harness door wrote, dispatched by the
     // durable queue, whose channel is the harness's. The door, not the
@@ -840,6 +846,8 @@ export const agentHandlers: GatewayRequestHandlers = {
         readEntry: () => loadSessionEntry(requestedSessionKeyRaw).entry,
         // The runtime's own connection (hooks, jobs, the queue) is never a person.
         byPerson: request.inputProvenance === undefined && client?.internal === undefined,
+        // The new chat's first session runs the model picked for it, as its route is decided at that start.
+        ...(typeof sessionOverridesPatch?.model === "string" ? { model: sessionOverridesPatch.model } : {}),
       });
       if (harnessChat.kind === "refused") {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessChat.message));
@@ -1168,6 +1176,12 @@ export const agentHandlers: GatewayRequestHandlers = {
 
     if (requestedSessionKey) {
       const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(requestedSessionKey);
+      // A harness's own subagent runs only under the harness chat that started it (`harness-subagent-session.ts`).
+      const subagentRefusal = harnessSubagentSendRefusal(entry);
+      if (subagentRefusal) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, subagentRefusal));
+        return;
+      }
       const chatSend = chatHandlers["chat.send"];
       if (
         chatSend &&

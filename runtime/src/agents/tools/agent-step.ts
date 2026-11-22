@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { callGateway } from "../../gateway/call.js";
-import { originStamp } from "../../sessions/message-origin.js";
+import { turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { AGENT_LANE_NESTED } from "../lanes.js";
 import { readRunTurnOrigin } from "../turn-origin.js";
@@ -71,7 +71,7 @@ export async function runAgentStep(params: {
         sourceSessionKey: params.sourceSessionKey,
         sourceChannel: params.sourceChannel,
         sourceTool: params.sourceTool ?? "sessions_send",
-        ...originStamp(readRunTurnOrigin(params.sourceRunId).origin),
+        ...turnProvenanceStamp(readRunTurnOrigin(params.sourceRunId)),
       },
     },
     timeoutMs: 10_000,

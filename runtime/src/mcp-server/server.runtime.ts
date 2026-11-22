@@ -1,11 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { getContact } from "../flowdown/runtime/contacts.js";
 import type { ApiKeyRecord } from "../gateway/api-keys-store.js";
 import { dispatchGatewayMethodAs } from "../gateway/server-plugins.js";
 import { VERSION } from "../version.js";
-import { buildApiKeyCaller, type McpPrincipal, toolsForScopes } from "./caller.js";
+import { buildApiKeyCaller, toolsForScopes } from "./caller.js";
+import type { HarnessSessionPrincipal } from "./harness-session/credential.js";
 import { readHarnessSkill } from "./harness-skill.js";
 import { harnessSessionInstructions, mcpServerInstructions } from "./instructions.js";
 import { calledToolNames, listsTools } from "./json-rpc-body.js";
@@ -47,15 +50,12 @@ export async function serveMcpRequest(params: {
   req: IncomingMessage;
   res: ServerResponse;
   body: unknown;
-  principal: McpPrincipal;
+  key: ApiKeyRecord;
   /** The origin the harness reached this instance at (`http-route.ts`). */
   origin: string | null;
 }): Promise<void> {
-  const { req, res, body, principal, origin } = params;
-  const server =
-    principal.kind === "key"
-      ? buildKeyServer(principal.key, origin)
-      : buildHarnessSessionServer(harnessSessionActor(principal.session), body);
+  const { req, res, body, key, origin } = params;
+  const server = buildKeyServer(key, origin);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     void transport.close();
@@ -63,6 +63,44 @@ export async function serveMcpRequest(params: {
   });
   await server.connect(transport);
   await transport.handleRequest(req, res, body);
+}
+
+/**
+ * One JSON-RPC message of a harness session Arc runs, answered inside the gateway
+ * (`harness-session/in-process.ts` has refused anything without a live credential, oversized or over budget): the
+ * same stateless server a key gets over HTTP, joined to the caller by an in-memory pair instead of a socket. Answers
+ * the server's response to a request, or nothing for a notification. Notifications the server sends while it works
+ * are dropped, as the HTTP door's plain JSON answer drops them.
+ */
+export async function serveHarnessSessionMessage(params: {
+  session: HarnessSessionPrincipal;
+  message: JSONRPCMessage;
+  signal?: AbortSignal;
+}): Promise<JSONRPCMessage | undefined> {
+  const { message } = params;
+  const server = buildHarnessSessionServer(harnessSessionActor(params.session), message);
+  const [caller, served] = InMemoryTransport.createLinkedPair();
+  const id = "id" in message ? message.id : undefined;
+  const answered = new Promise<JSONRPCMessage | undefined>((resolve) => {
+    // oxlint-disable-next-line unicorn/prefer-add-event-listener -- the SDK's Transport has handler slots, not events.
+    caller.onmessage = (reply) => {
+      if (id !== undefined && "id" in reply && reply.id === id && ("result" in reply || "error" in reply)) {
+        resolve(reply);
+      }
+    };
+    // oxlint-disable-next-line unicorn/prefer-add-event-listener -- the SDK's Transport has handler slots, not events.
+    caller.onclose = () => resolve(undefined);
+    params.signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+  });
+  try {
+    await server.connect(served);
+    await caller.start();
+    await caller.send(message);
+    return id === undefined ? undefined : await answered;
+  } finally {
+    await caller.close().catch(() => {});
+    await server.close().catch(() => {});
+  }
 }
 
 function buildKeyServer(key: ApiKeyRecord, origin: string | null): McpServer {

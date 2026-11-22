@@ -1,0 +1,62 @@
+/**
+ * A short Node process on a paired computer, run through its Sidekick transport, for what the gateway cannot do there
+ * itself: make a harness agent's folder (`remote-home.ts`), or write files of Arc's for a harness
+ * (`remote-folder.ts`). Its command line holds a fixed script and checked words only, never a secret, model text or a
+ * person's text (lane E's review, item 13); anything larger goes on its stdin. Its answer is what it prints, bounded.
+ */
+
+import type { AcpTransport } from "./transport.js";
+
+const DEFAULT_TIMEOUT_MS = 60_000;
+
+export type ComputerNodeScriptResult = { code: number | null; answer: string; stderr?: string };
+
+async function readAll(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<string> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) {
+      break;
+    }
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new Error("the computer answered with more than it was asked for");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** Runs `node -e <script> <args...>` in `/` on the computer, with `input` on its stdin; answers its exit and output. */
+export async function runComputerNodeScript(params: {
+  transport: AcpTransport;
+  script: string;
+  args: readonly string[];
+  input?: Uint8Array;
+  maxAnswerBytes: number;
+  timeoutMs?: number;
+}): Promise<ComputerNodeScriptResult> {
+  const channel = await params.transport.open({
+    command: "node",
+    args: ["-e", params.script, ...params.args],
+    env: {},
+    cwd: "/",
+  });
+  const timer = setTimeout(() => void channel.stop(), params.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  try {
+    const writer = channel.stdin.getWriter();
+    if (params.input) {
+      await writer.write(params.input).catch(() => {});
+    }
+    await writer.close().catch(() => {});
+    const [answer, code] = await Promise.all([readAll(channel.stdout, params.maxAnswerBytes), channel.exited]);
+    const stderr = channel.stderrTail?.().trim();
+    return { code, answer, ...(stderr ? { stderr } : {}) };
+  } finally {
+    clearTimeout(timer);
+    await channel.stop().catch(() => {});
+  }
+}

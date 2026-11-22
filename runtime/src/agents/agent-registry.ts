@@ -50,6 +50,15 @@ import { isActiveSandboxMode } from "./sandbox/sandboxed-agents.js";
 
 export const AGENT_PROFILE_BASENAME = "profile.json";
 
+/**
+ * What a profile's strengths say for an agent nobody has described: its domain, in the one wording the boot's hydration
+ * and a new agent's creation both write. A seeded harness agent's description replaces exactly this
+ * (`agent-harness/seed.ts`).
+ */
+export function genericProfileStrengths(domain: string): string {
+  return `Specialist in ${domain} tasks.`;
+}
+
 /** The routing card an agent carries, as written by writeAgentProfile. Every
  *  field is optional here: a partial or hand-edited profile must degrade
  *  rather than throw. It carries no name and no emoji: they are the agent's

@@ -7,8 +7,8 @@ import { type AcpSpawnParentRelayHandle, startAcpSpawnParentStreamRelay } from "
  * A coding harness's turn that a boot resumed after a gateway restart is
  * watched for its manager, as the turn it replaces was.
  *
- * A harness started under a manager gets the spawn's relay, which brings the
- * harness's last message, or its failure, to the session that started it. The
+ * A harness started under a manager gets the spawn's relay, which brings its
+ * failure to the session that started it (`acp-spawn-parent-stream.ts`). The
  * relay lives in the gateway process, so a restart ended it with the turn, and
  * the resumed turn's end or failure reached nobody (roll 55 on mai: the
  * manager was never told its harness had failed). The resumed turn gets the
@@ -25,6 +25,7 @@ export function startHarnessRestartRelay(params: {
   sessionKey: string;
   /** The harness session's own row: its starter, and its label to name it by. */
   entry: SessionEntry | undefined;
+  /** The harness it runs on. */
   agentId: string;
   systemEntries: ReadonlyArray<Pick<InputSystemEntry, "type" | "data">>;
 }): AcpSpawnParentRelayHandle | undefined {

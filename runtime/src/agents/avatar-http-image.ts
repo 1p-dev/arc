@@ -1,13 +1,10 @@
-import { constants as fsConstants } from "node:fs";
 import * as fs from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { compressMaster } from "../branding/transcode.js";
+import { AVATAR_OPEN_FLAGS } from "./avatar-cache.js";
+import { PEER_PICTURE_MAX_EDGE } from "./avatar-sizes.js";
 
-const AGENT_AVATAR_MAX_EDGE = 250;
 const AGENT_AVATAR_CACHE_LIMIT = 256;
-
-/** Read-only and non-blocking: a named pipe opens at once instead of waiting for a writer. */
-export const AVATAR_OPEN_FLAGS = fsConstants.O_RDONLY | fsConstants.O_NONBLOCK;
 
 export type AgentAvatarHttpImage = {
   data: Buffer;
@@ -100,7 +97,10 @@ function rememberAvatar(cacheKey: string, imagePromise: Promise<AgentAvatarHttpI
 }
 
 /**
- * Lazily returns a bounded PNG derivative for an agent avatar. The source file
+ * Lazily returns a PNG derivative for an agent avatar at most
+ * `PEER_PICTURE_MAX_EDGE` on its longer side, the size that goes outside: to a
+ * peer and to another service such as Slack, whatever size the kept picture is
+ * (`avatar-sizes.ts`). The source file
  * remains untouched, so existing avatars are upgraded by their normal URL load
  * without a migration or re-upload. A source change (its file, mtime or size)
  * creates a fresh cache entry; concurrent requests share the same transform.
@@ -133,7 +133,7 @@ export async function loadAgentAvatarHttpImage(source: string | FileHandle): Pro
     const imagePromise = (async () => {
       const bytes = await handle.readFile();
       try {
-        return { data: await compressMaster(bytes, AGENT_AVATAR_MAX_EDGE), contentType: "image/png", ...stamp };
+        return { data: await compressMaster(bytes, PEER_PICTURE_MAX_EDGE), contentType: "image/png", ...stamp };
       } catch (error) {
         // An image the decoder cannot read (BMP, ICO, HEIC, JPEG XL or JPEG
         // 2000 in this build) is still a picture a browser may show: its own

@@ -119,7 +119,9 @@ describe("avatar_set", () => {
       // The digest of what it was made from, so a pool face reads as worn.
       expect(card?.metadata?.pictureDigest).toBe(agentPictureDigest(input));
       const saved = await fs.readFile(findA2aSharedAvatar(contactAvatarKey(card?.id ?? ""))?.filePath ?? "");
-      expect(saved.subarray(1, 4).toString("latin1")).toBe("PNG");
+      // Kept as WebP whatever arrived (`agents/avatar-sizes.ts`).
+      expect(saved.toString("latin1", 0, 4)).toBe("RIFF");
+      expect(saved.toString("latin1", 8, 12)).toBe("WEBP");
       expect(Buffer.compare(saved, input)).not.toBe(0);
       // Nothing in the workspace: it is not the agent's picture any more.
       await expect(fs.stat(path.join(workspace, "avatar.webp"))).rejects.toThrow();

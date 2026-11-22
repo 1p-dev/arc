@@ -1041,6 +1041,8 @@ export interface SessionGroupMember {
    * cleared it) -- the UI treats that absence as "session ended". A dead
    * queue owner is NOT ended: the meta persists and the next prompt revives
    * the session, so `state` alone never means unusable. */
+  /** One of a coding harness's own subagents, run by the harness chat `parentSessionKey` names: read-only. */
+  harnessSubagent?: { harness: string; parentSessionKey: string };
   acp?: {
     agent: string;
     mode: "persistent" | "oneshot";
@@ -1263,6 +1265,7 @@ export function buildSessionGroupMember(params: {
     startedAt: run ? getSubagentSessionStartedAt(run) : entry?.startedAt,
     endedAt: run ? run.endedAt : entry?.endedAt,
     runtimeMs: run ? resolveSessionRuntimeMs(run, Date.now()) : entry?.runtimeMs,
+    ...(entry?.harnessSubagent ? { harnessSubagent: entry.harnessSubagent } : {}),
     ...(entry?.acp
       ? {
           acp: {

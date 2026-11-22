@@ -34,6 +34,7 @@ function readTarget(params: Record<string, unknown>): InstructionFileTarget {
   if (!scope) {
     throw new Error("invalid_instruction_scope");
   }
+  // The site file and the harness practices belong to no project.
   if (scope !== "project") {
     return { scope: scope satisfies InstructionScope };
   }

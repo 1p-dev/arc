@@ -16,11 +16,13 @@ import {
   DEFAULT_AGENT_EXECUTION_KIND,
   resolveAgentExecutionKind,
 } from "../../canon/agent-execution-kind.js";
+import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { GatewayAgentHarness } from "../../shared/session-types.js";
+import { isSeededHarnessRow } from "./seeded.js";
 import { harnessAgentHome } from "./start-target.js";
-import { type AgentHarnessRow, getAgentHarness, listAgentHarnesses } from "./store.js";
+import { type AgentHarnessRow, getAgentHarnessOrUnavailable, listAgentHarnesses } from "./store.js";
 
 const log = createSubsystemLogger("agent-harness");
 
@@ -66,7 +68,7 @@ let readFailureLoggedAt: number | undefined;
  */
 export function readHarnessAgentState(agentId: string): "harness" | "ordinary" | "unreadable" {
   try {
-    return getAgentHarness(agentId) !== undefined ? "harness" : "ordinary";
+    return getAgentHarnessOrUnavailable(agentId) !== undefined ? "harness" : "ordinary";
   } catch (error) {
     logReadFailure(agentId, error);
     return "unreadable";
@@ -74,9 +76,12 @@ export function readHarnessAgentState(agentId: string): "harness" | "ordinary" |
 }
 
 /**
- * Whether an agent is a harness agent. A row that cannot be read answers no,
- * and is said: the agent is then held to the rules of an ordinary agent, whose
- * tools its registration already narrows to the harness profile's.
+ * Whether an agent is a harness agent. One whose row names a harness this
+ * image no longer runs (Pi) still is, so no chat or start runs it as an
+ * ordinary agent: each is refused with the notice of why
+ * (`start-target.ts`). A row that cannot be read answers no, and is said: the
+ * agent is then held to the rules of an ordinary agent, whose tools its
+ * registration already narrows to the harness profile's.
  */
 export function isHarnessAgent(agentId: string): boolean {
   return readHarnessAgentState(agentId) === "harness";
@@ -92,13 +97,19 @@ function logReadFailure(agentId: string, error: unknown): void {
 
 /**
  * What the roster says of a harness agent's harness: its row, less the
- * agent's id, with its home where its sessions start on this installation. On
- * a paired computer its sessions start on that computer, so this
- * installation's path is not given.
+ * agent's id, with its home where its sessions start on this installation, and
+ * the facts of the harness the pages show (its name and mark, from its
+ * definition, so no page keeps a table of harnesses) and whether the agent is
+ * one of the two every installation has. On a paired computer its sessions
+ * start on that computer, so this installation's path is not given.
  */
 export function rosterHarnessOf(row: AgentHarnessRow): GatewayAgentHarness {
+  const definition = harnessDefinitionOf(row.harness);
   return {
     id: row.harness,
+    displayName: definition?.displayName ?? row.harness,
+    ...(definition?.logo ? { logo: definition.logo } : {}),
+    seeded: isSeededHarnessRow(row),
     machine: row.machine,
     ...(row.machine === null ? { home: harnessAgentHome(row.agentId) } : {}),
     account: row.account,

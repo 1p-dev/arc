@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   CLAUDE_HARNESS,
   CODEX_HARNESS,
+  GEMINI_HARNESS,
   KIMI_HARNESS,
   OPENCODE_HARNESS,
-  PI_HARNESS,
 } from "../../canon/harnesses/index.js";
 import { deliverHarnessSession, type HarnessSessionFacts, harnessNeedsOwnProcess } from "./delivery.js";
 
@@ -78,7 +78,7 @@ describe("deliverHarnessSession", () => {
   });
 
   it("refuses a read-only session of a harness with no read-only it can be held to, with a sentence", () => {
-    for (const definition of [CODEX_HARNESS, PI_HARNESS]) {
+    for (const definition of [CODEX_HARNESS, GEMINI_HARNESS]) {
       const result = deliverHarnessSession({ definition, facts: { ...FACTS, readOnly: true }, support: SUPPORT });
       expect(result.ok).toBe(false);
       expect(!result.ok && result.error).toContain("read-only");

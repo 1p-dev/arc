@@ -1,9 +1,9 @@
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 
 /**
- * The models a harness that brings no model list of its own is told about behind Arc's endpoint (Kimi Code, OpenCode,
- * Pi): every model the endpoint serves from the session model's provider, by the qualified `provider/model` id the
- * OpenAI surface takes and nothing else (`llm-endpoint.md`, "The model list"), with the session's model first. Such a
+ * The models a harness that brings no model list of its own is told about behind Arc's endpoint (Kimi Code and
+ * OpenCode): every model the endpoint serves from the session model's provider, by the qualified `provider/model` id
+ * the OpenAI surface takes and nothing else (`llm-endpoint.md`, "The model list"), with the session's model first. Such a
  * harness names only the models its settings list, so it is never sent a model the endpoint does not serve.
  */
 export type QualifiedEndpointModel = {
@@ -49,8 +49,8 @@ export type EndpointModelNaming = {
 };
 
 /**
- * A harness that knows a served model by a name built from its qualified id (`prefix` + `provider/model`: OpenCode and
- * Pi put their provider's name first), and that Arc names by the id's last part, as it names any model of a harness
+ * A harness that knows a served model by a name built from its qualified id (`prefix` + `provider/model`: OpenCode puts
+ * its provider's name first), and that Arc names by the id's last part, as it names any model of a harness
  * whose names the catalogue does not keep (`harnessModelIdFor`: `openrouter`'s `anthropic/x` is `x`).
  */
 export function qualifiedModelNaming(prefix = ""): EndpointModelNaming {

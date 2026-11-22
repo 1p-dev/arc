@@ -5,6 +5,7 @@ import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
+import { formatErrorMessage } from "../../infra/errors.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
@@ -265,8 +266,8 @@ export class AcpSessionManager {
    * credential and the endpoint key, because nothing else would let them go
    * where idle eviction is off (roll 118 on mai). A turn waiting behind it, or starting, does not run
    * (`runTurn`). Once the turn has gone, the session's runtime closes and its handle goes: Arc's client keeps a
-   * harness's adapter process open between turns, so a deleted agent's or a trashed chat's process, and a credential
-   * file of Pi's, outlived the work until the gateway stopped (live check on host.example.com, 21 Nov 2026). A chat restored
+   * harness's adapter process open between turns, so a deleted agent's or a trashed chat's process, and its
+   * credential file, outlived the work until the gateway stopped (live check on host.example.com, 21 Nov 2026). A chat restored
    * from the Trash resumes the harness's session with its next message, from the session id its metadata keeps, which
    * writes the key files and mints the credential again. Undefined when this process held nothing for it.
    */
@@ -304,7 +305,11 @@ export class AcpSessionManager {
     return { turnCut };
   }
 
-  /** The session's runtime closes and its handle goes, for work that ended (`endSessionWork`). Never throws. */
+  /**
+   * The session's runtime closes and its handle goes, for work that ended (`endSessionWork`). Never throws. A close
+   * that fails leaves the harness's adapter running until the runtime stops with the gateway, which ends every adapter
+   * it holds, so it is a warning, said with its session (review N3).
+   */
   private async closeRuntimeForWorkEnd(actorKey: string, why: string): Promise<void> {
     const cached = this.runtimeCache.peek(actorKey);
     if (!cached) {
@@ -314,7 +319,9 @@ export class AcpSessionManager {
     try {
       await cached.runtime.close({ handle: cached.handle, reason: why });
     } catch (error) {
-      logVerbose(`acp-manager: close after the work ended failed for ${cached.handle.sessionKey}: ${String(error)}`);
+      log.warn(
+        `evt=acp-session-close-failed session=${cached.handle.sessionKey} why=${why} error=${JSON.stringify(formatErrorMessage(error))}`,
+      );
     }
   }
 
@@ -346,6 +353,27 @@ export class AcpSessionManager {
   hasLiveTurn(sessionKey: string): boolean {
     const actorKey = normalizeActorKey(sessionKey);
     return this.activeTurnBySession.has(actorKey) || this.actorQueue.getPendingCountForSession(actorKey) > 0;
+  }
+
+  /**
+   * The models the session's harness offers and the one it runs now, by Arc's names, as its open handle reports them:
+   * the model the client set, or the one the harness said. Undefined when this process holds no handle for it or the
+   * read fails. It takes no turn's place and starts nothing, so a turn may ask it while it runs (the reply's model).
+   */
+  async reportedSessionModels(sessionKey: string): Promise<{ available: string[]; current?: string } | undefined> {
+    const cached = this.runtimeCache.peek(normalizeActorKey(sessionKey));
+    if (!cached?.runtime.getStatus) {
+      return undefined;
+    }
+    try {
+      const status = await cached.runtime.getStatus({ handle: cached.handle });
+      return {
+        available: status.availableModels ?? [],
+        ...(status.currentModel ? { current: status.currentModel } : {}),
+      };
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -1233,8 +1261,8 @@ export class AcpSessionManager {
             ? { pinnedModel: resolveRuntimeOptionsFromMeta(meta).model }
             : {}),
         });
-        // Holding a credential is not having the MCP: a harness whose route does not reach where the session runs
-        // (a paired computer, Pi on its own login) has none, and is told none.
+        // Holding a credential is not having the MCP: a session its backend could not bridge (a paired computer whose
+        // Sidekick cannot carry the bridge's relay) has none, and is told none.
         connectedToPlayerOneMcp = credentials.connected && runtime.sessionHasPlayerOneMcp?.({ handle }) !== false;
         routedThroughEndpoint = credentials.routed;
         keyFileNotice = credentials.keyFileNotice;
@@ -2706,7 +2734,9 @@ export class AcpSessionManager {
     runtime: AcpRuntime;
   }): boolean {
     return connectHarnessSessionMcp({
-      ...params,
+      sessionKey: params.sessionKey,
+      agent: params.agent,
+      runtime: params.runtime,
       entry: this.deps.readSessionEntry({ cfg: params.cfg, sessionKey: params.sessionKey })?.entry,
     });
   }

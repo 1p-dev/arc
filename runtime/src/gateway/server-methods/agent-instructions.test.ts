@@ -245,6 +245,81 @@ describe("instructions.set from anyone but the operator's page", () => {
   });
 });
 
+/**
+ * The practices every harness agent is handed (`HARNESS-AGENTS.md`) are edited
+ * on the All agents page through the same two methods, as the `harness` scope.
+ * It sits beside `ALL-AGENTS.md` and takes no project.
+ */
+describe("the harness scope", () => {
+  it("reads a missing file without creating it, and an unknown scope is still refused", async () => {
+    const response = await call("instructions.get", { scope: "harness" });
+
+    expect(response.ok).toBe(true);
+    const payload = response.payload as { scope: string; fileName: string; exists: boolean; filePath: string };
+    expect(payload).toMatchObject({ scope: "harness", fileName: "HARNESS-AGENTS.md", exists: false });
+    expect(fs.existsSync(payload.filePath)).toBe(false);
+    for (const scope of ["Harness", "harness-agents", "agent", ""]) {
+      expect((await call("instructions.get", { scope })).error?.message, scope).toContain("invalid_instruction_scope");
+    }
+  });
+
+  it("creates the file, applies a revision, and clears it with a blank save", async () => {
+    const created = await call("instructions.set", {
+      scope: "harness",
+      content: "Commit small.",
+      expectedRevision: null,
+    });
+    expect(created.ok).toBe(true);
+    const first = created.payload as { exists: boolean; revision: string; filePath: string; content: string };
+    expect(first.content).toBe("Commit small.\n");
+    expect(fs.readFileSync(first.filePath, "utf8")).toBe("Commit small.\n");
+
+    const stale = await call("instructions.set", { scope: "harness", content: "other", expectedRevision: "stale" });
+    expect(stale.error?.message).toContain("instruction_file_revision_conflict");
+
+    const cleared = await call("instructions.set", {
+      scope: "harness",
+      content: "\n",
+      expectedRevision: first.revision,
+    });
+    expect((cleared.payload as { exists: boolean }).exists).toBe(false);
+    expect(fs.existsSync(first.filePath)).toBe(false);
+  });
+
+  it("is a different file from the site's, beside it, and takes no project", async () => {
+    const site = await call("instructions.set", { scope: "site", content: "site rule" });
+    // A project id, even a hostile one, builds no path for this scope.
+    const harness = await call("instructions.set", {
+      scope: "harness",
+      projectId: "../../outside",
+      content: "harness rule",
+    });
+
+    const sitePath = (site.payload as { filePath: string }).filePath;
+    const harnessPath = (harness.payload as { filePath: string }).filePath;
+    expect(harness.ok).toBe(true);
+    expect(path.dirname(harnessPath)).toBe(path.dirname(sitePath));
+    expect(path.basename(harnessPath)).toBe("HARNESS-AGENTS.md");
+    expect(fs.readFileSync(sitePath, "utf8")).toBe("site rule\n");
+    expect(fs.readFileSync(harnessPath, "utf8")).toBe("harness rule\n");
+  });
+
+  it("refuses a save over the limit and leaves the file as it was", async () => {
+    await call("instructions.set", { scope: "harness", content: "keep this" });
+
+    const response = await call("instructions.set", {
+      scope: "harness",
+      content: "x".repeat(INSTRUCTION_FILE_MAX_BYTES + 1),
+    });
+
+    expect(response.ok).toBe(false);
+    expect(response.error?.message).toContain("instruction_file_too_large");
+    expect(((await call("instructions.get", { scope: "harness" })).payload as { content: string }).content).toBe(
+      "keep this\n",
+    );
+  });
+});
+
 describe("instructions.limits", () => {
   it("reports the write ceiling the editors enforce", async () => {
     const response = await call("instructions.limits", {});

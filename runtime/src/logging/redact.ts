@@ -35,8 +35,10 @@ export const TOKEN_SHAPE_PATTERNS: readonly string[] = [
   String.raw`\bBearer\s+([A-Za-z0-9._\-+=]{18,})\b`,
   // PEM blocks. ANY label, not only PRIVATE KEY: the 0.3.198 shakedown planted
   // `-----BEGIN FAKE TEST KEY-----` and it crossed both surfaces intact, and a
-  // real key does not have to announce itself as one in its header.
-  String.raw`-----BEGIN [A-Z0-9 ]+-----[\s\S]+?-----END [A-Z0-9 ]+-----`,
+  // real key does not have to announce itself as one in its header. A block
+  // never runs past the next one's BEGIN, so text full of BEGINs that never
+  // end is read in one pass, not once per BEGIN (security review of lane J, L1).
+  String.raw`-----BEGIN [A-Z0-9 ]+-----(?:(?!-----BEGIN )[\s\S])+?-----END [A-Z0-9 ]+-----`,
   // Common token prefixes.
   String.raw`\b(sk-[A-Za-z0-9_-]{8,})\b`,
   String.raw`\b(ghp_[A-Za-z0-9]{20,})\b`,
@@ -56,6 +58,8 @@ export const TOKEN_SHAPE_PATTERNS: readonly string[] = [
   String.raw`\b(ABSK[A-Za-z0-9+/]{32,}={0,2})`,
   // Player One's own prefixes. `ek_` is the telephony line key whose leak opened #682.
   String.raw`\b(ek_[A-Za-z0-9_-]{8,})\b`,
+  // `eh_` is a harness session's Player One MCP credential, which its shell can read from its file.
+  String.raw`\b(eh_[A-Za-z0-9_-]{8,})\b`,
   String.raw`\b(uat_[A-Za-z0-9_-]{8,})\b`,
   // `crk_` is the companion renewal key: a standing authority to mint gateway
   // bootstrap tokens, and the one credential a signed-in Sidekick keeps.

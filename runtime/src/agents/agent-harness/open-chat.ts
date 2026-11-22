@@ -14,6 +14,11 @@
  * (`team-chat/start-harness.ts`), starts a harness process for an agent. A
  * harness agent's key that is no ACP chat is refused with what its chats are,
  * since its turns never run on Arc's own runner (`session-agent-authority.ts`).
+ *
+ * Its first session runs the model the person picked for the new chat, when
+ * they picked one from its list (`harness-chat-model/chat-models.ts`), else
+ * the agent's default: the session's route is decided as it starts, by that
+ * model's provider (`acp/control-plane/harness-endpoint.ts`).
  */
 
 import { harnessDefinition } from "../../canon/harnesses/index.js";
@@ -22,6 +27,7 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
+import { harnessChatModelRef, harnessChatModelRefusal, harnessChatModels } from "../harness-chat-model/chat-models.js";
 import { harnessChatOpenRefusal } from "../harness-permissions/index.js";
 import { resolveHarnessAgentTarget } from "./start-target.js";
 
@@ -42,6 +48,8 @@ export type OpenHarnessChatDeps = {
     cwd?: string;
     model?: string;
   }) => Promise<void>;
+  /** The models the new chat may use; `harnessChatModels` when none is given. */
+  models?: typeof harnessChatModels;
 };
 
 const DEFAULT_DEPS: OpenHarnessChatDeps = {
@@ -57,6 +65,7 @@ const DEFAULT_DEPS: OpenHarnessChatDeps = {
       backendId: params.cfg.acp?.backend,
     });
   },
+  models: harnessChatModels,
 };
 
 /** One opening at a time per chat: two sends at once into a new chat start one harness session. */
@@ -69,6 +78,8 @@ export async function openHarnessAgentChat(
     readEntry: () => SessionEntry | undefined;
     /** The request is a person's own words in this chat, with no provenance of another sender. */
     byPerson: boolean;
+    /** The model picked for the new chat (`sessionOverrides.model`), as `provider/model`. */
+    model?: string;
   },
   deps: OpenHarnessChatDeps = DEFAULT_DEPS,
 ): Promise<HarnessChatOpening> {
@@ -87,6 +98,10 @@ export async function openHarnessAgentChat(
   }
   if (resolved.kind === "none") {
     return { kind: "none" };
+  }
+  // Whatever the chat's key, an agent whose harness Arc no longer runs starts nothing, and is told why.
+  if (resolved.kind === "refused" && resolved.unavailable) {
+    return { kind: "refused", message: resolved.error };
   }
   if (!isAcpSessionKey(params.sessionKey)) {
     return {
@@ -111,6 +126,24 @@ export async function openHarnessAgentChat(
   if (refusal) {
     return { kind: "refused", message: refusal };
   }
+  const picked = params.model?.trim();
+  let model = target.row.model ?? undefined;
+  if (picked) {
+    const models = await (deps.models ?? harnessChatModels)({ cfg: params.cfg, sessionKey: params.sessionKey });
+    if (!models) {
+      // Its row could not be read again: the pick is not taken on trust.
+      return {
+        kind: "refused",
+        message: `${harnessDefinition(target.harness).displayName} was not started: the models this chat can use cannot be read now. Try again in a moment.`,
+      };
+    }
+    const ref = harnessChatModelRef(models, picked);
+    const modelRefusal = harnessChatModelRefusal(models, ref);
+    if (modelRefusal) {
+      return { kind: "refused", message: modelRefusal };
+    }
+    model = ref;
+  }
   const key = params.sessionKey.trim().toLowerCase();
   const inFlight = opening.get(key);
   if (inFlight) {
@@ -123,7 +156,7 @@ export async function openHarnessAgentChat(
         sessionKey: params.sessionKey,
         agent: target.harness,
         ...(target.machine === null ? { cwd: target.cwd } : {}),
-        ...(target.row.model ? { model: target.row.model } : {}),
+        ...(model ? { model } : {}),
       });
       log.info(`evt=harness_agent_chat_opened agent=${agentId} harness=${target.harness} session=${params.sessionKey}`);
       return { kind: "opened" };

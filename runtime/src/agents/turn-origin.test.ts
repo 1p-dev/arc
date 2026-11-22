@@ -261,3 +261,55 @@ describe("the origin a report on a session's work carries", () => {
     expect(reportOriginFor({ runId: "run-before-restart", sessionKey: HELPER })).toBe("contact");
   });
 });
+
+// The review of lane G (d367ebbc29), N1: a scheduled job's run is known by the job it carries, never by its session
+// key's shape, and the job rides every message the turn sends (`sessions/turn-scheduled-jobs.ts`).
+describe("the scheduled jobs a turn carries", () => {
+  it("is its run's job, for a run bound to a chat whose key names no job", () => {
+    const turn = readTurnOrigin({ sessionKey: ROOT, messageOrigin: "operator", scheduledJob: "job-1" });
+    expect(turn).toMatchObject({ origin: "operator", scheduledJobs: ["job-1"] });
+  });
+
+  it("is the jobs a message it takes was sent on behalf of, beside its own", () => {
+    const turn = readTurnOrigin({
+      sessionKey: ROOT,
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: HELPER,
+        origin: "operator",
+        scheduledJobs: ["job-1"],
+      },
+      scheduledJob: "job-2",
+    });
+    expect(turn.scheduledJobs).toEqual(["job-2", "job-1"]);
+  });
+
+  it("is a timer's whose callback starts it, from the callback's entry", () => {
+    const turn = readTurnOrigin({
+      sessionKey: ROOT,
+      inputProvenance: { kind: "internal_system", sourceTool: "timer-callback", origin: "operator" },
+      inputSystemEntries: [{ type: "timer-callback", data: { source: "timer", timerId: "timer-9" } }],
+    });
+    expect(turn.scheduledJobs).toEqual(["timer-9"]);
+  });
+
+  it("is none for an ordinary turn, which carries no field for it", () => {
+    expect(readTurnOrigin({ sessionKey: ROOT, ...OPERATOR_TURN })).not.toHaveProperty("scheduledJobs");
+  });
+
+  it("is held with the run, so a send the run makes reads it back", () => {
+    const release = holdRunTurnOrigin("run-job", { origin: "operator", passedOn: false, scheduledJobs: ["job-1"] });
+    expect(readRunTurnOrigin("run-job").scheduledJobs).toEqual(["job-1"]);
+    release();
+  });
+
+  it("names the jobs whose events woke a heartbeat", async () => {
+    const { scheduledEventProvenance } = await import("./turn-origin.js");
+    expect(
+      scheduledEventProvenance([
+        { origin: "operator", contextKey: "cron:job-1" },
+        { origin: "operator", contextKey: "cron:job-2:auto-disabled" },
+      ]),
+    ).toMatchObject({ kind: "internal_system", origin: "operator", scheduledJobs: ["job-1", "job-2"] });
+  });
+});

@@ -57,7 +57,13 @@ export { AGENT_INSTRUCTIONS_FILENAME, ALL_AGENTS_FILENAME, HARNESS_AGENTS_FILENA
  */
 export const INSTRUCTION_FILE_MAX_BYTES = INSTRUCTION_PROMPT_MAX_CHARS;
 
-/** `site` is ALL-AGENTS.md, `project` a project's PROJECT-AGENTS.md, `harness` the shared HARNESS-AGENTS.md. */
+/**
+ * `site` is `ALL-AGENTS.md`, `project` a project's `PROJECT-AGENTS.md`, and
+ * `harness` the practices every harness agent is handed (`HARNESS-AGENTS.md`,
+ * `agents/agent-harness/practices.ts`), which sits beside the site file and
+ * resolves the same way. A blank harness file is a deliberate state: the
+ * hand-over leaves it out, and saving blank removes it.
+ */
 export const INSTRUCTION_SCOPES = ["site", "project", "harness"] as const;
 export type InstructionScope = (typeof INSTRUCTION_SCOPES)[number];
 
@@ -99,8 +105,8 @@ export type WriteInstructionFileInput = InstructionFileTarget & {
 const writeQueue = new KeyedAsyncQueue();
 
 function assertInstructionScope(value: unknown): InstructionScope {
-  if ((INSTRUCTION_SCOPES as readonly unknown[]).includes(value)) {
-    return value as InstructionScope;
+  if (value === "site" || value === "project" || value === "harness") {
+    return value;
   }
   throw new Error("invalid_instruction_scope");
 }

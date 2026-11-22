@@ -1,15 +1,10 @@
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 
-/**
- * What a routed session's harness is pointed at: the endpoint surface's address, the session's key and its models,
- * and, for a harness that reads Arc's MCP from these settings (`mcp.arcMcp` `settings-home`), the loopback address of
- * Arc's MCP when the session has a credential (the address only; the settings name the file the header is read from).
- */
+/** What a routed session's harness is pointed at: the endpoint surface's address, the session's key and its models. */
 export type EndpointSettingsInput = {
   baseUrl: string;
   token: string;
   models?: HarnessEndpointModels;
-  arcMcpUrl?: string;
 };
 
 /**
@@ -17,13 +12,24 @@ export type EndpointSettingsInput = {
  * through `harnessBehaviour(id)`. The surface its session speaks to, its model naming and slots, and everything else
  * that is a fact rather than an act stay in its definition.
  */
+/**
+ * Where a routed session's settings home is, on the machine the harness runs on (this installation's state dir, or
+ * Arc's folder on a paired computer): the harness's root of them, and the session's folder in it.
+ */
+export type EndpointSettingsHome = { root: string; dir: string };
+
 export type HarnessBehaviour = {
   /** How its session is pointed at Arc's endpoint; absent for a harness whose wire the endpoint does not serve. */
   endpoint?: {
-    /** The variables it reads its endpoint, key and model from. */
-    environment: (params: EndpointSettingsInput) => Record<string, string>;
-    /** Writes what it reads from its own settings, before it starts. Throws when they cannot be written. */
-    install?: (params: EndpointSettingsInput) => Promise<void>;
+    /** The variables it reads its endpoint, key and model from, its settings home being `home`. */
+    environment: (params: EndpointSettingsInput, home: EndpointSettingsHome) => Record<string, string>;
+    /** The folder in its root its settings go in, for a harness that keeps them apart (by provider). */
+    part?: (params: EndpointSettingsInput) => string | undefined;
+    /**
+     * What it reads from its own settings home, written there before it starts, wherever it runs; names paths in
+     * `home`. No file holds a secret.
+     */
+    files?: (params: EndpointSettingsInput, home: EndpointSettingsHome) => Promise<Record<string, string>>;
   };
   /** Readies its own login, for a session that does not go through the endpoint. Must not throw. */
   ownLogin?: () => Promise<void>;

@@ -114,6 +114,21 @@ describe("where a harness agent starts", () => {
   });
 });
 
+describe("a harness agent whose harness Arc no longer runs", () => {
+  // Frank, 22 Nov 2026: Pi is no harness any more; an agent a row still names it for starts nothing, and says why.
+  it("starts nothing, and says the harness is gone and what to make instead", () => {
+    const resolved = resolveHarnessAgentTarget({
+      agentId: "pip",
+      getHarness: () => ({ unavailable: "pi" }),
+    });
+    expect(resolved).toMatchObject({ kind: "refused", unavailable: true });
+    const error = resolved.kind === "refused" ? resolved.error : "";
+    expect(error).toContain('"pi", which Arc no longer runs as a coding harness');
+    expect(error).toContain("Claude Code, Codex, Kimi Code or OpenCode");
+    expect(fs.existsSync(playerOneWorkspaceDir("pip"))).toBe(false);
+  });
+});
+
 describe("a harness agent on a computer paired through Sidekick", () => {
   const MACHINES: Record<string, MachineRecord> = {
     "runner-host": { name: "runner-host", kind: "sidekick", nodeId: "node-7", setup: [], notes: "" },

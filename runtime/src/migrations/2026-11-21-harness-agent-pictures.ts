@@ -21,7 +21,7 @@
  * one per agent left without (`evt=harness_agent_picture_skipped`).
  *
  * WHAT IT DOES NOT. Touch a card that has a picture, whoever chose it. Give a
- * picture to an agent whose harness has no SVG mark (Gemini CLI, OpenCode, Pi): it keeps the
+ * picture to an agent whose harness has no SVG mark (Gemini CLI, OpenCode): it keeps the
  * face it has. Run again: a picture removed afterwards stays removed, unless
  * the agent is a seeded one, which follows its logo as a core agent follows
  * its asset.
@@ -31,6 +31,7 @@ import type { A2aSharedAvatarType } from "../a2a/profile/avatar-store.js";
 import { encodeA2aSharedPicture } from "../a2a/profile/picture-encode.js";
 import { composeHarnessPicture } from "../agents/agent-harness/picture.js";
 import { listAgentHarnesses } from "../agents/agent-harness/store.js";
+import { AGENT_PICTURE_MAX_EDGE } from "../agents/avatar-sizes.js";
 import { resolveAvatarAssetsDir } from "../canon/avatar-assets.js";
 import type { HarnessId } from "../canon/harnesses/index.js";
 import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
@@ -93,7 +94,7 @@ export function createHarnessAgentPicturesMigration(deps: { avatarAssetsDir?: ()
           }
           continue;
         }
-        const encoded = await encodeA2aSharedPicture(logo.bytes);
+        const encoded = await encodeA2aSharedPicture(logo.bytes, AGENT_PICTURE_MAX_EDGE);
         if (!encoded.ok) {
           skipped(encoded.reason);
           continue;

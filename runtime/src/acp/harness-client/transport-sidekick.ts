@@ -5,7 +5,9 @@ import {
 } from "../../infra/node-process-stream-client.js";
 import { readSidekickModeFromCaps } from "../../infra/sidekick-mode.js";
 import {
+  SIDEKICK_PROCESS_STREAM_RELAY_VERBS,
   SIDEKICK_PROCESS_STREAM_VERBS,
+  sidekickNodeServesProcessStreamRelay,
   sidekickNodeServesProcessStreams,
 } from "../../infra/sidekick-process-stream.js";
 import type { AcpChannel, AcpLaunch, AcpTransport } from "./transport.js";
@@ -16,7 +18,9 @@ import type { AcpChannel, AcpLaunch, AcpTransport } from "./transport.js";
  * the WebSocket Sidekick already holds, as a process stream (plan "Harness
  * agents", decision 10: Sidekick is the one way to reach another machine).
  * Model traffic goes from that computer to the instance's public address;
- * Arc's own tools travel inside the ACP connection (decision 11).
+ * Arc's own tools travel inside the ACP connection (Claude Code) or through
+ * the stream's relay socket, which Arc's MCP bridge there connects to (every
+ * other harness; `arc-mcp.ts`), so no key that opens them reaches the computer.
  *
  * Contract 5 of the harness agents round names the interface it implements
  * (`transport.ts`); the client chooses it for a harness agent whose machine is
@@ -37,7 +41,7 @@ export type SidekickTransportDeps = NodeProcessStreamDeps & {
 /** Why a harness was not started on that computer. Its code is stable; its message is for a person. */
 export class SidekickTransportRefusal extends Error {
   constructor(
-    readonly code: "NOT_CONNECTED" | "NO_PROCESS_STREAMS" | "NOT_FULL_ACCESS" | "NOT_ALLOWED",
+    readonly code: "NOT_CONNECTED" | "NO_PROCESS_STREAMS" | "NO_RELAY" | "NOT_FULL_ACCESS" | "NOT_ALLOWED",
     message: string,
   ) {
     super(message);
@@ -71,6 +75,12 @@ export class SidekickTransport implements AcpTransport {
         `Sidekick on ${name} is too old to run a harness: it does not carry process streams. Update Sidekick there.`,
       );
     }
+    if (launch.relay && !sidekickNodeServesProcessStreamRelay(node)) {
+      throw new SidekickTransportRefusal(
+        "NO_RELAY",
+        `Sidekick on ${name} is too old to carry Arc's MCP for a harness: it makes no relay socket. Update Sidekick there.`,
+      );
+    }
     const mode = readSidekickModeFromCaps(node.caps);
     if (mode !== "full-access") {
       throw new SidekickTransportRefusal(
@@ -80,7 +90,10 @@ export class SidekickTransport implements AcpTransport {
     }
     // The operator's node command policy (`gateway.nodes.denyCommands`)
     // applies to a stream as it does to any node command.
-    for (const verb of SIDEKICK_PROCESS_STREAM_VERBS) {
+    for (const verb of [
+      ...SIDEKICK_PROCESS_STREAM_VERBS,
+      ...(launch.relay ? SIDEKICK_PROCESS_STREAM_RELAY_VERBS : []),
+    ]) {
       const verdict = this.deps.allowed?.(this.nodeId, verb);
       if (verdict && !verdict.ok) {
         throw new SidekickTransportRefusal(
@@ -97,6 +110,7 @@ export class SidekickTransport implements AcpTransport {
       exited: stream.exited,
       stderrTail: stream.stderrTail,
       keyFiles: { putKey: stream.putKey, removeKey: stream.removeKey },
+      ...(stream.relayPath ? { relayPath: stream.relayPath } : {}),
       stream,
     };
   }

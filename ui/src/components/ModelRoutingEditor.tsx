@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Check, Loader2, Plus, RotateCcw, TriangleAlert } from "lucide-react";
+import { Plus, TriangleAlert } from "lucide-react";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
 import { NOT_AGENTIC_INFO } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
@@ -10,6 +10,7 @@ import { NeedsOkBadge } from "@/components/routing-list/NeedsOkAllow";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingRow } from "@/components/routing-list/types";
 import { collapseProviderRows, displayModelName, providerRow, resolveProviderFamily } from "@/components/modelProviders";
+import { ApplyDiscardBar } from "@/components/settings/ApplyDiscardBar";
 import { useSwitchAsking } from "@/components/settings/useSwitchAsking";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
@@ -514,16 +515,7 @@ export function ModelRoutingEditor({
         )}
 
         {showActions && isDirty && (
-          <div className="flex items-center justify-end gap-2">
-            <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => onApply?.()} disabled={saving}>
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Check className="h-3.5 w-3.5" aria-hidden="true" />}
-              Apply
-            </Button>
-            <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => onDiscard?.()} disabled={saving}>
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              Discard
-            </Button>
-          </div>
+          <ApplyDiscardBar onApply={() => onApply?.()} onDiscard={() => onDiscard?.()} saving={saving} />
         )}
       </div>
 

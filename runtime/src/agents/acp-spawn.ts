@@ -3,9 +3,9 @@
  * `teammate` start (`team-chat/start-harness.ts`). The session is a persistent
  * chat under its starter, linked to it as a webchat child is (`spawnedBy`, the
  * starter's `childSessionKeys`), in the starter's project, and never bound to
- * the starter's channel thread or delivering to it: its last message reaches
- * the starter by the parent relay (`acp-spawn-parent-stream.ts`), and its
- * reports by `manager_respond`.
+ * the starter's channel thread or delivering to it: it reports by
+ * `manager_respond`, and the parent relay (`acp-spawn-parent-stream.ts`) tells
+ * the starter only of a failure or a timeout.
  *
  * Who may start one is the harness rules' (`harness-permissions/`): the
  * requester is still registered and not sandboxed, ACP is on, and the harness
@@ -39,6 +39,7 @@ import { originToRecord } from "../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
+import { scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ensureAcpSpawnCwd } from "./acp-spawn-cwd.js";
 import { resolveAcpSpawnStreamLogPath, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
@@ -481,9 +482,9 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   const childIdem = crypto.randomUUID();
   let childRunId: string = childIdem;
   const streamLogPath = parentSessionKey ? resolveAcpSpawnStreamLogPath({ childSessionKey: sessionKey }) : undefined;
-  // The return of the harness's last message to its starter: an external
-  // harness cannot message back on its own. Registered before the dispatch so
-  // a fast end is not missed.
+  // What the runtime tells the starter of the first task: a failure or a
+  // timeout; the harness answers for itself on Arc's MCP. Registered before
+  // the dispatch so a fast end is not missed.
   const startParentRelay = (runId: string) =>
     parentSessionKey
       ? startAcpSpawnParentStreamRelay({
@@ -510,10 +511,14 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         // person's, and the harness chat's first bubble read as the operator's.
         // Naming the starter is also what tags it for the harness as its
         // manager's (`acp/harness-manager.ts`).
-        inputProvenance: stampInputProvenanceOrigin(
-          runtimeNoticeInputProvenance(ACP_SPAWN_SOURCE_TOOL, requesterInternalKey),
-          spawningTurnOrigin.origin,
-        ),
+        inputProvenance: {
+          ...stampInputProvenanceOrigin(
+            runtimeNoticeInputProvenance(ACP_SPAWN_SOURCE_TOOL, requesterInternalKey),
+            spawningTurnOrigin.origin,
+          ),
+          // The scheduled jobs the starting turn descends from: the harness's first task is judged by their makers.
+          ...scheduledJobsStamp(spawningTurnOrigin.scheduledJobs),
+        },
       },
       timeoutMs: 10_000,
     });

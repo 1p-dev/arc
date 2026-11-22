@@ -5,8 +5,9 @@ import { harnessArcDefaultModel } from "./default-model.js";
 import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
 
 // The model a harness agent on Arc's account is made with when it is given none and its harness brings none of its own
-// (host.example.com, 21 Nov: a Pi agent with no model, a Claude sign-in in Pi's list and a signed-out one beside it, was started
-// on Pi's own login). The first its account list can serve, in the list's order, an account out of its pool skipped.
+// (host.example.com, 21 Nov: an agent with no model, a Claude sign-in in its list and a signed-out one beside it, was started
+// on its harness's own login). The first its account list can serve, in the list's order, an account out of its pool
+// skipped.
 
 const HOUR = 60 * 60 * 1000;
 const NOW = 1_800_000_000_000;
@@ -32,7 +33,7 @@ async function choose(params: {
   served?: typeof SERVED;
 }) {
   return await harnessArcDefaultModel({
-    harness: "pi",
+    harness: "opencode",
     store: params.s,
     now: NOW,
     ...(params.among ? { among: params.among } : {}),

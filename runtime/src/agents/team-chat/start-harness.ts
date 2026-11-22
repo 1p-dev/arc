@@ -25,8 +25,8 @@ import type { AgentChatRuntimeOptions } from "./target.js";
 
 /**
  * `teammate` start of a HARNESS AGENT (plan `harness-agents`, decision 2): an
- * agent that runs on a coding harness (Claude Code, Codex, Kimi Code, OpenCode,
- * Pi), started by naming it (`agentId`) as a worker in the tree, given a
+ * agent that runs on a coding harness (Claude Code, Codex, Kimi Code or
+ * OpenCode), started by naming it (`agentId`) as a worker in the tree, given a
  * directive (`message`), and judged by its result. Its harness is configured on
  * the agent, never chosen at the start, and it starts in its home, or in the
  * folder `folder` names inside it (`agent-harness/start-target.ts`), such as a

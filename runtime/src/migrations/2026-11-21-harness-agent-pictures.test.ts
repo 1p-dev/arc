@@ -93,7 +93,7 @@ describe("the one-time harness agent pictures", () => {
   it("gives each harness agent with no picture its harness's logo, as the platform's, and leaves an ordinary agent alone", async () => {
     await harnessAgent("robin", "codex");
     await harnessAgent("kite", "kimi");
-    await harnessAgent("pip", "pi");
+    await harnessAgent("otto", "opencode");
     ensureAgentCard({ agentId: "scout", name: "Scout" });
 
     expect(await boot()).toEqual([
@@ -109,8 +109,8 @@ describe("the one-time harness agent pictures", () => {
       expect(agentCardPictureDigestOf(held?.metadata), agentId).toBe(await markDigest(harness));
       expect(findA2aSharedAvatar(contactAvatarKey(held?.id ?? "")), agentId).toBeTruthy();
     }
-    // Pi has no mark: it keeps the face it has. Scout is no harness agent.
-    expect(card("pip")?.avatarRef).toBeFalsy();
+    // OpenCode has no mark: its agent keeps the face it has. Scout is no harness agent.
+    expect(card("otto")?.avatarRef).toBeFalsy();
     expect(card("scout")?.avatarRef).toBeFalsy();
     expect(lines).toContainEqual(expect.stringContaining("evt=harness_agent_pictures given=2"));
   });

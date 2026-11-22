@@ -5,6 +5,7 @@ import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { PageBackButton } from "@/components/shell/PageBackButton";
 import InstructionsEditor from "@/components/InstructionsEditor";
+import { SectionHeader } from "@/components/SectionHeader";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { defineAssist } from "@/site-assist/schema";
 import { AGENTS_ROUTE } from "./agents-routes";
@@ -15,13 +16,17 @@ const ALL_AGENTS_ASSIST_DEF = defineAssist({
   coverage: {
     level: "full",
     notes:
-      "The operator edits ALL-AGENTS.md here; agents can also write the same file directly, because " +
-      "every agent prompt carries its resolved path.",
+      "The operator edits ALL-AGENTS.md here, and below it HARNESS-AGENTS.md (the practices every harness " +
+      "agent is handed), saved at once. An agent changes either only with the operator's yes: the file " +
+      "tools refuse them, and the instructions tool (action=read, then action=edit with the whole new " +
+      "file) puts a card in the operator's chat showing exactly the text it would write.",
   },
   summary:
     "Site-wide instructions. ALL-AGENTS.md is loaded into every agent's prompt on this Player One site, ahead " +
     "of the project file and the agent's own AGENTS.md. Every line costs recurring prompt tokens on " +
-    "every turn of every agent, so the file stays short and is consolidated rather than appended to.",
+    "every turn of every agent, so the file stays short and is consolidated rather than appended to. A second " +
+    "section, Instructions for every harness agent, holds HARNESS-AGENTS.md: the practices every harness " +
+    "agent is handed at the start of a session, after the site file. Blank is fine there: nothing is handed.",
   skills: ["ui-agents"],
   panel: {
     title: "All agents",
@@ -38,12 +43,20 @@ const ALL_AGENTS_ASSIST_DEF = defineAssist({
         "site, and what could be removed or moved to a narrower scope.",
     },
     {
+      id: "review-harness-practices",
+      label: "Review the harness practices",
+      prompt:
+        "Read the instructions for every harness agent (HARNESS-AGENTS.md) and tell me whether each line " +
+        "still earns its place, and what to change.",
+    },
+    {
       id: "add-site-rule",
       label: "Add a site-wide rule",
       mode: "draft",
       prompt:
         "I want a rule that applies to every agent on this site. Ask me what it is, confirm it really " +
-        "belongs at site scope, then add it to ALL-AGENTS.md as briefly as possible.",
+        "belongs at site scope, then ask to add it to ALL-AGENTS.md as briefly as possible, with the " +
+        "instructions tool, so I approve the whole file on a card.",
     },
   ],
 });
@@ -77,11 +90,30 @@ export default function AllAgentsInstructions() {
         </div>
       }
     >
-      <InstructionsEditor
-        target={{ scope: "site" }}
-        surfaceLabel="Agents › All agents"
-        description="Instructions in ALL-AGENTS.md are loaded for every agent on this Player One site, on every turn."
-      />
+      <div className="space-y-10">
+        <section aria-labelledby="all-agents-instructions-heading" className="space-y-4">
+          <SectionHeader headingId="all-agents-instructions-heading" title="Instructions for every agent" />
+          <InstructionsEditor
+            target={{ scope: "site" }}
+            surfaceLabel="Agents › All agents"
+            description="Instructions in ALL-AGENTS.md are loaded for every agent on this Player One site, on every turn."
+          />
+        </section>
+
+        <section aria-labelledby="harness-agents-instructions-heading" className="space-y-4">
+          <SectionHeader
+            headingId="harness-agents-instructions-heading"
+            title="Instructions for every harness agent"
+            description="The practices every harness agent is handed at the start of a session, after the instructions above. Blank is fine: a harness agent is then handed nothing from here."
+          />
+          <InstructionsEditor
+            target={{ scope: "harness" }}
+            surfaceLabel="Agents › All agents › Harness agents"
+            description="Instructions in HARNESS-AGENTS.md are handed to every harness agent on this Player One site, at the start of each session."
+            emptyText="Nothing here: harness agents are handed no shared practices. Saving text creates the file; saving it blank removes it."
+          />
+        </section>
+      </div>
     </PageShell>
   );
 }

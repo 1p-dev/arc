@@ -1,5 +1,6 @@
 import type { AcpRuntimeEvent } from "../acp/runtime/types.js";
 import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
+import { scrubHarnessText } from "../agents/tool-result-mask/harness-text.js";
 
 /**
  * One ACP harness turn written into its session's transcript as it happens,
@@ -32,8 +33,16 @@ import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
  * A harness reports a tool by a title ("Read src/x.ts") and a kind (`read`,
  * `edit`, `execute` ...), not by a tool name of ours, so a call is written as
  * `harness_<kind>` with the title in its arguments: transcript tool names are
- * identifiers (`sanitizeToolCallInputs`). Nothing here is replayed to a model:
- * the harness keeps its own context.
+ * identifiers (`sanitizeToolCallInputs`). Its input goes in its arguments and
+ * what it reported is its result, as the harness gave them (capped, secret
+ * shapes masked: `acp/harness-client/events.ts`), and its title, input and
+ * result are masked of every stored secret and the session's own credentials
+ * (`storedSecrets`, `agents/tool-result-mask/harness-text.ts`) before they are
+ * written or sent: a harness reads its keys from files and prints them, and
+ * for a shell step its title is the command. One of the harness's own
+ * subagents is a step of its own, `harness_subagent`, with its brief and its
+ * report, as Arc's own helpers read in the chat, never a line of thinking.
+ * Nothing here is replayed to a model: the harness keeps its own context.
  */
 
 export type AcpTurnAgentEvent = { stream: "assistant" | "thinking" | "tool"; data: Record<string, unknown> };
@@ -45,6 +54,13 @@ export type AcpTurnTranscriptSink = {
   /** Send one live event for the turn's run. */
   emit: (event: AcpTurnAgentEvent) => void;
   now: () => number;
+  /** The Arc session of a subagent the harness names by its ACP session (`sessions/harness-subagent.ts`). */
+  subagentSessionKey?: (childSessionId: string) => string | undefined;
+  /**
+   * The exact values masked out of the steps' titles, inputs and results (`agents/tool-result-mask/harness-secrets.ts`),
+   * read at each step; known secret shapes are masked whatever it gives.
+   */
+  storedSecrets?: () => readonly string[];
 };
 
 const TERMINAL_TOOL_STATUSES = new Set(["completed", "failed", "cancelled", "canceled", "error", "rejected"]);
@@ -67,7 +83,13 @@ export function harnessToolName(kind: string | undefined): string {
   return part ? `harness_${part.slice(0, 40)}` : "harness_tool";
 }
 
-const ASSISTANT_SHAPE = {
+/**
+ * What a harness reply row carries beside its content. The harness reports no usage of its own here. Its provider and
+ * model are the placeholder for "not known": the agent command's writer puts the model the harness ran the turn on in
+ * their place (`harnessTurnModel`), so the reply's footer names it as any reply's does, and the chat shows no model
+ * for a row still carrying the placeholder.
+ */
+export const ACP_TURN_ASSISTANT_SHAPE = {
   api: "openai-responses",
   provider: "player-one",
   model: "acp-runtime",
@@ -81,9 +103,25 @@ const ASSISTANT_SHAPE = {
   },
 } as const;
 
-type OpenTool = { name: string; title: string; kind?: string };
+type OpenTool = {
+  name: string;
+  title: string;
+  kind?: string;
+  subagent?: boolean;
+  input?: string;
+  output?: string;
+  /** The Arc session of the subagent it ran, which its step links to. */
+  sessionKey?: string;
+};
+
+/** The transcript name of a harness's own subagent step. */
+export const HARNESS_SUBAGENT_TOOL_NAME = "harness_subagent";
 
 export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
+  const scrub = (text: string) => scrubHarnessText(text, sink.storedSecrets?.() ?? []);
+  /** A title masked over more than its cap, so a secret the cap would cut is found whole, then capped and masked again. */
+  const scrubTitle = (raw: string) =>
+    scrub(scrub(raw.slice(0, MAX_TOOL_TITLE_CHARS * 4)).slice(0, MAX_TOOL_TITLE_CHARS));
   const wholeTurn = createAcpVisibleTextAccumulator();
   let segment = createAcpVisibleTextAccumulator();
   let thinking = "";
@@ -109,7 +147,13 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     }
     if (content.length > 0) {
       wroteOutput = true;
-      sink.append({ role: "assistant", content, ...ASSISTANT_SHAPE, stopReason: "stop", timestamp: sink.now() });
+      sink.append({
+        role: "assistant",
+        content,
+        ...ACP_TURN_ASSISTANT_SHAPE,
+        stopReason: "stop",
+        timestamp: sink.now(),
+      });
     }
     startSegment();
   };
@@ -118,6 +162,8 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
   const writeToolCall = (id: string, tool: OpenTool, status: string, summary: string) => {
     const isError = FAILED_TOOL_STATUSES.has(status);
     wroteOutput = true;
+    const input = tool.input ? (tool.subagent ? { brief: tool.input } : { input: tool.input }) : {};
+    const session = tool.sessionKey ? { sessionKey: tool.sessionKey } : {};
     sink.append({
       role: "assistant",
       content: [
@@ -125,10 +171,15 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
           type: "toolCall",
           id,
           name: tool.name,
-          arguments: { title: tool.title, ...(tool.kind ? { kind: tool.kind } : {}) },
+          arguments: {
+            title: tool.title,
+            ...(tool.kind && !tool.subagent ? { kind: tool.kind } : {}),
+            ...input,
+            ...session,
+          },
         },
       ],
-      ...ASSISTANT_SHAPE,
+      ...ACP_TURN_ASSISTANT_SHAPE,
       stopReason: "toolUse",
       timestamp: sink.now(),
     });
@@ -136,7 +187,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
       role: "toolResult",
       toolCallId: id,
       toolName: tool.name,
-      content: [{ type: "text", text: summary }],
+      content: [{ type: "text", text: tool.output || scrub(summary.slice(0, MAX_TOOL_TITLE_CHARS * 4)) }],
       isError,
       timestamp: sink.now(),
     });
@@ -179,16 +230,23 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     wholeTurn.markBoundary();
     segment.markBoundary();
     const status = event.status?.trim().toLowerCase() ?? "";
-    const title = (event.title?.trim() || event.text?.trim() || "tool call").slice(0, MAX_TOOL_TITLE_CHARS);
-    if (event.kind?.trim().toLowerCase() === "think") {
+    const title = scrubTitle(event.title?.trim() || event.text?.trim() || "tool call");
+    const id = event.toolCallId?.trim() || `acp-tool-${++toolSeq}`;
+    // A subagent's later updates may not say so again: its call is known by its id.
+    const subagent = event.subagent === true || openTools.get(id)?.subagent === true;
+    if (event.kind?.trim().toLowerCase() === "think" && !subagent) {
       onThinkCall(event, title);
       return;
     }
-    const id = event.toolCallId?.trim() || `acp-tool-${++toolSeq}`;
     const firstSighting = !seenTools.has(id);
     if (firstSighting) {
       seenTools.add(id);
-      openTools.set(id, { name: harnessToolName(event.kind), title, ...(event.kind ? { kind: event.kind } : {}) });
+      openTools.set(id, {
+        name: subagent ? HARNESS_SUBAGENT_TOOL_NAME : harnessToolName(event.kind),
+        title,
+        ...(event.kind ? { kind: event.kind } : {}),
+        ...(subagent ? { subagent: true } : {}),
+      });
       flushSegment();
       const started = openTools.get(id)!;
       sink.emit({ stream: "tool", data: { phase: "start", name: started.name, toolCallId: id, args: { title } } });
@@ -196,6 +254,16 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     const tool = openTools.get(id);
     if (!tool) {
       return;
+    }
+    // The input often comes with the call and the output with its end; either may come in any update.
+    if (event.input) {
+      tool.input = scrub(event.input);
+    }
+    if (event.output) {
+      tool.output = scrub(event.output);
+    }
+    if (event.childSessionId) {
+      tool.sessionKey = sink.subagentSessionKey?.(event.childSessionId) ?? tool.sessionKey;
     }
     if (TERMINAL_TOOL_STATUSES.has(status)) {
       writeToolCall(id, tool, status, event.text?.trim() || `${title} (${status})`);

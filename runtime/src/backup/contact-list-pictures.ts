@@ -23,6 +23,7 @@
 // the store, or another contact's picture, is cleared.
 
 import { a2aSharedAvatarKeyOfPath, findA2aSharedAvatar } from "../a2a/profile/avatar-store.js";
+import { AGENT_PICTURE_MAX_EDGE } from "../agents/avatar-sizes.js";
 import { AGENT_CARD_PICTURE_DIGEST_KEY } from "../flowdown/runtime/agent-card-names.js";
 import { contactAvatarKey, isContactAvatarKey } from "../flowdown/runtime/contact-avatar-key.js";
 import type { ContactAvatarSource } from "../flowdown/runtime/types.js";
@@ -41,6 +42,11 @@ export type ContactRow = Record<string, unknown>;
 
 function idOf(row: ContactRow): string {
   return textFromUnknown(row.id ?? "");
+}
+
+/** Whether the row is a card of one of this installation's own agents (`isAgent`, kind `team`), not an imported agent's or a person's. */
+function isLocalAgentCard(row: ContactRow | undefined): boolean {
+  return Number(row?.isAgent) === 1 && row?.kind === "team";
 }
 
 /**
@@ -205,6 +211,7 @@ export async function restoreContactListPictures(params: {
       (id): id is string => typeof id === "string" && inBundle.has(id),
     ),
   );
+  const rows = new Map(params.contacts.map((row) => [idOf(row), row]));
   const filed = new Map<string, string>();
   let refused = 0;
   for (const sourceId of carried) {
@@ -214,7 +221,13 @@ export async function restoreContactListPictures(params: {
       `${params.bundleDir}/${CONTACT_LIST_PICTURES_DIR}/${contactAvatarKey(sourceId)}`,
     );
     const path = bytes
-      ? await fileRestoredPicture(params.ctx, contactAvatarKey(params.targetIdOf(sourceId)), bytes)
+      ? await fileRestoredPicture(
+          params.ctx,
+          contactAvatarKey(params.targetIdOf(sourceId)),
+          bytes,
+          // A local agent's card keeps its full-size picture; everyone else's stays at the size that goes out.
+          isLocalAgentCard(rows.get(sourceId)) ? AGENT_PICTURE_MAX_EDGE : undefined,
+        )
       : null;
     if (path) {
       filed.set(sourceId, path);

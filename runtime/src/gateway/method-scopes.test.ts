@@ -352,6 +352,7 @@ describe("operator scope authorization", () => {
       expect(authorizeOperatorScopesForMethod(method, [ADMIN_SCOPE]).allowed, method).toBe(true);
     }
     expect(resolveRequiredOperatorScopeForMethod("agent.harness.get")).toBe(WRITE_SCOPE);
+    expect(resolveRequiredOperatorScopeForMethod("agent.harness.models")).toBe(WRITE_SCOPE);
   });
 
   it("requires approvals scope for approval methods", () => {

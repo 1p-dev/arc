@@ -13,7 +13,7 @@ import {
 } from "../../a2a/http/protocol-route.js";
 import { admitA2aChatJoin } from "../../a2a/invites/join-host.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
-import { handleA2aSharedAvatarRequest, serveA2aSharedAvatar } from "../../a2a/profile/avatar-route.js";
+import { handleA2aSharedAvatarRequest } from "../../a2a/profile/avatar-route.js";
 import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
 import {
   AVATAR_POOL_CACHE_CONTROL,
@@ -21,8 +21,8 @@ import {
   isAvatarNotModified,
   resolveAvatarCacheHeaders,
 } from "../../agents/avatar-cache.js";
+import { serveAgentAvatarToOutside } from "../../agents/avatar-outside.js";
 import { handleGeneratedAvatarRequest } from "../../agents/generated-avatar.js";
-import { resolveAgentAvatar } from "../../agents/identity-avatar.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
 import { initHostSite, reconcileHostApps } from "../../agents/tools/host-site.js";
 import { serveFileHttpHandler } from "../../agents/tools/serve-file.js";
@@ -390,8 +390,11 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
       // the shared store (`agents/identity-avatar.ts`, operator ruling
       // 2026-10-27), re-encoded when it was written. Nothing in the agent's
       // workspace is read or served: an agent can write any file there.
-      const resolved = resolveAgentAvatar(agentId);
-      await serveA2aSharedAvatar(req, res, resolved.kind === "local" ? resolved.file : null);
+      //
+      // THIS ROUTE IS THE OUTSIDE'S: the UI draws the card's own path
+      // (`/__avatars__/shared/<key>`, the full-size file), and what asks here is
+      // a peer or a service such as Slack, answered at the size they always got.
+      await serveAgentAvatarToOutside(req, res, agentId);
     } catch (err) {
       deps.logger.warn(`[__avatars__] handler error: ${err instanceof Error ? err.message : String(err)}`);
       try {

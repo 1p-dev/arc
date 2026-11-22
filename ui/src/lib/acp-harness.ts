@@ -15,7 +15,6 @@ const ACP_HARNESS_INFO: Record<string, { displayName: string; avatarUrl?: string
   gemini: { displayName: "Gemini CLI", avatarUrl: "/google-logo.png" },
   kimi: { displayName: "Kimi Code", avatarUrl: "/provider-logos/kimi.svg" },
   opencode: { displayName: "OpenCode" },
-  pi: { displayName: "Pi" },
 };
 
 /** The agent a harness chat's key names: the harness itself, or a harness agent (`lib/harness-agents.ts`). */
@@ -88,6 +87,21 @@ export function acpHarnessAgentLike(
 }
 
 /**
+ * Who a harness chat's composer speaks to. A harness agent's chat (`agent:robin:acp:<uuid>`, the seeded `claude` and
+ * `codex` included) speaks to the agent: its own chip, and its name in the placeholder, as any agent's chat. A chat of
+ * no harness agent speaks to its harness, by the harness's mark and name (`badge`). Null for any other chat.
+ */
+export function harnessChatAddressee(
+  sessionKey: string | null | undefined,
+  chatAgent: { id: string; name?: string } | undefined,
+): { name: string; badge?: { id: string; name: string } } | null {
+  if (!isAcpHarnessSession(sessionKey)) return null;
+  const badge = acpHarnessAgentLike(sessionKey);
+  if (badge) return { name: badge.name, badge };
+  return { name: chatAgent ? chatAgent.name || chatAgent.id : acpHarnessDisplayName(acpHarnessIdFromSessionKey(sessionKey)) };
+}
+
+/**
  * Card subtitle for an ACP child row in the agent strip: what the process IS,
  * from data the row already carries (payload guardrail: no extra RPCs).
  * Preference: the spawn label (human-meaningful process name, e.g.
@@ -135,4 +149,28 @@ export function isAcpSessionEnded(params: {
   if (!member.acp) return true;
   if (member.acp.mode === "oneshot" && member.acp.state !== "running") return true;
   return false;
+}
+
+/**
+ * The harness subagent a chat is, read from its own row in the session group (runtime state the gateway sets on the
+ * session it made for the subagent, `harnessSubagent`), or null for any other chat. Only its parent runs it, so it
+ * takes no message.
+ */
+export function harnessSubagentOfChat(params: {
+  sessionKey: string | null | undefined;
+  group: { activeKey?: string; members: SessionGroupMemberRow[] } | null | undefined;
+}): { harness: string; parentSessionKey: string } | null {
+  const group = params.group;
+  if (!group || !params.sessionKey) return null;
+  const activeKey = group.activeKey ?? params.sessionKey;
+  return group.members.find((row) => row.key === activeKey)?.harnessSubagent ?? null;
+}
+
+/** The notice where a harness subagent's composer would be, before its link to the main chat. */
+export function harnessSubagentNoticeText(harness: string): { lead: string; link: string; tail: string } {
+  return {
+    lead: `${acpHarnessDisplayName(harness)} doesn't let you chat with its subagents directly. To change what this one is doing, message `,
+    link: "the main chat",
+    tail: ".",
+  };
 }

@@ -94,7 +94,7 @@ For a persisted job task, use the coordinator's atomic `task_spawn_worker` path 
 
 ## Step 4 — A harness runs on its harness's own models, which the platform picks
 
-This is the opposite of Step 3. A harness (Claude Code, Codex, Kimi Code, OpenCode, Pi) does **not** use Arc's model router or `taskType` for its turns: it runs models of the family its harness can call, through Arc's endpoint or its own login. You cannot make Claude Code use a GPT or Gemini model, and a harness's built-in default is often wrong for coding (the Codex adapter's default is a `gpt-*-codex` variant that ChatGPT-subscription accounts reject).
+This is the opposite of Step 3. A harness (Claude Code, Codex, Kimi Code, OpenCode) does **not** use Arc's model router or `taskType` for its turns: it runs models of the family its harness can call, through Arc's endpoint or its own login. You cannot make Claude Code use a GPT or Gemini model, and a harness's built-in default is often wrong for coding (the Codex adapter's default is a `gpt-*-codex` variant that ChatGPT-subscription accounts reject).
 
 **So do not pass a model when you start one.** The session takes the harness agent's own default model when its settings name one, else what routing picks for it (`config-routing`, "Coding-harness model selection"):
 
@@ -124,8 +124,8 @@ A harness's setup **persists per instance**: the CLI (in the tools directory sho
 | Choose where a harness or heavy work runs (a paired computer, a server or this machine), take a seat, see what is running where | `machines` |
 | Run a harness agent on the operator's own computer, PC, Mac or Linux server paired through Sidekick | `machines-sidekick` |
 | Add a server, or run work on one over ssh | `machines-ssh` |
-| Start a harness agent (Claude Code, Codex, Kimi Code, OpenCode, Pi), or make one | `acp-router` |
-| Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` / `pi-setup` |
+| Start a harness agent (Claude Code, Codex, Kimi Code, OpenCode), or make one | `acp-router` |
+| Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` |
 | Connect the operator's own OpenCode Desktop app to Arc (models, MCP), not a harness Arc starts | `opencode-desktop-connect` |
 | Want the Claude Code working method on Arc | `claudeish` |
 | Want the Codex working method on Arc | `codexish` |

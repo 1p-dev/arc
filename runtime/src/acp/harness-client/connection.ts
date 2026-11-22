@@ -93,12 +93,19 @@ export class HarnessConnection {
     private readonly channel: AcpChannel,
     /** What the connection is for, in logs: the harness and the pool key's kind, never a value. */
     readonly label: string,
+    /** What the client says it can do beyond files and terminals, which it never serves (`client-capabilities.ts`). */
+    private readonly extraCapabilities: Fields = {},
   ) {}
 
   /** Starts the adapter over `transport` and initializes it; on any failure the adapter is stopped again. */
-  static async open(params: { transport: AcpTransport; launch: AcpLaunch; label: string }): Promise<HarnessConnection> {
+  static async open(params: {
+    transport: AcpTransport;
+    launch: AcpLaunch;
+    label: string;
+    clientCapabilities?: Fields;
+  }): Promise<HarnessConnection> {
     const channel = await params.transport.open(params.launch);
-    const connection = new HarnessConnection(channel, params.label);
+    const connection = new HarnessConnection(channel, params.label, params.clientCapabilities);
     try {
       await connection.start();
       return connection;
@@ -131,7 +138,11 @@ export class HarnessConnection {
       () =>
         this.request<Fields>("initialize", {
           protocolVersion: PROTOCOL_VERSION,
-          clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+          clientCapabilities: {
+            ...this.extraCapabilities,
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false,
+          },
           clientInfo: { name: "arc", version: VERSION },
         }),
       { timeoutMs: INITIALIZE_TIMEOUT_MS, label: `${this.label} initialize` },
@@ -179,6 +190,11 @@ export class HarnessConnection {
   /** The key-file verbs of the stream the adapter runs on, on a paired computer; none on this instance. */
   get keyFiles(): AcpChannelKeyFiles | undefined {
     return this.channel.keyFiles;
+  }
+
+  /** The relay socket's path on the process's machine, when its launch asked for one (`AcpLaunch.relay`). */
+  get relayPath(): string | undefined {
+    return this.channel.relayPath;
   }
 
   /** The adapter's `agentCapabilities`, as it stated them. */

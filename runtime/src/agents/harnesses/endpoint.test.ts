@@ -83,10 +83,10 @@ describe("a routed Claude Code's models", () => {
   });
 });
 
-// Kimi Code, OpenCode and Pi bring no model list of their own for a provider they are given: their settings list the
-// served models by the qualified ids the OpenAI surface takes. What each lists, read off the real binaries behind a
-// stand-in endpoint on a runner (2026-11-18): Kimi Code its config's model keys (`kimi/k3`), OpenCode and Pi their
-// provider's name first (`arc/kimi/k3`). Arc names the same models by their bare ids (`harnessModelIdFor`).
+// Kimi Code and OpenCode bring no model list of their own for a provider they are given: their settings list the served
+// models by the qualified ids the OpenAI surface takes. What each lists, read off the real binaries behind a stand-in
+// endpoint on a runner (2026-11-18): Kimi Code its config's model keys (`kimi/k3`), OpenCode its provider's name first
+// (`arc/kimi/k3`). Arc names the same models by their bare ids (`harnessModelIdFor`).
 const QUALIFIED = {
   token: "ek_test", // secret-scan-ok: a test fixture
   endpoints: { openai: "http://127.0.0.1:1/proxy/openai/v1" },
@@ -100,9 +100,9 @@ const QUALIFIED = {
   },
 };
 
-describe("a routed Kimi Code, OpenCode and Pi's models", () => {
+describe("a routed Kimi Code and OpenCode's models", () => {
   it("are set by the names each knows the served models by, and read back into Arc's bare ids", () => {
-    const named = { kimi: "kimi/k3", opencode: "arc/kimi/k3", pi: "arc/kimi/k3" } as const;
+    const named = { kimi: "kimi/k3", opencode: "arc/kimi/k3" } as const;
     for (const [harness, name] of Object.entries(named)) {
       expect(harnessEndpointModelValue(harness, QUALIFIED, "k3")).toBe(name);
       expect(harnessEndpointArcModelName(harness, QUALIFIED, name)).toBe("k3");
@@ -113,7 +113,7 @@ describe("a routed Kimi Code, OpenCode and Pi's models", () => {
   });
 
   it("each speak to the OpenAI surface, with the key in the variable their settings name and never in a value", () => {
-    for (const harness of ["kimi", "opencode", "pi"]) {
+    for (const harness of ["kimi", "opencode"]) {
       const spawn = harnessEndpointSpawn(harness, QUALIFIED);
       expect(spawn?.environment.P1_SEAT_KEY).toBe(QUALIFIED.token);
       const others = Object.entries(spawn?.environment ?? {}).filter(([name]) => name !== "P1_SEAT_KEY");

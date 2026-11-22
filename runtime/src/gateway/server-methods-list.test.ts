@@ -36,6 +36,7 @@ const ADVERTISED = [
   "agent.examplePrompts",
   "agent.forge.commit",
   "agent.harness.get",
+  "agent.harness.models",
   "agent.harness.set",
   "agent.identity.get",
   "agent.profile.update",

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApiKey, mintApiKeyId } from "../gateway/api-keys-store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
@@ -15,16 +16,20 @@ import {
   resetHarnessSessionCredentialsForTests,
   revokeHarnessSessionCredential,
 } from "./harness-session/credential.js";
-import { mcpHttpHandler, resetMcpRateLimitsForTests } from "./http-route.js";
+import { connectHarnessSession } from "./harness-session/in-process.test-helpers.js";
+import { mcpHttpHandler } from "./http-route.js";
 import { harnessSessionInstructions } from "./instructions.js";
+import { resetMcpRateLimitsForTests } from "./request-budget.js";
 
 /**
- * `/mcp` for a harness session Player One started, over real HTTP with the
- * real MCP client (`harness-session/`). The delivery itself and the session's
+ * Arc's MCP for a harness session Player One started, answered inside the
+ * gateway (`harness-session/in-process.ts`) with the real MCP client joined to
+ * it as the bridge's relay joins it. The delivery itself and the session's
  * standing are doubled: they have tests of their own
  * (`gateway/server-methods/chat.harness-session-report.test.ts`,
- * `harness-session/standing.test.ts`). This file is about who gets in with a
- * session's credential, what it sees, and where its one tool sends.
+ * `harness-session/standing.test.ts`). This file is about what a session
+ * sees, where its one tool sends, its budgets, and that its credential opens
+ * nothing over HTTP, where it never goes.
  */
 
 const dispatch = vi.hoisted(() => vi.fn());
@@ -99,24 +104,30 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
+/** Mints the session's credential, and answers its token, which only the HTTP refusals below ever present. */
 function sessionToken(): string {
-  ensureHarnessSessionCredential({ sessionKey: SESSION, starterSessionKey: STARTER, agent: "claude", url: origin });
+  ensureHarnessSessionCredential({ sessionKey: SESSION, starterSessionKey: STARTER, agent: "claude" });
   return readHarnessSessionMcpAccess(SESSION)?.token ?? "";
 }
 
-async function connect(token: string): Promise<Client> {
-  const client = new Client({ name: "harness-session-test", version: "1.0.0" });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
-      requestInit: { headers: { Authorization: `Bearer ${token}` } },
-    }),
-  );
-  return client;
+/** The session's MCP inside the gateway, its credential minted first. */
+async function connect(sessionKey = SESSION, starterSessionKey: string | null = STARTER): Promise<Client> {
+  ensureHarnessSessionCredential({
+    sessionKey,
+    ...(starterSessionKey ? { starterSessionKey } : {}),
+    agent: sessionKey.split(":")[1] ?? "claude",
+  });
+  return await connectHarnessSession(sessionKey);
 }
 
-function mintFor(sessionKey: string, starterSessionKey = STARTER): string {
-  ensureHarnessSessionCredential({ sessionKey, starterSessionKey, agent: "claude", url: origin });
-  return readHarnessSessionMcpAccess(sessionKey)?.token ?? "";
+/** A key's MCP over HTTP. */
+async function connectKey(token: string): Promise<Client> {
+  const client = new Client({ name: "harness-session-test", version: "1.0.0" });
+  const transport: Transport = new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
+    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  await client.connect(transport);
+  return client;
 }
 
 /** One `initialize` POST, through node:http so a case can set any header, `Host` included. */
@@ -154,27 +165,26 @@ async function initialize(token: string, headers: Record<string, string> = {}): 
 }
 
 describe("a harness session's credential on /mcp", () => {
-  it("sees manager_respond, journal, lock, teammate_send, context_search and mcp_servers and nothing else, and is told what they are for", async () => {
-    const client = await connect(sessionToken());
+  it("sees manager_respond, journal, lock, context_search and mcp_servers and nothing else, and is told what they are for", async () => {
+    const client = await connect();
     const { tools } = await client.listTools();
 
     expect(tools.map((tool) => tool.name)).toEqual([
       "manager_respond",
       "journal",
       "lock",
-      "teammate_send",
       "context_search",
       "mcp_servers",
     ]);
     // Its own MCP servers: what to do, a name, a server and a reason, and never an agent to act for.
-    expect(Object.keys(tools[5]?.inputSchema.properties ?? {}).toSorted()).toEqual([
+    expect(Object.keys(tools[4]?.inputSchema.properties ?? {}).toSorted()).toEqual([
       "action",
       "name",
       "reason",
       "server",
     ]);
     // The search's arguments are the agent tool's own, without the defaults actions, public chats or attach.
-    const searchProperties = (tools[4]?.inputSchema.properties ?? {}) as Record<string, { enum?: unknown }>;
+    const searchProperties = (tools[3]?.inputSchema.properties ?? {}) as Record<string, { enum?: unknown }>;
     expect(Object.keys(searchProperties)).toEqual(
       expect.arrayContaining(["brief", "query", "keywords", "sources", "raw", "source", "path", "lines"]),
     );
@@ -190,21 +200,15 @@ describe("a harness session's credential on /mcp", () => {
     const lockProperties = (tools[2]?.inputSchema.properties ?? {}) as Record<string, { enum?: unknown }>;
     expect(lockProperties.action?.enum).toEqual(["claim", "wait", "release", "status"]);
     expect(Object.keys(lockProperties)).not.toContain("on_expire");
-    // The message to another session names its target by key or by label, and takes no agent, no instance and no action.
-    expect(Object.keys(tools[3]?.inputSchema.properties ?? {}).toSorted()).toEqual([
-      "id",
-      "label",
-      "message",
-      "replyTo",
-      "sessionKey",
-    ]);
+    // It messages others with its agent's own `teammate`, served by policy beside these (`session-agent-tools.ts`).
+    expect(tools.map((tool) => tool.name)).not.toContain("teammate_send");
     expect(client.getInstructions()).toBe(harnessSessionInstructions());
     await client.close();
     expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("cannot call a key's tools", async () => {
-    const client = await connect(sessionToken());
+    const client = await connect();
     const result = await client.callTool({ name: "chat_send", arguments: { chat: STARTER, message: "hi" } });
 
     expect(result.isError).toBe(true);
@@ -215,7 +219,7 @@ describe("a harness session's credential on /mcp", () => {
   });
 
   it("sends to the starter it was bound to, whatever the call names", async () => {
-    const client = await connect(sessionToken());
+    const client = await connect();
     const result = await client.callTool({
       name: "manager_respond",
       arguments: { message: "done", chat: "agent:main:aa:elsewhere" },
@@ -235,7 +239,7 @@ describe("a harness session's credential on /mcp", () => {
   it("runs context_search as its own harness agent, in its own session", async () => {
     const starter = "agent:coder:main";
     const session = "agent:claude:acp:search";
-    const client = await connect(mintFor(session, starter));
+    const client = await connect(session, starter);
     const result = await client.callTool({
       name: "context_search",
       arguments: { query: "where the seat key is checked" },
@@ -249,9 +253,7 @@ describe("a harness session's credential on /mcp", () => {
   });
 
   it("refuses manager_respond plainly for a chat nobody started, and reports nothing", async () => {
-    const opened = "agent:claude:acp:opened";
-    ensureHarnessSessionCredential({ sessionKey: opened, agent: "claude", url: origin });
-    const client = await connect(readHarnessSessionMcpAccess(opened)?.token ?? "");
+    const client = await connect("agent:claude:acp:opened", null);
     const result = await client.callTool({ name: "manager_respond", arguments: { message: "Done." } });
     await client.close();
 
@@ -267,45 +269,42 @@ describe("a harness session's credential on /mcp", () => {
       scopes: ["mcp.read", "mcp.chat", "mcp.decide", "mcp.notify", "mcp.memory", "mcp.owner"],
       contactId: "contact_laptop",
     });
-    const client = await connect(token);
+    const client = await connectKey(token);
     const { tools } = await client.listTools();
 
     expect(tools.map((tool) => tool.name)).not.toContain("manager_respond");
     await client.close();
   });
 
-  it("is refused once revoked, without counting as a guess against the address", async () => {
-    const token = sessionToken(); // secret-scan-ok: a test credential
+  it("has no Arc MCP once revoked, and the door is never reached", async () => {
+    const client = await connect();
     revokeHarnessSessionCredential(SESSION);
-
-    for (let attempt = 0; attempt <= MCP_BUDGET.failedAuthPerAddress + 2; attempt += 1) {
-      expect(await initialize(token)).toBe(401);
-    }
+    await expect(client.listTools()).rejects.toThrow("This session has no Player One MCP now.");
+    expect(report).not.toHaveBeenCalled();
   });
 
-  // Kimi Code and OpenCode send it as an HTTP server's header, Pi from its own MCP config: the same `Bearer` header,
-  // the same door, refused the moment the session ends.
-  it.each(["kimi", "opencode", "pi"])(
-    "takes a %s session's credential in the header Arc gives it, and refuses it once the session ended",
+  // Every harness reaches the same door through its bridge (Codex, Kimi Code, OpenCode, Gemini CLI) or inside its ACP
+  // connection (Claude Code): answered as its own session, and as none the moment the session ends.
+  it.each(["codex", "kimi", "opencode", "gemini"])(
+    "answers a %s session as itself, and as none once the session ended",
     async (agent) => {
-      const sessionKey = `agent:${agent}:acp:route`;
-      ensureHarnessSessionCredential({ sessionKey, starterSessionKey: STARTER, agent, url: origin });
-      const token = readHarnessSessionMcpAccess(sessionKey)?.token ?? ""; // secret-scan-ok: a test credential
-      const client = await connect(token);
+      const sessionKey = `agent:${agent}:acp:door`;
+      const client = await connect(sessionKey);
       expect((await client.listTools()).tools.map((tool) => tool.name)).toContain("manager_respond");
-      await client.close();
       revokeHarnessSessionCredential(sessionKey);
-      expect(await initialize(token)).toBe(401);
+      await expect(client.listTools()).rejects.toThrow("This session has no Player One MCP now.");
     },
   );
 
-  it("counts a session token nobody minted as a failed authentication, and never holds a live one back", async () => {
-    const live = sessionToken(); // secret-scan-ok: a test credential
-    for (let attempt = 0; attempt < MCP_BUDGET.failedAuthPerAddress; attempt += 1) {
-      expect(await initialize("eh_not-one-this-process-minted")).toBe(401);
-    }
-    expect(await initialize("eh_not-one-this-process-minted")).toBe(429);
-    expect(await initialize(live)).toBe(200);
+  // The credential never leaves the gateway, so nothing legitimate presents it over HTTP; one that leaked is refused
+  // there like any unknown key, live as it is, from loopback or anywhere.
+  it.each([
+    ["from this machine, directly", {}],
+    ["through a proxy that names a client", { "x-forwarded-for": "203.0.113.7" }],
+    ["to a public host name", { host: "player-one.example.com" }],
+  ])("is refused over HTTP %s, live as it is", async (_how, headers) => {
+    expect(await initialize(sessionToken(), headers)).toBe(401);
+    expect(report).not.toHaveBeenCalled();
   });
 
   it("answers an unknown session token with the same 401 as an unknown key", async () => {
@@ -313,37 +312,9 @@ describe("a harness session's credential on /mcp", () => {
     expect(statuses).toEqual([401, 401]);
   });
 
-  it.each([
-    ["a proxy names a client", { "x-forwarded-for": "203.0.113.7" }],
-    ["a proxy names the scheme", { "x-forwarded-proto": "https" }],
-    ["the standard forwarding header", { forwarded: "for=203.0.113.7" }],
-    ["the host is not this machine", { host: "player-one.example.com" }],
-    ["a proxy names itself", { via: "1.1 nginx" }],
-    ["a CDN names the client", { "cf-connecting-ip": "203.0.113.7" }],
-  ])("is refused, live as it is, when %s", async (_label, headers) => {
-    const token = sessionToken(); // secret-scan-ok: a test credential
-
-    expect(await initialize(token, headers)).toBe(401);
-    expect(await initialize(token)).toBe(200);
-  });
-
-  it("never locks a key out, however many session tokens nobody minted are tried", async () => {
-    for (let attempt = 0; attempt <= MCP_BUDGET.failedAuthPerAddress; attempt += 1) {
-      await initialize("eh_not-one-this-process-minted");
-    }
-    const { token } = createApiKey({
-      id: mintApiKeyId(),
-      name: "Claude Code (laptop)",
-      scopes: ["mcp.read"],
-      contactId: "contact_laptop",
-    });
-
-    expect(await initialize(token)).toBe(200);
-  });
-
   it("shares one manager_respond budget among every session one starter runs", async () => {
     const sessions = ["agent:claude:acp:a", "agent:claude:acp:b", "agent:claude:acp:c"];
-    const clients = await Promise.all(sessions.map(async (session) => await connect(mintFor(session))));
+    const clients = await Promise.all(sessions.map(async (session) => await connect(session)));
     const results: boolean[] = [];
     for (let call = 0; call < MCP_BUDGET.managerRespondPerStarter; call += 1) {
       const client = clients[call % 2];

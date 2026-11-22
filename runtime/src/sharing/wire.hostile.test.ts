@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createA2aTestKeys } from "../a2a/a2a.test-helpers.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../sessions/team-chat.js";
 import { readShareAnnounce, readShareAskBody, readShareFetch, readShareMessage, readShareRosterVerb } from "./wire.js";
 
 const keys = createA2aTestKeys();
@@ -71,7 +72,14 @@ describe("member bodies", () => {
 
   it("refuses a chain hop past the limit as hop_limit", () => {
     expect(
-      readShareMessage({ v: 1, messageId, text: "hi", chain: { id: "c", hop: 101 }, rosterNumber: 1, sentAt: 1 }),
+      readShareMessage({
+        v: 1,
+        messageId,
+        text: "hi",
+        chain: { id: "c", hop: TEAM_CHAT_MAX_CAUSAL_HOPS + 1 },
+        rosterNumber: 1,
+        sentAt: 1,
+      }),
     ).toEqual({ ok: false, reason: "hop_limit" });
     expect(readShareMessage({ v: 1, messageId, text: "hi", chain, rosterNumber: 1, sentAt: 1 })).toMatchObject({
       ok: true,

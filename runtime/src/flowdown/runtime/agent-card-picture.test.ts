@@ -1,9 +1,10 @@
 /**
  * An agent's picture on its contact card (operator ruling, 2026-10-27): always
- * re-encoded on the way in, kept under the card's own key, filed with who
- * chose it, and gone with the card. A built-in picture follows its asset and
- * never over the operator's choice. Real store, in-memory orchestration
- * database, temporary state dir, real sharp.
+ * re-encoded on the way in, at full size as WebP (`agents/avatar-sizes.ts`),
+ * kept under the card's own key, filed with who chose it, and gone with the
+ * card. A built-in picture follows its asset, and is made again when the card
+ * records an older encoding, and never over the operator's choice. Real store,
+ * in-memory orchestration database, temporary state dir, real sharp.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -11,8 +12,15 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useAgentCardStoreForTests } from "../../../test/helpers/agent-cards.js";
 import { findA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
+import { AGENT_PICTURE_ENCODING, AGENT_PICTURE_MAX_EDGE } from "../../agents/avatar-sizes.js";
 import { registerContactsGateway } from "../../gateway/player-one-registrations/runtime/contactsGateway.js";
-import { agentPictureDigest, readAgentCardName } from "./agent-card-names.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
+import {
+  agentCardPictureEncodingOf,
+  agentPictureDigest,
+  AGENT_CARD_PICTURE_ENCODING_KEY,
+  readAgentCardName,
+} from "./agent-card-names.js";
 import { setAgentCardPicture, syncBuiltinAgentCardPicture } from "./agent-card-picture.js";
 import { deleteAgentCard, ensureAgentCard } from "./agent-card.js";
 import { contactAvatarKey } from "./contact-avatar-key.js";
@@ -57,12 +65,21 @@ function storedBytes(agentId: string): Buffer | null {
   return found ? fs.readFileSync(found.filePath) : null;
 }
 
-function isPng(bytes: Buffer | null): boolean {
-  return Boolean(bytes) && bytes!.subarray(0, 8).equals(ONE_PIXEL_PNG.subarray(0, 8));
+function isWebp(bytes: Buffer | null): boolean {
+  return Boolean(bytes) && bytes!.toString("latin1", 0, 4) === "RIFF" && bytes!.toString("latin1", 8, 12) === "WEBP";
+}
+
+/** The card as a build before the encoding number existed left it: no `pictureEncoding`. */
+function recordNoEncoding(contactId: string): void {
+  const metadata = { ...getContact(contactId)?.metadata };
+  delete metadata[AGENT_CARD_PICTURE_ENCODING_KEY];
+  getOrchestrationDb()
+    .prepare("UPDATE contacts SET metadata = ? WHERE id = ?")
+    .run(JSON.stringify(metadata), contactId);
 }
 
 describe("setting an agent's picture", () => {
-  it("re-encodes it to a bounded PNG under the card's own key, and the card names it", async () => {
+  it("re-encodes it to WebP under the card's own key, and the card names it and how it was made", async () => {
     const card = ensureAgentCard({ agentId: "main", name: "Tester" });
     const big = await solid("#4f46e5", 600);
 
@@ -71,14 +88,45 @@ describe("setting an agent's picture", () => {
     expect(result.ok).toBe(true);
     const sharp = (await import("sharp")).default;
     const stored = storedBytes("main");
-    expect(isPng(stored)).toBe(true);
-    expect((await sharp(stored!).metadata()).width).toBe(250);
+    expect(isWebp(stored)).toBe(true);
+    // Under the full-size bound, so a 600 px picture stays 600: never enlarged, never cut to 250.
+    expect((await sharp(stored!).metadata()).width).toBe(600);
     expect(getContact(card.id)).toMatchObject({
       avatarSource: "operator",
       avatarRef: result.ok ? result.avatarRef : "",
-      metadata: { pictureDigest: agentPictureDigest(big) },
+      metadata: { pictureDigest: agentPictureDigest(big), pictureEncoding: AGENT_PICTURE_ENCODING },
     });
     expect(result.ok && result.avatarRef).toMatch(new RegExp(`^/__avatars__/shared/${contactAvatarKey(card.id)}\\?v=`));
+  });
+
+  it("keeps a big picture at the full-size bound on its long edge, and no bigger", async () => {
+    ensureAgentCard({ agentId: "main", name: "Tester" });
+    const sharp = (await import("sharp")).default;
+    const wide = await sharp({ create: { width: 2000, height: 1500, channels: 3, background: "#0f766e" } })
+      .png()
+      .toBuffer();
+
+    expect((await setAgentCardPicture({ agentId: "main", bytes: wide, source: "operator" })).ok).toBe(true);
+
+    const meta = await sharp(storedBytes("main")!).metadata();
+    expect(meta.format).toBe("webp");
+    expect(meta.width).toBe(AGENT_PICTURE_MAX_EDGE);
+    expect(meta.height).toBe(768);
+  });
+
+  it("replaces an older picture's file, so the 250 px PNG an earlier build kept is never served beside it", async () => {
+    const card = ensureAgentCard({ agentId: "main", name: "Tester" });
+    const key = contactAvatarKey(card.id);
+    const oldFile = path.join(stateDir, "a2a", "shared-avatars", `${key}.png`);
+    fs.mkdirSync(path.dirname(oldFile), { recursive: true });
+    fs.writeFileSync(oldFile, await solid("#111111", 250));
+
+    expect((await setAgentCardPicture({ agentId: "main", bytes: await solid("#eeeeee"), source: "operator" })).ok).toBe(
+      true,
+    );
+
+    expect(fs.existsSync(oldFile)).toBe(false);
+    expect(findA2aSharedAvatar(key)?.contentType).toBe("image/webp");
   });
 
   it("drops the payload of a polyglot: only the re-encoded picture is kept", async () => {
@@ -90,7 +138,7 @@ describe("setting an agent's picture", () => {
 
     expect(result.ok).toBe(true);
     const stored = storedBytes("main");
-    expect(isPng(stored)).toBe(true);
+    expect(isWebp(stored)).toBe(true);
     expect(stored!.includes(Buffer.from("<script>"))).toBe(false);
     expect(stored!.length).toBeLessThan(polyglot.length / 10);
   });
@@ -153,6 +201,34 @@ describe("a built-in agent's picture follows its asset", () => {
     const second = findA2aSharedAvatar(contactAvatarKey(readAgentCardName("engram")?.contactId ?? ""));
     // No re-encode, no rewrite: the file is the one the first pass wrote.
     expect(second?.modifiedMs).toBe(first?.modifiedMs);
+  });
+
+  it("makes the picture again, once, when it was made the old way and the asset has not changed", async () => {
+    const card = ensureAgentCard({ agentId: "engram", name: "Engram" });
+    const asset = await solid("#0f766e", 1400);
+    await syncBuiltinAgentCardPicture({ agentId: "engram", asset });
+    // The card as a build before the full-size pictures left it: a 250 px file and no encoding number.
+    recordNoEncoding(card.id);
+    expect(agentCardPictureEncodingOf(getContact(card.id)?.metadata)).toBe(1);
+
+    expect(await syncBuiltinAgentCardPicture({ agentId: "engram", asset })).toBe("set");
+    expect(agentCardPictureEncodingOf(getContact(card.id)?.metadata)).toBe(AGENT_PICTURE_ENCODING);
+    const sharp = (await import("sharp")).default;
+    expect((await sharp(storedBytes("engram")!).metadata()).width).toBe(AGENT_PICTURE_MAX_EDGE);
+
+    expect(await syncBuiltinAgentCardPicture({ agentId: "engram", asset })).toBe("unchanged");
+  });
+
+  it("does not make an operator's picture again, whatever encoding it records", async () => {
+    const card = ensureAgentCard({ agentId: "engram", name: "Engram" });
+    const asset = await solid("#0f766e");
+    await setAgentCardPicture({ agentId: "engram", bytes: asset, source: "operator" });
+    recordNoEncoding(card.id);
+    const before = storedBytes("engram");
+
+    expect(await syncBuiltinAgentCardPicture({ agentId: "engram", asset })).toBe("kept_operator");
+    expect(storedBytes("engram")).toEqual(before);
+    expect(getContact(card.id)?.avatarSource).toBe("operator");
   });
 
   it("replaces the platform's picture when the asset changes", async () => {

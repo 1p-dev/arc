@@ -1,0 +1,268 @@
+import { useContext, useEffect, useId, useMemo, useState } from "react";
+import { Plus } from "lucide-react";
+import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import { ModelPickerModal } from "@/components/ModelPickerModal";
+import { SectionCount, SectionHeader } from "@/components/SectionHeader";
+import { SegmentedFilter } from "@/components/SegmentedFilter";
+import { ApplyDiscardBar } from "@/components/settings/ApplyDiscardBar";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { GatewayContext } from "@/gateway/store";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
+import { harnessSettingsDraft, harnessSettingsPatch } from "@/lib/harness-agent-features";
+import { harnessChangeTightens, HARNESS_RESTART_NOTE } from "@/lib/harness-tightens";
+import type { AgentHarness } from "@/lib/harness-agents";
+import { harnessModelLabel } from "@/lib/harness-model-label";
+import { modelChoiceOf, offeredRefs } from "@/lib/harness-model-choices";
+import { UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
+import { useConnectedModels } from "@/monitors/hooks";
+import { agentsMonitor } from "@/monitors/instances";
+import { useHarnessChoices } from "./use-harness-choices";
+
+type ModelDraft = Pick<AgentHarness, "account" | "model" | "models">;
+
+/** One setting: its label above its control on a phone, beside it from `sm` up. */
+const ROW = "grid gap-1.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-6";
+
+const draftOf = (harness: AgentHarness): ModelDraft => ({
+  account: harness.account,
+  model: harness.model,
+  models: [...harness.models],
+});
+
+/**
+ * Settings > Model on a harness agent's page: the account its sessions draw on,
+ * the default model (empty is Automatic) and the models its chats may use. The
+ * models are the ones the chosen account offers it (`agent.harness.get`'s
+ * `choices.models`, from the function the chat's own model picker reads), so
+ * the pickers here and the one in a chat list the same models. A change is held
+ * as a draft and shown with Apply and Discard; Apply sends only what changed
+ * through `agent.harness.set`, the check the `harness_agent_update` tool shares
+ * (`ui-agents` skill), and a refusal is said in the runtime's words with the
+ * draft kept.
+ */
+export function HarnessModelSection({ agentId, harness }: { agentId: string; harness: AgentHarness }) {
+  const gw = useContext(GatewayContext);
+  const { models: catalogue, providers } = useConnectedModels();
+  const { choices, loading } = useHarnessChoices(agentId, harness);
+  const showSkeleton = useDelayedTrue(loading && !choices, LOADER_DELAY_MS);
+  const [draft, setDraft] = useState<ModelDraft>(() => draftOf(harness));
+  const [picker, setPicker] = useState<"default" | "add" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const ids = useId();
+  const accountHint = `${ids}-account`;
+
+  // What is saved moved (a save landed, or another page changed it): the draft starts again from it.
+  const savedKey = JSON.stringify(draftOf(harness));
+  useEffect(() => setDraft(JSON.parse(savedKey) as ModelDraft), [savedKey]);
+
+  const offered = useMemo(() => offeredRefs(draft.account, choices), [draft.account, choices]);
+  const known = choices !== null;
+  const label = (ref: string) => harnessModelLabel(ref, catalogue);
+  const notOffered = (ref: string) => known && !offered.includes(ref);
+
+  const patch = harnessSettingsPatch(harness, { ...harnessSettingsDraft(harness), ...draft });
+  const after = { ...harness, ...draft };
+  const restarts = patch !== null && harnessChangeTightens(harness, after);
+  const automatic = choices?.models.automatic;
+
+  const apply = async () => {
+    if (!gw || !patch) return;
+    setSaving(true);
+    try {
+      const res = await gw.request("agent.harness.set", { agentId, harness: patch });
+      if (!res.ok) {
+        const refusal = (res.payload as { message?: string } | undefined)?.message ?? res.error?.message;
+        throw new Error(refusal ?? "The settings were not saved.");
+      }
+      agentsMonitor.refresh();
+      toast.success("Model settings saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const unchosen = offered.filter((ref) => !draft.models.includes(ref));
+
+  return (
+    <section
+      aria-labelledby="agent-harness-model-heading"
+      data-agent-harness={harness.id}
+      data-harness-part="model"
+      className="space-y-5"
+    >
+      <SectionHeader
+        headingId="agent-harness-model-heading"
+        title="Model"
+        // Models chosen, or, with none chosen (which means any), how many the account offers: never "0 models it may use".
+        count={
+          draft.models.length > 0 ? (
+            <SectionCount value={draft.models.length} label={draft.models.length === 1 ? "model it may use" : "models it may use"} />
+          ) : known ? (
+            <SectionCount value={offered.length} label={offered.length === 1 ? "model offered" : "models offered"} />
+          ) : undefined
+        }
+        description="What its chats run on. A chat can switch to any of the models it may use from its model picker."
+      />
+
+      <div className="max-w-3xl space-y-5">
+        <div className={ROW}>
+          <span className="text-sm font-medium text-foreground">Account</span>
+          <div className="space-y-1.5">
+            <SegmentedFilter
+              label="Account"
+              value={draft.account}
+              onChange={(account) => setDraft((current) => ({ ...current, account }))}
+              describedBy={accountHint}
+              options={[
+                { value: "arc", label: "Arc's accounts" },
+                { value: "own", label: "Its own sign-in" },
+              ]}
+            />
+            <p id={accountHint} className="text-sm text-muted-foreground">
+              {draft.account === "arc"
+                ? `Its sessions go through Arc's own ${harness.displayName} accounts, or fail saying why. `
+                : `Its sessions use ${harness.displayName}'s own sign-in, even when Arc holds an account for it. `}
+              <Link to="/admin/harnesses" className="underline underline-offset-2 hover:text-foreground">
+                Manage accounts
+              </Link>
+            </p>
+          </div>
+        </div>
+
+        <div className={ROW}>
+          <span className="text-sm font-medium text-foreground">Default model</span>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 max-w-full justify-start text-xs"
+                aria-label={`Default model: ${draft.model ? label(draft.model) : "Automatic"}. Change`}
+                aria-haspopup="dialog"
+                disabled={!known || saving}
+                onClick={() => setPicker("default")}
+              >
+                <span className="truncate">{draft.model ? label(draft.model) : "Automatic"}</span>
+              </Button>
+              {draft.model === null && automatic && draft.account === harness.account ? (
+                <span className="text-sm text-muted-foreground">Automatic now means {label(automatic)}</span>
+              ) : null}
+            </div>
+            {draft.model && notOffered(draft.model) ? (
+              <p className="text-sm text-muted-foreground" data-not-offered="default">
+                {draft.account === "arc" ? "Arc's accounts do" : "Its own sign-in does"} not offer {label(draft.model)}.
+                Choose another model, or Automatic.
+              </p>
+            ) : null}
+          </div>
+        </div>
+
+        <div className={ROW}>
+          <span className="text-sm font-medium text-foreground">Models its chats may use</span>
+          <div className="space-y-2">
+            {draft.models.length > 0 ? (
+              <ul className="divide-y divide-border rounded-xl bg-card shadow-surface" aria-label="Models its chats may use">
+                {draft.models.map((ref) => (
+                  <li
+                    key={ref}
+                    className={`flex items-center gap-3 px-3 py-2 text-sm ${notOffered(ref) ? UNAVAILABLE_CONFIG_ROW_CLASSES : ""}`}
+                    data-not-offered={notOffered(ref) ? "true" : undefined}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{label(ref)}</span>
+                      {notOffered(ref) ? (
+                        <span className="block text-xs">
+                          {draft.account === "arc" ? "Arc's accounts do" : "Its own sign-in does"} not offer it.
+                        </span>
+                      ) : null}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs"
+                      aria-label={`Remove ${label(ref)}`}
+                      disabled={saving}
+                      onClick={() =>
+                        setDraft((current) => ({ ...current, models: current.models.filter((item) => item !== ref) }))
+                      }
+                    >
+                      Remove
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : showSkeleton ? (
+              <Skeleton className="h-9 w-full rounded-xl" />
+            ) : (
+              <p className="text-sm text-muted-foreground" data-any-model="true">
+                {known
+                  ? `Any model its account offers: ${offered.length} ${offered.length === 1 ? "model" : "models"}.`
+                  : "Any model its account offers."}
+              </p>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 text-xs"
+              disabled={!known || saving || unchosen.length === 0}
+              onClick={() => setPicker("add")}
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Add model
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {!loading && !known ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          The models its account offers could not be read, so none can be chosen now.
+        </p>
+      ) : null}
+
+      {patch ? (
+        <ApplyDiscardBar
+          onApply={() => void apply()}
+          onDiscard={() => setDraft(draftOf(harness))}
+          saving={saving}
+          note={restarts ? HARNESS_RESTART_NOTE : undefined}
+        />
+      ) : null}
+
+      {picker === "default" ? (
+        <ModelPickerModal
+          models={offered.map((ref) => modelChoiceOf(ref, catalogue))}
+          connectedProviders={providers}
+          currentModel={draft.model ?? undefined}
+          onSelect={(model) => {
+            setDraft((current) => ({ ...current, model }));
+            setPicker(null);
+          }}
+          onClear={() => {
+            setDraft((current) => ({ ...current, model: null }));
+            setPicker(null);
+          }}
+          onClose={() => setPicker(null)}
+        />
+      ) : null}
+      {picker === "add" ? (
+        <ModelPickerModal
+          models={unchosen.map((ref) => modelChoiceOf(ref, catalogue))}
+          connectedProviders={providers}
+          onSelect={(model) => {
+            setDraft((current) => ({ ...current, models: [...current.models, model] }));
+            setPicker(null);
+          }}
+          onClose={() => setPicker(null)}
+        />
+      ) : null}
+    </section>
+  );
+}

@@ -6,10 +6,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CLAUDE_HARNESS,
   CODEX_HARNESS,
+  GEMINI_HARNESS,
+  HARNESS_ARC_MCP_RELAY_ENV,
   type HarnessDefinition,
   KIMI_HARNESS,
   OPENCODE_HARNESS,
-  PI_HARNESS,
 } from "../../canon/harnesses/index.js";
 import {
   ensureHarnessSessionCredential,
@@ -22,6 +23,7 @@ import {
 } from "../../seat-keys/harness-session-registry.js";
 import type { AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
 import { decodeHarnessHandle } from "./handle.js";
+import type { HarnessOwnTurnEnd } from "./own-turn.js";
 import { ArcHarnessRuntime } from "./runtime.js";
 
 const FAKE_AGENT = path.join(path.dirname(fileURLToPath(import.meta.url)), "test-fixtures", "fake-acp-agent.mjs");
@@ -47,13 +49,39 @@ function withFakeCommand(definition: HarnessDefinition, extra = ""): HarnessDefi
 
 const ownLogins: string[] = [];
 
+type OwnTurnRecord = { sessionKey: string; events: AcpRuntimeEvent[]; end?: HarnessOwnTurnEnd };
+const ownTurns: OwnTurnRecord[] = [];
+type SubagentRecord = {
+  params: Record<string, unknown>;
+  messages: string[];
+  events: AcpRuntimeEvent[];
+  statuses: string[];
+};
+const subagentRecords: SubagentRecord[] = [];
+
 function makeRuntime(definitions: Record<string, HarnessDefinition>, cancelGraceMs = 400): ArcHarnessRuntime {
   return new ArcHarnessRuntime({
+    subagents: (params) => {
+      const record: SubagentRecord = { params, messages: [], events: [], statuses: [] };
+      subagentRecords.push(record);
+      return {
+        message: (text) => record.messages.push(text),
+        event: (event) => record.events.push(event),
+        status: (status) => record.statuses.push(status),
+      };
+    },
+    ownTurns: ({ sessionKey }) => {
+      const record: OwnTurnRecord = { sessionKey, events: [] };
+      ownTurns.push(record);
+      return { event: (event) => record.events.push(event), end: (end) => (record.end = end) };
+    },
     definitionOf: (agent) => (agent ? definitions[agent] : undefined),
     prepareOwnLogin: async (definition) => {
       ownLogins.push(definition.id);
     },
     sharedProcessCwd: () => dir,
+    // Arc's MCP door is the gateway's own; a bridged session here asks for no catalogue of it.
+    relayDeps: { catalogue: async () => undefined },
     cancelGraceMs,
     idleMs: 50,
   });
@@ -84,6 +112,8 @@ function alive(pid: number): boolean {
 
 beforeEach(() => {
   ownLogins.length = 0;
+  ownTurns.length = 0;
+  subagentRecords.length = 0;
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-arc-client-"));
   logPath = path.join(dir, "agent.jsonl");
   resetHarnessSessionKeysForTests();
@@ -177,25 +207,24 @@ describe("Arc's ACP client as the arc backend", () => {
     }
   });
 
-  it("names Arc's MCP for Codex as the bridge, its socket and the loopback address, with no credential in the list", async () => {
+  it("names Arc's MCP for Codex as the bridge with its relay socket in its environment, and no credential anywhere", async () => {
     runtime = makeRuntime({ codex: withFakeCommand(CODEX_HARNESS) });
     const sessionKey = "agent:codex:acp:mcp";
     ensureHarnessSessionCredential({
       sessionKey,
       starterSessionKey: "agent:main:main",
       agent: "codex",
-      url: "http://127.0.0.1:18789/mcp",
     });
     await ensureOpen({ sessionKey, agent: "codex", mode: "persistent", cwd: dir });
     const servers = logged("session/new")[0].params.mcpServers as Array<{
       name: string;
       args: string[];
-      env: unknown[];
+      env: Array<{ name: string; value: string }>;
     }>;
     expect(servers).toHaveLength(1);
     expect(servers[0]?.name).toBe("player-one");
-    expect(servers[0]?.args.at(-1)).toBe("http://127.0.0.1:18789/mcp");
-    expect(servers[0]?.env).toEqual([]);
+    expect(servers[0]?.args.slice(0, 2)).toEqual(["--input-type=module", "-e"]);
+    expect(servers[0]?.env.map((variable) => variable.name)).toEqual([HARNESS_ARC_MCP_RELAY_ENV]);
     expect(JSON.stringify(logged())).not.toMatch(/eh_[A-Za-z0-9_-]{20,}/);
   });
 
@@ -218,7 +247,6 @@ describe("Arc's ACP client as the arc backend", () => {
       sessionKey,
       starterSessionKey: "agent:main:main",
       agent: "claude",
-      url: "http://127.0.0.1:18789/mcp",
     });
     const handle = await ensureOpen({ sessionKey, agent: "claude", mode: "persistent", cwd: dir });
     const servers = logged("session/new")[0].params.mcpServers;
@@ -488,7 +516,6 @@ describe("Arc's ACP client as the arc backend", () => {
       sessionKey,
       starterSessionKey: "agent:main:main",
       agent: "claude",
-      url: "http://127.0.0.1:18789/mcp",
     });
     const handle = await ensureOpen({ sessionKey, agent: "claude", mode: "persistent", cwd: dir });
     await turn(handle, "#crash");
@@ -537,7 +564,7 @@ describe("Arc's ACP client as the arc backend", () => {
   });
 
   it("sends the servers the agent selected beside Arc's own, again at a reopen, and a remote one only to a harness that takes HTTP", async () => {
-    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), pi: withFakeCommand(PI_HARNESS) });
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), gemini: withFakeCommand(GEMINI_HARNESS) });
     const selected = [
       {
         name: "files",
@@ -552,7 +579,6 @@ describe("Arc's ACP client as the arc backend", () => {
       sessionKey,
       starterSessionKey: "agent:main:main",
       agent: "claude",
-      url: "http://127.0.0.1:18789/mcp",
     });
     const handle = await ensureOpen({
       sessionKey,
@@ -573,12 +599,132 @@ describe("Arc's ACP client as the arc backend", () => {
     }
 
     await ensureOpen({
-      sessionKey: "agent:pi:acp:selected",
-      agent: "pi",
+      sessionKey: "agent:gemini:acp:selected",
+      agent: "gemini",
       mode: "persistent",
       cwd: dir,
       mcpServers: selected,
     });
     expect(names("session/new")).toEqual(["files"]);
+  });
+});
+
+// Frank, 21 Nov: a Claude Code session woken by another session's message ran a turn Arc never showed. What a session
+// says between Arc's prompts is a turn of its own, recorded; what it replays as it opens again is its history.
+describe("a turn the harness starts on its own", () => {
+  async function waitFor(check: () => boolean): Promise<void> {
+    for (let i = 0; i < 100 && !check(); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
+  it("is recorded from its first text to the end its definition names, with what started it", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:own",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+
+    await turn(handle, "#own-turn");
+    await waitFor(() => ownTurns[0]?.end !== undefined);
+
+    expect(ownTurns).toHaveLength(1);
+    expect(ownTurns[0]?.sessionKey).toBe("agent:claude:acp:own");
+    // The title that came first is a status, and started nothing; the text did.
+    expect(ownTurns[0]?.events).toEqual([
+      { type: "text_delta", text: "Hello back!", stream: "output", tag: "agent_message_chunk" },
+    ]);
+    expect(ownTurns[0]?.end).toEqual({
+      reason: "result",
+      cause: { kind: "peer", from: "claude-fd", name: "claude-fd", body: "Hi there" },
+    });
+  });
+
+  it("ends when Arc's next prompt takes the session, and that prompt's turn is Arc's own", async () => {
+    runtime = makeRuntime({
+      claude: withFakeCommand({ ...CLAUDE_HARNESS, acp: { ...CLAUDE_HARNESS.acp, ownTurns: undefined } }),
+    });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:own2",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+
+    await turn(handle, "#own-turn");
+    await waitFor(() => ownTurns[0] !== undefined);
+    const next = await turn(handle, "hello");
+
+    expect(ownTurns).toHaveLength(1);
+    expect(ownTurns[0]?.end).toEqual({ reason: "prompt" });
+    expect(next.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+  });
+
+  it("is none for the history a session replays as it is loaded again", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--no-resume") });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:loaded",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+      resumeSessionId: "stored-9",
+    });
+
+    await turn(handle, "hello");
+
+    expect(logged("session/load").map((entry) => entry.params.sessionId)).toEqual(["stored-9"]);
+    expect(ownTurns).toEqual([]);
+  });
+});
+
+// Frank, 21 Nov: a harness's subagents "turn up as a list above the chat-input and have corresponding sessions in our
+// system". The client declares the capability only where the definition takes it, and routes each child's updates.
+describe("a harness's own subagents as sessions", () => {
+  it("are declared for a harness whose definition takes them, and kept, with their brief, text and end", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), gemini: withFakeCommand(GEMINI_HARNESS) });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:sub",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    const events = await turn(handle, "#subagent");
+
+    const declared = logged("initialize").map(
+      (entry) => (entry.params.clientCapabilities as Record<string, unknown>).subagents,
+    );
+    expect(declared).toEqual([{}]);
+    expect(subagentRecords).toHaveLength(1);
+    expect(subagentRecords[0]?.params).toMatchObject({
+      parentSessionKey: "agent:claude:acp:sub",
+      harness: "claude",
+      childSessionId: "task-1",
+      title: "Review",
+    });
+    expect(subagentRecords[0]?.messages).toEqual(["Read it."]);
+    expect(subagentRecords[0]?.events).toEqual([
+      { type: "text_delta", text: "Done reading.", stream: "output", tag: "agent_message_chunk" },
+    ]);
+    expect(subagentRecords[0]?.statuses).toEqual(["running", "done"]);
+    // The parent's turn keeps its own: a step for the child, opened by its brief and completed by its report, naming
+    // its session, and the parent's text.
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "tool_call", subagent: true, childSessionId: "task-1", input: "Read it." }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "tool_call", subagent: true, status: "completed", output: "Report." }),
+    );
+    expect(events).not.toContainEqual(expect.objectContaining({ text: "Done reading." }));
+
+    const gemini = await ensureOpen({
+      sessionKey: "agent:gemini:acp:sub",
+      agent: "gemini",
+      mode: "persistent",
+      cwd: dir,
+    });
+    await turn(gemini, "hello");
+    expect(logged("initialize").at(-1)?.params.clientCapabilities).not.toHaveProperty("subagents");
   });
 });

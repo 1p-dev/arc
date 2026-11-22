@@ -366,7 +366,7 @@ export const CronJobSchema = Type.Object(
     agentId: Type.Optional(NonEmptyString),
     sessionKey: Type.Optional(NonEmptyString),
     createdBy: Type.Optional(CronJobCreatedBySchema),
-    // The session that made or last reshaped it, by the runtime's stamp (`cron/maker-stamp.ts`); a patch has no such field.
+    // The session that made or last reshaped it, by the runtime's stamp (`agents/harness-permissions/job-maker.ts`); a patch has no such field.
     makerSessionKey: Type.Optional(NonEmptyString),
     // The operator wrote the job's words. Answered, never taken: the gateway sets it from the caller
     // (`cron/written-by.ts`), so the add and patch params have no such field.
@@ -438,7 +438,7 @@ export const CronJobPatchSchema = Type.Object(
 
 export const CronUpdateParamsSchema = cronIdOrJobIdParams({
   patch: CronJobPatchSchema,
-  // The session making the change, which only the runtime's own backend connection states (`cron/maker-stamp.ts`).
+  // The session making the change, which only the runtime's own backend connection states (`agents/harness-permissions/job-maker.ts`).
   makerSessionKey: Type.Optional(NonEmptyString),
 });
 

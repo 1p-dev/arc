@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fixtureModel } from "../../../test/helpers/models.js";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
@@ -66,6 +67,40 @@ describe("opening a chat with a harness agent", () => {
     });
   });
 
+  // The pick a new chat's first message carries (`sessionOverrides.model`): the route is decided by its provider.
+  it("starts its first session on the model picked for the new chat, when its list has it", async () => {
+    const using = {
+      ...deps(),
+      models: vi.fn(async () => ({
+        agentId: "robin",
+        harness: "claude",
+        models: ["anthropic/claude-opus-4-7", fixtureModel("named-small").ref],
+        source: "agent" as const,
+      })),
+    };
+    const picked = fixtureModel("named-small").ref;
+    expect(await open({ model: picked }, using)).toEqual({ kind: "opened" });
+    expect(using.initialize).toHaveBeenCalledWith(expect.objectContaining({ model: picked }));
+  });
+
+  it("refuses a picked model its list does not have, and starts nothing", async () => {
+    const using = {
+      ...deps(),
+      models: vi.fn(async () => ({
+        agentId: "robin",
+        harness: "claude",
+        models: ["anthropic/claude-opus-4-7"],
+        source: "agent" as const,
+      })),
+    };
+    const other = fixtureModel("api-flagship").ref;
+    expect(await open({ model: other }, using)).toMatchObject({
+      kind: "refused",
+      message: expect.stringContaining(`${other} is not one of the models`),
+    });
+    expect(using.initialize).not.toHaveBeenCalled();
+  });
+
   it("leaves a chat that already has its harness as it is", async () => {
     const using = deps();
     const entry = { sessionId: "s", updatedAt: 1, acp: { agent: "claude" } } as SessionEntry;
@@ -87,6 +122,25 @@ describe("opening a chat with a harness agent", () => {
       message: expect.stringContaining("agent:robin:acp:<id>"),
     });
     expect(await open({ sessionKey: "agent:robin:main" }, using)).toMatchObject({ kind: "refused" });
+    expect(using.initialize).not.toHaveBeenCalled();
+  });
+
+  // Frank, 22 Nov 2026: Pi is no harness any more. An agent stored on it, in a harness chat or any other, starts
+  // nothing and is told why, rather than running as an ordinary agent or failing on an unknown harness.
+  it("starts nothing for an agent whose harness Arc no longer runs, in any chat, and says why", async () => {
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO agent_harness (agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, created_at, updated_at)
+         VALUES ('pip', 'pi', NULL, 'arc', 'folder', 0, NULL, '[]', '[]', '2026-11-21T00:00:00.000Z', '2026-11-21T00:00:00.000Z')`,
+      )
+      .run();
+    const using = deps();
+    for (const sessionKey of ["agent:pip:acp:4f1c", "agent:pip:main", "agent:pip:aa:4f1c"]) {
+      expect(await open({ sessionKey }, using), sessionKey).toMatchObject({
+        kind: "refused",
+        message: expect.stringContaining("which Arc no longer runs as a coding harness"),
+      });
+    }
     expect(using.initialize).not.toHaveBeenCalled();
   });
 

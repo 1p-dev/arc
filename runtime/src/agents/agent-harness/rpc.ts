@@ -3,18 +3,24 @@
  * `agent.harness.get`, what the page shows and may offer, and
  * `agent.harness.set`, a change the operator makes there, through the one
  * check the agent tool uses too (`update.ts`). Both are the operator's own
- * calls: the page is the operator's.
+ * calls: the page is the operator's. `agent.harness.models` is a harness
+ * chat's: the models its composer's picker offers and the one its session
+ * runs (`../harness-chat-model/chat-models.ts`).
  */
 
+import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import { HARNESS_IDS } from "../../canon/harnesses/index.js";
 import { loadConfig } from "../../config/config.js";
 import { normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { listMachines } from "../../machines/store.js";
+import { harnessChatModels } from "../harness-chat-model/chat-models.js";
 import { mcpServerNeedsSecret } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import { harnessHasReadOnly } from "./creation.js";
 import { rosterHarnessOf } from "./execution-kind.js";
-import { getAgentHarness } from "./store.js";
+import { type HarnessOfferedModels, harnessOfferedModels } from "./offered-models.js";
+import { unavailableHarnessNotice } from "./start-target.js";
+import { getAgentHarnessOrUnavailable } from "./store.js";
 import { defaultHarnessUpdateDeps } from "./update-deps.js";
 import { updateHarnessAgent } from "./update.js";
 
@@ -31,17 +37,25 @@ function readAgentId(params: unknown): string {
   return typeof agentId === "string" ? agentId.trim() : "";
 }
 
+function readSessionKey(params: unknown): string {
+  const sessionKey = (params as { sessionKey?: unknown } | undefined)?.sessionKey;
+  return typeof sessionKey === "string" ? sessionKey.trim() : "";
+}
+
 /**
  * What the page may offer for a harness agent's settings: `operatorOnly` marks
  * a server an agent may not give, and `machines` are the computers paired
- * through Sidekick it may run on.
+ * through Sidekick it may run on. The models each account offers an agent
+ * (`models`) are read for one agent, by `agent.harness.get`.
  */
-export function harnessSettingChoices(): {
+export type HarnessSettingChoices = {
   harnesses: string[];
   readOnly: Record<string, boolean>;
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
   machines: string[];
-} {
+};
+
+export function harnessSettingChoices(): HarnessSettingChoices {
   const servers = normalizeConfiguredMcpServers(loadConfig().mcp?.servers);
   return {
     harnesses: [...CREATABLE_HARNESSES],
@@ -57,9 +71,16 @@ export function harnessSettingChoices(): {
 
 export function registerHarnessAgentRpcs(api: Host): void {
   // A harness agent's settings, and what its page may offer.
-  api.registerGatewayMethod("agent.harness.get", ({ params, respond }) => {
+  api.registerGatewayMethod("agent.harness.get", async ({ params, respond }) => {
     const agentId = readAgentId(params);
-    const row = agentId ? getAgentHarness(agentId) : undefined;
+    const row = agentId ? getAgentHarnessOrUnavailable(agentId) : undefined;
+    if (row && "unavailable" in row) {
+      respond(false, {
+        error: "harness_unavailable",
+        message: unavailableHarnessNotice(agentId, row.unavailable),
+      });
+      return;
+    }
     if (!row) {
       respond(false, {
         error: "not_a_harness_agent",
@@ -67,7 +88,29 @@ export function registerHarnessAgentRpcs(api: Host): void {
       });
       return;
     }
-    respond(true, { agentId: row.agentId, harness: rosterHarnessOf(row), choices: harnessSettingChoices() });
+    const models: HarnessOfferedModels = await harnessOfferedModels({ cfg: loadConfig(), row });
+    respond(true, {
+      agentId: row.agentId,
+      harness: rosterHarnessOf(row),
+      choices: { ...harnessSettingChoices(), models },
+    });
+  });
+
+  // A harness chat's models, new or open: what its picker offers and what its session runs.
+  api.registerGatewayMethod("agent.harness.models", async ({ params, respond }) => {
+    const sessionKey = readSessionKey(params);
+    if (!sessionKey) {
+      respond(false, { error: "invalid_params", message: "sessionKey is required." });
+      return;
+    }
+    const cfg = loadConfig();
+    const entry = readAcpSessionEntry({ sessionKey, cfg })?.entry;
+    const models = await harnessChatModels({ cfg, sessionKey, ...(entry ? { entry } : {}) });
+    if (!models) {
+      respond(false, { error: "not_a_harness_chat", message: "That chat runs on no coding harness." });
+      return;
+    }
+    respond(true, models);
   });
 
   // Change a harness agent's settings, by the check the agent tool uses too.

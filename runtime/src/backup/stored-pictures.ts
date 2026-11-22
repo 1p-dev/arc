@@ -122,14 +122,18 @@ export async function rememberStoredPictureForUndo(ctx: Pick<ApplyContext, "fsUn
 /**
  * File picture bytes from a backup under `key`, re-encoded. The stored path
  * (`a2aSharedAvatarPath`) when it was filed; null when the bytes are not an
- * image the store keeps, or the store refused the write.
+ * image the store keeps, or the store refused the write. `maxEdge` is the
+ * encoder's bound: the peer size unless the picture is a local agent's own
+ * (`AGENT_PICTURE_MAX_EDGE`), so a restore never makes a picture that leaves
+ * the installation bigger than it was.
  */
 export async function fileRestoredPicture(
   ctx: Pick<ApplyContext, "fsUndo">,
   key: string,
   bytes: Buffer,
+  maxEdge?: number,
 ): Promise<string | null> {
-  const encoded = await encodeA2aSharedPicture(bytes);
+  const encoded = await encodeA2aSharedPicture(bytes, maxEdge);
   if (!encoded.ok) {
     return null;
   }

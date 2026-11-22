@@ -1,0 +1,246 @@
+/**
+ * The gateway's end of Arc's MCP bridge for one harness session (`arc-mcp-bridge-script.ts`): it reads the
+ * newline-delimited JSON-RPC lines the bridge sends and answers each one as the session's own credential, inside the
+ * gateway (`mcp-server/harness-session/in-process.ts`). It serves the gateway's own Unix socket on this installation
+ * (`arc-mcp-relay-socket.ts`) and Sidekick's relay on a paired computer (`infra/node-process-stream-relay.ts`) alike,
+ * through `RelayServer`; it never knows which.
+ *
+ * Nothing a line carries names the session: the relay was made for one session, and every line is answered as that
+ * session, whatever it says. A line over the HTTP door's body cap ends its connection; more than
+ * `ARC_MCP_RELAY_MAX_IN_FLIGHT` requests at once are refused one by one; a request the bridge cancels
+ * (`notifications/cancelled`) is let go and never answered. Nothing a line carries is logged.
+ *
+ * Each connection is sent the greeting first: the session's catalogue (`arc-mcp-catalogue.ts`), prepared for the
+ * credential the session holds now, or `{}` when there is none for it.
+ */
+
+import { createHash } from "node:crypto";
+import type { RelayConnection, RelayConnectionHandler, RelayServer } from "../../infra/relay-connection.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { MCP_BUDGET } from "../../mcp-server/budget.js";
+import { readHarnessSessionMcpAccess } from "../../mcp-server/harness-session/credential.js";
+import { answerHarnessSessionMcp, readHarnessMcpMessage } from "../../mcp-server/harness-session/in-process.js";
+import { type ArcMcpCatalogue, fetchArcMcpCatalogue } from "./arc-mcp-catalogue.js";
+
+const log = createSubsystemLogger("arc-mcp-relay");
+
+/** The longest line a bridge may send: the HTTP door's body cap. */
+export const ARC_MCP_RELAY_MAX_LINE_BYTES = MCP_BUDGET.maxBodyBytes;
+/** Requests one connection may have waiting at once. */
+export const ARC_MCP_RELAY_MAX_IN_FLIGHT = 32;
+
+/** The JSON-RPC errors the relay answers with itself. */
+export const ARC_MCP_RELAY_ERROR = {
+  invalidRequest: -32600,
+  internal: -32603,
+  /** The session holds no live credential now. */
+  unavailable: -32002,
+  /** Too many requests waiting on this connection. */
+  busy: -32003,
+} as const;
+
+export type ArcMcpRelayDeps = {
+  answer?: typeof answerHarnessSessionMcp;
+  catalogue?: (sessionKey: string) => Promise<ArcMcpCatalogue | undefined>;
+  /** The session's credential now, for the catalogue's key; the registry's unless a test gives its own. */
+  token?: (sessionKey: string) => string | undefined;
+};
+
+type Fields = Record<string, unknown>;
+
+function hashOf(token: string): string {
+  return createHash("sha256").update(token).digest("base64url");
+}
+
+function line(message: unknown): Buffer {
+  return Buffer.from(`${JSON.stringify(message)}\n`, "utf8");
+}
+
+function idOf(value: unknown): string | number | undefined {
+  const id = (value as Fields | undefined)?.id;
+  return typeof id === "string" || (typeof id === "number" && Number.isSafeInteger(id)) ? id : undefined;
+}
+
+function keyOf(id: string | number): string {
+  return `${typeof id}:${id}`;
+}
+
+export class ArcMcpRelay {
+  /** The catalogue, with the hash of the credential it was asked with: served beside that credential only. */
+  private prepared: { tokenHash: string; catalogue: ArcMcpCatalogue | undefined } | undefined;
+  private readonly open = new Set<() => void>();
+
+  constructor(
+    readonly sessionKey: string,
+    private readonly deps: ArcMcpRelayDeps = {},
+  ) {}
+
+  private token(): string | undefined {
+    return (this.deps.token ?? ((key: string) => readHarnessSessionMcpAccess(key)?.token))(this.sessionKey); // secret-scan-ok: read, never sent
+  }
+
+  /** Asks for the session's catalogue for the credential it holds now, once per credential. Never throws. */
+  async prepare(): Promise<void> {
+    const token = this.token(); // secret-scan-ok: the session's credential, read to key the catalogue, never sent
+    if (!token) {
+      return;
+    }
+    const tokenHash = hashOf(token);
+    if (this.prepared?.tokenHash === tokenHash) {
+      return;
+    }
+    const catalogue = await (this.deps.catalogue ?? ((key: string) => fetchArcMcpCatalogue(key)))(
+      this.sessionKey,
+    ).catch(() => undefined);
+    this.prepared = { tokenHash, catalogue };
+  }
+
+  /** The first line each connection is sent: the catalogue for the credential the session holds now, or `{}`. */
+  greeting(): Buffer {
+    const token = this.token(); // secret-scan-ok: the session's credential, read to key the catalogue, never sent
+    const prepared = this.prepared;
+    return token && prepared?.catalogue && prepared.tokenHash === hashOf(token) ? line(prepared.catalogue) : line({});
+  }
+
+  /** Ends every connection it serves; their waiting requests are let go. */
+  closeAll(): void {
+    // A Set's iteration takes an entry deleted under it in its stride: each `end` removes itself.
+    for (const end of this.open) {
+      end();
+    }
+  }
+
+  readonly serve: RelayServer = (connection) => this.connect(connection);
+
+  private connect(connection: RelayConnection): RelayConnectionHandler {
+    let pending: Buffer[] = [];
+    let pendingBytes = 0;
+    let closed = false;
+    const waiting = new Map<string, AbortController>();
+    let writes = Promise.resolve();
+
+    const end = () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      this.open.delete(end);
+      for (const controller of waiting.values()) {
+        controller.abort();
+      }
+      waiting.clear();
+      connection.close();
+    };
+    this.open.add(end);
+
+    const send = (message: unknown) => {
+      if (closed) {
+        return;
+      }
+      const bytes = line(message);
+      writes = writes.then(() => connection.write(bytes)).catch(() => end());
+    };
+
+    const refuse = (id: string | number | undefined, code: number, message: string) => {
+      if (id !== undefined) {
+        send({ jsonrpc: "2.0", id, error: { code, message } });
+      }
+    };
+
+    const take = (text: string) => {
+      if (!text.trim()) {
+        return;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        return;
+      }
+      const message = readHarnessMcpMessage(parsed);
+      if (!message) {
+        refuse(idOf(parsed), ARC_MCP_RELAY_ERROR.invalidRequest, "Not a JSON-RPC request Arc's MCP takes.");
+        return;
+      }
+      const id = "id" in message ? message.id : undefined;
+      if (id === undefined) {
+        const notification = message as { method: string; params?: Fields };
+        if (notification.method === "notifications/cancelled") {
+          const cancelled = idOf({ id: notification.params?.requestId });
+          if (cancelled !== undefined) {
+            waiting.get(keyOf(cancelled))?.abort();
+            waiting.delete(keyOf(cancelled));
+          }
+        }
+        // The gateway's server is stateless: no other notification changes anything there.
+        return;
+      }
+      if (waiting.size >= ARC_MCP_RELAY_MAX_IN_FLIGHT) {
+        refuse(id, ARC_MCP_RELAY_ERROR.busy, `More than ${ARC_MCP_RELAY_MAX_IN_FLIGHT} requests are waiting.`);
+        return;
+      }
+      const controller = new AbortController();
+      const key = keyOf(id);
+      waiting.set(key, controller);
+      void (this.deps.answer ?? answerHarnessSessionMcp)({
+        sessionKey: this.sessionKey,
+        message,
+        signal: controller.signal,
+      })
+        .then((answer) => {
+          if (controller.signal.aborted) {
+            return;
+          }
+          if (answer.kind === "none") {
+            refuse(id, ARC_MCP_RELAY_ERROR.unavailable, "This session has no Player One MCP now.");
+          } else if (answer.message) {
+            send(answer.message);
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            refuse(id, ARC_MCP_RELAY_ERROR.internal, "Player One's MCP failed to answer.");
+          }
+        })
+        .finally(() => {
+          if (waiting.get(key) === controller) {
+            waiting.delete(key);
+          }
+        });
+    };
+
+    return {
+      onData: (data) => {
+        if (closed) {
+          return;
+        }
+        let chunk = Buffer.from(data);
+        for (let at = chunk.indexOf(0x0a); at !== -1; at = chunk.indexOf(0x0a)) {
+          const whole = Buffer.concat([...pending, chunk.subarray(0, at)]);
+          pending = [];
+          pendingBytes = 0;
+          chunk = chunk.subarray(at + 1);
+          if (whole.byteLength > ARC_MCP_RELAY_MAX_LINE_BYTES) {
+            log.warn(`evt=arc-mcp-relay-line-too-long session=${this.sessionKey} bytes=${whole.byteLength}`);
+            end();
+            return;
+          }
+          take(whole.toString("utf8"));
+          if (closed) {
+            return;
+          }
+        }
+        pendingBytes += chunk.byteLength;
+        if (pendingBytes > ARC_MCP_RELAY_MAX_LINE_BYTES) {
+          log.warn(`evt=arc-mcp-relay-line-too-long session=${this.sessionKey} bytes=${pendingBytes}`);
+          end();
+          return;
+        }
+        if (chunk.byteLength > 0) {
+          pending.push(chunk);
+        }
+      },
+      onClosed: end,
+    };
+  }
+}

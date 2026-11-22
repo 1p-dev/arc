@@ -45,7 +45,7 @@ describe("harness_setup", () => {
   it("knows every harness Arc defines, and names them all when asked for one it does not", async () => {
     const result = await run("no-such-harness");
     expect(result.status).toBe("error");
-    for (const harness of ["claude", "codex", "gemini", "kimi", "opencode", "pi"]) {
+    for (const harness of ["claude", "codex", "gemini", "kimi", "opencode"]) {
       expect(result.message).toContain(harness);
     }
   });

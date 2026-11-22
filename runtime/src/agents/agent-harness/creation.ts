@@ -26,6 +26,7 @@ import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../conf
 import { resolveMcpServerSelection } from "../../config/mcp-selection.js";
 import { LOCAL_MACHINE_NAME, type MachineRecord } from "../../machines/types.js";
 import { planProfiledCreation, type ProfiledCreationPlan } from "../agent-profiles/creation.js";
+import { HARNESS_MODEL_REF } from "../harness-chat-model/model-ref.js";
 import {
   type HarnessCreator,
   type HarnessCreatorDeps,
@@ -63,7 +64,7 @@ export type HarnessCreationDeps = HarnessCreatorDeps & {
 
 const MAX_MODELS = 32;
 const MAX_SERVERS = 32;
-const MODEL_REF = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/u;
+const MODEL_REF = HARNESS_MODEL_REF;
 const SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 
 const refuse = (error: string, message: string): HarnessCreationRefusal => ({ ok: false, error, message });
@@ -324,10 +325,10 @@ export async function planHarnessCreation(
 }
 
 /**
- * A harness agent on Arc's account given no model, whose harness brings none of its own (OpenCode, Pi: no family, no
+ * A harness agent on Arc's account given no model, whose harness brings none of its own (OpenCode: no family, no
  * rule), is made with the first model its account list can serve, or refused: a session of it could not go through
- * Arc, and one on Arc's account never falls back to the harness's own login (host.example.com, 21 Nov: such a Pi agent was
- * started on Pi's own login and told to sign Pi in).
+ * Arc, and one on Arc's account never falls back to the harness's own login (host.example.com, 21 Nov: such an agent was
+ * started on its harness's own login and told to sign it in).
  */
 async function withArcDefaultModel(
   row: Omit<AgentHarnessRow, "agentId">,

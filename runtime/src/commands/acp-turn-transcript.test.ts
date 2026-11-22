@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { harnessUpdateEvent } from "../acp/harness-client/events.js";
 import type { AcpRuntimeEvent } from "../acp/runtime/types.js";
 import { type AcpTurnAgentEvent, createAcpTurnTranscript, harnessToolName } from "./acp-turn-transcript.js";
 
@@ -188,6 +189,83 @@ describe("an ACP harness turn in its transcript", () => {
     expect(live[0]).toEqual({ stream: "thinking", data: { text: "Guardian Review", delta: "Guardian Review" } });
   });
 
+  // Frank, 21 Nov: a harness step read "tool call (completed)", nothing more. Its input and what it reported are its own.
+  it("writes what a step was called with in its arguments, and what it reported as its result", () => {
+    const { written, feed } = harnessTurn();
+    feed(
+      {
+        type: "tool_call",
+        text: "Run tests",
+        title: "Run tests",
+        status: "pending",
+        kind: "execute",
+        toolCallId: "b1",
+        input: '{"command":"pnpm test"}',
+      },
+      {
+        type: "tool_call",
+        text: "Run tests (completed)",
+        title: "Run tests",
+        status: "completed",
+        kind: "execute",
+        toolCallId: "b1",
+        output: "12 passed",
+      },
+    );
+    expect(written).toEqual([
+      expect.objectContaining({
+        content: [
+          {
+            type: "toolCall",
+            id: "b1",
+            name: "harness_execute",
+            arguments: { title: "Run tests", kind: "execute", input: '{"command":"pnpm test"}' },
+          },
+        ],
+      }),
+      expect.objectContaining({ role: "toolResult", toolCallId: "b1", content: [{ type: "text", text: "12 passed" }] }),
+    ]);
+  });
+
+  // Frank, 21 Nov: a harness's own subagents show as Arc's own helpers do, with their brief and their result. Claude
+  // Code sends its Agent tool with the ACP kind `think`, which would otherwise fold it into the thinking.
+  it("writes one of the harness's own subagents as a step with its brief and its report, not as thinking", () => {
+    const { written, live, feed } = harnessTurn();
+    const agent = (status: string, extra: Partial<AcpRuntimeEvent> = {}): AcpRuntimeEvent =>
+      ({
+        type: "tool_call",
+        text: `Review the parser (${status})`,
+        title: "Review the parser",
+        status,
+        kind: "think",
+        toolCallId: "a1",
+        ...extra,
+      }) as AcpRuntimeEvent;
+    feed(
+      agent("pending", { subagent: true, input: "Read src/parser.ts and list the bugs." }),
+      // Its later updates need not say again that it is a subagent.
+      agent("completed", { output: "Two bugs: an off-by-one and a missing escape." }),
+    );
+    expect(written).toEqual([
+      expect.objectContaining({
+        content: [
+          {
+            type: "toolCall",
+            id: "a1",
+            name: "harness_subagent",
+            arguments: { title: "Review the parser", brief: "Read src/parser.ts and list the bugs." },
+          },
+        ],
+      }),
+      expect.objectContaining({
+        role: "toolResult",
+        toolName: "harness_subagent",
+        content: [{ type: "text", text: "Two bugs: an off-by-one and a missing escape." }],
+      }),
+    ]);
+    expect(live.filter((event) => event.stream === "thinking")).toEqual([]);
+  });
+
   it("joins a think call to the thinking before it, and a second think call after it", () => {
     const { turn, written, feed } = harnessTurn();
     feed(thought("Checking the diff."));
@@ -230,6 +308,70 @@ describe("an ACP harness turn in its transcript", () => {
     const cutOff = harnessTurn();
     cutOff.feed(text("NO_RE"));
     expect(cutOff.turn.hasOutput()).toBe(false);
+  });
+
+  it("writes no stored secret, eh_ credential or bearer token in a step's title, input or output, or sends one live", () => {
+    // A Vault value a harness read from its key file has no shape: only its exact value finds it (review H1).
+    const STORED = "plainStoredSecretNoShape0123456789"; // secret-scan-ok: a fixture, stored nowhere
+    const EH = `eh_${"A".repeat(43)}`; // secret-scan-ok: a fixture, minted nowhere
+    const written: Array<Record<string, unknown>> = [];
+    const live: AcpTurnAgentEvent[] = [];
+    const turn = createAcpTurnTranscript({
+      append: (message) => written.push(message),
+      emit: (event) => live.push(event),
+      now: () => 1,
+      storedSecrets: () => [STORED],
+    });
+    turn.onEvent(
+      harnessUpdateEvent({
+        sessionUpdate: "tool_call",
+        toolCallId: "t1",
+        kind: "execute",
+        status: "pending",
+        title: `curl -H 'X-Auth: ${STORED}' -H 'Authorization: Bearer abcdefghijklmnopqrstu'`,
+        rawInput: { command: `cat "$P1_KEY_FILE_DB" && echo ${STORED}` },
+      })!,
+    );
+    turn.onEvent(
+      harnessUpdateEvent({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "t1",
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: `${EH}\n${STORED}` } }],
+      })!,
+    );
+    turn.finish({ interrupted: false });
+
+    const everything = JSON.stringify({ written, live });
+    expect(everything).not.toContain(STORED);
+    expect(everything).not.toContain("abcdefghijklmnopqrstu");
+    expect(everything).not.toContain(EH.slice(0, 16));
+    // The step is still there to read, with what was masked marked as such.
+    expect(JSON.stringify(written)).toContain("[masked]");
+    expect(live.some((event) => event.stream === "tool" && event.data.phase === "start")).toBe(true);
+  });
+
+  it("masks a stored value a cap cut short at the end of a step's text, so no start of it is left", () => {
+    const STORED = "anotherStoredValueOfFortyCharacters0123"; // secret-scan-ok: a fixture, stored nowhere
+    const written: Array<Record<string, unknown>> = [];
+    const turn = createAcpTurnTranscript({
+      append: (message) => written.push(message),
+      emit: () => {},
+      now: () => 1,
+      storedSecrets: () => [STORED],
+    });
+    turn.onEvent({
+      type: "tool_call",
+      text: "Read (completed)",
+      title: "Read",
+      kind: "read",
+      status: "completed",
+      toolCallId: "t2",
+      output: `${"x".repeat(50)}${STORED.slice(0, 20)}\n…(truncated)`,
+    });
+    const result = JSON.stringify(written.find((row) => row.role === "toolResult"));
+    expect(result).not.toContain(STORED.slice(0, 12));
+    expect(result).toContain("[masked]");
   });
 
   it("names a harness tool as a transcript identifier, from its kind", () => {

@@ -11,7 +11,7 @@
  */
 
 /** Every built-in harness, by its routing name, in the order the pages list them. */
-export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "pi", "gemini"] as const;
+export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "gemini"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
 /**
@@ -96,50 +96,45 @@ export type HarnessReach = {
  *   (Claude Code's `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` name rule, `docs/technical/subsystems/machines.md`).
  * - `approves-tools-by-name`: an MCP tool runs only when approved by name in its config
  *   (`mcp_servers.<server>.tools.<tool>.approval_mode = "approve"`), Codex's rule under an approval policy of never.
- * - `ignores-session-mcp-servers`: its adapter accepts `session/new`'s `mcpServers` and never hands them on; the
- *   harness reads MCP servers only from its own config (pi-acp 0.0.35 with Pi's `mcp.json`).
  */
-export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by-name" | "ignores-session-mcp-servers";
+export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by-name";
 
 /**
- * How Arc's own MCP reaches a session of the harness (decision 12), with the session's `eh_` credential
- * (`mcp-server/harness-session/credential.ts`), which never goes on a command line or into a log. Read by Arc's ACP
- * client in one place (`acp/harness-client/arc-mcp.ts`).
- * - `over-acp`: inside the ACP connection itself (`{ type: "acp" }`), so the credential never leaves the gateway.
- * - `stdio-bridge`: a stdio server the harness starts, which reads the credential from a socket only the gateway's user
- *   can enter (`mcp-credential-socket.ts`), for a harness that takes no MCP over ACP and keeps its MCP list where any
- *   process can read it, or that gives its model only the tools it has as a session opens (Kimi Code): the bridge
- *   answers `initialize` and the first `tools/list` at once from a catalogue the gateway prepared.
- * - `http`: an HTTP server in `session/new`'s `mcpServers` at the gateway's loopback `/mcp`, the credential in its
- *   `Authorization` header, held only by the session's own adapter process.
- * - `settings-home`: an entry in the MCP config of the settings home Arc gives a session that goes through its endpoint
- *   (Pi's `mcp.json`), whose header the harness reads from an owner-only file of the session's
- *   (`mcp-credential-file.ts`). A session on the harness's own login, whose home is the person's, gets none.
- * - `none`: it gets none.
- * On a paired computer only `over-acp` reaches it: no key that opens Arc's tools goes to a computer (decision 11).
+ * How Arc's own MCP reaches a session of the harness (decision 12). Every harness has it, on this installation and on a
+ * paired computer alike (Frank, 21 Nov 2026: "they should ALL be working the same way or they're not working"). Each
+ * route hands the gateway MCP messages, which it answers in its own process as the session's `eh_` credential
+ * (`mcp-server/harness-session/in-process.ts`), so the credential never leaves the gateway. Read by Arc's ACP client in
+ * one place (`acp/harness-client/arc-mcp.ts`).
+ * - `over-acp`: inside the ACP connection itself (`{ type: "acp" }`), for a harness whose adapter serves it.
+ * - `stdio-bridge`: Arc's bridge, a stdio server the harness starts (`acp/harness-client/arc-mcp-bridge-script.ts`),
+ *   which exchanges the session's MCP lines over a Unix socket named by `HARNESS_ARC_MCP_RELAY_ENV`: the gateway's own
+ *   on this installation, Sidekick's on a paired computer, which carries the lines over its stream (`arc-mcp-relay.ts`).
+ *   Its process is the session's own, so the relay is the session's. The bridge goes in the session's `session/new`.
  */
-export type HarnessArcMcpRoute = "over-acp" | "stdio-bridge" | "http" | "settings-home" | "none";
+export type HarnessArcMcpRoute = "over-acp" | "stdio-bridge";
 
 /**
  * How a harness's ACP adapter holds sessions (lane F, 21 Nov 2026).
  * - `shared`: one adapter process serves many sessions, each with its own key, environment and instructions
  *   (Claude Code; each session still runs its own Claude Code process under it).
  * - `per-session`: its key, environment and instructions are the process's, so a session that must not share them
- *   needs an adapter process of its own (Codex, OpenCode, Kimi Code, Pi).
+ *   needs an adapter process of its own (Codex, OpenCode, Kimi Code).
  */
 export type HarnessProcess = "shared" | "per-session";
-
-/**
- * - `closes-other-sessions`: starting or loading a session closes every other session's harness process, which a
- *   prompt to that session then starts again from its session file (pi-acp 0.0.35, `closeAllExcept`).
- */
-export type HarnessAcpQuirk = "closes-other-sessions";
 
 export type HarnessDefinition = {
   /** Its routing name: the session key's agent segment, its `harness:<id>` scope, its folder in the state dir. */
   id: HarnessId;
   /** Its name as the pages say it. */
   displayName: string;
+  /**
+   * What it is, in one or two plain sentences: what the harness itself does, notable features and notable limits
+   * (subagents, plan mode, extensions, open source; read-only or not), taken from its maker's own documentation and
+   * from what Arc's integration can do with it. It says nothing about models, since every harness takes its models
+   * from the agent's allowed list. The default description of a harness agent (the seeded two, and a new one whose
+   * creator gives none), so no page keeps a description of its own.
+   */
+  description: string;
   /** The UI's bundled mark for it (a path under the UI's public folder); none for a harness the UI has none for. */
   logo?: string;
   /**
@@ -182,7 +177,6 @@ export type HarnessDefinition = {
      * points it at another. A version pin names the adapter, or sets that variable.
      */
     bundledCli?: { version: string; overrideEnv: string };
-    quirks?: readonly HarnessAcpQuirk[];
     /**
      * The variable that puts a password on the HTTP server its adapter serves on loopback, which without one answers
      * any process on the machine and drives the session, its shell and Arc's MCP included (`opencode acp` on port 4096
@@ -190,6 +184,28 @@ export type HarnessDefinition = {
      * environment only.
      */
     serverPasswordEnv?: string;
+    /**
+     * Which tool calls are the harness's own subagents: the `_meta` field that names a call's tool, and the names
+     * (Claude Code's Agent and Task, `claudeCode.toolName`). Its chat shows each as a step with its brief and its
+     * report, not as a line of thinking, which their ACP kind (`think`) would otherwise make it. `stripTags` names the
+     * tags whose blocks the harness wraps around a report for its own model, which the step's result leaves out
+     * (Claude Code's `<tools-used-before-summary>`).
+     */
+    subagentTools?: { metaField: string; names: readonly string[]; stripTags?: readonly string[] };
+    /**
+     * Its subagents as ACP sessions of their own, when Arc declares the `subagents` client capability: the shape its
+     * adapter sends them in (`rfd`: `subagent_update` naming the child's session and its state, the ACP subagents
+     * RFD; `spawned`: `subagent_spawned` and `subagent_state_update`), and where that was seen. Arc shows each as a
+     * helper session of the harness chat (`acp/harness-client/subagent-sessions.ts`). Absent: they stay steps.
+     */
+    subagentSessions?: { form: "rfd" | "spawned"; seen: string };
+    /**
+     * How a turn the harness starts on its own, with no prompt of Arc's (a background task ending, a message from
+     * another of its sessions, a timer of its own), ends and says what started it: the update that ends it and the
+     * `_meta` key on that update holding the cause (`acp/harness-client/own-turn.ts`). Without it, such a turn ends
+     * after a quiet spell.
+     */
+    ownTurns?: { endsOn: "usage-with-cost"; originMeta?: string };
     /** The adapter and harness versions these facts were seen with. */
     verifiedWith?: string;
   };
@@ -207,7 +223,7 @@ export type HarnessDefinition = {
   };
   /**
    * The provider whose accounts its own login draws on (`anthropic`, `openai-codex`). None for a harness with no
-   * provider of its own (OpenCode, Pi), which runs on whatever accounts it is given.
+   * provider of its own (OpenCode), which runs on whatever accounts it is given.
    */
   provider?: string;
   /** How its sessions go through Arc's endpoint; absent for one whose wire the endpoint does not serve (Gemini CLI). */
@@ -250,6 +266,12 @@ export type HarnessDefinition = {
     transports: readonly ("http" | "sse")[];
     /** Whether it takes an MCP server carried inside the ACP connection (`{ type: "acp" }`, decision 11). */
     overAcp: boolean;
+    /**
+     * Whether the MCP servers it starts stay in its own process session (it never starts one with `setsid` or Node's
+     * `detached`), seen on a live probe. Where true, Sidekick's relay on a paired computer takes a connection only from
+     * a process of the harness's own session; elsewhere from any process of the computer's account (lane L, decision 4).
+     */
+    serversInSession?: boolean;
     quirks: readonly HarnessMcpQuirk[];
   };
   /** Where it reads Agent Skills, for the person's own harness: the user's folder and a project's. */
@@ -259,5 +281,9 @@ export type HarnessDefinition = {
   /**
    * Fields believed but not yet seen through its ACP adapter, or absent because its way is not yet known (decision 23).
    */
-  unverified: readonly (keyof HarnessDefinition | `reach.${keyof HarnessReach}`)[];
+  unverified: readonly (
+    | keyof HarnessDefinition
+    | `reach.${keyof HarnessReach}`
+    | `acp.${"subagentSessions" | "subagentTools" | "ownTurns"}`
+  )[];
 };

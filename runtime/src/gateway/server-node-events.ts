@@ -37,6 +37,7 @@ import {
 import {
   SIDEKICK_PROCESS_STREAM_EXIT_EVENT,
   SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT,
+  SIDEKICK_PROCESS_STREAM_RELAY_EVENT,
   SIDEKICK_STREAM_UNKNOWN,
 } from "../infra/sidekick-process-stream.js";
 import { normalizeMainKey } from "../routing/session-key.js";
@@ -703,6 +704,7 @@ export const handleNodeEvent = async (
       return;
     }
     case SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT:
+    case SIDEKICK_PROCESS_STREAM_RELAY_EVENT:
     case SIDEKICK_PROCESS_STREAM_EXIT_EVENT: {
       // A process stream's bytes (ACP to a harness on that computer), in the
       // order the companion numbered them. The transport that opened the

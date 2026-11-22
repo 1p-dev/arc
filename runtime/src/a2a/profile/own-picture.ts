@@ -12,7 +12,7 @@
  * card's, resolved through the same function every other avatar reader uses
  * (`agents/identity-avatar.ts`), and only when its extension is one of the
  * three types an importing instance will keep (every card picture is a
- * re-encoded PNG). Anything else is no picture from outside, and the other
+ * re-encoded WebP, or the PNG an older build kept). Anything else is no picture from outside, and the other
  * side draws the generated face it always did.
  */
 
