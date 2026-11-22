@@ -1,4 +1,10 @@
-import type { VaultItemMetadata, VaultItemProvenance, VaultItemProvenanceSource } from "./types.js";
+import { LEGACY_CONFIG_VAULT_SOURCE_TYPE } from "../canon/legacy-names.js";
+import type {
+  VaultItemExposure,
+  VaultItemMetadata,
+  VaultItemProvenance,
+  VaultItemProvenanceSource,
+} from "./types.js";
 
 function normalizedSource(source: VaultItemProvenanceSource): VaultItemProvenanceSource | undefined {
   const sourceType = source.sourceType.trim();
@@ -105,16 +111,54 @@ export function removeVaultProvenanceSource(metadata: VaultItemMetadata, sourceI
 }
 
 /**
- * The provider a metadata change would newly name for an item: one where it named none, or a different one. Undefined
- * when the provider stays or is dropped, which only narrows.
- *
- * The provider an item names is what links it to that provider's account where only attributed items link (GitHub
- * Copilot's `attributedKeysOnly`, `provider-credential-destination.ts`), so naming one is the operator's alone: an
- * agent that could relabel a git token as a Copilot key could link it (re-review of lane O, B). Linking an item on
- * Accounts names its provider after the destination check (`provider-credentials.ts`).
+ * An item's exposure when its metadata names none: an environment or config import is `legacy-exposed` (a model may
+ * have read it), anything else `secure-only`. The store writes it so (`store.ts`).
  */
-export function newlyNamedProvider(before: VaultItemMetadata, after: VaultItemMetadata): string | undefined {
+export function vaultItemExposureOf(metadata: VaultItemMetadata): VaultItemExposure {
+  if (metadata.exposure) {
+    return metadata.exposure;
+  }
+  const sourceType = metadata.provenance?.sourceType;
+  return sourceType === "process-env" ||
+    sourceType === "config-env" ||
+    sourceType === "player-one-config" ||
+    sourceType === LEGACY_CONFIG_VAULT_SOURCE_TYPE ||
+    sourceType?.startsWith("legacy-")
+    ? "legacy-exposed"
+    : "secure-only";
+}
+
+/** Where an item came from when that makes it a provider's own: its card on Accounts, or a link to it there. */
+export const PROVIDER_OWN_SOURCE_TYPES: ReadonlySet<string> = new Set(["provider-ui-capture", "provider-connect"]);
+
+/**
+ * Why a metadata change is the operator's alone, or undefined when an agent may make it. What an item says about where
+ * it came from decides whether it links to a provider's account where only attributed items link (GitHub Copilot's
+ * `attributedKeysOnly`, `provider-credential-destination.ts`), so an agent never writes it (re-review of lane O, B):
+ *
+ * - `provider`: naming a provider where the item named none, or a different one;
+ * - `source`: saying the item was typed on a provider's card or linked to it on Accounts;
+ * - `exposure`: changing whether a model may have read it (the default an import gets included).
+ *
+ * Dropping a provider, which only narrows, stays open. Linking an item on Accounts writes all three, as the operator,
+ * after the destination check (`provider-credentials.ts`).
+ */
+export function operatorOnlyMetadataChange(
+  before: VaultItemMetadata,
+  after: VaultItemMetadata,
+): "provider" | "source" | "exposure" | undefined {
   const named = before.provenance?.provider?.trim() || undefined;
   const next = after.provenance?.provider?.trim() || undefined;
-  return next && next !== named ? next : undefined;
+  if (next && next !== named) {
+    return "provider";
+  }
+  const sourceBefore = before.provenance?.sourceType;
+  const sourceAfter = after.provenance?.sourceType;
+  if (sourceAfter !== sourceBefore && PROVIDER_OWN_SOURCE_TYPES.has(sourceAfter ?? "")) {
+    return "source";
+  }
+  if (vaultItemExposureOf(after) !== vaultItemExposureOf(before)) {
+    return "exposure";
+  }
+  return undefined;
 }

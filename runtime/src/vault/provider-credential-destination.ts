@@ -1,3 +1,4 @@
+import { PROVIDER_OWN_SOURCE_TYPES } from "./provenance.js";
 import type { VaultStoredItem } from "./types.js";
 
 /**
@@ -63,13 +64,6 @@ function isFreshCaptureFor(params: {
 }
 
 /**
- * Where an item that names a provider came from when that names it as the provider's own: typed on the provider's
- * card on Accounts, or linked to the provider there (`provider-credentials.ts`). An environment or config import names
- * a provider by a variable's name alone (`GH_TOKEN` is a git token), so it never does.
- */
-const ATTRIBUTING_SOURCE_TYPES: ReadonlySet<string> = new Set(["provider-ui-capture", "provider-connect"]);
-
-/**
  * The item is this provider's own: typed for it on Accounts or linked to it there, and never exposed to a model, or
  * was typed for this connection just now (re-review of lane O, B: an imported `GH_TOKEN` labelled for GitHub Copilot
  * never becomes a Copilot account, whatever an earlier import wrote).
@@ -80,7 +74,9 @@ function attributedTo(provider: string, item: VaultStoredItem, requestedBy: stri
   const ownSource =
     namedProvider === provider &&
     item.metadata.exposure !== "legacy-exposed" &&
-    ATTRIBUTING_SOURCE_TYPES.has(provenance?.sourceType ?? "");
+    // Typed on the provider's card or linked to it on Accounts. An environment or config import names a provider by a
+    // variable's name alone (`GH_TOKEN` is a git token), so it never makes the item the provider's own.
+    PROVIDER_OWN_SOURCE_TYPES.has(provenance?.sourceType ?? "");
   return ownSource || isFreshCaptureFor({ provider, item, requestedBy, now });
 }
 

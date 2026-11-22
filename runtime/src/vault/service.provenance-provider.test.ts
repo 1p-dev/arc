@@ -9,7 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StaticVaultKeyProvider } from "./key-provider.js";
-import { newlyNamedProvider } from "./provenance.js";
+import { operatorOnlyMetadataChange } from "./provenance.js";
 import { VaultAccessDeniedError, VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
 import type { VaultAuthorizationContext, VaultItemMetadata } from "./types.js";
@@ -36,12 +36,27 @@ const agent: VaultAuthorizationContext = {
   passthrough: false,
 };
 
-const gitToken = (provider?: string): VaultItemMetadata => ({
+const gitToken = (provider?: string, sourceType = "manual"): VaultItemMetadata => ({
   kind: "api-key",
   title: "GitHub token for git",
   tags: [],
   aliases: [],
-  ...(provider ? { provenance: { sourceType: "manual", provider } } : {}),
+  ...(provider ? { provenance: { sourceType, provider } } : {}),
+});
+
+/** A GH_TOKEN an earlier environment import labelled for GitHub Copilot, as installations may hold one today. */
+const importedGhToken = (): VaultItemMetadata => ({
+  kind: "api-key",
+  title: "GitHub Copilot credential from GH_TOKEN (process environment)",
+  tags: ["migration", "provider", "github-copilot"],
+  aliases: ["GH_TOKEN"],
+  provenance: {
+    sourceType: "process-env",
+    sourceId: "process-env:GH_TOKEN",
+    sourceName: "GH_TOKEN",
+    provider: "github-copilot",
+    consumers: ["provider:github-copilot"],
+  },
 });
 
 let root: string;
@@ -117,11 +132,53 @@ describe("the provider a Vault item is for", () => {
     expect(named.metadata.provenance?.provider).toBe("github-copilot");
   });
 
-  it("reads as newly named only for a new or different provider", () => {
-    expect(newlyNamedProvider(gitToken(), gitToken("github-copilot"))).toBe("github-copilot");
-    expect(newlyNamedProvider(gitToken("github"), gitToken("github-copilot"))).toBe("github-copilot");
-    expect(newlyNamedProvider(gitToken("github-copilot"), gitToken(" github-copilot "))).toBeUndefined();
-    expect(newlyNamedProvider(gitToken("github-copilot"), gitToken())).toBeUndefined();
-    expect(newlyNamedProvider(gitToken(), gitToken(" "))).toBeUndefined();
+  // Re-review of lane O, B: an agent must not promote an imported GH_TOKEN labelled for Copilot into what a key typed
+  // on Copilot's card looks like, by its source or by its exposure.
+  it("is never promoted by an agent to a card capture or a link on Accounts, nor its exposure changed", async () => {
+    // The agent holds manage on it (it made it here; an import's grant would do the same).
+    const item = await service.createItem(agent, { metadata: importedGhToken(), material: Buffer.from("v1") });
+    const promoted = (sourceType: string): VaultItemMetadata => ({
+      ...importedGhToken(),
+      provenance: { ...importedGhToken().provenance!, sourceType },
+    });
+    expect(await denial(service.updateItemMetadata(agent, item.id, promoted("provider-ui-capture")))).toBe(
+      "provenance_source_fixed",
+    );
+    expect(await denial(service.updateItemMetadata(agent, item.id, promoted("provider-connect")))).toBe(
+      "provenance_source_fixed",
+    );
+    // Exposure, named or left to the default a new source would give it.
+    expect(
+      await denial(service.updateItemMetadata(agent, item.id, { ...importedGhToken(), exposure: "secure-only" })),
+    ).toBe("provenance_exposure_fixed");
+    expect(await denial(service.updateItemMetadata(agent, item.id, promoted("manual")))).toBe(
+      "provenance_exposure_fixed",
+    );
+    const unchanged = await service.getManagedItem(operator, item.id);
+    expect(unchanged.metadata.provenance?.sourceType).toBe("process-env");
+    expect(unchanged.metadata.exposure).toBe("legacy-exposed");
+    // A retitle that keeps where it came from is an agent's to make.
+    const retitled = await service.updateItemMetadata(agent, item.id, { ...importedGhToken(), title: "GH_TOKEN" });
+    expect(retitled.metadata.title).toBe("GH_TOKEN");
+  });
+
+  it("reads a change as the operator's only for a new provider, a provider's own source, or another exposure", () => {
+    expect(operatorOnlyMetadataChange(gitToken(), gitToken("github-copilot"))).toBe("provider");
+    expect(operatorOnlyMetadataChange(gitToken("github"), gitToken("github-copilot"))).toBe("provider");
+    expect(operatorOnlyMetadataChange(gitToken("github-copilot"), gitToken(" github-copilot "))).toBeUndefined();
+    expect(operatorOnlyMetadataChange(gitToken("github-copilot"), gitToken())).toBeUndefined();
+    expect(operatorOnlyMetadataChange(gitToken(), gitToken(" "))).toBeUndefined();
+    expect(
+      operatorOnlyMetadataChange(gitToken("github-copilot"), gitToken("github-copilot", "provider-ui-capture")),
+    ).toBe("source");
+    expect(
+      operatorOnlyMetadataChange(
+        gitToken("github-copilot", "provider-connect"),
+        gitToken("github-copilot", "provider-connect"),
+      ),
+    ).toBeUndefined();
+    expect(operatorOnlyMetadataChange(importedGhToken(), { ...importedGhToken(), exposure: "secure-only" })).toBe(
+      "exposure",
+    );
   });
 });

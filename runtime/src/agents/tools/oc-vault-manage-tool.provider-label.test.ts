@@ -125,4 +125,42 @@ describe("oc_vault_manage update and the provider a Vault item is for", () => {
     expect((await update(item.id)).isError).not.toBe(true);
     expect(await providerOf(item.id)).toBeUndefined();
   });
+
+  // An imported GH_TOKEN an earlier run labelled for GitHub Copilot is never promoted to look like a key typed on
+  // Copilot's card or linked there, by its source or its exposure (re-review of lane O, B).
+  it("never promotes an imported token to a card capture or a link, nor changes its exposure", async () => {
+    const service = await getVaultService();
+    const imported = await service.createItem(operator, {
+      metadata: {
+        kind: "api-key",
+        title: "GitHub Copilot credential from GH_TOKEN (process environment)",
+        tags: [],
+        aliases: [],
+        provenance: { sourceType: "process-env", sourceName: "GH_TOKEN", provider: "github-copilot" },
+      },
+      material: Buffer.from("fixture-material"),
+    });
+    const tool = createOcVaultManageTool({
+      agentId: "main",
+      sessionKey: "operator-ui:vault",
+      senderIsOwner: true,
+      operatorUi: true,
+      config: config as never,
+    });
+    for (const change of [
+      { provenance: { sourceType: "provider-ui-capture", provider: "github-copilot" } },
+      { provenance: { sourceType: "provider-connect", provider: "github-copilot" } },
+      { exposure: "secure-only", provenance: { sourceType: "process-env", provider: "github-copilot" } },
+    ]) {
+      const result = (await tool!.execute("t1", {
+        action: "update",
+        ref: { source: "vault", provider: "player-one", id: imported.id },
+        metadata: { kind: "api-key", title: "GH_TOKEN", tags: [], aliases: [], ...change },
+      })) as ToolResult;
+      expect(result.isError, JSON.stringify(change)).toBe(true);
+    }
+    const after = await service.getManagedItem(operator, imported.id);
+    expect(after.metadata.provenance?.sourceType).toBe("process-env");
+    expect(after.metadata.exposure).toBe("legacy-exposed");
+  });
 });

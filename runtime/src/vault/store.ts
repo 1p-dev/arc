@@ -2,7 +2,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { LEGACY_CONFIG_VAULT_SOURCE_TYPE, normalizeLegacyVaultPrincipalId } from "../canon/legacy-names.js";
+import { normalizeLegacyVaultPrincipalId } from "../canon/legacy-names.js";
 import { resolveStateDir } from "../config/paths.js";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -17,6 +17,7 @@ import {
 } from "./crypto.js";
 import type { VaultKeyProvider } from "./key-provider.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
+import { vaultItemExposureOf } from "./provenance.js";
 import { isVaultCapabilityId, isVaultReadAudit } from "./types.js";
 import type {
   VaultAccessEvent,
@@ -842,15 +843,7 @@ function normalizeMetadata(metadata: VaultItemMetadata): VaultItemMetadata {
   if (aliases.length > 32 || aliases.some((value) => value.length > 128)) {
     throw new Error("Vault item aliases exceed the supported limit");
   }
-  const exposure =
-    metadata.exposure ??
-    (metadata.provenance?.sourceType === "process-env" ||
-    metadata.provenance?.sourceType === "config-env" ||
-    metadata.provenance?.sourceType === "player-one-config" ||
-    metadata.provenance?.sourceType === LEGACY_CONFIG_VAULT_SOURCE_TYPE ||
-    metadata.provenance?.sourceType.startsWith("legacy-")
-      ? "legacy-exposed"
-      : "secure-only");
+  const exposure = vaultItemExposureOf(metadata);
   if (exposure !== "secure-only" && exposure !== "legacy-exposed") {
     throw new Error("Vault item exposure is invalid");
   }
