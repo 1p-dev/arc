@@ -18,6 +18,8 @@ const strictResume = process.argv.includes("--strict-resume");
 const echoNewError = process.argv.includes("--echo-new-error");
 // As Gemini CLI 0.70.0 does: no config options, its models in ACP's older `models` field, and `session/set_model`.
 const legacyModels = process.argv.includes("--legacy-models");
+// As Copilot CLI on a Copilot Free sign-in does: no model to choose at all, in either form.
+const noModels = process.argv.includes("--no-models");
 // The variables of its own environment it reports with each request (`--report-env A,B`): what a test checks reached it.
 const reportEnv = process.argv.includes("--report-env")
   ? (process.argv[process.argv.indexOf("--report-env") + 1] ?? "").split(",").filter(Boolean)
@@ -272,17 +274,26 @@ function handle(message) {
       openSession(sessionId, params);
       send({
         id,
-        result: legacyModels
+        result: noModels
           ? {
               sessionId,
-              models: { currentModelId: "auto", availableModels: [{ modelId: "auto" }, { modelId: "gemini-2.5-pro" }] },
+              configOptions: configOptions("default").filter((option) => option.id !== "model"),
               modes: { currentModeId: "default", availableModes: [] },
             }
-          : {
-              sessionId,
-              configOptions: configOptions("default"),
-              modes: { currentModeId: "auto", availableModes: [] },
-            },
+          : legacyModels
+            ? {
+                sessionId,
+                models: {
+                  currentModelId: "auto",
+                  availableModels: [{ modelId: "auto" }, { modelId: "gemini-2.5-pro" }],
+                },
+                modes: { currentModeId: "default", availableModes: [] },
+              }
+            : {
+                sessionId,
+                configOptions: configOptions("default"),
+                modes: { currentModeId: "auto", availableModes: [] },
+              },
       });
       return;
     }

@@ -18,6 +18,7 @@ import {
 import { readHarnessOwnLogin } from "../../agents/harnesses/own-login.js";
 import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type {
@@ -48,6 +49,8 @@ import { LocalProcessTransport } from "./transport-local.js";
 import type { AcpTransport } from "./transport.js";
 import { describeHarnessFailure, isHarnessControlRejection } from "./turn-failure.js";
 import { runHarnessTurn } from "./turn.js";
+
+const log = createSubsystemLogger("harness-client");
 
 export const ARC_ACP_BACKEND_ID = "arc";
 
@@ -288,13 +291,21 @@ export class ArcHarnessRuntime implements AcpRuntime {
             bareModel(input.value.trim()),
           )
         : input.value.trim();
-    // An adapter with no model option lists its models in ACP's older `models` field and takes one with
-    // `session/set_model` (Gemini CLI 0.70.0).
-    if (key === "model" && !findConfigOption(session.sessionState, "model") && session.sessionState.legacyModels) {
-      await this.control(session, `session/set_model for "${value}"`, () =>
-        session.request("session/set_model", { modelId: value }),
+    if (key === "model" && !findConfigOption(session.sessionState, "model")) {
+      // An adapter with no model option lists its models in ACP's older `models` field and takes one with
+      // `session/set_model` (Gemini CLI 0.70.0).
+      if (session.sessionState.legacyModels) {
+        await this.control(session, `session/set_model for "${value}"`, () =>
+          session.request("session/set_model", { modelId: value }),
+        );
+        session.recordLegacyModel(value);
+        return;
+      }
+      // One that offers no model at all picks its own: Copilot CLI on a Copilot Free sign-in took a model set anyway
+      // and then failed every turn ("Model ... is not available", host.example.com, 22 Nov 2026). Nothing is sent.
+      log.info(
+        `evt=harness-model-not-offered session=${sessionKey} harness=${definition.id} model=${JSON.stringify(value)}`,
       );
-      session.recordLegacyModel(value);
       return;
     }
     // The manager names effort by its ACP category; the adapter knows the option by its own id
