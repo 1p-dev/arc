@@ -275,7 +275,9 @@ describe("a harness agent's default model, given by an agent", () => {
   const kept = { refusal: () => null, spend: () => false };
 
   it("is refused when the operator keeps it out of automatic use and gave no yes, and nothing is made", async () => {
-    expect(await plan({ name: "claude", model: "anthropic/model-kept-out" }, AGENT, deps({ pinGate: kept }))).toMatchObject({
+    expect(
+      await plan({ name: "claude", model: "anthropic/model-kept-out" }, AGENT, deps({ pinGate: kept })),
+    ).toMatchObject({
       ok: false,
       error: "model_not_routable",
       message: expect.stringContaining("Nothing was created."),
