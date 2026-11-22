@@ -13,7 +13,7 @@ import {
 } from "../agents/session-input/types.js";
 import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
-import { isMcpHarnessPeerId, MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
+import { isHarnessSessionPeerId, isMcpHarnessPeerId, MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
 import { isShareChatPaused } from "../sharing/chat-paused.js";
 import { isSharePeerId } from "../sharing/paths.js";
 import { SHARE_INPUT_CHANNEL, SHARE_PEER_ID_PREFIX } from "../sharing/types.js";
@@ -155,6 +155,13 @@ const ATTRIBUTED_PEER_PRINCIPALS: Record<
  * AND WHOSE, since there are two principals: the channel and the peer id
  * namespace are the principal's own (`ATTRIBUTED_PEER_PRINCIPALS`), and a
  * harness is always an agent.
+ *
+ * AND NO ORIGIN BUT A HARNESS SESSION'S. Where a message came from decides
+ * what its turn may reach (`sessions/message-origin.ts`), so only a harness
+ * session Player One runs may carry one through this door: the origin of the
+ * harness turn its report was sent in (`sendHarnessSessionReport`). A peer on
+ * another instance, a share member and an API key's harness state none, and
+ * the turn each starts is judged by its door.
  */
 export function assertAttributedPeerInput(
   input: DeliverSessionInputParams["input"],
@@ -170,7 +177,8 @@ export function assertAttributedPeerInput(
     !author?.peerId ||
     !channelMatches ||
     !spec.ownsPeerId(author.peerId) ||
-    ((principal === "mcp" || principal === "share") && author.kind !== "agent")
+    ((principal === "mcp" || principal === "share") && author.kind !== "agent") ||
+    (provenance.origin !== undefined && !(principal === "mcp" && isHarnessSessionPeerId(author.peerId)))
   ) {
     throw new Error(spec.refusal);
   }
