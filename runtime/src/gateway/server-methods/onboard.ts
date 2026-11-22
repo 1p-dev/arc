@@ -17,7 +17,11 @@ import {
   curatedProviderPageLinks,
 } from "../../catalog/curated-models.js";
 import { curatedProviderOffers } from "../../catalog/provider-offers.js";
-import { readCopilotDeviceSignIn, startCopilotDeviceSignIn } from "./onboard-copilot-sign-in.js";
+import {
+  copilotSignInStarter,
+  readCopilotDeviceSignIn,
+  startCopilotDeviceSignIn,
+} from "./onboard-copilot-sign-in.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /** Above this, a status read is worth telling the operator about. */
@@ -121,8 +125,8 @@ function broadcastProviderAuthChanged(context: { broadcast?: (event: string, pay
 
 export const onboardHandlers: GatewayRequestHandlers = {
   /** The state of a "Sign in with GitHub" for GitHub Copilot, by its session id (`onboard-copilot-sign-in.ts`). */
-  "onboard.oauth.status": ({ params, respond }) => {
-    readCopilotDeviceSignIn(params, respond);
+  "onboard.oauth.status": ({ params, respond, client }) => {
+    readCopilotDeviceSignIn(params, copilotSignInStarter(client, params), respond);
   },
 
   /**
@@ -245,13 +249,14 @@ export const onboardHandlers: GatewayRequestHandlers = {
    * one sign-in currently run in different module graphs. They share the
    * pending-session map because it is a global singleton; see oauth-start.ts.
    */
-  "onboard.oauth.start": async ({ params, respond, context }) => {
+  "onboard.oauth.start": async ({ params, respond, context, client }) => {
     try {
       const input = params as { provider?: unknown; profileId?: unknown } | undefined;
       // GitHub Copilot signs in by GitHub's device flow: a code the person enters on GitHub, then the gateway polls.
       if (input?.provider === GITHUB_COPILOT_PROVIDER_ID) {
         await startCopilotDeviceSignIn({
           profileId: input.profileId,
+          starter: copilotSignInStarter(client, params),
           respond,
           log: context.logGateway,
           onAccountChanged: () => broadcastProviderAuthChanged(context),

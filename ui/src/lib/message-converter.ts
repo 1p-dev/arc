@@ -2566,6 +2566,8 @@ const APPROVAL_LIFECYCLES = [
   { type: "permission-request", idKey: "requestId" },
   // A share join request's card (D6): requested, then approved, refused or expired.
   { type: "share-request", idKey: "requestId" },
+  // A sign-in with GitHub started from the chat: pending, then done, declined, expired or failed.
+  { type: "provider-sign-in", idKey: "signInId" },
 ] as const;
 
 /** Namespaced so two families can never collide on a shared id value. */

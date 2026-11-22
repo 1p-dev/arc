@@ -110,7 +110,12 @@ export function parseCopilotAccount(raw: unknown): CopilotAccount | undefined {
     return undefined;
   }
   const paidExtra = drawsPaidExtra(body.quota_snapshots);
-  const sku = typeof body.access_type_sku === "string" ? body.access_type_sku : undefined;
+  // Stored as the account's plan and shown on its card, so only a name in GitHub's own shape is taken
+  // (`free_limited_copilot`, `copilot_for_business_seat`, ...).
+  const sku =
+    typeof body.access_type_sku === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(body.access_type_sku)
+      ? body.access_type_sku
+      : undefined;
   const login = typeof body.login === "string" && /^[A-Za-z0-9-]{1,39}$/u.test(body.login) ? body.login : undefined;
   const userId = typeof body.id === "number" && Number.isSafeInteger(body.id) ? String(body.id) : undefined;
   return {
@@ -142,6 +147,16 @@ export function isHeaderSafeToken(token: string): boolean {
  * an error's message, which a runtime may fill with the request's headers. A redirect is not followed, so the token
  * goes to `api.github.com` alone.
  */
+/**
+ * What Arc sends with GitHub's account read on every path that makes one (the connect check, the host read before a
+ * dispatch, the usage read): the token as the bearer, and the Copilot SDK's integration, Arc's own identity to
+ * Copilot, never an editor's (security review of lane O3, finding 4). Probed 22 Nov 2026: GitHub answers it alike with
+ * or without the integration header and with no API version, quota snapshots and their `percent_remaining` included.
+ */
+export function copilotAccountReadHeaders(token: string): Record<string, string> {
+  return { Authorization: `Bearer ${token}`, Accept: "application/json", ...COPILOT_REQUEST_HEADERS };
+}
+
 export async function readCopilotAccount(params: {
   token: string;
   fetchFn?: typeof fetch;
@@ -154,7 +169,7 @@ export async function readCopilotAccount(params: {
   try {
     const response = await fetchFn(COPILOT_ACCOUNT_URL, {
       method: "GET",
-      headers: { Authorization: `Bearer ${params.token}`, Accept: "application/json" },
+      headers: copilotAccountReadHeaders(params.token),
       redirect: "error",
       signal: AbortSignal.timeout(params.timeoutMs ?? 8000),
     });

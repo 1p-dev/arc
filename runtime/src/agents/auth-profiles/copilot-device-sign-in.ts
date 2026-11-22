@@ -18,7 +18,14 @@ import { newOAuthSessionId } from "./oauth-start.js";
  * expires, and stores the account when they approve. A page or an agent reads only the sign-in's state by its id:
  * nothing a caller sends reaches GitHub, so a caller can neither flood GitHub nor name a device code of its own, and
  * the device code never leaves the gateway.
+ *
+ * Each sign-in belongs to who started it (its starter: the operator, or one agent's chat): a starter has its own cap
+ * of pending sign-ins, under one for all, and reads only its own sign-ins' state; the operator reads any (security
+ * review of lane O3, finding 3).
  */
+
+/** The starter every connection of the operator's own is: the Accounts page, the command line. */
+export const OPERATOR_SIGN_IN_STARTER = "operator";
 
 export type CopilotSignInStatus = "pending" | "done" | "denied" | "expired" | "failed";
 
@@ -30,10 +37,16 @@ export type CopilotSignInView = {
   verificationUri: string;
   expiresAt: number;
   profileId?: string;
+  /** The GitHub login the account was signed in as, once done. */
+  login?: string;
   error?: string;
 };
 
+/** How a finished sign-in's store answered: the connect's outcome and the GitHub login it was for. */
+export type CopilotSignInOutcome = OAuthConnectResult & { login?: string };
+
 type Session = CopilotSignInView & {
+  starter: string;
   deviceCode: string;
   intervalMs: number;
   polling: boolean;
@@ -50,19 +63,26 @@ export type CopilotSignInDeps = {
     tokens: CopilotUserTokens; // secret-scan-ok: a type, no value
     originProfileId?: string;
     log?: Logger;
-  }) => Promise<OAuthConnectResult>;
+  }) => Promise<CopilotSignInOutcome>;
   now: () => number;
   schedule: (run: () => void, ms: number) => void;
+  /** Told once when a sign-in ends, however it ends. */
+  onEnd?: (view: CopilotSignInView, starter: string) => void;
 };
 
-/** At most this many sign-ins wait at once: each holds a code GitHub is asked about every few seconds. */
+/** At most this many of one starter's sign-ins wait at once: each holds a code GitHub is asked about every few seconds. */
 export const MAX_PENDING_COPILOT_SIGN_INS = 3;
+/** And at most this many in all, whoever started them. */
+export const MAX_PENDING_COPILOT_SIGN_INS_IN_ALL = 10;
 /** A finished sign-in's state stays readable this long, then goes. */
 const FINISHED_KEPT_MS = 10 * 60_000;
 
 const sessions = resolveGlobalMap<string, Session>(Symbol.for("player-one.copilot-device-sign-ins"));
-/** Starts asking GitHub for a code right now: each holds a place among the pending, so starts at once cannot pass the cap. */
-const starting = resolveGlobalMap<string, true>(Symbol.for("player-one.copilot-device-sign-ins.starting"));
+/**
+ * Starts asking GitHub for a code right now, with their starters: each holds a place among the pending, so starts at
+ * once cannot pass a cap.
+ */
+const starting = resolveGlobalMap<string, string>(Symbol.for("player-one.copilot-device-sign-ins.starting"));
 
 function view(session: Session): CopilotSignInView {
   return {
@@ -72,6 +92,7 @@ function view(session: Session): CopilotSignInView {
     verificationUri: session.verificationUri,
     expiresAt: session.expiresAt,
     ...(session.profileId ? { profileId: session.profileId } : {}),
+    ...(session.login ? { login: session.login } : {}),
     ...(session.error ? { error: session.error } : {}),
   };
 }
@@ -87,18 +108,26 @@ function prune(now: number): void {
 function finish(
   session: Session,
   status: Exclude<CopilotSignInStatus, "pending">,
-  at: number,
-  extra: { profileId?: string; error?: string },
+  deps: Pick<CopilotSignInDeps, "now" | "onEnd">,
+  extra: { profileId?: string; login?: string; error?: string },
 ) {
   session.status = status;
-  session.finishedAt = at;
+  session.finishedAt = deps.now();
   // The device code is spent or dead: nothing keeps it.
   session.deviceCode = "";
   if (extra.profileId) {
     session.profileId = extra.profileId;
   }
+  if (extra.login) {
+    session.login = extra.login;
+  }
   if (extra.error) {
     session.error = extra.error;
+  }
+  try {
+    deps.onEnd?.(view(session), session.starter);
+  } catch {
+    // The sign-in's own state is what a reader trusts; a listener that throws changes nothing.
   }
 }
 
@@ -123,7 +152,7 @@ async function step(sessionId: string, deps: CopilotSignInDeps, log?: Logger): P
     return;
   }
   if (deps.now() >= session.expiresAt) {
-    finish(session, "expired", deps.now(), { error: EXPIRED_WORDS });
+    finish(session, "expired", deps, { error: EXPIRED_WORDS });
     return;
   }
   session.polling = true;
@@ -137,7 +166,7 @@ async function step(sessionId: string, deps: CopilotSignInDeps, log?: Logger): P
       return;
     }
     if (answer.status !== "done") {
-      finish(session, answer.status, deps.now(), { error: endedWords(answer.status, answer.code) });
+      finish(session, answer.status, deps, { error: endedWords(answer.status, answer.code) });
       return;
     }
     const result = await deps.complete({
@@ -146,15 +175,15 @@ async function step(sessionId: string, deps: CopilotSignInDeps, log?: Logger): P
       ...(log ? { log } : {}),
     });
     if (result.ok) {
-      finish(session, "done", deps.now(), { profileId: result.profileId });
+      finish(session, "done", deps, { profileId: result.profileId, ...(result.login ? { login: result.login } : {}) });
     } else {
-      finish(session, "failed", deps.now(), {
+      finish(session, "failed", deps, {
         error: result.error,
         ...(result.wroteProfileId ? { profileId: result.wroteProfileId } : {}),
       });
     }
   } catch {
-    finish(session, "failed", deps.now(), {
+    finish(session, "failed", deps, {
       error: "Arc hit an internal error finishing the sign-in. Start it again.",
     });
   } finally {
@@ -162,20 +191,31 @@ async function step(sessionId: string, deps: CopilotSignInDeps, log?: Logger): P
   }
 }
 
+/** How many sign-ins wait, or are being started, for one starter and in all. */
+function waiting(starter: string): { mine: number; all: number } {
+  const owners = [
+    ...[...sessions.values()].filter((session) => session.status === "pending").map((session) => session.starter),
+    ...starting.values(),
+  ];
+  return { mine: owners.filter((owner) => owner === starter).length, all: owners.length };
+}
+
 /**
- * Starts a sign-in: GitHub's code for the person to enter, and a session id to read its state by. Refused while
- * `MAX_PENDING_COPILOT_SIGN_INS` already wait.
+ * Starts a sign-in for `starter`: GitHub's code for the person to enter, and a session id to read its state by.
+ * Refused while `MAX_PENDING_COPILOT_SIGN_INS` of the starter's own wait, or `MAX_PENDING_COPILOT_SIGN_INS_IN_ALL` in
+ * all.
  */
 export async function startCopilotSignIn(params: {
+  starter: string;
   originProfileId?: string;
   log?: Logger;
   deps: CopilotSignInDeps;
 }): Promise<{ ok: true; signIn: CopilotSignInView } | { ok: false; error: string }> {
-  const { deps } = params;
+  const { deps, starter } = params;
   const now = deps.now();
   prune(now);
-  const pending = [...sessions.values()].filter((session) => session.status === "pending").length;
-  if (pending + starting.size >= MAX_PENDING_COPILOT_SIGN_INS) {
+  const count = waiting(starter);
+  if (count.mine >= MAX_PENDING_COPILOT_SIGN_INS || count.all >= MAX_PENDING_COPILOT_SIGN_INS_IN_ALL) {
     return {
       ok: false,
       error:
@@ -183,7 +223,7 @@ export async function startCopilotSignIn(params: {
     };
   }
   const sessionId = newOAuthSessionId(now);
-  starting.set(sessionId, true);
+  starting.set(sessionId, starter);
   let requested: CopilotDeviceCodeRequest;
   try {
     requested = await deps.requestCode();
@@ -196,6 +236,7 @@ export async function startCopilotSignIn(params: {
   const { code } = requested;
   const session: Session = {
     sessionId,
+    starter,
     status: "pending",
     userCode: code.userCode,
     verificationUri: code.verificationUri,
@@ -210,19 +251,33 @@ export async function startCopilotSignIn(params: {
   return { ok: true, signIn: view(session) };
 }
 
-/** A sign-in's state by its id, or undefined for an id this gateway did not issue or no longer holds. */
-export function copilotSignInStatus(sessionId: string, now: number = Date.now()): CopilotSignInView | undefined {
+/**
+ * A sign-in's state by its id, for its own starter or the operator; undefined for an id this gateway did not issue,
+ * no longer holds, or that another starter's sign-in holds.
+ */
+export function copilotSignInStatus(
+  sessionId: string,
+  reader: string,
+  now: number = Date.now(),
+): CopilotSignInView | undefined {
   prune(now);
   const session = sessions.get(sessionId);
-  return session ? view(session) : undefined;
+  if (!session || (reader !== OPERATOR_SIGN_IN_STARTER && reader !== session.starter)) {
+    return undefined;
+  }
+  return view(session);
 }
 
 /** The production dependencies: GitHub itself, a real clock and timers that never hold the process open. */
-export function liveCopilotSignInDeps(complete: CopilotSignInDeps["complete"]): CopilotSignInDeps {
+export function liveCopilotSignInDeps(
+  complete: CopilotSignInDeps["complete"],
+  onEnd?: CopilotSignInDeps["onEnd"],
+): CopilotSignInDeps {
   return {
     requestCode: () => requestCopilotDeviceCode(),
     poll: (deviceCode) => pollCopilotDeviceToken({ deviceCode }),
     complete,
+    ...(onEnd ? { onEnd } : {}),
     now: Date.now,
     schedule: (run, ms) => {
       setTimeout(run, ms).unref?.();

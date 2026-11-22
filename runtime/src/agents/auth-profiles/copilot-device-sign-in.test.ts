@@ -5,6 +5,8 @@ import {
   type CopilotSignInDeps,
   copilotSignInStatus,
   MAX_PENDING_COPILOT_SIGN_INS,
+  MAX_PENDING_COPILOT_SIGN_INS_IN_ALL,
+  OPERATOR_SIGN_IN_STARTER as OPERATOR,
   startCopilotSignIn,
 } from "./copilot-device-sign-in.js";
 
@@ -37,6 +39,7 @@ function harness(polls: CopilotDeviceTokenPoll[], options: { complete?: CopilotS
     outcome: "connected",
     created: true,
     expiresAt: TOKENS.expires,
+    login: "octocat",
   });
   const complete = vi.fn(options.complete ?? stored);
   const deps: CopilotSignInDeps = {
@@ -75,7 +78,7 @@ afterEach(() => clearCopilotSignInsForTests());
 describe("a GitHub Copilot sign-in", () => {
   it("polls GitHub at its interval until the person approves, then stores the account once", async () => {
     const h = harness([{ status: "pending" }, { status: "done", tokens: TOKENS }]);
-    const started = await startCopilotSignIn({ deps: h.deps });
+    const started = await startCopilotSignIn({ starter: OPERATOR, deps: h.deps });
     expect(started.ok).toBe(true);
     if (!started.ok) {
       return;
@@ -91,38 +94,39 @@ describe("a GitHub Copilot sign-in", () => {
 
     expect(await h.tick()).toBe(5_000);
     expect(h.poll).toHaveBeenCalledWith(DEVICE);
-    expect(copilotSignInStatus(started.signIn.sessionId)?.status).toBe("pending");
+    expect(copilotSignInStatus(started.signIn.sessionId, OPERATOR)?.status).toBe("pending");
 
     await h.tick();
     expect(h.complete).toHaveBeenCalledOnce();
     expect(h.complete.mock.calls[0]?.[0]).toMatchObject({ tokens: TOKENS });
-    expect(copilotSignInStatus(started.signIn.sessionId)).toMatchObject({
+    expect(copilotSignInStatus(started.signIn.sessionId, OPERATOR)).toMatchObject({
       status: "done",
       profileId: "github-copilot:octo",
+      login: "octocat",
     });
     expect(h.scheduled).toHaveLength(0);
   });
 
   it("never tells a caller the device code, and drops it once the sign-in ends", async () => {
     const h = harness([{ status: "done", tokens: TOKENS }]);
-    const started = await startCopilotSignIn({ deps: h.deps });
+    const started = await startCopilotSignIn({ starter: OPERATOR, deps: h.deps });
     if (!started.ok) {
       throw new Error("did not start");
     }
     expect(JSON.stringify(started)).not.toContain(DEVICE);
-    expect(JSON.stringify(copilotSignInStatus(started.signIn.sessionId))).not.toContain(DEVICE);
+    expect(JSON.stringify(copilotSignInStatus(started.signIn.sessionId, OPERATOR))).not.toContain(DEVICE);
     await h.tick();
-    expect(JSON.stringify(copilotSignInStatus(started.signIn.sessionId))).not.toContain(DEVICE);
+    expect(JSON.stringify(copilotSignInStatus(started.signIn.sessionId, OPERATOR))).not.toContain(DEVICE);
   });
 
   it("is read without reaching GitHub, however often it is asked", async () => {
     const h = harness([]);
-    const started = await startCopilotSignIn({ deps: h.deps });
+    const started = await startCopilotSignIn({ starter: OPERATOR, deps: h.deps });
     if (!started.ok) {
       throw new Error("did not start");
     }
     for (let i = 0; i < 500; i += 1) {
-      copilotSignInStatus(started.signIn.sessionId);
+      copilotSignInStatus(started.signIn.sessionId, OPERATOR);
     }
     expect(h.poll).not.toHaveBeenCalled();
     expect(h.scheduled).toHaveLength(1);
@@ -130,7 +134,7 @@ describe("a GitHub Copilot sign-in", () => {
 
   it("asks five seconds slower after each slow_down", async () => {
     const h = harness([{ status: "slow_down" }, { status: "slow_down" }, { status: "pending" }]);
-    await startCopilotSignIn({ deps: h.deps });
+    await startCopilotSignIn({ starter: OPERATOR, deps: h.deps });
     expect(await h.tick()).toBe(5_000);
     expect(await h.tick()).toBe(10_000);
     expect(await h.tick()).toBe(15_000);
@@ -139,21 +143,21 @@ describe("a GitHub Copilot sign-in", () => {
 
   it("answers nothing for an id it did not issue", async () => {
     const h = harness([]);
-    const started = await startCopilotSignIn({ deps: h.deps });
+    const started = await startCopilotSignIn({ starter: OPERATOR, deps: h.deps });
     if (!started.ok) {
       throw new Error("did not start");
     }
     for (const id of ["", DEVICE, `${started.signIn.sessionId}x`, "../" + started.signIn.sessionId, "WDJB-MJHT"]) {
-      expect(copilotSignInStatus(id)).toBeUndefined();
+      expect(copilotSignInStatus(id, OPERATOR)).toBeUndefined();
     }
   });
 
   it(`lets at most ${MAX_PENDING_COPILOT_SIGN_INS} wait at once, and asks GitHub for no code past them`, async () => {
     const h = harness([]);
     for (let i = 0; i < MAX_PENDING_COPILOT_SIGN_INS; i += 1) {
-      expect((await startCopilotSignIn({ deps: h.deps })).ok).toBe(true);
+      expect((await startCopilotSignIn({ starter: OPERATOR, deps: h.deps })).ok).toBe(true);
     }
-    const refused = await startCopilotSignIn({ deps: h.deps });
+    const refused = await startCopilotSignIn({ starter: OPERATOR, deps: h.deps });
     expect(refused).toEqual({ ok: false, error: expect.stringContaining("already waiting") });
     expect(h.deps.requestCode).toHaveBeenCalledTimes(MAX_PENDING_COPILOT_SIGN_INS);
   });
@@ -161,7 +165,7 @@ describe("a GitHub Copilot sign-in", () => {
   it("holds the cap against starts made at once, while GitHub is still being asked for their codes", async () => {
     const h = harness([]);
     const starts = await Promise.all(
-      Array.from({ length: MAX_PENDING_COPILOT_SIGN_INS + 5 }, async () => await startCopilotSignIn({ deps: h.deps })),
+      Array.from({ length: MAX_PENDING_COPILOT_SIGN_INS + 5 }, async () => await startCopilotSignIn({ starter: OPERATOR, deps: h.deps })),
     );
     expect(starts.filter((start) => start.ok)).toHaveLength(MAX_PENDING_COPILOT_SIGN_INS);
     expect(h.deps.requestCode).toHaveBeenCalledTimes(MAX_PENDING_COPILOT_SIGN_INS);
@@ -169,7 +173,7 @@ describe("a GitHub Copilot sign-in", () => {
 
   it("ends an expired code without asking GitHub again", async () => {
     const h = harness([]);
-    const started = await startCopilotSignIn({ deps: h.deps });
+    const started = await startCopilotSignIn({ starter: OPERATOR, deps: h.deps });
     if (!started.ok) {
       throw new Error("did not start");
     }
@@ -178,14 +182,14 @@ describe("a GitHub Copilot sign-in", () => {
     next?.run();
     await settle();
     expect(h.poll).not.toHaveBeenCalled();
-    expect(copilotSignInStatus(started.signIn.sessionId)).toMatchObject({ status: "expired" });
+    expect(copilotSignInStatus(started.signIn.sessionId, OPERATOR)).toMatchObject({ status: "expired" });
   });
 
   it("ends on a decline, a dead code and a refused store, each in its own words", async () => {
     const declined = harness([{ status: "denied", code: "access_denied" }]);
-    const a = await startCopilotSignIn({ deps: declined.deps });
+    const a = await startCopilotSignIn({ starter: OPERATOR, deps: declined.deps });
     await declined.tick();
-    expect(a.ok && copilotSignInStatus(a.signIn.sessionId)).toMatchObject({
+    expect(a.ok && copilotSignInStatus(a.signIn.sessionId, OPERATOR)).toMatchObject({
       status: "denied",
       error: "The sign-in was declined on GitHub.",
     });
@@ -193,9 +197,9 @@ describe("a GitHub Copilot sign-in", () => {
 
     // A device code GitHub did not issue to Arc's app.
     const foreign = harness([{ status: "failed", code: "incorrect_device_code" }]);
-    const b = await startCopilotSignIn({ deps: foreign.deps });
+    const b = await startCopilotSignIn({ starter: OPERATOR, deps: foreign.deps });
     await foreign.tick();
-    expect(b.ok && copilotSignInStatus(b.signIn.sessionId)).toMatchObject({
+    expect(b.ok && copilotSignInStatus(b.signIn.sessionId, OPERATOR)).toMatchObject({
       status: "failed",
       error: expect.stringContaining("incorrect_device_code"),
     });
@@ -205,9 +209,9 @@ describe("a GitHub Copilot sign-in", () => {
     const refused = harness([{ status: "done", tokens: TOKENS }], {
       complete: async () => ({ ok: false, code: "exchange_rejected", error: "This GitHub account has no Copilot." }),
     });
-    const c = await startCopilotSignIn({ deps: refused.deps });
+    const c = await startCopilotSignIn({ starter: OPERATOR, deps: refused.deps });
     await refused.tick();
-    expect(c.ok && copilotSignInStatus(c.signIn.sessionId)).toMatchObject({
+    expect(c.ok && copilotSignInStatus(c.signIn.sessionId, OPERATOR)).toMatchObject({
       status: "failed",
       error: "This GitHub account has no Copilot.",
     });
@@ -219,12 +223,12 @@ describe("a GitHub Copilot sign-in", () => {
         throw new Error(`store failed with ${TOKENS.access}`);
       },
     });
-    const started = await startCopilotSignIn({ deps: h.deps });
+    const started = await startCopilotSignIn({ starter: OPERATOR, deps: h.deps });
     if (!started.ok) {
       throw new Error("did not start");
     }
     await h.tick();
-    const state = copilotSignInStatus(started.signIn.sessionId);
+    const state = copilotSignInStatus(started.signIn.sessionId, OPERATOR);
     expect(state?.status).toBe("failed");
     expect(JSON.stringify(state)).not.toContain(TOKENS.access);
   });
@@ -235,11 +239,54 @@ describe("a GitHub Copilot sign-in", () => {
       ok: false as const,
       message: "GitHub did not start a sign-in (HTTP 503)",
     }));
-    const result = await startCopilotSignIn({ deps: h.deps });
+    const result = await startCopilotSignIn({ starter: OPERATOR, deps: h.deps });
     expect(result).toEqual({
       ok: false,
       error: "GitHub did not start a sign-in (HTTP 503). Try again in a moment, or paste a GitHub token instead.",
     });
     expect(h.scheduled).toHaveLength(0);
+  });
+  // Security review of lane O3, finding 3: each starter has its own cap and reads only its own sign-ins.
+  it("gives each starter its own cap of pending sign-ins, under one for all", async () => {
+    const h = harness([]);
+    for (let i = 0; i < MAX_PENDING_COPILOT_SIGN_INS; i += 1) {
+      expect((await startCopilotSignIn({ starter: "agent:a", deps: h.deps })).ok).toBe(true);
+    }
+    expect((await startCopilotSignIn({ starter: "agent:a", deps: h.deps })).ok).toBe(false);
+    // Another chat's and the operator's own sign-ins are not held by agent a's.
+    expect((await startCopilotSignIn({ starter: "agent:b", deps: h.deps })).ok).toBe(true);
+    expect((await startCopilotSignIn({ starter: OPERATOR, deps: h.deps })).ok).toBe(true);
+    // Many chats together still meet the cap for all.
+    let started = MAX_PENDING_COPILOT_SIGN_INS + 2;
+    for (let chat = 0; started < MAX_PENDING_COPILOT_SIGN_INS_IN_ALL; chat += 1) {
+      expect((await startCopilotSignIn({ starter: `agent:c${chat}`, deps: h.deps })).ok).toBe(true);
+      started += 1;
+    }
+    expect((await startCopilotSignIn({ starter: "agent:late", deps: h.deps })).ok).toBe(false);
+    expect(h.deps.requestCode).toHaveBeenCalledTimes(MAX_PENDING_COPILOT_SIGN_INS_IN_ALL);
+  });
+
+  it("answers a sign-in's state to its own starter and the operator, and to no other chat", async () => {
+    const h = harness([]);
+    const started = await startCopilotSignIn({ starter: "agent:a", deps: h.deps });
+    if (!started.ok) {
+      throw new Error("did not start");
+    }
+    expect(copilotSignInStatus(started.signIn.sessionId, "agent:a")?.status).toBe("pending");
+    expect(copilotSignInStatus(started.signIn.sessionId, OPERATOR)?.status).toBe("pending");
+    for (const reader of ["agent:b", "agent:a:sub", "runtime", "app:x:y", ""]) {
+      expect(copilotSignInStatus(started.signIn.sessionId, reader), reader).toBeUndefined();
+    }
+  });
+
+  it("tells its starter's listener once how it ended, and as whom", async () => {
+    const h = harness([{ status: "done", tokens: TOKENS }]);
+    const onEnd = vi.fn();
+    h.deps.onEnd = onEnd;
+    await startCopilotSignIn({ starter: "agent:a", deps: h.deps });
+    await h.tick();
+    expect(onEnd).toHaveBeenCalledOnce();
+    expect(onEnd).toHaveBeenCalledWith(expect.objectContaining({ status: "done", login: "octocat" }), "agent:a");
+    expect(JSON.stringify(onEnd.mock.calls)).not.toContain(DEVICE);
   });
 });

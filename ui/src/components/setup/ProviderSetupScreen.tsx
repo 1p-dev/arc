@@ -22,6 +22,7 @@ import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardToolti
 import { CopyBox } from "@/components/setup/CopyBox";
 import {
   type DeviceSignIn,
+  type DeviceSignInDone,
   GITHUB_SIGN_IN_PROVIDER,
   GitHubDeviceSignIn,
   readDeviceSignIn,
@@ -707,7 +708,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     setPhase("device-flow");
   }, [failSignIn, gw, initialProfileId]);
 
-  const handleGitHubSignedIn = useCallback((profileId: string) => {
+  const handleGitHubSignedIn = useCallback(({ profileId }: DeviceSignInDone) => {
     setDeviceSignIn(null);
     connectedRef.current = { profileId, signIn: true };
     setPhase("restarting");

@@ -2,24 +2,29 @@
  * `providers` action=sign_in and action=sign_in_status: "Sign in with GitHub" for GitHub Copilot from the chat, the
  * agent's equivalent of the button on the Accounts page (`gateway/server-methods/onboard-copilot-sign-in.ts`).
  *
- * The agent starts the sign-in and is given the code GitHub shows the person; the operator finishes it on GitHub,
- * where they enter the code and approve Arc for their own GitHub account. That approval is the security boundary the
- * agent cannot cross: it never sees a token, only the code and the sign-in's state, and the gateway stores the account
- * itself once GitHub answers. Only GitHub Copilot signs in this way; every other sign-in opens the provider's page in
- * the operator's browser and comes back to the Accounts page, so it stays there.
+ * The agent starts the sign-in for the chat it is in; the gateway puts GitHub's code and page on a card in that chat,
+ * so the code the operator types is never one an agent wrote (security review of lane O3, finding 2). The operator
+ * finishes on GitHub, where they enter the code and approve Arc for their own GitHub account: that approval is the
+ * boundary the agent cannot cross. The agent never sees a token, only the sign-in's state, and reads only the
+ * sign-ins its own chat started. Only from the operator's own chats, and only GitHub Copilot: every other sign-in
+ * opens the provider's page in the operator's browser and comes back to the Accounts page, so it stays there.
  */
 
 import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { GITHUB_COPILOT_PROVIDER_ID } from "../providers/github-copilot-api.js";
+import {
+  describeOperatorDeviceDenial,
+  type OperatorDeviceTurn,
+  resolveOperatorDeviceDenial,
+} from "./policy/operator-devices.js";
 
-type SignInStart = { sessionId?: string; userCode?: string; authUrl?: string; expiresAt?: number };
+type SignInStart = { sessionId?: string; expiresAt?: number };
 type SignInState = {
   sessionId: string;
   status: "pending" | "done" | "denied" | "expired" | "failed";
-  userCode: string;
-  verificationUri: string;
   expiresAt: number;
   profileId?: string;
+  login?: string;
   error?: string;
 };
 type UsedForRow = { kind: string; label?: string; routable: boolean; held?: boolean; canBill?: boolean };
@@ -27,6 +32,9 @@ type UsedForRow = { kind: string; label?: string; routable: boolean; held?: bool
 export type SignInContext = {
   /** The Accounts page's path, for the operator. */
   accountsPage: string;
+  /** The chat the tool runs in: the card goes there, and its sign-ins are the ones it may read. */
+  sessionKey: string;
+  operatorDeviceTurn?: OperatorDeviceTurn;
   /** For tests: the gateway client. */
   withGateway?: <T>(run: (client: LoopbackGatewayClient) => Promise<T>) => Promise<T>;
 };
@@ -54,6 +62,16 @@ export async function executeSignIn(params: Record<string, unknown>, ctx: SignIn
       `profileId signs a GitHub Copilot account back in, so it names one ('${GITHUB_COPILOT_PROVIDER_ID}:<label>', from action=list). Leave it out to add an account.`,
     );
   }
+  // The card is the operator's: it goes only into a chat of their own, where only they see the code.
+  const denial = ctx.sessionKey
+    ? resolveOperatorDeviceDenial(ctx.operatorDeviceTurn ?? { sessionKey: ctx.sessionKey })
+    : "hosted-chat";
+  if (denial) {
+    return err(
+      "operator_only",
+      `A sign-in starts only from the operator's own chats, and ${ctx.sessionKey ? describeOperatorDeviceDenial(denial) : "this run has no chat to show the card in"}. Nothing was started. The operator can sign in on the Accounts page (${ctx.accountsPage}).`,
+    );
+  }
   const withGateway = ctx.withGateway ?? withLoopbackGateway;
   let started: SignInStart | undefined;
   try {
@@ -61,21 +79,20 @@ export async function executeSignIn(params: Record<string, unknown>, ctx: SignIn
       async (client) =>
         await client.request<SignInStart>("onboard.oauth.start", {
           provider,
+          agentSessionKey: ctx.sessionKey,
           ...(profileId ? { profileId } : {}),
         }),
     );
   } catch (error) {
     return err("sign_in_failed", messageOf(error));
   }
-  if (!started?.sessionId || !started.userCode || !started.authUrl) {
-    return err("sign_in_failed", "The sign-in did not start: Arc gave no code. Try again in a moment.");
+  if (!started?.sessionId) {
+    return err("sign_in_failed", "The sign-in did not start. Try again in a moment.");
   }
   return ok({
     signInId: started.sessionId,
-    code: started.userCode,
-    url: started.authUrl,
     ...(started.expiresAt ? { expiresAt: new Date(started.expiresAt).toISOString() } : {}),
-    note: `Give the operator the link and the code: they open ${started.authUrl}, enter ${started.userCode} and approve Arc for the GitHub account whose Copilot they want used (any device will do). Arc finishes the sign-in by itself once they approve; read where it stands with providers(action=sign_in_status, signInId). The code lasts about fifteen minutes. Never ask for their GitHub password or a token: the approval on GitHub is theirs alone.`,
+    note: "A card in this chat shows the operator GitHub's code and page, with Open GitHub. Tell them to open it, enter the code shown on the card and approve Arc only if GitHub's page names Arc, for the GitHub account whose Copilot they want used. Do not write the code or a link yourself: the card is the one to follow. Arc finishes by itself once they approve; read where it stands with providers(action=sign_in_status, signInId). The code lasts about fifteen minutes. Never ask for their GitHub password or a token.",
   });
 }
 
@@ -99,7 +116,11 @@ export async function executeSignInStatus(params: Record<string, unknown>, ctx: 
   let usedFor: UsedForRow[] | undefined;
   try {
     ({ state, usedFor } = await withGateway(async (client) => {
-      const read = await client.request<SignInState>("onboard.oauth.status", { sessionId: signInId });
+      // Read as this chat: only the sign-ins it started answer.
+      const read = await client.request<SignInState>("onboard.oauth.status", {
+        sessionId: signInId,
+        agentSessionKey: ctx.sessionKey,
+      });
       const rows =
         read.status === "done" && read.profileId
           ? (
@@ -118,17 +139,16 @@ export async function executeSignInStatus(params: Record<string, unknown>, ctx: 
     case "pending":
       return ok({
         ...base,
-        code: state.userCode,
-        url: state.verificationUri,
         expiresAt: new Date(state.expiresAt).toISOString(),
-        note: "Waiting for the operator to enter the code on GitHub and approve Arc. Ask again in a little while, not in a loop.",
+        note: "Waiting for the operator to enter the code from the card on GitHub and approve Arc. Ask again in a little while, not in a loop.",
       });
     case "done":
       return ok({
         ...base,
         profileId: state.profileId,
+        ...(state.login ? { login: state.login } : {}),
         ...(usedFor ? { usedFor } : {}),
-        note: `Signed in: the account is connected as ${state.profileId ?? "a GitHub Copilot account"}, and its models are offered now. ${usesNote(usedFor)}`,
+        note: `Signed in${state.login ? ` to GitHub as ${state.login}` : ""}: the account is connected as ${state.profileId ?? "a GitHub Copilot account"}, and its models are offered now. Tell the operator which GitHub account it is. ${usesNote(usedFor)}`,
       });
     default:
       return ok({

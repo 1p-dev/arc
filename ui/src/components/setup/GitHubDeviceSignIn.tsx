@@ -34,12 +34,18 @@ export function readDeviceSignIn(payload: unknown): DeviceSignIn | undefined {
   return { sessionId: p.sessionId, userCode: p.userCode, url: p.authUrl, expiresAt: p.expiresAt };
 }
 
-type SignInState = { status?: string; profileId?: string; error?: string };
+type SignInState = { status?: string; profileId?: string; login?: string; error?: string };
+
+/** The account a finished sign-in wrote, and the GitHub login it was for. */
+export type DeviceSignInDone = { profileId: string; login?: string };
+
+/** The one page GitHub sends a person to with a code; a link to any other is not drawn. */
+export const GITHUB_DEVICE_PAGE = "https://github.com/login/device";
 
 interface Props {
   signIn: DeviceSignIn;
   /** The account the sign-in wrote. */
-  onDone: (profileId: string) => void;
+  onDone: (done: DeviceSignInDone) => void;
   /** The sign-in ended without an account, in the runtime's words. */
   onFail: (message: string) => void;
 }
@@ -68,7 +74,7 @@ export function GitHubDeviceSignIn({ signIn, onDone, onFail }: Props) {
       }
       if (stopped) return;
       if (state?.status === "done" && state.profileId) {
-        handlers.current.onDone(state.profileId);
+        handlers.current.onDone({ profileId: state.profileId, ...(state.login ? { login: state.login } : {}) });
         return;
       }
       if (state?.status && state.status !== "pending") {
@@ -92,16 +98,22 @@ export function GitHubDeviceSignIn({ signIn, onDone, onFail }: Props) {
         <li>Enter the code below and approve Arc.</li>
         <li>Come back here: the sign-in finishes by itself.</li>
       </ol>
+      <p className="text-sm leading-relaxed text-muted-foreground" data-github-device-check>
+        Approve only if GitHub&apos;s page asks you to authorize <strong className="text-foreground">Arc</strong>. If it
+        names another app, stop: that is not this sign-in.
+      </p>
       <div className="space-y-1.5">
         <p className="text-sm font-medium text-foreground">Your code</p>
         <CopyBox text={signIn.userCode} label="Your code" />
       </div>
-      <Button asChild className="w-full gap-2 [@media(pointer:coarse)]:min-h-11">
-        <a href={signIn.url} target="_blank" rel="noopener noreferrer">
-          Open GitHub
-          <ExternalLink aria-hidden="true" className="h-4 w-4" />
-        </a>
-      </Button>
+      {signIn.url === GITHUB_DEVICE_PAGE && (
+        <Button asChild className="w-full gap-2 [@media(pointer:coarse)]:min-h-11">
+          <a href={GITHUB_DEVICE_PAGE} target="_blank" rel="noopener noreferrer">
+            Open GitHub
+            <ExternalLink aria-hidden="true" className="h-4 w-4" />
+          </a>
+        </Button>
+      )}
       <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" />
         {`Waiting for you to approve Arc on GitHub. The code works until ${until}.`}

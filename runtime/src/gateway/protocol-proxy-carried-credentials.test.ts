@@ -69,6 +69,20 @@ describe("what a sign-in may be carried to", () => {
     expect(providers.carriesSignIn).not.toHaveBeenCalled();
   });
 
+  // Security review of lane O3, finding 6: a GitHub Copilot sign-in serves Copilot CLI its account's GPT rows, since
+  // the dispatch seam sends every Copilot request to the account's own host at GitHub with Copilot's header.
+  it("carries one on every wire of a provider whose requests pass the dispatch seam, and no other's", () => {
+    for (const api of ["openai-completions", "openai-responses", "anthropic-messages"] as Api[]) {
+      expect(carriesNonApiKeyCredential(row("github-copilot", api, "https://api.individual.githubcopilot.com")), api).toBe(
+        true,
+      );
+    }
+    for (const provider of ["acme", "github-copilot-evil", "copilot"]) {
+      expect(carriesNonApiKeyCredential(row(provider, "openai-completions")), provider).toBe(false);
+    }
+    expect(providers.carriesSignIn).not.toHaveBeenCalled();
+  });
+
   it("takes a hook that throws as no hook: the row takes a key, and the failure's class is logged, never its message", () => {
     providers.carriesSignIn.mockImplementationOnce(() => {
       throw new TypeError("token sk-secret-value leaked"); // secret-scan-ok: a fake message the log must not carry

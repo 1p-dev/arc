@@ -111,6 +111,15 @@ describe("parseCopilotAccount", () => {
       expect(parseCopilotAccount({ ...base, id })).not.toHaveProperty("userId");
     }
   });
+
+  // Security review of lane O3, finding 5: the plan's name is stored on the account and shown, so it is bounded.
+  it("reads the plan's name only in GitHub's shape and length", () => {
+    const base = { endpoints: { api: "https://api.individual.githubcopilot.com" }, chat_enabled: true };
+    expect(parseCopilotAccount({ ...base, access_type_sku: "free_limited_copilot" })?.sku).toBe("free_limited_copilot");
+    for (const access_type_sku of ["<img src=x>", "free plan", "a".repeat(65), "", "free\nlimited", 7]) {
+      expect(parseCopilotAccount({ ...base, access_type_sku })).not.toHaveProperty("sku");
+    }
+  });
 });
 
 describe("isClassicGitHubToken", () => {
@@ -153,5 +162,20 @@ describe("readCopilotAccount", () => {
     const read = await readCopilotAccount({ token: TOKEN, fetchFn: fetchFn as unknown as typeof fetch });
     expect(seen?.redirect).toBe("error");
     expect(read).toMatchObject({ ok: false, refused: false });
+  });
+
+  // Review of lane O3, finding 4: Arc reads the account as itself, the Copilot SDK's integration, never as an editor.
+  it("reads the account with the token as the bearer and Arc's own identity to Copilot", async () => {
+    let seen: RequestInit | undefined;
+    const fetchFn = async (_url: string, init?: RequestInit) => {
+      seen = init;
+      return { ok: false, status: 401, json: async () => ({}) } as Response;
+    };
+    await readCopilotAccount({ token: TOKEN, fetchFn: fetchFn as unknown as typeof fetch });
+    expect(seen?.headers).toEqual({
+      Authorization: `Bearer ${TOKEN}`,
+      Accept: "application/json",
+      "Copilot-Integration-Id": "copilot-sdk",
+    });
   });
 });

@@ -63,7 +63,8 @@ beforeEach(() => {
 describe("completeCopilotSignIn", () => {
   it("proves the token with Copilot, then stores an OAuth profile of Arc's app named for the GitHub login", async () => {
     const result = await completeCopilotSignIn({ tokens: TOKENS, stateDir: "/state" });
-    expect(result).toMatchObject({ ok: true, profileId: "github-copilot:octocat" });
+    // The GitHub login goes back with the outcome, for the operator to see whose account it is.
+    expect(result).toMatchObject({ ok: true, profileId: "github-copilot:octocat", login: "octocat" });
     expect(mocks.validate).toHaveBeenCalledWith({ apiKey: "ghu_access" });
     const upsert = mocks.upsert.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(upsert.credential).toEqual({

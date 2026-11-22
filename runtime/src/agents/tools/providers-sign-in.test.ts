@@ -1,15 +1,27 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoopbackGatewayClient } from "../../gateway/loopback/client.js";
-import { executeSignIn, executeSignInStatus, type SignInContext } from "./providers-sign-in.js";
 
 /**
  * `providers` action=sign_in and action=sign_in_status, the agent's way to "Sign in with GitHub" for GitHub Copilot.
- * Pinned: only GitHub Copilot signs in from the chat, and a reconnect names one of its accounts; the agent is given the
- * link and the code for the operator, never a device code or a token; reading a sign-in names it by its id alone; a
- * finished sign-in names the account and its uses held for the operator's yes.
+ * Pinned: only GitHub Copilot signs in from the chat, and a reconnect names one of its accounts; only from the
+ * operator's own chats; the gateway puts the code on a card, so the agent is given neither the code nor a link to
+ * repeat (security review of lane O3, finding 2), nor ever a device code or a token; the start and every read name the
+ * chat, so it reads only its own sign-ins (finding 3); a finished sign-in names the GitHub login, the account and its
+ * uses held for the operator's yes.
  */
 
-function context(answers: Record<string, unknown>): SignInContext & { request: ReturnType<typeof vi.fn> } {
+const devices = vi.hoisted(() => ({ denial: vi.fn((_turn: unknown): string | undefined => undefined) }));
+vi.mock("./policy/operator-devices.js", () => ({
+  resolveOperatorDeviceDenial: devices.denial,
+  describeOperatorDeviceDenial: (denial: string) => `this chat is ${denial}`,
+}));
+
+const { executeSignIn, executeSignInStatus } = await import("./providers-sign-in.js");
+type Context = Parameters<typeof executeSignIn>[1];
+
+const CHAT = "agent:main:chat-1";
+
+function context(answers: Record<string, unknown>): Context & { request: ReturnType<typeof vi.fn> } {
   const request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
     const answer = answers[method];
     if (answer instanceof Error) {
@@ -21,7 +33,7 @@ function context(answers: Record<string, unknown>): SignInContext & { request: R
     return answer;
   });
   const client = { request } as unknown as LoopbackGatewayClient;
-  return { accountsPage: "/admin/accounts", withGateway: async (run) => await run(client), request };
+  return { accountsPage: "/admin/accounts", sessionKey: CHAT, withGateway: async (run) => await run(client), request };
 }
 
 /** A text field of a tool answer, or "" when it has none. */
@@ -40,19 +52,41 @@ const STARTED = {
   expiresAt: 1_800_000_000_000,
 };
 
+beforeEach(() => {
+  devices.denial.mockReset();
+  devices.denial.mockReturnValue(undefined);
+});
+
 describe("providers action=sign_in", () => {
-  it("starts GitHub Copilot's sign-in and gives the agent the link and the code for the operator", async () => {
+  it("starts GitHub Copilot's sign-in for this chat, and leaves the code and the link to the gateway's card", async () => {
     const ctx = context({ "onboard.oauth.start": STARTED });
     const result = await executeSignIn({ provider: "GitHub-Copilot" }, ctx);
-    expect(ctx.request).toHaveBeenCalledWith("onboard.oauth.start", { provider: "github-copilot" });
+    expect(ctx.request).toHaveBeenCalledWith("onboard.oauth.start", { provider: "github-copilot", agentSessionKey: CHAT });
     expect(result).toMatchObject({
       status: "ok",
       signInId: "boot.1.uuid",
-      code: "WDJB-MJHT",
-      url: "https://github.com/login/device",
       expiresAt: new Date(STARTED.expiresAt).toISOString(),
     });
+    // Nothing the agent could repeat, or alter, reaches it.
+    expect(JSON.stringify(result)).not.toContain("WDJB-MJHT");
+    expect(JSON.stringify(result)).not.toContain("github.com/login/device");
+    expect(noteOf(result)).toContain("A card in this chat shows the operator");
+    expect(noteOf(result)).toContain("only if GitHub's page names Arc");
     expect(noteOf(result)).toContain("Never ask for their GitHub password or a token");
+  });
+
+  it("starts nothing from a chat that is not the operator's own", async () => {
+    devices.denial.mockReturnValue("channel-stranger");
+    const ctx = context({ "onboard.oauth.start": STARTED });
+    const result = await executeSignIn({ provider: "github-copilot" }, ctx);
+    expect(result).toMatchObject({ status: "error", error: "operator_only" });
+    expect(messageOf(result)).toContain("/admin/accounts");
+    expect(ctx.request).not.toHaveBeenCalled();
+
+    devices.denial.mockReturnValue(undefined);
+    const noChat = { ...context({ "onboard.oauth.start": STARTED }), sessionKey: "" };
+    expect(await executeSignIn({ provider: "github-copilot" }, noChat)).toMatchObject({ error: "operator_only" });
+    expect(noChat.request).not.toHaveBeenCalled();
   });
 
   it("signs a Copilot account back in, and refuses an account of another provider", async () => {
@@ -60,6 +94,7 @@ describe("providers action=sign_in", () => {
     await executeSignIn({ provider: "github-copilot", profileId: "github-copilot:work" }, ctx);
     expect(ctx.request).toHaveBeenCalledWith("onboard.oauth.start", {
       provider: "github-copilot",
+      agentSessionKey: CHAT,
       profileId: "github-copilot:work",
     });
     const refused = await executeSignIn({ provider: "github-copilot", profileId: "anthropic:default" }, ctx);
@@ -98,16 +133,17 @@ describe("providers action=sign_in_status", () => {
     expiresAt: 1_800_000_000_000,
   };
 
-  it("reads the sign-in by its id alone, and says it is waiting", async () => {
+  it("reads the sign-in as this chat, and says it is waiting without the code", async () => {
     const ctx = context({ "onboard.oauth.status": pending });
     const result = await executeSignInStatus({ signInId: " boot.1.uuid " }, ctx);
-    expect(ctx.request).toHaveBeenCalledWith("onboard.oauth.status", { sessionId: "boot.1.uuid" });
-    expect(result).toMatchObject({ status: "ok", signIn: "pending", code: "WDJB-MJHT" });
+    expect(ctx.request).toHaveBeenCalledWith("onboard.oauth.status", { sessionId: "boot.1.uuid", agentSessionKey: CHAT });
+    expect(result).toMatchObject({ status: "ok", signIn: "pending" });
+    expect(JSON.stringify(result)).not.toContain("WDJB-MJHT");
   });
 
-  it("names the account a finished sign-in wrote, and the uses held for the operator's yes", async () => {
+  it("names the GitHub login, the account and the uses held for the operator's yes once done", async () => {
     const ctx = context({
-      "onboard.oauth.status": { ...pending, status: "done", profileId: "github-copilot:octocat" },
+      "onboard.oauth.status": { ...pending, status: "done", profileId: "github-copilot:octocat", login: "octocat" },
       "providers.usedFor": {
         rows: [
           { kind: "chat", label: "Chat", routable: true },
@@ -117,7 +153,8 @@ describe("providers action=sign_in_status", () => {
     });
     const result = await executeSignInStatus({ signInId: "boot.1.uuid" }, ctx);
     expect(ctx.request).toHaveBeenCalledWith("providers.usedFor", { profileId: "github-copilot:octocat" });
-    expect(result).toMatchObject({ status: "ok", signIn: "done", profileId: "github-copilot:octocat" });
+    expect(result).toMatchObject({ status: "ok", signIn: "done", profileId: "github-copilot:octocat", login: "octocat" });
+    expect(noteOf(result)).toContain("Signed in to GitHub as octocat");
     expect(noteOf(result)).toContain("Describing images");
     expect(noteOf(result)).toContain("providers(action=use_for)");
   });
@@ -131,7 +168,7 @@ describe("providers action=sign_in_status", () => {
     expect(noteOf(result)).toContain("The sign-in was declined on GitHub.");
   });
 
-  it("needs an id, and reports one the runtime does not hold", async () => {
+  it("needs an id, and reports one the runtime does not hold for this chat", async () => {
     const ctx = context({ "onboard.oauth.status": new Error("No sign-in with that id is waiting here") });
     expect(await executeSignInStatus({}, ctx)).toMatchObject({ status: "error", error: "invalid_params" });
     expect(ctx.request).not.toHaveBeenCalled();

@@ -1,25 +1,37 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { GatewayClient } from "./types.js";
 
 /**
  * The gateway's half of "Sign in with GitHub" for GitHub Copilot. Pinned: the start answers the code, GitHub's page and
  * a session id in the shape every sign-in's start has (`flowType: "device"`), and never the device code; a reconnect
- * names a Copilot row or nothing; the status read answers only a sign-in this gateway holds, by its id.
+ * names a Copilot row or nothing; only the runtime's own connection may name the agent chat a sign-in is for, every
+ * other connection is the operator's own (finding 3 of lane O3's review); a sign-in an agent started puts its code on a
+ * card in that chat, in the entry's data and never its text, and the card is told how it ended (finding 2); the status
+ * read answers only a sign-in the reader may read, by its id.
  */
 
 const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   status: vi.fn(),
+  append: vi.fn(async (_params: Record<string, unknown>) => ({ ok: true })),
+  onEnd: undefined as undefined | ((view: Record<string, unknown>, starter: string) => void),
 }));
 
 vi.mock("../../agents/auth-profiles/copilot-device-sign-in.js", () => ({
+  OPERATOR_SIGN_IN_STARTER: "operator",
   startCopilotSignIn: mocks.start,
   copilotSignInStatus: mocks.status,
-  liveCopilotSignInDeps: () => ({}),
+  liveCopilotSignInDeps: (_complete: unknown, onEnd?: (view: Record<string, unknown>, starter: string) => void) => {
+    mocks.onEnd = onEnd;
+    return {};
+  },
 }));
 vi.mock("../../agents/auth-profiles/copilot-device-sign-in-store.js", () => ({ completeCopilotSignIn: vi.fn() }));
 vi.mock("../../agents/auth-profiles/oauth-connect-trail.js", () => ({ recordOAuthConnectStart: vi.fn() }));
+vi.mock("../system-entry.js", () => ({ appendSystemEntryInSessionLane: mocks.append }));
 
-const { readCopilotDeviceSignIn, startCopilotDeviceSignIn } = await import("./onboard-copilot-sign-in.js");
+const { copilotSignInStarter, readCopilotDeviceSignIn, startCopilotDeviceSignIn, PROVIDER_SIGN_IN_ENTRY_TYPE } =
+  await import("./onboard-copilot-sign-in.js");
 
 const VIEW = {
   sessionId: "boot.1.uuid",
@@ -29,7 +41,35 @@ const VIEW = {
   expiresAt: 1_800_000_000_000,
 };
 
-beforeEach(() => vi.clearAllMocks());
+const RUNTIME = { connect: {}, internal: { allowCronCreatedBy: true } } as unknown as GatewayClient;
+const BROWSER = { connect: {} } as unknown as GatewayClient;
+
+function start(profileId: unknown, starter = "operator") {
+  return startCopilotDeviceSignIn({
+    profileId,
+    starter,
+    respond: vi.fn(),
+    log: undefined as never,
+    onAccountChanged: () => {},
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.onEnd = undefined;
+});
+
+describe("who a sign-in belongs to", () => {
+  it("is the chat the runtime's own connection names, and the operator for every other connection", () => {
+    expect(copilotSignInStarter(RUNTIME, { agentSessionKey: "agent:main:chat-1" })).toBe("agent:agent:main:chat-1");
+    expect(copilotSignInStarter(RUNTIME, {})).toBe("runtime");
+    // A browser cannot pass itself off as an agent's chat, nor one chat as another.
+    expect(copilotSignInStarter(BROWSER, { agentSessionKey: "agent:main:chat-1" })).toBe("operator");
+    expect(copilotSignInStarter(null, { agentSessionKey: "agent:main:chat-1" })).toBe("operator");
+    const app = { connect: {}, internal: { app: { source: "store", name: "notes", credential: "c" } } };
+    expect(copilotSignInStarter(app as unknown as GatewayClient, { agentSessionKey: "x" })).toBe("app:store:notes");
+  });
+});
 
 describe("onboard.oauth.start for github-copilot", () => {
   it("answers the code and GitHub's page as a device sign-in", async () => {
@@ -37,6 +77,7 @@ describe("onboard.oauth.start for github-copilot", () => {
     const respond = vi.fn();
     await startCopilotDeviceSignIn({
       profileId: undefined,
+      starter: "operator",
       respond,
       log: undefined as never,
       onAccountChanged: () => {},
@@ -48,6 +89,8 @@ describe("onboard.oauth.start for github-copilot", () => {
       userCode: "WDJB-MJHT",
       expiresAt: 1_800_000_000_000,
     });
+    // The operator's own start has no chat to put a card in.
+    expect(mocks.append).not.toHaveBeenCalled();
   });
 
   it("signs back in only a Copilot row", async () => {
@@ -60,16 +103,38 @@ describe("onboard.oauth.start for github-copilot", () => {
       [42, undefined],
     ] as const) {
       mocks.start.mockClear();
-      await startCopilotDeviceSignIn({
-        profileId,
-        respond: vi.fn(),
-        log: undefined as never,
-        onAccountChanged: () => {},
-      });
+      await start(profileId);
       expect((mocks.start.mock.calls[0]?.[0] as { originProfileId?: string } | undefined)?.originProfileId).toBe(
         origin,
       );
     }
+  });
+
+  it("puts an agent's sign-in on a card in its chat: the code in the card's data, never in the text", async () => {
+    mocks.start.mockResolvedValue({ ok: true, signIn: VIEW });
+    await start(undefined, "agent:agent:main:chat-1");
+    expect(mocks.start.mock.calls[0]?.[0]).toMatchObject({ starter: "agent:agent:main:chat-1" });
+    const card = mocks.append.mock.calls[0]?.[0] as { sessionKey: string; type: string; text: string; data: unknown };
+    expect(card).toMatchObject({
+      sessionKey: "agent:main:chat-1",
+      type: PROVIDER_SIGN_IN_ENTRY_TYPE,
+      data: {
+        signInId: "boot.1.uuid",
+        status: "pending",
+        userCode: "WDJB-MJHT",
+        verificationUri: "https://github.com/login/device",
+      },
+    });
+    expect(card.text).not.toContain("WDJB-MJHT");
+    expect(card.text).not.toContain("github.com");
+
+    // How it ended reaches the same card, with the GitHub login and no code.
+    mocks.onEnd?.({ ...VIEW, status: "done", login: "octocat", profileId: "github-copilot:octocat" }, "agent:x");
+    const end = mocks.append.mock.calls[1]?.[0] as { sessionKey: string; text: string; data: Record<string, unknown> };
+    expect(end.sessionKey).toBe("agent:main:chat-1");
+    expect(end.data).toMatchObject({ signInId: "boot.1.uuid", status: "done", login: "octocat" });
+    expect(end.data).not.toHaveProperty("userCode");
+    expect(end.text).toContain("octocat");
   });
 
   it("answers a start the runtime refused as a failed start, in its words", async () => {
@@ -77,6 +142,7 @@ describe("onboard.oauth.start for github-copilot", () => {
     const respond = vi.fn();
     await startCopilotDeviceSignIn({
       profileId: undefined,
+      starter: "operator",
       respond,
       log: undefined as never,
       onAccountChanged: () => {},
@@ -90,19 +156,19 @@ describe("onboard.oauth.start for github-copilot", () => {
 });
 
 describe("onboard.oauth.status", () => {
-  it("answers a sign-in this gateway holds, by its id", () => {
+  it("answers a sign-in the reader may read, by its id", () => {
     mocks.status.mockReturnValue(VIEW);
     const respond = vi.fn();
-    readCopilotDeviceSignIn({ sessionId: " boot.1.uuid " }, respond);
-    expect(mocks.status).toHaveBeenCalledWith("boot.1.uuid");
+    readCopilotDeviceSignIn({ sessionId: " boot.1.uuid " }, "agent:agent:main:chat-1", respond);
+    expect(mocks.status).toHaveBeenCalledWith("boot.1.uuid", "agent:agent:main:chat-1");
     expect(respond).toHaveBeenCalledWith(true, VIEW);
   });
 
-  it("refuses an id it does not hold, a missing one and one that is not text", () => {
+  it("refuses an id it does not hold for the reader, a missing one and one that is not text", () => {
     mocks.status.mockReturnValue(undefined);
     for (const params of [{ sessionId: "someone-elses" }, {}, { sessionId: 7 }, undefined, { sessionId: "" }]) {
       const respond = vi.fn();
-      readCopilotDeviceSignIn(params, respond);
+      readCopilotDeviceSignIn(params, "operator", respond);
       expect(respond).toHaveBeenCalledWith(
         false,
         undefined,
