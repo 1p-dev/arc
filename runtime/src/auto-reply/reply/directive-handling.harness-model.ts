@@ -14,7 +14,8 @@ import { harnessChatModels } from "../../agents/harness-chat-model/chat-models.j
 import { type HarnessChatModelWrite, writeHarnessChatModel } from "../../agents/harness-chat-model/write.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { resolveSessionStoreEntry, type SessionEntry, updateSessionStoreKeys } from "../../config/sessions.js";
+import type { updateSessionStoreKeys } from "../../config/sessions/store.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import type { ReplyPayload } from "../types.js";
 
 export type HarnessModelDirectiveDeps = {
@@ -24,8 +25,18 @@ export type HarnessModelDirectiveDeps = {
 
 const DEFAULT_DEPS: HarnessModelDirectiveDeps = {
   readModels: harnessChatModels,
-  updateKeys: updateSessionStoreKeys,
+  // Loaded when a harness chat's `/model` is written, through its runtime boundary.
+  updateKeys: (async (params) =>
+    await (await import("./directive-handling.harness-model.runtime.js")).updateSessionStoreKeys(
+      params,
+    )) as typeof updateSessionStoreKeys,
 };
+
+/** The row's key as the store holds it, among the keys the update loaded for this chat. */
+function storedKeyOf(store: Record<string, SessionEntry>, sessionKey: string): string | undefined {
+  const wanted = sessionKey.trim().toLowerCase();
+  return Object.keys(store).find((key) => key.toLowerCase() === wanted);
+}
 
 function harnessNameOf(harness: string | undefined): string {
   return harnessDefinitionOf(harness)?.displayName ?? harness ?? "its harness";
@@ -79,8 +90,9 @@ export async function maybeHandleHarnessModelDirective(
     caller: "auto-reply:harness-model-directive",
     sessionKeys: [sessionKey],
     mutate: async (store): Promise<{ outcome?: HarnessChatModelWrite; written?: SessionEntry; harness?: string }> => {
-      const { normalizedKey, existing } = resolveSessionStoreEntry({ store, sessionKey });
-      if (!existing?.acp) {
+      const storedKey = storedKeyOf(store, sessionKey);
+      const existing = storedKey ? store[storedKey] : undefined;
+      if (!storedKey || !existing?.acp) {
         return {};
       }
       const models = await deps.readModels({ cfg, sessionKey, entry: existing });
@@ -95,7 +107,7 @@ export async function maybeHandleHarnessModelDirective(
         ...(params.initiatedBy ? { initiatedBy: params.initiatedBy } : {}),
       });
       if (outcome.kind === "applied") {
-        store[normalizedKey] = next;
+        store[storedKey] = next;
         return { outcome, written: next, harness: models.harness };
       }
       return { outcome, harness: models.harness };
