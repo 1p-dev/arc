@@ -3,9 +3,10 @@
  * (`arc-mcp-bridge-script.ts`): one per session, in a temp folder only the gateway's user can enter, served by the
  * session's `ArcMcpRelay` (`arc-mcp-relay.ts`). Its path is in the session's process environment and the bridge's
  * entry (`HARNESS_ARC_MCP_RELAY_ENV`), never a secret: the socket hands out no credential, and answers MCP lines as
- * the session, each connection for as long as the run of the session's credential it opened under lasts
- * (`arc-mcp-relay.ts`). On a paired computer Sidekick serves the same socket there
- * (`infra/node-process-stream-relay.ts`).
+ * the session. Each socket is one run's (`credential.ts`, "One run of the harness"): a launch in a later run gets a
+ * new socket, and the earlier one closes with its connections, so a harness process Arc lost track of can neither
+ * stay connected nor connect again under the later run (`arc-mcp-relay.ts`). On a paired computer Sidekick serves the
+ * same socket there (`infra/node-process-stream-relay.ts`), bound to the run of its stream's launch.
  *
  * A process of the gateway's user that finds the socket can act as the session's agent while the session lives; the
  * agent's own policy bounds that, and every harness on the host shares that user anyway (harness agents plan, "Known
@@ -25,19 +26,43 @@ const MAX_SOCKET_PATH = 100;
 /** Connections one session's socket serves at once, as Sidekick's relay does. */
 export const ARC_MCP_RELAY_MAX_CONNECTIONS = 8;
 
-type Served = { dir: string; socketPath: string; server: Server; relay: ArcMcpRelay };
+type Served = {
+  dir: string;
+  socketPath: string;
+  server: Server;
+  /** The bridges connected to this socket, ended with it. */
+  sockets: Set<Socket>;
+  run: string | undefined;
+};
 
 export class ArcMcpRelaySockets {
   private readonly served = new Map<string, Promise<Served | undefined>>();
 
   constructor(private readonly deps: { tmpDir?: () => string } = {}) {}
 
-  /** The session's socket, opened on first ask for `relay`; undefined when it cannot be opened. */
+  /**
+   * The socket for a launch of the session in its run now: the one it has when it is that run's, else a new one, and
+   * the earlier run's closes with its connections. Undefined when it cannot be opened.
+   */
   async socketPath(relay: ArcMcpRelay): Promise<string | undefined> {
-    let served = this.served.get(relay.sessionKey);
+    const key = relay.sessionKey;
+    const run = relay.run();
+    const prior = this.served.get(key);
+    if (prior) {
+      const held = await prior;
+      if (held && held.run === run) {
+        return held.socketPath;
+      }
+      // Another run's, or one that failed to open: let it go, if nothing replaced it meanwhile.
+      if (this.served.get(key) === prior) {
+        this.served.delete(key);
+        closeServed(held);
+      }
+    }
+    let served = this.served.get(key);
     if (!served) {
-      served = this.open(relay);
-      this.served.set(relay.sessionKey, served);
+      served = this.open(relay, run);
+      this.served.set(key, served);
     }
     return (await served)?.socketPath;
   }
@@ -52,7 +77,7 @@ export class ArcMcpRelaySockets {
     await Promise.all([...this.served.keys()].map((key) => this.close(key)));
   }
 
-  private async open(relay: ArcMcpRelay): Promise<Served | undefined> {
+  private async open(relay: ArcMcpRelay, run: string | undefined): Promise<Served | undefined> {
     let dir: string;
     try {
       // mkdtemp makes the directory 0700: nobody but this user can reach a socket inside it.
@@ -65,18 +90,18 @@ export class ArcMcpRelaySockets {
       removeSocketDir(dir, socketPath);
       return undefined;
     }
-    let connections = 0;
+    const sockets = new Set<Socket>();
     const server = createServer((socket) => {
       socket.on("error", () => {});
-      if (connections >= ARC_MCP_RELAY_MAX_CONNECTIONS) {
+      if (sockets.size >= ARC_MCP_RELAY_MAX_CONNECTIONS) {
         socket.destroy();
         return;
       }
-      connections += 1;
+      sockets.add(socket);
       socket.once("close", () => {
-        connections -= 1;
+        sockets.delete(socket);
       });
-      serveSocket(socket, relay);
+      serveSocket(socket, relay, run);
     });
     return await new Promise<Served | undefined>((resolve) => {
       server.once("error", () => {
@@ -85,16 +110,16 @@ export class ArcMcpRelaySockets {
       });
       server.listen(socketPath, () => {
         server.unref();
-        resolve({ dir, socketPath, server, relay });
+        resolve({ dir, socketPath, server, sockets, run });
       });
     });
   }
 }
 
-/** One bridge's connection: the greeting first, then its lines to the relay and the relay's answers back. */
-function serveSocket(socket: Socket, relay: ArcMcpRelay): void {
+/** One bridge's connection: the greeting first, then its lines to the relay, bound to the socket's run, and back. */
+function serveSocket(socket: Socket, relay: ArcMcpRelay, run: string | undefined): void {
   socket.write(relay.greeting());
-  const handler: RelayConnectionHandler = relay.serve({
+  const handler: RelayConnectionHandler = relay.serverFor(run)({
     write: (data) =>
       new Promise<void>((resolve, reject) => {
         if (socket.destroyed) {
@@ -115,7 +140,10 @@ function closeServed(served: Served | undefined): void {
   if (!served) {
     return;
   }
-  served.relay.closeAll();
+  // A Set's iteration takes an entry deleted under it in its stride: each socket's close removes it.
+  for (const socket of served.sockets) {
+    socket.destroy();
+  }
   served.server.close();
   removeSocketDir(served.dir, served.socketPath);
 }

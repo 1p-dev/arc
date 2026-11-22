@@ -6,10 +6,11 @@
  * through `RelayServer`; it never knows which.
  *
  * Nothing a line carries names the session: the relay was made for one session, and every line is answered as that
- * session, whatever it says. A connection is bound to the run of the session's credential it opened under, and ends
- * at its next line once that run is over (`credential.ts`, "One run of the harness"): a bridge of a harness process
- * Arc has lost track of never acts under the credential of the process that replaced it, while a move, which keeps
- * the run, goes on. A line over the HTTP door's body cap ends its connection; more than
+ * session, whatever it says. What serves a launch (its socket here, its stream there) is bound to the session's run
+ * when the harness was started (`serverFor`), and its connections end at their next line once that run is over
+ * (`credential.ts`, "One run of the harness"): a bridge of a harness process Arc has lost track of, connected before
+ * or after, never acts under the credential of the process that replaced it, while a move, which keeps the run, goes
+ * on. A line over the HTTP door's body cap ends its connection; more than
  * `ARC_MCP_RELAY_MAX_IN_FLIGHT` requests at once are refused one by one; a request the bridge cancels
  * (`notifications/cancelled`) is let go and never answered. Nothing a line carries is logged.
  *
@@ -21,7 +22,7 @@ import { createHash } from "node:crypto";
 import type { RelayConnection, RelayConnectionHandler, RelayServer } from "../../infra/relay-connection.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MCP_BUDGET } from "../../mcp-server/budget.js";
-import { readHarnessSessionMcpAccess } from "../../mcp-server/harness-session/credential.js";
+import { readHarnessSessionMcpAccess, readHarnessSessionRun } from "../../mcp-server/harness-session/credential.js";
 import { answerHarnessSessionMcp, readHarnessMcpMessage } from "../../mcp-server/harness-session/in-process.js";
 import { type ArcMcpCatalogue, fetchArcMcpCatalogue } from "./arc-mcp-catalogue.js";
 
@@ -47,7 +48,7 @@ export type ArcMcpRelayDeps = {
   catalogue?: (sessionKey: string) => Promise<ArcMcpCatalogue | undefined>;
   /** The session's credential now, for the catalogue's key; the registry's unless a test gives its own. */
   token?: (sessionKey: string) => string | undefined;
-  /** The run the session's credential belongs to now (`credential.ts`); the registry's unless a test gives its own. */
+  /** The session's run now (`credential.ts`), through a revoke that left it standing; the registry's unless a test gives its own. */
   run?: (sessionKey: string) => string | undefined;
 };
 
@@ -84,8 +85,9 @@ export class ArcMcpRelay {
     return (this.deps.token ?? ((key: string) => readHarnessSessionMcpAccess(key)?.token))(this.sessionKey); // secret-scan-ok: read, never sent
   }
 
-  private run(): string | undefined {
-    return (this.deps.run ?? ((key: string) => readHarnessSessionMcpAccess(key)?.harnessRun))(this.sessionKey);
+  /** The session's run now, through a revoke that left it standing; undefined once it has ended. */
+  run(): string | undefined {
+    return (this.deps.run ?? readHarnessSessionRun)(this.sessionKey);
   }
 
   /** Asks for the session's catalogue for the credential it holds now, once per credential. Never throws. */
@@ -119,11 +121,15 @@ export class ArcMcpRelay {
     }
   }
 
-  readonly serve: RelayServer = (connection) => this.connect(connection);
+  /**
+   * What serves one launch's connections: bound to `run`, the session's run when the harness was started
+   * (`arc-mcp.ts`), however late a connection first speaks. None, or another run later, ends each at its next line.
+   */
+  serverFor(run: string | undefined): RelayServer {
+    return (connection) => this.connect(connection, run);
+  }
 
-  private connect(connection: RelayConnection): RelayConnectionHandler {
-    // The run this connection belongs to: the credential's when it opened. None, or another one later, ends it.
-    const openedUnder = this.run();
+  private connect(connection: RelayConnection, openedUnder: string | undefined): RelayConnectionHandler {
     let pending: Buffer[] = [];
     let pendingBytes = 0;
     let closed = false;

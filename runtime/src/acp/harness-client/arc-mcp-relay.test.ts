@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CODEX_HARNESS } from "../../canon/harnesses/index.js";
 import {
   ensureHarnessSessionCredential,
+  readHarnessSessionMcpAccess,
   rebindHarnessSessionCredential,
   resetHarnessSessionCredentialsForTests,
   revokeHarnessSessionCredential,
 } from "../../mcp-server/harness-session/credential.js";
 import type { HarnessMcpAnswer } from "../../mcp-server/harness-session/in-process.js";
+import { ArcMcpRelaySockets } from "./arc-mcp-relay-socket.js";
 import {
   ARC_MCP_RELAY_ERROR,
   ARC_MCP_RELAY_MAX_IN_FLIGHT,
@@ -13,6 +16,7 @@ import {
   ArcMcpRelay,
   type ArcMcpRelayDeps,
 } from "./arc-mcp-relay.js";
+import { arcMcpFor } from "./arc-mcp.js";
 
 /**
  * The gateway's end of Arc's MCP bridge (`arc-mcp-relay.ts`): every line is answered as the session the relay was made
@@ -39,10 +43,11 @@ function relayWith(answer: (asked: Asked) => Promise<HarnessMcpAnswer>, deps: Pa
   return { relay, asked };
 }
 
-function connection(relay: ArcMcpRelay) {
+/** A connection of a launch made in `run`, the session's run now unless a test names another. */
+function connection(relay: ArcMcpRelay, run: string | undefined = relay.run()) {
   const written: string[] = [];
   let closed = 0;
-  const handler = relay.serve({
+  const handler = relay.serverFor(run)({
     write: async (data) => {
       written.push(Buffer.from(data).toString("utf8"));
     },
@@ -372,5 +377,84 @@ describe("a relay connection and the real credential registry", () => {
     await settle();
     expect(fresh.closed()).toBe(0);
     expect(fresh.answers()).toEqual([{ jsonrpc: "2.0", id: 3, result: { method: "ping" } }]);
+  });
+});
+
+/**
+ * The run ends only where the manager lets the runtime go, and what serves a launch is bound to the run it started in
+ * (security review of lane L, M1, the orchestrator's two follow-ups).
+ */
+describe("a relay's run, from the manager's side and the launch's", () => {
+  const KEY = "agent:codex:acp:relay-launch";
+
+  afterEach(() => {
+    resetHarnessSessionCredentialsForTests();
+  });
+
+  /** A relay whose door answers only under the session's live credential of the run a line is asked with. */
+  function relayOnDoor() {
+    const asked: Asked[] = [];
+    const relay = new ArcMcpRelay(KEY, {
+      answer: (async (params: Asked): Promise<HarnessMcpAnswer> => {
+        asked.push(params);
+        return readHarnessSessionMcpAccess(params.sessionKey)?.harnessRun === params.harnessRun
+          ? await echo(params)
+          : { kind: "none" };
+      }) as ArcMcpRelayDeps["answer"],
+      catalogue: async () => undefined,
+    });
+    return { relay, asked };
+  }
+
+  it("keeps Arc's MCP for a moved harness that called a tool between the move's row and its re-mint", async () => {
+    ensureHarnessSessionCredential({ sessionKey: KEY, starterSessionKey: "agent:main:main", agent: "codex" });
+    const { relay } = relayOnDoor();
+    const conn = connection(relay);
+    // The tool call in the window: the session no longer stands as its credential was bound, and a session tool
+    // revokes it, leaving the run standing (`tools/session-standing.ts`).
+    revokeHarnessSessionCredential(KEY, Date.now(), { keepRun: true });
+    conn.send({ jsonrpc: "2.0", id: 1, method: "tools/call" });
+    await settle();
+    expect(conn.closed()).toBe(0);
+    expect((conn.answers()[0]?.error as { code?: number } | undefined)?.code).toBe(ARC_MCP_RELAY_ERROR.unavailable);
+    // The move's follow-up re-mints for the new manager in the same run, and the same bridge goes on.
+    expect(rebindHarnessSessionCredential(KEY, "agent:main:other")).toBeDefined();
+    conn.send({ jsonrpc: "2.0", id: 2, method: "ping" });
+    await settle();
+    expect(conn.closed()).toBe(0);
+    expect(conn.answers().at(-1)).toEqual({ jsonrpc: "2.0", id: 2, result: { method: "ping" } });
+  });
+
+  it("gives an idle computer connection that first speaks after a new run nothing, and ends it", async () => {
+    ensureHarnessSessionCredential({ sessionKey: KEY, starterSessionKey: "agent:main:main", agent: "codex" });
+    const { relay, asked } = relayOnDoor();
+    const holders = { sockets: new ArcMcpRelaySockets(), relays: new Map([[KEY, relay]]) };
+    const launch = await arcMcpFor({
+      sessionKey: KEY,
+      definition: CODEX_HARNESS,
+      onComputer: true,
+      overAcp: undefined,
+      holders,
+    });
+    // The manager let the runtime go and the next start minted again: another run.
+    revokeHarnessSessionCredential(KEY);
+    ensureHarnessSessionCredential({ sessionKey: KEY, starterSessionKey: "agent:main:main", agent: "codex" });
+    // The gateway hears of a connection only at its first byte (Sidekick's relay), here after the new run began.
+    const written: string[] = [];
+    let closed = 0;
+    const handler = launch.relay?.serve({
+      write: async (data) => {
+        written.push(Buffer.from(data).toString("utf8"));
+      },
+      close: () => {
+        closed += 1;
+      },
+    });
+    handler?.onData(Buffer.from(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call" })}\n`));
+    await settle();
+    expect(closed).toBe(1);
+    expect(written).toEqual([]);
+    expect(asked).toEqual([]);
+    await holders.sockets.closeAll();
   });
 });
