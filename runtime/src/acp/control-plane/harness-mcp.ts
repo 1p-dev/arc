@@ -43,7 +43,18 @@ const log = createSubsystemLogger("mcp");
  * are in the acp-router and harness setup skills.
  */
 export const MANAGER_RESPOND_BRIEF =
-  "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP: what you write in this chat stays here. Use it for results and real blockers, not progress chatter. Write your start and your end in your journal with `journal` on the same MCP, and before each new step, search with `context_search` there.";
+  "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP: what you write in this chat stays here. Use it for results and real blockers, not progress chatter.";
+
+/**
+ * That it searches before it starts and journals its start and end: said once
+ * here, in the instructions every connected session starts with (its
+ * hand-over's system prompt, or the first prompt of a session that has none),
+ * never only in the MCP server's instructions, which Claude Code reads as
+ * background. Live on host.example.com (22 Nov 2026): Codex journaled and searched,
+ * Claude Code did neither, and an arc's list is built from the journal.
+ */
+export const HARNESS_JOURNAL_SEARCH_BRIEF =
+  "Before you start a piece of work, search Arc's memory with `context_search` on the Player One MCP. Write a journal entry with `journal` there when you start it and when you finish it: the journal is how Arc and the people in it see your work.";
 
 /**
  * What a connected harness session nobody started is told in place of
@@ -52,7 +63,7 @@ export const MANAGER_RESPOND_BRIEF =
  * reply, and searches as any harness does.
  */
 export const NO_MANAGER_MCP_BRIEF =
-  "Nobody started this chat, so you have no manager to report to: answer in your reply. Before each new step, search with `context_search` on the Player One MCP, and message another agent with `teammate` there.";
+  "Nobody started this chat, so you have no manager to report to: answer in your reply. Message another agent with `teammate` on the Player One MCP.";
 
 /**
  * What a harness session without Player One's MCP is told in place of the
@@ -246,20 +257,24 @@ export function withHarnessFirstPromptBrief(
 ): string {
   const handOver = params.handOver?.trim() || undefined;
   const keys = params.keys && params.keys.length > 0 ? harnessKeysBrief(params.keys) : undefined;
+  // Only a connected session has the tools, an arc harness's included (it may never open `arc-harness`).
+  const journal = params.connected ? HARNESS_JOURNAL_SEARCH_BRIEF : undefined;
   const lead = params.arcSkillPath
     ? [
         params.managerName ? harnessManagerIdentityBrief(params.managerName) : undefined,
         keys,
         arcHarnessBrief(params.arcSkillPath),
+        journal,
       ]
     : params.managerName
       ? [
           harnessManagerBrief(params.managerName),
           keys,
           params.connected ? MANAGER_RESPOND_BRIEF : NO_PLAYER_ONE_MCP_BRIEF,
+          journal,
         ]
       : // No manager: a chat opened with the agent directly. A turn is still its whole run.
-        [HARNESS_TURN_ENDS_BRIEF, keys, params.connected ? NO_MANAGER_MCP_BRIEF : NO_PLAYER_ONE_MCP_BRIEF];
+        [HARNESS_TURN_ENDS_BRIEF, keys, params.connected ? NO_MANAGER_MCP_BRIEF : NO_PLAYER_ONE_MCP_BRIEF, journal];
   const lines = [handOver, ...lead].filter((line): line is string => Boolean(line));
   return lines.length > 0 ? `${lines.join("\n")}\n\n${task}` : task;
 }

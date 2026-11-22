@@ -6,7 +6,9 @@ import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import { resolveAllAgentsFilePath, resolveHarnessAgentsFilePath } from "../../instructions/store.js";
 import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
+import { HARNESS_JOURNAL_SEARCH_BRIEF, OPERATOR_MAY_NOT_BE_WATCHING_BRIEF } from "../../acp/control-plane/harness-mcp.js";
 import { buildHarnessHandOver, harnessAgentFirstPromptBrief, type HarnessHandOverDeps } from "./hand-over.js";
+import { harnessSessionBrief } from "./hand-over-session.js";
 import { DEFAULT_HARNESS_PRACTICES } from "./practices.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 
@@ -61,7 +63,7 @@ afterEach(() => {
 });
 
 describe("a harness agent's hand-over", () => {
-  it("carries who it is, its home, its files, the site's, the machine's notes and how to search, led by the host rules", async () => {
+  it("carries who it is, its home, its files, the site's and the machine's notes, led by the host rules", async () => {
     fs.writeFileSync(path.join(home(), "ROLE.md"), "Reviews the parser.\n");
     fs.writeFileSync(resolveAllAgentsFilePath(), "Every agent writes British English.\n");
     const handOver = await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps);
@@ -75,7 +77,6 @@ describe("a harness agent's hand-over", () => {
     expect(prompt).toContain("Reviews the parser.");
     expect(prompt).toContain("Every agent writes British English.");
     expect(prompt).toContain("Builds run on the runner, never here.");
-    expect(prompt).toContain("`context_search` on the Player One MCP");
     expect(prompt).toContain("where the two differ, theirs wins");
     expect(prompt).toContain("read its own instruction files");
   });
@@ -159,6 +160,29 @@ describe("a harness agent's hand-over", () => {
     expect(handOver.systemPrompt).toContain("This session is one of your chats in Arc, as agent `robin`.");
     expect(handOver.systemPrompt).toContain("Your manager is agent:main:main. No MCP.");
     expect(asked).toEqual([{ harness: "kimi", onComputer: false }]);
+  });
+
+  // Live on host.example.com, 22 Nov 2026: Codex searched and journaled, Claude Code did neither, reading the MCP server's
+  // instructions as background. So the line is in the system prompt it starts with, from the session's own part.
+  it("tells a connected session in its system prompt, once, to search before it starts and to journal its start and end", async () => {
+    const real: HarnessHandOverDeps = { ...deps, sessionPart: harnessSessionBrief };
+    const started = (
+      await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY, starterSessionKey: "agent:main:main" }, real)
+    ).systemPrompt;
+    const opened = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, real)).systemPrompt;
+    for (const prompt of [started, opened]) {
+      expect(prompt).toContain(HARNESS_JOURNAL_SEARCH_BRIEF);
+      expect(prompt.split("`context_search`")).toHaveLength(2);
+    }
+    // Item 3's line comes with a starter only: a chat the operator opened has them in it.
+    expect(started).toContain(OPERATOR_MAY_NOT_BE_WATCHING_BRIEF);
+    expect(opened).not.toContain(OPERATOR_MAY_NOT_BE_WATCHING_BRIEF);
+    // Without Arc's MCP it has neither tool, so it is told neither.
+    const offline = await buildHarnessHandOver(
+      { agentId: "robin", sessionKey: KEY, starterSessionKey: "agent:main:main" },
+      { ...real, hasArcMcp: () => false },
+    );
+    expect(offline.systemPrompt).not.toContain(HARNESS_JOURNAL_SEARCH_BRIEF);
   });
 
   it("names its manager when it has a starter, and no manager line when nobody started it", async () => {
