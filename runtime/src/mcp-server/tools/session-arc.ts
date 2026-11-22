@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { scrubHarnessArgsFor } from "../../agents/tool-result-mask/harness-secrets.js";
 import {
   createJournalTool,
   JOURNAL_TOOL_DESCRIPTION,
@@ -50,8 +51,10 @@ export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
   async run(ctx, args) {
     const { actor } = ctx;
     actor.requireStanding(STANDING_REFUSAL);
-    // No call id: an MCP call is not replayed, so each write is written.
-    return await answerOf(() => createJournalTool({ sessionKey: actor.sessionKey }).execute("", args));
+    // No call id: an MCP call is not replayed, so each write is written. Its note is read by other sessions and their
+    // models, so it is masked of the stored secrets the harness may have read (security re-read of lane J, G3).
+    const masked = await scrubHarnessArgsFor(actor.sessionKey, args, ["note", "arc"]);
+    return await answerOf(() => createJournalTool({ sessionKey: actor.sessionKey }).execute("", masked));
   },
 };
 

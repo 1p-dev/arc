@@ -6,7 +6,7 @@ import type { HarnessDefinition } from "./types.js";
  * codex-acp embeds Codex, and the models it offers are that Codex's. 1.13.1 is the first release on Codex 0.156.1 (its
  * changelog: "update codex to 0.156.1", agentclientprotocol/codex-acp#541), and Codex rust-v0.156.1 is the first that
  * offers the GPT-6 line ("Add GPT-6 Sol and Luna to the model catalog", openai/codex#47405). acpx's own range (^1.1.5)
- * let npm exec keep whichever version its cache held first, which on mai offered only older models (old tracker #852).
+ * let npm exec keep whichever version its cache held first, which on a dev instance offered only older models (old tracker #852).
  * Raise it here, with the release that justifies it.
  */
 export const CODEX_ACP_VERSION = "1.13.1";
@@ -26,7 +26,7 @@ const ADAPTER = { package: "@agentclientprotocol/codex-acp", version: CODEX_ACP_
  * the endpoint lists. Arc's model control sends bare ids with any old `[effort]` suffix taken off, and effort is a
  * config option of its own, `high` unless the session or its route names one.
  *
- * Verified on host.example.com on 21 Nov 2026 (lane F, codex-acp 1.13.1 with its bundled Codex 0.156.1). One app-server holds
+ * Verified on a test instance on 21 Nov 2026 (lane F, codex-acp 1.13.1 with its bundled Codex 0.156.1). One app-server holds
  * every session of an adapter, so its key, environment and instructions are the process's: the hand-over is
  * `developer_instructions` in the process's `CODEX_CONFIG`, fixed at a session's first start, and codex-acp ignores
  * every per-session field for it. Its modes are `read-only`, `agent` (workspace-write) and `agent-full-access`. Its own
@@ -50,7 +50,7 @@ export const CODEX_HARNESS = {
     linuxDefaultMode: "agent-full-access",
     process: "per-session",
     bundledCli: { version: "0.156.1", overrideEnv: "CODEX_PATH" },
-    // A subagent's start is a tool call naming its collaboration tool, the brief in `rawInput.prompt` (live on host.example.com,
+    // A subagent's start is a tool call naming its collaboration tool, the brief in `rawInput.prompt` (live on a test instance,
     // 21 Nov 2026). No `subagentSessions`: codex-acp 1.13.1 has a `subagent_spawned` form, but with the capability
     // declared, Codex 0.156.1's multi-agent tools (v1) never announced the child, and its updates were held for an
     // announcement that never came, so the subagent's work vanished from the chat (live, 21 Nov). Without it they

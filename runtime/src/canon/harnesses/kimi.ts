@@ -9,7 +9,7 @@ import type { HarnessDefinition } from "./types.js";
  * none.
  *
  * Why the bridge and not an HTTP server: Kimi Code 2.7.2 fixes the tool list it gives its model as a session opens, and
- * tools that arrive later reach Kimi and never its model (live check on host.example.com, 21 Nov 2026: 107 tools discovered
+ * tools that arrive later reach Kimi and never its model (live check on a test instance, 21 Nov 2026: 107 tools discovered
  * over `/mcp`, 24 given to the model). With a stand-in model, a stdio server or an HTTP one that answers at once was
  * given to the model; an HTTP one that answers in 60 ms was not, from `session/new` or from Kimi's own `mcp.json`,
  * after a pause, or with its experimental tool select (`KIMI_CODE_EXPERIMENTAL_TOOL_SELECT`). Arc's route builds the
@@ -19,7 +19,7 @@ import type { HarnessDefinition } from "./types.js";
  * model was given the tools and called one, 4 runs of 4, with real Kimi Code against a stand-in model and an MCP server
  * that answers in 300 ms. Through a live gateway it is not yet proven, so `mcp` stays unverified.
  *
- * Verified on host.example.com on 21 Nov 2026 (lane F, Kimi Code 2.7.2, which has Bash, Edit, Write and Agent under
+ * Verified on a test instance on 21 Nov 2026 (lane F, Kimi Code 2.7.2, which has Bash, Edit, Write and Agent under
  * `kimi acp`; 2.6.3 had no Bash). One `kimi-code` process serves every session, with its key and environment the
  * process's. It ignores the ACP fields for a system prompt and reads `AGENTS.md` from the session's working folder.
  * Its modes are `default` (asks before Bash), `plan` (refuses a write without asking), `auto` and `yolo`; it takes

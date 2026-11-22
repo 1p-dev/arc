@@ -179,7 +179,7 @@ export type HarnessDefinition = {
     /**
      * The variable that puts a password on the HTTP server its adapter serves on loopback, which without one answers
      * any process on the machine and drives the session, its shell and Arc's MCP included (`opencode acp` on port 4096
-     * and up, host.example.com, 21 Nov 2026). Arc sets a random one for each session, in that session's own process
+     * and up, a test instance, 21 Nov 2026). Arc sets a random one for each session, in that session's own process
      * environment only.
      */
     serverPasswordEnv?: string;

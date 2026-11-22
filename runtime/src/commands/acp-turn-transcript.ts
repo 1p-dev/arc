@@ -1,6 +1,8 @@
+import { HARNESS_STEP_INPUT_MAX_CHARS, HARNESS_STEP_OUTPUT_MAX_CHARS } from "../acp/harness-client/events.js";
 import type { AcpRuntimeEvent } from "../acp/runtime/types.js";
 import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
-import { scrubHarnessText } from "../agents/tool-result-mask/harness-text.js";
+import { createHarnessTextStream } from "../agents/tool-result-mask/harness-text-stream.js";
+import { scrubAndCapHarnessText, scrubHarnessText } from "../agents/tool-result-mask/harness-text.js";
 
 /**
  * One ACP harness turn written into its session's transcript as it happens,
@@ -35,11 +37,15 @@ import { scrubHarnessText } from "../agents/tool-result-mask/harness-text.js";
  * `harness_<kind>` with the title in its arguments: transcript tool names are
  * identifiers (`sanitizeToolCallInputs`). Its input goes in its arguments and
  * what it reported is its result, as the harness gave them (capped, secret
- * shapes masked: `acp/harness-client/events.ts`), and its title, input and
- * result are masked of every stored secret and the session's own credentials
- * (`storedSecrets`, `agents/tool-result-mask/harness-text.ts`) before they are
- * written or sent: a harness reads its keys from files and prints them, and
- * for a shell step its title is the command. One of the harness's own
+ * bounded: `acp/harness-client/events.ts`). Everything the harness wrote is
+ * masked of every stored secret and the session's own credentials, then of
+ * secret shapes, and only then capped (`storedSecrets`,
+ * `agents/tool-result-mask/harness-text.ts`) before it is written or sent: a
+ * step's title, input and result, and its reply and thinking, which stream
+ * with a tail held back so a value split across chunks never goes out
+ * (`harness-text-stream.ts`). A harness reads its keys from files and its
+ * model has seen them, so it can print them in a step or repeat them in prose
+ * (security review of lane J, H1; re-read, G1 and G4). One of the harness's own
  * subagents is a step of its own, `harness_subagent`, with its brief and its
  * report, as Arc's own helpers read in the chat, never a line of thinking.
  * Nothing here is replayed to a model: the harness keeps its own context.
@@ -112,13 +118,19 @@ type OpenTool = {
 export const HARNESS_SUBAGENT_TOOL_NAME = "harness_subagent";
 
 export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
-  const scrub = (text: string) => scrubHarnessText(text, sink.storedSecrets?.() ?? []);
+  const values = () => sink.storedSecrets?.() ?? [];
+  const scrub = (text: string) => scrubHarnessText(text, values());
   /** A title masked over more than its cap, so a secret the cap would cut is found whole, then capped and masked again. */
   const scrubTitle = (raw: string) =>
     scrub(scrub(raw.slice(0, MAX_TOOL_TITLE_CHARS * 4)).slice(0, MAX_TOOL_TITLE_CHARS));
   const wholeTurn = createAcpVisibleTextAccumulator();
   let segment = createAcpVisibleTextAccumulator();
   let thinking = "";
+  // The reply and the thinking as they stream, masked with a tail held back (`harness-text-stream.ts`), and the
+  // separator the whole turn put before this message's text, carried on the first part of it that is shown.
+  let textStream = createHarnessTextStream(values);
+  let thinkingStream = createHarnessTextStream(values);
+  let separatorPending = "";
   let toolSeq = 0;
   const openTools = new Map<string, OpenTool>();
   const seenTools = new Set<string>();
@@ -127,16 +139,34 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
   const startSegment = () => {
     segment = createAcpVisibleTextAccumulator();
     thinking = "";
+    textStream = createHarnessTextStream(values);
+    thinkingStream = createHarnessTextStream(values);
+    separatorPending = "";
   };
 
-  /** Write the current message (its thinking and its text), if it has anything. */
+  /** Send what was held back of the message's text, masked; what the reader appends then reads as the whole. */
+  const showText = (shown: { text: string; delta: string }) => {
+    if (shown.delta) {
+      sink.emit({ stream: "assistant", data: { text: shown.text, delta: `${separatorPending}${shown.delta}` } });
+      separatorPending = "";
+    }
+  };
+
+  /** Write the current message (its thinking and its text), if it has anything, masked as a step's text is. */
   const flushSegment = () => {
-    const text = segment.finalizeRaw();
+    const rawText = segment.finalizeRaw();
     const content: Array<Record<string, unknown>> = [];
     if (thinking.trim()) {
-      content.push({ type: "thinking", thinking });
+      const shown = thinkingStream.end(thinking);
+      if (shown.delta) {
+        sink.emit({ stream: "thinking", data: { text: shown.text, delta: shown.delta } });
+      }
+      content.push({ type: "thinking", thinking: shown.text });
     }
-    if (text.trim()) {
+    if (rawText.trim()) {
+      const shown = textStream.end(rawText);
+      showText(shown);
+      const text = shown.text;
       content.push({ type: "text", text });
     }
     if (content.length > 0) {
@@ -193,10 +223,10 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     // chunk that strictly extends it is that, as for visible text.
     const next =
       thinking && chunk.startsWith(thinking) && chunk.length > thinking.length ? chunk : `${thinking}${chunk}`;
-    const delta = next.slice(thinking.length);
     thinking = next;
-    if (delta) {
-      sink.emit({ stream: "thinking", data: { text: thinking, delta } });
+    const shown = thinkingStream.next(thinking);
+    if (shown.delta) {
+      sink.emit({ stream: "thinking", data: { text: shown.text, delta: shown.delta } });
     }
   };
 
@@ -244,11 +274,12 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
       return;
     }
     // The input often comes with the call and the output with its end; either may come in any update.
+    // Masked, exact values first and then shapes, and only then capped (`harness-text.ts`).
     if (event.input) {
-      tool.input = scrub(event.input);
+      tool.input = scrubAndCapHarnessText(event.input, values(), HARNESS_STEP_INPUT_MAX_CHARS);
     }
     if (event.output) {
-      tool.output = scrub(event.output);
+      tool.output = scrubAndCapHarnessText(event.output, values(), HARNESS_STEP_OUTPUT_MAX_CHARS);
     }
     if (event.childSessionId) {
       tool.sessionKey = sink.subagentSessionKey?.(event.childSessionId) ?? tool.sessionKey;
@@ -280,11 +311,15 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
       return;
     }
     const whole = wholeTurn.consume(event.text);
-    const current = segment.consume(event.text);
+    segment.consume(event.text);
     if (!whole) {
       return;
     }
-    sink.emit({ stream: "assistant", data: { text: current?.text ?? whole.text, delta: whole.delta } });
+    if (whole.delta === `\n\n${event.text}` && !textStream.started) {
+      separatorPending = "\n\n";
+    }
+    // Only what no stored value or secret could still be completing goes out (`harness-text-stream.ts`).
+    showText(textStream.next(segment.finalizeRaw()));
   };
 
   return {
@@ -334,12 +369,12 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     hasOutput(): boolean {
       return wroteOutput || wholeTurn.finalizeRaw().trim().length > 0 || wholeTurn.heldSilentReply();
     },
-    /** The turn's reply: its whole visible text. */
+    /** The turn's reply: its whole visible text, masked as its rows are. */
     finalText(): string {
-      return wholeTurn.finalize();
+      return scrub(wholeTurn.finalize());
     },
     finalTextRaw(): string {
-      return wholeTurn.finalizeRaw();
+      return scrub(wholeTurn.finalizeRaw());
     },
   };
 }

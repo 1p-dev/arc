@@ -1346,7 +1346,11 @@ describe("agentCommand ACP runtime routing", () => {
         "Actual answer",
       ]);
 
-      expect(assistantEvents).toEqual([{ text: "Actual answer", delta: "Actual answer" }]);
+      // The word being written is held until the text goes past it or ends (`harness-text-stream.ts`, review G1).
+      expect(assistantEvents).toEqual([
+        { text: "Actual ", delta: "Actual " },
+        { text: "Actual answer", delta: "answer" },
+      ]);
       expect(logLines.some((line) => line.includes("NO_REPLY"))).toBe(false);
       expect(logLines.some((line) => line.includes("Actual answer"))).toBe(true);
     });
@@ -1365,12 +1369,8 @@ describe("agentCommand ACP runtime routing", () => {
     await withAcpSessionEnv(async () => {
       const { assistantEvents, logLines } = await runAcpTurnWithAssistantEvents(["b", "o", "o", "k"]);
 
-      expect(assistantEvents).toEqual([
-        { text: "b", delta: "b" },
-        { text: "bo", delta: "o" },
-        { text: "boo", delta: "o" },
-        { text: "book", delta: "k" },
-      ]);
+      // One word, held until the reply ends (`harness-text-stream.ts`, review G1): every chunk of it is kept.
+      expect(assistantEvents).toEqual([{ text: "book", delta: "book" }]);
       expect(logLines.some((line) => line.includes("book"))).toBe(true);
     });
   });

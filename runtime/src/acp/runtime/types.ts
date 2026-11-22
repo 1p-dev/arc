@@ -150,9 +150,12 @@ export type AcpRuntimeEvent =
       subagent?: boolean;
       /** The ACP session of the subagent the call ran or speaks to, when the adapter names it. */
       childSessionId?: string;
-      /** What the step was called with, as text, capped and with known secret shapes masked. */
+      /**
+       * What the step was called with, as text, bounded (`boundHarnessText`): its reader masks it, exact stored values
+       * first and then shapes, and only then caps it (`agents/tool-result-mask/harness-text.ts`).
+       */
       input?: string;
-      /** What the step reported, as text, capped and masked the same way. */
+      /** What the step reported, as text, bounded and masked by its reader the same way. */
       output?: string;
     }
   | {

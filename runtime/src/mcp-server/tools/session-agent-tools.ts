@@ -6,6 +6,7 @@ import {
   harnessToolServed,
 } from "../../agents/harness-permissions/index.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
+import { scrubHarnessArgsFor } from "../../agents/tool-result-mask/harness-secrets.js";
 import type { AnyAgentTool } from "../../agents/tools/common.js";
 import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "../../agents/tools/policy/teammate-tools.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
@@ -93,6 +94,8 @@ export type SessionAgentToolDeps = {
   vaultTool: (cfg: PlayerOneConfig, sessionKey: string) => AnyAgentTool | null;
   /** The agent's `agent_harness` row (`agent-harness/store.ts`); the store's own when left out. */
   harnessOf?: (agentId: string) => { readOnly: boolean } | undefined;
+  /** The values its prose is masked of (`agents/tool-result-mask/harness-secrets.ts`); the real ones when left out. */
+  secretValues?: (sessionKey: string) => Promise<readonly string[]>;
 };
 
 const DEFAULT_DEPS: SessionAgentToolDeps = {
@@ -106,6 +109,12 @@ const DEFAULT_DEPS: SessionAgentToolDeps = {
 };
 
 const VAULT_TOOL_NAME = "oc_vault";
+
+/**
+ * The arguments of the agent tools served here that carry prose to another session (a `teammate` message and its
+ * title), masked of the stored secrets the harness may have read before they leave (security re-read of lane J, G3).
+ */
+const PROSE_ARGUMENTS = ["message", "title", "description", "note"] as const;
 
 /** Tool names whose schema would not convert, each logged once per process. */
 const skippedSchemas = new Set<string>();
@@ -208,7 +217,8 @@ export function buildSessionAgentTools(
             tool,
             agentId: door.agentId,
             sessionKey,
-            args,
+            // Its prose reaches another session and that session's model: masked as its reply is.
+            args: await scrubHarnessArgsFor(sessionKey, args, PROSE_ARGUMENTS, deps.secretValues),
             toolCallId: `mcp-${randomUUID()}`,
             ...(turn.runId ? { runId: turn.runId } : {}),
             refusalsBySentence: true,

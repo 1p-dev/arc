@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { harnessUpdateEvent } from "../acp/harness-client/events.js";
+import { HARNESS_STEP_OUTPUT_MAX_CHARS, harnessUpdateEvent } from "../acp/harness-client/events.js";
 import type { AcpRuntimeEvent } from "../acp/runtime/types.js";
 import { type AcpTurnAgentEvent, createAcpTurnTranscript, harnessToolName } from "./acp-turn-transcript.js";
 
@@ -89,9 +89,11 @@ describe("an ACP harness turn in its transcript", () => {
   it("streams thinking on the thinking stream and tool steps on the tool stream, as an embedded run does", () => {
     const { live, feed } = harnessTurn();
     feed(thought("Look at "), thought("the logs."), tool("t1", "pending"), tool("t1", "failed"));
+    // The word being written is held until the text goes on past it or the message ends (`harness-text-stream.ts`).
     expect(live).toEqual([
       { stream: "thinking", data: { text: "Look at ", delta: "Look at " } },
-      { stream: "thinking", data: { text: "Look at the logs.", delta: "the logs." } },
+      { stream: "thinking", data: { text: "Look at the ", delta: "the " } },
+      { stream: "thinking", data: { text: "Look at the logs.", delta: "logs." } },
       {
         stream: "tool",
         data: { phase: "start", name: "harness_read", toolCallId: "t1", args: { title: "Read src/app.ts" } },
@@ -108,11 +110,14 @@ describe("an ACP harness turn in its transcript", () => {
   });
 
   it("restarts the live text after a call while the delta keeps the whole turn's separator for the parent relay", () => {
-    const { live, feed } = harnessTurn();
+    const { turn, live, feed } = harnessTurn();
     feed(text("Running it."), tool("t1", "completed"), text("Done."));
+    turn.finish();
     const assistant = live.filter((event) => event.stream === "assistant").map((event) => event.data);
+    // The word being written is held until the text goes past it or the message ends (`harness-text-stream.ts`).
     expect(assistant).toEqual([
-      { text: "Running it.", delta: "Running it." },
+      { text: "Running ", delta: "Running " },
+      { text: "Running it.", delta: "it." },
       { text: "Done.", delta: "\n\nDone." },
     ]);
   });
@@ -186,7 +191,8 @@ describe("an ACP harness turn in its transcript", () => {
       }),
     ]);
     expect(live.filter((event) => event.stream === "tool")).toEqual([]);
-    expect(live[0]).toEqual({ stream: "thinking", data: { text: "Guardian Review", delta: "Guardian Review" } });
+    const thinking = live.filter((event) => event.stream === "thinking").map((event) => event.data.delta);
+    expect(thinking.join("")).toBe("Guardian Review");
   });
 
   // Frank, 21 Nov: a harness step read "tool call (completed)", nothing more. Its input and what it reported are its own.
@@ -372,6 +378,115 @@ describe("an ACP harness turn in its transcript", () => {
     const result = JSON.stringify(written.find((row) => row.role === "toolResult"));
     expect(result).not.toContain(STORED.slice(0, 12));
     expect(result).toContain("[masked]");
+  });
+
+  // Security re-read of lane J, G1 and G4: a harness's model has seen what its key files held and can repeat it in prose.
+  describe("masks the harness's own words", () => {
+    const STORED = "plainStoredSecretNoShape0123456789"; // secret-scan-ok: a fixture, stored nowhere
+    function maskedTurn(values: string[]) {
+      const written: Array<Record<string, unknown>> = [];
+      const live: AcpTurnAgentEvent[] = [];
+      const turn = createAcpTurnTranscript({
+        append: (message) => written.push(message),
+        emit: (event) => live.push(event),
+        now: () => 1,
+        storedSecrets: () => values,
+      });
+      return { turn, written, live };
+    }
+
+    it("masks a stored value the harness repeats in its reply, split across two chunks, in rows, live and its reply", () => {
+      const { turn, written, live } = maskedTurn([STORED]);
+      turn.onEvent({ type: "text_delta", text: `The token is ${STORED.slice(0, 15)}`, stream: "output" });
+      turn.onEvent({ type: "text_delta", text: `${STORED.slice(15)} and it works.`, stream: "output" });
+      turn.finish({ interrupted: false });
+
+      expect(JSON.stringify({ written, live })).not.toContain(STORED.slice(0, 12));
+      expect(turn.finalText()).toBe("The token is [masked] and it works.");
+      // What a reader that appends deltas (the start relay) reads is the masked whole.
+      const deltas = live.filter((event) => event.stream === "assistant").map((event) => event.data.delta);
+      expect(deltas.join("")).toBe("The token is [masked] and it works.");
+      expect(written[0]).toMatchObject({ content: [{ type: "text", text: "The token is [masked] and it works." }] });
+    });
+
+    it("masks a stored value split across its thinking", () => {
+      const { turn, written, live } = maskedTurn([STORED]);
+      turn.onEvent({ type: "text_delta", text: `Reading ${STORED.slice(0, 20)}`, stream: "thought" });
+      turn.onEvent({ type: "text_delta", text: `${STORED.slice(20)} from the file.`, stream: "thought" });
+      turn.finish({ interrupted: false });
+      expect(JSON.stringify({ written, live })).not.toContain(STORED.slice(0, 12));
+      expect(written[0]).toMatchObject({
+        content: [{ type: "thinking", thinking: "Reading [masked] from the file." }],
+      });
+    });
+
+    it("masks a stored value that also has a shape whole, never shape-masked first into a form it no longer matches", () => {
+      const KEY = "sk-ant-api03-Zq7Wx9Pk2Lm4Nb6Vc8Xa1Sd3Fg5Hj"; // secret-scan-ok: a fixture, stored nowhere
+      const { turn, written } = maskedTurn([KEY]);
+      turn.onEvent(
+        harnessUpdateEvent({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "t1",
+          kind: "execute",
+          title: `export ANTHROPIC_API_KEY=${KEY}`,
+          status: "completed",
+          content: [{ type: "content", content: { type: "text", text: `key: ${KEY}` } }],
+        })!,
+      );
+      turn.finish({ interrupted: false });
+      const rows = JSON.stringify(written);
+      expect(rows).not.toContain(KEY.slice(0, 10));
+      expect(rows).not.toContain(KEY.slice(-4));
+    });
+
+    it("leaves no prefix of a stored value that straddles the cap", () => {
+      const SHORT = "Zq7Wx9Pk2Lm4"; // secret-scan-ok: a fixture, twelve characters, stored nowhere
+      const filler = "ab ".repeat(HARNESS_STEP_OUTPUT_MAX_CHARS).slice(0, HARNESS_STEP_OUTPUT_MAX_CHARS - 7);
+      const { turn, written } = maskedTurn([SHORT]);
+      turn.onEvent(
+        harnessUpdateEvent({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "t1",
+          kind: "read",
+          status: "completed",
+          content: [{ type: "content", content: { type: "text", text: `${filler}${SHORT} and more after it` } }],
+        })!,
+      );
+      turn.finish({ interrupted: false });
+      const result = written.find((row) => row.role === "toolResult") as { content: Array<{ text: string }> };
+      expect(result.content[0]?.text).not.toContain(SHORT.slice(0, 4));
+      expect(result.content[0]?.text.endsWith("\n…(truncated)")).toBe(true);
+    });
+
+    it("masks a hostile step output in bounded time, and a PEM block that starts before the cap whole", () => {
+      // Whatever the harness read: BEGINs that never end once took one pass each (security review L1).
+      const started = performance.now();
+      const { turn, written } = maskedTurn([]);
+      turn.onEvent(
+        harnessUpdateEvent({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "h1",
+          kind: "read",
+          status: "completed",
+          rawOutput: "-----BEGIN A-----".repeat(200_000),
+        })!,
+      );
+      const pem = ["-----BEGIN PRIVATE KEY-----", "Q".repeat(3_000), "-----END PRIVATE KEY-----"].join("\n"); // secret-scan-ok: a fixture
+      turn.onEvent(
+        harnessUpdateEvent({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "h2",
+          kind: "read",
+          status: "completed",
+          content: [{ type: "content", content: { type: "text", text: `${"x ".repeat(3_500)}${pem}` } }],
+        })!,
+      );
+      turn.finish({ interrupted: false });
+      expect(performance.now() - started).toBeLessThan(2_000);
+      const results = written.filter((row) => row.role === "toolResult") as Array<{ content: Array<{ text: string }> }>;
+      expect(results[0]?.content[0]?.text.length).toBeLessThanOrEqual(HARNESS_STEP_OUTPUT_MAX_CHARS + 20);
+      expect(results[1]?.content[0]?.text).not.toContain("Q".repeat(16));
+    });
   });
 
   it("names a harness tool as a transcript identifier, from its kind", () => {

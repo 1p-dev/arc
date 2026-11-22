@@ -101,6 +101,34 @@ describe("startAcpSpawnParentStreamRelay", () => {
     expect(collectedTexts()).toEqual(["claude run failed: adapter exited"]);
   });
 
+  // Security re-read of lane J, G1: what the relay brings goes into the starter's chat and its model.
+  it("brings the starter the harness's final message masked of the stored secrets it may have read", async () => {
+    const STORED = "plainStoredSecretNoShape0123456789"; // secret-scan-ok: a fixture, stored nowhere
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "run-masked",
+      parentSessionKey: "agent:main:aa:parent-1",
+      childSessionKey: "agent:codex:acp:child-1",
+      agentId: "codex",
+      deps: {
+        deliverSystemSessionInput: deliverSystemSessionInputMock,
+        secretValues: async (key) => (key === "agent:codex:acp:child-1" ? [STORED] : []),
+      },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    emitAgentEvent({ runId: "run-masked", stream: "assistant", data: { delta: `The key is ${STORED}.` } });
+    emitAgentEvent({
+      runId: "run-masked",
+      stream: "lifecycle",
+      data: { phase: "end", startedAt: 1_000, endedAt: 2_000 },
+    });
+
+    expect(collectedTexts()).toHaveLength(1);
+    expect(collectedTexts()[0]).not.toContain(STORED);
+    expect(collectedTexts()[0]).toContain("The key is [masked].");
+    relay.dispose();
+  });
+
   // Security review of lane J, M2: "start a harness, hear its answer, start another" began a fresh chain each round.
   it("wakes the starter one hop further on the chain its start continued, so the turn it wakes counts", () => {
     turnChains.reset();

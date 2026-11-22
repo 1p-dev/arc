@@ -8,12 +8,12 @@ import type { HarnessDefinition } from "./types.js";
  * `/mcp` with the session's credential in its header, held by the session's own process; on a paired computer it has
  * none.
  *
- * Verified on host.example.com on 21 Nov 2026 (lane F, OpenCode 1.19.6). One `opencode acp` process serves every session, with
+ * Verified on a test instance on 21 Nov 2026 (lane F, OpenCode 1.19.6). One `opencode acp` process serves every session, with
  * its key, environment and settings the process's. It ignores the ACP fields for a system prompt; it reads
  * `AGENTS.md` from the session's working folder, and an agent in its settings whose prompt replaces its base prompt
  * can be chosen as a session's mode. Its modes are its agents: `build` asks for nothing, `plan` refuses a write
  * without asking. `opencode acp` also serves its HTTP API on 127.0.0.1 (4096 and up), which answers anyone on the
- * machine unless `OPENCODE_SERVER_PASSWORD` is set (seen on host.example.com, 21 Nov 2026: `/config`, `/session` and `/mcp`
+ * machine unless `OPENCODE_SERVER_PASSWORD` is set (seen on a test instance, 21 Nov 2026: `/config`, `/session` and `/mcp`
  * answered 200 without one); with it, ACP sessions still open and the port answers 401 without the password. It takes no extra folders and no MCP server over ACP; it takes HTTP and SSE servers in
  * `session/new` (advertised; only stdio ones were run end to end). Through Arc's endpoint on Claude Haiku its
  * calls failed with a 502 (it sends `max_tokens: 32000` and `tool_choice: "auto"`), the likely cause unconfirmed.
