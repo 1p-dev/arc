@@ -30,7 +30,7 @@ export function harnessScopeRank(scope: HarnessChangeScope): number {
   return HARNESS_CHANGE_SCOPES.indexOf(scope);
 }
 
-type ScopeColumns = { reach: AgentHarnessReach; readOnly: boolean };
+export type ScopeColumns = { reach: AgentHarnessReach; readOnly: boolean };
 
 /** What a row's columns say the agent may change. */
 export function scopeOf(row: Pick<AgentHarnessRow, "reach" | "readOnly">): HarnessChangeScope {
@@ -40,16 +40,19 @@ export function scopeOf(row: Pick<AgentHarnessRow, "reach" | "readOnly">): Harne
   return row.reach === "computer" ? "anything" : "folder";
 }
 
+/**
+ * The columns each scope is stored as: the one mapping, exported so a copy elsewhere (the agent page's) can be
+ * pinned to it by a parity test. `scopeOf` reads it back.
+ */
+export const HARNESS_SCOPE_COLUMNS: Readonly<Record<HarnessChangeScope, Readonly<ScopeColumns>>> = {
+  nothing: { reach: "folder", readOnly: true },
+  folder: { reach: "folder", readOnly: false },
+  anything: { reach: "computer", readOnly: false },
+};
+
 /** The columns a scope is stored as. */
 export function settingsOf(scope: HarnessChangeScope): ScopeColumns {
-  switch (scope) {
-    case "nothing":
-      return { reach: "folder", readOnly: true };
-    case "folder":
-      return { reach: "folder", readOnly: false };
-    case "anything":
-      return { reach: "computer", readOnly: false };
-  }
+  return { ...HARNESS_SCOPE_COLUMNS[scope] };
 }
 
 export type ScopeAsked = { ok: true; scope: HarnessChangeScope } | { ok: false; message: string };

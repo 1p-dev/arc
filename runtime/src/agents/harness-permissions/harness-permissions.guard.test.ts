@@ -103,6 +103,7 @@ const RULES_DEFINED_HERE = [
   "isLoopbackMcpUrl",
   "harnessSessionHasArcMcp",
   "harnessFolderReachSettings",
+  "harnessScopeVerdict",
 ];
 /** Names a rule had before it moved into the folder; they must not come back. */
 const RETIRED_NAMES = ["cronJobCreatingSession", "sessionInputTargetRefusal"];

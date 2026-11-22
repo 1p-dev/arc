@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { HARNESS_CHANGE_SCOPES, harnessScopeRank, scopeAsked, scopeOf, settingsOf } from "./scope.js";
+import {
+  HARNESS_CHANGE_SCOPES,
+  HARNESS_SCOPE_COLUMNS,
+  harnessScopeRank,
+  scopeAsked,
+  scopeOf,
+  settingsOf,
+} from "./scope.js";
 
 /**
  * What a harness agent may change, as one setting over the row's two columns
@@ -25,6 +32,14 @@ describe("the three choices and the row's columns", () => {
     expect(scopeOf(FOLDER)).toBe("folder");
     expect(scopeOf(ANYTHING)).toBe("anything");
     expect(scopeOf(READ_ONLY)).toBe("nothing");
+  });
+
+  // The page keeps a copy of this mapping and pins it with a parity test against this export.
+  it("are stored by one exported mapping, which settingsOf hands out as a copy", () => {
+    expect(HARNESS_SCOPE_COLUMNS).toEqual({ nothing: READ_ONLY, folder: FOLDER, anything: ANYTHING });
+    const copy = settingsOf("folder");
+    copy.readOnly = true;
+    expect(HARNESS_SCOPE_COLUMNS.folder.readOnly).toBe(false);
   });
 
   it("read an older row with both read-only and computer reach as nothing, stored back as nothing's columns", () => {
