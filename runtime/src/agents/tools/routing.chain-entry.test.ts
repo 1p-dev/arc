@@ -6,7 +6,8 @@
  * is uncurated, so its levels are the base list, which has no xhigh.
  */
 import { describe, expect, it } from "vitest";
-import { chainEffortWarnings, normalizeChainEntries } from "./routing.js";
+import { normalizeChainEntries } from "./routing-chain-entries.js";
+import { chainEffortWarnings } from "./routing.js";
 
 const A = "player-one-dev-fake/echo-32k";
 const B = "player-one-dev-fake/echo-64k";

@@ -35,7 +35,7 @@ export function createHarnessAgentUpdateTool(ctx: {
     name: "harness_agent_update",
     label: "Change Harness Agent",
     description:
-      "Changes a harness agent's settings (agents_list shows them as its harness): account, what it may change, its default model, the models it may use, its default effort and its MCP servers. Only what you pass changes. mayChange is nothing (read-only), folder (its own folder) or anything (install tools and change any file, its sandbox off). On this installation you may give anything, since the container is the limit; on a paired computer it waits for the operator's yes on a card (give a reason, and pass mayChange alone): the answer is pending with a request id, nothing changes until they answer, and you are told the answer. Letting a read-only agent change anything again, the computer it runs on and an MCP server that needs a secret are the operator's, on the agent's page. Its harness stays the one it was made on. Its sessions take a change when they next start.",
+      "Changes a harness agent's settings (agents_list shows them as its harness): account, what it may change, its default model, the models it may use, its default effort, its MCP servers and its routing profile. Only what you pass changes. mayChange is nothing (read-only), folder (its own folder) or anything (install tools and change any file, its sandbox off). On this installation you may give anything, since the container is the limit; on a paired computer it waits for the operator's yes on a card (give a reason, and pass mayChange alone): the answer is pending with a request id, nothing changes until they answer, and you are told the answer. Letting a read-only agent change anything again, the computer it runs on and an MCP server that needs a secret are the operator's, on the agent's page. Its harness stays the one it was made on. Its sessions take a change when they next start.",
     parameters: {
       type: "object",
       required: ["agentId", "harness"],
@@ -68,6 +68,11 @@ export function createHarnessAgentUpdateTool(ctx: {
                 "Default reasoning effort, one of the levels its harness takes (the refusal names them), or null for the harness's own. A chat starts on it where its model takes it.",
             },
             mcpServers: { type: "array", items: { type: "string" } },
+            routingProfile: {
+              type: ["string", "null"],
+              description:
+                "The routing profile its sessions take their models from (routing action=profiles lists them), or null for its harness's own.",
+            },
           },
         },
       },
