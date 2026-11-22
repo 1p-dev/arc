@@ -112,36 +112,30 @@ describe("one definition per harness", () => {
     expect(HARNESS_IDS.filter((id) => HARNESSES[id].acp.process === "shared")).toEqual(["claude"]);
   });
 
-  it("gives each harness Arc's MCP by a route its adapter takes", () => {
+  it("gives every harness Arc's MCP by a route its adapter takes", () => {
     expect(HARNESS_IDS.filter((id) => HARNESSES[id].mcp.overAcp)).toEqual(["claude"]);
     expect(Object.fromEntries(HARNESS_IDS.map((id) => [id, HARNESSES[id].mcp.arcMcp]))).toEqual({
       claude: "over-acp",
       codex: "stdio-bridge",
       kimi: "stdio-bridge",
-      opencode: "http",
-      pi: "settings-home",
-      gemini: "none",
+      opencode: "stdio-bridge",
+      pi: "stdio-bridge",
+      gemini: "stdio-bridge",
     });
     for (const id of HARNESS_IDS) {
       const definition = HARNESSES[id];
       const { mcp } = definition;
       if (mcp.arcMcp === "over-acp") {
         expect(mcp.overAcp, id).toBe(true);
-      }
-      if (mcp.arcMcp === "http") {
-        expect(mcp.transports, id).toContain("http");
-      }
-      if (mcp.arcMcp === "over-acp" || mcp.arcMcp === "http" || mcp.arcMcp === "stdio-bridge") {
         expect(mcp.quirks, id).not.toContain("ignores-session-mcp-servers");
+      }
+      if (mcp.arcMcp === "stdio-bridge") {
+        // The bridge's relay is the session's because its process is: a shared adapter would share one relay.
+        expect(definition.acp.process, id).toBe("per-session");
       }
       if (definition.acp.serverPasswordEnv) {
         // The password goes in the session's own process environment, which a shared adapter does not have.
         expect(definition.acp.process, id).toBe("per-session");
-      }
-      if (mcp.arcMcp === "settings-home") {
-        // Its MCP config is a file in a settings home Arc writes: only a harness routed through Arc's endpoint has one.
-        expect(definition.endpoint?.settingsProvider, id).toBeTruthy();
-        expect(definition.settings.homeEnv, id).toBeTruthy();
       }
     }
   });

@@ -97,28 +97,24 @@ export type HarnessReach = {
  * - `approves-tools-by-name`: an MCP tool runs only when approved by name in its config
  *   (`mcp_servers.<server>.tools.<tool>.approval_mode = "approve"`), Codex's rule under an approval policy of never.
  * - `ignores-session-mcp-servers`: its adapter accepts `session/new`'s `mcpServers` and never hands them on; the
- *   harness reads MCP servers only from its own config (pi-acp 0.0.35 with Pi's `mcp.json`).
+ *   harness reads MCP servers only from its own config and its extensions (pi-acp 0.0.35 with Pi's `mcp.json` and
+ *   `pi.registerMcpServer`).
  */
 export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by-name" | "ignores-session-mcp-servers";
 
 /**
- * How Arc's own MCP reaches a session of the harness (decision 12), with the session's `eh_` credential
- * (`mcp-server/harness-session/credential.ts`), which never goes on a command line or into a log. Read by Arc's ACP
- * client in one place (`acp/harness-client/arc-mcp.ts`).
- * - `over-acp`: inside the ACP connection itself (`{ type: "acp" }`), so the credential never leaves the gateway.
- * - `stdio-bridge`: a stdio server the harness starts, which reads the credential from a socket only the gateway's user
- *   can enter (`mcp-credential-socket.ts`), for a harness that takes no MCP over ACP and keeps its MCP list where any
- *   process can read it, or that gives its model only the tools it has as a session opens (Kimi Code): the bridge
- *   answers `initialize` and the first `tools/list` at once from a catalogue the gateway prepared.
- * - `http`: an HTTP server in `session/new`'s `mcpServers` at the gateway's loopback `/mcp`, the credential in its
- *   `Authorization` header, held only by the session's own adapter process.
- * - `settings-home`: an entry in the MCP config of the settings home Arc gives a session that goes through its endpoint
- *   (Pi's `mcp.json`), whose header the harness reads from an owner-only file of the session's
- *   (`mcp-credential-file.ts`). A session on the harness's own login, whose home is the person's, gets none.
- * - `none`: it gets none.
- * On a paired computer only `over-acp` reaches it: no key that opens Arc's tools goes to a computer (decision 11).
+ * How Arc's own MCP reaches a session of the harness (decision 12). Every harness has it, on this installation and on a
+ * paired computer alike (Frank, 21 Nov 2026: "they should ALL be working the same way or they're not working"). Each
+ * route hands the gateway MCP messages, which it answers in its own process as the session's `eh_` credential
+ * (`mcp-server/harness-session/in-process.ts`), so the credential never leaves the gateway. Read by Arc's ACP client in
+ * one place (`acp/harness-client/arc-mcp.ts`).
+ * - `over-acp`: inside the ACP connection itself (`{ type: "acp" }`), for a harness whose adapter serves it.
+ * - `stdio-bridge`: Arc's bridge, a stdio server the harness starts (`acp/harness-client/arc-mcp-bridge-script.ts`),
+ *   which exchanges the session's MCP lines over a Unix socket named by `HARNESS_ARC_MCP_RELAY_ENV`: the gateway's own
+ *   on this installation, Sidekick's on a paired computer, which carries the lines over its stream (`arc-mcp-relay.ts`).
+ *   Its process is the session's own, so the relay is the session's. The bridge goes in the session's `session/new`.
  */
-export type HarnessArcMcpRoute = "over-acp" | "stdio-bridge" | "http" | "settings-home" | "none";
+export type HarnessArcMcpRoute = "over-acp" | "stdio-bridge";
 
 /**
  * How a harness's ACP adapter holds sessions (lane F, 21 Nov 2026).
@@ -280,6 +276,12 @@ export type HarnessDefinition = {
     transports: readonly ("http" | "sse")[];
     /** Whether it takes an MCP server carried inside the ACP connection (`{ type: "acp" }`, decision 11). */
     overAcp: boolean;
+    /**
+     * Whether the MCP servers it starts stay in its own process session (it never starts one with `setsid` or Node's
+     * `detached`), seen on a live probe. Where true, Sidekick's relay on a paired computer takes a connection only from
+     * a process of the harness's own session; elsewhere from any process of the computer's account (lane L, decision 4).
+     */
+    serversInSession?: boolean;
     quirks: readonly HarnessMcpQuirk[];
   };
   /** Where it reads Agent Skills, for the person's own harness: the user's folder and a project's. */

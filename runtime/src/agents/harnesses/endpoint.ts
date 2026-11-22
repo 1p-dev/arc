@@ -1,8 +1,10 @@
-import { HARNESSES, type HarnessDefinition, harnessIdOf } from "../../canon/harnesses/index.js";
+import path from "node:path";
+import { HARNESSES, type HarnessDefinition, type HarnessId, harnessIdOf } from "../../canon/harnesses/index.js";
 import type { HarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
 import { harnessBehaviour } from "./behaviour.js";
+import { harnessEndpointHome } from "./endpoint-home.js";
 import { type EndpointModelNaming, qualifiedModelNaming } from "./endpoint-models.js";
-import type { EndpointSettingsInput, HarnessBehaviour } from "./types.js";
+import type { EndpointSettingsHome, EndpointSettingsInput, HarnessBehaviour } from "./types.js";
 
 /**
  * How each harness is pointed at Arc's model endpoint when its session goes through it, with the session's own
@@ -30,10 +32,13 @@ import type { EndpointSettingsInput, HarnessBehaviour } from "./types.js";
 type HarnessEndpoint = NonNullable<HarnessDefinition["endpoint"]>;
 
 /** The harness a session's agent names, when it goes through the endpoint: the surface it speaks and its settings. */
-function routedHarness(
-  agent: string | undefined,
-):
-  | { endpoint: HarnessEndpoint; names?: EndpointModelNaming; settings: NonNullable<HarnessBehaviour["endpoint"]> }
+function routedHarness(agent: string | undefined):
+  | {
+      id: HarnessId;
+      endpoint: HarnessEndpoint;
+      names?: EndpointModelNaming;
+      settings: NonNullable<HarnessBehaviour["endpoint"]>;
+    }
   | undefined {
   const id = harnessIdOf(agent);
   const endpoint = id ? HARNESSES[id].endpoint : undefined;
@@ -42,7 +47,7 @@ function routedHarness(
     return undefined;
   }
   const names = modelNamingOf(endpoint, HARNESSES[id].models.control);
-  return { endpoint, settings, ...(names ? { names } : {}) };
+  return { id, endpoint, settings, ...(names ? { names } : {}) };
 }
 
 /**
@@ -76,10 +81,18 @@ export function harnessOwnLoginPreparation(agent: string | undefined): (() => Pr
   return id ? harnessBehaviour(id).ownLogin : undefined;
 }
 
-/** What one spawn of a routed session's harness is given: its environment, and the config to write first. */
+/**
+ * What one spawn of a routed session's harness is given: its environment, and the settings to write first into its
+ * settings home, on whichever machine it runs (the caller writes them: here, or through its computer).
+ */
 export type HarnessEndpointSpawn = {
   environment: Record<string, string>;
-  install?: () => Promise<void>;
+  settings?: {
+    /** The folder in the harness's root of settings homes they go in, when it keeps them apart. */
+    part?: string;
+    home: EndpointSettingsHome;
+    files: () => Promise<Record<string, string>>;
+  };
 };
 
 /**
@@ -89,24 +102,26 @@ export type HarnessEndpointSpawn = {
 export function harnessEndpointSpawn(
   agent: string | undefined,
   access: HarnessSessionEndpointAccess | undefined,
-  /** The loopback address of Arc's MCP, for a harness whose settings carry it (`EndpointSettingsInput.arcMcpUrl`). */
-  arcMcpUrl?: string,
+  /** The harness's root of settings homes where it runs; this installation's (`harnessEndpointHome`) when absent. */
+  root?: string,
 ): HarnessEndpointSpawn | undefined {
   const routed = routedHarness(agent);
   const baseUrl = routed && access ? access.endpoints[routed.endpoint.surface] : undefined;
   if (!routed || !access || !baseUrl) {
     return undefined;
   }
-  const { environment, install } = routed.settings;
+  const { environment, part, files } = routed.settings;
   const input: EndpointSettingsInput = {
     baseUrl,
     token: access.token, // secret-scan-ok: hands the session's key on, no literal
     ...(access.models ? { models: access.models } : {}),
-    ...(arcMcpUrl ? { arcMcpUrl } : {}),
   };
+  const folder = part?.(input);
+  const rootDir = root ?? harnessEndpointHome(routed.id);
+  const home: EndpointSettingsHome = { root: rootDir, dir: folder ? path.posix.join(rootDir, folder) : rootDir };
   return {
-    environment: environment(input),
-    ...(install ? { install: () => install(input) } : {}),
+    environment: environment(input, home),
+    ...(files ? { settings: { ...(folder ? { part: folder } : {}), home, files: () => files(input, home) } } : {}),
   };
 }
 

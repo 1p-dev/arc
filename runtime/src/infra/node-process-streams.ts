@@ -5,6 +5,7 @@ import {
   SIDEKICK_PROCESS_STREAM_ID_PATTERN,
   SIDEKICK_PROCESS_STREAM_MAX_CHUNK_BYTES,
   SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT,
+  SIDEKICK_PROCESS_STREAM_RELAY_EVENT,
 } from "./sidekick-process-stream.js";
 
 /**
@@ -49,6 +50,12 @@ export type NodeProcessStreamListener = {
    * settles, which is how a reader that is behind slows the computer down.
    */
   onOutput: (stream: "stdout" | "stderr", data: Uint8Array) => void | Promise<void>;
+  /**
+   * A relay connection's bytes, or its end (`data` null), for a stream opened with a relay. Answered at once, never
+   * held: what the bytes ask for is answered later by the relay's own verbs, so a slow answer never holds the output.
+   * A stream without one is broken by a relay event, which an honest companion never sends it.
+   */
+  onRelay?: (conn: number, data: Uint8Array | null) => void;
   /** The last event. */
   onExit: (exit: NodeProcessStreamExit) => void;
   /** The stream cannot go on: a gap in the series. The listener is released. */
@@ -84,6 +91,24 @@ export function registerNodeProcessStream(streamId: string, listener: NodeProces
 export type NodeProcessStreamDelivery = "delivered" | "unknown";
 
 const MAX_ENCODED_CHUNK = Math.ceil(SIDEKICK_PROCESS_STREAM_MAX_CHUNK_BYTES / 3) * 4 + 4;
+
+/** The most a relay connection's number may be: the companion's u32. */
+const MAX_RELAY_CONN = 0xffff_ffff;
+
+/** A relay event's connection and bytes (null for its end), or undefined for one the contract does not allow. */
+function readRelayEvent(payload: Record<string, unknown>): { conn: number; data: Uint8Array | null } | undefined {
+  const { conn, data, closed } = payload;
+  if (typeof conn !== "number" || !Number.isSafeInteger(conn) || conn < 1 || conn > MAX_RELAY_CONN) {
+    return undefined;
+  }
+  if (closed === true && data === undefined) {
+    return { conn, data: null };
+  }
+  if (closed !== undefined || typeof data !== "string" || data.length > MAX_ENCODED_CHUNK) {
+    return undefined;
+  }
+  return { conn, data: Buffer.from(data, "base64") };
+}
 
 function finiteOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -147,6 +172,17 @@ export async function deliverNodeProcessStreamEvent(
       entry.held = held;
       await held;
     }
+    return "delivered";
+  }
+  if (event === SIDEKICK_PROCESS_STREAM_RELAY_EVENT) {
+    const relay = readRelayEvent(payload);
+    if (!relay || !entry.listener.onRelay) {
+      entries.delete(streamId);
+      entry.listener.onBroken("a relay event the contract does not allow");
+      return "unknown";
+    }
+    entry.lastSeq = seq;
+    entry.listener.onRelay(relay.conn, relay.data);
     return "delivered";
   }
   if (event === SIDEKICK_PROCESS_STREAM_EXIT_EVENT) {

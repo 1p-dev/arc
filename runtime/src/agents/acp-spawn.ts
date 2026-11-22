@@ -24,7 +24,6 @@ import { chooseSessionHarnessModel } from "../acp/control-plane/manager.runtime-
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
-import { harnessDefinition } from "../canon/harnesses/index.js";
 import { loadConfig } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionEntry, resolveStorePath, SessionStore, type SessionEntry } from "../config/sessions.js";
@@ -496,12 +495,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
           childSessionKey: sessionKey,
           agentId: targetAgentId,
           logPath: streamLogPath,
-          reportsItself: () =>
-            harnessSessionHasArcMcp({
-              sessionKey,
-              definition: harnessDefinition(acpAgentId),
-              onComputer: target.machine !== null,
-            }),
+          reportsItself: () => harnessSessionHasArcMcp({ sessionKey }),
         })
       : undefined;
   const parentRelay = startParentRelay(childIdem);

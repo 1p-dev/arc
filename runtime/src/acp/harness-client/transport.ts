@@ -5,6 +5,8 @@
  * knows which.
  */
 
+import type { RelayServer } from "../../infra/relay-connection.js";
+
 /** What to start: the adapter's command and arguments, its whole environment, and its working folder. */
 export type AcpLaunch = {
   command: string;
@@ -15,6 +17,25 @@ export type AcpLaunch = {
    */
   env: Record<string, string>;
   cwd: string;
+  /**
+   * A relay socket for the process, where the transport makes it (Sidekick's, on a paired computer): the session's
+   * own process gets the session's Arc MCP relay (`arc-mcp.ts`). On this instance the gateway serves the socket
+   * itself, so a launch here carries none.
+   */
+  relay?: AcpLaunchRelay;
+};
+
+/**
+ * A relay socket the transport makes before the process starts and names in its environment: whoever connects to it
+ * gets `greeting` first, then is served by `serve`, connection by connection.
+ */
+export type AcpLaunchRelay = {
+  /** The variable the socket's path goes in. */
+  env: string;
+  greeting: Uint8Array;
+  /** Only processes in the started process's own session may connect (its harness does not `setsid` them). */
+  sameSession: boolean;
+  serve: RelayServer;
 };
 
 /** A started adapter: its stdin and stdout, how to end it, and when it ended. */
@@ -42,6 +63,8 @@ export type AcpChannel = {
    * where the Vault's own launcher writes a session's key files.
    */
   keyFiles?: AcpChannelKeyFiles;
+  /** The relay socket's path on the process's machine, when the launch asked for one. */
+  relayPath?: string;
 };
 
 export type AcpChannelKeyFiles = {

@@ -30,8 +30,8 @@ export const SESSIONS_FOLDER = "sessions";
 /**
  * Write the files into the harness's folder, before each start, since what they name can change (the endpoint's port
  * is chosen when the gateway starts). No file holds a secret: the key is the session's, in the environment variable the
- * file names. Still each is 0600 in a 0700 folder, written atomically, and never through a link. Throws when one cannot
- * be written; answers the folder.
+ * file names. Still each is 0600 in a 0700 folder, written atomically, and never through a link.
+ * Throws when one cannot be written; answers the folder.
  */
 export async function installEndpointHome(params: {
   harness: string;
@@ -43,23 +43,36 @@ export async function installEndpointHome(params: {
 }): Promise<string> {
   const root = harnessEndpointHome(params.harness, params.stateDir);
   const home = harnessEndpointHome(params.harness, params.stateDir, params.part);
+  await installHarnessFolder({ label: `${params.harness} endpoint home`, root, home, files: params.files });
+  return home;
+}
+
+/**
+ * Write `files` into `home`, a folder of Arc's at or under `root`, both made owner-only. A link put in the place of
+ * either folder is refused, and each file is written to a fresh name and renamed over its target, so a reader never
+ * sees half a file and a link left at the target is replaced, not followed.
+ */
+export async function installHarnessFolder(params: {
+  /** What the folder is, for the refusal's sentence. */
+  label: string;
+  root: string;
+  home: string;
+  files: Readonly<Record<string, string>>;
+}): Promise<void> {
+  const { root, home } = params;
   await fs.mkdir(home, { recursive: true, mode: 0o700 });
   // The folders are Arc's own: a link put in the place of either is not followed.
   for (const folder of home === root ? [root] : [root, home]) {
     if ((await fs.lstat(folder)).isSymbolicLink()) {
-      throw new Error(
-        `The ${params.harness} endpoint home ${folder} is a link; Arc writes only into a folder of its own.`,
-      );
+      throw new Error(`The ${params.label} ${folder} is a link; Arc writes only into a folder of its own.`);
     }
     await fs.chmod(folder, 0o700);
   }
   for (const [name, content] of Object.entries(params.files)) {
     if (path.basename(name) !== name) {
-      throw new Error(`An endpoint home file is named by itself, not by a path: ${name}`);
+      throw new Error(`A file Arc writes for a harness is named by itself, not by a path: ${name}`);
     }
     const target = path.join(home, name);
-    // A fresh name, created exclusively, then renamed over the target: a reader never sees half a file, and a link
-    // left at the target is replaced, not followed.
     const draft = path.join(home, `.${name}.${process.pid}.${randomUUID()}`);
     try {
       await fs.writeFile(draft, content, { mode: 0o600, flag: "wx" });
@@ -69,5 +82,4 @@ export async function installEndpointHome(params: {
       throw error;
     }
   }
-  return home;
 }

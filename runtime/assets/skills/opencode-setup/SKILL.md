@@ -65,7 +65,7 @@ Or with OpenCode's own login: `opencode auth login` for the provider they pick, 
 - An OpenCode session Arc starts on this machine calls its models through Arc's own endpoint when, as it starts, Arc holds an account for it in OpenCode's list for the provider its model comes from, with a key of its own for that session, and keeps that for the session's life. Arc hands it an inline config (`OPENCODE_CONFIG_CONTENT`, which outranks a project's own `opencode.json` for what it sets) with one provider, the models the endpoint serves from that provider, the session's model as its model and its small model (the one it titles a session with), and every other provider off, so its `task` subagents run on those models too. At an account's limit Arc moves the session to the next or waits for the reset, as the rule's `onLimit` says. With no such account, an OpenCode agent on Arc's account fails its start, saying why (no model, or no account for its model), rather than run on OpenCode's own login; an OpenCode agent set to its own login uses that, as before. The operator's own OpenCode settings and logins are left alone.
 - A key that bills reaches OpenCode only from its list, with the operator's yes for it.
 - OpenCode work goes to a harness agent on OpenCode, started with `teammate` (`coding-router`, `acp-router`). Its adapter command is `npx -y opencode-ai acp`, from OpenCode's definition in Arc.
-- **It has the Player One MCP on this machine:** Arc gives each session an HTTP server at the gateway's own `/mcp`, with a key of that session's alone in its header, so it reports with `manager_respond`, keeps its journal with `journal`, searches with `context_search` and messages other agents with `teammate`, as its agent's tool policy allows (`acp-router`).
+- **It has the Player One MCP:** Arc gives each session a small bridge that hands that session's messages to Arc, which answers them as the session, so it reports with `manager_respond`, keeps its journal with `journal`, searches with `context_search` and messages other agents with `teammate`, as its agent's tool policy allows (`acp-router`).
 
 ## On a paired computer
 
@@ -74,7 +74,7 @@ OpenCode runs on one of the operator's own computers paired through Sidekick as 
 - **Through Arc's endpoint** it calls this installation's public address with a key Arc makes for its session, its config carried in its environment, so nothing is written on the computer and the person's own `~/.config/opencode` is left as it is. Its turns through Arc's endpoint fail at present ("Upstream inference failed"), here as on this installation; on its own login there (`opencode auth login`, by the person) it runs.
 - **The computer runs Linux or macOS** and its Sidekick connection is in Full access; Windows is refused for now.
 - **It runs there only with `computer` reach,** the operator's yes, since OpenCode has no sandbox Arc can hold to a folder on that computer: with `folder` reach it is refused there.
-- **It has no Player One MCP there,** since no key that opens Arc's tools goes to a computer and it cannot take Arc's MCP inside its ACP connection: it reports in its reply, which reaches whoever started it when its turn ends.
+- **It has the Player One MCP there too,** through the same bridge: Sidekick carries the bridge's lines to Arc over its connection, and no key that opens Arc's tools goes to the computer. A Sidekick too old to carry them refuses the start with a sentence to update it.
 
 ## Do not
 

@@ -108,7 +108,6 @@ function sessionPrincipal() {
     sessionKey: HARNESS,
     starterSessionKey: STARTER,
     agent: "claude",
-    url: "http://127.0.0.1:18789/mcp",
   });
   const token = readHarnessSessionMcpAccess(HARNESS)?.token ?? ""; // secret-scan-ok: a test credential
   const verdict = resolveHarnessSessionToken(token);

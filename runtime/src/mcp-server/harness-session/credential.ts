@@ -9,33 +9,28 @@
  * did (a chat the operator opens with a harness agent has no starter), as they
  * were when it was minted. It identifies one session and acts as that agent,
  * with the agent's own tools by its policy (`tools/session-agent-tools.ts`);
- * nothing it carries names anything else. It is taken only from this machine,
- * directly (`http-route.ts`), and the agent's policy is the ceiling of what a
- * leaked one could do (operator, 2026-11-13: "it might be coding for days").
+ * nothing it carries names anything else (operator, 2026-11-13: "it might be
+ * coding for days").
  *
  * HOW LONG IT LIVES. As long as Player One keeps that harness session's
- * runtime: minted before the runtime is started or resumed, given to every
- * process the runtime spawns for the session, and revoked when the manager
- * closes the runtime (the session ends, is deleted or reset, goes idle long
- * enough to be evicted, or finishes a one-shot turn). The next start mints a
- * new one, so a harness process Player One starts again never holds a token
- * an earlier process held. It has no clock expiry. A gateway restart forgets
- * every token, which is why the registry is memory only: nothing is written
- * to disk, a backup, a log or a session record.
+ * runtime: minted before the runtime is started or resumed, and revoked when
+ * the manager closes the runtime (the session ends, is deleted or reset, goes
+ * idle long enough to be evicted, or finishes a one-shot turn). The next start
+ * mints a new one. It has no clock expiry. A gateway restart forgets every
+ * token, which is why the registry is memory only: nothing is written to
+ * disk, a backup, a log or a session record.
  *
- * WHERE THE SECRET GOES. Wherever its harness's route takes it (the
- * definition's `mcp.arcMcp`, read in one place by Arc's ACP client,
- * `acp/harness-client/arc-mcp.ts`), never on a command line, in a log or to a
- * paired computer: nowhere outside the gateway for Claude Code, which takes
- * the MCP inside its ACP connection; a private socket its stdio bridge reads
- * for Codex; the `Authorization` header of an HTTP server in the
- * `session/new` of the session's own adapter process for Kimi Code and
- * OpenCode; an owner-only file of the session's that Pi's own MCP config
- * reads. Code running as the gateway's user can still reach the socket, the
- * file or a harness process's memory; the agent's own policy bounds what that
- * reaches, and every harness on the host shares that user anyway (harness
- * agents plan, "Known limits"). The route takes it only from this machine,
- * directly. Logs name a credential by its id.
+ * WHERE THE SECRET GOES. Nowhere: it never leaves the gateway's process (lane
+ * L, 22 Nov 2026). Every way a harness reaches Arc's MCP (the definition's
+ * `mcp.arcMcp`, read by Arc's ACP client in `acp/harness-client/arc-mcp.ts`)
+ * hands the gateway MCP messages, which it answers as the session's
+ * credential in its own process (`in-process.ts`): inside the ACP connection
+ * for Claude Code, and through the stdio bridge's line relay for every other
+ * harness, on this installation and on a paired computer. A process that
+ * reaches a session's relay can act as its agent while the session lives, and
+ * the agent's own policy bounds that; it can never take the token away. The
+ * HTTP route refuses an `eh_` token like any unknown key. Logs name a
+ * credential by its id.
  *
  * Kept on a global singleton because a build may bundle a reader apart from
  * the gateway's copy of this module (the acpx plugin read it through the
@@ -67,10 +62,10 @@ export type HarnessSessionPrincipal = {
   agent: string;
 };
 
-/** What the ACP process for a session is handed: where Player One's MCP is, and the token. */
-export type HarnessSessionMcpAccess = { url: string; token: string };
+/** The session's credential as the gateway holds it; it never leaves the gateway's process (`in-process.ts`). */
+export type HarnessSessionMcpAccess = { token: string };
 
-type Entry = HarnessSessionPrincipal & { tokenHash: string; token: string; url: string; issuedAt: number };
+type Entry = HarnessSessionPrincipal & { tokenHash: string; token: string; issuedAt: number };
 
 type Registry = {
   bySession: Map<string, Entry>;
@@ -112,7 +107,7 @@ function endEntry(entry: Entry, now: number): void {
 
 /**
  * The session's credential, minted when it has none or when the one it has
- * was bound to another agent, starter, harness or address (the old one is
+ * was bound to another agent, starter or harness (the old one is
  * revoked in the same step). Answers whether this call minted, and the
  * credential's id. The agent is the session key's own, never a caller's word.
  */
@@ -120,7 +115,6 @@ export function ensureHarnessSessionCredential(input: {
   sessionKey: string;
   starterSessionKey?: string;
   agent: string;
-  url: string;
   now?: number;
 }): { credentialId: string; minted: boolean } {
   const now = input.now ?? Date.now();
@@ -131,8 +125,7 @@ export function ensureHarnessSessionCredential(input: {
     current &&
     current.agentId === agentId &&
     current.starterSessionKey === starterSessionKey &&
-    current.agent === input.agent &&
-    current.url === input.url
+    current.agent === input.agent
   ) {
     return { credentialId: current.credentialId, minted: false };
   }
@@ -146,7 +139,6 @@ export function ensureHarnessSessionCredential(input: {
     agentId,
     ...(starterSessionKey ? { starterSessionKey } : {}),
     agent: input.agent,
-    url: input.url,
     token,
     tokenHash: hashToken(token),
     issuedAt: now,
@@ -176,7 +168,6 @@ export function rebindHarnessSessionCredential(
     sessionKey: current.sessionKey,
     starterSessionKey,
     agent: current.agent,
-    url: current.url,
     now,
   }).credentialId;
 }
@@ -191,10 +182,10 @@ export function revokeHarnessSessionCredential(sessionKey: string, now: number =
   return entry.credentialId;
 }
 
-/** Where and with what the session's ACP process reaches Player One's MCP, or undefined when it has no credential. */
+/** The session's credential, or undefined when it has none: for the gateway's own door alone (`in-process.ts`). */
 export function readHarnessSessionMcpAccess(sessionKey: string): HarnessSessionMcpAccess | undefined {
   const entry = registry.bySession.get(sessionSlot(sessionKey));
-  return entry ? { url: entry.url, token: entry.token } : undefined;
+  return entry ? { token: entry.token } : undefined;
 }
 
 /**

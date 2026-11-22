@@ -73,9 +73,6 @@
  *   `harnessToolDoorLimits`, `harnessToolServed`.
  * - `acp/harness-client/delivery.ts`: `harnessReachModeApplies`,
  *   `harnessFolderReachSettings`.
- * - `acp/harness-client/arc-mcp.ts`, `acp/harness-client/session-facts.ts`:
- *   `harnessArcMcpReaches`, `isLoopbackMcpUrl`, for what a session's Arc MCP
- *   is and where its credential goes.
  * - `acp/harness-client/runtime.ts`, `agents/agent-harness/hand-over.ts`:
  *   `harnessSessionHasArcMcp`, for what a session is told of Arc's tools;
  *   `agents/acp-restart-relay.ts`, for whether a harness started with a task
@@ -105,7 +102,7 @@
  */
 
 export { decideHarnessPermission, type PermissionDecision, type PermissionOptionView } from "./approvals.js";
-export { harnessArcMcpReaches, harnessSessionHasArcMcp, isLoopbackMcpUrl } from "./arc-mcp.js";
+export { harnessSessionHasArcMcp } from "./arc-mcp.js";
 export {
   checkHarnessComputer,
   harnessFolderReachSettings,

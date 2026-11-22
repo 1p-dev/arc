@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { CLAUDE_HARNESS, OPENCODE_HARNESS } from "../../canon/harnesses/index.js";
+import { CLAUDE_HARNESS, HARNESS_IDS, HARNESSES, OPENCODE_HARNESS } from "../../canon/harnesses/index.js";
 import { checkHarnessComputer, type HarnessComputerPlan } from "./computer.js";
 
-const LINUX = { connected: true, platform: "linux", displayName: "Sam's server" };
+const LINUX = { connected: true, platform: "linux", displayName: "Sam's server", relay: true };
 const folder: HarnessComputerPlan = { name: "sams-server", nodeId: "n1", reach: "folder" };
 const computer: HarnessComputerPlan = { ...folder, reach: "computer" };
 
@@ -25,6 +25,23 @@ describe("whether a harness agent's session can run on its paired computer", () 
   it("runs with computer reach, the operator's yes, without asking for a sandbox", () => {
     expect(check({ definition: OPENCODE_HARNESS, computer })).toEqual({ ok: true, reach: "computer" });
     expect(check({ computer, facts: { ...LINUX, platform: "freebsd" } })).toEqual({ ok: true, reach: "computer" });
+  });
+
+  // Frank, 21 Nov 2026: "they should ALL be working the same way or they're not working". A bridged harness runs there
+  // only with Arc's MCP, which needs Sidekick to carry its relay socket.
+  it("refuses a bridged harness on a Sidekick that carries no relay, and says to update it, whatever the reach", () => {
+    for (const id of HARNESS_IDS.filter((harness) => HARNESSES[harness].mcp.arcMcp === "stdio-bridge")) {
+      for (const verdict of [
+        check({ definition: HARNESSES[id], computer, facts: { ...LINUX, relay: false } }),
+        check({ definition: HARNESSES[id], computer, facts: { ...LINUX, relay: undefined } }),
+      ]) {
+        expect(verdict.ok, id).toBe(false);
+        expect(!verdict.ok && verdict.error, id).toContain("Update Sidekick on Sam's server");
+      }
+      expect(check({ definition: HARNESSES[id], computer }), id).toEqual({ ok: true, reach: "computer" });
+    }
+    // Claude Code takes Arc's MCP inside its ACP connection, which needs no relay.
+    expect(check({ facts: { ...LINUX, relay: false } })).toEqual({ ok: true, reach: "folder" });
   });
 
   it("refuses folder reach where the harness has no sandbox, and says the operator can give it computer reach", () => {

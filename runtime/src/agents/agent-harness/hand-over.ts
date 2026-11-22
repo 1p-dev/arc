@@ -80,8 +80,7 @@ const DEFAULT_DEPS: HarnessHandOverDeps = {
   },
   sessionPart: harnessSessionBrief,
   hostRules: (prompt) => prependHostRules(prompt, getOperatorExtensions().packages),
-  hasArcMcp: ({ sessionKey, harness, onComputer }) =>
-    harnessSessionHasArcMcp({ sessionKey, definition: harnessDefinition(harness), onComputer }),
+  hasArcMcp: ({ sessionKey }) => harnessSessionHasArcMcp({ sessionKey }),
   agentName: (agentId) => resolveAgentName({}, agentId),
 };
 

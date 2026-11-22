@@ -77,10 +77,11 @@ export function harnessRoster(ids: readonly HarnessId[], form: "names" | "ids" =
 export const HARNESS_ENDPOINT_KEY_ENV = "P1_SEAT_KEY";
 
 /**
- * The variable that holds the path of a session's owner-only file with the `Authorization` header a `settings-home`
- * harness sends to Arc's MCP (Pi's `mcp.json` reads it with `!cat`), named by the settings, never holding the value.
+ * The variable that names the Unix socket Arc's MCP bridge exchanges a session's MCP lines over
+ * (`acp/harness-client/arc-mcp-bridge-script.ts`): the gateway's own on this installation, Sidekick's on a paired
+ * computer. It holds a path, never a secret; the bridge's entry and the session's process both carry it.
  */
-export const HARNESS_ARC_MCP_AUTH_FILE_ENV = "P1_ARC_MCP_AUTH_FILE";
+export const HARNESS_ARC_MCP_RELAY_ENV = "PLAYER_ONE_MCP_RELAY";
 
 /** True for a built-in harness's routing name, exactly as spelled. */
 export function isHarnessId(value: unknown): value is HarnessId {

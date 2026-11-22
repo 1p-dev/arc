@@ -1,4 +1,4 @@
-// Hostile checks for the sweep of harness MCP credential folders at gateway start (security review of lane G, L4 and
+// Hostile checks for the sweep of harness MCP relay folders at gateway start (security review of lane G, L4 and
 // N2): a gone gateway's folder goes, a running one's never, a reused pid or another pid namespace is told apart, and a
 // link is never followed.
 
@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { harnessMcpFolderPrefix, type ProcessIdentity, sweepStaleHarnessMcpFolders } from "./mcp-credential-sweep.js";
+import { harnessMcpFolderPrefix, type ProcessIdentity, sweepStaleHarnessMcpFolders } from "./arc-mcp-relay-sweep.js";
 
 let tmp: string;
 let outside: string;
@@ -41,7 +41,7 @@ afterEach(() => {
   fs.rmSync(outside, { recursive: true, force: true });
 });
 
-describe("the sweep of harness MCP credential folders", () => {
+describe("the sweep of harness MCP relay folders", () => {
   it("names a folder for the process that makes it: its pid namespace, pid and start time", () => {
     expect(harnessMcpFolderPrefix(identity)).toBe(`p1mcp-${NS}-${process.pid}-42-`);
     // The kernel's own reading names this process the same way each time.

@@ -2734,7 +2734,9 @@ export class AcpSessionManager {
     runtime: AcpRuntime;
   }): boolean {
     return connectHarnessSessionMcp({
-      ...params,
+      sessionKey: params.sessionKey,
+      agent: params.agent,
+      runtime: params.runtime,
       entry: this.deps.readSessionEntry({ cfg: params.cfg, sessionKey: params.sessionKey })?.entry,
     });
   }

@@ -38,7 +38,7 @@ export type AcpRuntimeHandle = {
 export type AcpRuntimeMcpServer =
   | { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
   | { type: "http"; name: string; url: string; headers: Array<{ name: string; value: string }> }
-  /** One the client serves inside the ACP connection itself (MCP-over-ACP): Arc's own, on a paired computer. */
+  /** One the client serves inside the ACP connection itself (MCP-over-ACP): Arc's own, for Claude Code. */
   | { type: "acp"; name: string; serverId: string };
 
 /** The computer paired through Sidekick a harness agent's session runs on, and the agent's reach there. */

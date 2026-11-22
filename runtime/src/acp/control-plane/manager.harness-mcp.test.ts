@@ -169,14 +169,13 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     resetHarnessSessionCredentialsForTests();
   });
 
-  it("exists before the session's runtime starts, bound to its starter, at the gateway's loopback address", async () => {
+  it("exists before the session's runtime starts, bound to its starter", async () => {
     const { seenAtEnsure } = createRuntime();
     const manager = new AcpSessionManager();
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
 
     const token = seenAtEnsure[0]; // secret-scan-ok: a test credential
     expect(token).toMatch(/^eh_/);
-    expect(readHarnessSessionMcpAccess(KEY)?.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
     const verdict = resolveHarnessSessionToken(token ?? "");
     expect(verdict).toMatchObject({ kind: "live", principal: { sessionKey: KEY, starterSessionKey: STARTER } });
   });
@@ -244,13 +243,15 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(tokenNow(gemini)).toBeUndefined();
   });
 
-  it("is not minted when the gateway serves TLS, whose certificate a harness on 127.0.0.1 would not trust", async () => {
+  // Arc's MCP is answered inside the gateway, so a gateway serving TLS, which has no plain loopback /mcp, serves its
+  // harnesses the same as any other (lane L).
+  it("is minted when the gateway serves TLS too", async () => {
     const { seenAtEnsure } = createRuntime();
     const manager = new AcpSessionManager();
     const tlsCfg = { ...cfg, gateway: { tls: { enabled: true } } };
     await manager.initializeSession({ cfg: tlsCfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
 
-    expect(seenAtEnsure).toEqual([undefined]);
+    expect(seenAtEnsure[0]).toMatch(/^eh_/);
   });
 
   it("is told on its first prompt, after the host's rules and before its task, who its manager is and how to report; later turns are not", async () => {

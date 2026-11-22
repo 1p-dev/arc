@@ -1,4 +1,4 @@
-import { SIDEKICK_PROCESS_STREAM_VERBS } from "./sidekick-process-stream.js";
+import { SIDEKICK_PROCESS_STREAM_ALL_VERBS } from "./sidekick-process-stream.js";
 
 /**
  * The Sidekick contract: the one place that says what a companion is, what it
@@ -25,7 +25,7 @@ import { SIDEKICK_PROCESS_STREAM_VERBS } from "./sidekick-process-stream.js";
  * one to fix.
  *
  * The process stream's wire (its events, codes and bounds) has a module of its
- * own, `sidekick-process-stream.ts`; its four verbs are filed here with the rest.
+ * own, `sidekick-process-stream.ts`; its verbs, the relay's included, are filed here with the rest.
  *
  * The companion side of the same contract is `core/crates/mode/src/lib.rs` in the
  * sidekick repository (`ADVERTISED_COMMANDS`, `ModeGate::required_mode`,
@@ -100,7 +100,7 @@ export const SIDEKICK_TOOL_CAP_PREFIX = "sidekick.tool:";
 export const SIDEKICK_VERBS_BY_TOOL = {
   screen: ["screen.displays", "screen.capture", "windows.list", "ui.snapshot", "ui.verify"],
   act: ["input.click", "input.type", "input.key", "input.scroll", "input.drag"],
-  shell: ["shell.run", "shell.close", ...SIDEKICK_PROCESS_STREAM_VERBS],
+  shell: ["shell.run", "shell.close", ...SIDEKICK_PROCESS_STREAM_ALL_VERBS],
   files: ["fs.list", "fs.stat", "fs.read", "fs.write"],
 } as const satisfies Record<SidekickTool, readonly string[]>;
 
@@ -138,7 +138,7 @@ export const SIDEKICK_VERBS_NEEDING_CONTROL = ["fs.write"] as const;
  * driving a process directly is only ever what the person chose Full access
  * for.
  */
-export const SIDEKICK_VERBS_NEEDING_FULL_ACCESS = SIDEKICK_PROCESS_STREAM_VERBS;
+export const SIDEKICK_VERBS_NEEDING_FULL_ACCESS = SIDEKICK_PROCESS_STREAM_ALL_VERBS;
 
 /** Where each mode sits on the ladder; `SIDEKICK_MODES` is in ascending order. */
 export function sidekickModeRank(mode: SidekickMode): number {

@@ -13,8 +13,9 @@ import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "..
 import { MCP_BUDGET } from "./budget.js";
 import { toolsForScopes } from "./caller.js";
 import { readHarnessSkill } from "./harness-skill.js";
-import { handleMcpHttpRequest, mcpHttpHandler, mcpRequestOrigin, resetMcpRateLimitsForTests } from "./http-route.js";
+import { handleMcpHttpRequest, mcpHttpHandler, mcpRequestOrigin } from "./http-route.js";
 import { mcpServerInstructions } from "./instructions.js";
+import { resetMcpRateLimitsForTests } from "./request-budget.js";
 import { MCP_TOOLS } from "./tools/index.js";
 
 /**
