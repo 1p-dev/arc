@@ -131,6 +131,12 @@ function parseCreateParams(
 }
 
 /**
+ * The endpoints Admin > LLM Endpoints lists: those any key with the scope may call. One that names its callers (the
+ * Gemini surface, which serves Arc's own Gemini CLI sessions) is not an endpoint for an external app.
+ */
+const LISTED_ENDPOINTS = PROTOCOL_PROXY_ENDPOINTS.filter((endpoint) => endpoint.callers === undefined);
+
+/**
  * Runtime-catalogue rows each endpoint can serve right now.
  *
  * One catalogue read for all of them, because the work is the credential
@@ -140,10 +146,10 @@ function parseCreateParams(
  * catalogue or auth-store hiccup degrades every count to 0.
  */
 async function countEndpointModels(): Promise<Map<ProtocolProxyId, number>> {
-  const counts = new Map<ProtocolProxyId, number>(PROTOCOL_PROXY_ENDPOINTS.map((endpoint) => [endpoint.id, 0]));
+  const counts = new Map<ProtocolProxyId, number>(LISTED_ENDPOINTS.map((endpoint) => [endpoint.id, 0]));
   try {
     const models = await listProtocolProxyModels(loadConfig());
-    for (const endpoint of PROTOCOL_PROXY_ENDPOINTS) {
+    for (const endpoint of LISTED_ENDPOINTS) {
       counts.set(
         endpoint.id,
         endpoint.translate ? models.length : models.filter((entry) => entry.model.api === "anthropic-messages").length,
@@ -331,7 +337,7 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
       // auth is mandatory on every route anyway).
       const enabled = loadConfig().gateway?.http?.endpoints?.proxy?.enabled !== false;
       const modelCounts = await countEndpointModels();
-      const endpoints: EndpointDescriptor[] = PROTOCOL_PROXY_ENDPOINTS.map((endpoint) => ({
+      const endpoints: EndpointDescriptor[] = LISTED_ENDPOINTS.map((endpoint) => ({
         id: endpoint.id,
         label: endpoint.label,
         wire: endpoint.wire,

@@ -365,13 +365,14 @@ describe("apikeys.reissue", () => {
 });
 
 describe("endpoints.list", () => {
-  it("returns every endpoint descriptor with the routes it declares", async () => {
+  it("returns every endpoint descriptor an external app may call, with the routes it declares", async () => {
     const { respond, run } = call("endpoints.list", {});
     await run();
     expect(ok(respond)?.[0]).toBe(true);
     const { endpoints } = ok(respond)![1] as { endpoints: Array<Record<string, unknown>> };
-    expect(endpoints).toHaveLength(PROTOCOL_PROXY_ENDPOINTS.length);
-    for (const [index, endpoint] of PROTOCOL_PROXY_ENDPOINTS.entries()) {
+    const listed = PROTOCOL_PROXY_ENDPOINTS.filter((endpoint) => endpoint.callers === undefined);
+    expect(endpoints).toHaveLength(listed.length);
+    for (const [index, endpoint] of listed.entries()) {
       const descriptor = endpoints[index];
       expect(descriptor).toMatchObject({
         id: endpoint.id,
@@ -389,6 +390,15 @@ describe("endpoints.list", () => {
         expect(descriptor[route], `${endpoint.id}.${route}`).toBe(endpoint[route]);
       }
     }
+  });
+
+  // The Gemini surface serves Arc's own Gemini CLI sessions alone (`callers: "own-harness"`): no external app's key opens
+  // it, so Admin > LLM Endpoints does not offer it.
+  it("leaves out an endpoint only Arc's own harnesses may call", async () => {
+    const { respond, run } = call("endpoints.list", {});
+    await run();
+    const { endpoints } = ok(respond)![1] as { endpoints: Array<Record<string, unknown>> };
+    expect(endpoints.map((entry) => entry["id"])).toEqual(["openai", "anthropic", "anthropic-any"]);
   });
 
   it("counts models per endpoint, because a strict one serves fewer", async () => {
