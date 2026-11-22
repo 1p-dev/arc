@@ -212,7 +212,7 @@ describe("what a change reaches", () => {
       expect(s[lane], lane).toBe("full:root=runtime/src/gateway/x.ts");
     }
     expect(s["tests-unit"]).toBe("candidate:in-reach");
-    for (const lane of ["ui", "ui-build", "ui-dev-boot", "tc-ui", "search-indexer", "web-sdk", "tc-web-sdk"]) {
+    for (const lane of ["ui", "ui-motion", "ui-build", "ui-dev-boot", "tc-ui", "search-indexer", "web-sdk", "tc-web-sdk"]) {
       expect(s[lane], lane).toMatch(/^skip:/);
     }
   });
