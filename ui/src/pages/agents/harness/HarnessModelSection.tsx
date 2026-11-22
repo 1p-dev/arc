@@ -129,13 +129,15 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
             )}
             <p id={accountHint} className="text-sm text-muted-foreground">
               {ownSignInOnly
-                ? `Its own sign-in: Arc's accounts cannot serve ${harness.displayName}, so its sessions always use its own. `
+                ? `Its own sign-in: Arc's accounts cannot serve ${harness.displayName}, so its sessions always use its own.`
                 : draft.account === "arc"
                   ? `Its sessions go through Arc's own ${harness.displayName} accounts, or fail saying why. `
                   : `Its sessions use ${harness.displayName}'s own sign-in, even when Arc holds an account for it. `}
-              <Link to="/admin/harnesses" className="underline underline-offset-2 hover:text-foreground">
-                Manage accounts
-              </Link>
+              {ownSignInOnly ? null : (
+                <Link to="/admin/harnesses" className="underline underline-offset-2 hover:text-foreground">
+                  Manage accounts
+                </Link>
+              )}
             </p>
           </div>
         </div>

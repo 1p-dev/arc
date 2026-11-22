@@ -131,6 +131,28 @@ describe("Settings > Model on a harness agent", () => {
     expect(count).not.toHaveTextContent("0 models it may use");
   });
 
+  it("offers no account switch for a harness Arc's accounts cannot serve, and says it always uses its own sign-in", async () => {
+    const gemini = {
+      ...CHOICES,
+      harnesses: ["claude", "gemini"],
+      accounts: { claude: ["arc", "own"], gemini: ["own"] },
+      models: { arc: [], own: ["google/gemini-2.5-pro"] },
+    };
+    renderSection({
+      harness: { id: "gemini", displayName: "Gemini CLI", account: "own" },
+      get: { ok: true, payload: { choices: gemini } },
+    });
+    expect(await screen.findByText(/Arc's accounts cannot serve Gemini CLI, so its sessions always use its own/u)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Account" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "Arc's accounts" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Manage accounts" })).toBeNull();
+  });
+
+  it("offers the switch for a harness with both accounts", async () => {
+    renderSection({ get: { ok: true, payload: { choices: { ...CHOICES, accounts: { claude: ["arc", "own"] } } } } });
+    expect(await screen.findByRole("radio", { name: "Its own sign-in" })).toBeInTheDocument();
+  });
+
   it("counts the models chosen once some are", async () => {
     renderSection({ harness: { models: [OPUS] } });
 

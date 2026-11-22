@@ -35,7 +35,7 @@ export const COPILOT_HARNESS = {
   id: "copilot",
   displayName: "GitHub Copilot CLI",
   description:
-    "GitHub's coding agent for the terminal. It builds, debugs and explains code, runs its own subagents and reads a project's AGENTS.md and Copilot instructions. Its plan mode blocks file edits, though GitHub calls it a safety net rather than a guarantee. On GitHub's own sign-in, Copilot Free has a monthly allowance of requests.",
+    "GitHub's coding agent for the terminal. It runs its own subagents and reads AGENTS.md; its plan mode blocks file edits but is no guarantee. On its own sign-in, Copilot Free has a monthly allowance of requests.",
   logo: "/harness-logos/copilot.svg",
   avatarTint: "#E8E6F2",
   setupSkill: "copilot-setup",
