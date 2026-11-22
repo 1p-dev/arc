@@ -7,6 +7,8 @@
  * a turn (a user message chunk replayed by `session/load`, an unknown kind) maps to nothing.
  */
 
+import type { HarnessDefinition } from "../../canon/harnesses/index.js";
+import { maskSecretShapes } from "../../infra/redact-command-text.js";
 import type { AcpRuntimeEvent, AcpSessionUpdateTag } from "../runtime/types.js";
 
 type Fields = Record<string, unknown>;
@@ -32,11 +34,140 @@ function chunkText(update: Fields): string | undefined {
   return typeof content.text === "string" && content.text.length > 0 ? content.text : undefined;
 }
 
-function toolCallEvent(update: Fields, tag: AcpSessionUpdateTag): AcpRuntimeEvent {
+/** How long a step's input and output may be in the chat; the harness keeps the whole in its own record. */
+export const HARNESS_STEP_INPUT_MAX_CHARS = 4_000;
+export const HARNESS_STEP_OUTPUT_MAX_CHARS = 8_000;
+
+/** What a harness's tool calls carry that Arc reads: which of its tools are its own subagents. */
+export type HarnessToolCallFacts = Pick<HarnessDefinition["acp"], "subagentTools">;
+
+function capped(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max)}\n…(truncated)` : value;
+}
+
+/** The text blocks of an ACP tool call's `content` (`{ type: "content", content: { type: "text", text } }`). */
+function contentText(value: unknown): string {
+  if (!Array.isArray(value)) {
+    return "";
+  }
+  return value
+    .flatMap((item) => {
+      if (!isFields(item)) {
+        return [];
+      }
+      const inner = isFields(item.content) ? item.content : item;
+      return inner.type === "text" && typeof inner.text === "string" ? [inner.text] : [];
+    })
+    .join("\n")
+    .trim();
+}
+
+function rawText(value: unknown): string {
+  if (value === undefined || value === null) {
+    return "";
+  }
+  if (typeof value === "string") {
+    return value.trim();
+  }
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return "";
+  }
+}
+
+/** The subagent session a tool call operates on (the ACP subagents RFD's `{ type: "session", sessionId }` content). */
+function sessionReference(value: unknown): string | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const item = value.find(
+    (entry) => isFields(entry) && entry.type === "session" && typeof entry.sessionId === "string",
+  );
+  return item ? text((item as Fields).sessionId) || undefined : undefined;
+}
+
+/** The `_meta` mark on a step Arc makes from a parent's message to or from one of its subagents (`subagent-sessions.ts`). */
+export const ARC_SUBAGENT_STEP_META = "arc/subagent";
+
+/** The value at a dotted path of the update's `_meta` (`claudeCode.toolName`). */
+function metaAt(update: Fields, dotted: string): unknown {
+  let at: unknown = update._meta;
+  for (const part of dotted.split(".")) {
+    at = isFields(at) ? at[part] : undefined;
+  }
+  return at;
+}
+
+/** Whether the call is one of the harness's own subagents (Claude Code's Agent and Task tools). */
+function isSubagentCall(update: Fields, facts: HarnessToolCallFacts | undefined): boolean {
+  // The step Arc makes from a parent's message to or from a subagent session (`subagent-sessions.ts`).
+  if (isFields(update._meta) && update._meta[ARC_SUBAGENT_STEP_META] === true) {
+    return true;
+  }
+  const tools = facts?.subagentTools;
+  if (!tools) {
+    return false;
+  }
+  const name = metaAt(update, tools.metaField);
+  return typeof name === "string" && tools.names.includes(name);
+}
+
+/**
+ * The text without each block of the named tags (`<name>…</name>`, and the space after it). One pass per tag, never
+ * back over what it read: a report is the harness's text, and a pattern scan could be made to take quadratic time.
+ */
+function withoutTagBlocks(value: string, tags: readonly string[] | undefined): string {
+  if (!tags?.length) {
+    return value;
+  }
+  let out = value;
+  for (const tag of tags) {
+    const open = `<${tag}`;
+    const close = `</${tag}>`;
+    let kept = "";
+    let at = 0;
+    for (;;) {
+      const start = out.indexOf(open, at);
+      if (start < 0) {
+        break;
+      }
+      const after = out.charAt(start + open.length);
+      if (after !== ">" && after.trim() !== "") {
+        // A longer tag name that starts with this one.
+        kept += out.slice(at, start + open.length);
+        at = start + open.length;
+        continue;
+      }
+      const end = out.indexOf(close, start);
+      if (end < 0) {
+        break;
+      }
+      kept += out.slice(at, start);
+      at = end + close.length;
+      while (at < out.length && out.charAt(at).trim() === "") {
+        at += 1;
+      }
+    }
+    out = kept + out.slice(at);
+  }
+  return out.trim();
+}
+
+function toolCallEvent(update: Fields, tag: AcpSessionUpdateTag, facts?: HarnessToolCallFacts): AcpRuntimeEvent {
   const title = text(update.title) || "tool call";
   const status = text(update.status);
   const toolCallId = text(update.toolCallId);
   const kind = text(update.kind);
+  const subagent = isSubagentCall(update, facts);
+  // A subagent's brief is its prompt; another step's input is what it was called with. Its output is what it
+  // reported, in its content, else its raw output, less any blocks its harness wraps a report in for its own model.
+  // Known secret shapes are masked before the chat has them.
+  const brief = subagent && isFields(update.rawInput) ? text(update.rawInput.prompt) : "";
+  const input = brief || rawText(update.rawInput);
+  const reported = contentText(update.content) || (tag === "tool_call_update" ? rawText(update.rawOutput) : "");
+  const output = subagent ? withoutTagBlocks(reported, facts?.subagentTools?.stripTags) : reported;
+  const childSessionId = sessionReference(update.content);
   return {
     type: "tool_call",
     text: status ? `${title} (${status})` : title,
@@ -45,6 +176,10 @@ function toolCallEvent(update: Fields, tag: AcpSessionUpdateTag): AcpRuntimeEven
     ...(status ? { status } : {}),
     title,
     ...(kind ? { kind } : {}),
+    ...(subagent ? { subagent: true } : {}),
+    ...(childSessionId ? { childSessionId } : {}),
+    ...(input ? { input: capped(maskSecretShapes(input), HARNESS_STEP_INPUT_MAX_CHARS) } : {}),
+    ...(output ? { output: capped(maskSecretShapes(output), HARNESS_STEP_OUTPUT_MAX_CHARS) } : {}),
   };
 }
 
@@ -73,7 +208,7 @@ function statusText(kind: string, update: Fields): string | undefined {
 }
 
 /** The turn event a `session/update`'s `update` makes, or undefined when it makes none. */
-export function harnessUpdateEvent(update: unknown): AcpRuntimeEvent | undefined {
+export function harnessUpdateEvent(update: unknown, facts?: HarnessToolCallFacts): AcpRuntimeEvent | undefined {
   if (!isFields(update)) {
     return undefined;
   }
@@ -88,7 +223,7 @@ export function harnessUpdateEvent(update: unknown): AcpRuntimeEvent | undefined
     }
     case "tool_call":
     case "tool_call_update":
-      return toolCallEvent(update, kind);
+      return toolCallEvent(update, kind, facts);
     case "usage_update": {
       const used = finite(update.used);
       const size = finite(update.size);

@@ -27,8 +27,11 @@ import {
   acpHarnessAgentLike,
   acpHarnessDisplayName,
   acpHarnessIdFromSessionKey,
+  harnessChatAddressee,
+  harnessSubagentOfChat,
   isAcpSessionEnded,
 } from "@/lib/acp-harness";
+import { HarnessSubagentNotice } from "@/components/chat/HarnessSubagentNotice";
 import { useAdoptChatProject } from "@/hooks/useAdoptChatProject";
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -93,9 +96,9 @@ function AcpEndedNotice({ sessionKey }: { sessionKey: string }) {
   );
 }
 
-/** Static composer badge for ACP coding-harness chats: the harness product
- *  mark + name instead of the embedded-agent picker (you cannot switch a
- *  running harness session to another agent). Static local mapping, no RPCs. */
+/** Static composer badge for a harness chat of no harness agent: the harness
+ *  product mark + name instead of the agent picker. A harness agent's chat
+ *  shows the agent's own chip (`harnessChatAddressee`). No RPCs. */
 function AcpHarnessBadge({ sessionKey }: { sessionKey: string }) {
   const agentLike = acpHarnessAgentLike(sessionKey);
   if (!agentLike) return null;
@@ -1143,7 +1146,12 @@ export default function Dashboard() {
   const acpSessionGroup = useSessionGroup(acpChatSession ? (renderSessionKey ?? null) : null);
   const acpEnded =
     acpChatSession && isAcpSessionEnded({ sessionKey: renderSessionKey, group: acpSessionGroup });
-  const readOnlyTranscript = readOnlyEngramSession || acpEnded;
+  // A harness's own subagent is a helper session only its harness chat runs: no composer, and a notice
+  // pointing at that chat. Read from its row (runtime state), on the same cached group query.
+  const subagentShaped = Boolean(renderSessionKey?.includes(":subagent:"));
+  const subagentGroup = useSessionGroup(subagentShaped ? (renderSessionKey ?? null) : null);
+  const harnessSubagent = harnessSubagentOfChat({ sessionKey: renderSessionKey, group: subagentGroup });
+  const readOnlyTranscript = readOnlyEngramSession || acpEnded || harnessSubagent !== null;
 
   // Resolve the agent's named workspace for the right panel
   const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();
@@ -1171,6 +1179,8 @@ export default function Dashboard() {
   // the whole roster, never the project-scoped selection: that can hold another
   // agent, and its scope is stored per browser (#747).
   const chatAgent = resolveChatAgent(allAgents, effectiveAgentId, selected);
+  // A harness agent's chat shows the agent's own chip and name; a chat of no harness agent, its harness's mark.
+  const harnessAddressee = harnessChatAddressee(renderSessionKey, chatAgent);
   const composerControls = composerControlsForAgent(chatAgent);
   const composerDraftId = chatComposerDraftId({
     // Use the route, not a possibly stale activeSession, as the identity
@@ -1232,9 +1242,14 @@ export default function Dashboard() {
           // harness children explain themselves and link back to the parent
           // chat (live ACP children get the ordinary composer instead).
           readOnlyNotice={
-            acpEnded && renderSessionKey
-              ? <AcpEndedNotice sessionKey={renderSessionKey} />
-              : undefined
+            harnessSubagent ? (
+              <HarnessSubagentNotice
+                harness={harnessSubagent.harness}
+                parentSessionKey={harnessSubagent.parentSessionKey}
+              />
+            ) : acpEnded && renderSessionKey ? (
+              <AcpEndedNotice sessionKey={renderSessionKey} />
+            ) : undefined
           }
           composerDraftId={composerDraftId}
           // The preview pane does not fit a 460 px panel, so the side panel
@@ -1420,7 +1435,7 @@ export default function Dashboard() {
             ) : null
           }
           composerExtra={
-            acpChatSession && renderSessionKey ? (
+            harnessAddressee?.badge && renderSessionKey ? (
               <AcpHarnessBadge sessionKey={renderSessionKey} />
             ) : (
               <AgentSelector agents={agents} selectedIndex={pickerIndex} chatAgent={chatAgent} onSelect={handleAgentSelect} usage={usage} />
@@ -1429,10 +1444,7 @@ export default function Dashboard() {
           placeholder={composerPlaceholder({
             forge: Boolean(isForgeSession),
             flowEdit: Boolean(flowEditTarget),
-            acpHarnessName:
-              acpChatSession && renderSessionKey
-                ? acpHarnessDisplayName(acpHarnessIdFromSessionKey(renderSessionKey))
-                : null,
+            harnessChatName: harnessAddressee?.name ?? null,
             agent: chatAgent,
           })}
         />

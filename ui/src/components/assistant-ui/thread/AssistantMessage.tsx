@@ -6,6 +6,7 @@
 import { Fragment, memo, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Clock } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
+import { replyFooterModel } from "@/lib/reply-model";
 import { cn } from "@/lib/utils";
 import { chatDebug } from "@/lib/chat-debug";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
@@ -266,6 +267,17 @@ function useMessageSegments(message: MessageState) {
       if (part.toolName === TEAM_LIST_TOOL && args.show === "chat") {
         const teamId = readShownTeamId(part.result);
         if (teamId) push({ kind: "team-view", key: `team-view:${key}`, teamId });
+      }
+      // A coding harness's own subagent is a helper session of this chat (`harness_subagent`, its Arc session in
+      // `sessionKey`): drawn as Arc's own spawned helpers are.
+      if (part.toolName === "harness_subagent" && typeof args.sessionKey === "string") {
+        push({
+          kind: "subagent",
+          key: `subagent:${key}`,
+          sessionKey: args.sessionKey,
+          agentId: args.sessionKey.split(":")[1],
+          isRunning: toolRunning,
+        });
       }
       if (part.toolName === "oc_sessions_spawn") {
         const spawned = readSpawnedSubagent(args, part.result);
@@ -556,8 +568,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
         .join("\n")
         .trim()
     : "";
-  const msgModel = typeof customMeta?.model === "string" ? customMeta.model : undefined;
   const msgProvider = typeof customMeta?.provider === "string" ? customMeta.provider : undefined;
+  // A placeholder the runtime wrote in a model's place names no model (lib/reply-model.ts).
+  const msgModel = replyFooterModel(msgProvider, typeof customMeta?.model === "string" ? customMeta.model : undefined);
   const msgUsage = customMeta?.usage as AssistantMessageUsage | undefined;
   const msgUsageAccounting = customMeta?.usageAccounting as
     | AssistantMessageUsageAccounting

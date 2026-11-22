@@ -142,6 +142,13 @@ export type HarnessDefinition = {
   displayName: string;
   /** The UI's bundled mark for it (a path under the UI's public folder); none for a harness the UI has none for. */
   logo?: string;
+  /**
+   * The colour a harness agent's picture is composed on: its mark centred on
+   * it with room around (`agents/agent-harness/picture.ts`). A six-digit hex
+   * colour. Only a harness whose mark is an SVG has one, since only an SVG
+   * draws sharply at a picture's size.
+   */
+  avatarTint?: `#${string}`;
   /** The platform skill that sets it up (`runtime/assets/skills/<setupSkill>/SKILL.md`). */
   setupSkill: string;
   install: {
@@ -183,6 +190,28 @@ export type HarnessDefinition = {
      * environment only.
      */
     serverPasswordEnv?: string;
+    /**
+     * Which tool calls are the harness's own subagents: the `_meta` field that names a call's tool, and the names
+     * (Claude Code's Agent and Task, `claudeCode.toolName`). Its chat shows each as a step with its brief and its
+     * report, not as a line of thinking, which their ACP kind (`think`) would otherwise make it. `stripTags` names the
+     * tags whose blocks the harness wraps around a report for its own model, which the step's result leaves out
+     * (Claude Code's `<tools-used-before-summary>`).
+     */
+    subagentTools?: { metaField: string; names: readonly string[]; stripTags?: readonly string[] };
+    /**
+     * Its subagents as ACP sessions of their own, when Arc declares the `subagents` client capability: the shape its
+     * adapter sends them in (`rfd`: `subagent_update` naming the child's session and its state, the ACP subagents
+     * RFD; `spawned`: `subagent_spawned` and `subagent_state_update`), and where that was seen. Arc shows each as a
+     * helper session of the harness chat (`acp/harness-client/subagent-sessions.ts`). Absent: they stay steps.
+     */
+    subagentSessions?: { form: "rfd" | "spawned"; seen: string };
+    /**
+     * How a turn the harness starts on its own, with no prompt of Arc's (a background task ending, a message from
+     * another of its sessions, a timer of its own), ends and says what started it: the update that ends it and the
+     * `_meta` key on that update holding the cause (`acp/harness-client/own-turn.ts`). Without it, such a turn ends
+     * after a quiet spell.
+     */
+    ownTurns?: { endsOn: "usage-with-cost"; originMeta?: string };
     /** The adapter and harness versions these facts were seen with. */
     verifiedWith?: string;
   };
@@ -252,5 +281,9 @@ export type HarnessDefinition = {
   /**
    * Fields believed but not yet seen through its ACP adapter, or absent because its way is not yet known (decision 23).
    */
-  unverified: readonly (keyof HarnessDefinition | `reach.${keyof HarnessReach}`)[];
+  unverified: readonly (
+    | keyof HarnessDefinition
+    | `reach.${keyof HarnessReach}`
+    | `acp.${"subagentSessions" | "subagentTools" | "ownTurns"}`
+  )[];
 };

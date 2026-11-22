@@ -356,6 +356,27 @@ export class AcpSessionManager {
   }
 
   /**
+   * The models the session's harness offers and the one it runs now, by Arc's names, as its open handle reports them:
+   * the model the client set, or the one the harness said. Undefined when this process holds no handle for it or the
+   * read fails. It takes no turn's place and starts nothing, so a turn may ask it while it runs (the reply's model).
+   */
+  async reportedSessionModels(sessionKey: string): Promise<{ available: string[]; current?: string } | undefined> {
+    const cached = this.runtimeCache.peek(normalizeActorKey(sessionKey));
+    if (!cached?.runtime.getStatus) {
+      return undefined;
+    }
+    try {
+      const status = await cached.runtime.getStatus({ handle: cached.handle });
+      return {
+        available: status.availableModels ?? [],
+        ...(status.currentModel ? { current: status.currentModel } : {}),
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * Record that the session waits for an account to reset (`acp/harness-wait.ts`),
    * beside the state its cut turn left. False when the session has no ACP
    * record. The next turn to start drops it, or a cancel.
@@ -731,15 +752,22 @@ export class AcpSessionManager {
       // backend starts for the session is handed it. So does the endpoint key:
       // a harness reads its endpoint settings as its session starts.
       this.connectPlayerOneMcp({ cfg: input.cfg, sessionKey, agent, runtime });
-      await this.routeHarnessEndpoint({
-        cfg: input.cfg,
-        sessionKey,
-        agent,
-        runtime,
-        // The route is decided here, as the session starts, and kept for its life (`harness-endpoint.ts`).
-        starting: { resumesOwnSession: Boolean(input.resumeSessionId?.trim()) },
-        ...(initialRuntimeOptions.model ? { pinnedModel: initialRuntimeOptions.model } : {}),
-      });
+      try {
+        await this.routeHarnessEndpoint({
+          cfg: input.cfg,
+          sessionKey,
+          agent,
+          runtime,
+          // The route is decided here, as the session starts, and kept for its life (`harness-endpoint.ts`).
+          starting: { resumesOwnSession: Boolean(input.resumeSessionId?.trim()) },
+          ...(initialRuntimeOptions.model ? { pinnedModel: initialRuntimeOptions.model } : {}),
+        });
+      } catch (error) {
+        // A harness agent on Arc's account that cannot go through Arc: nothing of the session is left behind.
+        disconnectHarnessSessionMcp(sessionKey);
+        this.endHarnessEndpointKey(sessionKey);
+        throw error;
+      }
       let handle: AcpRuntimeHandle;
       let start: HarnessSessionStart;
       const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
@@ -2571,7 +2599,8 @@ export class AcpSessionManager {
 
   /**
    * Whether the session calls its models through Arc's endpoint, with its endpoint key made when it has none
-   * (`harness-endpoint.ts`). False keeps the harness on its own login. Never throws.
+   * (`harness-endpoint.ts`). False keeps the harness on its own login. Throws only for a harness agent on Arc's account
+   * that cannot go through Arc, which never falls back to its own login: the start or turn fails, saying why.
    */
   private async routeHarnessEndpoint(params: {
     cfg: PlayerOneConfig;
@@ -2581,9 +2610,20 @@ export class AcpSessionManager {
     starting?: { resumesOwnSession: boolean };
     pinnedModel?: string;
   }): Promise<boolean> {
+    let account: "arc" | "own" | undefined;
     try {
-      return await routeHarnessSession({ ...params, deps: this.deps.harnessEndpoint });
+      account = await this.harnessAgentAccount(params.sessionKey);
+      return await routeHarnessSession({ ...params, ...(account ? { account } : {}), deps: this.deps.harnessEndpoint });
     } catch (error) {
+      if (error instanceof AcpRuntimeError) {
+        throw error;
+      }
+      if (account === "arc") {
+        throw new AcpRuntimeError(
+          "ACP_SESSION_INIT_FAILED",
+          `This agent runs on Arc's account, and whether it can go through Arc could not be read just now (${error instanceof Error ? error.message : String(error)}), so it was not started on its harness's own login.`,
+        );
+      }
       log.warn(
         `evt=harness-endpoint-route-failed session=${params.sessionKey} error=${error instanceof Error ? error.message : String(error)}`,
       );
@@ -2664,6 +2704,14 @@ export class AcpSessionManager {
       );
       return {};
     }
+  }
+
+  /** The account a harness agent's row names (`manager.hand-over.ts`); none for any other session. */
+  private async harnessAgentAccount(sessionKey: string): Promise<"arc" | "own" | undefined> {
+    if (this.deps.harnessAgentAccount) {
+      return await this.deps.harnessAgentAccount(sessionKey);
+    }
+    return await (await import("./manager.hand-over.js")).readHarnessAgentAccount(sessionKey);
   }
 
   /** What a harness agent's session starts with (`manager.hand-over.ts`); nothing for any other session. */

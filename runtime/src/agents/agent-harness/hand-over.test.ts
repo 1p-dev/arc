@@ -3,10 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
-import { resolveAllAgentsFilePath } from "../../instructions/store.js";
+import { resolveAllAgentsFilePath, resolveHarnessAgentsFilePath } from "../../instructions/store.js";
 import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { buildHarnessHandOver, harnessAgentFirstPromptBrief, type HarnessHandOverDeps } from "./hand-over.js";
+import { DEFAULT_HARNESS_PRACTICES } from "./practices.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 
 /**
@@ -26,6 +27,7 @@ const deps: HarnessHandOverDeps = {
     starterSessionKey ? `Your manager is ${starterSessionKey}.${connected ? "" : " No MCP."}` : undefined,
   hostRules: (prompt) => `HOST RULES\n\n${prompt}`,
   hasArcMcp: () => true,
+  agentName: (agentId) => (agentId === "robin" ? "Robin" : agentId),
 };
 
 function home(): string {
@@ -67,7 +69,7 @@ describe("a harness agent's hand-over", () => {
     expect(handOver.extraDirs).toEqual([]);
     const prompt = handOver.systemPrompt;
     expect(prompt.startsWith("HOST RULES")).toBe(true);
-    expect(prompt).toContain("You are robin, an Arc agent running on Claude Code");
+    expect(prompt).toContain("You are Robin, an Arc agent running on Claude Code");
     expect(prompt).toContain(`Your home is \`${home()}\``);
     expect(prompt).toContain("Answer in haiku.");
     expect(prompt).toContain("Reviews the parser.");
@@ -76,6 +78,15 @@ describe("a harness agent's hand-over", () => {
     expect(prompt).toContain("`context_search` on the Player One MCP");
     expect(prompt).toContain("where the two differ, theirs wins");
     expect(prompt).toContain("read its own instruction files");
+  });
+
+  // Frank, 21 Nov: two Claude Code chats of one agent, asked to greet each other, used Claude Code's own messaging
+  // and named each other by its session names. Arc's own messaging is `teammate`; the harness's stays its own.
+  it("tells the session whose chat it is and how it reaches Arc's agents and chats, leaving its harness's own messaging to it", async () => {
+    const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    expect(prompt).toContain("This session is one of your chats in Arc, as agent `robin`.");
+    expect(prompt).toContain("You reach Arc's other agents and chats with `teammate` on the Player One MCP");
+    expect(prompt).toContain("your harness's own messaging, where it has one, reaches only its own sessions");
   });
 
   it("is read fresh: an edit to AGENTS.md reaches the next session, and a removed ROLE.md leaves it", async () => {
@@ -144,6 +155,8 @@ describe("a harness agent's hand-over", () => {
       without,
     );
     expect(handOver.systemPrompt).not.toContain("context_search");
+    expect(handOver.systemPrompt).not.toContain("`teammate`");
+    expect(handOver.systemPrompt).toContain("This session is one of your chats in Arc, as agent `robin`.");
     expect(handOver.systemPrompt).toContain("Your manager is agent:main:main. No MCP.");
     expect(asked).toEqual([{ harness: "kimi", onComputer: false }]);
   });
@@ -171,5 +184,56 @@ describe("a harness agent's hand-over", () => {
     expect(brief).not.toContain("HOST RULES");
     expect(await harnessAgentFirstPromptBrief({ sessionKey: "agent:claude:acp:4f1c" }, deps)).toBeUndefined();
     expect(await harnessAgentFirstPromptBrief({ sessionKey: "agent:main:main" }, deps)).toBeUndefined();
+  });
+});
+
+// Frank, 21 Nov 2026: "if they're auto-injected - then make sure they're checked for being blank (or just comments)
+// and ignored if so". One check for every file the hand-over carries (`hasMeaningfulInstructionContent`).
+describe("a blank instruction file in the hand-over", () => {
+  const SECTIONS = [
+    "AGENTS.md — Agent instructions",
+    "ROLE.md — Your role",
+    "ALL-AGENTS.md — Site-wide instructions",
+    "HARNESS-AGENTS.md — Practices for every harness agent",
+  ];
+
+  it.each([
+    ["empty", ""],
+    ["whitespace-only", "  \n\t\n\n"],
+    ["comment-only", "<!-- nothing here yet -->\n\n<!--\n  nor here\n-->\n"],
+  ])(
+    "leaves no section, heading or path for an %s AGENTS.md, ROLE.md, site or practices file",
+    async (_kind, content) => {
+      fs.writeFileSync(path.join(home(), "AGENTS.md"), content);
+      fs.writeFileSync(path.join(home(), "ROLE.md"), content);
+      fs.writeFileSync(resolveAllAgentsFilePath(), content);
+      fs.writeFileSync(resolveHarnessAgentsFilePath(), content);
+      const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+      for (const section of SECTIONS) {
+        expect(prompt).not.toContain(section);
+      }
+      expect(prompt).not.toContain(`File: \`${path.join(home(), "AGENTS.md")}\``);
+      expect(prompt).not.toContain(`File: \`${path.join(home(), "ROLE.md")}\``);
+      expect(prompt).not.toContain(resolveAllAgentsFilePath());
+      expect(prompt).not.toContain(resolveHarnessAgentsFilePath());
+      expect(prompt).not.toContain("currently empty");
+    },
+  );
+
+  it("gives a file with one real line its section, with its path", async () => {
+    fs.writeFileSync(path.join(home(), "AGENTS.md"), "<!-- a note -->\nYou're working in Arc.\n");
+    fs.writeFileSync(path.join(home(), "ROLE.md"), "Reviews the parser.\n");
+    fs.writeFileSync(resolveAllAgentsFilePath(), "Every agent writes British English.\n");
+    fs.writeFileSync(resolveHarnessAgentsFilePath(), DEFAULT_HARNESS_PRACTICES);
+    const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    // The shared practices, in every harness session, with the path the operator edits them at.
+    expect(prompt).toContain(`File: \`${resolveHarnessAgentsFilePath()}\``);
+    expect(prompt).toContain("Add or update tests with every change");
+    for (const section of SECTIONS) {
+      expect(prompt).toContain(section);
+    }
+    expect(prompt).toContain(`File: \`${path.join(home(), "AGENTS.md")}\``);
+    expect(prompt).toContain("You're working in Arc.");
+    expect(prompt).toContain("Reviews the parser.");
   });
 });

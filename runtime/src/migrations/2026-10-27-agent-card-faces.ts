@@ -48,6 +48,7 @@ import { encodeA2aSharedPicture } from "../a2a/profile/picture-encode.js";
 import { isImportedAgentEntry } from "../agents/agent-name.js";
 import { readAgentPictureParam } from "../agents/agent-picture-param.js";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
+import { AGENT_PICTURE_MAX_EDGE } from "../agents/avatar-sizes.js";
 import { CORE_AGENTS } from "../agents/registry/agent-entry-canon.js";
 import { resolveAvatarAssetsDir } from "../canon/avatar-assets.js";
 import { loadConfig as loadRuntimeConfig, type PlayerOneConfig } from "../config/config.js";
@@ -148,7 +149,9 @@ async function prepareFace(
     return face;
   }
   face.hadPicture = true;
-  const encoded = await encodeA2aSharedPicture(legacy.bytes);
+  // A local agent's picture is kept at full size for this installation's pages; an imported
+  // agent's is its peer's, and stays at the peer size.
+  const encoded = await encodeA2aSharedPicture(legacy.bytes, imported ? undefined : AGENT_PICTURE_MAX_EDGE);
   if (!encoded.ok) {
     log.warn(`${AGENT_CARD_FACES_ID}: ${agentId}'s picture is not an image a card keeps (${encoded.reason})`);
     return face;

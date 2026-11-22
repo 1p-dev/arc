@@ -57,6 +57,7 @@ import { normalizeScheduledJobs } from "../sessions/turn-scheduled-jobs.js";
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsPatchParams } from "./protocol/index.js";
 import { sessionExistsRefusal } from "./session-create-only.js";
+import { applyHarnessChatModelPatch } from "./sessions-patch-harness-model.js";
 
 function invalid(message: string): { ok: false; error: ErrorShape } {
   return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, message) };
@@ -626,7 +627,25 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
-  if ("model" in patch) {
+  // A coding-harness chat's model is its harness's, checked against the chat's own list and handed to its session
+  // (sessions-patch-harness-model.ts); the routing arms below are for chats Arc itself runs.
+  const harnessModel =
+    "model" in patch && patch.model !== undefined
+      ? await applyHarnessChatModelPatch({
+          cfg,
+          sessionKey: storeKey,
+          existing,
+          next,
+          model: typeof patch.model === "string" ? patch.model.trim() : null,
+          ...(patch.initiatedBy ? { initiatedBy: patch.initiatedBy } : {}),
+        })
+      : ({ kind: "not-harness" } as const);
+  if (harnessModel.kind === "refused") {
+    return invalid(harnessModel.message);
+  }
+  if (harnessModel.kind === "applied") {
+    acceptedModelSelection = true;
+  } else if ("model" in patch) {
     const raw = patch.model;
     if (raw === null) {
       applyModelOverrideToSessionEntry({

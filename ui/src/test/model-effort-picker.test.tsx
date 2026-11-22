@@ -13,6 +13,8 @@ import { fixtureModel, fixtureModels, fixtureProviderAccount } from "@/test/help
 
 const mocks = vi.hoisted(() => ({
   models: [] as unknown[],
+  /** Every catalogue row, connected or not; the connected rows when null. */
+  allModels: null as unknown[] | null,
   providers: [] as unknown[],
   /** Rows models.get knows that the connected list may not (a model left the list). */
   lookupRows: [] as unknown[],
@@ -26,7 +28,13 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/monitors/hooks", () => ({
-  useConnectedModels: () => ({ models: mocks.models, providers: mocks.providers, loading: false, error: null }),
+  useConnectedModels: () => ({
+    models: mocks.models,
+    allModels: mocks.allModels ?? mocks.models,
+    providers: mocks.providers,
+    loading: false,
+    error: null,
+  }),
   useSingleModelLookup: (provider: string | null, id: string | null) => {
     if (!provider || !id) return { model: null, settled: true };
     if (mocks.unsettled.has(`${provider}/${id}`)) return { model: null, settled: false };
@@ -64,6 +72,7 @@ import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelCont
 import { resolveProviderFamily } from "@/components/modelProviders";
 import { effortLevelNote, thinkingNote } from "@/lib/effort-notes";
 import { requestModelSelection } from "@/lib/selectModelEvent";
+import type { HarnessChatModels } from "@/lib/harness-chat-models";
 
 const spec = (levels: string[], def: string, extra: Partial<ModelEffortSpec> = {}): ModelEffortSpec => ({
   levels,
@@ -111,7 +120,9 @@ function chatModel(over: Record<string, unknown> = {}) {
   };
 }
 
-function renderPicker(props: { currentSessionTokens?: number; onCompactRequest?: () => void } = {}) {
+function renderPicker(
+  props: { currentSessionTokens?: number; onCompactRequest?: () => void; harness?: HarnessChatModels; onOpen?: () => void } = {},
+) {
   return render(
     <MemoryRouter>
       <ModelEffortPicker {...props} />
@@ -145,6 +156,7 @@ beforeEach(() => {
   THINKER = withEffort("api-thinker", spec(["adaptive"], "adaptive", { note: "Always thinks." }));
   PLAN = withEffort("plan-default", spec(["off"], "off"));
   mocks.models = [FLAGSHIP, MINI, THINKER, PLAN];
+  mocks.allModels = null;
   mocks.providers = [];
   mocks.lookupRows = [];
   mocks.mobile = false;
@@ -1581,5 +1593,60 @@ describe("the current provider in view", () => {
     } finally {
       restore();
     }
+  });
+});
+
+// Frank, 21 Nov 2026, in a Claude Code agent's chat: "i dont see the models in the dropdown for claude when i go to
+// new chat". A harness chat, new or open, offers its harness's models (lib/harness-chat-models.ts).
+describe("a chat with a coding harness", () => {
+  const harness = (over: Partial<HarnessChatModels> = {}): HarnessChatModels => ({
+    agentId: "robin",
+    harness: "claude",
+    models: [ref(FLAGSHIP), ref(MINI)],
+    source: "arc",
+    running: ref(MINI),
+    agentDefault: ref(FLAGSHIP),
+    ...over,
+  });
+
+  it("names the model its session runs, not routing's, and no effort", () => {
+    mocks.ctx = chatModel({ activeEffort: "xhigh", activeEffortIsOverride: true });
+    renderPicker({ harness: harness() });
+    expect(trigger().querySelector("[data-composer-model-label]")?.textContent).toBe(MINI.name);
+    expect(trigger().querySelector("[data-composer-effort-label]")).toBeNull();
+  });
+
+  it("offers its harness's models alone, ticks the one it runs, and offers no routing, Auto or effort", async () => {
+    const onOpen = vi.fn();
+    mocks.ctx = chatModel({ isChatStarted: () => false });
+    renderPicker({ harness: harness({ models: [ref(MINI)] }), onOpen });
+    await openPicker();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(document.querySelectorAll("[data-model-row]")).toHaveLength(1);
+    expect(row(MINI)).toHaveAttribute("data-selected");
+    expect(within(row(MINI)).queryByText("Pinned")).toBeNull();
+    expect(screen.queryByRole("radio", { name: "Your routing" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "Auto" })).toBeNull();
+    expect(document.querySelector("[data-effort-shape]")).toBeNull();
+  });
+
+  it("lists a model of its harness that no account of Arc's connects", async () => {
+    const own = withEffort("api-thinker", undefined, { connected: false });
+    mocks.models = [FLAGSHIP, MINI];
+    mocks.allModels = [FLAGSHIP, MINI, own];
+    renderPicker({ harness: harness({ models: [ref(own)], running: ref(own) }) });
+    await openPicker();
+    expect(row(own)).toHaveAttribute("data-selected");
+  });
+
+  it("switches the chat through its model context with Use, naming no effort for its harness to take", async () => {
+    renderPicker({ harness: harness() });
+    await openPicker();
+    fireEvent.click(pickButton(FLAGSHIP));
+    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(
+      `${FLAGSHIP.name} answers every message in this chat.`,
+    );
+    fireEvent.click(applyButton());
+    expect(ctx().selectModel).toHaveBeenCalledWith(ref(FLAGSHIP), undefined);
   });
 });

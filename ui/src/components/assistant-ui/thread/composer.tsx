@@ -9,7 +9,7 @@ import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { ComposerTextInput } from "./composer-input";
 import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
-import { isAcpHarnessSession, isRemoteAgent } from "@/lib/agent-detail-policy";
+import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { BelowComposerRow } from "@/components/chat/BelowComposerRow";
 import { Progress } from "@/components/ui/progress";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
@@ -25,6 +25,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPicker";
 import { useModelEffortState } from "@/hooks/useModelEffortState";
+import { useIsHarnessChat } from "@/lib/harness-chat";
+import { type HarnessChatModels, useHarnessChatModels } from "@/lib/harness-chat-models";
 import { requestModelSelection } from "@/lib/selectModelEvent";
 import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelControlsReveal";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -820,6 +822,9 @@ const StopRestoreGuard = () => {
 };
 
 const RECORDER_HELP_HOVER_DELAY_MS = 500;
+
+/** A harness chat whose models have not been read yet: no list, nothing it runs known. */
+const HARNESS_MODELS_UNREAD: HarnessChatModels = { agentId: "", harness: "", models: [], source: "none" };
 const COMPOSER_FRAME_HANDOFF_CLASS =
   "data-[preserve-navigation-focus=true]:transition-none";
 
@@ -1004,7 +1009,13 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // the label, the effort, this fit window and the reveal gate, not one each.
   // The composer doesn't need the whole catalogue, only the current model's
   // window for the token-fit hint.
-  const modelState = useModelEffortState();
+  // A chat with a coding harness, new or open, picks among its harness's
+  // models (lib/harness-chat-models.ts); until they are read it is in the
+  // harness's state with none, so Arc's routing never gates its sends.
+  const harnessChat = useIsHarnessChat(composerSessionKey);
+  const { models: harnessModels, refresh: refreshHarnessModels } = useHarnessChatModels(composerSessionKey);
+  const harnessModelState = harnessChat ? (harnessModels ?? HARNESS_MODELS_UNREAD) : null;
+  const modelState = useModelEffortState(harnessModelState);
   needsModelSelectionRef.current = modelState?.needsSelection === true;
   const [fitProvider, fitModelId] = splitModelRef(modelState?.effectiveModel ?? null);
   const activeModelForFit = modelState?.current ?? null;
@@ -1593,7 +1604,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                     : "translate-y-0 opacity-100",
                 )}
               >
-                <SlashCommandPalette />
+                <SlashCommandPalette harnessChat={harnessChat} />
                 {uploadProgress.active && (
                   <div className="px-4 pt-1 pb-2">
                     <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
@@ -1702,11 +1713,19 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                   {/* One model-and-effort picker (private-repo/1p/plans/ui-shell/ B53): one
                       trigger reading "GPT-6 Sol · High", one panel with the
                       models and the effort control; a bottom sheet on a phone.
-                      Hidden entirely for ACP coding-harness chats: the harness
-                      owns its model, so a model/effort patch on the child
-                      session row would only write a misleading override that
-                      the harness never reads. */}
-                  {!isAcpHarnessSession(composerSessionKey) ? (
+                      A chat with a coding harness gets the same picker with
+                      its harness's models and no effort (its harness keeps
+                      that), once they are read, and no context gauge: a
+                      harness reports no usage of its own here. */}
+                  {harnessChat ? (
+                    harnessModels && (harnessModels.models.length > 0 || modelState?.effectiveModel) ? (
+                      <ComposerModelControlsReveal ready={modelControlsReady}>
+                        <div data-composer-model className="flex min-w-0 shrink items-center">
+                          <ModelEffortPicker harness={harnessModels} onOpen={refreshHarnessModels} />
+                        </div>
+                      </ComposerModelControlsReveal>
+                    ) : null
+                  ) : (
                     <ComposerModelControlsReveal ready={modelControlsReady}>
                       <div data-composer-model className="flex min-w-0 shrink items-center">
                         <ModelEffortPicker
@@ -1732,7 +1751,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                         />
                       </div>
                     </ComposerModelControlsReveal>
-                  ) : null}
+                  )}
                 </div>
                 <div data-composer-actions className="flex shrink-0 items-center gap-0.5 md:gap-1">
                   {!hideAttachments && (

@@ -23,3 +23,14 @@ export function chatSendReplyText(replies: readonly DeliveredChatReply[], params
   // Blocks are one reply's pieces, joined as `dispatch-acp.ts` accumulates them.
   return [text("block").join("\n"), finals].filter(Boolean).join("\n\n").trim();
 }
+
+/**
+ * Whether the reply is a harness turn's own: the text it streamed as blocks. A command typed in a harness chat answers
+ * with a final alone, from Arc's command layer, and names no model; the harness's turn names the one it ran on.
+ */
+export function chatSendReplyIsHarnessTurn(
+  replies: readonly DeliveredChatReply[],
+  params: { acpTurn: boolean },
+): boolean {
+  return params.acpTurn && replies.some((entry) => entry.kind === "block" && Boolean(entry.payload.text?.trim()));
+}

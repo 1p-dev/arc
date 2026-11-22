@@ -21,5 +21,10 @@ export function defaultHarnessCreationDeps(): HarnessCreationDeps {
     isSessionSandboxed: (sessionKey) => isAgentJailed(resolveAgentIdFromSessionKey(sessionKey)),
     config: loadConfig,
     readMachine,
+    // Loaded only for a harness agent on Arc's account made with no model: it reads the accounts and the endpoint.
+    arcDefaultModel: async ({ harness, among }) =>
+      await (
+        await import("../../gateway/harness-pool/default-model.js")
+      ).harnessArcDefaultModel({ harness, cfg: loadConfig(), among }),
   };
 }

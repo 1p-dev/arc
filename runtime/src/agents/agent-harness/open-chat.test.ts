@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fixtureModel } from "../../../test/helpers/models.js";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
@@ -64,6 +65,40 @@ describe("opening a chat with a harness agent", () => {
       cwd: playerOneWorkspaceDir("robin"),
       model: "anthropic/claude-opus-4-7",
     });
+  });
+
+  // The pick a new chat's first message carries (`sessionOverrides.model`): the route is decided by its provider.
+  it("starts its first session on the model picked for the new chat, when its list has it", async () => {
+    const using = {
+      ...deps(),
+      models: vi.fn(async () => ({
+        agentId: "robin",
+        harness: "claude",
+        models: ["anthropic/claude-opus-4-7", fixtureModel("named-small").ref],
+        source: "agent" as const,
+      })),
+    };
+    const picked = fixtureModel("named-small").ref;
+    expect(await open({ model: picked }, using)).toEqual({ kind: "opened" });
+    expect(using.initialize).toHaveBeenCalledWith(expect.objectContaining({ model: picked }));
+  });
+
+  it("refuses a picked model its list does not have, and starts nothing", async () => {
+    const using = {
+      ...deps(),
+      models: vi.fn(async () => ({
+        agentId: "robin",
+        harness: "claude",
+        models: ["anthropic/claude-opus-4-7"],
+        source: "agent" as const,
+      })),
+    };
+    const other = fixtureModel("api-flagship").ref;
+    expect(await open({ model: other }, using)).toMatchObject({
+      kind: "refused",
+      message: expect.stringContaining(`${other} is not one of the models`),
+    });
+    expect(using.initialize).not.toHaveBeenCalled();
   });
 
   it("leaves a chat that already has its harness as it is", async () => {

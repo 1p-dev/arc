@@ -18,9 +18,10 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
+import { AVATAR_CROP_EDGE } from "@/lib/avatar-sizes";
 import { fitImageWithin } from "@/lib/image-output";
 
-const OUTPUT_SIZE = 512;
+const OUTPUT_SIZE = AVATAR_CROP_EDGE;
 const WEBP_QUALITY = 0.85;
 // MIN_ZOOM allows zooming out enough to fit a very wide or very tall
 // image entirely inside the square crop frame. 0.1 covers extreme

@@ -52,9 +52,18 @@ export type HarnessCreationPlan = {
 
 export type HarnessCreationRefusal = HarnessPermissionRefusal;
 
+/** The harness brings a model of its own (its family's or its rule's), or the one it should be made with, or none. */
+export type HarnessArcDefaultModel = { own: true } | { own: false; model?: string };
+
 export type HarnessCreationDeps = HarnessCreatorDeps & {
   /** The machines list's record of that name (`machines/store.ts`). */
   readMachine: (name: string) => MachineRecord | undefined;
+  /**
+   * For a harness agent on Arc's account made with no model: whether its harness brings one, else the first model its
+   * account list can serve, from `among` when it names some (`gateway/harness-pool/default-model.ts`). Absent: no
+   * model is found, and such an agent whose harness brings none is refused.
+   */
+  arcDefaultModel?: (params: { harness: HarnessId; among: readonly string[] }) => Promise<HarnessArcDefaultModel>;
 };
 
 const MAX_MODELS = 32;
@@ -349,5 +358,41 @@ export async function planHarnessCreation(
       return refused;
     }
   }
-  return { ok: true, plan: { row: parsed.row, profilePlan: planProfiledCreation({ profile: "harness", deny: [] }) } };
+  const row = await withArcDefaultModel(parsed.row, deps);
+  if ("ok" in row) {
+    return row;
+  }
+  return { ok: true, plan: { row, profilePlan: planProfiledCreation({ profile: "harness", deny: [] }) } };
+}
+
+/**
+ * A harness agent on Arc's account given no model, whose harness brings none of its own (OpenCode, Pi: no family, no
+ * rule), is made with the first model its account list can serve, or refused: a session of it could not go through
+ * Arc, and one on Arc's account never falls back to the harness's own login (host.example.com, 21 Nov: such a Pi agent was
+ * started on Pi's own login and told to sign Pi in).
+ */
+async function withArcDefaultModel(
+  row: Omit<AgentHarnessRow, "agentId">,
+  deps: HarnessCreationDeps,
+): Promise<Omit<AgentHarnessRow, "agentId"> | HarnessCreationRefusal> {
+  if (row.account !== "arc" || row.model !== null) {
+    return row;
+  }
+  let found: HarnessArcDefaultModel = { own: false };
+  try {
+    found = (await deps.arcDefaultModel?.({ harness: row.harness, among: row.models })) ?? { own: false };
+  } catch {
+    // Unreadable now: no model is found, and the refusal says what to do.
+  }
+  if (found.own) {
+    return row;
+  }
+  if (found.model) {
+    return { ...row, model: found.model };
+  }
+  const name = harnessDefinition(row.harness).displayName;
+  return refuse(
+    "harness_model_needed",
+    `${name} on Arc's account needs a model, since ${name} brings none of its own, and no account in ${name}'s account list (Admin, Harnesses) can serve one now. Give it one with harness.model, the Model in the agent's settings, or add an account to that list first. Nothing was created.`,
+  );
 }

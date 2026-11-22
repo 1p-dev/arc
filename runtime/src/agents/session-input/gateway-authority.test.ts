@@ -504,6 +504,19 @@ describe("trusted session input run authority", () => {
       text: "Recover the malformed tool call.",
     });
     expect(other?.inputProvenance).toBeUndefined();
+    // The review of lane G (eddd3a0a5b), G3: an entry reporting on scheduled work (a harness's start relay) carries
+    // its jobs onto the turn it starts, with no origin of its own, so that turn continues the session's last.
+    const report = await runFor({
+      kind: "system",
+      type: "acp-progress",
+      text: "claude run completed.",
+      scheduledJobs: ["job-w"],
+    });
+    expect(report?.inputProvenance).toEqual({
+      kind: "internal_system",
+      sourceTool: "acp-progress",
+      scheduledJobs: ["job-w"],
+    });
   });
 
   it("reconciles aliases against the canonical queued chat and scopes missing results", async () => {

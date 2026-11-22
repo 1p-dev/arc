@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { seededHarnessAgentIdsHere } from "../agents/agent-harness/seeded-here.js";
 import { prepareProjectInstructionsForDeleteSync } from "../instructions/store.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
@@ -580,6 +581,7 @@ export function createProject(input: {
   const now = new Date().toISOString();
   const db = getPlayerOneDb();
   assertProjectNameAvailable(db, name);
+  const seededHarnessAgents = seededHarnessAgentsForNewProject();
   db.exec("BEGIN IMMEDIATE");
   try {
     // Asserted inside the same transaction as the insert, so a refused parent
@@ -595,7 +597,7 @@ export function createProject(input: {
     if (!isDerivedAgent("agent", DEFAULT_AGENT_ID)) {
       insertLinks(db, "agent", DEFAULT_AGENT_ID, [id], now);
     }
-    for (const agentId of DEFAULT_PROJECT_AGENT_IDS) {
+    for (const agentId of [...DEFAULT_PROJECT_AGENT_IDS, ...seededHarnessAgents]) {
       insertLinks(db, "agent", agentId, [id], now);
     }
     db.exec("COMMIT");
@@ -605,6 +607,23 @@ export function createProject(input: {
   }
   emitProjectsChanged({ action: "create", projectId: id, ...(parentId !== null ? { parentId } : {}) });
   return getProject(id)!;
+}
+
+/**
+ * The seeded harness agents a new project starts with, as it starts with
+ * General (Frank, 21 Nov 2026; `agents/agent-harness/projects.ts`). Read
+ * before the project's transaction; an unreadable row makes a project without
+ * them rather than no project.
+ */
+function seededHarnessAgentsForNewProject(): string[] {
+  try {
+    return seededHarnessAgentIdsHere();
+  } catch (error) {
+    log.warn(
+      `evt=project-seeded-harness-agents-unread the new project starts without the seeded harness agents: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return [];
+  }
 }
 
 /** A parent from outside the store: null (top level) or a project id. Anything else is malformed. */

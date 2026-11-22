@@ -180,7 +180,7 @@ describe("agent.avatar.upload", () => {
     expect(readAgentCardName("nobody")).toBeUndefined();
   });
 
-  it("puts a PNG on the agent's card, re-encoded, as the operator's choice", async () => {
+  it("puts a PNG on the agent's card, re-encoded as WebP, as the operator's choice", async () => {
     const sharp = (await import("sharp")).default;
     const png = await sharp({ create: { width: 16, height: 16, channels: 3, background: "#4f46e5" } })
       .png()
@@ -195,7 +195,8 @@ describe("agent.avatar.upload", () => {
     const card = getContact(readAgentCardName("beta")?.contactId ?? "");
     expect(card?.avatarSource).toBe("operator");
     const saved = readFileSync(findA2aSharedAvatar(contactAvatarKey(card?.id ?? ""))?.filePath ?? "");
-    expect(saved.subarray(1, 4).toString("latin1")).toBe("PNG");
+    expect(saved.toString("latin1", 0, 4)).toBe("RIFF");
+    expect(saved.toString("latin1", 8, 12)).toBe("WEBP");
     expect(existsSync(join(tmp, "beta", "avatar.webp"))).toBe(false);
   });
 });

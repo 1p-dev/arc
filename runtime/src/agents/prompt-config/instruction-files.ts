@@ -27,9 +27,11 @@ import {
 import {
   AGENT_INSTRUCTIONS_FILENAME,
   ALL_AGENTS_FILENAME,
+  HARNESS_AGENTS_FILENAME,
   PROJECT_AGENTS_FILENAME,
   hasMeaningfulInstructionContent,
   resolveAllAgentsFilePath,
+  resolveHarnessAgentsFilePath,
   resolveProjectAgentsFilePath,
 } from "../../instructions/store.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
@@ -191,21 +193,50 @@ export async function readPresentInstructionScopes(params: {
   sessionKey: string;
   workspaceDir: string;
   includeAgentScope: boolean;
-}): Promise<Array<{ fileName: string; heading: string; content: string }>> {
+  /** The practices every harness agent is handed (`HARNESS-AGENTS.md`), after the site file: a harness agent's hand-over only. */
+  includeHarnessScope?: boolean;
+}): Promise<PresentInstructionScope[]> {
   const specs = resolveInstructionScopeSpecs(params);
   const contents = await Promise.all(specs.map((spec) => readScope(spec.filePath, spec.fileName)));
   return specs.flatMap((spec, index) => {
     const content = contents[index]?.content;
-    return content
-      ? [{ fileName: spec.fileName, heading: spec.heading, content: fitForPrompt(spec, content).content }]
-      : [];
+    if (!content) {
+      return [];
+    }
+    const fitted = fitForPrompt(spec, content);
+    return [
+      {
+        fileName: spec.fileName,
+        heading: spec.heading,
+        scopeNote: spec.scopeNote,
+        filePath: spec.filePath,
+        content: fitted.content,
+        cut: fitted.cut ?? null,
+      },
+    ];
   });
 }
+
+/**
+ * An instruction file with something in it: one that is missing, empty, or
+ * holds only whitespace, comments or its own title (`hasMeaningfulInstructionContent`)
+ * is not one.
+ */
+export type PresentInstructionScope = {
+  fileName: string;
+  heading: string;
+  scopeNote: string;
+  filePath: string;
+  content: string;
+  /** What the prompt left out of the file, when it was over the limit. */
+  cut: InstructionPromptCut | null;
+};
 
 function resolveInstructionScopeSpecs(params: {
   sessionKey: string;
   workspaceDir: string;
   includeAgentScope: boolean;
+  includeHarnessScope?: boolean;
 }): InstructionScopeRender[] {
   const specs: InstructionScopeRender[] = [];
 
@@ -220,6 +251,21 @@ function resolveInstructionScopeSpecs(params: {
     });
   } catch (err) {
     console.warn(`[instructions] site scope unavailable: ${(err as Error).message}`);
+  }
+
+  if (params.includeHarnessScope) {
+    try {
+      specs.push({
+        fileName: HARNESS_AGENTS_FILENAME,
+        heading: `${HARNESS_AGENTS_FILENAME} — Practices for every harness agent`,
+        scopeNote: "Applies to every harness agent on this Arc site.",
+        filePath: resolveHarnessAgentsFilePath(),
+        present: false,
+        truncated: false,
+      });
+    } catch (err) {
+      console.warn(`[instructions] harness practices unavailable: ${(err as Error).message}`);
+    }
   }
 
   if (params.sessionKey) {

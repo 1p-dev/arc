@@ -79,7 +79,9 @@
  *   `harnessArcMcpReaches`, `isLoopbackMcpUrl`, for what a session's Arc MCP
  *   is and where its credential goes.
  * - `acp/harness-client/runtime.ts`, `agents/agent-harness/hand-over.ts`:
- *   `harnessSessionHasArcMcp`, for what a session is told of Arc's tools.
+ *   `harnessSessionHasArcMcp`, for what a session is told of Arc's tools;
+ *   `agents/acp-restart-relay.ts`, for whether a harness started with a task
+ *   reports for itself.
  * - `mcp-server/harness-session/standing.ts`: the switches and the harness
  *   an agent runs on, at every use of a session's credential.
  * - `mcp-server/tools/session-mcp-servers.ts`, `agents/harness-mcp-own.ts`,

@@ -16,10 +16,20 @@
  * `resumeSessionId`) keeps its own login, where that session is. A session that started routed is known by its seat
  * keys' record (`seat-keys/harness-session.ts`), so it stays routed across restarts, halts and key renewals.
  *
- * Never throws, and never turns a turn away: a start whose accounts cannot be read keeps its own login.
+ * A harness agent on Arc's account (`agent_harness.account` is `arc`) never falls back to its own login: a session of
+ * one that cannot go through Arc fails, saying why, rather than start on a login nobody gave it, whose failure would
+ * point at the wrong fix (host.example.com, 21 Nov: a Pi agent with no model was started on Pi's own login, and was told to
+ * sign Pi in). A harness agent on its own login (`own`) never goes through Arc, even when Arc holds an account for it:
+ * its sessions start on the harness's own login (the plan's "its own login stays possible"; the orchestrator, 21 Nov).
+ * The start decides, as for every session, and a session keeps that for its life. A harness started by name, with no
+ * agent's row, keeps the rule above.
+ *
+ * Otherwise never throws, and never turns a turn away: a start whose accounts cannot be read keeps its own login.
  */
 
+import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { HarnessRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   type HarnessEndpointModels,
@@ -29,13 +39,21 @@ import {
   takeHeldHarnessSessionKey,
 } from "../../seat-keys/harness-session-registry.js";
 import type { SeatKeyEndReason } from "../../seat-keys/types.js";
+import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntime } from "../runtime/types.js";
 
 const log = createSubsystemLogger("acp/harness-endpoint");
 
 export type HarnessEndpointDeps = {
-  /** Arc holds an account in the harness's list that may start it on the endpoint (`plan-account.ts`). */
-  hasRoutingAccount: (params: { harness: string; cfg: PlayerOneConfig }) => Promise<boolean>;
+  /**
+   * Whether Arc holds an account in the harness's list that may start it on the endpoint for its model (`routes`), has
+   * no model to route it on (`no-model`: OpenCode or Pi with none and no rule), or none that serves it (`plan-account.ts`).
+   */
+  routingAccount: (params: {
+    harness: string;
+    cfg: PlayerOneConfig;
+    pinned?: string;
+  }) => Promise<HarnessRoutingAccount>;
   /** The session has had an endpoint key: it started routed. */
   wasRouted: (sessionKey: string) => Promise<boolean>;
   /** The models the endpoint serves the harness, and its own when served (`gateway/harness-pool/served-models.ts`). */
@@ -52,7 +70,7 @@ export type HarnessEndpointDeps = {
 const loadRuntime = async () => await import("./harness-endpoint.runtime.js");
 
 export const DEFAULT_HARNESS_ENDPOINT_DEPS: HarnessEndpointDeps = {
-  hasRoutingAccount: async ({ harness, cfg }) => (await loadRuntime()).harnessPoolHasRoutingAccount({ harness, cfg }),
+  routingAccount: async (params) => (await loadRuntime()).harnessPoolRoutingAccount(params),
   wasRouted: async (sessionKey) => (await loadRuntime()).harnessSessionWasRouted(sessionKey),
   servedModels: async (params) => await (await loadRuntime()).readHarnessEndpointModels(params),
   ensureKey: async (params) => (await (await loadRuntime()).ensureHarnessSessionKey(params)) !== undefined,
@@ -75,7 +93,25 @@ type RouteHarnessSessionParams = {
   starting?: { resumesOwnSession: boolean };
   /** The model pinned on the session itself, when it has one. */
   pinnedModel?: string;
+  /** The account a harness agent's row names (`arc` or `own`); none for a harness started by name. */
+  account?: "arc" | "own";
 };
+
+/** Why a session does not go through the endpoint, and what to do about it, in words for the person. */
+type Unrouted = { why: string; fix: string };
+
+/**
+ * The route, and for a session that does not go through the endpoint, why not. A routed session of Arc's account whose
+ * turn finds no key is refused that turn (`refused`), keeping its route, rather than run with no login at all.
+ */
+type RouteDecision = { routed: true; refused?: Unrouted } | ({ routed: false } & Unrouted);
+
+const TRY_AGAIN = "Try again in a moment.";
+
+/** The harness's name as a person reads it in a reason. */
+function named(harness: string): string {
+  return harnessDefinitionOf(harness)?.displayName ?? harness;
+}
 
 /**
  * Route the session through the endpoint when it should be, and answer whether it is. `starting` is the session's own
@@ -88,26 +124,70 @@ type RouteHarnessSessionParams = {
  */
 export async function routeHarnessSession(params: RouteHarnessSessionParams): Promise<boolean> {
   let routed = false;
+  let decision: RouteDecision | undefined;
   try {
-    routed = await decideHarnessSessionRoute(params);
-    return routed;
+    decision = await decideHarnessSessionRoute(params);
+    routed = decision.routed;
   } finally {
     recordHarnessSessionRoute(params.sessionKey, routed);
   }
+  const refusal = decision?.routed ? decision.refused : decision;
+  if (refusal && params.account === "arc") {
+    log.info(`evt=harness-endpoint-arc-account-unrouted session=${params.sessionKey} harness=${params.agent}`);
+    throw new AcpRuntimeError(
+      "ACP_SESSION_INIT_FAILED",
+      `This agent runs ${named(params.agent)} on Arc's account, and ${refusal.why}, so it was not started on ${named(params.agent)}'s own login. ${refusal.fix}`,
+    );
+  }
+  return routed;
 }
 
-async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Promise<boolean> {
+async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Promise<RouteDecision> {
   const { sessionKey, deps } = params;
   const harness = params.agent.trim().toLowerCase();
-  if (params.runtime.routesThroughEndpoint?.({ agent: harness }) !== true) {
+  const unrouted = async (reason: Unrouted): Promise<RouteDecision> => {
     await deps.endKey(sessionKey, "released");
-    return false;
+    return { routed: false, ...reason };
+  };
+  if (params.starting && params.account === "own") {
+    // Its own login, whatever Arc holds: no accounts are read for it.
+    return await unrouted({ why: "it is set to its own login", fix: "" });
   }
+  if (params.runtime.routesThroughEndpoint?.({ agent: harness }) !== true) {
+    return await unrouted({
+      why: "this installation's harness backend cannot point it at Arc's endpoint",
+      fix: "Set the agent to its own login in its settings.",
+    });
+  }
+  const pinned = params.pinnedModel ? { pinned: params.pinnedModel } : {};
   let routes: boolean;
+  let reason: Unrouted;
   try {
-    routes = params.starting
-      ? !params.starting.resumesOwnSession && (await deps.hasRoutingAccount({ harness, cfg: params.cfg }))
-      : heldHarnessSessionKey(sessionKey) !== undefined || (await deps.wasRouted(sessionKey));
+    if (params.starting?.resumesOwnSession) {
+      routes = false;
+      reason = { why: "this chat resumes a session of its own login", fix: "Start a new chat." };
+    } else if (params.starting) {
+      const account = await deps.routingAccount({ harness, cfg: params.cfg, ...pinned });
+      routes = account === "routes";
+      reason =
+        account === "no-model"
+          ? {
+              why: `it has no model and ${named(harness)} brings none of its own`,
+              fix: "Choose a model in the agent's settings.",
+            }
+          : {
+              why: `no account in ${named(harness)}'s account list (Admin, Harnesses) can serve ${params.pinnedModel ?? "its model"} now`,
+              fix: "Add one to that list, or choose another model in the agent's settings.",
+            };
+    } else {
+      // Routed when it holds a key, has had one, or its start here decided so (a start of Arc's account whose key waits
+      // for its first turn).
+      routes =
+        heldHarnessSessionKey(sessionKey) !== undefined ||
+        harnessSessionGoesThroughEndpoint(sessionKey) ||
+        (await deps.wasRouted(sessionKey));
+      reason = { why: "this chat's session started on its own login", fix: "Start a new chat." };
+    }
   } catch (error) {
     // Unreadable now: a session that holds a key, or that this gateway already routed, keeps its route; a start, or a
     // session never routed here, keeps its own login.
@@ -115,21 +195,19 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
     routes =
       heldHarnessSessionKey(sessionKey)?.access !== undefined ||
       (!params.starting && harnessSessionGoesThroughEndpoint(sessionKey));
+    reason = { why: "its account list could not be read just now", fix: TRY_AGAIN };
   }
   let models: HarnessEndpointModels | undefined;
   if (routes) {
     try {
-      models = await deps.servedModels({
-        harness,
-        cfg: params.cfg,
-        ...(params.pinnedModel ? { pinned: params.pinnedModel } : {}),
-      });
+      models = await deps.servedModels({ harness, cfg: params.cfg, ...pinned });
     } catch (error) {
       // A session already routed keeps its route and the models it was last given; a new one keeps its own login.
       log.warn(`evt=harness-endpoint-models-unread session=${sessionKey} harness=${harness} error=${String(error)}`);
       models = undefined;
       if (params.starting) {
         routes = false;
+        reason = { why: "Arc's endpoint could not list its models just now", fix: TRY_AGAIN };
       }
     }
   }
@@ -138,13 +216,26 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
   if (routes && params.starting && models?.main === undefined) {
     log.info(`evt=harness-endpoint-model-unserved session=${sessionKey} harness=${harness}`);
     routes = false;
+    reason = {
+      why: `Arc's endpoint does not serve ${params.pinnedModel ?? "its model"}`,
+      fix: "Choose another model in the agent's settings.",
+    };
   }
   if (!routes) {
-    await deps.endKey(sessionKey, "released");
-    return false;
+    return await unrouted(reason);
   }
   const keyed = await deps.ensureKey({ sessionKey, harness, ...(models ? { models } : {}) });
-  // A start with no key keeps its own login for that start. A session already routed keeps its route when no key can be
-  // made this time: its processes get neither the endpoint nor its harness's own login, and its next turn asks again.
-  return keyed || !params.starting;
+  if (keyed) {
+    return { routed: true };
+  }
+  const noKey = { why: "no endpoint key could be made for its session just now", fix: TRY_AGAIN };
+  if (params.starting) {
+    // A start of Arc's account that Arc can serve is routed, and its key is made at its first turn: a new chat's first
+    // message starts its session before the chat's row is written, and a key for a session with no row is refused
+    // (host.example.com, 21 Nov, `session-gone`). Any other start with no key keeps its own login for that start.
+    return params.account === "arc" ? { routed: true } : { routed: false, ...noKey };
+  }
+  // A session already routed keeps its route when no key can be made this time: its processes get neither the endpoint
+  // nor its harness's own login, and its next turn asks again. One of Arc's account is refused this turn, saying so.
+  return params.account === "arc" ? { routed: true, refused: noKey } : { routed: true };
 }

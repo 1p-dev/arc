@@ -27,7 +27,13 @@
 import fsp from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AVATAR_VERSION_PARAM, isAvatarNotModified, resolveAvatarCacheHeaders } from "../../agents/avatar-cache.js";
-import { A2A_SHARED_AVATAR_URL_PREFIX, type A2aSharedAvatarFile, findA2aSharedAvatar } from "./avatar-store.js";
+import { loadAgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
+import {
+  A2A_SHARED_AVATAR_TYPES,
+  A2A_SHARED_AVATAR_URL_PREFIX,
+  type A2aSharedAvatarFile,
+  findA2aSharedAvatar,
+} from "./avatar-store.js";
 
 /** The key on this path, or null when the path is not this route's. */
 export function parseA2aSharedAvatarPath(rawUrl: string | undefined): string | null {
@@ -71,12 +77,21 @@ export async function handleA2aSharedAvatarRequest(req: IncomingMessage, res: Se
 /**
  * Answer with a picture from the shared store, or 404 when there is none:
  * this route's, and the agent avatar route's (`/__avatars__/<agentId>`), which
- * serves the file under the agent card's own key the same way.
+ * serves the file under the agent card's own key.
+ *
+ * `outside` is the agent route's: the answer for a peer and for another
+ * service that fetches an agent's face itself (Slack's `icon_url`), which gets
+ * the 250 px PNG derivative of the kept picture (`agents/avatar-http-image.ts`)
+ * and not the kept file, which is the full-size WebP the Agents page draws
+ * (`agents/avatar-sizes.ts`). A peer fetches under a 512 KB cap and Slack takes
+ * a PNG, and both were always sent one. The validators are the kept file's
+ * either way, since the derivative follows it.
  */
 export async function serveA2aSharedAvatar(
   req: IncomingMessage,
   res: ServerResponse,
   found: A2aSharedAvatarFile | null,
+  options: { outside?: boolean } = {},
 ): Promise<void> {
   if (!found) {
     res.writeHead(404, { "Content-Type": "text/plain" });
@@ -96,8 +111,23 @@ export async function serveA2aSharedAvatar(
     return;
   }
   let bytes: Buffer;
+  let contentType = found.contentType;
   try {
-    bytes = await fsp.readFile(found.filePath);
+    if (options.outside) {
+      const image = await loadAgentAvatarHttpImage(found.filePath);
+      // The derivative is a PNG, or, for a picture the decoder cannot read, the
+      // file's own bytes under the type its magic bytes name (never SVG). Only
+      // the three types the store keeps are sent, as the share route sends.
+      if (!A2A_SHARED_AVATAR_TYPES.some((type) => type.contentType === image.contentType)) {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("avatar not found");
+        return;
+      }
+      bytes = image.data;
+      contentType = image.contentType;
+    } else {
+      bytes = await fsp.readFile(found.filePath);
+    }
   } catch {
     // Removed between the stat and the read, which is a refresh landing under a
     // request rather than a fault.
@@ -107,7 +137,7 @@ export async function serveA2aSharedAvatar(
   }
   res.writeHead(200, {
     // From the extension the SNIFF chose, never from anything a peer declared.
-    "Content-Type": found.contentType,
+    "Content-Type": contentType,
     "Content-Length": bytes.length,
     // These are the first bytes under `/__avatars__` that a STRANGER supplied,
     // served from this instance's own origin under a type decided from eight

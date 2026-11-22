@@ -29,7 +29,7 @@ vi.mock("@/components/FullscreenMdEditor", () => ({
 }));
 
 import { GatewayContext } from "@/gateway/store";
-import { InfoTab } from "@/pages/AgentDetail";
+import { InfoTab } from "@/pages/agents/InfoTab";
 import { INFO_FILES, infoFileFromPath } from "@/pages/agents/agent-page-subtabs";
 
 /**
@@ -57,7 +57,7 @@ function renderInfo(segment?: string, showOperatorNotesLink?: boolean) {
   render(
     <MemoryRouter>
       <GatewayContext.Provider value={{ status: "connected", request } as never}>
-        <InfoTab workspaceId="ws-agent" activeFile={infoFileFromPath(segment)} showOperatorNotesLink={showOperatorNotesLink} />
+        <InfoTab workspaceId="ws-agent" agentName="Robin" activeFile={infoFileFromPath(segment)} showOperatorNotesLink={showOperatorNotesLink} />
       </GatewayContext.Provider>
     </MemoryRouter>,
   );
@@ -117,7 +117,7 @@ describe("the agent page's Info files", () => {
     render(
       <MemoryRouter>
         <GatewayContext.Provider value={{ status: "connected", request } as never}>
-          <InfoTab workspaceId="ws-agent" activeFile="AGENTS.md" />
+          <InfoTab workspaceId="ws-agent" agentName="Robin" activeFile="AGENTS.md" />
         </GatewayContext.Provider>
       </MemoryRouter>,
     );
@@ -149,7 +149,7 @@ describe("the agent page's Info files", () => {
     render(
       <MemoryRouter>
         <GatewayContext.Provider value={{ status: "connected", request } as never}>
-          <InfoTab workspaceId="ws-agent" activeFile="AGENTS.md" />
+          <InfoTab workspaceId="ws-agent" agentName="Robin" activeFile="AGENTS.md" />
         </GatewayContext.Provider>
       </MemoryRouter>,
     );
@@ -183,7 +183,7 @@ describe("the agent page's Info files", () => {
     const view = (file: "ROLE.md" | "AGENTS.md") => (
       <MemoryRouter>
         <GatewayContext.Provider value={{ status: "connected", request } as never}>
-          <InfoTab workspaceId="ws-agent" activeFile={file} />
+          <InfoTab workspaceId="ws-agent" agentName="Robin" activeFile={file} />
         </GatewayContext.Provider>
       </MemoryRouter>
     );
@@ -193,5 +193,178 @@ describe("the agent page's Info files", () => {
     // The submenu moves to the Agents file; its warning is the file's own.
     rerender(view("AGENTS.md"));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+});
+
+/**
+ * A Role or Instructions file that does not exist yet (every harness agent
+ * starts without a `ROLE.md`, and so can any agent whose file was removed) can
+ * be written from the page: the empty state says what the file is for and
+ * offers Write it, Edit is live, and saving creates the file. It is created and
+ * never written over, because the page cannot tell a file that is not there
+ * from one it could not read, and an agent may write it while the editor is open.
+ */
+describe("writing a Role or Instructions file that does not exist yet", () => {
+  const NOT_THERE = { ok: false, error: { message: "That path does not exist (ENOENT)." } };
+
+  /** Both files missing, or just those named; an upload answers with `upload`. */
+  function renderMissing(
+    activeFile: "ROLE.md" | "AGENTS.md",
+    options: { missing?: string[]; upload?: { ok: boolean; payload?: unknown } } = {},
+  ) {
+    const missing = options.missing ?? ["ROLE.md", "AGENTS.md"];
+    const request = vi.fn((method: string, params?: { path?: string }) => {
+      if (method === "workspace.files.download") {
+        return Promise.resolve(
+          missing.includes(params?.path ?? "")
+            ? NOT_THERE
+            : { ok: true, payload: { contentBase64: base64(`# ${params?.path}`) } },
+        );
+      }
+      if (method === "workspace.files.upload") {
+        return Promise.resolve(options.upload ?? { ok: true, payload: { path: params?.path } });
+      }
+      throw new Error(`Unexpected request ${method}`);
+    });
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={{ status: "connected", request } as never}>
+          <InfoTab workspaceId="ws-agent" agentName="Robin" activeFile={activeFile} />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+    return request;
+  }
+
+  const uploads = (request: ReturnType<typeof renderMissing>) =>
+    request.mock.calls.filter(([method]) => method === "workspace.files.upload");
+
+  it("says what a Role is for, in the agent's name, with Write it, and Edit is live", async () => {
+    renderMissing("ROLE.md");
+
+    expect(
+      await screen.findByText("No role yet. A role tells Robin who it is and what it is for."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Write it" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeEnabled();
+  });
+
+  it("says what Instructions are for the same way", async () => {
+    renderMissing("AGENTS.md");
+
+    expect(await screen.findByText(/^No instructions yet\. Instructions tell Robin how to work/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Write it" })).toBeInTheDocument();
+  });
+
+  it("opens the editor on an empty draft and creates the file on save, never over one", async () => {
+    const request = renderMissing("ROLE.md");
+    fireEvent.click(await screen.findByRole("button", { name: "Write it" }));
+
+    expect(screen.getByLabelText("content")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("content"), { target: { value: "# Robin\n\nReviews pull requests." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
+
+    await waitFor(() => expect(uploads(request)).toHaveLength(1));
+    expect(uploads(request)[0][1]).toEqual({
+      workspaceId: "ws-agent",
+      path: "ROLE.md",
+      contentBase64: base64("# Robin\n\nReviews pull requests."),
+      // Created, not overwritten.
+      overwrite: false,
+    });
+    // The file is shown where the empty state was.
+    expect(await screen.findByRole("heading", { name: "Robin" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Write it" })).not.toBeInTheDocument();
+  });
+
+  it("opens Instructions with no 'edit with care' stop, since a file that is not there has nothing to break", async () => {
+    renderMissing("AGENTS.md");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Write it" }));
+
+    expect(screen.getByLabelText("content")).toBeInTheDocument();
+    expect(screen.queryByText("Edit with care")).not.toBeInTheDocument();
+  });
+
+  it("opens the editor from Edit too, as a create", async () => {
+    const request = renderMissing("ROLE.md");
+    await screen.findByRole("button", { name: "Write it" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("content"), { target: { value: "A role." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
+
+    await waitFor(() => expect(uploads(request)).toHaveLength(1));
+    expect(uploads(request)[0][1]).toMatchObject({ path: "ROLE.md", overwrite: false });
+  });
+
+  it("writes nothing for an empty draft, and keeps the editor open to say so", async () => {
+    const request = renderMissing("ROLE.md");
+    fireEvent.click(await screen.findByRole("button", { name: "Write it" }));
+
+    fireEvent.change(screen.getByLabelText("content"), { target: { value: "   \n" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
+
+    expect(await screen.findByTestId("save-error")).toHaveTextContent("Write something first");
+    expect(uploads(request)).toHaveLength(0);
+  });
+
+  it("keeps the person's text and says so when the file has appeared since, and never writes over it", async () => {
+    const request = renderMissing("ROLE.md", {
+      upload: { ok: false, payload: { error: "workspace_error", message: "Target file already exists." } },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Write it" }));
+
+    fireEvent.change(screen.getByLabelText("content"), { target: { value: "My role." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
+
+    expect(await screen.findByTestId("save-error")).toHaveTextContent("Target file already exists.");
+    expect(screen.getByLabelText("content")).toHaveValue("My role.");
+    // Only the one create-only request was sent.
+    expect(uploads(request)).toHaveLength(1);
+    expect(uploads(request)[0][1]).toMatchObject({ overwrite: false });
+  });
+
+  it("still saves an existing file over itself, as it always did", async () => {
+    const request = renderMissing("ROLE.md", { missing: ["AGENTS.md"] });
+    await screen.findByRole("heading", { name: "ROLE.md" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("content"), { target: { value: "# New role" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
+
+    await waitFor(() => expect(uploads(request)).toHaveLength(1));
+    expect(uploads(request)[0][1]).toMatchObject({ path: "ROLE.md", overwrite: true });
+  });
+
+  it("shows no loader for a load that ends at once, and one only after 300 ms for a load that does not", async () => {
+    const request = vi.fn(() => new Promise<never>(() => {}));
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={{ status: "connected", request } as never}>
+          <InfoTab workspaceId="ws-agent" agentName="Robin" activeFile="ROLE.md" />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    // Nothing at once: not the loader, and not the empty state either.
+    expect(screen.queryByText("Loading...")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No role yet/)).not.toBeInTheDocument();
+    // The loader comes once the load has lasted 300 ms, and not much sooner.
+    expect(await screen.findByText("Loading...", {}, { timeout: 1500 })).toBeInTheDocument();
+  });
+
+  it("offers no Write it where there is no workspace to write in", async () => {
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={{ status: "connected", request: vi.fn() } as never}>
+          <InfoTab workspaceId={undefined} agentName="Robin" activeFile="ROLE.md" />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/No role yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Write it" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
   });
 });

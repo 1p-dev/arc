@@ -61,6 +61,7 @@ function depsWith(tools: AnyAgentTool[], overrides: Partial<SessionAgentToolDeps
     invoke: async (call) => ({ ok: true, result: await call.tool.execute(call.toolCallId, call.args) }),
     sandboxed: () => false,
     chainOf: () => undefined,
+    halted: () => false,
     vaultTool: () => null,
     harnessOf: () => ({ readOnly: false }),
     ...overrides,
@@ -68,7 +69,7 @@ function depsWith(tools: AnyAgentTool[], overrides: Partial<SessionAgentToolDeps
   return { deps, doors };
 }
 
-const RESERVED = new Set(["manager_respond", "journal", "lock", "teammate_send", "context_search"]);
+const RESERVED = new Set(["manager_respond", "journal", "lock", "context_search"]);
 
 describe("the agent tools a harness session is served", () => {
   it("come through the agent tool door for its own session, with the fixed deny list and its session tools' names held back", () => {
@@ -104,6 +105,24 @@ describe("the agent tools a harness session is served", () => {
       senderIsOwner: false,
       teamChatChain: { id: "chain-1", hop: 3 },
     });
+  });
+
+  // The review of lane G (eddd3a0a5b), G3: with lane J's auto reply gone, a harness answers a teammate with `teammate`
+  // on this door, in the turn the chain registry counts; that turn's scheduled jobs go with its origin.
+  it("state the scheduled jobs of the turn the harness is in beside its origin, with the turn's chain", () => {
+    const { deps, doors } = depsWith([], { chainOf: () => ({ id: "chain-1", hop: 3 }) });
+    const scheduledTurn = {
+      runId: "run-1",
+      origin: { origin: "operator" as const, passedOn: false, scheduledJobs: ["job-w"] },
+    };
+    buildSessionAgentTools(actorFor(scheduledTurn), RESERVED, deps);
+
+    expect(doors[0].turn?.operatorDeviceTurn?.origin).toEqual({
+      origin: "operator",
+      passedOn: false,
+      scheduledJobs: ["job-w"],
+    });
+    expect(doors[0].turn?.teamChatChain).toEqual({ id: "chain-1", hop: 3 });
   });
 
   it("state an outside origin between turns, so nothing falls back to the session row's", () => {
@@ -152,6 +171,24 @@ describe("the agent tools a harness session is served", () => {
 });
 
 // Security review of arc/ha-int, M6 and M4.
+describe("its one messaging tool", () => {
+  // host.example.com, 21 Nov: a harness held both its session's `teammate_send` and its agent's `teammate`, tried the one
+  // whose reach it lacked first, and only then sent with the other.
+  it("is teammate: teammate_send is not served beside it", () => {
+    const { deps } = depsWith([agentTool("teammate"), agentTool("teammate_send"), agentTool("agents_list")]);
+    const names = buildSessionAgentTools(actorFor(operatorTurn), RESERVED, deps).map((tool) => tool.name);
+
+    expect(names).toEqual(["teammate", "agents_list"]);
+  });
+
+  it("is teammate_send for an agent whose policy holds it in teammate's place", () => {
+    const { deps } = depsWith([agentTool("teammate_send")]);
+    const names = buildSessionAgentTools(actorFor(operatorTurn), RESERVED, deps).map((tool) => tool.name);
+
+    expect(names).toEqual(["teammate_send"]);
+  });
+});
+
 describe("the policy and the read-only setting a harness session is served by", () => {
   it("serves nothing, and opens no door, for a session whose agent is no harness agent", () => {
     // An ordinary agent that took a harness's name (the seed was skipped) lends no policy.
@@ -223,6 +260,20 @@ describe("a call to one of them", () => {
     const actor = actorFor(operatorTurn, false);
     const tools = buildSessionAgentTools(actor, RESERVED, depsWith([agentTool("agents_list", { execute })]).deps);
     const result = await callTool(tools, "agents_list", { note: "hi" }, actor);
+    expect(result).toMatchObject({ isError: true, structuredContent: { code: "unavailable" } });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("is refused, and nothing runs, while a manager's halt stands on the session", async () => {
+    // A halted harness can still run a turn of its own (a peer's message wakes Claude Code); it sends nothing in it.
+    const execute = vi.fn();
+    const actor = actorFor(operatorTurn);
+    const tools = buildSessionAgentTools(
+      actor,
+      RESERVED,
+      depsWith([agentTool("teammate", { execute })], { halted: (key) => key === HARNESS }).deps,
+    );
+    const result = await callTool(tools, "teammate", { note: "hi" }, actor);
     expect(result).toMatchObject({ isError: true, structuredContent: { code: "unavailable" } });
     expect(execute).not.toHaveBeenCalled();
   });
