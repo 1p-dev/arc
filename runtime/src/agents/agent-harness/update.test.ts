@@ -97,6 +97,28 @@ describe("the operator changing a harness agent's settings", () => {
     expect(cleared.result).toMatchObject({ ok: true, changed: ["model"], harness: { model: null } });
   });
 
+  // Frank, 22 Nov 2026: the agent's default effort, beside its default model.
+  it("sets and clears its default effort, one of the levels its harness takes, for the operator and an agent alike", async () => {
+    const set = await change({ effort: "max" });
+    expect(set.result).toMatchObject({ ok: true, changed: ["effort"], harness: { effort: "max" } });
+    expect(set.writes.at(-1)?.effort).toBe("max");
+    const byAgent = await change({ effort: "low" }, AGENT);
+    expect(byAgent.result).toMatchObject({ ok: true, changed: ["effort"] });
+    const cleared = await change({ effort: null }, OPERATOR, robin({ effort: "max" }));
+    expect(cleared.result).toMatchObject({ ok: true, changed: ["effort"], harness: { effort: null } });
+  });
+
+  // Hostile: a level its harness does not take, or anything not a level, is refused and nothing is written.
+  it("refuses a default effort its harness does not take, naming the levels it does", async () => {
+    for (const effort of ["ultra", "high; rm -rf /", 7]) {
+      const { result, writes } = await change({ effort });
+      expect(result).toMatchObject({ ok: false, error: "invalid_harness" });
+      expect(writes).toEqual([]);
+    }
+    const { result } = await change({ effort: "ultra" });
+    expect(!result.ok && result.message).toContain("low, medium, high, xhigh, max");
+  });
+
   it("keeps the harness the agent was made on", async () => {
     expect((await change({ name: "codex" })).result).toMatchObject({
       ok: false,

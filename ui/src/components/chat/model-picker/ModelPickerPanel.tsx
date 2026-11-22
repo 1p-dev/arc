@@ -19,7 +19,7 @@ import { nearestAvailabilityDeadline } from "@/lib/modelAvailability";
 import { resolveModelRow } from "@/lib/resolveModelRow";
 import { splitModelRef } from "@/monitors/hooks";
 import { acpHarnessDisplayName } from "@/lib/acp-harness";
-import { harnessPickerRefs, type HarnessChatModels } from "@/lib/harness-chat-models";
+import { harnessEffortSpec, harnessPickerRefs, type HarnessChatModels } from "@/lib/harness-chat-models";
 import { cn } from "@/lib/utils";
 import { EffortControl } from "./EffortControl";
 import { ModelRow } from "./ModelRow";
@@ -142,7 +142,7 @@ export function ModelPickerPanel({
 }: {
   layout: "columns" | "stacked";
   state: ModelEffortState;
-  /** A chat with a coding harness: its models alone, the one its session runs marked, no effort, routing or Auto. */
+  /** A chat with a coding harness: its models alone, the one its session runs marked, the levels each takes there, no routing or Auto. */
   harness?: HarnessChatModels;
   currentSessionTokens?: number;
   onCompactRequest?: () => void;
@@ -629,12 +629,15 @@ export function ModelPickerPanel({
     });
   };
   const onAuto = draft.kind === "auto";
+  // A harness chat's levels are the chat's for each model (lib/harness-chat-models.ts), not the catalogue row's.
+  const draftSpec = drafting && effortRef ? (harness ? harnessEffortSpec(harness, effortRef) : draftRow?.effort) : undefined;
+  const draftShown = harness ? draftSpec !== undefined : draftRow != null;
   const effort =
-    drafting && effortRef && draftRow ? (
+    drafting && effortRef && draftShown ? (
       <EffortControl
-        modelName={displayModelName(draftRow)}
-        spec={draftRow.effort}
-        level={edit?.level ?? state.levelOn(effortRef, draftRow)}
+        modelName={draftRow ? displayModelName(draftRow) : nameOfRef(effortRef)}
+        spec={draftSpec}
+        level={edit?.level ?? state.levelOn(effortRef, draftRow ?? undefined)}
         routeLevel={state.routeLevelFor(effortRef)}
         fast={edit?.fast ?? (matchesModelRef(effortRef, effectiveModel) && state.fast)}
         pendingApply={false}
@@ -706,9 +709,10 @@ export function ModelPickerPanel({
     />
   );
 
-  // A harness keeps its own effort (lib/harness-agent-features.ts).
+  // A harness chat shows effort only where its harness and the model take a level (lib/harness-chat-models.ts).
+  const harnessEffortShown = harness ? (drafting ? draftSpec !== undefined : state.spec !== undefined) : true;
   const effortArea =
-    harness || (state.autoModel && !drafting) || !effort ? null : <div className="shrink-0">{effort}</div>;
+    !harnessEffortShown || (state.autoModel && !drafting) || !effort ? null : <div className="shrink-0">{effort}</div>;
 
   const lists = stacked ? (
     // The providers a row of 34px pills over the list (the mock under

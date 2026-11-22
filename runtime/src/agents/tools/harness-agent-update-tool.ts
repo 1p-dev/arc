@@ -24,7 +24,7 @@ export function createHarnessAgentUpdateTool(ctx: { sessionKey?: string; runId?:
     name: "harness_agent_update",
     label: "Change Harness Agent",
     description:
-      "Changes a harness agent's settings (agents_list shows them as its harness): account, read-only, its default model, the models it may use and its MCP servers. Only what you pass changes. Its harness stays the one it was made on: to use another harness, make a new agent. Computer reach, the computer it runs on, letting a read-only agent write again and an MCP server that needs a secret are the operator's, on the agent's page. Its sessions take a change when they next start.",
+      "Changes a harness agent's settings (agents_list shows them as its harness): account, read-only, its default model, the models it may use, its default effort and its MCP servers. Only what you pass changes. Its harness stays the one it was made on: to use another harness, make a new agent. Computer reach, the computer it runs on, letting a read-only agent write again and an MCP server that needs a secret are the operator's, on the agent's page. Its sessions take a change when they next start.",
     parameters: {
       type: "object",
       required: ["agentId", "harness"],
@@ -44,6 +44,11 @@ export function createHarnessAgentUpdateTool(ctx: { sessionKey?: string; runId?:
             readOnly: { type: "boolean" },
             model: { type: ["string", "null"], description: "provider/model, or null for the harness's own default." },
             models: { type: "array", items: { type: "string" } },
+            effort: {
+              type: ["string", "null"],
+              description:
+                "Default reasoning effort, one of the levels its harness takes (the refusal names them), or null for the harness's own. A chat starts on it where its model takes it.",
+            },
             mcpServers: { type: "array", items: { type: "string" } },
           },
         },

@@ -1,7 +1,7 @@
 /**
- * A change of a coding-harness chat's model through `sessions.patch` (`model` on a chat with ACP metadata): the
- * composer's model picker, a new chat's first-message pick (the agent RPC's session overrides, which apply the same
- * patch), and an agent's `models` switch.
+ * A change of a coding-harness chat's model or effort through `sessions.patch` (`model` or `thinkingLevel` on a chat
+ * with ACP metadata): the composer's model picker, a new chat's first-message pick (the agent RPC's session overrides,
+ * which apply the same patch), and an agent's `models` switch.
  *
  * The routing arms of the ordinary model arm do not apply: a harness reaches its models through its own account (Arc's
  * endpoint or its own login), not the chat's routing, so the check is the chat's list (`harnessChatModels`, the list
@@ -11,6 +11,8 @@
  * (`session/set_config_option`, `manager.runtime-controls.ts`). It also writes the chat's pin as any chat's
  * (`providerOverride`/`modelOverride`), which the picker and the chat's read-backs show; the two are written together
  * (`agents/harness-chat-model/write.ts`). Clearing it (`model: null`) puts the session back on the agent's default.
+ * The effort is checked against the levels the chat's model takes and written where the control plane reads it, by
+ * the same write; Arc's own thinking level is not the harness's, so the ordinary effort arms do not run for it.
  */
 
 import { harnessChatModels } from "../agents/harness-chat-model/chat-models.js";
@@ -21,7 +23,7 @@ import type { ModelInitiatedBy, SessionEntry } from "../config/sessions/types.js
 
 export type HarnessChatModelPatch =
   | { kind: "not-harness" }
-  | { kind: "applied" }
+  | { kind: "applied"; modelChanged: boolean }
   | { kind: "refused"; message: string }
   /** An agent's change the operator's rules keep out: answered as the ordinary pin's refusal is, the row unchanged. */
   | { kind: "pin-refused"; refusal: AgentNotRoutablePinRefusal };
@@ -33,7 +35,10 @@ export async function applyHarnessChatModelPatch(
     /** The row as it was before this patch, and the one the patch is writing. */
     existing: SessionEntry | undefined;
     next: SessionEntry;
-    model: string | null;
+    /** Left out: the model is unchanged. */
+    model?: string | null;
+    /** Left out: the effort is unchanged. */
+    effort?: string | null;
     initiatedBy?: ModelInitiatedBy;
   },
   readModels: typeof harnessChatModels = harnessChatModels,
@@ -49,8 +54,9 @@ export async function applyHarnessChatModelPatch(
   const outcome = writeHarnessChatModel({
     next,
     models,
-    model: params.model,
+    ...(params.model !== undefined ? { model: params.model } : {}),
+    ...(params.effort !== undefined ? { effort: params.effort } : {}),
     ...(params.initiatedBy ? { initiatedBy: params.initiatedBy } : {}),
   });
-  return outcome.kind === "applied" ? { kind: "applied" } : outcome;
+  return outcome.kind === "applied" ? { kind: "applied", modelChanged: params.model !== undefined } : outcome;
 }
