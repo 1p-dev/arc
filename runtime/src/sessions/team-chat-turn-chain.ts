@@ -1,5 +1,5 @@
 import { resolveGlobalMap } from "../shared/global-singleton.js";
-import type { TeamChatCausalChain } from "./team-chat.js";
+import { nextTeamChatWakeChain, type TeamChatCausalChain, teamChatHopLimitReached } from "./team-chat.js";
 
 /**
  * The causal chain of the teammate messages a session's running turn answers, so a send it makes in that turn is
@@ -73,6 +73,16 @@ export function endTeamChatTurnChain(sessionKey: string): void {
 /** The chain a send made now continues: the further of the turn's own (`own`, its start's) and what reached it since. */
 export function teamChatTurnChain(sessionKey: string, own?: TeamChatCausalChain): TeamChatCausalChain | undefined {
   return furtherTeamChatChain(own, held.get(slot(sessionKey))?.chain);
+}
+
+/**
+ * The chain a harness session's report to its starter carries (`manager_respond`): its turn's, one hop on, as a
+ * `teammate` send from that turn would carry; none when the exchange has reached the loop limit, and nothing is sent.
+ * The starter's turn counts its own sends on it (`InputProvenance.chain`), so the two stop at the limit.
+ */
+export function harnessReportChain(sessionKey: string): TeamChatCausalChain | undefined {
+  const chain = teamChatTurnChain(sessionKey);
+  return teamChatHopLimitReached(chain) ? undefined : nextTeamChatWakeChain(chain);
 }
 
 export const __testing = { reset: () => held.clear() };

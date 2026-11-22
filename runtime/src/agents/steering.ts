@@ -404,7 +404,9 @@ export function steerIntoActiveRun(
   });
   // A teammate's message the turn read counts on its chain: the turn's sends from here are its answer's next hop,
   // not its first message's (`sessions/team-chat-turn-chain.ts`).
-  const steeredChain = opts?.teamChat?.direction === "incoming" ? opts.teamChat.chain : undefined;
+  // A harness's report to this session carries its exchange's chain too (`InputProvenance.chain`).
+  const steeredChain =
+    (opts?.teamChat?.direction === "incoming" ? opts.teamChat.chain : undefined) ?? opts?.inputProvenance?.chain;
   const chainKey = opts?.sessionKey;
   const onDrained =
     steeredChain && chainKey

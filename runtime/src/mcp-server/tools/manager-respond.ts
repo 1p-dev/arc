@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { sendHarnessSessionReport } from "../../gateway/server-methods/chat-send-harness.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { harnessReportChain } from "../../sessions/team-chat-turn-chain.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { MCP_BUDGET } from "../budget.js";
 import { defineMcpSessionTool, McpToolError, type McpToolErrorCode } from "../tool-definition.js";
 
@@ -22,6 +24,9 @@ const STANDING_REFUSAL =
 /** A chat nobody started (the operator opened it with this agent): there is no one for the report to go to. */
 const NO_STARTER_REFUSAL =
   "Nobody started this session: it is a chat opened with you directly, so manager_respond has no one to report to. Answer in your reply; to message another agent, use teammate.";
+
+/** The exchange with its starter has gone as far as any exchange between agents may. */
+const LOOP_LIMIT_REFUSAL = `This exchange reached the ${TEAM_CHAT_MAX_CAUSAL_HOPS}-hop loop limit, so nothing was sent. Stop here: a new message from whoever started you starts a new exchange.`;
 
 function refusalCode(reason: unknown): McpToolErrorCode {
   return reason === "not_found" || reason === "invalid_argument" ? reason : "unavailable";
@@ -50,11 +55,17 @@ export const MANAGER_RESPOND_TOOL = defineMcpSessionTool({
     if (!starterSessionKey) {
       throw new McpToolError("unavailable", NO_STARTER_REFUSAL);
     }
+    // The report is the next hop of the exchange the harness's turn answers, as its `teammate` sends are.
+    const chain = harnessReportChain(actor.sessionKey);
+    if (!chain) {
+      throw new McpToolError("unavailable", LOOP_LIMIT_REFUSAL);
+    }
     const outcome = await sendHarnessSessionReport(
       {
         speaker: { speakerKey: actor.speakerKey, starterSessionKey },
         // The turn it reports from: the report carries that turn's origin, as any session's message does.
         turn: actor.turn().origin,
+        chain,
         displayName,
         message: args.message,
         idempotencyKey: args.id ?? randomUUID(),

@@ -1559,7 +1559,9 @@ async function agentCommandInternalAdmitted(
               },
               onTurnStart: () => {
                 const incoming = opts.teamChat?.record.direction === "incoming" ? opts.teamChat.record : undefined;
-                releaseTurnChain = holdTeamChatTurnChain(sessionKey, incoming?.chain);
+                // A teammate's message, else a harness's report to this harness (one a harness started), carries the
+                // exchange's chain (`InputProvenance.chain`).
+                releaseTurnChain = holdTeamChatTurnChain(sessionKey, incoming?.chain ?? opts.inputProvenance?.chain);
                 return turnTranscript.start();
               },
               onTurnSettled: ({ failed, cancelled, supersededBy: cutBy }) => {

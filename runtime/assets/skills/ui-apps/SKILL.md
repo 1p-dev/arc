@@ -39,7 +39,7 @@ Each of Arc's own apps placed as a Page has a row on the menu under its title, o
 
 ## Arc's own apps
 
-- **Live arc** (`arc-live`): one arc as it runs, its chats as a tree with each one's role, division, state, status line and latest journal note, and what waits in it for an answer. It shows the arc the page was opened with (`?chat=`, any chat in the arc), otherwise the arc that wrote to its journal last, with a choice of the others that wrote recently. It updates as the arc changes.
+- **Live arc** (`arc-live`): one arc as it runs, its chats as a tree with each one's role, division, state, status line and latest journal note, and what waits in it for an answer. It shows the arc the page was opened with (`?chat=`, any chat in the arc), otherwise the arc that wrote to its journal last, with a choice of the others that wrote recently; the runtime's own start and finish rows count, so a coding harness that writes nothing itself still puts its tree on the list. It updates as the arc changes.
 
 ## How an app reaches Arc
 

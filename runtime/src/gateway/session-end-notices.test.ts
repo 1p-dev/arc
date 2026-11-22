@@ -39,6 +39,7 @@ import type { SessionAcpMeta } from "../config/sessions/types.js";
 import {
   gatewaySessionEndDeps,
   isTeammateSession,
+  journalsItsRuns,
   noticeGatewaySessionEnd,
   noticeHaltedSessionStopped,
   noticeRecoveryGaveUp,
@@ -148,6 +149,26 @@ describe("a teammate's session", () => {
     expect(isTeammateSession("agent:main:cron:nightly", { spawnedBy: LEAD })).toBe(false);
     expect(isTeammateSession("agent:main:main", {})).toBe(false);
     expect(isTeammateSession(WORKER, undefined)).toBe(false);
+  });
+});
+
+// Live on host.example.com, 22 Nov 2026: a Claude Code session main started wrote no journal entry of its own, so arc-live's
+// picker never listed its tree. A harness another session started has its runs on the journal's record, as a
+// teammate's are, though its end is still told its own way (`isTeammateSession` stays false for it).
+describe("whose runs the runtime journals", () => {
+  it("is a teammate's session and a harness another session started", () => {
+    expect(journalsItsRuns(WORKER, ROW)).toBe(true);
+    expect(journalsItsRuns("agent:claude:acp:h1", { spawnedBy: LEAD })).toBe(true);
+    expect(journalsItsRuns(WORKER, { parentSessionKey: LEAD, acp: { agent: "codex" } as never })).toBe(true);
+    expect(isTeammateSession("agent:claude:acp:h1", { spawnedBy: LEAD })).toBe(false);
+  });
+
+  it("is not a harness chat the operator opened, a sessions_spawn child, a scheduled run or the main chat", () => {
+    expect(journalsItsRuns("agent:claude:acp:h1", {})).toBe(false);
+    expect(journalsItsRuns(SPAWNED, { spawnedBy: LEAD })).toBe(false);
+    expect(journalsItsRuns("agent:main:cron:nightly", { spawnedBy: LEAD })).toBe(false);
+    expect(journalsItsRuns("agent:main:main", {})).toBe(false);
+    expect(journalsItsRuns("agent:claude:acp:h1", undefined)).toBe(false);
   });
 });
 

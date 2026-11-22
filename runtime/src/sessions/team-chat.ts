@@ -16,6 +16,7 @@ import {
 } from "./remote-author.js";
 import { cleanTagLabel, TAG_LABEL_MAX_CHARS } from "./session-label.js";
 import { buildSystemEntryMessage, normalizeSystemEntryMeta, type SystemEntryAgentMessage } from "./system-entry.js";
+import { normalizeTeamChatCausalChain, type TeamChatCausalChain } from "./team-chat-causal-chain.js";
 
 // Re-exported so the many readers of a team-chat record keep one import, while
 // the author itself has one owner beside the marker that renders it.
@@ -64,10 +65,7 @@ export type TeamChatDirection = (typeof TEAM_CHAT_DIRECTIONS)[number];
  * from rides each message's provenance (`origin`, `sessions/message-origin.ts`),
  * not the chain; a mark an older build put here is dropped when it is read.
  */
-export type TeamChatCausalChain = {
-  id: string;
-  hop: number;
-};
+export { normalizeTeamChatCausalChain, type TeamChatCausalChain } from "./team-chat-causal-chain.js";
 
 export type TeamChatRecord = {
   threadId: string;
@@ -267,19 +265,6 @@ export function describeTeamChatSenderPlace(place: TeamChatSenderPlace | undefin
   ].filter(Boolean);
   const who = place.label ? `session ${JSON.stringify(place.label)}` : "a session";
   return facts.length > 0 ? `${who} (${facts.join(", ")})` : who;
-}
-
-export function normalizeTeamChatCausalChain(value: unknown): TeamChatCausalChain | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const raw = value as Record<string, unknown>;
-  const id = readRequiredString(raw.id);
-  const hop = raw.hop;
-  if (!id || typeof hop !== "number" || !Number.isSafeInteger(hop) || hop < 1) {
-    return undefined;
-  }
-  return { id, hop };
 }
 
 /** The chain a waking send carries: the same chain, one hop further, or a new one. */

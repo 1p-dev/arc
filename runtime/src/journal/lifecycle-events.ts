@@ -23,8 +23,10 @@ import { appendRuntimeTaskEvent, type JournalServiceDeps } from "./service.js";
  * error passes, and from boot recovery for a run that died with the gateway
  * (`gateway/session-end-notices.ts`). Only a session a `teammate` start made
  * writes one, placed (its own team and a role on its row) or not, inside an
- * arc or outside it; the main chat, a `sessions_spawn` helper, a coding
- * harness and an ordinary chat do not. The entry goes through the same service
+ * arc or outside it, and a coding harness another session started
+ * (`journalsItsRuns`), so its tree is on the record whatever the harness
+ * writes itself; the main chat, a `sessions_spawn` helper, a harness chat the
+ * operator opened and an ordinary chat do not. The entry goes through the same service
  * as the tool's, so who, manager, root, role, teams and arc come from the
  * session's own row. It is keyed on the session and its run, the key its
  * manager's notice of the end carries (`agents/session-end-notice.ts`), so a
@@ -171,7 +173,10 @@ export async function writeLifecycleTaskEvent(
     sessionKey: string;
     entry: Pick<SessionEntry, "arcTeam" | "role"> | undefined;
     event: LifecycleEventLike;
-    /** A `teammate` start's session that is not placed: below a lead, with no announce or relay of its own. */
+    /**
+     * A session that is not placed whose runs go on the record all the same: a `teammate` start's, below a lead
+     * with no announce or relay of its own, or a harness another session started (`journalsItsRuns`).
+     */
     teammate?: boolean;
   },
   deps?: JournalServiceDeps,

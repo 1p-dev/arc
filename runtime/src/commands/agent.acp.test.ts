@@ -1248,6 +1248,41 @@ describe("agentCommand ACP runtime routing", () => {
       });
     });
 
+    // Security review of lane N, finding 1: a harness that started another harness takes that harness's
+    // `manager_respond` report as its turn, and counts its own sends on the report's chain, so the pair stop at the
+    // loop limit.
+    it("holds a harness report's chain for the harness it reports to while that turn runs", async () => {
+      await withAcpSessionEnv(async () => {
+        const seen: Array<{ id: string; hop: number } | undefined> = [];
+        const answer = createRunTurnFromTextDeltas(["OK"]);
+        mockAcpManager({
+          runTurn: async (input: unknown) => {
+            seen.push(teamChatTurnChain("agent:codex:acp:test"));
+            await answer(input);
+          },
+        });
+        await agentCommand(
+          {
+            message: "Done: the parser is fixed.",
+            sessionKey: "agent:codex:acp:test",
+            runId: "acp-report-run",
+            inputProvenance: {
+              kind: "remote_peer",
+              sourceChannel: "mcp",
+              sourceTool: "player-one-mcp",
+              remoteAuthor: { kind: "agent", displayName: "fix the parser", peerId: "mcp:agent:claude:acp:child" },
+              origin: "operator",
+              chain: { id: "chain-r", hop: 9 },
+            },
+          },
+          runtime,
+        );
+
+        expect(seen).toEqual([{ id: "chain-r", hop: 9 }]);
+        expect(teamChatTurnChain("agent:codex:acp:test")).toBeUndefined();
+      });
+    });
+
     it("lets the chain go when the turn fails", async () => {
       await withAcpSessionEnv(async () => {
         mockAcpManager({
