@@ -3,6 +3,8 @@ import {
   ensureHarnessSessionCredential,
   HARNESS_SESSION_TOKEN_PREFIX,
   readHarnessSessionMcpAccess,
+  readHarnessSessionRun,
+  rebindHarnessSessionCredential,
   resetHarnessSessionCredentialsForTests,
   resolveHarnessSessionToken,
   revokeHarnessSessionCredential,
@@ -114,6 +116,57 @@ describe("a harness session's MCP credential", () => {
     expect(mint().minted).toBe(true);
     expect(tokenOf()).not.toBe(old);
     expect(resolveHarnessSessionToken(old)).toEqual({ kind: "ended" });
+  });
+
+  it("keeps its harness run through a move, and starts another after a revoke or for another harness (review of lane L, M1)", () => {
+    const runOf = () => readHarnessSessionMcpAccess(SESSION)?.harnessRun;
+    mint();
+    const first = runOf();
+    expect(first).toMatch(/^hr_/u);
+
+    // A move re-mints for the same harness process: a new token, the same run.
+    const before = tokenOf();
+    rebindHarnessSessionCredential(SESSION, "agent:main:other");
+    expect(tokenOf()).not.toBe(before);
+    expect(runOf()).toBe(first);
+    mint({ starterSessionKey: STARTER });
+    expect(runOf()).toBe(first);
+
+    // A revoke ends the run: the next mint is for another process.
+    revokeHarnessSessionCredential(SESSION);
+    mint();
+    const second = runOf();
+    expect(second).not.toBe(first);
+
+    // Another harness on the same session is another process too.
+    mint({ agent: "codex" });
+    expect(runOf()).not.toBe(second);
+  });
+
+  it("keeps its run through a revoke that leaves it standing, re-minted by a move or the next turn, and ends it with the manager's", () => {
+    const runOf = () => readHarnessSessionMcpAccess(SESSION)?.harnessRun;
+    mint();
+    const first = runOf();
+
+    // A session tool's refusal: the credential goes, the run stands, and nothing answers until a re-mint.
+    revokeHarnessSessionCredential(SESSION, Date.now(), { keepRun: true });
+    expect(readHarnessSessionMcpAccess(SESSION)).toBeUndefined();
+    expect(readHarnessSessionRun(SESSION)).toBe(first);
+    // A move's follow-up re-mints for the same process at once, in the same run.
+    expect(rebindHarnessSessionCredential(SESSION, "agent:main:other")).toBeDefined();
+    expect(runOf()).toBe(first);
+    // So does the next turn's mint after another such refusal.
+    revokeHarnessSessionCredential(SESSION, Date.now(), { keepRun: true });
+    mint();
+    expect(runOf()).toBe(first);
+
+    // The manager lets the runtime go: the run ends, credential or none, and the next mint is another run.
+    revokeHarnessSessionCredential(SESSION, Date.now(), { keepRun: true });
+    revokeHarnessSessionCredential(SESSION);
+    expect(readHarnessSessionRun(SESSION)).toBeUndefined();
+    expect(rebindHarnessSessionCredential(SESSION, "agent:main:main")).toBeUndefined();
+    mint();
+    expect(runOf()).not.toBe(first);
   });
 
   it("is one per session: two sessions never share a token or reach each other's", () => {

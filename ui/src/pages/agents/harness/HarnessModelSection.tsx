@@ -7,10 +7,12 @@ import { SectionCount, SectionHeader } from "@/components/SectionHeader";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { ApplyDiscardBar } from "@/components/settings/ApplyDiscardBar";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { GatewayContext } from "@/gateway/store";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { harnessSettingsDraft, harnessSettingsPatch } from "@/lib/harness-agent-features";
+import { effortLabel, effortLevelsFor } from "@/lib/harness-effort";
 import { harnessChangeTightens, HARNESS_RESTART_NOTE } from "@/lib/harness-tightens";
 import type { AgentHarness } from "@/lib/harness-agents";
 import { harnessModelLabel } from "@/lib/harness-model-label";
@@ -20,7 +22,10 @@ import { useConnectedModels } from "@/monitors/hooks";
 import { agentsMonitor } from "@/monitors/instances";
 import { useHarnessChoices } from "./use-harness-choices";
 
-type ModelDraft = Pick<AgentHarness, "account" | "model" | "models">;
+type ModelDraft = Pick<AgentHarness, "account" | "model" | "models"> & { effort: string | null };
+
+/** The select's value for no default effort, since an empty value is not one a select takes. */
+const AUTOMATIC_EFFORT = "__automatic__";
 
 /** One setting: its label above its control on a phone, beside it from `sm` up. */
 const ROW = "grid gap-1.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-6";
@@ -29,6 +34,7 @@ const draftOf = (harness: AgentHarness): ModelDraft => ({
   account: harness.account,
   model: harness.model,
   models: [...harness.models],
+  effort: harness.effort ?? null,
 });
 
 /**
@@ -66,6 +72,9 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
   const after = { ...harness, ...draft };
   const restarts = patch !== null && harnessChangeTightens(harness, after);
   const automatic = choices?.models.automatic;
+  // The levels the default effort may be, for the model the default names, or Automatic's: none known means the
+  // harness takes no effort here and the page shows no control (`lib/harness-effort.ts`).
+  const effortLevels = effortLevelsFor(choices?.models, draft.account, draft.model);
 
   const apply = async () => {
     if (!gw || !patch) return;
@@ -161,6 +170,60 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
             ) : null}
           </div>
         </div>
+
+        {effortLevels && effortLevels.length > 0 ? (
+          <div className={ROW} data-harness-effort="true">
+            <span id={`${ids}-effort-label`} className="text-sm font-medium text-foreground">Default effort</span>
+            <div className="space-y-1.5">
+              <Select
+                value={draft.effort ?? AUTOMATIC_EFFORT}
+                onValueChange={(value) => setDraft((current) => ({ ...current, effort: value === AUTOMATIC_EFFORT ? null : value }))}
+                disabled={saving}
+              >
+                <SelectTrigger className="h-8 w-full max-w-[12rem] text-xs" aria-labelledby={`${ids}-effort-label`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={AUTOMATIC_EFFORT}>Automatic</SelectItem>
+                  {/* A level the harness no longer takes for this model stays shown, so the draft says what it holds. */}
+                  {draft.effort !== null && !effortLevels.includes(draft.effort) ? (
+                    <SelectItem value={draft.effort} disabled>
+                      {effortLabel(draft.effort)} (not offered here)
+                    </SelectItem>
+                  ) : null}
+                  {effortLevels.map((level) => (
+                    <SelectItem key={level} value={level}>
+                      {effortLabel(level)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-sm text-muted-foreground">
+                Chats start on it where their model takes it. Automatic leaves it to {harness.displayName}.
+              </p>
+            </div>
+          </div>
+        ) : draft.effort !== null && known ? (
+          <div className={ROW} data-harness-effort="stale">
+            <span className="text-sm font-medium text-foreground">Default effort</span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <p className="text-sm text-muted-foreground">
+                {effortLabel(draft.effort)} is saved, but {draft.model ? label(draft.model) : "Automatic"} takes no effort setting
+                here, so chats use {harness.displayName}&apos;s own.
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs"
+                disabled={saving}
+                onClick={() => setDraft((current) => ({ ...current, effort: null }))}
+              >
+                Clear
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         <div className={ROW}>
           <span className="text-sm font-medium text-foreground">Models its chats may use</span>

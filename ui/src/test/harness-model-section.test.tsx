@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { createElement } from "react";
+import { createElement, Fragment, type ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -54,6 +54,17 @@ vi.mock("@/components/ModelPickerModal", () => ({
     ),
 }));
 
+// The popup select is Radix's business; a native one stands in so the levels can be driven.
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ value, onValueChange, disabled, children }: { value: string; onValueChange: (value: string) => void; disabled?: boolean; children: ReactNode }) =>
+    createElement("select", { "aria-label": "Default effort", value, disabled, onChange: (event: { target: { value: string } }) => onValueChange(event.target.value) }, children),
+  SelectTrigger: () => null,
+  SelectValue: () => null,
+  SelectContent: ({ children }: { children: ReactNode }) => createElement(Fragment, null, children),
+  SelectItem: ({ value, disabled, children }: { value: string; disabled?: boolean; children: ReactNode }) =>
+    createElement("option", { value, disabled }, children),
+}));
+
 import { GatewayContext } from "@/gateway/store";
 import type { AgentHarness } from "@/lib/harness-agents";
 import { HarnessModelSection } from "@/pages/agents/harness/HarnessModelSection";
@@ -79,13 +90,24 @@ const CHOICES = {
   readOnly: { claude: true },
   mcpServers: [],
   machines: [],
-  models: { arc: [OPUS, SONNET], own: [SONNET, "anthropic/claude-haiku-4-5"], automatic: SONNET },
+  models: {
+    arc: [OPUS, SONNET],
+    own: [SONNET, "anthropic/claude-haiku-4-5"],
+    automatic: SONNET,
+    // Opus takes two levels on Arc's accounts and Sonnet none; on its own sign-in every model takes the harness's list.
+    efforts: {
+      arc: { [OPUS]: ["low", "high"], [SONNET]: [] },
+      own: { [SONNET]: ["low", "medium", "high", "xhigh", "max"], "anthropic/claude-haiku-4-5": [] },
+    },
+    // Automatic runs on Sonnet.
+    automaticEfforts: { arc: ["low", "medium"], own: ["low", "medium", "high", "xhigh", "max"] },
+  },
 };
 
-function renderSection(options: { harness?: Partial<AgentHarness>; get?: unknown; set?: unknown } = {}) {
-  const request = vi.fn(async (method: string) =>
+function renderSection(options: { harness?: Partial<AgentHarness>; choices?: Record<string, unknown>; get?: unknown; set?: unknown } = {}) {
+  const request = vi.fn(async (method: string, _params?: unknown) =>
     method === "agent.harness.get"
-      ? (options.get ?? { ok: true, payload: { choices: CHOICES } })
+      ? (options.get ?? { ok: true, payload: { choices: { ...CHOICES, ...options.choices } } })
       : (options.set ?? { ok: true, payload: { agentId: "robin", changed: [] } }),
   );
   render(
@@ -255,5 +277,115 @@ describe("Settings > Model on a harness agent", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("could not be read");
     expect(defaultButton()).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add model" })).toBeDisabled();
+  });
+});
+
+describe("the default effort, beside the default model", () => {
+  const effortSelect = () => screen.getByRole("combobox", { name: "Default effort" });
+  const optionNames = () => within(effortSelect()).getAllByRole("option").map((option) => option.textContent);
+
+  it("offers the levels Automatic's model takes, with Automatic first, and sends only the level chosen", async () => {
+    const request = renderSection();
+
+    await waitFor(() => expect(effortSelect()).toBeInTheDocument());
+    expect(optionNames()).toEqual(["Automatic", "Low", "Medium"]);
+    expect(effortSelect()).toHaveValue("__automatic__");
+    fireEvent.change(effortSelect(), { target: { value: "medium" } });
+    // Effort is no restart: it starts the chats that follow.
+    expect(screen.getByRole("button", { name: "Apply" }).closest("[data-apply-bar]")).not.toHaveTextContent("restarts");
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { effort: "medium" } }));
+    await waitFor(() => expect(toasts.success).toHaveBeenCalled());
+  });
+
+  it("follows the default model: the levels that model takes, and none at all for a model that takes none", async () => {
+    renderSection({ harness: { model: OPUS } });
+
+    await waitFor(() => expect(optionNames()).toEqual(["Automatic", "Low", "High"]));
+    fireEvent.click(defaultButton());
+    fireEvent.click(screen.getByRole("button", { name: "Claude Sonnet 5" }));
+
+    // Sonnet takes no effort on Arc's accounts, so there is no control for it.
+    expect(screen.queryByRole("combobox", { name: "Default effort" })).toBeNull();
+  });
+
+  it("follows the account: its own sign-in lists the harness's levels", async () => {
+    renderSection();
+    await waitFor(() => expect(optionNames()).toEqual(["Automatic", "Low", "Medium"]));
+
+    fireEvent.click(screen.getByRole("radio", { name: "Its own sign-in" }));
+
+    expect(optionNames()).toEqual(["Automatic", "Low", "Medium", "High", "Xhigh", "Max"]);
+  });
+
+  it("clears the default with null", async () => {
+    const request = renderSection({ harness: { effort: "low" } });
+    await waitFor(() => expect(effortSelect()).toHaveValue("low"));
+
+    fireEvent.change(effortSelect(), { target: { value: "__automatic__" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { effort: null } }));
+  });
+
+  it("shows no control where the harness takes no effort, whatever else the section holds", async () => {
+    renderSection({
+      choices: { models: { arc: [OPUS, SONNET], own: [SONNET], automatic: SONNET } },
+    });
+
+    await screen.findByText("Any model its account offers: 2 models.");
+    expect(screen.queryByRole("combobox", { name: "Default effort" })).toBeNull();
+    expect(document.querySelector("[data-harness-effort]")).toBeNull();
+  });
+
+  it("keeps a saved level its model no longer takes, marked, so the draft says what it holds", async () => {
+    renderSection({ harness: { effort: "max" } });
+
+    await waitFor(() => expect(optionNames()).toContain("Max (not offered here)"));
+    const stale = within(effortSelect()).getByRole("option", { name: "Max (not offered here)" });
+    expect(stale).toBeDisabled();
+    expect(effortSelect()).toHaveValue("max");
+  });
+
+  it("says a saved level is not taken where the model takes none, and can clear it", async () => {
+    const request = renderSection({ harness: { model: SONNET, effort: "high" } });
+
+    const line = await waitFor(() => {
+      const found = document.querySelector('[data-harness-effort="stale"]');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    expect(line).toHaveTextContent("High is saved, but Claude Sonnet 5 takes no effort setting here");
+    fireEvent.click(within(line).getByRole("button", { name: "Clear" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { effort: null } }));
+  });
+
+  it("sends the level with the model it was chosen for, and nothing else that did not change", async () => {
+    const request = renderSection();
+    await waitFor(() => expect(effortSelect()).toBeInTheDocument());
+
+    fireEvent.click(defaultButton());
+    fireEvent.click(screen.getByRole("button", { name: "Claude Opus 5" }));
+    await waitFor(() => expect(optionNames()).toEqual(["Automatic", "Low", "High"]));
+    fireEvent.change(effortSelect(), { target: { value: "high" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { model: OPUS, effort: "high" } }));
+  });
+
+  it("keeps the draft and says the runtime's refusal, which lists the levels its harness takes", async () => {
+    renderSection({
+      set: { ok: false, payload: { error: "invalid_harness", message: "harness.effort is one of the levels Claude Code takes: low, medium, high, xhigh, max." } },
+    });
+    await waitFor(() => expect(effortSelect()).toBeInTheDocument());
+
+    fireEvent.change(effortSelect(), { target: { value: "low" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining("low, medium, high, xhigh, max")));
+    expect(effortSelect()).toHaveValue("low");
   });
 });

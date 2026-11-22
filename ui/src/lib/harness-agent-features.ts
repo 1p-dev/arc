@@ -70,13 +70,23 @@ export type HarnessOfferedModels = {
   /** What its own sign-in offers. */
   own: string[];
   automatic?: string;
+  /**
+   * The effort levels each model takes on each account, in its harness's own words; absent for a harness that takes
+   * no effort, and an empty list for a model that takes none.
+   */
+  efforts?: { arc: Record<string, string[]>; own: Record<string, string[]> };
+  /** The levels Automatic takes on each account: those of the model a chat with no default runs on. */
+  automaticEfforts?: { arc: string[]; own: string[] };
 };
 
 /** The settings a person edits on the page: the harness block less the harness, which is fixed. */
 export type HarnessSettingsDraft = Pick<
   AgentHarness,
   "machine" | "account" | "reach" | "readOnly" | "model" | "models" | "mcpServers"
->;
+> & {
+  /** Its default effort, or null for its harness's own; left out where a caller names none. */
+  effort?: string | null;
+};
 
 export function harnessSettingsDraft(harness: AgentHarness): HarnessSettingsDraft {
   return {
@@ -86,6 +96,7 @@ export function harnessSettingsDraft(harness: AgentHarness): HarnessSettingsDraf
     readOnly: harness.readOnly,
     model: harness.model,
     models: [...harness.models],
+    effort: harness.effort ?? null,
     mcpServers: [...harness.mcpServers],
   };
 }
@@ -98,6 +109,8 @@ export function harnessSettingsPatch(
   const was = harnessSettingsDraft(before);
   const patch: Partial<HarnessSettingsDraft> = {};
   for (const key of Object.keys(was) as Array<keyof HarnessSettingsDraft>) {
+    // A setting the draft does not name is not a change to it.
+    if (draft[key] === undefined) continue;
     if (JSON.stringify(was[key]) !== JSON.stringify(draft[key])) {
       Object.assign(patch, { [key]: draft[key] });
     }

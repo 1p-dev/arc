@@ -85,7 +85,16 @@ export const CODEX_HARNESS = {
     folder: { via: "acp-mode", mode: "agent" },
     computer: { via: "acp-mode", mode: "agent-full-access" },
   },
-  mcp: { arcMcp: "stdio-bridge", transports: ["http"], overAcp: false, quirks: ["approves-tools-by-name"] },
+  // Its MCP servers stay in its own session: on host.example.com on 22 Nov 2026 (lane L's live check, codex-acp 1.13.1 with
+  // Codex 0.156.1 on a paired Linux computer) the bridge ran in the session Sidekick made for the adapter, in a process
+  // group of its own, so Sidekick's relay takes connections from that session alone.
+  mcp: {
+    arcMcp: "stdio-bridge",
+    transports: ["http"],
+    overAcp: false,
+    serversInSession: true,
+    quirks: ["approves-tools-by-name"],
+  },
   skills: { user: "~/.agents/skills", project: ".agents/skills" },
   unverified: ["reach.folder"],
 } as const satisfies HarnessDefinition;
