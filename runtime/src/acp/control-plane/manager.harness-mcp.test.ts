@@ -229,10 +229,12 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     const manager = new AcpSessionManager();
     // A chat the operator opened with a harness agent: nobody started it (harness agents plan, part 5).
     const opened = "agent:claude:acp:66666666-6666-4666-8666-666666666666";
-    const gemini = "agent:gemini:acp:77777777-7777-4777-8777-777777777777";
+    // Kimi Code here, a harness with a login of its own: one with none (Gemini CLI) is refused a start the endpoint
+    // cannot route (acp/control-plane/harness-endpoint.ts).
+    const gemini = "agent:kimi:acp:77777777-7777-4777-8777-777777777777";
     hoisted.store.set(gemini, { spawnedBy: STARTER });
     await manager.initializeSession({ cfg, sessionKey: opened, agent: "claude", mode: "persistent" });
-    await manager.initializeSession({ cfg, sessionKey: gemini, agent: "gemini", mode: "persistent" });
+    await manager.initializeSession({ cfg, sessionKey: gemini, agent: "kimi", mode: "persistent" });
 
     expect(seenAtEnsure[0]).toMatch(/^eh_/);
     expect(seenAtEnsure[1]).toBeUndefined();

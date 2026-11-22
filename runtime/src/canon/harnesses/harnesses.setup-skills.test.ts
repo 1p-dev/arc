@@ -30,8 +30,8 @@ describe.each(HARNESS_IDS.map((id) => [id, HARNESSES[id]] as const))("%s's setup
 
 // Setting a harness up for someone ends with it working, not with a list of pages (Frank, 22 Nov 2026): one journey,
 // in acp-router, driven by harness_setup's answer, and each setup skill points at it rather than quizzing the person
-// before a plan account that cannot bill. Copilot's and Gemini's skills join this list when they point at it.
-const JOURNEY_SETUP_SKILLS = ["claude", "codex", "kimi", "opencode"] as const;
+// before a plan account that cannot bill.
+const JOURNEY_SETUP_SKILLS = ["claude", "codex", "kimi", "opencode", "copilot", "gemini"] as const;
 
 describe("setting a harness up for someone", () => {
   const router = fs.readFileSync(path.join(skills, "acp-router", "SKILL.md"), "utf8");

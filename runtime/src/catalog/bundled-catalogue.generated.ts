@@ -11,9 +11,13 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 221,
-  "news": "## Kimi Code\\n\\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed** are now on Kimi Code. K3.1 Pro needs a Plus or Moderato plan or higher, and HighSpeed a Pro or Allegretto plan or higher.\\n- **Kimi for Coding**, the Kimi Code default, now runs **Kimi K2.8 Preview** in place of Kimi K2.7 Code.",
+  "revision": 222,
+  "news": "## GitHub Copilot\\n\\n- **GitHub Copilot can be added on Accounts** with a fine-grained GitHub token that has the Copilot Requests permission.\\n- **Claude Sonnet 5.5** is now on GitHub Copilot and its default, in place of Claude Sonnet 5.\\n- **GPT-4.1** is back on GitHub Copilot: it draws no AI credits, and it is the one model Copilot Free serves to Player One.\\n- GPT-5.3-Codex, GPT-6.1 Terra, GPT-6.2 Astra, GPT-6.2 Sol, Gemini 4 Carbon and Grok 4.7 are no longer served through Copilot's API, so a chat or setting that names one moves to the nearest model that is.",
   "newsHistory": [
+    {
+      "revision": 221,
+      "text": "## Kimi Code\\n\\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed** are now on Kimi Code. K3.1 Pro needs a Plus or Moderato plan or higher, and HighSpeed a Pro or Allegretto plan or higher.\\n- **Kimi for Coding**, the Kimi Code default, now runs **Kimi K2.8 Preview** in place of Kimi K2.7 Code."
+    },
     {
       "revision": 219,
       "text": "## OpenAI Codex\\n\\nOpenAI Codex now uses **GPT-6.2 Sol** by default, in place of GPT-6 Sol. GPT-6 Sol stays available, and a chat or setting that names it keeps it. OpenAI lists GPT-6.2 for Plus, Pro, Enterprise and Edu but not Business, so on a ChatGPT Business workspace choose GPT-6 Sol."
@@ -186,8 +190,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "3f65882fd177f1a8091b6eb26397dcb45c79d4eb6bab74fe49b8502503101c9a",
-      "url": "github-copilot.3f65882fd177f1a8.json"
+      "sha256": "980cbdc9878213bafd52b3d2529cf1f0e20dbdacbb0022aebce964782ccfd3e9",
+      "url": "github-copilot.980cbdc9878213ba.json"
     },
     {
       "id": "amazon-bedrock",
@@ -496,18 +500,12 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "evidence": "independent",
       "reference": "zai/glm-5.3-flash"
     },
+    "gpt-4.1": {
+      "name": "GPT-4.1"
+    },
     "gpt-5.3": {
       "name": "GPT-5.3",
       "reference": "openai/gpt-5.3"
-    },
-    "gpt-5.3-codex": {
-      "name": "GPT-5.3-Codex",
-      "grades": {
-        "overall": 7,
-        "coding": 6,
-        "agent": 7
-      },
-      "evidence": "independent"
     },
     "gpt-6-astra": {
       "name": "GPT-6 Astra",
@@ -13123,6 +13121,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "changelog": "https://github.blog/changelog/label/copilot/",
     "docs": "https://docs.github.com/en/copilot",
     "status": "https://www.githubstatus.com/",
+    "keys": "https://github.com/settings/personal-access-tokens/new",
     "terms": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#j-ai-features-training-and-your-data",
     "dataUse": "https://docs.github.com/en/copilot/how-tos/manage-your-account/manage-policies#model-training-and-improvements",
     "modelsEndpoint": {
@@ -13145,9 +13144,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   },
   "models": [
     {
-      "id": "claude-sonnet-5",
-      "name": "Claude Sonnet 5",
-      "family": "claude-sonnet-5",
+      "id": "claude-sonnet-5.5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -13155,18 +13154,18 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
+      "contextWindow": 200000,
+      "maxTokens": 128000,
       "cost": {
         "input": 2,
         "output": 10,
-        "cacheRead": 0.2,
+        "cacheRead": 0.1,
         "cacheWrite": 2.5
       },
       "grades": {
-        "power": 6,
-        "speed": 5,
-        "powerOff": 4,
+        "power": 7,
+        "speed": 6,
+        "speedBasis": "estimate",
         "cost": 7
       },
       "tokenizerFamily": "anthropic-4.7+",
@@ -13177,8 +13176,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "effort": {
         "levels": [
-          "off",
-          "minimal",
           "low",
           "medium",
           "high",
@@ -13189,23 +13186,22 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "adaptive",
         "default": "high",
         "adaptive": true,
-        "note": "Thinking is on by default; off is an explicit opt-out."
+        "note": "Thinks by default; Anthropic's own default effort is high."
       },
       "compat": {
         "anthropicAdaptiveThinking": true
-      },
-      "thinkingOff": {
-        "type": "disabled"
       },
       "refusedParams": [
         "temperature",
         "top_p",
         "top_k"
       ],
-      "releasedAt": "2026-06-30",
-      "tagline": "Near-Opus coding at Sonnet cost, on your Copilot plan",
-      "description": "Claude Sonnet 5 on GitHub Copilot: Anthropic's next-generation Sonnet, near Opus on coding and agentic work, with adaptive thinking on by default. Draws your plan's AI credits at $2/$10 per 1M tokens in/out.",
-      "knowledgeCutoff": "2026-01"
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding and agent work, on your Copilot plan",
+      "description": "Claude Sonnet 5.5 on GitHub Copilot: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work such as building features and fixing bugs, with adaptive thinking on by default. Draws your plan's AI credits at $2/$10 per 1M tokens in/out. Needs Copilot Pro or higher.",
+      "docs": "https://docs.github.com/en/copilot/reference/ai-models/supported-models",
+      "knowledgeCutoff": "2026-06"
     },
     {
       "id": "claude-opus-5.5",
@@ -13217,8 +13213,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
+      "contextWindow": 200000,
+      "maxTokens": 128000,
       "cost": {
         "input": 4,
         "output": 20,
@@ -13274,8 +13270,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
+      "contextWindow": 200000,
+      "maxTokens": 64000,
       "cost": {
         "input": 10,
         "output": 50,
@@ -13309,47 +13305,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06"
     },
     {
-      "id": "gpt-5.3-codex",
-      "name": "GPT-5.3-Codex",
-      "family": "gpt-5.3-codex",
-      "api": "openai-responses",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
-      "cost": {
-        "input": 1.75,
-        "output": 14,
-        "cacheRead": 0.175,
-        "cacheWrite": 0
-      },
-      "grades": {
-        "power": 6,
-        "speed": 0,
-        "cost": 8
-      },
-      "tokenizerFamily": "openai-o200k",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high"
-        ],
-        "native": "medium",
-        "default": "medium"
-      },
-      "tagline": "Copilot's base and long-term-support model",
-      "description": "GPT-5.3-Codex on GitHub Copilot: OpenAI's agentic coding model, which GitHub made its base and long-term-support model for Business and Enterprise on 18 March 2026, supported for a year from then. Draws your plan's AI credits at $1.75/$14 per 1M tokens in/out.",
-      "knowledgeCutoff": "2025-08-31"
-    },
-    {
       "id": "gpt-6-astra",
       "name": "GPT-6 Astra",
       "family": "gpt-6-astra",
@@ -13359,8 +13314,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
+      "contextWindow": 272000,
+      "maxTokens": 128000,
       "cost": {
         "input": 10,
         "output": 50,
@@ -13401,8 +13356,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
+      "contextWindow": 272000,
+      "maxTokens": 128000,
       "cost": {
         "input": 2,
         "output": 10,
@@ -13443,8 +13398,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
+      "contextWindow": 272000,
+      "maxTokens": 128000,
       "cost": {
         "input": 0.1,
         "output": 0.5,
@@ -13485,8 +13440,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
+      "contextWindow": 272000,
+      "maxTokens": 128000,
       "cost": {
         "input": 2,
         "output": 10,
@@ -13519,135 +13474,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-04-30"
     },
     {
-      "id": "gpt-6.1-terra",
-      "name": "GPT-6.1 Terra",
-      "family": "gpt-6.1-terra",
-      "api": "openai-responses",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
-      "cost": {
-        "input": 1,
-        "output": 5,
-        "cacheRead": 0.05,
-        "cacheWrite": 1.25
-      },
-      "grades": {
-        "power": 7,
-        "speed": 5,
-        "speedBasis": "estimate",
-        "cost": 6
-      },
-      "tokenizerFamily": "openai-o200k",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high"
-        ],
-        "native": "medium",
-        "default": "medium"
-      },
-      "releasedAt": "2026-10-26",
-      "tagline": "OpenAI's fast GPT-6.1, on your Copilot plan",
-      "description": "GPT-6.1 Terra on GitHub Copilot: a fast, efficient OpenAI model for visual reasoning, precise computer use and clear, natural writing. Draws your plan's AI credits at $1/$5 per 1M tokens in/out, half of GPT-6 Sol.",
-      "knowledgeCutoff": "2026-06-01"
-    },
-    {
-      "id": "gpt-6.2-astra",
-      "name": "GPT-6.2 Astra",
-      "family": "gpt-6.2-astra",
-      "api": "openai-responses",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
-      "cost": {
-        "input": 8,
-        "output": 40,
-        "cacheRead": 0.4,
-        "cacheWrite": 10
-      },
-      "grades": {
-        "power": 9,
-        "speed": 4,
-        "speedBasis": "estimate",
-        "cost": 9
-      },
-      "tokenizerFamily": "openai-o200k",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high"
-        ],
-        "native": "medium",
-        "default": "medium"
-      },
-      "releasedAt": "2026-11-17",
-      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's rate",
-      "description": "GPT-6.2 Astra on GitHub Copilot: OpenAI's frontier GPT-6.2 model for the hardest coding, code review and agentic work, on Copilot Pro+, Max, Business and Enterprise. Draws your plan's AI credits at $8/$40 per 1M tokens in/out, less than GPT-6 Astra and four times GPT-6.2 Sol, so route it at work that earns it.",
-      "knowledgeCutoff": "2026-05-18"
-    },
-    {
-      "id": "gpt-6.2-sol",
-      "name": "GPT-6.2 Sol",
-      "family": "gpt-6.2-sol",
-      "api": "openai-responses",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
-      "cost": {
-        "input": 2,
-        "output": 10,
-        "cacheRead": 0.1,
-        "cacheWrite": 2.5
-      },
-      "grades": {
-        "power": 8,
-        "speed": 5,
-        "speedBasis": "estimate",
-        "cost": 7
-      },
-      "tokenizerFamily": "openai-o200k",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high"
-        ],
-        "native": "medium",
-        "default": "medium"
-      },
-      "releasedAt": "2026-11-17",
-      "tagline": "OpenAI's everyday GPT-6.2 for coding, on your Copilot plan",
-      "description": "GPT-6.2 Sol on GitHub Copilot: OpenAI's efficient, versatile GPT-6.2 model for everyday coding, code review and agent work, on Copilot Pro+, Max, Business and Enterprise. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, the same as GPT-6.1 Sol. Thinking cannot be switched off.",
-      "knowledgeCutoff": "2026-06-01"
-    },
-    {
       "id": "gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
       "family": "gemini-3.8-flash",
@@ -13657,8 +13483,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
+      "contextWindow": 200000,
+      "maxTokens": 65536,
       "cost": {
         "input": 0.75,
         "output": 3.75,
@@ -13690,50 +13516,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "description": "Gemini 3.8 Flash on GitHub Copilot: Google's newest Flash generation, for fast answers and long-horizon agents. Draws your plan's AI credits at $0.75/$3.75 per 1M tokens in/out, a promotional rate through 31 December 2026."
     },
     {
-      "id": "gemini-4-carbon",
-      "name": "Gemini 4 Carbon",
-      "family": "gemini-4-carbon",
-      "api": "openai-completions",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
-      "cost": {
-        "input": 2,
-        "output": 10,
-        "cacheRead": 0.1,
-        "cacheWrite": 0
-      },
-      "grades": {
-        "power": 10,
-        "speed": 2,
-        "speedBasis": "estimate",
-        "cost": 7
-      },
-      "tokenizerFamily": "google-gemini-4",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native",
-        "tool-use": "native"
-      },
-      "effort": {
-        "levels": [
-          "adaptive"
-        ],
-        "native": "adaptive",
-        "default": "adaptive",
-        "adaptive": true,
-        "note": "Thinks at Copilot's default; this endpoint's reasoning setting is not wired yet."
-      },
-      "releasedAt": "2026-11-10",
-      "knowledgeCutoff": "2026-03",
-      "tagline": "Google's strongest reasoning model, on your Copilot plan",
-      "description": "Gemini 4 Carbon on GitHub Copilot: Google's strongest reasoning model, for sustained agentic coding, multimodal knowledge work and scientific reasoning. It spends more thinking tokens per turn than Gemini 4 Argon. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, a promotional rate until 1 December 2026, then $4/$20."
-    },
-    {
       "id": "gemini-4-argon",
       "name": "Gemini 4 Argon",
       "family": "gemini-4-argon",
@@ -13743,8 +13525,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
+      "contextWindow": 200000,
+      "maxTokens": 65536,
       "cost": {
         "input": 2,
         "output": 10,
@@ -13778,49 +13560,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "description": "Gemini 4 Argon on GitHub Copilot: Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, a promotional rate until 1 December 2026."
     },
     {
-      "id": "grok-4.7",
-      "name": "Grok 4.7",
-      "family": "grok-4.7",
-      "api": "openai-completions",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
-      "cost": {
-        "input": 2,
-        "output": 6,
-        "cacheRead": 0.5,
-        "cacheWrite": 0
-      },
-      "grades": {
-        "power": 8,
-        "speed": 4,
-        "cost": 7
-      },
-      "tokenizerFamily": "xai",
-      "capabilities": {
-        "agentic": "native",
-        "tool-use": "native",
-        "coding": "native"
-      },
-      "effort": {
-        "levels": [
-          "adaptive"
-        ],
-        "native": "adaptive",
-        "default": "adaptive",
-        "adaptive": true,
-        "note": "Thinks at Copilot's default; this endpoint's reasoning setting is not wired yet."
-      },
-      "releasedAt": "2026-09-21",
-      "tagline": "xAI's frontier Grok, on your Copilot plan",
-      "description": "Grok 4.7 on GitHub Copilot: xAI's most capable model for agentic coding and complex multistep work. Draws your plan's AI credits at $2/$6 per 1M tokens in/out, doubling above 200K input tokens.",
-      "knowledgeCutoff": "2026-05"
-    },
-    {
       "id": "kimi-k3",
       "name": "Kimi K3",
       "family": "kimi-k3",
@@ -13830,8 +13569,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
+      "contextWindow": 917504,
+      "maxTokens": 131072,
       "cost": {
         "input": 3,
         "output": 15,
@@ -13860,17 +13599,63 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "releasedAt": "2026-07-16",
       "tagline": "Moonshot's previous open flagship, on your Copilot plan",
       "description": "Kimi K3 on GitHub Copilot: Moonshot AI's previous open-weight flagship for multi-step agent work across large codebases, always thinking. Draws your plan's AI credits at $3/$15 per 1M tokens in/out."
+    },
+    {
+      "id": "gpt-4.1",
+      "name": "GPT-4.1",
+      "family": "gpt-4.1",
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 64000,
+      "maxTokens": 16384,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 3,
+        "speed": 6,
+        "cost": 0
+      },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": {
+        "agentic": "limited",
+        "coding": "limited"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "tagline": "Included on every Copilot plan, Copilot Free too",
+      "description": "GPT-4.1 on GitHub Copilot: OpenAI's earlier general model, served on every Copilot plan at no AI credits. On Copilot Free it is the one model Arc's own agents can use, since Free reaches GitHub's other models only through auto selection in GitHub's own apps. Not a reasoning model, and weaker at long tool loops than the current rows.",
+      "docs": "https://docs.github.com/en/copilot/reference/ai-models/supported-models"
     }
   ],
   "superseded": {
+    "gpt-5.3-codex": "gpt-6-sol",
+    "gpt-6.1-terra": "gpt-6-sol",
+    "gpt-6.2-astra": "gpt-6-astra",
+    "gpt-6.2-sol": "gpt-6.1-sol",
+    "gemini-4-carbon": "gemini-4-argon",
+    "grok-4.7": "claude-sonnet-5.5",
+    "claude-sonnet-5": "claude-sonnet-5.5",
     "claude-opus-5": "claude-opus-5.5",
     "claude-opus-4.8": "claude-opus-5.5",
     "claude-opus-4.7": "claude-opus-5.5",
     "claude-opus-4.6": "claude-opus-5.5",
     "claude-opus-4.5": "claude-opus-5.5",
-    "claude-sonnet-4.6": "claude-sonnet-5",
-    "claude-sonnet-4.5": "claude-sonnet-5",
-    "claude-sonnet-4": "claude-sonnet-5",
+    "claude-sonnet-4.6": "claude-sonnet-5.5",
+    "claude-sonnet-4.5": "claude-sonnet-5.5",
+    "claude-sonnet-4": "claude-sonnet-5.5",
     "claude-fable-5": "claude-fable-5.1",
     "gpt-5.6-sol": "gpt-6-sol",
     "gpt-5.6-terra": "gpt-6-sol",
@@ -13878,16 +13663,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "gpt-5.4": "gpt-6-sol",
     "gpt-5.2": "gpt-6-sol",
     "gpt-5": "gpt-6-sol",
-    "gpt-4.1": "gpt-6-sol",
     "gpt-4o": "gpt-6-sol",
     "o3": "gpt-6-sol",
     "o1": "gpt-6-sol",
-    "gpt-5.2-codex": "gpt-5.3-codex",
-    "gpt-5.1": "gpt-5.3-codex",
-    "gpt-5.1-codex": "gpt-5.3-codex",
-    "gpt-5.1-codex-max": "gpt-5.3-codex",
-    "gpt-5.1-codex-mini": "gpt-5.3-codex",
-    "gpt-5-codex": "gpt-5.3-codex",
+    "gpt-5.2-codex": "gpt-6-sol",
+    "gpt-5.1": "gpt-6-sol",
+    "gpt-5.1-codex": "gpt-6-sol",
+    "gpt-5.1-codex-max": "gpt-6-sol",
+    "gpt-5.1-codex-mini": "gpt-6-sol",
+    "gpt-5-codex": "gpt-6-sol",
     "gpt-5.6-luna": "gpt-6-luna",
     "gpt-5.4-mini": "gpt-6-luna",
     "gpt-5.4-nano": "gpt-6-luna",
@@ -13904,8 +13688,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "gemini-3-pro-preview": "gemini-3.8-flash",
     "gemini-3-flash-preview": "gemini-3.8-flash",
     "gemini-2.5-pro": "gemini-3.8-flash",
-    "grok-4.6": "grok-4.7",
-    "grok-4.5": "grok-4.7",
+    "grok-4.6": "claude-sonnet-5.5",
+    "grok-4.5": "claude-sonnet-5.5",
     "kimi-k2.7-code": "kimi-k3"
   },
   "removed": [],

@@ -27,9 +27,16 @@ export const DEFAULT_HARNESS = "claude";
 
 /**
  * The harnesses the page always has a tab for: the ones Arc runs through its own endpoint, whose list and model are set
- * here. Others (Gemini CLI) appear once the routing table has a rule for them.
+ * here (the runtime's `ENDPOINT_HARNESS_IDS`, held to it by `harnesses.ui-parity.test.ts`). Others appear once the
+ * routing table has a rule for them.
  */
-export const ALWAYS_HARNESSES = ["claude", "codex", "kimi", "opencode", "copilot"] as const;
+export const ALWAYS_HARNESSES = ["claude", "codex", "kimi", "opencode", "gemini", "copilot"] as const;
+
+/**
+ * The harnesses with no sign-in of their own in Arc (the runtime's login kind `none`, held to it by
+ * `harnesses.ui-parity.test.ts`): they run only on an account of their list, so with none listed they cannot run.
+ */
+export const NO_OWN_LOGIN_HARNESSES: readonly string[] = ["gemini", "copilot"];
 
 export const HARNESSES_ROUTE = "/admin/harnesses";
 

@@ -22,7 +22,6 @@ import { createHarnessSetupTool } from "./harness-setup.js";
 
 /** The CLI as already there, so the run installs nothing: harness_setup is the operator's own tool, run as theirs. */
 const OPERATOR_RUN = {
-  agentId: "main",
   senderIsOwner: true,
   reportDeps: {
     cli: createHarnessCliInstaller({

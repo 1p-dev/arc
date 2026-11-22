@@ -370,10 +370,12 @@ function providerCredentialDestination(
   providerId: string,
   params: { baseUrl?: string; defaultsToOwnEndpoint: boolean; requestedBy?: string },
 ): ProviderCredentialDestination {
-  const knownProvider = getKnownProvider(providerId) !== undefined;
+  const known = getKnownProvider(providerId);
+  const knownProvider = known !== undefined;
   const baseUrl = params.baseUrl?.trim() ? params.baseUrl : undefined;
   const storedBaseUrl = getProvider(providerId)?.baseUrl;
   return {
+    ...(known?.attributedKeysOnly ? { attributedOnly: true } : {}),
     ...(baseUrl ? { baseUrl } : {}),
     // With no endpoint named, a known provider connects at its own default;
     // anything else falls back to a default of its type or the config's.
@@ -956,9 +958,11 @@ export const providersHandlers: GatewayRequestHandlers = {
       // A provider that proves a key before it is linked (agents/providers/connect-checks.ts) gets the
       // chance here; any other is linked as it is.
       const proveKey = providerCredentialCheck(providerId);
+      let provenFacts: Record<string, string> = {};
       const storedCredential = proveKey
         ? await validateAndLinkProviderVaultCredential(vaultInput, async (apiKey) => {
-            await proveKey({ apiKey, baseUrl: parsed.value.baseUrl ?? known?.baseUrl });
+            const proven = await proveKey({ apiKey, baseUrl: parsed.value.baseUrl ?? known?.baseUrl });
+            provenFacts = proven?.metadata ?? {};
           })
         : await linkProviderVaultCredential(vaultInput);
       // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
@@ -967,6 +971,9 @@ export const providersHandlers: GatewayRequestHandlers = {
       const authStore = await upsertAuthProfileWithLock({
         profileId: `${providerId}:${label}`,
         credential: /* secret-scan-ok */ buildApiKeyCredential(providerId, storedCredential.ref, {
+          // What the provider said about the account as the key was proved (GitHub Copilot: whether usage past the
+          // plan bills), first, so nothing it says can stand in for the Vault fields below.
+          ...provenFacts,
           vaultCutover: VAULT_CUTOVER_MARKER,
           vaultCutoverMode: "secure",
           vaultMigrationSource: storedCredential.sourceId,

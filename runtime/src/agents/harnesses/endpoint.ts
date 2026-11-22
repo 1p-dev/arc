@@ -25,8 +25,8 @@ import type { EndpointSettingsHome, EndpointSettingsInput, HarnessBehaviour } fr
  * - Kimi Code and OpenCode bring no model list of their own for a provider they are given: each speaks chat
  *   completions to the OpenAI surface, from settings of Arc's listing only the models the endpoint serves from the
  *   session model's provider, by the qualified ids that surface takes (`endpoint-models.ts`).
- *
- * Gemini CLI speaks only Gemini's wire, which the endpoint does not serve yet; it stays on its Vault binding.
+ * - Gemini CLI speaks the Gemini API's own wire to the `google` surface, which forwards its requests to Google, from a
+ *   home of Arc's whose settings name Gemini CLI's gateway sign-in, and names models by the bare ids the endpoint lists.
  */
 
 type HarnessEndpoint = NonNullable<HarnessDefinition["endpoint"]>;
@@ -104,6 +104,8 @@ export function harnessEndpointSpawn(
   access: HarnessSessionEndpointAccess | undefined,
   /** The harness's root of settings homes where it runs; this installation's (`harnessEndpointHome`) when absent. */
   root?: string,
+  /** The agent whose session it is, for a harness that keeps its settings home per agent. */
+  agentId?: string,
 ): HarnessEndpointSpawn | undefined {
   const routed = routedHarness(agent);
   const baseUrl = routed && access ? access.endpoints[routed.endpoint.surface] : undefined;
@@ -115,6 +117,7 @@ export function harnessEndpointSpawn(
     baseUrl,
     token: access.token, // secret-scan-ok: hands the session's key on, no literal
     ...(access.models ? { models: access.models } : {}),
+    ...(agentId ? { agentId } : {}),
   };
   const folder = part?.(input);
   const rootDir = root ?? harnessEndpointHome(routed.id);

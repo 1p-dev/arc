@@ -96,7 +96,11 @@ function rowOf(
     name: entry.label ?? modelName ?? id ?? row.key,
     ...(entry.label ? { label: entry.label } : {}),
     ...(entry.accountKind ? { accountKind: entry.accountKind } : {}),
-    billing: billingPhraseOfRow({ accountKind: entry.accountKind, keyless: entry.accountKind === undefined }),
+    billing: billingPhraseOfRow({
+      accountKind: entry.accountKind,
+      keyless: entry.accountKind === undefined,
+      chargedApart: entry.chargedApart === true,
+    }),
     decidedBy: state.decidedBy,
     ...(state.switch ? { switch: state.switch } : {}),
     ...(state.offFrom ? { offFrom: state.offFrom } : {}),

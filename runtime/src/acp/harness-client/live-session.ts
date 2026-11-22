@@ -26,7 +26,6 @@
  */
 
 import { randomBytes } from "node:crypto";
-import type { HarnessOwnLogin } from "../../agents/harnesses/own-login.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -37,7 +36,6 @@ import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-sessio
 import type { HarnessConnection, SessionListener } from "./connection.js";
 import { harnessNeedsOwnProcess } from "./delivery.js";
 import type { relayArcMcpMessage } from "./mcp-over-acp.js";
-import { releaseHarnessOwnLoginSecret } from "./own-login-secret.js";
 import { type HarnessOwnTurnRecorder, HarnessOwnTurns } from "./own-turn.js";
 import { HARNESS_SESSION_TAG_ENV, harnessSessionTag, withoutHarnessSessionSecrets } from "./session-facts.js";
 import { type PreparedHarnessOpen, prepareHarnessOpen } from "./session-open-plan.js";
@@ -87,12 +85,6 @@ export type LiveSessionDeps = {
   /** How Arc's MCP answers inside the connection (`arc-mcp-over-acp.ts`); the gateway's own route when absent. */
   relayMcp?: typeof relayArcMcpMessage;
   prepareOwnLogin(definition: HarnessDefinition): Promise<void>;
-  /**
-   * What a session on its own sign-in on this installation is started with (`agents/harnesses/own-login.ts`): its
-   * home's variables and, for a harness that signs in with a Vault token, that token, or why it cannot start. None
-   * gives nothing beyond the harness's own login.
-   */
-  ownLogin?(plan: HarnessSessionPlan): Promise<HarnessOwnLogin>;
   /** Where a shared adapter process runs; a session's own runs in the session's folder. */
   sharedProcessCwd(): string;
   /** How a paired computer is reached; none where the gateway reaches none (a test, a minimal gateway). */
@@ -351,7 +343,6 @@ export class HarnessLiveSession {
     this.ownTurns.end("closed");
     this.subagents.closed();
     this.releaseOnClose();
-    releaseHarnessOwnLoginSecret(this.plan.sessionKey);
     await this.computerSide?.release("closed");
     const pending = this.pending;
     this.pending = undefined;

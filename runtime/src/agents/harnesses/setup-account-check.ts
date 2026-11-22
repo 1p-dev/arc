@@ -5,7 +5,9 @@
  * an account first (connected on Accounts, then in the harness's list), then a model that account serves.
  *
  * A key that bills never starts a harness on its own family's models (`plan-account.ts`), so such a key is never
- * offered as the fix for that harness: offering it would raise a card whose yes still starts nothing.
+ * offered as the fix for that harness: offering it would raise a card whose yes still starts nothing. A harness with no
+ * sign-in of its own (GitHub Copilot CLI, Gemini CLI) has no free login to keep, so for it any account starts it once
+ * it is in the list, a key that bills on the operator's yes.
  */
 
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
@@ -31,7 +33,7 @@ function whatToConnect(provider: string): string {
 
 /** Whether an account could start the harness on that provider's model once it is in the list. */
 function couldStart(harness: HarnessDefinition, account: { provider: string; canBill: boolean }): boolean {
-  return !account.canBill || account.provider !== harness.provider;
+  return harness.login.kind === "none" || !account.canBill || account.provider !== harness.provider;
 }
 
 /** The step that changes the model the agent runs: its own default, or the harness's rule when no agent is named. */
@@ -108,6 +110,8 @@ export function accountCheck(
   row: AgentHarnessRow | undefined,
   arc: ArcAccountFacts | { unreadable: string } | undefined,
 ): HarnessSetupCheck {
+  // Every harness with no sign-in of its own has a route through the endpoint (`canon/harnesses/harnesses.test.ts`), so
+  // one without a route has its own sign-in.
   if (!harness.endpoint) {
     return {
       id: "account",

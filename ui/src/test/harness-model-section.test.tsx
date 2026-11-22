@@ -171,6 +171,26 @@ describe("Settings > Model on a harness agent", () => {
     expect(screen.queryByRole("link", { name: "Manage accounts" })).toBeNull();
   });
 
+  // Lane O, 22 Nov 2026: GitHub Copilot CLI and Gemini CLI have no sign-in of their own in Arc.
+  it("offers no account switch for a harness with no sign-in of its own, and reads an old own row as Arc's", async () => {
+    const copilot = {
+      ...CHOICES,
+      harnesses: ["claude", "copilot"],
+      accounts: { claude: ["arc", "own"], copilot: ["arc"] },
+      models: { arc: ["github-copilot/gpt-4.1"], own: ["copilot/never-offered"] },
+    };
+    renderSection({
+      harness: { id: "copilot", displayName: "GitHub Copilot CLI", account: "own" },
+      get: { ok: true, payload: { choices: copilot } },
+    });
+    expect(
+      await screen.findByText(/GitHub Copilot CLI has no sign-in of its own here, so its sessions always go through the accounts in its list/u),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Its own sign-in" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Manage accounts" })).toBeInTheDocument();
+    expect(document.querySelector("[data-section-count]")).toHaveTextContent("1 model offered");
+  });
+
   it("offers the switch for a harness with both accounts", async () => {
     renderSection({ get: { ok: true, payload: { choices: { ...CHOICES, accounts: { claude: ["arc", "own"] } } } } });
     expect(await screen.findByRole("radio", { name: "Its own sign-in" })).toBeInTheDocument();

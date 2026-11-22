@@ -436,6 +436,46 @@ describe("a session of a harness agent on its own login", () => {
   });
 });
 
+// Lane O, 22 Nov 2026 (Frank: every harness talks only to Arc's endpoint): GitHub Copilot CLI and Gemini CLI have no
+// sign-in of their own in Arc. A row or a start that says its own login is read as Arc's account, and a session the
+// endpoint cannot route is refused with a sentence, never run on a login of its own.
+describe("a session of a harness with no sign-in of its own", () => {
+  const COPILOT_SESSION = "agent:cp:acp:44444444-4444-4444-8444-444444444444";
+  const start = (d: HarnessEndpointDeps, over: { account?: "arc" | "own"; runtime?: AcpRuntime } = {}) =>
+    routeHarnessSession({
+      cfg,
+      sessionKey: COPILOT_SESSION,
+      agent: "copilot",
+      runtime: over.runtime ?? routing,
+      deps: d,
+      starting: START,
+      ...(over.account ? { account: over.account } : {}),
+    });
+
+  it("goes through Arc even when its row says its own login, and when it is started by name", async () => {
+    const d = deps();
+    expect(await start(d, { account: "own" })).toBe(true);
+    expect(d.routingAccount).toHaveBeenCalled();
+    expect(await start(deps())).toBe(true);
+  });
+
+  it("is refused, never started on a login of its own, when no account of its list serves it", async () => {
+    const failure = start(deps({ plan: false }), { account: "own" });
+    await expect(failure).rejects.toMatchObject({ code: "ACP_SESSION_INIT_FAILED" });
+    const message = String(((await failure.catch((error: unknown) => error)) as Error).message);
+    expect(message).toContain("through Arc's endpoint");
+    expect(message).not.toMatch(/own login\./u);
+    expect(harnessSessionGoesThroughEndpoint(COPILOT_SESSION)).toBe(false);
+  });
+
+  it("is refused with a sentence where Arc's endpoint does not serve it, with no step to an own login", async () => {
+    const failure = start(deps(), { runtime: runtime(() => false) });
+    const message = String(((await failure.catch((error: unknown) => error)) as Error).message);
+    expect(message).toContain("no sign-in of its own in Arc");
+    expect(message).not.toContain("Set the agent to its own login");
+  });
+});
+
 /**
  * The route as the session's processes read it (`harnessSessionGoesThroughEndpoint`): it outlives the session's key, so
  * a process spawned after the key ended is not given the harness's own login. Roll 126 on mai: a keyed harness whose

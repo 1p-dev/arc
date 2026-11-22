@@ -18,6 +18,7 @@ import {
 } from "../agents/pi-embedded-runner/bedrock-request-shape.js";
 import { discoverAuthStorage, discoverModels, type DiscoveredModelRegistry } from "../agents/pi-model-discovery.js";
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
+import { endpointServesProvider, prepareProviderDispatch } from "../agents/providers/provider-dispatch-prepare.js";
 import { withRequestContract } from "../agents/request-contract.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
@@ -121,13 +122,44 @@ async function resolveForwardableAuth(params: {
   }
 }
 
+/** What the endpoint knows of the key calling it: whether it is a harness session's (`harness-pool/caller.ts`). */
+export type ProtocolProxyCaller = { harness: boolean };
+
+/**
+ * The account's provider readies what its requests need before one is sent (GitHub Copilot's API host for the
+ * account, `agents/providers/provider-dispatch-prepare.ts`); the dispatch seam then sends there. A provider that
+ * refuses the credential leaves the model unavailable, saying so in the log by provider and error class only.
+ */
+async function preparedForDispatch(model: Model<Api>, auth: ResolvedProviderAuth, agentDir: string): Promise<boolean> {
+  try {
+    await prepareProviderDispatch({
+      provider: model.provider,
+      apiKey: auth.apiKey ?? "",
+      ...(auth.profileId ? { profileId: auth.profileId } : {}),
+      agentDir,
+    });
+    return true;
+  } catch (error) {
+    logProxyEventOnce(PROXY_LOG_EVENTS.signInUnusable, `${model.provider}|dispatch|${errorClass(error)}`, {
+      provider: model.provider,
+      mode: "dispatch",
+      error: errorClass(error),
+    });
+    return false;
+  }
+}
+
 async function resolveEligibleModel(params: {
   model: Model<Api>;
   cfg?: PlayerOneConfig;
   agentDir: string;
   preferredProfile?: string;
+  caller: ProtocolProxyCaller;
 }): Promise<ProtocolProxyModel | undefined> {
   if (params.model.provider === TEST_HARNESS_PROVIDER_ID || isVoiceOnlyProvider(params.model.provider)) {
+    return undefined;
+  }
+  if (!endpointServesProvider(params.model.provider, params.caller)) {
     return undefined;
   }
   const provider = getBuiltInApiProvider(params.model.api);
@@ -135,7 +167,7 @@ async function resolveEligibleModel(params: {
     return undefined;
   }
   const auth = await resolveForwardableAuth(params);
-  if (!auth?.apiKey) {
+  if (!auth?.apiKey || !(await preparedForDispatch(params.model, auth, params.agentDir))) {
     return undefined;
   }
   const model = applyAccountPlanCost(applyLocalNoAuthHeaderOverride(params.model, auth), auth, {
@@ -150,12 +182,19 @@ async function resolveEligibleModel(params: {
   };
 }
 
-export async function listProtocolProxyModels(cfg?: PlayerOneConfig): Promise<ProtocolProxyModel[]> {
+/**
+ * The models the endpoint serves the calling key. A provider whose accounts serve only harness sessions (GitHub
+ * Copilot) is left out for any other key; with no caller named, the caller is not a harness.
+ */
+export async function listProtocolProxyModels(
+  cfg?: PlayerOneConfig,
+  caller: ProtocolProxyCaller = { harness: false },
+): Promise<ProtocolProxyModel[]> {
   const agentDir = resolvePlayerOneCodingAgentDir();
   const registry = await loadRawRegistry();
   const unique = new Map<string, Model<Api>>();
   for (const model of registry.getAll()) {
-    if (!hasImmutableTransport(model)) {
+    if (!hasImmutableTransport(model) || !endpointServesProvider(model.provider, caller)) {
       continue;
     }
     unique.set(`${model.provider}/${model.id}`, model);
@@ -171,7 +210,9 @@ export async function listProtocolProxyModels(cfg?: PlayerOneConfig): Promise<Pr
     const wireKey = `${model.provider}\u0000${carriesNonApiKeyCredential(model, cfg) ? "any" : "key"}`;
     let pendingAuth = authByWire.get(wireKey);
     if (!pendingAuth) {
-      pendingAuth = resolveForwardableAuth({ model, cfg, agentDir });
+      pendingAuth = resolveForwardableAuth({ model, cfg, agentDir }).then(async (found) =>
+        found?.apiKey && (await preparedForDispatch(model, found, agentDir)) ? found : undefined,
+      );
       authByWire.set(wireKey, pendingAuth);
     }
     const auth = await pendingAuth;
@@ -194,6 +235,8 @@ export async function resolveProtocolProxyModel(params: {
   requested: string | undefined;
   cfg?: PlayerOneConfig;
   preferredProfile?: string;
+  /** The calling key; with none named, it is not a harness's. */
+  caller?: ProtocolProxyCaller;
 }): Promise<ProtocolProxyModel | undefined> {
   const parsed = parseProtocolProxyModel(params.requested);
   // Player One Provider only transcribes voice: the proxy never forwards to it.
@@ -211,6 +254,7 @@ export async function resolveProtocolProxyModel(params: {
     cfg: params.cfg,
     agentDir,
     ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
+    caller: params.caller ?? { harness: false },
   });
   if (!resolved) {
     log.debug?.(`raw proxy model unavailable: ${parsed.provider}/${parsed.model}`);
@@ -317,4 +361,6 @@ export function runProtocolProxyModel(params: {
 // slot, so the shipped vault seam stops carrying this module's discovery cone.
 // The runtime always evaluates this module (server-methods/api-keys.ts), so
 // registration precedes any in-gateway stage call.
-registerProtocolProxyModelSource(listProtocolProxyModels);
+// Its reader lists what a harness session's endpoint serves (the harness configs, readHarnessEndpointModels), so the
+// list is a harness caller's.
+registerProtocolProxyModelSource((cfg) => listProtocolProxyModels(cfg, { harness: true }));

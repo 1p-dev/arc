@@ -199,7 +199,7 @@ export const FIELD_HELP: Record<string, string> = {
     "Per-sessionUpdate visibility overrides for ACP projection (for example usage_update, available_commands_update).",
   "acp.runtime.ttlMinutes": "Idle runtime TTL in minutes for ACP session workers before eligible cleanup.",
   "acp.logins":
-    "By harness id, the Vault reference (vault:{id}) of the token a harness that signs in with one (GitHub Copilot CLI, Gemini CLI) is given on its own sign-in. Operator-only: set with harness_setup from a turn the operator drives.",
+    "Retired and unread: harnesses that once signed in with a Vault token (GitHub Copilot CLI, Gemini CLI) now run through Arc's endpoint on an account from their list. Kept so an older config still loads.",
   "acp.runtime.installCommand":
     "Optional operator install/setup command shown by `/acp install` and `/acp doctor` when ACP backend wiring is missing.",
   "agents.list.*.skills": "Optional allowlist of skills for this agent (omit = all skills; empty = no skills).",

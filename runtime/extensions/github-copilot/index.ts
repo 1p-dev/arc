@@ -1,10 +1,10 @@
 import { ensureAuthProfileStore, listProfilesForProvider } from "player-one/plugin-sdk/agent-runtime";
 import { definePluginEntry, type ProviderAuthContext } from "player-one/plugin-sdk/plugin-entry";
-import { coerceSecretRef } from "player-one/plugin-sdk/provider-auth";
+import { coerceSecretRef, createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
 import { githubCopilotLoginCommand } from "player-one/plugin-sdk/provider-auth-login";
+import { COPILOT_DEFAULT_API_BASE_URL, resolveCopilotApiBase } from "player-one/plugin-sdk/provider-github-copilot";
 import { curatedDefaultModelRef, curatedModelDefinitionsForProvider } from "player-one/plugin-sdk/provider-models";
-import { applyCopilotCompletionsCompat, PROVIDER_ID } from "./models.js";
-import { DEFAULT_COPILOT_API_BASE_URL, resolveCopilotApiToken } from "./token.js";
+import { PROVIDER_ID } from "./models.js";
 import { fetchCopilotUsage } from "./usage.js";
 
 const COPILOT_ENV_VARS = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"];
@@ -25,6 +25,12 @@ function resolveFirstGithubToken(params: { agentDir?: string; env: NodeJS.Proces
 
   const profileId = listProfilesForProvider(authStore, PROVIDER_ID)[0];
   const profile = profileId ? authStore.profiles[profileId] : undefined;
+  // A token pasted on Accounts is stored as a key held in the Vault, which this synchronous read cannot open: the
+  // catalog then names an individual plan's host, and each dispatch asks GitHub for the account's own
+  // (`prepareRuntimeAuth`).
+  if (profile?.type === "api_key") {
+    return { githubToken: profile.key?.trim() ?? "", hasProfile }; // secret-scan-ok: runtime value, no literal
+  }
   if (profile?.type !== "token") {
     return { githubToken: "", hasProfile };
   }
@@ -101,6 +107,26 @@ export default definePluginEntry({
           kind: "device_code",
           run: async (ctx) => await runGitHubCopilotAuth(ctx),
         },
+        // The way Accounts connects it: a fine-grained token with the Copilot Requests permission, pasted and kept in
+        // the Vault like any key (lane O, 22 Nov 2026). Copilot CLI takes the same token.
+        createProviderApiKeyAuthMethod({
+          providerId: PROVIDER_ID,
+          methodId: "token",
+          label: "GitHub token",
+          hint: "A fine-grained token with the Copilot Requests permission",
+          optionKey: "githubCopilotToken",
+          flagName: "--github-copilot-token",
+          envVar: "COPILOT_GITHUB_TOKEN",
+          promptMessage: "Enter a GitHub fine-grained token with the Copilot Requests permission",
+          expectedProviders: [PROVIDER_ID],
+          wizard: {
+            choiceId: "github-copilot-token",
+            choiceLabel: "GitHub Copilot token",
+            groupId: "copilot",
+            groupLabel: "Copilot",
+            groupHint: "A GitHub token",
+          },
+        }),
       ],
       // A GitHub Copilot account is in GitHub Copilot CLI's own account pool by itself, as a Claude sign-in is in Claude
       // Code's: a Copilot CLI session on Arc's account then runs on it through Arc's endpoint (lane M, 22 Nov 2026).
@@ -123,16 +149,12 @@ export default definePluginEntry({
           if (!hasProfile && !githubToken) {
             return null;
           }
-          let baseUrl = DEFAULT_COPILOT_API_BASE_URL;
+          let baseUrl = COPILOT_DEFAULT_API_BASE_URL;
           if (githubToken) {
             try {
-              const token = await resolveCopilotApiToken({
-                githubToken,
-                env: ctx.env,
-              });
-              baseUrl = token.baseUrl;
+              baseUrl = (await resolveCopilotApiBase({ githubToken })).baseUrl;
             } catch {
-              baseUrl = DEFAULT_COPILOT_API_BASE_URL;
+              baseUrl = COPILOT_DEFAULT_API_BASE_URL;
             }
           }
           // The models are the catalogue's github-copilot rows. An id the
@@ -145,20 +167,20 @@ export default definePluginEntry({
           };
         },
       },
-      normalizeResolvedModel: ({ model }) => applyCopilotCompletionsCompat(model),
       capabilities: {
         dropThinkingBlockModelHints: ["claude"],
       },
+      // The GitHub token is the bearer, unchanged, at the host GitHub names for the account, which the read also
+      // remembers for the dispatch seam and refreshes the account's paid-extra answer from (core's
+      // providers/github-copilot-host.ts). Its integration header and Chat Completions compat are the seam's, on every
+      // path (providers/provider-dispatch.ts).
       prepareRuntimeAuth: async (ctx) => {
-        const token = await resolveCopilotApiToken({
+        const resolved = await resolveCopilotApiBase({
           githubToken: ctx.apiKey,
-          env: ctx.env,
+          ...(ctx.profileId ? { profileId: ctx.profileId } : {}),
+          ...(ctx.agentDir ? { agentDir: ctx.agentDir } : {}),
         });
-        return {
-          apiKey: token.token,
-          baseUrl: token.baseUrl,
-          expiresAt: token.expiresAt,
-        };
+        return { apiKey: resolved.token, baseUrl: resolved.baseUrl }; // secret-scan-ok: runtime value, no literal
       },
       resolveUsageAuth: async (ctx) => await ctx.resolveOAuthToken(),
       fetchUsageSnapshot: async (ctx) => await fetchCopilotUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),

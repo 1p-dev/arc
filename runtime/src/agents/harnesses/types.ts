@@ -5,6 +5,8 @@ export type EndpointSettingsInput = {
   baseUrl: string;
   token: string;
   models?: HarnessEndpointModels;
+  /** The agent whose session it is (the session key's), for a harness that keeps a home per agent (Gemini CLI). */
+  agentId?: string;
 };
 
 /**
@@ -23,7 +25,7 @@ export type HarnessBehaviour = {
   endpoint?: {
     /** The variables it reads its endpoint, key and model from, its settings home being `home`. */
     environment: (params: EndpointSettingsInput, home: EndpointSettingsHome) => Record<string, string>;
-    /** The folder in its root its settings go in, for a harness that keeps them apart (by provider). */
+    /** The folder in its root its settings go in, for a harness that keeps them apart (by provider, or by agent). */
     part?: (params: EndpointSettingsInput) => string | undefined;
     /**
      * What it reads from its own settings home, written there before it starts, wherever it runs; names paths in
@@ -33,9 +35,4 @@ export type HarnessBehaviour = {
   };
   /** Readies its own login, for a session that does not go through the endpoint. Must not throw. */
   ownLogin?: () => Promise<void>;
-  /**
-   * The variables a session on its own login is started with, beside its sign-in (`own-login.ts`): where its home is,
-   * for a harness whose home in the gateway user's home would not survive a redeploy. Holds no secret.
-   */
-  ownLoginEnvironment?: () => Record<string, string>;
 };

@@ -63,10 +63,14 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
   const savedKey = JSON.stringify(draftOf(harness));
   useEffect(() => setDraft(JSON.parse(savedKey) as ModelDraft), [savedKey]);
 
-  const offered = useMemo(() => offeredRefs(draft.account, choices), [draft.account, choices]);
-  // A harness Arc's endpoint does not serve (Gemini CLI) runs on its own sign-in alone: no choice to offer.
+  // A harness with one way to run has no choice to offer: one Arc's endpoint does not serve runs on its own sign-in
+  // alone, and one with no sign-in of its own (GitHub Copilot CLI, Gemini CLI) on Arc's accounts alone, whatever an
+  // older row says.
   const accounts = choices?.accounts?.[harness.id];
   const ownSignInOnly = accounts !== undefined && !accounts.includes("arc");
+  const arcOnly = accounts !== undefined && !accounts.includes("own");
+  const account = arcOnly ? "arc" : draft.account;
+  const offered = useMemo(() => offeredRefs(account, choices), [account, choices]);
   const known = choices !== null;
   const label = (ref: string) => harnessModelLabel(ref, catalogue);
   const notOffered = (ref: string) => known && !offered.includes(ref);
@@ -77,7 +81,7 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
   const automatic = choices?.models.automatic;
   // The levels the default effort may be, for the model the default names, or Automatic's: none known means the
   // harness takes no effort here and the page shows no control (`lib/harness-effort.ts`).
-  const effortLevels = effortLevelsFor(choices?.models, draft.account, draft.model);
+  const effortLevels = effortLevelsFor(choices?.models, account, draft.model);
 
   const apply = async () => {
     if (!gw || !patch) return;
@@ -124,7 +128,7 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
         <div className={ROW}>
           <span className="text-sm font-medium text-foreground">Account</span>
           <div className="space-y-1.5">
-            {ownSignInOnly ? null : (
+            {ownSignInOnly || arcOnly ? null : (
               <SegmentedFilter
                 label="Account"
                 value={draft.account}
@@ -139,7 +143,9 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
             <p id={accountHint} className="text-sm text-muted-foreground">
               {ownSignInOnly
                 ? `Its own sign-in: Arc's accounts cannot serve ${harness.displayName}, so its sessions always use its own.`
-                : draft.account === "arc"
+                : arcOnly
+                  ? `Arc's accounts: ${harness.displayName} has no sign-in of its own here, so its sessions always go through the accounts in its list, or fail saying why. `
+                  : draft.account === "arc"
                   ? `Its sessions go through Arc's own ${harness.displayName} accounts, or fail saying why. `
                   : `Its sessions use ${harness.displayName}'s own sign-in, even when Arc holds an account for it. `}
               {ownSignInOnly ? null : (
@@ -173,7 +179,7 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
             </div>
             {draft.model && notOffered(draft.model) ? (
               <p className="text-sm text-muted-foreground" data-not-offered="default">
-                {draft.account === "arc" ? "Arc's accounts do" : "Its own sign-in does"} not offer {label(draft.model)}.
+                {account === "arc" ? "Arc's accounts do" : "Its own sign-in does"} not offer {label(draft.model)}.
                 Choose another model, or Automatic.
               </p>
             ) : null}
@@ -249,7 +255,7 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
                       <span className="block truncate">{label(ref)}</span>
                       {notOffered(ref) ? (
                         <span className="block text-xs">
-                          {draft.account === "arc" ? "Arc's accounts do" : "Its own sign-in does"} not offer it.
+                          {account === "arc" ? "Arc's accounts do" : "Its own sign-in does"} not offer it.
                         </span>
                       ) : null}
                     </span>

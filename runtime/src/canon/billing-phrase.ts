@@ -42,6 +42,33 @@ export function isBillingPhrase(value: unknown): value is BillingPhrase {
   return typeof value === "string" && (BILLING_PHRASES as readonly string[]).includes(value);
 }
 
+/**
+ * An account's own answer to "does usage past its plan bill", kept as `metadata.paidExtra` on its credential: "on" or
+ * "off", read from the provider when the account is connected (GitHub Copilot's account read says whether paid usage
+ * past the allowance is permitted: a budget the person set, or extra usage their admins allow; lane O, 22 Nov 2026).
+ * "on" makes a plan account's uses "Plan, can cost extra", so they wait for the operator's OK like any use that bills.
+ * Every read of the account before a dispatch refreshes it (`agents/providers/github-copilot-host.ts`).
+ */
+export const PAID_EXTRA_METADATA_KEY = "paidExtra";
+
+/**
+ * The providers whose plan accounts can bill past their allowance and say at connect whether they do. An account of
+ * one with no answer stored (a sign-in made another way, an answer GitHub did not give) is read as one that can,
+ * failing closed (security review of lane O, finding 2).
+ */
+export const PAID_EXTRA_PROVIDERS: readonly string[] = ["github-copilot"];
+
+/** Whether this account's usage past its plan can bill: its stored answer, else whether its provider's plans can. */
+export function credentialDrawsPaidExtra(
+  credential: { provider?: string; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+): boolean {
+  const answer = credential?.metadata?.[PAID_EXTRA_METADATA_KEY];
+  if (answer === "on" || answer === "off") {
+    return answer === "on";
+  }
+  return PAID_EXTRA_PROVIDERS.includes((credential?.provider ?? "").trim().toLowerCase());
+}
+
 /** Whether a row with this phrase can add to a bill. */
 export function phraseCanBill(phrase: BillingPhrase): boolean {
   return phrase === "pay_per_use" || phrase === "plan_can_cost_extra";

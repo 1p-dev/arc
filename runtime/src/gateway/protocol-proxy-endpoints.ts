@@ -14,10 +14,10 @@
  * what a client depending on the protocol's full feature set needs.
  */
 
-export type ProtocolProxyId = "openai" | "anthropic" | "anthropic-any";
+export type ProtocolProxyId = "openai" | "anthropic" | "anthropic-any" | "google";
 
-/** The protocol a caller speaks to an endpoint. */
-export type ProtocolProxyWire = "openai" | "anthropic";
+/** The protocol a caller speaks to an endpoint: `google` is the Gemini API's own (`generateContent`). */
+export type ProtocolProxyWire = "openai" | "anthropic" | "google";
 
 export type ProtocolProxyEndpoint = {
   id: ProtocolProxyId;
@@ -27,8 +27,9 @@ export type ProtocolProxyEndpoint = {
   wire: ProtocolProxyWire;
   /**
    * Whether model families other than this wire's own are accepted, by
-   * translating in both directions. False means Anthropic models only, with
-   * the body and the protocol headers forwarded upstream untouched.
+   * translating in both directions. False means the wire's own family only
+   * (Anthropic's models, or Google's), with the body forwarded upstream
+   * untouched.
    */
   translate: boolean;
   /**
@@ -46,10 +47,19 @@ export type ProtocolProxyEndpoint = {
   messagesPath?: string;
   /** Full path of the Anthropic token-counting route. */
   countTokensPath?: string;
-  /** Full path of the model-listing route. */
+  /**
+   * Full path of the model-listing route. On the Gemini wire a model's own calls are under it too:
+   * `<modelsPath>/<model>:generateContent` (`protocol-proxy-google-path.ts`).
+   */
   modelsPath: string;
   /** API key scope (api-keys-store.ts) required to call this endpoint. */
   scope: "completions";
+  /**
+   * Who may call it, when not every key with the scope: `own-harness` is a harness session's key whose harness speaks
+   * this surface (its definition's `endpoint.surface`, `canon/harnesses/`), and no other key. Such an endpoint serves
+   * Arc's own harnesses, not external apps, so Admin > LLM Endpoints does not list it (`endpoints.list`).
+   */
+  callers?: "own-harness";
 };
 
 export const PROTOCOL_PROXY_ENDPOINTS: readonly ProtocolProxyEndpoint[] = [
@@ -89,6 +99,20 @@ export const PROTOCOL_PROXY_ENDPOINTS: readonly ProtocolProxyEndpoint[] = [
     countTokensPath: "/proxy/anthropic-any/v1/messages/count_tokens",
     modelsPath: "/proxy/anthropic-any/v1/models",
     scope: "completions",
+  },
+  {
+    // Gemini CLI's wire (Frank, 22 Nov 2026: every harness talks only to Arc's endpoint, so no key enters its
+    // process). Its Gemini SDK appends `/v1beta/models/<model>:<method>` to `GOOGLE_GEMINI_BASE_URL`, so the base
+    // path stops short of the version as the Anthropic one does. Google models only, forwarded untouched to the
+    // Gemini API (`protocol-proxy-google.ts`).
+    id: "google",
+    label: "Gemini API (Gemini CLI)",
+    wire: "google",
+    translate: false,
+    basePath: "/proxy/google",
+    modelsPath: "/proxy/google/v1beta/models",
+    scope: "completions",
+    callers: "own-harness",
   },
 ] as const;
 

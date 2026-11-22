@@ -79,8 +79,6 @@ function makeRuntime(definitions: Record<string, HarnessDefinition>): ArcHarness
   return new ArcHarnessRuntime({
     definitionOf: (agent) => (agent ? definitions[agent] : undefined),
     prepareOwnLogin: async () => {},
-    // A harness that signs in with a Vault token (Copilot CLI) is given none here: its own sign-in is not under test.
-    ownLogin: async () => ({ ok: true, env: {} }),
     sharedProcessCwd: () => dir,
     sockets: new ArcMcpRelaySockets({ tmpDir: () => dir }),
     relayDeps,

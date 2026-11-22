@@ -2,7 +2,7 @@ import { accountKindForCredential } from "../../agents/account-plan-predicate.js
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { autoHasRoutableChoice } from "../../agents/auto-model/available.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
-import { accountKindServingKind } from "../../agents/model-billing.js";
+import { accountKindServingKind, providerDrawsPaidExtra } from "../../agents/model-billing.js";
 import { getKnownProvider } from "../../agents/providers/known-providers.js";
 import { connectionReasonOf, providerAccessStatus } from "../../agents/providers/provider-access.js";
 import { getProvider } from "../../agents/providers/store.js";
@@ -181,6 +181,8 @@ export type PurposeProvider = {
    * provider the catalogue has no file for.
    */
   accountKind?: AccountKind;
+  /** An account serving this use can bill past its plan, so a plan's row reads "Plan, can cost extra". */
+  chargedApart?: true;
 };
 
 export type PurposeAnswer = {
@@ -243,6 +245,8 @@ export type ModelPurposesDeps = {
   /** The provider's account kind from its stored accounts (agents/model-billing.ts). Absent: none is known. */
   /** The kind of the accounts of `provider` that serve `kind` (the use a row is listed for), not its best account. */
   accountKind?: (provider: string, kind: RoutingKind) => AccountKind | undefined;
+  /** Whether an account of the provider serving the kind can bill past its plan (`model-billing.ts`). */
+  chargedApart?: (provider: string, kind: RoutingKind) => boolean;
   webSearchProviders: (cfg: PlayerOneConfig) => ReturnType<typeof listWebSearchProviders>;
   /** The Web Search lists' order (kind resolver). Absent: read from the stores. */
   webSearchOrder?: (cfg: PlayerOneConfig, providers: ReturnType<typeof listWebSearchProviders>) => KindOrder;
@@ -308,6 +312,13 @@ function productionDeps(): ModelPurposesDeps {
         return accountKindServingKind(provider, kind);
       } catch {
         return undefined;
+      }
+    },
+    chargedApart: (provider, kind) => {
+      try {
+        return providerDrawsPaidExtra(provider, kind);
+      } catch {
+        return false;
       }
     },
     webSearchProviders: (config) => listWebSearchProviders({ config }),
@@ -531,7 +542,10 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const voiceCalls = { calls: deps.voiceProviders(), fastVoice: deps.voiceProviders("realtime-voice") };
   // The kind each list shows beside a provider: its own accounts' for a use
   // that runs on them, an API key's for one that reads a key of its own.
-  const accountsKind = (provider: string, kind: RoutingKind) => kindField(deps.accountKind?.(provider, kind));
+  const accountsKind = (provider: string, kind: RoutingKind) => ({
+    ...kindField(deps.accountKind?.(provider, kind)),
+    ...(deps.chargedApart?.(provider, kind) ? { chargedApart: true as const } : {}),
+  });
   const apiKeyKind = (provider: string) => kindField(accountKindForCredential(provider, API_KEY_ACCOUNT));
   const accountFor = (provider: string) =>
     deps.hasProviderAuth(provider) ? { usable: true } : { usable: false, reason: "not-connected" as const };

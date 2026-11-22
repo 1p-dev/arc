@@ -10,6 +10,8 @@
  * operator's yes, never serves a harness here either.
  */
 
+import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { prepareProviderDispatch } from "../../agents/providers/provider-dispatch-prepare.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createAccountWalk } from "../protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "../protocol-proxy-carried-credentials.js";
@@ -42,6 +44,21 @@ export async function servedFromHarnessList(params: {
     throw new ProtocolRequestError(
       503,
       `No account in this harness's list can serve ${resolved.model.provider} models now. Add one on Admin, Harnesses.`,
+    );
+  }
+  // What the provider needs read for the account the list chose, as resolution read it for the one it found (GitHub
+  // Copilot: that account's API host; re-review of lane O, E).
+  try {
+    await prepareProviderDispatch({
+      provider: resolved.model.provider,
+      apiKey: account.apiKey, // secret-scan-ok -- the walk's credential, read for its host, never logged
+      profileId: account.profileId,
+      agentDir: resolvePlayerOneCodingAgentDir(),
+    });
+  } catch {
+    throw new ProtocolRequestError(
+      503,
+      `The ${resolved.model.provider} account this harness's list chose was refused by the provider. Connect it again on Admin, Accounts.`,
     );
   }
   return { ...resolved, apiKey: account.apiKey, profileId: account.profileId }; // secret-scan-ok -- the walk's credential going into the call, never logged

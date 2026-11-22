@@ -21,6 +21,7 @@ import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { harnessProviderOf } from "../../agents/harness-model.js";
+import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { pluginFamilyReader, readHarnessPoolList } from "./list-store.js";
 import { type HarnessFamilyReader, type HarnessListedAccount, usableListedAccounts } from "./list.js";
@@ -62,10 +63,14 @@ export function harnessPoolRoutingAccount(params: {
   // A listed entry that bills is usable only with the operator's yes for it as it bills now (`needsOk` is left out).
   const listed = usableListedAccounts(list, provider);
   // The harness's own provider is its family whatever its plugin answers: a plugin that cannot be read names no family,
-  // and that must not let a key that bills start Claude Code or Codex on their own family's model.
+  // and that must not let a key that bills start Claude Code or Codex on their own family's model. A harness with no
+  // sign-in of its own in Arc (GitHub Copilot CLI, Gemini CLI) has no free login to keep, so an account that bills and
+  // is in its list with the operator's yes routes it on its own family's model too (lane O, 22 Nov 2026).
+  const keepsOwnLogin = harnessDefinitionOf(params.harness)?.login.kind !== "none";
   const ownFamily =
-    harnessProviderOf(params.harness) === provider ||
-    (params.familyHarnessesOf ?? pluginFamilyReader(params.cfg))(provider).includes(params.harness);
+    keepsOwnLogin &&
+    (harnessProviderOf(params.harness) === provider ||
+      (params.familyHarnessesOf ?? pluginFamilyReader(params.cfg))(provider).includes(params.harness));
   return readPoolStanding({ store, provider, cfg: params.cfg, now, listed }).accounts.some(
     (account) => !account.canBill || !ownFamily,
   )

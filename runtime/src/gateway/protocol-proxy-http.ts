@@ -2,10 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { isWireHeaderName } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { GatewayHttpProxyConfig } from "../config/types.gateway.js";
-import { anthropicErrorBody } from "./anthropic-wire.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
-import { sendJson } from "./http-common.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
 import {
   handleProtocolProxyAnthropicCountTokensRequest,
@@ -21,11 +19,16 @@ import {
   type ProtocolProxyEndpoint,
   type ProtocolProxyWire,
 } from "./protocol-proxy-endpoints.js";
+import { handleProtocolProxyGoogleModelsRequest } from "./protocol-proxy-google-models.js";
+import { type GeminiCall, parseGeminiCall } from "./protocol-proxy-google-path.js";
+import { handleProtocolProxyGoogleRequest } from "./protocol-proxy-google.js";
+import { sendProtocolError } from "./protocol-proxy-http-errors.js";
 import {
   handleProtocolProxyChatRequest,
   handleProtocolProxyModelsRequest,
   handleProtocolProxyResponsesRequest,
 } from "./protocol-proxy-openai.js";
+import { keyMayCallSurface } from "./protocol-proxy-surface-callers.js";
 
 // Public raw-inference boundary. Scoped authentication stays here; model
 // transport is handled directly by immutable Pi adapters, never by a Player One
@@ -49,57 +52,6 @@ export type ProtocolProxyHttpOptions = {
 
 const DEFAULT_PROXY_MAX_BODY_BYTES = 20 * 1024 * 1024;
 
-function openAiErrorTypeForStatus(status: number): string {
-  switch (status) {
-    case 400:
-    case 401:
-    case 405:
-    case 413:
-      return "invalid_request_error";
-    case 403:
-      return "permission_error";
-    case 404:
-      return "not_found_error";
-    case 429:
-      return "rate_limit_error";
-    case 503:
-      return "overloaded_error";
-    default:
-      return "api_error";
-  }
-}
-
-/**
- * A wrapper-level failure, in the protocol the caller speaks.
- *
- * A caller that reached the wrong path, or presented no key, has not got far
- * enough for a handler to answer, so the shaping happens here -- and it must
- * follow the endpoint, because an Anthropic client parsing an OpenAI error
- * envelope sees an unrecognised body and reports nothing useful. `wire` is
- * absent only before an endpoint has been matched at all.
- */
-function sendProtocolError(
-  res: ServerResponse,
-  status: number,
-  message: string,
-  opts?: { retryAfterMs?: number; wire?: ProtocolProxyWire },
-): void {
-  if (res.headersSent || res.destroyed) {
-    res.destroy();
-    return;
-  }
-  if (opts?.retryAfterMs && opts.retryAfterMs > 0) {
-    res.setHeader("Retry-After", String(Math.ceil(opts.retryAfterMs / 1000)));
-  }
-  if (opts?.wire === "anthropic") {
-    sendJson(res, status, anthropicErrorBody(status, message));
-    return;
-  }
-  sendJson(res, status, {
-    error: { message, type: openAiErrorTypeForStatus(status) },
-  });
-}
-
 type ProtocolProxyAuthorization = Readonly<{
   apiKeyId: string;
   apiKeyName: string;
@@ -118,7 +70,8 @@ async function authorizeProtocolProxyRequestOrReply(params: {
 }): Promise<ProtocolProxyAuthorization | undefined> {
   const { req, res, rateLimiter } = params;
   const bearer = getBearerToken(req);
-  const headerKey = getHeader(req, "x-api-key")?.trim();
+  // Each wire's own key header: Gemini's SDK sends its key in `x-goog-api-key`, the others in `x-api-key`.
+  const headerKey = getHeader(req, params.wire === "google" ? "x-goog-api-key" : "x-api-key")?.trim();
   const presented = bearer ?? (headerKey || undefined);
   const authResult = await authorizeHttpGatewayConnect({
     auth: params.auth,
@@ -167,7 +120,9 @@ export async function handleProtocolProxyHttpRequest(
     return false;
   }
 
-  const route = routeForPath(endpoint, pathname);
+  const gemini: GeminiCall | undefined =
+    endpoint.wire === "google" ? parseGeminiCall(endpoint.modelsPath, pathname) : undefined;
+  const route = gemini ? "gemini" : routeForPath(endpoint, pathname);
   const { wire } = endpoint;
   if (!route) {
     sendProtocolError(res, 404, `Unknown ${endpoint.label} endpoint path "${pathname}".`, { wire });
@@ -181,11 +136,16 @@ export async function handleProtocolProxyHttpRequest(
     return true;
   }
 
+  // An endpoint that names its callers takes only those, on whichever listener it is reached.
+  const listenerAccepts = opts.acceptApiKey;
+  const admits = endpoint.callers
+    ? (apiKeyId: string) => (listenerAccepts?.(apiKeyId) ?? true) && keyMayCallSurface(endpoint, apiKeyId)
+    : listenerAccepts;
   const authorization = await authorizeProtocolProxyRequestOrReply({
     req,
     res,
     auth: opts.auth,
-    acceptApiKey: opts.acceptApiKey, // secret-scan-ok: a predicate over key ids, not a key
+    acceptApiKey: admits, // secret-scan-ok: a predicate over key ids, not a key
     wire,
     trustedProxies: opts.trustedProxies,
     allowRealIpFallback: opts.allowRealIpFallback,
@@ -205,10 +165,14 @@ export async function handleProtocolProxyHttpRequest(
 
   if (route === "models") {
     try {
+      // The calling key: a harness session's is listed the providers kept to harnesses.
+      const apiKey = { id: authorization.apiKeyId };
       if (wire === "anthropic") {
-        await handleProtocolProxyAnthropicModelsRequest(res, { cfg: opts.cfg, endpoint });
+        await handleProtocolProxyAnthropicModelsRequest(res, { cfg: opts.cfg, endpoint, apiKey });
+      } else if (wire === "google") {
+        await handleProtocolProxyGoogleModelsRequest(res, { cfg: opts.cfg });
       } else {
-        await handleProtocolProxyModelsRequest(res, { cfg: opts.cfg });
+        await handleProtocolProxyModelsRequest(res, { cfg: opts.cfg, apiKey });
       }
     } catch {
       sendProtocolError(res, 503, "Model catalogue is temporarily unavailable.", { wire });
@@ -228,6 +192,12 @@ export async function handleProtocolProxyHttpRequest(
     },
   };
   switch (route) {
+    case "gemini":
+      if (gemini) {
+        const alt = new URL(req.url ?? "/", "http://localhost").searchParams.get("alt");
+        await handleProtocolProxyGoogleRequest(req, res, { ...rawOptions, call: gemini, alt });
+      }
+      return true;
     case "responses":
       await handleProtocolProxyResponsesRequest(req, res, rawOptions);
       return true;
@@ -251,7 +221,7 @@ export async function handleProtocolProxyHttpRequest(
   }
 }
 
-type ProtocolProxyRoute = "completions" | "responses" | "messages" | "count_tokens" | "models";
+type ProtocolProxyRoute = "completions" | "responses" | "messages" | "count_tokens" | "models" | "gemini";
 
 /**
  * Which of an endpoint's routes a path is, if any.

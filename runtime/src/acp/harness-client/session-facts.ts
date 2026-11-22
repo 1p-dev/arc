@@ -15,6 +15,7 @@ import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
 import { PROTOCOL_PROXY_ENDPOINTS } from "../../gateway/protocol-proxy-endpoints.js";
 import { readHarnessSessionMcpAccess } from "../../mcp-server/harness-session/credential.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import {
   harnessSessionGoesThroughEndpoint,
   readHarnessSessionEndpointAccess,
@@ -85,6 +86,7 @@ export function readHarnessSessionFacts(params: {
     access && params.remote ? { ...access, endpoints: params.remote.endpoints ?? {} } : access,
     // And its settings home is Arc's folder for it there.
     params.remote ? remoteEndpointRoot(params.remote.harnessesRoot, params.definition.id) : undefined,
+    resolveAgentIdFromSessionKey(params.sessionKey),
   );
   const keyFiles = Object.entries(params.remote?.keyFiles ?? readHarnessKeyFileEnvironment(params.sessionKey)).filter(
     ([name]) => KEY_FILE_ENV.test(name),

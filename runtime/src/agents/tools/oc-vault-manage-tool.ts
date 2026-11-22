@@ -18,6 +18,7 @@ import {
   scanPlayerOneConfigMigration,
   scanProviderEnvironmentMigration,
 } from "../../vault/migration/registry.js";
+import { operatorOnlyMetadataChange } from "../../vault/provenance.js";
 import { VaultReferenceCheckError } from "../../vault/references.js";
 import {
   getVaultRuntimeStatus,
@@ -76,6 +77,13 @@ function parseCapabilityId(value: unknown): VaultCapabilityId | undefined {
 function capabilityCatalogue(): Array<{ id: VaultCapabilityId; label: string }> {
   return VAULT_CAPABILITIES.map((id) => ({ id, label: VAULT_CAPABILITY_LABELS[id] }));
 }
+
+/** The metadata field an operator-only change is in, for the refusal. */
+const OPERATOR_ONLY_FIELDS = {
+  provider: "metadata.provenance.provider",
+  source: "metadata.provenance.sourceType",
+  exposure: "metadata.exposure",
+} as const;
 
 export function createOcVaultManageTool(context: VaultToolContext, dependencies: OcVaultManageDependencies = {}) {
   // The plugin registry probes factories with this reserved identity to index
@@ -325,6 +333,18 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           }
           if (!metadata) {
             return invalidRequest("metadata", "an object of item metadata fields");
+          }
+          // The service sees this tool as the operator, so it holds the operator-only rule itself: an agent never
+          // relabels an item for a provider, says it was typed or linked on Accounts, or changes its exposure
+          // (re-review of lane O, B).
+          const current = await service.getManagedItem(authorization, ref.id);
+          const operatorOnly = operatorOnlyMetadataChange(current.metadata, metadata);
+          if (operatorOnly) {
+            return errorResult("access_denied", {
+              field: OPERATOR_ONLY_FIELDS[operatorOnly],
+              message:
+                "Where a Vault item came from, the provider it is for and whether a model may have read it are set when the operator enters or connects it on Accounts, never by this tool. Nothing was changed.",
+            });
           }
           const item = await service.updateItemMetadata(authorization, ref.id, metadata);
           return jsonResult({ ok: true, item: publicItem(item) });

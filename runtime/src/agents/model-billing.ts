@@ -32,6 +32,7 @@
 import * as fs from "node:fs";
 import { type AccountKind, accountKindOf, impliedBilling, providerAccountKind } from "../canon/account-kind.js";
 import { credentialPlanFacts } from "../canon/account-plan.js";
+import { credentialDrawsPaidExtra } from "../canon/billing-phrase.js";
 import type { RoutingKind } from "../canon/routing-kinds.js";
 import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
 import { kindsServedByAccount } from "../catalog/provider-offers.js";
@@ -141,6 +142,25 @@ export function accountKindServingKind(provider: string, kind: RoutingKind): Acc
         serving.map((credential) => credentialPlanFacts(credential)),
       )
     : accountKindOf(facts, credentialPlanFacts({ type: "api_key" } as StoredCredentialShape));
+}
+
+/**
+ * Whether an account of this provider serving the kind can bill past its plan (`canon/billing-phrase.ts`
+ * `credentialDrawsPaidExtra`): what makes a plan's row "Plan, can cost extra" in the model lists, as it does on the
+ * account (security review of lane O, finding 6).
+ */
+export function providerDrawsPaidExtra(provider: string, kind: RoutingKind): boolean {
+  return storedProfilesOf(provider).some(
+    ([, credential]) =>
+      kindsServedByAccount({
+        provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
+        signIn: credential.type === "oauth" || credential.type === "token",
+      }).includes(kind) &&
+      credentialDrawsPaidExtra({
+        provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
+        ...(credential.metadata ? { metadata: credential.metadata } : {}),
+      }),
+  );
 }
 
 /**

@@ -60,8 +60,9 @@ export function isCanonicalLoginHarness(id: HarnessId): id is CanonicalLoginHarn
 }
 
 /**
- * The harnesses whose sessions can go through Arc's endpoint (those with an `endpoint`), in the canon's order: the
- * ones Admin > Harnesses always has a tab for, each with its own account pool.
+ * The harnesses whose sessions can go through Arc's endpoint (those with an `endpoint`; a harness with no sign-in of
+ * its own runs only there), in the canon's order: the ones Admin > Harnesses always has a tab for, each with its own
+ * account pool.
  */
 export const ENDPOINT_HARNESS_IDS: readonly HarnessId[] = HARNESS_IDS.filter((id) => HARNESSES[id].endpoint);
 
@@ -105,6 +106,11 @@ export function harnessDefinition(id: HarnessId): HarnessDefinition {
 export function harnessDefinitionOf(value: string | undefined): HarnessDefinition | undefined {
   const id = harnessIdOf(value);
   return id ? HARNESSES[id] : undefined;
+}
+
+/** Whether a harness has a sign-in of its own at all; one with none runs only through Arc's endpoint (`login.kind`). */
+export function harnessHasOwnLogin(id: HarnessId): boolean {
+  return HARNESSES[id].login.kind !== "none";
 }
 
 /**
