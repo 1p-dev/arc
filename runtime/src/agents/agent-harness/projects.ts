@@ -10,11 +10,21 @@
  *
  * PLAIN MEMBERSHIP, NO MORE. The link is an ordinary one with `use` access,
  * as any member's is (`linkEntity`), never `manage`. Being in a project gives
- * a harness agent the project's shared Workspaces and Memory Spaces, and a
- * place on its roster; it gives no Vault grant (a project-wide or all-agents
- * grant never reaches a harness, `vault/policy.ts`), no team place
- * (`teams/eligibility.ts`), and changes nobody's right to start or message it
- * (`agents/harness-permissions/`). Harness agents people make are not joined.
+ * a harness agent the project's shared Workspaces and Memory Spaces through
+ * Arc's MCP tools, which enforce their access (Frank, 22 Nov 2026, on review
+ * M2: "yes (but they'd get it via MCP)"), a place on its roster,
+ * and a read of its connections and Fold sources. It does not let it change
+ * them: `context_connections` and `fold_sources` let a harness agent change a
+ * project only through a `manage` link (`agents/harness-permissions/projects.ts`,
+ * security review H1; for an ordinary agent, membership alone is that right).
+ * It gives no Vault grant (a project-wide or all-agents grant never reaches a
+ * harness, `vault/policy.ts`), no team place (`teams/eligibility.ts`), and
+ * changes nobody's right to start or message it (`agents/harness-permissions/`).
+ * Harness agents people make are not joined.
+ *
+ * A KNOWN LIMIT. On Arc's own installation no sandbox runs, so a harness's own
+ * shell can reach the folders inside the container directly, whatever its
+ * membership; the access above is what Arc's tools give it.
  */
 
 import { linkEntity, listProjects, listProjectsForEntity } from "../../projects/store.js";

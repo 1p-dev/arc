@@ -22,10 +22,10 @@
  */
 
 import {
-  pinHarnessHomeSync,
   readHarnessHomeFileSync,
   removeHarnessHomeFileIfUnchangedSync,
-} from "../agents/agent-harness/home.js";
+  visitHarnessHomesSync,
+} from "../agents/agent-harness/home-files.js";
 import { harnessAgentHome } from "../agents/agent-harness/start-target.js";
 import { listAgentHarnesses } from "../agents/agent-harness/store.js";
 import {
@@ -49,28 +49,21 @@ function readPrepared(context: PlayerOneMigrationContext): SeededFiles | undefin
   return value && typeof value === "object" && Array.isArray(value.files) ? value : undefined;
 }
 
-/** Every harness home's file still as Arc seeded it, as `agent/file`, removed when `remove` is set. */
-function seededCopies(prepared: SeededFiles, remove: boolean): string[] {
+/** Every harness home's file still as Arc seeded it, as `agent/file`, removed when `remove` is set; and the homes skipped. */
+function seededCopies(prepared: SeededFiles, remove: boolean): { found: string[]; skipped: string[] } {
   const found: string[] = [];
-  for (const row of listAgentHarnesses()) {
-    const pinned = pinHarnessHomeSync(harnessAgentHome(row.agentId));
-    if (!pinned) {
-      continue;
-    }
-    try {
-      for (const file of prepared.files) {
-        const seeded = remove
-          ? removeHarnessHomeFileIfUnchangedSync(pinned, file.name, file.content)
-          : Boolean(readHarnessHomeFileSync(pinned, file.name)?.equals(Buffer.from(file.content, "utf8")));
-        if (seeded) {
-          found.push(`${row.agentId}/${file.name}`);
-        }
+  const homes = listAgentHarnesses().map((row) => ({ agentId: row.agentId, home: harnessAgentHome(row.agentId) }));
+  const skipped = visitHarnessHomesSync(homes, (agentId, pinned) => {
+    for (const file of prepared.files) {
+      const seeded = remove
+        ? removeHarnessHomeFileIfUnchangedSync(pinned, file.name, file.content)
+        : Boolean(readHarnessHomeFileSync(pinned, file.name)?.equals(Buffer.from(file.content, "utf8")));
+      if (seeded) {
+        found.push(`${agentId}/${file.name}`);
       }
-    } finally {
-      pinned.close();
     }
-  }
-  return found;
+  });
+  return { found, skipped };
 }
 
 export function createHarnessHomeWorkspaceFilesMigration(
@@ -95,14 +88,19 @@ export function createHarnessHomeWorkspaceFilesMigration(
       if (!prepared) {
         throw new Error("not prepared: the seeded templates were not read on this boot");
       }
-      const removed = seededCopies(prepared, true);
+      const { found: removed, skipped } = seededCopies(prepared, true);
+      if (skipped.length > 0) {
+        context.log.warn(
+          `evt=${HARNESS_HOME_WORKSPACE_FILES_EVENT}_skipped homes=${skipped.join(",")}: a home that is a link or lies outside the workspaces folder was left alone`,
+        );
+      }
       context.log.info(
         `evt=${HARNESS_HOME_WORKSPACE_FILES_EVENT} removed=${removed.length}${removed.length ? ` (${removed.join(", ")})` : ""}: Arc's workspace files are out of the harness agents' homes`,
       );
     },
     verify: (context) => {
       const prepared = readPrepared(context);
-      return prepared !== undefined && seededCopies(prepared, false).length === 0;
+      return prepared !== undefined && seededCopies(prepared, false).found.length === 0;
     },
   };
 }
