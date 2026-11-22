@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 /**
  * harness_setup readies a coding harness for Arc's own ACP client, which is part of the gateway: it turns the acp
- * block on, clears what the retired acpx plugin left, and needs no restart. It replaced oc_acpx_setup, which had to
+ * block on, leaves what the retired acpx plugin left to the boot's migration, and needs no restart. It replaced oc_acpx_setup, which had to
  * wait for a restart that loaded the acpx plugin (#541).
  */
 
@@ -89,11 +89,11 @@ async function run(agent: string, extra: Record<string, unknown> = {}): Promise<
 }
 
 describe("harness_setup", () => {
-  it("turns the acp block on, keeps who may drive it, and clears the retired acpx plugin's entries", async () => {
+  it("turns the acp block on, keeps who may drive it, and leaves what the retired acpx plugin left to the boot's migration", async () => {
     const result = await run("claude");
     expect(result.status).toBe("ok");
     expect(written.config?.acp).toEqual({ allowedAgents: ["claude"], enabled: true, dispatch: { enabled: true } });
-    expect(written.config?.plugins).toEqual({ allow: ["discord"], entries: { discord: {} } });
+    expect(written.config?.plugins).toEqual({ allow: ["discord", "acpx"], entries: { acpx: { enabled: true, config: { permissionMode: "approve-all" } }, discord: {} } });
     expect(result.nextStep).toMatch(/^Ready/);
     expect(result.adapter).toContain("@agentclientprotocol/claude-agent-acp@");
   });

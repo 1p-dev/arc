@@ -15,8 +15,21 @@ export type LegacyConfigRule = {
    * which would otherwise keep a key the loaded config never had. A config is
    * never refused for a key this build retired (operator, 2026-11-14: a stored
    * `judgementModel` must not stop an upgraded instance from loading its config).
+   * It takes out only whole keys, each named in what it returns: anything else
+   * it changed would be hidden from every write, the boot's included.
    */
   acceptOnLoad?: (root: Record<string, unknown>) => string[][];
+  /**
+   * A retired value that is not a key of its own, such as a name in a list:
+   * validation accepts the config with the value as stored, and the loaded
+   * config keeps it. Every write diffs its candidate against the loaded config
+   * and merges onto the file, so a value the loaded copy left out would be
+   * invisible to the boot's legacy migration and to any write that removes it,
+   * and a list has no path to unset without losing the names beside it (the
+   * retired acpx name in `plugins.allow` survived every boot, 22 Nov 2026).
+   * The issue is still reported, so the boot migrates it.
+   */
+  acceptAsStored?: true;
 };
 
 export type LegacyConfigMigration = {

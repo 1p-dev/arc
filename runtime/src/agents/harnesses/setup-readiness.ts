@@ -80,7 +80,10 @@ function cliCheck(harness: HarnessDefinition, cli: HarnessCliState): HarnessSetu
       id: "cli",
       ok: false,
       says: cli.error,
-      fix: { by: "agent", step: `Run harness_setup again; if npm fails the same way, report its words to the operator.` },
+      fix: {
+        by: "agent",
+        step: `Run harness_setup again; if npm fails the same way, report its words to the operator.`,
+      },
     };
   }
   return {
@@ -149,8 +152,11 @@ export function decideHarnessReadiness(facts: HarnessReadinessFacts): HarnessRea
       : {
           id: "allowed",
           ok: false,
-          says: `acp.allowedAgents names the harnesses this installation allows, and ${harness.id} is not among them.`,
-          fix: { by: "operator", step: `The operator adds ${harness.id} to acp.allowedAgents, or empties it.` },
+          says: `This installation allows only the harnesses its ACP settings name (allowed agents), and ${harness.id} is not one.`,
+          fix: {
+            by: "operator",
+            step: `The operator adds ${harness.id} to the allowed agents in the ACP settings, or empties that list.`,
+          },
         },
     // The account before the agent: an account is the operator's one step, so the agent asks for it first, and a
     // harness agent made once its list holds an account is given the first model that account serves.

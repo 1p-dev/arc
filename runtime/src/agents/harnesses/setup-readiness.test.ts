@@ -66,7 +66,11 @@ const failing = (result: ReturnType<typeof decide>) => result.checks.find((check
 describe("a harness agent on Arc's account", () => {
   it("is ready when a start would route through Arc on a served model", () => {
     const result = decide("claude", {
-      arc: arc({ provider: "anthropic", model: "anthropic/claude-opus-5-5", listed: [plan("anthropic:me", "anthropic")] }),
+      arc: arc({
+        provider: "anthropic",
+        model: "anthropic/claude-opus-5-5",
+        listed: [plan("anthropic:me", "anthropic")],
+      }),
     });
     expect(result.ready).toBe(true);
     expect(result.nextStep).toBeUndefined();
@@ -89,14 +93,14 @@ describe("a harness agent on Arc's account", () => {
     expect(result.nextStep?.step).not.toContain("anthropic:key");
   });
 
-  it("puts another provider's key in its list itself, through the operator's Allow card", () => {
+  it("puts another provider's key in its list itself, through a card the operator approves", () => {
     const result = decide("codex", {
       agent: { row: row("codex", { model: "openai/gpt-6" }) },
       arc: arc({ route: "no-account", provider: "openai", addable: [key("openai:key", "openai")] }),
     });
     expect(result.nextStep).toMatchObject({ by: "agent" });
     expect(result.nextStep?.step).toMatch(/^harness_pools add openai:key for codex/);
-    expect(result.nextStep?.step).toContain("Allow card");
+    expect(result.nextStep?.step).toContain("a card the operator approves");
   });
 
   it("adds a plan account that is connected but not in the list before one that bills", () => {
@@ -114,7 +118,11 @@ describe("a harness agent on Arc's account", () => {
 
   it("asks for the yes on a listed account that needs it, and sends the operator to turn on a parked one", () => {
     const needsOk = decide("codex", {
-      arc: arc({ route: "no-account", provider: "openai", listed: [{ ...plan("openai:key", "openai", "needs-ok"), canBill: true }] }),
+      arc: arc({
+        route: "no-account",
+        provider: "openai",
+        listed: [{ ...plan("openai:key", "openai", "needs-ok"), canBill: true }],
+      }),
     });
     expect(needsOk.nextStep).toMatchObject({ by: "agent" });
     expect(needsOk.nextStep?.step).toContain("harness_pools add openai:key");

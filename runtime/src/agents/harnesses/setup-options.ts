@@ -29,12 +29,12 @@ function familyLine(harness: HarnessDefinition, provider: string): string {
 
 function arcOption(harness: HarnessDefinition): string {
   if (!harness.provider) {
-    return `On Arc's account: it runs through Arc's endpoint on ${LIST}. It has no provider of its own, so its list starts empty: it runs on any account put there, with a model of that account's provider chosen for it; one that bills goes in on the operator's Allow card.`;
+    return `On Arc's account: it runs through Arc's endpoint on ${LIST}. It has no provider of its own, so its list starts empty: it runs on any account put there, with a model of that account's provider chosen for it; one that bills goes in once the operator approves it on a card.`;
   }
   // The strict Anthropic surface serves Anthropic's models alone; the OpenAI surface serves any provider's.
   const others =
     harness.endpoint?.surface === "openai"
-      ? ` Another provider's account serves it for that provider's models once it is in the list and one of its models is chosen; one that bills goes in on the operator's Allow card.`
+      ? ` Another provider's account serves it for that provider's models once it is in the list and one of its models is chosen; one that bills goes in once the operator approves it on a card.`
       : "";
   return `On Arc's account: it runs through Arc's endpoint on ${LIST}. ${familyLine(harness, harness.provider)}${others}`;
 }
