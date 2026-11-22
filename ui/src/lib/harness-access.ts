@@ -1,6 +1,6 @@
-// Relative, not `@/`: `platform-tests/unit/harness-access.parity.test.ts` imports this file, and its type-check does not
-// resolve the UI's alias.
-import type { HarnessAccess } from "./harness-agents";
+// Relative with its `.ts` extension, not `@/`: `platform-tests/unit/harness-access.parity.test.ts` imports this file,
+// and its type-check (NodeNext) resolves neither the UI's alias nor an extensionless path; both configs allow `.ts`.
+import type { HarnessAccess } from "./harness-agents.ts";
 
 /**
  * What a harness agent may change, as the page says it: one choice in place of the two settings it is stored in
