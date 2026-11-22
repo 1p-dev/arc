@@ -8,6 +8,7 @@ import { openBoundaryFile } from "../infra/boundary-file-read.js";
 import { runCommandWithTimeout } from "../process/exec.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
 import { resolveUserPath } from "../utils.js";
+import { readHarnessAgentState } from "./agent-harness/execution-kind.js";
 import { resolveWorkspaceTemplateDir } from "./workspace-templates.js";
 
 export function resolveDefaultAgentWorkspaceDir(
@@ -113,7 +114,8 @@ function stripFrontMatter(content: string): string {
   return trimmed;
 }
 
-async function loadTemplate(name: string): Promise<string> {
+/** A workspace template as a workspace is seeded with it, front matter removed; cached per process. */
+export async function loadTemplate(name: string): Promise<string> {
   const cached = workspaceTemplateCache.get(name);
   if (cached) {
     return cached;
@@ -408,7 +410,19 @@ export async function ensureAgentWorkspace(params: {
   // path a large seeded AGENTS.md trips Anthropic's "third-party usage"
   // classifier, which bounces the request with a misleading "extra usage / plan
   // limits" 400. Never seed it, whatever the caller passes.
-  if (!params.ensureBootstrapFiles || params.agentId === FALLBACK_AGENT_ID) {
+  //
+  // A harness agent's home is not an Arc agent's workspace either: it holds
+  // what its creation wrote (its AGENTS.md, a ROLE.md) and what people and the
+  // agent put there, and its harness reads only those, through the hand-over
+  // (agents/agent-harness/home.ts). Seeded here, a home with only an AGENTS.md
+  // looked fresh and got main's onboarding playbook (BOOTSTRAP.md) and a
+  // SENTRY.md on its first turn (Frank, 21 Nov 2026). Decided here, from its harness row, for every caller;
+  // a row that cannot be read seeds nothing this turn (review L4).
+  if (
+    !params.ensureBootstrapFiles ||
+    params.agentId === FALLBACK_AGENT_ID ||
+    readHarnessAgentState(params.agentId) !== "ordinary"
+  ) {
     return { dir };
   }
 

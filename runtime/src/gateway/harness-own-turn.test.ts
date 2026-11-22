@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { fixtureModel } from "../../test/helpers/models.js";
+import { withTempHome } from "../../test/helpers/temp-home.js";
 import { HARNESS_PEER_SOURCE_TOOL, harnessOwnTurnLead, recordHarnessOwnTurn } from "./harness-own-turn.js";
 
 /**
@@ -79,5 +81,61 @@ describe("the source a peer's message is written with", () => {
     const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "ui", "src");
     const copy = fs.readFileSync(path.join(ui, "lib", "acp-harness.ts"), "utf8");
     expect(copy).toContain(`export const HARNESS_PEER_SOURCE_TOOL = "${HARNESS_PEER_SOURCE_TOOL}";`);
+  });
+});
+
+// A test instance, 21 Nov 2026: a harness reply's footer read "acp runtime", a placeholder, where its model belongs; a turn
+// the harness started on its own is written by the same writer and names its model the same way.
+describe("the reply rows of a turn a harness started on its own", () => {
+  it("name the model the harness ran it on", async () => {
+    await withTempHome(
+      async (home) => {
+        const storePath = path.join(home, "sessions.json");
+        const sessionKey = "agent:claude:acp:own-model";
+        const entry = {
+          sessionId: "own-model-session",
+          updatedAt: 1,
+          acp: {
+            backend: "arc",
+            agent: "claude",
+            runtimeSessionName: sessionKey,
+            mode: "persistent",
+            state: "idle",
+            lastActivityAt: 1,
+          },
+        };
+        const model = fixtureModel("api-flagship");
+        const turnModel = vi.fn(async () => ({ provider: model.provider, model: model.id }));
+        const sink = recordHarnessOwnTurn(
+          { sessionKey, harness: "claude" },
+          {
+            readEntry: () => ({ cfg: {}, storePath, sessionKey, entry }) as never,
+            trashed: () => false,
+            newRunId: () => "harness-own-turn:model",
+            turnModel,
+          },
+        );
+        sink?.event({ type: "text_delta", text: "All green.", stream: "output" });
+        sink?.event({ type: "done", stopReason: "end_turn" });
+        sink?.end({ reason: "result" });
+        await vi.waitFor(() => {
+          const transcript = fs
+            .readdirSync(home, { recursive: true, encoding: "utf8" })
+            .find((file) => file.endsWith("own-model-session.jsonl"));
+          expect(transcript).toBeDefined();
+          const rows = fs
+            .readFileSync(path.join(home, transcript ?? ""), "utf8")
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => JSON.parse(line) as { message?: { role?: string; provider?: string; model?: string } });
+          expect(rows.find((row) => row.message?.role === "assistant")?.message).toMatchObject({
+            provider: model.provider,
+            model: model.id,
+          });
+        });
+        expect(turnModel).toHaveBeenCalledWith(expect.objectContaining({ sessionKey }));
+      },
+      { prefix: "player-one-own-turn-model-" },
+    );
   });
 });

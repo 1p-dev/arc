@@ -14,6 +14,18 @@
  * without a restart.
  */
 
+/**
+ * The most pixels a picture this module decodes may have: 8192 by 8192, about
+ * 67 million. A face, an icon or a logo needs nothing near it, and a valid PNG
+ * of 16000 by 16000 one-bit pixels is about 30 KB, inside every byte cap an
+ * upload or a peer's picture is held to, yet decodes to a quarter of a billion
+ * pixels. sharp's own ceiling is that (268 million), so the bound is set here,
+ * on every transform that reads bytes from outside (`encodeAvatarWebp`,
+ * `compressMaster`, `sampleRgb`), and a picture past it is refused at its
+ * header, before any pixel is decoded.
+ */
+export const PICTURE_MAX_INPUT_PIXELS = 8192 * 8192;
+
 // Minimal structural type for the bits of sharp we use — avoids a build/types
 // dependency on the sharp package (it's resolved from the gateway at runtime,
 // not installed alongside the plugin).
@@ -23,6 +35,9 @@ interface SharpInstance {
   png(opts?: Record<string, unknown>): SharpInstance;
   webp(opts?: Record<string, unknown>): SharpInstance;
   rotate(): SharpInstance;
+  flatten(opts: Record<string, unknown>): SharpInstance;
+  removeAlpha(): SharpInstance;
+  raw(): SharpInstance;
   toBuffer(): Promise<Buffer>;
 }
 type SharpInput = Buffer | { create: Record<string, unknown> };
@@ -70,16 +85,33 @@ export async function sharpAvailable(): Promise<boolean> {
  */
 export async function encodeAvatarWebp(input: Buffer, maxEdge: number): Promise<Buffer> {
   const sharp = await loadSharp();
-  return sharp(input, { failOn: "none", animated: false })
+  return sharp(input, { failOn: "none", animated: false, limitInputPixels: PICTURE_MAX_INPUT_PIXELS })
     .rotate()
     .resize(maxEdge, maxEdge, { fit: "inside", withoutEnlargement: true })
     .webp({ quality: 90 })
     .toBuffer();
 }
 
+/**
+ * A small look at a picture, to tell whether two pictures are the same one:
+ * the picture turned upright, flattened onto white, and squeezed (aspect
+ * ignored, so one picture at two sizes gives the same look) into `edge` by
+ * `edge` pixels of raw RGB. Throws when the input does not decode.
+ */
+export async function sampleRgb(input: Buffer, edge: number): Promise<Buffer> {
+  const sharp = await loadSharp();
+  return sharp(input, { failOn: "none", animated: false, limitInputPixels: PICTURE_MAX_INPUT_PIXELS })
+    .rotate()
+    .flatten({ background: "#ffffff" })
+    .removeAlpha()
+    .resize(edge, edge, { fit: "fill" })
+    .raw()
+    .toBuffer();
+}
+
 export async function compressMaster(input: Buffer, maxEdge: number): Promise<Buffer> {
   const sharp = await loadSharp();
-  return sharp(input, { failOn: "none", animated: false })
+  return sharp(input, { failOn: "none", animated: false, limitInputPixels: PICTURE_MAX_INPUT_PIXELS })
     .resize(maxEdge, maxEdge, { fit: "inside", withoutEnlargement: true })
     .png({ compressionLevel: 9, palette: true, effort: 7 })
     .toBuffer();

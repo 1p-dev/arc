@@ -1,6 +1,5 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig } from "../../config/config.js";
-import { sessionInputTargetRefusal } from "../../cron/maker-stamp.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
 import { withCronResultsDestination } from "../../cron/results-destination.js";
 import type { CronDelivery, CronJobCreate, CronJobCreatedBy, CronMessageChannel } from "../../cron/types.js";
@@ -12,6 +11,7 @@ import { isSystemEntryKeptInMemory, isTypedSystemEntry, systemEntryLabel } from 
 import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import { isRecord, truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
+import { jobTargetRefusal } from "../harness-permissions/index.js";
 import { resolveAgentNotRoutableRefRefusal, spendAgentNotRoutableRefGrant } from "../model-pin-approval.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { readRunTurnOrigin } from "../turn-origin.js";
@@ -529,18 +529,19 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             // The session that made it, the same way: the one calling this tool,
             // never one the model named, nor null. A `sessionKey` it gives still
             // says where the job runs, and never stands in for its maker
-            // (`cron/maker-stamp.ts`).
+            // (`agents/harness-permissions/job-maker.ts`).
             delete (job as { makerSessionKey?: string }).makerSessionKey;
             if (resolvedSessionKey) {
               (job as { makerSessionKey?: string }).makerSessionKey = resolvedSessionKey;
             }
-            // A timer's callback goes only into the chat setting it, as the `timer`
-            // tool's do; the gateway refuses any other too (the review of lane G, H1).
+            // A job is bound only to the chat setting it, a timer's callback as the
+            // `timer` tool's are; the gateway refuses any other too (the review of
+            // lane G, H1 and N1).
             const asked = job as { payload?: unknown; sessionKey?: unknown; sessionTarget?: unknown };
-            if (isRecord(asked.payload) && asked.payload.kind === "sessionInput") {
-              const targetRefusal = sessionInputTargetRefusal({
+            if (isRecord(asked.payload)) {
+              const targetRefusal = jobTargetRefusal({
                 job: {
-                  payload: { kind: "sessionInput" } as CronJobCreate["payload"],
+                  payload: { kind: asked.payload.kind } as CronJobCreate["payload"],
                   sessionKey: typeof asked.sessionKey === "string" ? asked.sessionKey : undefined,
                   sessionTarget: (typeof asked.sessionTarget === "string"
                     ? asked.sessionTarget
@@ -709,7 +710,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           if (patchModelRefusal) {
             throw new Error(patchModelRefusal.message);
           }
-          // The session making the change, which becomes the maker of a job it reshapes (`cron/maker-stamp.ts`).
+          // The session making the change, which becomes the maker of a job it reshapes (`agents/harness-permissions/job-maker.ts`).
           const { mainKey: updateMainKey, alias: updateAlias } = resolveMainSessionAlias(loadConfig());
           const editorSessionKey = opts?.agentSessionKey
             ? resolveInternalSessionKey({ key: opts.agentSessionKey, alias: updateAlias, mainKey: updateMainKey })

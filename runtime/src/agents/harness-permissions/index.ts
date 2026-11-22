@@ -23,6 +23,9 @@
  *   teammate's message meets a start's guards.
  * - `scheduled.ts`: a scheduled job's turn gives one work only when the job's
  *   maker could start it, and who that maker is (`scheduledJobMaker`).
+ * - `job-maker.ts`: what an edit does to a job's maker stamp
+ *   (`makerStampAfterEdit`, `patchReshapesJob`) and which chats a job may be
+ *   bound to (`jobTargetRefusal`); cron keeps the stamp.
  * - `settings.ts`: what an agent may not widen of what the operator set (the
  *   machine, `computer` reach, read-only, a server that needs a secret), and
  *   which change ends an agent's open sessions (`harnessChangeTightens`).
@@ -36,6 +39,9 @@
  * - `tools.ts`: the tools its session MCP never serves, and as whom it serves
  *   the rest.
  * - `mcp-servers.ts`: who may give it which MCP server.
+ * - `projects.ts`: what being in a project lets it change there: a project's
+ *   knowledge connections and a shared Fold source only through a `manage`
+ *   link (`harnessProjectChangeRefusal`).
  *
  * Every door that asks it:
  *
@@ -71,12 +77,20 @@
  *   `harnessArcMcpReaches`, `isLoopbackMcpUrl`, for what a session's Arc MCP
  *   is and where its credential goes.
  * - `acp/harness-client/runtime.ts`, `agents/agent-harness/hand-over.ts`:
- *   `harnessSessionHasArcMcp`, for what a session is told of Arc's tools.
+ *   `harnessSessionHasArcMcp`, for what a session is told of Arc's tools;
+ *   `agents/acp-restart-relay.ts`, for whether a harness started with a task
+ *   reports for itself.
  * - `mcp-server/harness-session/standing.ts`: the switches and the harness
  *   an agent runs on, at every use of a session's credential.
  * - `mcp-server/tools/session-mcp-servers.ts`, `agents/harness-mcp-own.ts`,
  *   `acp/control-plane/harness-mcp-session.ts`: an agent's own servers.
  * - `vault/access.ts`: `harnessRecipientOf`, as `resolveVaultHarnessId`.
+ * - `gateway/server-methods/cron.ts`, `agents/tools/cron-tool.ts`:
+ *   `jobTargetRefusal`, `makerStampAfterEdit`, `patchReshapesJob`, as a job
+ *   is made or edited.
+ * - `context-connections/default-service.ts`,
+ *   `knowledge/fold-sources/default-service.ts`: `harnessProjectChangeRefusal`,
+ *   which their services ask before every changing action.
  *
  * Enforced by the service that owns the data, and so not here (AGENTS.md: a
  * permission is enforced in the service that owns the data): the Vault's grant
@@ -122,6 +136,7 @@ export {
   resolveAcpDispatchPolicyMessage,
   resolveAcpDispatchPolicyState,
 } from "./policy.js";
+export { jobTargetRefusal, makerStampAfterEdit, patchReshapesJob } from "./job-maker.js";
 export {
   type ScheduledHarnessTurn,
   scheduledHarnessTurnRefusal,
@@ -129,6 +144,7 @@ export {
   scheduledJobMaker,
   type ScheduledMakerDeps,
 } from "./scheduled.js";
+export { harnessProjectChangeRefusal, type HarnessProjectFacts } from "./projects.js";
 export { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "./session.js";
 export {
   harnessChangeTightens,

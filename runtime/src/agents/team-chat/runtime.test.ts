@@ -1140,6 +1140,30 @@ describe("the origin a team-chat message carries", () => {
     expect(delivered(deliverSessionInput)?.input?.inputProvenance).toMatchObject({ origin: "operator" });
   });
 
+  // The review of lane G (d367ebbc29), N1: a scheduled job's run bound to a chat sends under that chat's key, so the
+  // job rides the message (`sessions/turn-scheduled-jobs.ts`) for a coding harness's door to judge its maker.
+  it("carries the scheduled jobs the sending turn descends from, whatever the sender's key", async () => {
+    const thread = openPair();
+    const deliverSessionInput = queued();
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:main",
+          origin: { origin: "operator", passedOn: false, scheduledJobs: ["job-1"] },
+        },
+        config: config(),
+        callGateway: vi.fn() as never,
+      },
+      { deliverSessionInput },
+    );
+    await execute({ action: "send", threadId: thread.threadId, message: "Run the deploy" });
+    expect(delivered(deliverSessionInput)?.input?.inputProvenance).toMatchObject({
+      origin: "operator",
+      scheduledJobs: ["job-1"],
+    });
+  });
+
   it("records on a chat it starts the origin of the turn that started it", async () => {
     const gateway = vi.fn(async (request: { method: string }) => {
       if (request.method === "sessions.create" || request.method === "sessions.patch") {

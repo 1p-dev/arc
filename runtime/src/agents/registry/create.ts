@@ -2,7 +2,7 @@ import { execFile as execFileCb } from "child_process";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { promisify } from "util";
-import { harnessDisplayName, isHarnessId } from "../../canon/harnesses/index.js";
+import { harnessDefinition, harnessDisplayName, type HarnessId, isHarnessId } from "../../canon/harnesses/index.js";
 import { playerOneStatePath, playerOneWorkspaceDir, resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { checkAgentCardEmoji } from "../../flowdown/runtime/agent-card-emoji.js";
@@ -14,7 +14,8 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 import { defaultHarnessCreationDeps } from "../agent-harness/creation-deps.js";
 import { type HarnessCreator, planHarnessCreation } from "../agent-harness/creation.js";
-import { defaultHarnessInstructions, seedHarnessHome } from "../agent-harness/home.js";
+import { DEFAULT_HARNESS_INSTRUCTIONS, seedHarnessHome } from "../agent-harness/home.js";
+import { composeHarnessPicture } from "../agent-harness/picture.js";
 import { giveHarnessAgentTag, HARNESS_AGENT_TAG } from "../agent-harness/tag.js";
 import {
   planCreationProfile,
@@ -28,7 +29,7 @@ import type { SectionWrittenAtCreation } from "../agent-record/plugin-state-sect
 import { settleNewAgentRecord } from "../agent-record/settle.js";
 // `persistAgentProfile` was the seam's name for this; the runtime calls it
 // by its own.
-import { writeAgentProfile } from "../agent-registry.js";
+import { genericProfileStrengths, writeAgentProfile } from "../agent-registry.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { setAgentOwner } from "../sandbox/ownership.js";
 import {
@@ -156,14 +157,26 @@ const DOMAIN_EMOJI: Record<string, string> = {
 };
 
 /**
- * The new agent's first picture: its domain's bundled asset, on its contact
- * card (`flowdown/runtime/agent-card-picture.ts`), as the platform's choice a
- * Forge pack or the operator may replace. A failure leaves the generated face.
+ * The new agent's first picture: for a harness agent one drawn from its
+ * harness's logo (`agent-harness/picture.ts`), otherwise its domain's bundled asset, on its
+ * contact card (`flowdown/runtime/agent-card-picture.ts`), as the platform's
+ * choice a Forge pack or the operator may replace. A harness with no logo
+ * gives the domain's; a failure leaves the generated face.
  */
-async function setDomainAvatar(agentId: string, domain: string): Promise<void> {
-  const assetFile = DOMAIN_AVATAR[domain] || "general.webp";
+async function setFirstPicture(agentId: string, domain: string, harness?: HarnessId): Promise<void> {
   try {
-    const asset = await fs.readFile(path.join(resolveAvatarAssetsDir(), assetFile));
+    const logo = harness ? await composeHarnessPicture(harness) : undefined;
+    if (logo?.ok) {
+      await setAgentCardPicture({
+        agentId,
+        bytes: logo.bytes,
+        source: "platform",
+        digest: logo.digest,
+        unlessOperator: true,
+      });
+      return;
+    }
+    const asset = await fs.readFile(path.join(resolveAvatarAssetsDir(), DOMAIN_AVATAR[domain] || "general.webp"));
     await setAgentCardPicture({ agentId, bytes: asset, source: "platform", unlessOperator: true });
   } catch {
     // The asset is missing from this build: the agent keeps a generated face.
@@ -608,7 +621,11 @@ export function createAgentCreateTool(
           domain,
           role: "worker",
           capabilities: [`${domain}-specialist`],
-          strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
+          // A harness agent whose creator says nothing is described by its harness (`description` in the canon's definition).
+          strengths:
+            strengths ??
+            description ??
+            (harnessPlan ? harnessDefinition(harnessPlan.row.harness).description : genericProfileStrengths(domain)),
           antiPatterns: [],
           ...(resolvedSearchKeywords.length > 0 ? { searchKeywords: resolvedSearchKeywords } : {}),
           preloadSkills: resolvedPreloadSkills,
@@ -639,7 +656,7 @@ export function createAgentCreateTool(
         const roleText = plan ? profileRoleText(plan.profile) : undefined;
         const result = harnessPlan
           ? {
-              filesWritten: (await seedHarnessHome({ home: workspace, instructions: defaultHarnessInstructions(name) }))
+              filesWritten: (await seedHarnessHome({ home: workspace, instructions: DEFAULT_HARNESS_INSTRUCTIONS }))
                 .written,
             }
           : await bootstrapAgentWorkspace({
@@ -792,10 +809,7 @@ export function createAgentCreateTool(
         // this call is known to be the one that registered the agent.
         const cardWasThere = readAgentCardName(normalised) !== undefined;
         ensureAgentCard({ agentId: normalised, name, emoji });
-        // A harness agent's picture is its harness's logo until one is set (the UI's fallback).
-        if (!harnessPlan) {
-          await setDomainAvatar(normalised, domain);
-        }
+        await setFirstPicture(normalised, domain, harnessPlan?.row.harness);
         const agentEntry: Record<string, unknown> = {
           id: normalised,
           workspace,
@@ -926,9 +940,7 @@ export function createAgentCreateTool(
           // not thrown: it shows its id until it is renamed.
           try {
             ensureAgentCard({ agentId: normalised, name, emoji });
-            if (!harnessPlan) {
-              await setDomainAvatar(normalised, domain);
-            }
+            await setFirstPicture(normalised, domain, harnessPlan?.row.harness);
           } catch (cardErr) {
             log.warn(`contact card not made for new agent ${normalised}: ${formatErrorMessage(cardErr)}`);
           }

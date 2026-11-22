@@ -26,7 +26,10 @@ const ADAPTER = { package: "@agentclientprotocol/claude-agent-acp", version: "0.
 export const CLAUDE_HARNESS = {
   id: "claude",
   displayName: "Claude Code",
-  logo: "/claude-logo.png",
+  description:
+    "Anthropic's coding agent. Plans changes across many files, runs commands and checks its own work, and can split a task across its own subagents. It can be set read-only.",
+  logo: "/harness-logos/claude.svg",
+  avatarTint: "#F6E7DF",
   setupSkill: "claude-code-setup",
   install: { npmPackage: "@anthropic-ai/claude-code", binary: "claude", binaryPaths: ["/usr/local/bin/claude"] },
   acp: {
@@ -84,5 +87,14 @@ export const CLAUDE_HARNESS = {
   },
   mcp: { arcMcp: "over-acp", transports: ["http", "sse"], overAcp: true, quirks: ["scrubs-credential-env-names"] },
   skills: { user: "~/.claude/skills", project: ".claude/skills" },
+  /**
+   * Arc's MCP reaches Claude Code over ACP, which the adapter serves to the CLI as an MCP 2026-07-28 HTTP endpoint that
+   * takes no `initialize` (the ACP SDK's `McpOverAcpHttpBridge`). Claude Code opens an HTTP server with `server/discover`
+   * unless its cached `tengu_mcp_protocol_negotiation_http` flag is false, and then sends a legacy `initialize`, which
+   * the endpoint answers 400 ("player-one failed to start … CLIENT_HTTP_NOT_IMPLEMENTED", a dev instance, 21 Nov 2026: the gateway
+   * user's own `~/.claude.json` held that flag false; a test instance's held no flags). `auto` makes it negotiate whatever its
+   * flags say (Claude Code 2.1.328: `MCP_PROTOCOL_NEGOTIATION` is `legacy` or `auto`).
+   */
+  spawnEnv: { MCP_PROTOCOL_NEGOTIATION: "auto" },
   unverified: ["reach.folder", "reach.network"],
 } as const satisfies HarnessDefinition;

@@ -23,6 +23,8 @@
  * outside.
  */
 
+import { mergeScheduledJobs, scheduledJobsStamp } from "./turn-scheduled-jobs.js";
+
 export const MESSAGE_ORIGINS = ["operator", "contact", "hook", "cron", "api", "remote"] as const;
 
 export type MessageOrigin = (typeof MESSAGE_ORIGINS)[number];
@@ -136,7 +138,25 @@ export type TurnOriginFacts = {
  * another session, or with the session or job it works for. `origin`
  * undefined is a turn nothing stamped, which is outside.
  */
-export type TurnOrigin = { origin?: MessageOrigin; passedOn: boolean };
+export type TurnOrigin = {
+  origin?: MessageOrigin;
+  passedOn: boolean;
+  /** The scheduled jobs the turn descends from, by id (`sessions/turn-scheduled-jobs.ts`); absent for none. */
+  scheduledJobs?: readonly string[];
+};
+
+/**
+ * Pure. What a message one session sends another carries of the sending
+ * turn: its origin and the scheduled jobs it descends from, copied, never
+ * recomputed. Every send that stamps a message from its sending turn spreads
+ * this, so neither is dropped on the way.
+ */
+export function turnProvenanceStamp(turn: TurnOrigin | undefined): {
+  origin?: MessageOrigin;
+  scheduledJobs?: string[];
+} {
+  return { ...originStamp(turn?.origin), ...scheduledJobsStamp(turn?.scheduledJobs) };
+}
 
 /**
  * Pure. The origin of a turn.
@@ -202,7 +222,12 @@ export function moreOutsideOrigin(
  * an origin; it cannot widen one.
  */
 export function narrowStatedOrigin(stated: TurnOrigin, held: TurnOrigin): TurnOrigin {
-  return { ...originStamp(moreOutsideOrigin(stated.origin, held.origin)), passedOn: stated.passedOn || held.passedOn };
+  return {
+    ...originStamp(moreOutsideOrigin(stated.origin, held.origin)),
+    passedOn: stated.passedOn || held.passedOn,
+    // Both lists: a job either names is one whose maker is judged.
+    ...scheduledJobsStamp(mergeScheduledJobs(stated.scheduledJobs, held.scheduledJobs)),
+  };
 }
 
 /**

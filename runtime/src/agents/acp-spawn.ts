@@ -42,6 +42,7 @@ import { parseSessionLabel } from "../sessions/session-label.js";
 import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
 import { queueTeamChatChainForNextTurn } from "../sessions/team-chat-turn-chain.js";
 import type { TeamChatCausalChain } from "../sessions/team-chat.js";
+import { scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ensureAcpSpawnCwd } from "./acp-spawn-cwd.js";
 import { resolveAcpSpawnStreamLogPath, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
@@ -531,10 +532,14 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         // person's, and the harness chat's first bubble read as the operator's.
         // Naming the starter is also what tags it for the harness as its
         // manager's (`acp/harness-manager.ts`).
-        inputProvenance: stampInputProvenanceOrigin(
-          runtimeNoticeInputProvenance(ACP_SPAWN_SOURCE_TOOL, requesterInternalKey),
-          spawningTurnOrigin.origin,
-        ),
+        inputProvenance: {
+          ...stampInputProvenanceOrigin(
+            runtimeNoticeInputProvenance(ACP_SPAWN_SOURCE_TOOL, requesterInternalKey),
+            spawningTurnOrigin.origin,
+          ),
+          // The scheduled jobs the starting turn descends from: the harness's first task is judged by their makers.
+          ...scheduledJobsStamp(spawningTurnOrigin.scheduledJobs),
+        },
       },
       timeoutMs: 10_000,
     });

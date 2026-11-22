@@ -85,8 +85,7 @@ Two separate repairs, and the first without the second only helps once:
 - Default Project always exists. `main` is a required member of every project;
   protected System agents are derived members of every project. Passthrough is
   available only in Default Project.
-- `general` starts in every project as an ordinary member. It remains removable
-  and is not restored by required-default repair.
+- `general` starts in every project as an ordinary member, and so do the seeded harness agents `claude` (Claude Code) and `codex` (Codex). They remain removable and are not restored by required-default repair.
 - Jobs and scheduled tasks have one project. Agents, shared Memory Spaces, standalone Workspaces, flows and contact lists may have several.
 - An agent's primary Memory and canonical Workspace follow that owner. A Workspace containing a Memory Space follows the Memory Space. Shared resources use project or explicit Global `use|manage` policy.
 - A resource-derived Fold source comes from its Memory Space or Workspace. It

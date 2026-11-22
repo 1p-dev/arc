@@ -21,6 +21,8 @@ import type { HarnessDefinition } from "./types.js";
 export const OPENCODE_HARNESS = {
   id: "opencode",
   displayName: "OpenCode",
+  description:
+    "An open-source coding agent with a terminal, desktop and web interface, extended with plugins and MCP servers. Its plan mode only partly keeps it read-only.",
   setupSkill: "opencode-setup",
   install: { npmPackage: "opencode-ai", binary: "opencode", binaryPaths: ["/usr/local/bin/opencode"] },
   acp: {

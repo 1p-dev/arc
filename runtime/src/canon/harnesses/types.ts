@@ -140,8 +140,23 @@ export type HarnessDefinition = {
   id: HarnessId;
   /** Its name as the pages say it. */
   displayName: string;
+  /**
+   * What it is, in one or two plain sentences: what the harness itself does, notable features and notable limits
+   * (subagents, plan mode, extensions, open source; read-only or not), taken from its maker's own documentation and
+   * from what Arc's integration can do with it. It says nothing about models, since every harness takes its models
+   * from the agent's allowed list. The default description of a harness agent (the seeded two, and a new one whose
+   * creator gives none), so no page keeps a description of its own.
+   */
+  description: string;
   /** The UI's bundled mark for it (a path under the UI's public folder); none for a harness the UI has none for. */
   logo?: string;
+  /**
+   * The colour a harness agent's picture is composed on: its mark centred on
+   * it with room around (`agents/agent-harness/picture.ts`). A six-digit hex
+   * colour. Only a harness whose mark is an SVG has one, since only an SVG
+   * draws sharply at a picture's size.
+   */
+  avatarTint?: `#${string}`;
   /** The platform skill that sets it up (`runtime/assets/skills/<setupSkill>/SKILL.md`). */
   setupSkill: string;
   install: {

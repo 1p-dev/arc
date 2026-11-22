@@ -10,7 +10,11 @@ export const DEFAULT_PROJECT_NAME = "Default Project";
 export const PROJECT_MAX_DEPTH = 3;
 export const ENGRAM_AGENT_ID = "engram";
 export const PASSTHROUGH_AGENT_ID = "passthrough";
-/** Ordinary agents seeded into a project once, while remaining removable. */
+/**
+ * Ordinary agents seeded into a project once, while remaining removable. A new
+ * project also starts with the seeded harness agents the instance has
+ * (`createProject`, `agents/agent-harness/projects.ts`).
+ */
 export const DEFAULT_PROJECT_AGENT_IDS = ["general"] as const;
 
 export const PROJECT_LOCAL_ICON_NAMES = [

@@ -24,6 +24,7 @@ import { writeTextAtomic } from "../infra/json-files.js";
 import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
 import { resolveProjectContentRoot } from "../projects/skills-store.js";
 import { isPathInside } from "../security/scan-paths.js";
+import { openContainedFileSync, readDescriptorRange } from "../workspaces/pinned-fs.js";
 import {
   INSTRUCTION_FILE_TOO_LARGE,
   INSTRUCTION_PROMPT_MAX_CHARS,
@@ -33,6 +34,8 @@ import {
 
 export const ALL_AGENTS_FILENAME = "ALL-AGENTS.md";
 export const PROJECT_AGENTS_FILENAME = "PROJECT-AGENTS.md";
+/** The practices every harness agent is handed, beside ALL-AGENTS.md (`agents/agent-harness/practices.ts`). */
+export const HARNESS_AGENTS_FILENAME = "HARNESS-AGENTS.md";
 export const AGENT_INSTRUCTIONS_FILENAME = "AGENTS.md";
 
 /**
@@ -47,7 +50,14 @@ export const AGENT_INSTRUCTIONS_FILENAME = "AGENTS.md";
  */
 export const INSTRUCTION_FILE_MAX_BYTES = INSTRUCTION_PROMPT_MAX_CHARS;
 
-export const INSTRUCTION_SCOPES = ["site", "project"] as const;
+/**
+ * `site` is `ALL-AGENTS.md`, `project` a project's `PROJECT-AGENTS.md`, and
+ * `harness` the practices every harness agent is handed (`HARNESS-AGENTS.md`,
+ * `agents/agent-harness/practices.ts`), which sits beside the site file and
+ * resolves the same way. A blank harness file is a deliberate state: the
+ * hand-over leaves it out, and saving blank removes it.
+ */
+export const INSTRUCTION_SCOPES = ["site", "project", "harness"] as const;
 export type InstructionScope = (typeof INSTRUCTION_SCOPES)[number];
 
 export type InstructionFileTarget = {
@@ -88,7 +98,7 @@ export type WriteInstructionFileInput = InstructionFileTarget & {
 const writeQueue = new KeyedAsyncQueue();
 
 function assertInstructionScope(value: unknown): InstructionScope {
-  if (value === "site" || value === "project") {
+  if (value === "site" || value === "project" || value === "harness") {
     return value;
   }
   throw new Error("invalid_instruction_scope");
@@ -125,15 +135,70 @@ function resolveSiteRoot(): string {
   return fsSync.existsSync(stateRootPath) ? fsSync.realpathSync(stateRootPath) : stateRootPath;
 }
 
-/** Exact location of the site-wide instruction file. */
-export function resolveAllAgentsFilePath(): string {
+/** Exact location of a site-level instruction file, refused when it is a link or shares its inode. */
+function resolveSiteInstructionFilePath(fileName: string): string {
   const root = resolveSiteRoot();
-  const filePath = path.resolve(root, ALL_AGENTS_FILENAME);
+  const filePath = path.resolve(root, fileName);
   if (!isPathInside(root, filePath)) {
     throw new Error("instruction_file_path_escape");
   }
   assertPlainInstructionFile(filePath);
   return filePath;
+}
+
+/** Exact location of the site-wide instruction file. */
+export function resolveAllAgentsFilePath(): string {
+  return resolveSiteInstructionFilePath(ALL_AGENTS_FILENAME);
+}
+
+/** Exact location of the practices every harness agent is handed, beside the site-wide file. */
+export function resolveHarnessAgentsFilePath(): string {
+  return resolveSiteInstructionFilePath(HARNESS_AGENTS_FILENAME);
+}
+
+/** An instruction file as a reader that may not trust its name gets it. */
+export type HeldInstructionRead =
+  | { kind: "text"; text: string }
+  | { kind: "none" }
+  | { kind: "too_large"; bytes: number };
+
+/**
+ * Read an instruction file through one handle opened without following a link,
+ * refusing a file another name shares and one that is not inside `rootReal`,
+ * so a link swapped in after the name was checked is never followed. A file
+ * over `maxBytes` is not read at all: the caller leaves it out and says so,
+ * rather than paste a part of it (security review of lane H, L8).
+ */
+export async function readInstructionFileHeld(
+  rootReal: string,
+  filePath: string,
+  maxBytes: number,
+): Promise<HeldInstructionRead> {
+  let held: ReturnType<typeof openContainedFileSync>;
+  try {
+    held = openContainedFileSync(rootReal, filePath, { noFollow: true, rejectHardlinks: true });
+  } catch {
+    return { kind: "none" };
+  }
+  try {
+    if (held.stat.size > maxBytes) {
+      return { kind: "too_large", bytes: held.stat.size };
+    }
+    return { kind: "text", text: (await readDescriptorRange(held.fd, 0, held.stat.size)).toString("utf8") };
+  } finally {
+    fsSync.closeSync(held.fd);
+  }
+}
+
+/** A site, project or practices file, held: inside its own folder as it really is. */
+export async function readInstructionFileHeldByPath(filePath: string, maxBytes: number): Promise<HeldInstructionRead> {
+  let folder: string;
+  try {
+    folder = fsSync.realpathSync(path.dirname(filePath));
+  } catch {
+    return { kind: "none" };
+  }
+  return await readInstructionFileHeld(folder, path.join(folder, path.basename(filePath)), maxBytes);
 }
 
 /**
@@ -156,6 +221,9 @@ export function resolveInstructionFilePath(target: InstructionFileTarget): strin
   if (scope === "site") {
     return resolveAllAgentsFilePath();
   }
+  if (scope === "harness") {
+    return resolveHarnessAgentsFilePath();
+  }
   const projectId = typeof target?.projectId === "string" ? target.projectId.trim() : "";
   if (!projectId) {
     throw new Error("project_id_required");
@@ -164,7 +232,11 @@ export function resolveInstructionFilePath(target: InstructionFileTarget): strin
 }
 
 export function instructionFileName(scope: InstructionScope): string {
-  return scope === "site" ? ALL_AGENTS_FILENAME : PROJECT_AGENTS_FILENAME;
+  return scope === "site"
+    ? ALL_AGENTS_FILENAME
+    : scope === "harness"
+      ? HARNESS_AGENTS_FILENAME
+      : PROJECT_AGENTS_FILENAME;
 }
 
 function revisionOf(content: string): string {
@@ -201,10 +273,18 @@ export function isAgentInstructionsPath(relativePath: string): boolean {
   return workspaceRootFileName(relativePath) === AGENT_INSTRUCTIONS_FILENAME;
 }
 
+/**
+ * Whether an instruction file has anything in it once HTML comments, whitespace
+ * and a bare title naming the file itself (`# AGENTS.md`, `# ROLE`, the line the
+ * seeded templates start with) are taken out. A heading that says more, such as
+ * `# Role: never approve your own PR`, is content and keeps the file (security
+ * review of lane H, L9: the title rule used to take any line starting with the
+ * file's name).
+ */
 export function hasMeaningfulInstructionContent(fileName: string, raw: string): boolean {
   const withoutComments = raw.replace(/<!--[\s\S]*?-->/g, "");
   const baseName = fileName.replace(/\.md$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const withoutTitle = withoutComments.replace(new RegExp(`^#\\s+${baseName}\\b.*$`, "mi"), "");
+  const withoutTitle = withoutComments.replace(new RegExp(`^#\\s+${baseName}(?:\\.md)?[ \\t]*$`, "mi"), "");
   return withoutTitle.trim().length > 0;
 }
 

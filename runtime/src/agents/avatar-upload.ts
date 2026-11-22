@@ -11,6 +11,7 @@
  */
 
 import { encodeAvatarWebp } from "../branding/transcode.js";
+import { AGENT_PICTURE_MAX_EDGE } from "./avatar-sizes.js";
 
 /** The decoded size an uploaded avatar may be. */
 export const AVATAR_UPLOAD_MAX_BYTES = 2 * 1024 * 1024;
@@ -33,9 +34,6 @@ export function decodeAvatarUploadDataUrl(dataUrl: string): AvatarUploadDecodeRe
   return { ok: true, bytes };
 }
 
-/** The longer side of an avatar as it is saved: the UI's crop size. */
-export const AVATAR_SAVED_MAX_EDGE = 512;
-
 /** The picture formats an avatar can be made from, as the refusal names them. */
 export const AVATAR_ACCEPTED_FORMATS = "PNG, JPEG, WebP, GIF, AVIF, TIFF or SVG";
 
@@ -45,14 +43,15 @@ export type AvatarImageResult =
 
 /**
  * An agent avatar as every writer saves it (`avatar_set`, `agent.avatar.upload`,
- * a Forge pack): decoded and re-encoded as WebP, so what is on disk is always a
- * clean image the avatar route can serve. A picture the decoder cannot read
+ * a Forge pack): decoded and re-encoded as WebP at most `AGENT_PICTURE_MAX_EDGE`
+ * on its longer side (`avatar-sizes.ts`), so what is on disk is always a clean
+ * image the avatar route can serve. A picture the decoder cannot read
  * (BMP, ICO, HEIC, JPEG XL, JPEG 2000, a broken file, anything not a picture)
  * is refused with the formats that work, so the caller can pick another.
  */
 export async function normaliseAvatarImage(bytes: Buffer): Promise<AvatarImageResult> {
   try {
-    return { ok: true, webp: await encodeAvatarWebp(bytes, AVATAR_SAVED_MAX_EDGE) };
+    return { ok: true, webp: await encodeAvatarWebp(bytes, AGENT_PICTURE_MAX_EDGE) };
   } catch {
     return {
       ok: false,

@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate, useSearchParams, type To } from "react-router-dom";
+import { useIsHarnessChat } from "@/lib/harness-chat";
 import { applicableAreas, resolvePage } from "./chat-settings-address";
 import { rememberChatSettingsOpener } from "./chat-settings-opener";
 import type { ChatSettingsArea, ChatSettingsChat } from "./contract";
@@ -63,9 +64,11 @@ export function useChatSettingsRoute(
   const location = useLocation();
   const navigate = useNavigate();
   const { sessionKey, readOnly } = chat;
+  // A harness chat's pages are decided by what the runtime says the chat is, never by its key's spelling.
+  const harnessChat = useIsHarnessChat(sessionKey);
   const areas = useMemo(
-    () => applicableAreas(allAreas, { sessionKey, readOnly }),
-    [allAreas, sessionKey, readOnly],
+    () => applicableAreas(allAreas, { sessionKey, readOnly, harnessChat }),
+    [allAreas, sessionKey, readOnly, harnessChat],
   );
   const requested = params.get(CHAT_SETTINGS_PARAM);
   const isOpen = requested !== null && areas.length > 0;

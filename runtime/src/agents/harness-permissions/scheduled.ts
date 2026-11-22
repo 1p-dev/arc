@@ -8,15 +8,21 @@
  * harness's prompt (`commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`).
  * Any other turn passes it untouched.
  *
- * A SCHEDULED JOB'S TURN, as those doors see it:
+ * A SCHEDULED JOB'S TURN is one that carries scheduled jobs
+ * (`sessions/turn-scheduled-jobs.ts`), never one guessed from the shape of a
+ * session key: a job bound to a chat runs under that chat's own key (the
+ * review of lane G, d367ebbc29, N1). The turn's origin carries them, as the
+ * door read it (`agents/turn-origin.ts`), and so does the message it takes:
  *
- * - a timer's callback (`timer-callback`), whose entry carries its job's id and
- *   maker stamp (`cron/service/timer.ts`), since a timer that has fired its
- *   last is gone from the store by the time its turn starts;
- * - a message from the job's own run (`inter_session` from
- *   `agent:<id>:cron:<jobId>...`), whose job is read from the cron store;
- * - a heartbeat scheduled jobs woke (`scheduled-event`), which names none of
- *   its jobs, so none of their makers is known.
+ * - a job's run carries its job, and every message it sends carries it on
+ *   (a teammate send, a session send, a steer, a harness's first task);
+ * - a timer's callback carries its timer, and its entry the timer's maker
+ *   stamp (`cron/service/timer.ts`), since a timer that has fired its last is
+ *   gone from the store by the time its turn starts;
+ * - a heartbeat scheduled jobs woke carries their jobs; one whose jobs it
+ *   cannot name is refused.
+ *
+ * Every job a turn carries is judged, and one that fails refuses the turn.
  *
  * ITS MAKER (`scheduledJobMaker`, this folder's alone: the review of lane G,
  * L6), as the runtime records it, never the `sessionKey` a model may name or
@@ -25,7 +31,7 @@
  * - the operator, when their own connection made the job or saved its words
  *   and nobody else has edited it since (`writtenBy`, `cron/written-by.ts`);
  * - else the session the runtime stamped as making it or last reshaping it
- *   (`makerSessionKey`, `cron/maker-stamp.ts`). It could start the harness
+ *   (`makerSessionKey`, kept honest by `job-maker.ts`). It could start the harness
  *   when the start rule says so (`start.ts`: not sandboxed or jailed, coding
  *   harnesses among its agent's tools, a spawning session) and the job's turn
  *   is from inside;
@@ -39,8 +45,9 @@
  * passes on that turn's standing (the origin the callback carries) when that
  * is the operator's (kept by the orchestrator, 21 Nov 2026).
  *
- * What it cannot see: a message the run passes on through another session (a
- * helper it started) names that session, not the job, and meets the floor only.
+ * What it cannot see (accepted by the orchestrator, 21 Nov 2026): a helper
+ * the run starts is given the run's origin but not its jobs, so what the helper
+ * sends on meets the floor only.
  */
 
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -50,8 +57,8 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { isInsideOrigin, type TurnOrigin } from "../../sessions/message-origin.js";
-import { extractCronJobIdFromSessionKey } from "../../sessions/session-key-utils.js";
 import type { SystemEntryType } from "../../sessions/system-entry.js";
+import { mergeScheduledJobs } from "../../sessions/turn-scheduled-jobs.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { sessionMayStartHarness } from "./start.js";
 
@@ -89,30 +96,34 @@ export function scheduledJobMaker(job: Pick<CronJob, "writtenBy" | "makerSession
   return sessionKey ? { kind: "session", sessionKey } : undefined;
 }
 
-type ScheduledTurn =
-  | { kind: "timer"; jobId?: string; maker?: string }
-  | { kind: "run"; jobId: string }
-  | { kind: "unnamed" };
-
 const text = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
 
-/** Which scheduled job's turn this is, or undefined for any other turn. */
-async function scheduledTurnOf(turn: ScheduledHarnessTurn): Promise<ScheduledTurn | undefined> {
+/** The jobs a turn carries, and the maker stamps its timers' entries carry, by job. */
+function scheduledJobsOf(turn: ScheduledHarnessTurn): { jobs: string[]; timerStamps: Map<string, string | undefined> } {
+  const timerStamps = new Map<string, string | undefined>();
+  for (const entry of turn.systemEntries ?? []) {
+    const timerId = entry.type === TIMER_CALLBACK ? text(entry.data?.timerId) : undefined;
+    if (timerId) {
+      timerStamps.set(timerId, text(entry.data?.makerSessionKey));
+    }
+  }
+  const jobs =
+    mergeScheduledJobs(turn.origin.scheduledJobs, turn.inputProvenance?.scheduledJobs, [...timerStamps.keys()]) ?? [];
+  return { jobs, timerStamps };
+}
+
+/** A scheduled entry that names none of its jobs: a heartbeat jobs woke, or a callback with no timer. */
+async function namesNoJob(turn: ScheduledHarnessTurn): Promise<boolean> {
   const provenance = turn.inputProvenance;
-  const timerEntry = turn.systemEntries?.find((entry) => entry.type === TIMER_CALLBACK);
-  if (timerEntry || (provenance?.kind === "internal_system" && provenance.sourceTool === TIMER_CALLBACK)) {
-    return { kind: "timer", jobId: text(timerEntry?.data?.timerId), maker: text(timerEntry?.data?.makerSessionKey) };
+  if (provenance?.kind !== "internal_system") {
+    return false;
   }
-  if (provenance?.kind === "inter_session") {
-    const jobId = extractCronJobIdFromSessionKey(provenance.sourceSessionKey);
-    return jobId ? { kind: "run", jobId } : undefined;
+  if (provenance.sourceTool === TIMER_CALLBACK) {
+    return true;
   }
-  if (provenance?.kind === "internal_system") {
-    const { SCHEDULED_EVENT_SOURCE_TOOL } = await import("../turn-origin.js");
-    return provenance.sourceTool === SCHEDULED_EVENT_SOURCE_TOOL ? { kind: "unnamed" } : undefined;
-  }
-  return undefined;
+  const { SCHEDULED_EVENT_SOURCE_TOOL } = await import("../turn-origin.js");
+  return provenance.sourceTool === SCHEDULED_EVENT_SOURCE_TOOL;
 }
 
 const RULE =
@@ -144,22 +155,35 @@ export async function scheduledHarnessTurnRefusal(
   turn: ScheduledHarnessTurn,
   deps: ScheduledMakerDeps = defaultScheduledMakerDeps,
 ): Promise<string | undefined> {
-  const scheduled = await scheduledTurnOf(turn);
-  if (!scheduled) {
-    return undefined;
+  const { jobs, timerStamps } = scheduledJobsOf(turn);
+  if (jobs.length === 0) {
+    return (await namesNoJob(turn)) ? refuse("unnamed", turn, undefined) : undefined;
   }
-  if (scheduled.kind === "unnamed") {
-    return refuse("unnamed", turn, undefined);
+  for (const jobId of jobs) {
+    const refusal = await jobRefusal(turn, deps, jobId, timerStamps);
+    if (refusal) {
+      return refusal;
+    }
   }
-  const timer = scheduled.kind === "timer";
-  if (timer && scheduled.maker) {
-    // The stamp the callback carries: its job may be gone by now.
-    return await makerRefusal(turn, deps, { kind: "session", sessionKey: scheduled.maker }, scheduled.jobId, timer);
+  return undefined;
+}
+
+/** The verdict on one job the turn carries: by the stamp its timer's entry carries, else by the job as stored. */
+async function jobRefusal(
+  turn: ScheduledHarnessTurn,
+  deps: ScheduledMakerDeps,
+  jobId: string,
+  timerStamps: ReadonlyMap<string, string | undefined>,
+): Promise<string | undefined> {
+  const stamp = timerStamps.get(jobId);
+  if (stamp) {
+    return await makerRefusal(turn, deps, { kind: "session", sessionKey: stamp }, jobId, true);
   }
-  const job = scheduled.jobId ? await deps.readJob(scheduled.jobId, turn.cfg) : undefined;
+  const job = await deps.readJob(jobId, turn.cfg);
   if (!job) {
-    return refuse("gone", turn, scheduled.jobId);
+    return refuse("gone", turn, jobId);
   }
+  const timer = timerStamps.has(jobId) || job.payload.kind === "sessionInput";
   return await makerRefusal(turn, deps, scheduledJobMaker(job), job.id, timer);
 }
 

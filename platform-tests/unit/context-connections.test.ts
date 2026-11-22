@@ -14,6 +14,7 @@ import {
 } from "../../runtime/src/context-connections/types.js";
 import { contextConnectionsHandlers } from "../../runtime/src/gateway/server-methods/context-connections.js";
 import { createContextConnectionsTool } from "../../runtime/src/context-connections/tool.js";
+import { harnessProjectChangeRefusal } from "../../runtime/src/agents/harness-permissions/index.js";
 import { TOOLS_ANY_ACTIVE } from "player-one/plugin-sdk/tool-policy";
 import { vi } from "vitest";
 
@@ -104,6 +105,11 @@ function makeHarness(options: {
   refuseResourceWrite?: Error & { code?: string };
   /** Adds `conn`, a memory connected from an account. */
   withConnectedMemory?: boolean;
+  /**
+   * Harness agents, each a member of the projects named with its link's
+   * access, judged by the harness rules themselves (`harnessProjectChangeRefusal`).
+   */
+  harnessLinks?: Record<string, Record<string, "use" | "manage">>;
 } = {}): Harness {
   const projects = [
     { id: "default", name: "Default", description: null },
@@ -255,6 +261,10 @@ function makeHarness(options: {
   if (options.includeUnavailableFoldWorkspace) {
     memberships.set("workspace:ws-source-unavailable", ["p1"]);
   }
+  const harnessLinks = options.harnessLinks ?? {};
+  for (const [agentId, links] of Object.entries(harnessLinks)) {
+    memberships.set(`agent:${agentId}`, Object.keys(links));
+  }
   const setMembershipCalls: Harness["state"]["setMembershipCalls"] = [];
   const sourceWrites: Harness["state"]["sourceWrites"] = [];
   const removedStaleSources: string[] = [];
@@ -270,6 +280,11 @@ function makeHarness(options: {
     defaultProjectId: "default",
     primaryAgentId: "main",
     passthroughAgentId: "passthrough",
+    projectChangeRefusal: (agentId, projectId) =>
+      harnessProjectChangeRefusal(agentId, projectId, {
+        isHarnessAgent: (id) => id in harnessLinks,
+        linkAccess: (project, id) => harnessLinks[id]?.[project],
+      }),
     sourceLimit: options.sourceLimit ?? 8,
     listNamedOnly: (_projectId, itemType) => (itemType === "source" ? [...(options.namedOnlySourceIds ?? [])] : []),
     resolveProject(value) {
@@ -1326,6 +1341,66 @@ describe("context connections service", () => {
   });
 });
 
+describe("an agent links only a Memory Space or Workspace it already reaches (#159)", () => {
+  const agent = (id: string) => ({ actor: id, callerAgentId: id, requireProjectAccess: true });
+  type Ids = { memoryIds?: string[]; workspaceIds?: string[] };
+  const ensure = (project: string, ids: Ids, linkPolicy: "use" | "manage") => ({
+    project,
+    ...ids,
+    membershipAction: "ensure" as const,
+    linkPolicy,
+  });
+  const refusedAs = (code: string, extra: Record<string, unknown> = {}) => ({
+    issues: [expect.objectContaining({ code, ...extra })],
+  });
+
+  it("refuses an agent linking another project's Workspace or Memory Space by id, and writes nothing", async () => {
+    // b belongs to p2 only; ws and mem are linked to p1 only.
+    const { service, state } = makeHarness();
+    for (const ids of [{ workspaceIds: ["ws"] }, { memoryIds: ["mem"] }]) {
+      for (const policy of ["use", "manage"] as const) {
+        await expect(service.bulkUpdate(ensure("p2", ids, policy), agent("b"))).rejects.toMatchObject(
+          refusedAs("resource_not_reachable", { agentId: "b" }),
+        );
+      }
+    }
+    expect(state.resourceWrites).toEqual([]);
+  });
+
+  it("lets an agent link what it reaches, at no more than its own access", async () => {
+    const { service, state } = makeHarness();
+    state.memberships.set("agent:a", ["p1", "p2"]);
+    const tooMuch = ensure("p2", { workspaceIds: ["ws"] }, "manage");
+    await expect(service.bulkUpdate(tooMuch, agent("a"))).rejects.toMatchObject(
+      refusedAs("resource_not_reachable", { entityId: "ws" }),
+    );
+    expect((await service.bulkUpdate(ensure("p2", { workspaceIds: ["ws"] }, "use"), agent("a"))).ok).toBe(true);
+    state.linkPolicies.set("workspace:ws:p1", "manage");
+    expect((await service.bulkUpdate(ensure("p2", { workspaceIds: ["ws"] }, "manage"), agent("a"))).ok).toBe(true);
+    expect(state.linkPolicies.get("workspace:ws:p2")).toBe("manage");
+  });
+
+  it("refuses an agent raising its own project's use link to manage", async () => {
+    const { service, state } = makeHarness();
+    const raise = ensure("p1", { workspaceIds: ["ws"] }, "manage");
+    await expect(service.bulkUpdate(raise, agent("a"))).rejects.toMatchObject(refusedAs("resource_not_reachable"));
+    expect(state.linkPolicies.get("workspace:ws:p1")).toBeUndefined();
+  });
+
+  it("counts a global link as reach", async () => {
+    const { service, deps } = makeHarness();
+    await deps.setGlobalResourceLink("workspace", "ws", true, "use", false);
+    expect((await service.bulkUpdate(ensure("p2", { workspaceIds: ["ws"] }, "use"), agent("b"))).ok).toBe(true);
+  });
+
+  it("still lets the operator's page link any of them", async () => {
+    const { service, state } = makeHarness();
+    const both = ensure("p2", { workspaceIds: ["ws"], memoryIds: ["mem"] }, "manage");
+    expect((await service.bulkUpdate(both, { actor: "ui" })).ok).toBe(true);
+    expect(state.linkPolicies.get("workspace:ws:p2")).toBe("manage");
+  });
+});
+
 describe("context connections adapters", () => {
   it("makes the tool available to every regular active agent", () => {
     expect(TOOLS_ANY_ACTIVE).toContain("context_connections");
@@ -1816,5 +1891,76 @@ describe("a memory connected from an account, through context_connections", () =
         expect.objectContaining({ entityId: "conn", status: "failed", code: "memory_level_too_low" }),
       ]),
     );
+  });
+});
+
+/**
+ * Security review of lane H, H1: the seeded harness agents are members of every
+ * project with `use` links, and membership alone used to be the right to change
+ * a project's connections. Through the tool a harness session is served, a
+ * harness agent reads them as any member does and changes them only where it
+ * holds a `manage` link.
+ */
+describe("a harness agent in every project, through context_connections", () => {
+  const everyProject = (access: "use" | "manage") => ({ default: access, p1: access, p2: access });
+  const payload = (result: { content: Array<{ text: string }> }) => JSON.parse(result.content[0]!.text);
+
+  it("cannot change who is in a project, what it passes on, or remove sources instance-wide", async () => {
+    const { service, state } = makeHarness({ harnessLinks: { claude: everyProject("use") } });
+    const tool = createContextConnectionsTool("claude", "agent:claude:acp:one", service, () => "p1");
+
+    const one = payload(
+      await tool.execute("c1", { action: "bulk_update", project: "p1", agent_ids: ["a"], membership_action: "remove" }),
+    );
+    expect(one).toMatchObject({ ok: false, issues: expect.arrayContaining([expect.objectContaining({ code: "project_access_denied", projectId: "p1" })]) });
+    const every = payload(
+      await tool.execute("c2", { action: "bulk_update", all_current_projects: true, agent_ids: ["a"], membership_action: "remove" }),
+    );
+    expect(every).toMatchObject({ ok: false, issues: expect.arrayContaining([expect.objectContaining({ code: "project_access_denied" })]) });
+    const added = payload(
+      await tool.execute("c3", { action: "bulk_update", project: "p2", agent_ids: ["a"], membership_action: "ensure" }),
+    );
+    expect(added).toMatchObject({ ok: false });
+    expect(state.setMembershipCalls).toEqual([]);
+    expect(state.memberships.get("agent:a")).toEqual(["p1"]);
+
+    const inherit = payload(
+      await tool.execute("c4", { action: "inheritance_update", project: "p1", item_type: "memory", item_id: "mem", pass_on: false }),
+    );
+    expect(inherit).toMatchObject({ ok: false, error: "project_access_denied" });
+    const stale = payload(await tool.execute("c5", { action: "remove_stale", kind: "sources" }));
+    expect(stale).toMatchObject({ ok: false, error: "project_access_denied" });
+    expect(state.removedStaleSources).toEqual([]);
+  });
+
+  it("still reads a project it is in", async () => {
+    const { service } = makeHarness({ harnessLinks: { claude: everyProject("use") } });
+    const tool = createContextConnectionsTool("claude", "agent:claude:acp:one", service, () => "p1");
+    const inspect = await tool.execute("c1", { action: "inspect", kind: "agents" });
+    expect(inspect.isError).not.toBe(true);
+  });
+
+  it("changes a project it holds a manage link to, and no other", async () => {
+    const { service, state } = makeHarness({ harnessLinks: { claude: { default: "use", p1: "manage", p2: "use" } } });
+    const tool = createContextConnectionsTool("claude", "agent:claude:acp:one", service, () => "p1");
+    const allowed = payload(
+      await tool.execute("c1", { action: "bulk_update", project: "p1", agent_ids: ["a"], membership_action: "remove" }),
+    );
+    expect(allowed.ok).not.toBe(false);
+    expect(state.setMembershipCalls).toEqual([expect.objectContaining({ entityType: "agent", entityId: "a" })]);
+    const refused = payload(
+      await tool.execute("c2", { action: "bulk_update", project: "p2", agent_ids: ["b"], membership_action: "remove" }),
+    );
+    expect(refused).toMatchObject({ ok: false });
+  });
+
+  it("CONTROL: an ordinary member still changes its project as before", async () => {
+    const { service, state } = makeHarness({ harnessLinks: { claude: everyProject("use") } });
+    const tool = createContextConnectionsTool("main", "agent:main:main", service, () => "p1");
+    const result = payload(
+      await tool.execute("c1", { action: "bulk_update", project: "p1", agent_ids: ["a"], membership_action: "remove" }),
+    );
+    expect(result.ok).not.toBe(false);
+    expect(state.setMembershipCalls).toHaveLength(1);
   });
 });

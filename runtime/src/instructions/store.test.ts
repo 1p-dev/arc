@@ -8,11 +8,14 @@ import { createProjectSkill, resolveProjectContentRoot } from "../projects/skill
 import { createProject, deleteProject, getProject, updateProject } from "../projects/store.js";
 import {
   ALL_AGENTS_FILENAME,
+  HARNESS_AGENTS_FILENAME,
   INSTRUCTION_FILE_MAX_BYTES,
   PROJECT_AGENTS_FILENAME,
   hasMeaningfulInstructionContent,
+  readInstructionFileHeldByPath,
   readInstructionFile,
   resolveAllAgentsFilePath,
+  resolveHarnessAgentsFilePath,
   resolveProjectAgentsFilePath,
   writeInstructionFile,
 } from "./store.js";
@@ -200,6 +203,94 @@ describe("instruction file read and write", () => {
     expect(hasMeaningfulInstructionContent(ALL_AGENTS_FILENAME, "<!-- notes -->")).toBe(false);
     expect(hasMeaningfulInstructionContent(ALL_AGENTS_FILENAME, "# ALL-AGENTS")).toBe(false);
     expect(hasMeaningfulInstructionContent(ALL_AGENTS_FILENAME, "# ALL-AGENTS\n\nA rule.")).toBe(true);
+    expect(hasMeaningfulInstructionContent("AGENTS.md", "# AGENTS.md\n\n<!-- yours -->\n")).toBe(false);
+  });
+
+  // Security review of lane H, L9: a heading that says more than the file's name is an instruction.
+  it("keeps a file whose only line is a heading or text that says something", () => {
+    expect(hasMeaningfulInstructionContent("ROLE.md", "# Role: never approve your own PR")).toBe(true);
+    expect(hasMeaningfulInstructionContent("AGENTS.md", "# AGENTS: never push to main\n")).toBe(true);
+    expect(hasMeaningfulInstructionContent("AGENTS.md", "Never push to main.")).toBe(true);
+    expect(hasMeaningfulInstructionContent("ROLE.md", "  \n\t\n")).toBe(false);
+  });
+});
+
+describe("the harness practices file", () => {
+  it("sits beside ALL-AGENTS.md in the state dir, where the hand-over reads it", () => {
+    expect(resolveHarnessAgentsFilePath()).toBe(path.join(fs.realpathSync(stateDir), HARNESS_AGENTS_FILENAME));
+    expect(path.dirname(resolveHarnessAgentsFilePath())).toBe(path.dirname(resolveAllAgentsFilePath()));
+  });
+
+  it("reads a missing file without creating it, and writes and reads it under its own name and scope", async () => {
+    const missing = await readInstructionFile({ scope: "harness" });
+    expect(missing).toMatchObject({ scope: "harness", projectId: null, fileName: "HARNESS-AGENTS.md", exists: false });
+    expect(fs.existsSync(missing.filePath)).toBe(false);
+
+    const written = await writeInstructionFile({
+      scope: "harness",
+      content: "# Practices\r\n\r\nCommit small.\r\n",
+      expectedRevision: null,
+    });
+
+    expect(written).toMatchObject({ scope: "harness", fileName: "HARNESS-AGENTS.md", exists: true });
+    expect(written.content).toBe("# Practices\n\nCommit small.\n");
+    expect(written.filePath).toBe(resolveHarnessAgentsFilePath());
+  });
+
+  it("is blank-is-fine: saving it blank removes the file, and a missing one stays missing", async () => {
+    const written = await writeInstructionFile({ scope: "harness", content: "Commit small." });
+    expect(fs.existsSync(written.filePath)).toBe(true);
+
+    const cleared = await writeInstructionFile({ scope: "harness", content: "  \n\n" });
+    expect(cleared.exists).toBe(false);
+    expect(fs.existsSync(written.filePath)).toBe(false);
+
+    expect((await writeInstructionFile({ scope: "harness", content: "" })).exists).toBe(false);
+  });
+
+  it("is isolated from the site file and from a project's, whichever is written", async () => {
+    const project = createProject({ name: "Alpha" });
+    await writeInstructionFile({ scope: "site", content: "site rule" });
+    await writeInstructionFile({ scope: "project", projectId: project.id, content: "project rule" });
+    await writeInstructionFile({ scope: "harness", content: "harness rule" });
+
+    expect((await readInstructionFile({ scope: "site" })).content).toBe("site rule\n");
+    expect((await readInstructionFile({ scope: "project", projectId: project.id })).content).toBe("project rule\n");
+    expect((await readInstructionFile({ scope: "harness" })).content).toBe("harness rule\n");
+    await writeInstructionFile({ scope: "harness", content: "" });
+    expect((await readInstructionFile({ scope: "site" })).content).toBe("site rule\n");
+  });
+
+  it("ignores a project id, which no harness path is built from", async () => {
+    const read = await readInstructionFile({ scope: "harness", projectId: "../../etc" });
+
+    expect(read.projectId).toBeNull();
+    expect(read.filePath).toBe(resolveHarnessAgentsFilePath());
+  });
+
+  it("refuses a symlinked or hardlinked file, so a save never lands on what a link points at", async () => {
+    const outside = path.join(fixtureRoot, "elsewhere.md");
+    fs.writeFileSync(outside, "# elsewhere\n");
+    const target = path.join(fs.realpathSync(stateDir), HARNESS_AGENTS_FILENAME);
+    fs.symlinkSync(outside, target);
+    await expect(readInstructionFile({ scope: "harness" })).rejects.toThrow("instruction_file_path_escape");
+    await expect(writeInstructionFile({ scope: "harness", content: "overwrite" })).rejects.toThrow(
+      "instruction_file_path_escape",
+    );
+    fs.rmSync(target);
+
+    fs.linkSync(outside, target);
+    await expect(writeInstructionFile({ scope: "harness", content: "overwrite" })).rejects.toThrow(
+      "instruction_file_path_escape",
+    );
+    expect(fs.readFileSync(outside, "utf8")).toBe("# elsewhere\n");
+  });
+
+  it("refuses a save over the limit, naming the file and how much to cut", async () => {
+    await expect(
+      writeInstructionFile({ scope: "harness", content: "x".repeat(INSTRUCTION_FILE_MAX_BYTES + 1) }),
+    ).rejects.toThrow(/instruction_file_too_large.*HARNESS-AGENTS\.md/s);
+    expect(fs.existsSync(resolveHarnessAgentsFilePath())).toBe(false);
   });
 });
 
@@ -254,5 +345,31 @@ describe("project deletion", () => {
 
     expect(() => deleteProject(project.id)).toThrow("project_skill_content_remaining");
     expect(fs.existsSync(path.join(contentRoot, "notes.md"))).toBe(true);
+  });
+});
+
+// Security review of lane H, L8: the hand-over reads an instruction file through one handle that follows no link.
+describe("reading an instruction file held", () => {
+  it("reads a plain file, refuses a link or a hard link swapped in, and does not read one over the cap", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "instruction-held-"));
+    try {
+      const file = path.join(dir, "ALL-AGENTS.md");
+      const outside = path.join(dir, "outside.md");
+      fs.writeFileSync(outside, "OUTSIDE\n");
+      fs.writeFileSync(file, "A rule.\n");
+      await expect(readInstructionFileHeldByPath(file, 1024)).resolves.toEqual({ kind: "text", text: "A rule.\n" });
+      await expect(readInstructionFileHeldByPath(file, 4)).resolves.toEqual({ kind: "too_large", bytes: 8 });
+      fs.rmSync(file);
+      fs.symlinkSync(outside, file);
+      await expect(readInstructionFileHeldByPath(file, 1024)).resolves.toEqual({ kind: "none" });
+      fs.rmSync(file);
+      fs.linkSync(outside, file);
+      await expect(readInstructionFileHeldByPath(file, 1024)).resolves.toEqual({ kind: "none" });
+      await expect(readInstructionFileHeldByPath(path.join(dir, "missing.md"), 1024)).resolves.toEqual({
+        kind: "none",
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

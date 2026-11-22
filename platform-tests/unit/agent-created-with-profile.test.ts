@@ -82,7 +82,8 @@ import { resolveAgentProfileId, resolveAgentPromptBlocks } from "../../runtime/s
 import { readAgentProfileRow, recordChosenAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
 import { AGENT_PROFILES } from "../../runtime/src/agents/agent-profiles/table.js";
 import { PLUGIN_STATE_BASENAME } from "../../runtime/src/agents/agent-record/plugin-state-file.js";
-import { readAgentProfile } from "../../runtime/src/agents/agent-registry.js";
+import { genericProfileStrengths, readAgentProfile } from "../../runtime/src/agents/agent-registry.js";
+import { harnessDefinition } from "../../runtime/src/canon/harnesses/index.js";
 import {
   DEPRECATED_FORCE_LOADED_SKILLS,
   getDefaultConfig,
@@ -120,8 +121,14 @@ import {
   saveExecApprovals,
 } from "../../runtime/src/infra/exec-approvals.js";
 import { clearConfigSnapshotCache } from "../../runtime/src/config/io.js";
-import { readAgentCardName } from "../../runtime/src/flowdown/runtime/agent-card-names.js";
+import {
+  agentCardPictureDigestOf,
+  readAgentCardName,
+} from "../../runtime/src/flowdown/runtime/agent-card-names.js";
 import { ensureAgentCard } from "../../runtime/src/flowdown/runtime/agent-card.js";
+import { getContact } from "../../runtime/src/flowdown/runtime/contacts.js";
+import { DEFAULT_HARNESS_INSTRUCTIONS } from "../../runtime/src/agents/agent-harness/home.js";
+import { readHarnessPictureSource } from "../../runtime/src/agents/agent-harness/picture.js";
 import { composeAgentsIntoConfig, SKIP_WRITE } from "../../runtime/src/config/mutate.js";
 import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
 import {
@@ -1082,7 +1089,7 @@ describe("an agent made with a harness block", () => {
     }
     expect(readAgentProfileRow("robin")).toMatchObject({ profile: "harness", provenance: "chosen" });
     expect(getAgentHarness("robin")).toMatchObject({ harness: "claude", readOnly: true, account: "arc", reach: "folder" });
-    expect(fs.readFileSync(path.join(entry.workspace, "AGENTS.md"), "utf8")).toContain("# Robin");
+    expect(fs.readFileSync(path.join(entry.workspace, "AGENTS.md"), "utf8")).toBe(DEFAULT_HARNESS_INSTRUCTIONS);
     expect(fs.existsSync(path.join(entry.workspace, "prompt-config.json"))).toBe(false);
 
     await restart();
@@ -1092,6 +1099,47 @@ describe("an agent made with a harness block", () => {
     for (const name of HARNESS_WITHOUT_TOOLS) {
       expect(entryOf("robin").tools.alsoAllow ?? [], name).not.toContain(name);
     }
+  });
+
+  // Frank, 22 Nov 2026: the default description says what the harness is, not the generic line every agent gets.
+  it("is described by its harness when its creator gives no description, and by its creator's words when they do", async () => {
+    const operator = { creator: { kind: "operator" } } as const;
+    await createAs(operator, { agentId: "robin", name: "Robin", harness: { name: "claude" } });
+    await createAs(operator, { agentId: "kite", name: "Kite", harness: { name: "kimi", account: "own" } });
+    await createAs(operator, {
+      agentId: "pia",
+      name: "Pia",
+      strengths: "Reviews pull requests for the payments team.",
+      harness: { name: "claude" },
+    });
+    await createAs(operator, { agentId: "scout", name: "Scout", domain: "research" });
+
+    expect(readAgentProfile("robin")?.strengths).toBe(harnessDefinition("claude").description);
+    expect(readAgentProfile("kite")?.strengths).toBe(harnessDefinition("kimi").description);
+    expect(readAgentProfile("pia")?.strengths).toBe("Reviews pull requests for the payments team.");
+    // An ordinary agent keeps the generic line.
+    expect(readAgentProfile("scout")?.strengths).toBe(genericProfileStrengths("research"));
+  });
+
+  // Frank, 21 Nov 2026: "make an avatar from the template avatar (the logo) as normal - so each has their own".
+  it("has a picture of its own, made from its harness's logo, as the platform's choice anyone may change", async () => {
+    const operator = { creator: { kind: "operator" as const } };
+    await createAs(operator, { agentId: "robin", name: "Robin", harness: { name: "claude" } });
+    await createAs(operator, { agentId: "kite", name: "Kite", harness: { name: "kimi", account: "own" } });
+    await createAs(operator, { agentId: "pip", name: "Pip", harness: { name: "pi", account: "own" } });
+    const card = (agentId: string) => getContact(readAgentCardName(agentId)?.contactId ?? "");
+    const digests: string[] = [];
+
+    for (const [agentId, harness] of [["robin", "claude"], ["kite", "kimi"]] as const) {
+      const source = await readHarnessPictureSource(harness);
+      digests.push(source.ok ? source.digest : "");
+      expect(readAgentCardName(agentId)?.avatarRef, `${agentId} has no picture`).toMatch(/^\/__avatars__\/shared\//);
+      expect(card(agentId)?.avatarSource).toBe("platform");
+      expect(agentCardPictureDigestOf(card(agentId)?.metadata)).toBe(digests.at(-1));
+    }
+    // Pi has no logo: its agent starts with the face any new agent gets.
+    expect(readAgentCardName("pip")?.avatarRef).toMatch(/^\/__avatars__\/shared\//);
+    expect(digests).not.toContain(agentCardPictureDigestOf(card("pip")?.metadata));
   });
 
   // Hostile: an agent creator with no session and no turn to judge is refused.

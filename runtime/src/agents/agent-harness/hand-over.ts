@@ -20,13 +20,10 @@
  * the agent's part alone (`harnessAgentFirstPromptBrief`).
  */
 
-import fs from "node:fs/promises";
-import path from "node:path";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import { type HarnessId, harnessDefinition } from "../../canon/harnesses/index.js";
 import { relativeWithin } from "../../canon/paths.js";
 import { formatErrorMessage } from "../../infra/errors.js";
-import { fitInstructionToPrompt } from "../../instructions/prompt-limit.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readMachine } from "../../machines/store.js";
 import { LOCAL_MACHINE_NAME } from "../../machines/types.js";
@@ -35,13 +32,10 @@ import { getOperatorExtensions } from "../../plugins/operator-extensions/state.j
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { resolveAgentName } from "../agent-name.js";
 import { harnessSessionHasArcMcp } from "../harness-permissions/index.js";
-import {
-  buildPersistentInstructionsSection,
-  readPresentInstructionScopes,
-} from "../prompt-config/instruction-files.js";
 import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
+import { readHarnessInstructionFiles, readHarnessRole } from "./hand-over-files.js";
 import { harnessSessionBrief } from "./hand-over-session.js";
-import { HARNESS_HOME_ROLE_FILE } from "./home.js";
+import { HARNESS_HOME_INSTRUCTIONS_FILE, HARNESS_HOME_ROLE_FILE } from "./home.js";
 import { type HarnessAgentTarget, resolveHarnessAgentTarget } from "./start-target.js";
 
 const log = createSubsystemLogger("agent-harness");
@@ -180,6 +174,7 @@ async function buildHarnessAgentBrief(
     target.machine === null
       ? [
           `Your home is \`${target.home}\`: every session of yours starts there, and it holds your own instructions below and the work you keep. ${where}`,
+          `Your standing instructions are the ${HARNESS_HOME_INSTRUCTIONS_FILE} and ${HARNESS_HOME_ROLE_FILE} in your home, read at the start of every session; edit them to change what you are told each time.`,
           "Clone a repository or make a worktree inside your home to work on it.",
         ]
       : [
@@ -187,8 +182,8 @@ async function buildHarnessAgentBrief(
           `Clone a repository or make a worktree inside your home on ${target.machine.name} to work on it.`,
         ];
   const [instructions, role] = await Promise.all([
-    readInstructions(target, sessionKey),
-    readRole(target.home, { withPath: target.machine === null }),
+    readHarnessInstructionFiles(target, sessionKey),
+    readHarnessRole(target),
   ]);
   const notes = deps.machineNotes(target.row.machine ?? LOCAL_MACHINE_NAME)?.trim();
   return joinPromptFileBlocks([
@@ -215,36 +210,4 @@ async function buildHarnessAgentBrief(
     ...(role ? [role] : []),
     ...(notes ? [`## This machine\n\n${notes}`] : []),
   ]);
-}
-
-/**
- * The site, project and agent instruction files. On a paired computer their
- * text alone, as a surface without this installation's files has it: their
- * paths are not on that computer, so a harness there can neither read nor
- * write them (lane B).
- */
-async function readInstructions(target: HarnessAgentTarget, sessionKey: string): Promise<string> {
-  const scope = { sessionKey, workspaceDir: target.home, includeAgentScope: true };
-  if (target.machine === null) {
-    return (await buildPersistentInstructionsSection(scope)).text;
-  }
-  const present = await readPresentInstructionScopes(scope);
-  return joinPromptFileBlocks(present.map((file) => `## ${file.heading}\n\n${file.content}`));
-}
-
-/** ROLE.md as the prompt carries it, or nothing when it is missing or empty; its path only where the harness can reach it. */
-async function readRole(home: string, options: { withPath: boolean }): Promise<string | undefined> {
-  const filePath = path.join(home, HARNESS_HOME_ROLE_FILE);
-  let raw: string;
-  try {
-    raw = (await fs.readFile(filePath, "utf8")).trim();
-  } catch {
-    return undefined;
-  }
-  if (!raw) {
-    return undefined;
-  }
-  const { content } = fitInstructionToPrompt(HARNESS_HOME_ROLE_FILE, raw);
-  const where = options.withPath ? `File: \`${filePath}\`\n\n` : "";
-  return `## ${HARNESS_HOME_ROLE_FILE} — Your role\n\n${where}${content}`;
 }

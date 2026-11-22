@@ -9,6 +9,7 @@ import { startAcpSpawnParentStreamRelay } from "../agents/acp-spawn-parent-strea
 import * as embeddedModule from "../agents/pi-embedded.js";
 import { createSessionInputQueueStore } from "../agents/session-input/store.js";
 import * as guardModule from "../agents/session-tool-result-guard-wrapper.js";
+import { harnessDefinition } from "../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
@@ -91,6 +92,8 @@ function mockConfigWithAcpOverrides(
   loadConfigSpy.mockReturnValue(cfg);
 }
 
+type SessionEntryShape = { modelOverride?: string; acp?: { runtimeOptions?: { model?: string } } };
+
 function writeAcpSessionStore(storePath: string, agent = "codex", extra: Record<string, unknown> = {}) {
   const sessionKey = `agent:${agent}:acp:test`;
   fs.mkdirSync(path.dirname(storePath), { recursive: true });
@@ -146,8 +149,11 @@ function mockAcpManager(params: {
     cfg: PlayerOneConfig;
     sessionKey: string;
   }) => ReturnType<ReturnType<typeof acpManagerModule.getAcpSessionManager>["resolveSession"]>;
+  /** What the session's harness reports of its models, by Arc's names; none by default. */
+  reportedSessionModels?: (sessionKey: string) => Promise<{ available: string[]; current?: string } | undefined>;
 }) {
   getAcpSessionManagerSpy.mockReturnValue({
+    reportedSessionModels: params.reportedSessionModels ?? (async () => undefined),
     // As the real control plane does: the turn's hooks run around it while it
     // holds the session, and a turn that throws settles as failed.
     runTurn: async (input: unknown) => {
@@ -412,6 +418,67 @@ describe("agentCommand ACP runtime routing", () => {
         { role: "toolResult", toolCallId: "t1", isError: false },
         { role: "assistant", content: [{ type: "text", text: "All green." }] },
       ]);
+    });
+  });
+
+  // host.example.com, 21 Nov 2026: a harness reply's footer read "acp runtime", a placeholder, where its model belongs.
+  it("writes the model the harness ran the turn on into its reply rows, as its session reports it", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      // A name of the harness's own that no catalogue row carries: it is kept, on the harness's provider.
+      const reportedSessionModels = vi.fn(async () => ({
+        available: ["harness-own-model"],
+        current: "harness-own-model",
+      }));
+      const runTurn = createRunTurnFromTextDeltas(["ACP_OK"]);
+      mockAcpManager({ runTurn: (input: unknown) => runTurn(input), reportedSessionModels });
+      await agentCommand({ message: "ping", sessionKey: "agent:codex:acp:test" }, runtime);
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+      const messages = readSessionMessages(
+        "acp-session-1",
+        storePath,
+        persistedStore["agent:codex:acp:test"]?.sessionFile,
+      );
+      expect(messages[1]).toMatchObject({
+        role: "assistant",
+        provider: harnessDefinition("codex").provider,
+        model: "harness-own-model",
+      });
+      expect(reportedSessionModels).toHaveBeenCalledWith("agent:codex:acp:test");
+    });
+  });
+
+  // The security review of lane I, L1: a directive-only /model on the agent RPC wrote Arc's pin, unchecked, and the
+  // harness kept its model.
+  it("a directive-only /model on a harness chat goes through the harness write", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      const runTurn = vi.fn(async () => {});
+      mockAcpManager({ runTurn });
+      await agentCommand(
+        { message: "/model openai/gpt-x", sessionKey: "agent:codex:acp:test", printReply: true },
+        runtime,
+      );
+      expect(runTurn).not.toHaveBeenCalled();
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, SessionEntryShape>;
+      expect(persistedStore["agent:codex:acp:test"]?.modelOverride).toBeUndefined();
+      expect(persistedStore["agent:codex:acp:test"]?.acp?.runtimeOptions?.model).toBeUndefined();
+      const logged = vi
+        .mocked(runtime.log)
+        .mock.calls.map(([first]) => String(first))
+        .join("\n");
+      expect(logged).toContain("openai/gpt-x is not one of the models");
+    });
+  });
+
+  it("keeps the placeholder on a reply whose model nothing knows, which the footer shows as none", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      await runAcpTurnWithTextDeltas({ chunks: ["ACP_OK"] });
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+      const messages = readSessionMessages(
+        "acp-session-1",
+        storePath,
+        persistedStore["agent:codex:acp:test"]?.sessionFile,
+      );
+      expect(messages[1]).toMatchObject({ role: "assistant", provider: "player-one", model: "acp-runtime" });
     });
   });
 
@@ -867,8 +934,10 @@ describe("agentCommand ACP runtime routing", () => {
               deliver: false,
               inputProvenance: {
                 kind: "inter_session",
-                sourceSessionKey: `agent:main:cron:${jobId}:run:r1`,
+                // The job rides the run's message, bound to a chat or not (`sessions/turn-scheduled-jobs.ts`).
+                sourceSessionKey: "agent:main:main",
                 origin: "operator",
+                scheduledJobs: [jobId],
               },
             },
             runtime,

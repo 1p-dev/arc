@@ -12,18 +12,9 @@
  * guard and the share-card reader only to reach two functions.
  */
 
-import { compressMaster } from "../../branding/transcode.js";
+import { PEER_PICTURE_MAX_EDGE } from "../../agents/avatar-sizes.js";
+import { encodeAvatarWebp } from "../../branding/transcode.js";
 import { A2A_SHARED_AVATAR_TYPES, type A2aSharedAvatarType } from "./avatar-store.js";
-
-/**
- * The bound the re-encode resizes to.
- *
- * The same 250 pixels `agents/avatar-http-image.ts` bounds every other avatar
- * to. Restated rather than imported because that module's constant is private
- * to it; the number agreeing is what makes an imported face the same size as a
- * local one, and a test would notice if it stopped.
- */
-const A2A_SHARED_PICTURE_MAX_EDGE = 250;
 
 /**
  * What these bytes actually are, from the bytes.
@@ -61,8 +52,20 @@ export type A2aPictureEncodeResult =
 
 /**
  * Sniff, then re-encode: the bytes the shared store may keep, or why not.
+ *
+ * `maxEdge` is the bound the re-encode resizes to, and it DEFAULTS TO THE PEER
+ * SIZE: what leaves this installation or is served without sign-in stays at
+ * `PEER_PICTURE_MAX_EDGE`, so a caller that forgets the argument cannot make a
+ * stranger's bytes, a contact's picture or the operator's own photo (which is
+ * named to every peer and share member) grow. Only an agent's own picture, kept
+ * for this installation's pages, asks for `AGENT_PICTURE_MAX_EDGE`
+ * (`flowdown/runtime/agent-card-picture.ts`; `avatar-sizes.ts` says why there
+ * are two). A picture is never enlarged.
  */
-export async function encodeA2aSharedPicture(bytes: Buffer): Promise<A2aPictureEncodeResult> {
+export async function encodeA2aSharedPicture(
+  bytes: Buffer,
+  maxEdge: number = PEER_PICTURE_MAX_EDGE,
+): Promise<A2aPictureEncodeResult> {
   if (!sniffA2aPictureType(bytes)) {
     return { ok: false, reason: "not_an_image" };
   }
@@ -78,19 +81,24 @@ export async function encodeA2aSharedPicture(bytes: Buffer): Promise<A2aPictureE
   // safe; the operator's own BROWSER is what pays, which is the worst place for
   // the cost to land because it is the one place nobody is watching for it.
   //
-  // `compressMaster` is the same transform every avatar in this product goes
-  // through on the way out, so this is the reuse the brief asked for rather
-  // than a second image pipeline: it decodes, refuses anything past sharp's own
-  // pixel limit, resizes to the 250px bound and re-encodes as PNG. The
-  // remainder of a polyglot does not survive a re-encode, and a bomb never gets
-  // past the decode. A picture that will not transcode is simply no picture:
-  // this is a face, and dropping it costs a generated one.
+  // `encodeAvatarWebp` is the same transform every agent avatar in this product
+  // is saved through (`agents/avatar-upload.ts`), so this is the reuse the
+  // brief asked for rather than a second image pipeline: it decodes, refuses
+  // anything past sharp's own pixel limit, turns the picture upright, resizes
+  // to the bound and re-encodes as full-color WebP. The remainder of a
+  // polyglot does not survive a re-encode, and a bomb never gets past the
+  // decode. A picture that will not transcode is simply no picture: this is a
+  // face, and dropping it costs a generated one.
+  //
+  // WEBP, NOT THE PALETTE PNG IT WAS. The old transform quantized to 256 colors,
+  // which bands a face, and was kept at 250 px, which every card on the Agents
+  // page then stretched (`agents/avatar-sizes.ts`).
   let normalized: Buffer;
   try {
-    normalized = await compressMaster(bytes, A2A_SHARED_PICTURE_MAX_EDGE);
+    normalized = await encodeAvatarWebp(bytes, maxEdge);
   } catch (error) {
     return { ok: false, reason: "not_transcodable", detail: error instanceof Error ? error.message : String(error) };
   }
-  // PNG whatever arrived, because that is what the transform emits.
-  return { ok: true, picture: { bytes: normalized, type: A2A_SHARED_AVATAR_TYPES[0] } };
+  // WebP whatever arrived, because that is what the transform emits.
+  return { ok: true, picture: { bytes: normalized, type: A2A_SHARED_AVATAR_TYPES[2] } };
 }

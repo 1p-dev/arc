@@ -46,7 +46,10 @@ useAgentCardStoreForTests();
 
 const MAIN = "list_main";
 const SEGMENT = flowArchiveSegment(MAIN);
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** `RIFF`, a size, then `WEBP`: what every picture the store keeps starts with now (`agents/avatar-sizes.ts`). */
+function isWebp(bytes: Buffer | null | undefined): boolean {
+  return Boolean(bytes) && bytes!.toString("latin1", 0, 4) === "RIFF" && bytes!.toString("latin1", 8, 12) === "WEBP";
+}
 const ONE_PIXEL_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
@@ -171,7 +174,7 @@ describe("a contact's own picture travels with its contact list", () => {
 
     const entity = await packList();
     expect(stagedPictures()).toEqual(
-      [`${contactAvatarKey(card.id)}.png`, `${contactAvatarKey(person.id)}.png`].toSorted(),
+      [`${contactAvatarKey(card.id)}.webp`, `${contactAvatarKey(person.id)}.webp`].toSorted(),
     );
     expect((JSON.parse(fs.readFileSync(bundlePath(), "utf8")) as { pictures: string[] }).pictures.toSorted()).toEqual(
       [card.id, person.id].toSorted(),
@@ -186,7 +189,7 @@ describe("a contact's own picture travels with its contact list", () => {
     expect(restoredCard?.avatarRef).toMatch(new RegExp(`^/__avatars__/shared/${contactAvatarKey(card.id)}\\?v=`));
     // The digest of what it was made from goes with it, so the asset sync reads it as unchanged.
     expect(restoredCard?.metadata).toMatchObject({ pictureDigest: agentPictureDigest(face) });
-    expect(storedBytes(card.id)?.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(true);
+    expect(isWebp(storedBytes(card.id))).toBe(true);
     // Re-encoding the stored picture again gives the same picture back.
     const sharp = (await import("sharp")).default;
     expect((await sharp(storedBytes(card.id)!).metadata()).width).toBe(
@@ -259,7 +262,7 @@ describe("a contact's own picture travels with its contact list", () => {
     expect(getContact(into.id)?.avatarRef).toContain(contactAvatarKey(from.id));
 
     const entity = await packList();
-    expect(stagedPictures()).toEqual([`${contactAvatarKey(into.id)}.png`]);
+    expect(stagedPictures()).toEqual([`${contactAvatarKey(into.id)}.webp`]);
 
     moveToTarget();
     await applyList(entity);
@@ -437,7 +440,7 @@ describe("a hostile contact list bundle", () => {
       expect(findA2aSharedAvatar(contactAvatarKey(id)), id).toBeNull();
     }
     const poly = storedBytes("c-poly");
-    expect(poly?.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(true);
+    expect(isWebp(poly)).toBe(true);
     expect(poly?.includes(Buffer.from("<script>"))).toBe(false);
     expect(row("c-poly")?.avatarRef).toContain(contactAvatarKey("c-poly"));
   });

@@ -10,8 +10,8 @@ import { harnessOfAgent } from "@/lib/harness-agents";
  * fall back to the raw id -- nothing is invented.
  */
 const ACP_HARNESS_INFO: Record<string, { displayName: string; avatarUrl?: string }> = {
-  claude: { displayName: "Claude Code", avatarUrl: "/claude-logo.png" },
-  codex: { displayName: "Codex", avatarUrl: "/chatgpt-logo.png" },
+  claude: { displayName: "Claude Code", avatarUrl: "/harness-logos/claude.svg" },
+  codex: { displayName: "Codex", avatarUrl: "/harness-logos/codex.svg" },
   gemini: { displayName: "Gemini CLI", avatarUrl: "/google-logo.png" },
   kimi: { displayName: "Kimi Code", avatarUrl: "/provider-logos/kimi.svg" },
   opencode: { displayName: "OpenCode" },
@@ -96,6 +96,21 @@ export function acpHarnessAgentLike(
     id: harnessId,
     name: acpHarnessDisplayName(harnessId),
   };
+}
+
+/**
+ * Who a harness chat's composer speaks to. A harness agent's chat (`agent:robin:acp:<uuid>`, the seeded `claude` and
+ * `codex` included) speaks to the agent: its own chip, and its name in the placeholder, as any agent's chat. A chat of
+ * no harness agent speaks to its harness, by the harness's mark and name (`badge`). Null for any other chat.
+ */
+export function harnessChatAddressee(
+  sessionKey: string | null | undefined,
+  chatAgent: { id: string; name?: string } | undefined,
+): { name: string; badge?: { id: string; name: string } } | null {
+  if (!isAcpHarnessSession(sessionKey)) return null;
+  const badge = acpHarnessAgentLike(sessionKey);
+  if (badge) return { name: badge.name, badge };
+  return { name: chatAgent ? chatAgent.name || chatAgent.id : acpHarnessDisplayName(acpHarnessIdFromSessionKey(sessionKey)) };
 }
 
 /**

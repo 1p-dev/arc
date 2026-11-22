@@ -11,15 +11,21 @@ interface SlashCommand {
   category: "session" | "model" | "tools" | "info";
   /** If true, the command is inserted as a standalone message (no extra text). */
   standalone?: boolean;
+  /**
+   * Offered in a chat on a coding harness too. The rest are about Arc's own run (its compaction, effort, tools, usage
+   * and skills), which a harness keeps for itself; `/model` there changes the harness's model, checked against the
+   * chat's list (runtime `auto-reply/reply/directive-handling.harness-model.ts`).
+   */
+  harness?: true;
 }
 
 const COMMANDS: SlashCommand[] = [
   // Session
-  { command: "/stop", description: "Stop the current response", category: "session", standalone: true },
+  { command: "/stop", description: "Stop the current response", category: "session", standalone: true, harness: true },
   { command: "/compact", description: "Compact conversation context", category: "session", standalone: true },
 
   // Model
-  { command: "/model", description: "Show or switch model", category: "model" },
+  { command: "/model", description: "Show or switch model", category: "model", harness: true },
   { command: "/think", description: "Set effort (off…high/xhigh/max/adaptive — model dependent)", category: "model" },
   { command: "/fast", description: "Toggle fast mode (on/off)", category: "model" },
   { command: "/reasoning", description: "Toggle reasoning output (on/off/stream)", category: "model" },
@@ -33,9 +39,14 @@ const COMMANDS: SlashCommand[] = [
   { command: "/status", description: "Show current conversation status", category: "info", standalone: true },
   { command: "/commands", description: "List all commands", category: "info", standalone: true },
   { command: "/context", description: "Show context usage", category: "info", standalone: true },
-  { command: "/whoami", description: "Show your sender identity", category: "info", standalone: true },
+  { command: "/whoami", description: "Show your sender identity", category: "info", standalone: true, harness: true },
   { command: "/skill", description: "Run a skill by name", category: "tools" },
 ];
+
+/** The commands the palette offers: all of them, or in a chat on a coding harness those that apply there. */
+export function slashCommandsFor(harnessChat: boolean): readonly SlashCommand[] {
+  return harnessChat ? COMMANDS.filter((command) => command.harness) : COMMANDS;
+}
 
 const CATEGORY_LABELS: Record<string, string> = {
   session: "Conversation",
@@ -58,9 +69,10 @@ const CATEGORY_ICONS: Record<string, typeof Zap> = {
 /**
  * Floating command palette that appears when the user types `/` at the
  * beginning of the composer input. Must be rendered inside the Composer
- * so it can find the textarea via DOM traversal.
+ * so it can find the textarea via DOM traversal. In a chat on a coding harness
+ * (`harnessChat`) it offers only the commands that apply there.
  */
-export function SlashCommandPalette() {
+export function SlashCommandPalette({ harnessChat = false }: { harnessChat?: boolean } = {}) {
   const [visible, setVisible] = useState(false);
   const [filter, setFilter] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -82,14 +94,15 @@ export function SlashCommandPalette() {
   }, []);
 
   const filtered = useMemo(() => {
-    if (!filter) return COMMANDS;
+    const offered = slashCommandsFor(harnessChat);
+    if (!filter) return offered;
     const q = filter.toLowerCase();
-    return COMMANDS.filter(
+    return offered.filter(
       (c) =>
         c.command.toLowerCase().includes(q) ||
         c.description.toLowerCase().includes(q),
     );
-  }, [filter]);
+  }, [filter, harnessChat]);
 
   // Group by category
   const grouped = useMemo(() => {

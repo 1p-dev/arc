@@ -11,6 +11,7 @@ import type { AbortReason } from "../../agents/abort-reason.js";
 import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { stampSessionOwnerAuthority } from "../../agents/command/session-store.js";
+import { harnessTurnModel } from "../../agents/harness-chat-model/chat-models.js";
 import {
   discardPendingChatAbortPersistence,
   queuePendingChatAbortPersistence,
@@ -124,7 +125,7 @@ import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import { sendHarnessChatMessage } from "./chat-send-harness.js";
-import { chatSendReplyText } from "./chat-send-reply-text.js";
+import { chatSendReplyIsHarnessTurn, chatSendReplyText } from "./chat-send-reply-text.js";
 import { sanitizeChatSendMessageInput } from "./chat-send-sanitize.js";
 import {
   appendAssistantTranscriptMessage,
@@ -2205,14 +2206,21 @@ export const chatHandlers: GatewayRequestHandlers = {
               // An ACP harness's turn answers in blocks (`dispatch-acp.ts`), which nothing else writes into the
               // transcript on this path, so its reply is those blocks and any final (an error) after them. A
               // command's reply is its final alone; an agent run writes its own.
-              const combinedReply = chatSendReplyText(deliveredReplies, {
-                acpTurn: Boolean(loadSessionEntry(sessionKey).entry?.acp ?? entry?.acp),
-              });
+              const acpMeta = loadSessionEntry(sessionKey).entry?.acp ?? entry?.acp;
+              const combinedReply = chatSendReplyText(deliveredReplies, { acpTurn: Boolean(acpMeta) });
               let message: Record<string, unknown> | undefined;
               if (combinedReply) {
                 const { storePath: latestStorePath, entry: latestEntry } = loadSessionEntry(sessionKey);
                 const sessionId = latestEntry?.sessionId ?? entry?.sessionId ?? clientRunId;
+                // A harness turn's reply names the model it ran on, as the agent RPC's writer does (`harnessTurnModel`);
+                // a command's reply in a harness chat is Arc's own and names none.
+                const turnModel = chatSendReplyIsHarnessTurn(deliveredReplies, { acpTurn: Boolean(acpMeta) })
+                  ? await harnessTurnModel({ cfg, sessionKey, meta: latestEntry?.acp ?? acpMeta }).catch(
+                      () => undefined,
+                    )
+                  : undefined;
                 const appended = appendAssistantTranscriptMessage({
+                  ...(turnModel ? { model: turnModel } : {}),
                   message: combinedReply,
                   sessionId,
                   storePath: latestStorePath,

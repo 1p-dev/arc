@@ -23,7 +23,7 @@ import { leaveLockQueues } from "../locks/service.js";
 import { isSubagentSessionKey, parseAgentSessionKey, type ParsedAgentSessionKey } from "../routing/session-key.js";
 import { endSeatKeysOfSession } from "../seat-keys/end.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
-import { originStamp } from "../sessions/message-origin.js";
+import { turnProvenanceStamp } from "../sessions/message-origin.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
 import { isSessionAncestor } from "../sessions/session-subtree.js";
 import {
@@ -1354,7 +1354,7 @@ function controllerInputProvenance(controller: ResolvedSubagentController): Inpu
     sourceChannel: INTERNAL_MESSAGE_CHANNEL,
     sourceTool: "subagents",
     // Where the controller's turn came from, carried to the turn it starts.
-    ...originStamp(readRunTurnOrigin(controller.callerRunId).origin),
+    ...turnProvenanceStamp(readRunTurnOrigin(controller.callerRunId)),
   };
 }
 

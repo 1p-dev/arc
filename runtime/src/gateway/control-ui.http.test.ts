@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SIDEKICK_EXTENSION_ORIGINS } from "../infra/sidekick-extension-ids.js";
 import { CONTROL_UI_BOOTSTRAP_CONFIG_PATH } from "./control-ui-contract.js";
 import { handleControlUiAvatarRequest, handleControlUiHttpRequest } from "./control-ui.js";
@@ -75,18 +75,24 @@ describe("handleControlUiHttpRequest", () => {
     };
   }
 
-  function runAvatarRequest(params: {
+  async function runAvatarRequest(params: {
     url: string;
     method: "GET" | "HEAD";
     resolveAvatar: Parameters<typeof handleControlUiAvatarRequest>[2]["resolveAvatar"];
     basePath?: string;
   }) {
     const { res, end } = makeMockHttpResponse();
-    const handled = handleControlUiAvatarRequest({ url: params.url, method: params.method } as IncomingMessage, res, {
-      ...(params.basePath ? { basePath: params.basePath } : {}),
-      resolveAvatar: params.resolveAvatar,
-    });
-    return { res, end, handled };
+    const serveLocalAvatar = vi.fn(async () => {});
+    const handled = await handleControlUiAvatarRequest(
+      { url: params.url, method: params.method } as IncomingMessage,
+      res,
+      {
+        ...(params.basePath ? { basePath: params.basePath } : {}),
+        resolveAvatar: params.resolveAvatar,
+        serveLocalAvatar,
+      },
+    );
+    return { res, end, handled, serveLocalAvatar };
   }
 
   async function writeAssetFile(rootPath: string, filename: string, contents: string) {
@@ -306,46 +312,50 @@ describe("handleControlUiHttpRequest", () => {
     });
   });
 
-  it("serves local avatar bytes through hardened avatar handler", async () => {
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-avatar-http-"));
-    try {
-      const avatarPath = path.join(tmp, "main.png");
-      await fs.writeFile(avatarPath, "avatar-bytes\n");
+  it("hands a local avatar to the guard every unauthenticated picture route uses, and reads and sends no file itself", async () => {
+    // The route is read without sign-in. It used to open the kept file and send it as it was, which became the
+    // full-size picture; now it decides what the request is and the guard answers (`serveA2aSharedAvatar`, `outside`).
+    const { res, end, handled, serveLocalAvatar } = await runAvatarRequest({
+      url: "/avatar/main",
+      method: "GET",
+      // A path that is not there: nothing may be read from it.
+      resolveAvatar: () => ({ kind: "local", filePath: "/nowhere/main.webp" }),
+    });
 
-      const { res, end, handled } = runAvatarRequest({
-        url: "/avatar/main",
-        method: "GET",
-        resolveAvatar: () => ({ kind: "local", filePath: avatarPath }),
-      });
+    expect(handled).toBe(true);
+    expect(serveLocalAvatar).toHaveBeenCalledTimes(1);
+    expect(serveLocalAvatar).toHaveBeenCalledWith(expect.objectContaining({ url: "/avatar/main" }), res, "main");
+    expect(end).not.toHaveBeenCalled();
+  });
 
-      expect(handled).toBe(true);
-      expect(res.statusCode).toBe(200);
-      expect(String(end.mock.calls[0]?.[0] ?? "")).toBe("avatar-bytes\n");
-    } finally {
-      await fs.rm(tmp, { recursive: true, force: true });
+  it("hands over only an agent id it has checked: traversal and encoded separators never reach the guard", async () => {
+    const resolveAvatar = () => ({ kind: "local" as const, filePath: "/nowhere/main.webp" });
+    // The URL parser resolves a dot segment first, so these are no longer this route's.
+    for (const url of ["/avatar/../1p.json", "/avatar/%2e%2e"]) {
+      const { end, handled, serveLocalAvatar } = await runAvatarRequest({ url, method: "GET", resolveAvatar });
+
+      expect(handled, url).toBe(false);
+      expect(end, url).not.toHaveBeenCalled();
+      expect(serveLocalAvatar, url).not.toHaveBeenCalled();
+    }
+    // These are, and are refused as ids.
+    for (const url of ["/avatar/a/b", "/avatar/", "/avatar/main%2f..%2f1p", "/avatar/ma%20in", "/avatar/.hidden"]) {
+      const { res, end, handled, serveLocalAvatar } = await runAvatarRequest({ url, method: "GET", resolveAvatar });
+
+      expectNotFoundResponse({ handled, res, end });
+      expect(serveLocalAvatar, url).not.toHaveBeenCalled();
     }
   });
 
-  it("rejects avatar symlink paths from resolver", async () => {
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-avatar-http-link-"));
-    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-avatar-http-outside-"));
-    try {
-      const outsideFile = path.join(outside, "secret.txt");
-      await fs.writeFile(outsideFile, "outside-secret\n");
-      const linkPath = path.join(tmp, "avatar-link.png");
-      await fs.symlink(outsideFile, linkPath);
+  it("answers no picture itself, and never calls the guard for one", async () => {
+    const { res, end, handled, serveLocalAvatar } = await runAvatarRequest({
+      url: "/avatar/main",
+      method: "GET",
+      resolveAvatar: () => ({ kind: "none", reason: "no_picture" }),
+    });
 
-      const { res, end, handled } = runAvatarRequest({
-        url: "/avatar/main",
-        method: "GET",
-        resolveAvatar: () => ({ kind: "local", filePath: linkPath }),
-      });
-
-      expectNotFoundResponse({ handled, res, end });
-    } finally {
-      await fs.rm(tmp, { recursive: true, force: true });
-      await fs.rm(outside, { recursive: true, force: true });
-    }
+    expectNotFoundResponse({ handled, res, end });
+    expect(serveLocalAvatar).not.toHaveBeenCalled();
   });
 
   it("rejects symlinked assets that resolve outside control-ui root", async () => {

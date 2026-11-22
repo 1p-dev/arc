@@ -1,0 +1,238 @@
+import { describe, expect, it, vi } from "vitest";
+import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
+import { curatedRowsForProvider } from "../../catalog/curated-models.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { type AgentHarnessRow, defaultAgentHarnessRow } from "../agent-harness/store.js";
+import {
+  type HarnessChatModels,
+  type HarnessChatModelsDeps,
+  harnessChatModelRef,
+  harnessChatModelRefusal,
+  harnessChatModels,
+  harnessTurnModel,
+} from "./chat-models.js";
+
+/**
+ * The models a chat with a harness may use, which the composer's picker offers and every change of its model is
+ * checked against, for each kind of account: the agent's own list first, else what Arc's endpoint serves its harness
+ * on Arc's account, else what the harness reports (or the catalogue's rows of its provider) on its own login. And the
+ * model a harness reply was written on, for its footer.
+ */
+
+useFixtureCatalogue();
+
+const cfg = {} as PlayerOneConfig;
+const KEY = "agent:robin:acp:4f1c";
+
+// The fixture's rows Claude Code has names for (`harnessNames`), as the real Anthropic rows have.
+const top = () => fixtureModel("named-flagship");
+const small = () => fixtureModel("named-small");
+const alias = (model: ReturnType<typeof fixtureModel>) => model.row.harnessNames?.claude ?? "";
+
+function served(...models: Array<ReturnType<typeof fixtureModel>>) {
+  return {
+    provider: models[0].provider,
+    main: models[0].id,
+    served: models.map((model) => ({ id: model.id, names: { ...model.row.harnessNames } })),
+  };
+}
+
+function row(overrides: Partial<AgentHarnessRow> = {}): AgentHarnessRow {
+  return { ...defaultAgentHarnessRow("robin", "claude"), ...overrides };
+}
+
+function deps(overrides: Partial<HarnessChatModelsDeps> = {}): HarnessChatModelsDeps {
+  return {
+    row: () => row(),
+    endpointAccess: () => undefined,
+    arcModels: vi.fn(async () => served(top(), small())),
+    poolProviders: async () => [top().provider],
+    routeModel: async () => top().ref,
+    reported: async () => undefined,
+    ...overrides,
+  };
+}
+
+function acpEntry(acp: Partial<NonNullable<SessionEntry["acp"]>> = {}): SessionEntry {
+  return {
+    sessionId: "s",
+    updatedAt: 1,
+    acp: {
+      backend: "arc",
+      agent: "claude",
+      runtimeSessionName: KEY,
+      mode: "persistent",
+      state: "idle",
+      lastActivityAt: 1,
+      ...acp,
+    },
+  } as SessionEntry;
+}
+
+describe("a harness chat's models", () => {
+  it("is the agent's own list when it names one, whatever its account", async () => {
+    const using = deps({ row: () => row({ models: [small().ref], model: small().ref }) });
+    const models = await harnessChatModels({ cfg, sessionKey: KEY }, using);
+    expect(models).toMatchObject({
+      agentId: "robin",
+      harness: "claude",
+      models: [small().ref],
+      source: "agent",
+      agentDefault: small().ref,
+    });
+    expect(using.arcModels).not.toHaveBeenCalled();
+  });
+
+  it("on Arc's account, is what the endpoint serves the harness from the agent's default model's provider", async () => {
+    const using = deps({ row: () => row({ account: "arc", model: top().ref }) });
+    const models = await harnessChatModels({ cfg, sessionKey: KEY }, using);
+    expect(models).toMatchObject({ models: [top().ref, small().ref], source: "arc", agentDefault: top().ref });
+    expect(using.arcModels).toHaveBeenCalledWith({ harness: "claude", cfg, pinned: top().ref });
+  });
+
+  it("on Arc's account, is what the open session's key is served, its route being fixed for its life", async () => {
+    const using = deps({
+      row: () => row({ account: "arc" }),
+      endpointAccess: () => ({ token: "t", endpoints: {}, models: served(small()) }),
+      reported: async () => ({ available: [alias(top()), alias(small())], current: alias(small()) }),
+    });
+    const models = await harnessChatModels({ cfg, sessionKey: KEY, entry: acpEntry() }, using);
+    expect(models).toMatchObject({ models: [small().ref], source: "arc", running: small().ref });
+    expect(using.arcModels).not.toHaveBeenCalled();
+  });
+
+  it("on its own login, is the models the harness reports for the open session", async () => {
+    const using = deps({
+      row: () => row({ account: "own" }),
+      reported: async () => ({ available: [alias(top()), small().id], current: alias(top()) }),
+    });
+    const models = await harnessChatModels({ cfg, sessionKey: KEY, entry: acpEntry() }, using);
+    expect(models).toMatchObject({ source: "harness", models: [top().ref, small().ref], running: top().ref });
+  });
+
+  it("on its own login with no session open, is the catalogue's rows of its provider it has names for", async () => {
+    const using = deps({ row: () => row({ account: "own" }) });
+    const models = await harnessChatModels({ cfg, sessionKey: KEY }, using);
+    const named = curatedRowsForProvider(top().provider)
+      .filter((candidate) => candidate.harnessNames?.claude)
+      .map((candidate) => `${top().provider}/${candidate.id}`);
+    expect(named).toEqual(expect.arrayContaining([top().ref, small().ref]));
+    expect(models).toMatchObject({ source: "catalogue", models: named });
+  });
+
+  it("names what the session runs: what its harness reports, else what was recorded, else what it was set to", async () => {
+    const access = () => ({ token: "t", endpoints: {}, models: served(top(), small()) });
+    const reportedNow = deps({
+      endpointAccess: access,
+      reported: async () => ({ available: [], current: alias(small()) }),
+    });
+    const recordedOnly = deps({ endpointAccess: access });
+    const entry = acpEntry({ currentModel: alias(top()), runtimeOptions: { model: small().ref } });
+    expect((await harnessChatModels({ cfg, sessionKey: KEY, entry }, reportedNow))?.running).toBe(small().ref);
+    expect((await harnessChatModels({ cfg, sessionKey: KEY, entry }, recordedOnly))?.running).toBe(top().ref);
+    const setOnly = acpEntry({ runtimeOptions: { model: small().ref } });
+    expect((await harnessChatModels({ cfg, sessionKey: KEY, entry: setOnly }, recordedOnly))?.running).toBe(
+      small().ref,
+    );
+  });
+
+  it("is nothing for a chat that runs on no harness", async () => {
+    const none = deps({ row: () => undefined });
+    expect(await harnessChatModels({ cfg, sessionKey: "agent:robin:aa:4f1c" }, none)).toBeUndefined();
+    expect(await harnessChatModels({ cfg, sessionKey: KEY }, none)).toBeUndefined();
+  });
+
+  // Review M2: a failed read of the agent's row never falls through to a wider list than the operator's own.
+  it("is unreadable, not the endpoint's or the catalogue's, when the agent's row cannot be read", async () => {
+    const using = deps({
+      row: () => {
+        throw new Error("database is locked");
+      },
+    });
+    const models = await harnessChatModels({ cfg, sessionKey: KEY, entry: acpEntry() }, using);
+    expect(models).toMatchObject({ harness: "claude", models: [], source: "unreadable" });
+    expect(using.arcModels).not.toHaveBeenCalled();
+  });
+
+  it("costs the picker nothing but its list when a read fails", async () => {
+    const using = deps({
+      row: () => row({ account: "arc" }),
+      arcModels: async () => Promise.reject(new Error("endpoint list down")),
+      poolProviders: async () => Promise.reject(new Error("routing table unreadable")),
+      reported: async () => Promise.reject(new Error("no handle")),
+    });
+    expect(await harnessChatModels({ cfg, sessionKey: KEY }, using)).toMatchObject({
+      models: [],
+      source: "unreadable",
+    });
+  });
+});
+
+describe("a change of a harness chat's model", () => {
+  const models = (): HarnessChatModels => ({
+    agentId: "robin",
+    harness: "claude",
+    models: [top().ref, small().ref],
+    source: "arc",
+  });
+
+  it("may name any model of its list", () => {
+    expect(harnessChatModelRefusal(models(), small().ref)).toBeUndefined();
+  });
+
+  // Hostile: a model the agent may not use, or one its account cannot serve, is refused by name.
+  it("is refused for a model outside its list, naming the list", () => {
+    const other = fixtureModel("api-flagship").ref;
+    expect(harnessChatModelRefusal(models(), other)).toBe(
+      `Model not changed: ${other} is not one of the models this chat on Claude Code can use (${top().ref}, ${small().ref}).`,
+    );
+  });
+
+  it("reads a bare id as the one model of its list it names, and refuses a name that is none of them", () => {
+    expect(harnessChatModelRef(models(), small().id)).toBe(small().ref);
+    expect(harnessChatModelRefusal(models(), harnessChatModelRef(models(), alias(small())))).toContain(
+      "provider/model",
+    );
+  });
+
+  // The security review of lane I, M2: an empty list takes nothing on trust.
+  it("takes no model when its list is empty or could not be read", () => {
+    expect(harnessChatModelRefusal({ ...models(), models: [], source: "none" }, top().ref)).toContain(
+      "no models to choose from",
+    );
+    expect(harnessChatModelRefusal({ ...models(), models: [], source: "unreadable" }, top().ref)).toContain(
+      "cannot be read now",
+    );
+  });
+});
+
+describe("the model a harness reply was written on", () => {
+  const access = () => ({ token: "t", endpoints: {}, models: served(top(), small()) });
+
+  it("is the one its harness reports now, as a catalogue ref", async () => {
+    const using = deps({ endpointAccess: access, reported: async () => ({ available: [], current: alias(small()) }) });
+    expect(await harnessTurnModel({ cfg, sessionKey: KEY, meta: acpEntry().acp }, using)).toEqual({
+      provider: small().provider,
+      model: small().id,
+    });
+  });
+
+  it("else the one recorded as current, else the one the session was set to", async () => {
+    const using = deps({ endpointAccess: access });
+    expect(
+      await harnessTurnModel({ cfg, sessionKey: KEY, meta: acpEntry({ currentModel: alias(top()) }).acp }, using),
+    ).toEqual({ provider: top().provider, model: top().id });
+    expect(
+      await harnessTurnModel(
+        { cfg, sessionKey: KEY, meta: acpEntry({ runtimeOptions: { model: small().ref } }).acp },
+        using,
+      ),
+    ).toEqual({ provider: small().provider, model: small().id });
+  });
+
+  it("is nothing when no model is known, so the row keeps its placeholder", async () => {
+    expect(await harnessTurnModel({ cfg, sessionKey: KEY, meta: acpEntry().acp }, deps())).toBeUndefined();
+    expect(await harnessTurnModel({ cfg, sessionKey: KEY, meta: undefined }, deps())).toBeUndefined();
+  });
+});

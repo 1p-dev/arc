@@ -53,6 +53,12 @@ export function createAcpTurnTranscriptWriter(
      * started on its own): its rows are written, and its events not sent again.
      */
     live?: boolean;
+    /**
+     * The model and provider the harness ran the turn on (`harnessTurnModel`), read once, when the turn's first reply
+     * row is written: by then the turn's controls have set it. None known leaves the rows as
+     * `ACP_TURN_ASSISTANT_SHAPE` writes them, with the placeholder the chat shows as no model.
+     */
+    turnModel?: () => Promise<{ provider: string; model: string } | undefined>;
     /** The values its steps are masked of (`agents/tool-result-mask/harness-secrets.ts`); a test gives its own. */
     secretValues?: (sessionKey: string) => Promise<readonly string[]>;
   },
@@ -88,11 +94,17 @@ export function createAcpTurnTranscriptWriter(
       `ACP transcript ${what} failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
     );
   };
-  const appendNow = async (message: Record<string, unknown>) => {
+  let turnModel: Promise<{ provider: string; model: string } | undefined> | undefined;
+  const modelOfTurn = () => {
+    turnModel ??= (params.turnModel?.() ?? Promise.resolve(undefined)).catch(() => undefined);
+    return turnModel;
+  };
+  const appendNow = async (row: Record<string, unknown>) => {
     if (!appender || writeFailed) {
       return;
     }
-    await appender.append(message);
+    const model = row.role === "assistant" ? await modelOfTurn() : undefined;
+    await appender.append(model ? { ...row, provider: model.provider, model: model.model } : row);
     wroteAny = true;
   };
   const writer = createAcpTurnTranscript({

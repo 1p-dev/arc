@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { acpHarnessAgentLike, acpHarnessIdFromSessionKey } from "@/lib/acp-harness";
 import { allowedDangerousActions, composerControlsForAgent } from "@/lib/agent-detail-policy";
-import { getAgentAvatarFallback } from "@/lib/agentAvatar";
-import { harnessAgentControlPolicy, harnessAgentSettingsRows } from "@/lib/harness-agent-features";
+import { getAgentAvatarFallback, getAgentAvatarUrl, resolveAvatarRef } from "@/lib/agentAvatar";
+import { generatedFacePath } from "@/lib/generated-face";
+import { harnessAgentControlPolicy } from "@/lib/harness-agent-features";
+import { harnessModelLabel } from "@/lib/harness-model-label";
+import { HARNESS_ADVANCED_SECTIONS, advancedSubTabFromPath } from "@/pages/agents/agent-advanced-tabs";
+import { HARNESS_SETTINGS_SECTIONS, settingsSubTabFromPath, settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
 import {
   type AgentHarness,
   harnessOfAgent,
@@ -14,12 +18,15 @@ import {
 /**
  * Harness agents in the UI (plan `harness-agents`): the roster says which
  * agents run on a harness, a chat keyed by such an agent speaks as the agent,
- * its picture falls back to its harness's logo by harness, never by id, and
- * its page follows the feature table.
+ * its picture is its own, with no guess from its harness, and its page
+ * follows the feature table.
  */
 
 const CLAUDE_HARNESS: AgentHarness = {
   id: "claude",
+  displayName: "Claude Code",
+  logo: "/harness-logos/claude.svg",
+  seeded: false,
   machine: null,
   account: "arc",
   reach: "folder",
@@ -41,8 +48,32 @@ describe("the roster's harness block", () => {
       mcpServers: ["github"],
     });
     expect(readAgentHarness(undefined)).toBeUndefined();
+    expect(readAgentHarness({ ...CLAUDE_HARNESS, seeded: true })?.seeded).toBe(true);
     expect(readAgentHarness({ ...CLAUDE_HARNESS, reach: "everywhere" })).toBeUndefined();
     expect(readAgentHarness({ ...CLAUDE_HARNESS, id: "" })).toBeUndefined();
+  });
+});
+
+describe("the roster's harness block names its own harness", () => {
+  it("carries the name and mark the runtime's definition gave, so a harness this build never heard of needs no table", () => {
+    // A made-up harness, as a newer runtime could send one: the page reads its name and mark off the block.
+    const made = readAgentHarness({
+      ...CLAUDE_HARNESS,
+      id: "futurecode",
+      displayName: "Future Code",
+      logo: "/harness-logos/futurecode.svg",
+    });
+
+    expect(made).toMatchObject({ id: "futurecode", displayName: "Future Code", logo: "/harness-logos/futurecode.svg" });
+  });
+
+  it("falls back to the id for a name, and to no mark, when the block gives none", () => {
+    const { displayName: _name, logo: _logo, ...bare } = CLAUDE_HARNESS;
+
+    const read = readAgentHarness({ ...bare, id: "oddcode" });
+
+    expect(read).toMatchObject({ id: "oddcode", displayName: "oddcode", seeded: false });
+    expect(read).not.toHaveProperty("logo");
   });
 });
 
@@ -66,50 +97,45 @@ describe("a harness agent's chats", () => {
 });
 
 describe("a harness agent's picture", () => {
-  it("falls back to its harness's logo by its harness, whatever its id", () => {
-    expect(getAgentAvatarFallback({ id: "robin", harness: { id: "codex" } })).toBe("/chatgpt-logo.png");
+  // Frank, 21 Nov 2026: "it should just be a regular avatar". The runtime gives it one of its own, made from
+  // its harness's logo, so the UI guesses none from its harness: it is drawn and falls back as any agent is.
+  it("is the one it has, and falls back as any agent's does, never to its harness's logo", () => {
     rememberHarnessAgents([{ id: "quill", harness: CLAUDE_HARNESS }]);
-    expect(getAgentAvatarFallback({ id: "quill" })).toBe("/claude-logo.png");
-    // An ordinary agent gets its generated face.
-    expect(getAgentAvatarFallback({ id: "scout" })).not.toMatch(/logo/);
+    expect(getAgentAvatarUrl({ id: "quill", identity: { avatarUrl: "/__avatars__/shared/contact-ab12?v=1" } })).toBe(
+      "/__avatars__/shared/contact-ab12?v=1",
+    );
+    expect(getAgentAvatarFallback({ id: "quill" })).toBe(resolveAvatarRef(generatedFacePath("quill")));
   });
 });
 
 describe("a harness agent's page", () => {
-  it("hides Skills and Advanced, keeps Memory alone under Settings, and says why", () => {
-    const policy = harnessAgentControlPolicy({ executionKind: "acp", harness: CLAUDE_HARNESS }, "Robin");
-    expect(policy?.hiddenTabs).toEqual(["Skills", "Advanced"]);
-    expect(policy?.settingsSections).toEqual(["memory"]);
-    expect(policy?.reason).toContain("Robin runs on Claude Code");
-    expect(policy?.reason).toContain("come later");
+  it("hides only Skills, since its harness brings its own, and says so in one line", () => {
+    const policy = harnessAgentControlPolicy({ executionKind: "acp", harness: CLAUDE_HARNESS });
+    expect(policy?.hiddenTabs).toEqual(["Skills"]);
+    expect(policy?.note).toBe("Its harness brings its own skills, so it has no Skills tab.");
+    expect(policy).not.toHaveProperty("reason");
+  });
+
+  it("has Model, Computer and Memory under Settings, opening on Model, and Tools and Dangerous under Advanced", () => {
+    expect(HARNESS_SETTINGS_SECTIONS.tabs.map((tab) => tab.label)).toEqual(["Model", "Computer", "Memory"]);
+    expect(settingsSubTabFromPath(null, HARNESS_SETTINGS_SECTIONS)).toBe("models");
+    // Permissions and Voice are not its sections: a link to one lands on Model.
+    expect(settingsSubTabFromPath("permissions", HARNESS_SETTINGS_SECTIONS)).toBe("models");
+    expect(settingsSubTabFromPath("voice", HARNESS_SETTINGS_SECTIONS)).toBe("models");
+    expect(settingsSubTabFromPath("computer", HARNESS_SETTINGS_SECTIONS)).toBe("computer");
+    expect(settingsSubTabPath("robin", "models", HARNESS_SETTINGS_SECTIONS)).toBe("/agents/robin/settings");
+    expect(settingsSubTabPath("robin", "computer", HARNESS_SETTINGS_SECTIONS)).toBe("/agents/robin/settings/computer");
+    expect(HARNESS_ADVANCED_SECTIONS.tabs.map((tab) => tab.label)).toEqual(["Tools", "Dangerous"]);
+    // Its harness builds its own prompt, so there is no Prompt to open.
+    expect(advancedSubTabFromPath("prompt", HARNESS_ADVANCED_SECTIONS)).toBe("tools");
   });
 
   it("is an ordinary page for any other agent, and for a row the roster did not mark acp", () => {
-    expect(harnessAgentControlPolicy({ executionKind: "embedded" }, "Scout")).toBeNull();
-    expect(harnessAgentControlPolicy({ harness: CLAUDE_HARNESS }, "Robin")).toBeNull();
+    expect(harnessAgentControlPolicy({ executionKind: "embedded" })).toBeNull();
+    expect(harnessAgentControlPolicy({ harness: CLAUDE_HARNESS })).toBeNull();
   });
 
-  it("lists its harness settings in words", () => {
-    const rows = Object.fromEntries(
-      harnessAgentSettingsRows({ ...CLAUDE_HARNESS, account: "own", mcpServers: ["github"] }).map((row) => [
-        row.label,
-        row.value,
-      ]),
-    );
-    expect(rows).toMatchObject({
-      Harness: "Claude Code",
-      Machine: "This installation",
-      Account: "Its own login",
-      Reach: "Its home and extra folders",
-      "MCP servers": "Arc's, github",
-    });
-  });
-
-  it("shows where its sessions start: its home here, or its own folder on the paired computer", () => {
-    const home = (harness: AgentHarness) =>
-      harnessAgentSettingsRows(harness).find((row) => row.label === "Home")?.value;
-    expect(home({ ...CLAUDE_HARNESS, home: "/data/workspaces/claude" })).toBe("/data/workspaces/claude");
-    expect(home({ ...CLAUDE_HARNESS, machine: "runner-host" })).toBe("Its own folder on runner-host");
+  it("reads where its sessions start from the roster: its home here, no home on a paired computer", () => {
     expect(readAgentHarness({ ...CLAUDE_HARNESS, home: "/data/workspaces/claude" })?.home).toBe("/data/workspaces/claude");
     expect(readAgentHarness({ ...CLAUDE_HARNESS, home: 7 })).not.toHaveProperty("home");
   });
@@ -126,5 +152,22 @@ describe("a harness agent's page", () => {
   it("offers no Delete for Arc's own harness agents, and does for one somebody made", () => {
     expect(allowedDangerousActions({ id: "claude", harness: CLAUDE_HARNESS })).toMatchObject({ delete: false });
     expect(allowedDangerousActions({ id: "robin", harness: CLAUDE_HARNESS })).toEqual({ delete: true, note: null });
+  });
+});
+
+describe("a harness agent's model as the pages say it", () => {
+  const catalogue = [{ id: "claude-sonnet-5", name: "Sonnet Five", provider: "anthropic" }];
+
+  it("is the catalogue's name for a model it lists", () => {
+    expect(harnessModelLabel("anthropic/claude-sonnet-5", catalogue)).toBe("Sonnet Five");
+  });
+
+  it("is a title made from the id for a model the catalogue lacks, never the raw ref", () => {
+    expect(harnessModelLabel("anthropic/claude-opus-9", catalogue)).not.toContain("/");
+    expect(harnessModelLabel("anthropic/claude-opus-9", catalogue)).toMatch(/opus/i);
+  });
+
+  it("does not name another provider's model of the same id", () => {
+    expect(harnessModelLabel("other/claude-sonnet-5", catalogue)).not.toBe("Sonnet Five");
   });
 });

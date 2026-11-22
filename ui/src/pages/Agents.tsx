@@ -42,6 +42,7 @@ import {
 import { AgentChatButton } from "@/components/AgentChatButton";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
 import { startAgentForgeSession } from "@/lib/agent-forge-session";
+import { harnessCardLine } from "@/lib/harness-agents";
 import { toast } from "sonner";
 import { canChatWithAgent, isRemoteAgent } from "@/lib/agent-detail-policy";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
@@ -735,7 +736,8 @@ function ResolvedAgents() {
           const sessionCount = agent.sessions.count;
           const hasActivity = sessionCount > 0;
           const profileStrengths = agent.profile?.strengths;
-          const profileDomain = agent.profile?.domain;
+          // A harness agent says what it runs on where an ordinary agent shows its domain.
+          const underName = agent.harness ? harnessCardLine(agent.harness) : agent.profile?.domain;
           const description = profileStrengths
             || agent.profile?.description
             || (agent.isDefault ? "General-purpose assistant for everyday tasks across the platform." : null)
@@ -801,8 +803,10 @@ function ResolvedAgents() {
                         runs -- nothing else on it would tell you. */}
                     {isRemoteAgent(agent) ? <RemoteAgentBadge /> : null}
                   </div>
-                  {profileDomain && (
-                    <div className="mt-0.5 text-[11px] text-white/75 truncate">{profileDomain}</div>
+                  {underName && (
+                    <div className="mt-0.5 text-[11px] text-white/75 truncate" data-card-subline={agent.harness ? "harness" : "domain"}>
+                      {underName}
+                    </div>
                   )}
                 </div>
               </div>

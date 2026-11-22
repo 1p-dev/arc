@@ -180,14 +180,15 @@ describe("importing a profile at the moment a pairing registers", () => {
     // exist until the registration makes it, which is why the bytes come back
     // on the result instead.
     const stored = findA2aSharedAvatar(cardKey(localAgentId));
-    expect(stored?.contentType).toBe("image/png");
-    expect(path.basename(stored?.filePath ?? "")).toBe(`${cardKey(localAgentId)}.png`);
+    expect(stored?.contentType).toBe("image/webp");
+    expect(path.basename(stored?.filePath ?? "")).toBe(`${cardKey(localAgentId)}.webp`);
     expect(getContact(readAgentCardName(localAgentId)?.contactId ?? "")).toMatchObject({ avatarSource: "peer" });
     // The bytes on disk are the RE-ENCODE, not what the peer sent: a signature
     // check says nothing about the rest of a file, so the transform is what
     // makes them safe to keep.
     const bytes = fs.readFileSync(stored?.filePath ?? "");
-    expect(bytes.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    expect(bytes.toString("latin1", 0, 4)).toBe("RIFF");
+    expect(bytes.toString("latin1", 8, 12)).toBe("WEBP");
     expect(bytes).not.toEqual(ONE_PIXEL_PNG);
   });
 

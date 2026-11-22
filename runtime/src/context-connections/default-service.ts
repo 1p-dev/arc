@@ -169,6 +169,11 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
       return [...links.values()];
     },
 
+    async projectChangeRefusal(agentId, projectId) {
+      const { harnessProjectChangeRefusal } = await import("../agents/harness-permissions/index.js");
+      return harnessProjectChangeRefusal(agentId, projectId);
+    },
+
     async listProjectsForEntity(entityType, entityId) {
       const { listProjectsForEntity } = await import("../projects/store.js");
       return listProjectsForEntity(entityType, entityId).map((project) => ({

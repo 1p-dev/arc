@@ -6,7 +6,7 @@ import { inheritSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { findArcTeamLeadInTree, readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { parseArcStart } from "../../sessions/arc-team.js";
-import { originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
+import { turnProvenanceStamp, type TurnOrigin } from "../../sessions/message-origin.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
@@ -504,7 +504,7 @@ export function createAgentChatRuntime(
               kind: "inter_session",
               sourceSessionKey: posted.exchange.outgoing.fromSessionKey,
               sourceTool: "teammate",
-              ...originStamp(senderOrigin.origin),
+              ...turnProvenanceStamp(senderOrigin),
             },
           },
         ],
@@ -592,7 +592,7 @@ export function createAgentChatRuntime(
         kind: "inter_session",
         sourceSessionKey: exchange.outgoing.fromSessionKey,
         sourceTool: "teammate",
-        ...originStamp(senderOrigin.origin),
+        ...turnProvenanceStamp(senderOrigin),
       },
     };
 
