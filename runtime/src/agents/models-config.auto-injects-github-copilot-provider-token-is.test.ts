@@ -30,11 +30,12 @@ const PROFILE_TOKEN = "gh-profile-token"; // secret-scan-ok: inert fixture
 // Each test stores its own token: the plugin remembers an account's host per token, in the plugin loader's own copy of
 // the module, so a token another test read would answer from memory with no request to see.
 async function storeCopilotTokenProfile(agentDir: string, fixture?: string): Promise<void> {
+  const token = fixture ?? PROFILE_TOKEN; // secret-scan-ok: inert fixture
   await fs.mkdir(agentDir, { recursive: true });
   saveAuthProfileStore(
     {
       version: 1,
-      profiles: { "github-copilot:default": { type: "token", provider: "github-copilot", token: fixture ?? PROFILE_TOKEN } }, // secret-scan-ok: inert fixture
+      profiles: { "github-copilot:default": { type: "token", provider: "github-copilot", token } }, // secret-scan-ok: inert fixture
     },
     agentDir,
   );
