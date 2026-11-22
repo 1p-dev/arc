@@ -42,7 +42,7 @@ Each `NOTES.md` has a hard 4 KiB persisted UTF-8 limit. That is a budget for the
 
 Moved from the base prompt (nano-saving-memory) on 2026-11-11.
 
-**Always-on rules versus searchable memory.** Three instruction files load on every turn. Your prompt shows each one's heading and exact path, whether or not it exists yet. Your own `AGENTS.md` you write directly at that path. The two shared ones change only with the operator's yes on a card, and the file tools refuse them: load the `instructions` tool, read the file with `instructions(action=read)` for its text and revision, then send the whole new file with `instructions(action=edit)`.
+**Always-on rules versus searchable memory.** Three instruction files load on every turn. Your prompt shows each one's heading and exact path, whether or not it exists yet. Your own `AGENTS.md` you write directly at that path. The two shared ones change only with the operator's yes on a card, and the file tools and a shell write refuse them: load the `instructions` tool, read the file with `instructions(action=read)` for its text and revision, then send the whole new file with `instructions(action=edit)`.
 
 - `ALL-AGENTS.md` -- only an explicit operator instruction meant for every agent on this site.
 - `PROJECT-AGENTS.md` -- only an explicit operator instruction meant for every agent and chat in the current project.
