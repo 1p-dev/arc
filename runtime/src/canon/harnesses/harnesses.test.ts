@@ -23,6 +23,21 @@ describe("one definition per harness", () => {
     }
   });
 
+  it("describes each harness in one or two plain sentences, with nothing about models or how Arc runs it", () => {
+    for (const id of HARNESS_IDS) {
+      const { description } = harnessDefinition(id);
+      expect(description, id).toMatch(/^[A-Z].*\.$/u);
+      expect(description, id).not.toContain("\n");
+      expect(description.length, id).toBeLessThanOrEqual(220);
+      expect(description.split(/(?<=\.) /u).length, id).toBeLessThanOrEqual(3);
+      // Every harness takes its models from the agent's allowed list, so model choice is no difference between them.
+      expect(description, id).not.toMatch(/\bmodels?\b/iu);
+      expect(description, id).not.toMatch(/own folder|in Arc\b/iu);
+    }
+    // No two harnesses are told apart by the same words.
+    expect(new Set(HARNESS_IDS.map((id) => harnessDefinition(id).description)).size).toBe(HARNESS_IDS.length);
+  });
+
   it("signs each harness in its one way", () => {
     expect(Object.fromEntries(HARNESS_IDS.map((id) => [id, HARNESSES[id].login.kind]))).toEqual({
       claude: "canonical-oauth",

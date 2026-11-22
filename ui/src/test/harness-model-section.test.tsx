@@ -125,6 +125,16 @@ describe("Settings > Model on a harness agent", () => {
     expect(await screen.findByText("Automatic now means Claude Sonnet 5")).toBeInTheDocument();
     expect(await screen.findByText("Any model its account offers: 2 models.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+    // None chosen means any, so the header counts what is offered and never says "0 models it may use" (seen on host.example.com).
+    const count = document.querySelector("[data-section-count]");
+    expect(count).toHaveTextContent("2 models offered");
+    expect(count).not.toHaveTextContent("0 models it may use");
+  });
+
+  it("counts the models chosen once some are", async () => {
+    renderSection({ harness: { models: [OPUS] } });
+
+    await waitFor(() => expect(document.querySelector("[data-section-count]")).toHaveTextContent("1 model it may use"));
   });
 
   it("lists only the models the account offers in the default picker, and the other account's after switching", async () => {

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { harnessDefinition } from "../../canon/harnesses/index.js";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import { clearConfigCache, clearConfigSnapshotCache } from "../../config/io.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
@@ -195,19 +196,17 @@ describe("the seeded harness agents", () => {
 
 describe("a seeded agent's description", () => {
   const strengthsOf = (agentId: string) => readAgentProfile(agentId)?.strengths;
+  const RETIRED = (name: string) => `Coding agent on ${name}: give it a task and it works in its own folder.`;
 
   async function registered(seed: SeededHarnessAgent) {
     await recordChosenAgentProfile({ agentId: seed.agentId, profile: "harness" });
     await setAgentHarness(defaultAgentHarnessRow(seed.agentId, seed.harness));
   }
 
-  it("is built from its harness's definition, so each says what it runs on", () => {
-    expect(seededHarnessAgentDescription(CLAUDE)).toBe(
-      "Coding agent on Claude Code: give it a task and it works in its own folder.",
-    );
-    expect(seededHarnessAgentDescription(CODEX)).toBe(
-      "Coding agent on Codex: give it a task and it works in its own folder.",
-    );
+  it("is what its harness is, from the canon's definition, so each says its own", () => {
+    expect(seededHarnessAgentDescription(CLAUDE)).toBe(harnessDefinition("claude").description);
+    expect(seededHarnessAgentDescription(CODEX)).toBe(harnessDefinition("codex").description);
+    expect(seededHarnessAgentDescription(CLAUDE)).not.toBe(seededHarnessAgentDescription(CODEX));
   });
 
   it("is set when the agent is first seeded, in place of the generic line", async () => {
@@ -237,21 +236,45 @@ describe("a seeded agent's description", () => {
     expect(readAgentProfile("codex")).toMatchObject({ domain: "general", role: "worker", searchKeywords: ["review"] });
   });
 
-  it("never replaces what a person wrote, across a boot, and sets once: a later edit or blank stays", async () => {
+  it("replaces the description an earlier build gave, while it is still that text", async () => {
     await registered(CLAUDE);
-    await writeAgentProfile({ agentId: "claude", strengths: "Reviews pull requests for the payments team." });
+    await writeAgentProfile({ agentId: "claude", domain: "general", strengths: RETIRED("Claude Code") });
 
     await checkRegisteredSeed(CLAUDE, log);
-    await settleSeededHarnessAgent(CLAUDE, playerOneWorkspaceDir("claude"), log);
-    expect(strengthsOf("claude")).toBe("Reviews pull requests for the payments team.");
 
-    // Set once: the description goes in, a person blanks it, and a boot leaves the blank.
+    expect(strengthsOf("claude")).toBe(seededHarnessAgentDescription(CLAUDE));
+  });
+
+  it("never replaces what a person wrote, across a boot, even words close to a default", async () => {
+    await registered(CLAUDE);
+    for (const text of [
+      "Reviews pull requests for the payments team.",
+      `${RETIRED("Claude Code")} Also reviews our docs.`,
+      RETIRED("Codex"),
+      `${genericProfileStrengths("general")} `,
+    ]) {
+      await writeAgentProfile({ agentId: "claude", strengths: text });
+
+      await checkRegisteredSeed(CLAUDE, log);
+      await settleSeededHarnessAgent(CLAUDE, playerOneWorkspaceDir("claude"), log);
+
+      expect(strengthsOf("claude"), text).toBe(text);
+    }
+  });
+
+  it("sets once: after it is set, a person's edit or blank stays", async () => {
+    await registered(CLAUDE);
     await writeAgentProfile({ agentId: "claude", strengths: genericProfileStrengths("general") });
     await checkRegisteredSeed(CLAUDE, log);
     expect(strengthsOf("claude")).toBe(seededHarnessAgentDescription(CLAUDE));
+
     await writeAgentProfile({ agentId: "claude", strengths: "" });
     await checkRegisteredSeed(CLAUDE, log);
     expect(strengthsOf("claude")).toBe("");
+
+    await writeAgentProfile({ agentId: "claude", strengths: "Our payments reviewer." });
+    await checkRegisteredSeed(CLAUDE, log);
+    expect(strengthsOf("claude")).toBe("Our payments reviewer.");
   });
 
   it("is not written again when it is already there", async () => {
@@ -264,7 +287,7 @@ describe("a seeded agent's description", () => {
     await checkRegisteredSeed(CLAUDE, log);
 
     expect(fs.statSync(file).mtimeMs).toBe(first);
-    expect(lines.filter((line) => line.includes("was given a description"))).toEqual([]);
+    expect(lines.filter((line) => line.includes("was given"))).toEqual([]);
   });
 
   it("is not given to an ordinary agent that took the seeded id", async () => {

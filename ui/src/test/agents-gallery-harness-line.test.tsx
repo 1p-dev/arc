@@ -53,7 +53,18 @@ vi.mock("@/monitors/hooks", () => ({
           tags: [],
           executionKind: "acp",
           harness: HARNESS,
-          profile: { domain: "general" },
+          // What the runtime gave it from its harness's definition: the card shows the agent's strengths as they are.
+          profile: { domain: "general", strengths: "Described by the runtime from its harness." },
+        },
+        {
+          id: "dax",
+          name: "Dax",
+          isDefault: false,
+          sessions: { count: 0 },
+          tags: [],
+          executionKind: "acp",
+          harness: { ...HARNESS, id: "futurecode", displayName: "FutureCode" },
+          profile: { domain: "general", strengths: "A harness no table in the page lists, described by its roster." },
         },
         {
           id: "quinn",
@@ -115,7 +126,7 @@ const gateway = { status: "connected", request: vi.fn(), on: vi.fn(() => () => u
 afterEach(cleanup);
 
 function cardOf(name: string): HTMLElement {
-  return screen.getByRole("heading", { name }).closest("div.relative") as HTMLElement;
+  return screen.getByRole("heading", { name }).closest("div.cursor-pointer") as HTMLElement;
 }
 
 describe("the gallery card's line under the name", () => {
@@ -155,6 +166,24 @@ describe("the gallery card's line under the name", () => {
     // On a paired computer the line names it too.
     const quinn = within(cardOf("Quinn")).getByText(/Codex/);
     expect(quinn).toHaveTextContent("Codex · runner-host");
+  });
+
+  it("names no harness itself: the card shows the strengths the runtime gave, for any harness", () => {
+    render(
+      <GatewayContext.Provider value={gateway as never}>
+        <TooltipProvider>
+          <MemoryRouter initialEntries={["/agents"]}>
+            <Routes>
+              <Route path="/agents" element={<Agents />} />
+            </Routes>
+          </MemoryRouter>
+        </TooltipProvider>
+      </GatewayContext.Provider>,
+    );
+
+    expect(within(cardOf("Robin")).getByText("Described by the runtime from its harness.")).toBeInTheDocument();
+    expect(within(cardOf("Dax")).getByText("A harness no table in the page lists, described by its roster.")).toBeInTheDocument();
+    expect(cardOf("Dax").querySelector("[data-card-subline]")).toHaveTextContent("FutureCode");
   });
 
   it("is built from the roster's name, so a harness no table lists reads the same", () => {

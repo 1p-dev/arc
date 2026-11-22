@@ -158,6 +158,14 @@ export type HarnessDefinition = {
   id: HarnessId;
   /** Its name as the pages say it. */
   displayName: string;
+  /**
+   * What it is, in one or two plain sentences: what the harness itself does, notable features and notable limits
+   * (subagents, plan mode, extensions, open source; read-only or not), taken from its maker's own documentation and
+   * from what Arc's integration can do with it. It says nothing about models, since every harness takes its models
+   * from the agent's allowed list. The default description of a harness agent (the seeded two, and a new one whose
+   * creator gives none), so no page keeps a description of its own.
+   */
+  description: string;
   /** The UI's bundled mark for it (a path under the UI's public folder); none for a harness the UI has none for. */
   logo?: string;
   /**

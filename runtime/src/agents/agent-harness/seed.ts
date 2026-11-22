@@ -157,23 +157,36 @@ export async function checkRegisteredSeed(seed: SeededHarnessAgent, log: SeedLog
   return true;
 }
 
-/** What a seeded agent's gallery card says it is, built from its harness's definition. */
+/** What a seeded agent's gallery card says it is: what its harness is, from the canon's definition. */
 export function seededHarnessAgentDescription(seed: SeededHarnessAgent): string {
+  return harnessDefinition(seed.harness).description;
+}
+
+/**
+ * The description an earlier build gave a seeded agent in place of the generic line, which is still a default and not
+ * a person's text: it said how the agent works in Arc, and not what its harness is.
+ */
+function retiredSeededDescription(seed: SeededHarnessAgent): string {
   return `Coding agent on ${harnessDefinition(seed.harness).displayName}: give it a task and it works in its own folder.`;
 }
 
 /**
- * A seeded agent's strengths, which the gallery card and the coordinator read, say what it is in place of the
- * generic line every agent nobody described gets ("Specialist in general tasks."). Set when there are no strengths
- * or they are exactly that line, and so once: what a person wrote, blanked or changed later is never touched, and once
- * the text is replaced there is nothing left to replace. Never throws: a profile that cannot be read or
- * written is logged and left as it is.
+ * A seeded agent's strengths, which the gallery card and the coordinator read, say what its harness is in place of a
+ * default: no strengths at all, the generic line every agent nobody described gets ("Specialist in general tasks."),
+ * or the description an earlier build gave it (`retiredSeededDescription`). Replaced only while it is still one of
+ * those, so once: what a person wrote, blanked or changed later is never touched, and once the text is replaced there
+ * is nothing left to replace. Never throws: a profile that cannot be read or written is logged and left as it is.
  */
 export async function describeSeededAgent(seed: SeededHarnessAgent, log: SeedLogger): Promise<void> {
   try {
     const profile = readAgentProfile(seed.agentId);
-    // An empty string is a person's blank, kept as they left it: only no strengths at all, or the generic line, is replaced.
-    if (profile?.strengths !== undefined && profile.strengths !== genericProfileStrengths("general")) {
+    const description = seededHarnessAgentDescription(seed);
+    const defaults = [genericProfileStrengths("general"), retiredSeededDescription(seed)];
+    // An empty string is a person's blank, kept as they left it: only no strengths at all, or a default, is replaced.
+    if (
+      profile?.strengths !== undefined &&
+      (profile.strengths === description || !defaults.includes(profile.strengths))
+    ) {
       return;
     }
     await writeAgentProfile({
@@ -184,9 +197,9 @@ export async function describeSeededAgent(seed: SeededHarnessAgent, log: SeedLog
       preloadSkills: [],
       ...profile,
       agentId: seed.agentId,
-      strengths: seededHarnessAgentDescription(seed),
+      strengths: description,
     });
-    log.info(`agent-harness: ${seed.agentId} was given a description from its harness's definition`);
+    log.info(`agent-harness: ${seed.agentId} was given its harness's description`);
   } catch (error) {
     log.warn(`agent-harness: ${seed.agentId}'s description could not be set: ${formatErrorMessage(error)}`);
   }

@@ -44,10 +44,10 @@ describe("the roster's harness block", () => {
   });
 
   it("says a harness with no mark has none, and names one Arc does not define by its id", () => {
-    const pi = rosterHarnessOf(defaultAgentHarnessRow("pip", "pi"));
+    const opencode = rosterHarnessOf(defaultAgentHarnessRow("oak", "opencode"));
     const future = rosterHarnessOf({ ...defaultAgentHarnessRow("fox", "claude"), harness: "futurecode" as never });
 
-    expect(pi).not.toHaveProperty("logo");
+    expect(opencode).not.toHaveProperty("logo");
     expect(future).toMatchObject({ id: "futurecode", displayName: "futurecode", seeded: false });
     expect(future).not.toHaveProperty("logo");
   });

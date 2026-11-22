@@ -74,7 +74,7 @@ export function HarnessToolsSection({ agentId, harness }: { agentId: string; har
       <SectionHeader
         headingId="agent-harness-tools-heading"
         title="Tools"
-        count={choices ? <SectionCount value={draft.length} total={servers.length} label="MCP servers on" /> : undefined}
+        count={servers.length > 0 ? <SectionCount value={draft.length} total={servers.length} label="MCP servers on" /> : undefined}
         description={`Arc's own tools are always there. ${harness.displayName} brings its own, and you turn on MCP servers for more.`}
       />
 
