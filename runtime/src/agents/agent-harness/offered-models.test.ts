@@ -75,8 +75,8 @@ describe("what each account offers a harness agent", () => {
   });
 
   it("asks about the agent, not a chat: nothing is read from a session", async () => {
-    const reported = vi.fn(async () => ({ available: ["opus"], current: "opus" }));
-    const endpointAccess = vi.fn(() => undefined);
+    const reported = vi.fn(async (_key: string) => ({ available: ["opus"], current: "opus" }));
+    const endpointAccess = vi.fn((_key: string) => undefined);
 
     await harnessOfferedModels({ cfg, row: row() }, deps({ reported, endpointAccess }));
 
