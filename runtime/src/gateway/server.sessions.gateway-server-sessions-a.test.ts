@@ -2529,9 +2529,12 @@ describe("gateway server sessions", () => {
 
         const refused = await purge(ws, A.key);
         expect(refused.ok).toBe(false);
-        expect(refused.error?.message ?? "").toContain("could not be proven absent");
-        expect(refused.error?.message ?? "").toContain(`The transcript of ${A.key} is still there`);
-        expect(refused.error?.message ?? "").toContain("purgeTranscript: true");
+        // trash.* answers a refusal as its payload: the code and the sentence.
+        const said = (refused.payload ?? {}) as { error?: string; message?: string };
+        expect(said.error).toBe("trash_chat_purge_unverified");
+        expect(said.message).toContain("could not be proven absent");
+        expect(said.message).toContain(`The transcript of ${A.key} is still there`);
+        expect(said.message).toContain("purgeTranscript: true");
         expect(getTrashItem("chat", A.key)).not.toBeNull();
         expect(await exists(transcripts[A.key])).toBe(true);
 
@@ -2545,7 +2548,7 @@ describe("gateway server sessions", () => {
       }
     });
 
-    test("removes a link swapped in for its transcript as a link, never what it points to", async () => {
+    test("removes a link swapped in for its transcript as a link, never the file it points to", async () => {
       const { dir, transcripts } = await seedHarnessChats([A]);
       const outside = await fs.mkdtemp(path.join(os.tmpdir(), "harness-167-outside-"));
       const precious = path.join(outside, `${A.sessionId}.jsonl`);
@@ -2558,14 +2561,13 @@ describe("gateway server sessions", () => {
         await fs.symlink(precious, transcripts[A.key]);
 
         const deleted = await deleteTranscripts(ws, A);
-        // Deleted (the link) or refused: either way the file it pointed to stays.
+        expect(deleted.ok, JSON.stringify(deleted.error ?? deleted.payload)).toBe(true);
+        // The link went, as a link; the file it pointed to, out of the sessions folder, stays.
         expect(await fs.readFile(precious, "utf-8")).toContain("keep me");
-        if (deleted.ok) {
-          expect(await exists(transcripts[A.key])).toBe(false);
-        }
-        expect(
-          (await fs.readdir(dir)).filter((name) => name.startsWith(A.sessionId) && !name.includes(".deleted")),
-        ).toEqual(deleted.ok ? [] : [`${A.sessionId}.jsonl`]);
+        expect((await fs.readdir(dir)).filter((name) => name.startsWith(A.sessionId))).toEqual([]);
+        // And the Trash record goes: nothing of the chat is left in its folder.
+        expect((await purge(ws, A.key)).ok).toBe(true);
+        expect(await fs.readFile(precious, "utf-8")).toContain("keep me");
       } finally {
         ws.close();
         deleteTrashItems("chat", [A.key]);

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { archiveSessionTranscripts as archiveSessionTranscriptsLight } from "./session-archive.fs.js";
 import { createToolSummaryPreviewTranscriptLines } from "./session-preview.test-helpers.js";
 import {
   archiveSessionTranscripts,
@@ -1516,6 +1517,77 @@ describe("archiveSessionTranscripts", () => {
     expect(fs.existsSync(deletedArchive)).toBe(false);
     expect(fs.existsSync(resetArchive)).toBe(false);
     expect(fs.existsSync(similarPath)).toBe(true);
+  });
+
+  // #167's hostile test: a link swapped in for a transcript (anything running as the gateway's user can make one in
+  // the sessions folder). The delete for good unlinked, and the archive renamed, the file it pointed to, out of the
+  // folder. Each now acts on the link itself.
+  describe("with a link in a transcript's place", () => {
+    let outside = "";
+    beforeAll(() => {
+      outside = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-transcript-link-outside-"));
+    });
+    afterAll(() => {
+      fs.rmSync(outside, { recursive: true, force: true });
+    });
+
+    /** A file out of the sessions folder, named as the transcript would be, and a link to it in its place. */
+    function linkedTranscript(sessionId: string, linkName = `${sessionId}.jsonl`) {
+      const target = path.join(outside, `${sessionId}.jsonl`);
+      fs.writeFileSync(target, "keep me", "utf-8");
+      fs.writeFileSync(`${target}.deleted.2026-07-18T120000.000Z`, "keep me too", "utf-8");
+      const link = path.join(tmpDir, linkName);
+      fs.symlinkSync(target, link);
+      return { target, link };
+    }
+
+    test("a delete for good removes the link and every variant in the folder, never the file it points to", () => {
+      const sessionId = "sess-link-purge";
+      const { target, link } = linkedTranscript(sessionId);
+      const archivedLink = path.join(tmpDir, `${sessionId}.jsonl.reset.2026-07-18T120000.000Z`);
+      fs.symlinkSync(target, archivedLink);
+
+      const purged = purgeSessionTranscripts({ sessionId, storePath });
+
+      const inFolder = (file: string) => path.join(fs.realpathSync(tmpDir), path.basename(file));
+      expect(new Set(purged)).toEqual(new Set([inFolder(link), inFolder(archivedLink)]));
+      expect(fs.lstatSync(link, { throwIfNoEntry: false })).toBeUndefined();
+      expect(fs.lstatSync(archivedLink, { throwIfNoEntry: false })).toBeUndefined();
+      expect(fs.readFileSync(target, "utf-8")).toBe("keep me");
+      expect(fs.readFileSync(`${target}.deleted.2026-07-18T120000.000Z`, "utf-8")).toBe("keep me too");
+    });
+
+    test("an archive renames the link, never the file it points to", () => {
+      const sessionId = "sess-link-archive";
+      const { target, link } = linkedTranscript(sessionId);
+
+      const archived = archiveSessionTranscripts({ sessionId, storePath, reason: "deleted" });
+
+      expect(archived).toHaveLength(1);
+      expect(path.dirname(archived[0])).toBe(fs.realpathSync(tmpDir));
+      expect(fs.lstatSync(archived[0]).isSymbolicLink()).toBe(true);
+      expect(fs.lstatSync(link, { throwIfNoEntry: false })).toBeUndefined();
+      expect(fs.readFileSync(target, "utf-8")).toBe("keep me");
+      expect(fs.readdirSync(outside).filter((name) => name.startsWith(sessionId))).toEqual([
+        `${sessionId}.jsonl`,
+        `${sessionId}.jsonl.deleted.2026-07-18T120000.000Z`,
+      ]);
+    });
+
+    test("the light archive used by the session store renames the link too", () => {
+      const sessionId = "sess-link-archive-light";
+      const { target } = linkedTranscript(sessionId);
+
+      const archived = archiveSessionTranscriptsLight({ sessionId, storePath, reason: "reset" });
+
+      expect(archived).toHaveLength(1);
+      expect(fs.lstatSync(archived[0]).isSymbolicLink()).toBe(true);
+      expect(fs.readFileSync(target, "utf-8")).toBe("keep me");
+      expect(fs.readdirSync(outside).filter((name) => name.startsWith(sessionId))).toEqual([
+        `${sessionId}.jsonl`,
+        `${sessionId}.jsonl.deleted.2026-07-18T120000.000Z`,
+      ]);
+    });
   });
 
   test("restores the newest deleted archive without replacing a live transcript", () => {
