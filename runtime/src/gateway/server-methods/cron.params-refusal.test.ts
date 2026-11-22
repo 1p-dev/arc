@@ -94,7 +94,7 @@ describe("cron.update param refusals", () => {
     const res = await call("cron.update", { id: "job-1", payload: { kind: "agentTurn", message: "second pass" } });
     expect(res.ok).toBe(false);
     expect(res.code).toBe("INVALID_REQUEST");
-    expect(res.message).toContain("expected { 'id' or 'jobId', 'patch' }");
+    expect(res.message).toContain("expected { 'id' or 'jobId', 'patch', optional: 'makerSessionKey', 'parentJobs' }");
     expect(res.message).toContain("must have required property 'patch'");
     expect(res.message).toContain("unexpected property 'payload'");
     expect(res.message).not.toContain("required property 'jobId'");
