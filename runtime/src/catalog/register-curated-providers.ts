@@ -51,6 +51,12 @@ export interface CuratedRegistryProvider {
    * that URL; every other row uses `baseUrl`.
    */
   baseUrlByApi?: Readonly<Record<string, string>>;
+  /**
+   * The rows the connected accounts are served, where the provider says so per account (GitHub Copilot: its plan and
+   * its Copilot settings, `agents/providers/github-copilot-models.ts`). Only those rows are registered, so the picker,
+   * routing and Arc's endpoint offer nothing the account cannot run. Unset: every row.
+   */
+  servedModelIds?: ReadonlySet<string>;
 }
 
 /**
@@ -283,6 +289,7 @@ export function registerCuratedProviders(
         baseUrl: gated.baseUrl,
         api: gated.api,
         ...(gated.baseUrlByApi ? { baseUrlByApi: gated.baseUrlByApi } : {}),
+        ...(gated.servedModelIds ? { servedModelIds: gated.servedModelIds } : {}),
       });
     }
   }
@@ -290,7 +297,9 @@ export function registerCuratedProviders(
     try {
       // The provider's rows are read here, at registration, so a registry built
       // after a catalogue swap registers the catalogue in hand.
-      const models = toRegistryModels(curatedRowsForProvider(provider.id), provider.baseUrlByApi);
+      const served = provider.servedModelIds;
+      const rows = curatedRowsForProvider(provider.id).filter((row) => !served || served.has(row.id));
+      const models = toRegistryModels(rows, provider.baseUrlByApi);
       if (models.length === 0) {
         continue;
       }

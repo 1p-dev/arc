@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { validateGitHubCopilotCredential } from "./github-copilot-credential-validation.js";
 import {
@@ -38,7 +41,7 @@ describe("validateGitHubCopilotCredential", () => {
   it("proves a token with GitHub's account read and the API host's model list, and answers the plan's paid extra", async () => {
     const fetchFn = github({});
     await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
-      metadata: { paidExtra: "off" },
+      metadata: { paidExtra: "off", copilotModels: "" },
     });
     const modelsCall = fetchFn.mock.calls.find(([url]) => url === `${HOST}/models`) as unknown as [string, RequestInit];
     expect(modelsCall[1].headers).toMatchObject({
@@ -52,7 +55,37 @@ describe("validateGitHubCopilotCredential", () => {
       account: reply(200, account({ quota_snapshots: { chat: { overage_permitted: true } } })),
     });
     await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
-      metadata: { paidExtra: "on" },
+      metadata: { paidExtra: "on", copilotModels: "" },
+    });
+  });
+
+  // Frank's live bug, 22 Nov 2026: the account's served models are stored as it is connected, so the picker and
+  // routing offer it only what its plan is served from the first turn.
+  it("answers the models the account's plan is served, from GitHub's own list and plan", async () => {
+    const freeList = JSON.parse(
+      fs.readFileSync(
+        path.join(
+          path.dirname(fileURLToPath(import.meta.url)),
+          "../../../test/fixtures/github-copilot/models-copilot-free-2026-11-22.json",
+        ),
+        "utf8",
+      ),
+    ) as unknown;
+    const fetchFn = github({
+      account: reply(200, account({ access_type_sku: "free_limited_copilot" })),
+      models: reply(200, freeList),
+    });
+    await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
+      metadata: { paidExtra: "off", copilotModels: "gpt-4.1,gpt-4.1-2025-04-14" },
+    });
+  });
+
+  it("stores no models answer when the host's list cannot be read, and still connects", async () => {
+    const fetchFn = github({
+      models: { ok: true, status: 200, json: async () => Promise.reject(new SyntaxError("x")) } as unknown as Response,
+    });
+    await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
+      metadata: { paidExtra: "off" },
     });
   });
 
@@ -127,7 +160,7 @@ describe("validateGitHubCopilotCredential, against a hostile token", () => {
   it("answers paid extra on, failing closed, when GitHub's reply carries no quota snapshots", async () => {
     const { quota_snapshots: _drop, ...bare } = account();
     const fetchFn = github({ account: reply(200, bare) });
-    await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
+    await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toMatchObject({
       metadata: { paidExtra: "on" },
     });
   });
