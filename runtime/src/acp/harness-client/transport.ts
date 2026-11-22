@@ -37,6 +37,16 @@ export type AcpChannel = {
    */
   stopTagged?: (tag: { name: string; value: string }) => Promise<number>;
   /**
+   * Whether a process on the adapter's machine is one of a session's own under the adapter (`processIsSessions` in
+   * `session-processes.ts`). Absent where the transport cannot see the processes: none is then a session's.
+   */
+  ownsProcess?: (params: {
+    pid: number;
+    tag: { name: string; value: string };
+    wholeTree: boolean;
+    startedBy?: number;
+  }) => boolean;
+  /**
    * Hands the process a key as an owner-only file on its machine and answers the path there, or takes one away: a
    * Sidekick stream's key verbs (lane E's `putKey`, `removeKey`; the names are lowercase). Absent on this instance,
    * where the Vault's own launcher writes a session's key files.

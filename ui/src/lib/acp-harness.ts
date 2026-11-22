@@ -36,6 +36,17 @@ export function acpHarnessIdFromSessionKey(
   return agentId ? (harnessOfAgent(agentId) ?? agentId) : null;
 }
 
+/**
+ * The source a message from another session of a chat's harness is written with (its own messaging, in a turn it
+ * started itself): the runtime's `HARNESS_PEER_SOURCE_TOOL` (`gateway/harness-own-turn.ts`), pinned there.
+ */
+export const HARNESS_PEER_SOURCE_TOOL = "harness-peer";
+
+/** What heads such a message when its process is no Arc chat's: an unverified peer of the harness, never the site. */
+export function harnessPeerSenderName(viewedSessionKey: string | null | undefined): string {
+  return `${acpHarnessDisplayName(acpHarnessIdFromSessionKey(viewedSessionKey))} session, not an Arc chat`;
+}
+
 export function acpHarnessDisplayName(harnessId: string | null | undefined): string {
   if (!harnessId) return "Coding session";
   return ACP_HARNESS_INFO[harnessId]?.displayName ?? harnessId;
