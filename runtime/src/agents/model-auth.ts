@@ -32,6 +32,7 @@ import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-
 import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderId } from "./model-selection.js";
+import { SignInDestinationRefusedError, signInDestinationRefusal } from "./providers/sign-in-destination.js";
 import {
   TEST_HARNESS_API_KEY,
   TEST_HARNESS_PROVIDER_ID,
@@ -572,6 +573,11 @@ export async function getApiKeyForModel(params: {
     ...(params.use ? { use: params.use } : {}),
   });
   assertBedrockKeyDestination(params.model, auth);
+  // A sign-in goes only to its provider's own service, over its own API; an API key follows a configured address.
+  const signInRefusal = signInDestinationRefusal(params.model, auth.mode);
+  if (signInRefusal) {
+    throw new SignInDestinationRefusedError(signInRefusal);
+  }
   return auth;
 }
 

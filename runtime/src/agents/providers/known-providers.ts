@@ -1169,6 +1169,23 @@ export function getKnownProvider(id: string): KnownProvider | undefined {
 }
 
 /**
+ * The addresses a known provider's own service answers on: its default base URL, the path of each wire it serves
+ * apart (`baseUrlByApi`) and each region its connect card offers. A sign-in is sent nowhere else
+ * (`sign-in-destination.ts`). Empty for a provider with no entry.
+ */
+export function officialProviderEndpoints(id: string): string[] {
+  const known = getKnownProvider(id);
+  if (!known) {
+    return [];
+  }
+  return [
+    known.baseUrl,
+    ...Object.values(known.baseUrlByApi ?? {}),
+    ...(known.card?.endpoints ?? []).map((endpoint) => endpoint.baseUrl),
+  ];
+}
+
+/**
  * The endpoint a known provider's card offers for a region, matched exactly on
  * the card's label, its base URL, or the AWS region name its Bedrock runtime
  * host serves (`bedrock-runtime.<region>.amazonaws.com`). Never a substring:
