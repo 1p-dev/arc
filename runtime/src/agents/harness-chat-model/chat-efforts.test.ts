@@ -132,7 +132,10 @@ describe("a harness chat's models, with their efforts", () => {
 
   it("answers each model's levels, the chat's own effort before its session's report, and the agent's default", async () => {
     const using = deps({
-      reported: async () => ({ available: [], efforts: { available: ["low", "medium", "high", "max"], current: "low" } }),
+      reported: async () => ({
+        available: [],
+        efforts: { available: ["low", "medium", "high", "max"], current: "low" },
+      }),
     });
     const models = await harnessChatModels({ cfg: {} as PlayerOneConfig, sessionKey: KEY, entry: chat("max") }, using);
     expect(models).toMatchObject({
@@ -200,7 +203,9 @@ describe("a change of a harness chat's effort", () => {
 describe("a harness agent's default effort", () => {
   it("is one of the levels its harness takes", () => {
     expect(harnessDefaultEffortRefusal(harnessDefinition("claude"), "max")).toBeUndefined();
-    expect(harnessDefaultEffortRefusal(harnessDefinition("claude"), "ultra")).toContain("low, medium, high, xhigh, max");
+    expect(harnessDefaultEffortRefusal(harnessDefinition("claude"), "ultra")).toContain(
+      "low, medium, high, xhigh, max",
+    );
   });
 
   it("is refused for a harness that takes no effort, and for anything not a level's shape", () => {

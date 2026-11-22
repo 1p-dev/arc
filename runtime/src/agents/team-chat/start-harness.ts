@@ -5,9 +5,9 @@ import { writeHarnessKeys } from "../../sessions/harness-keys-store.js";
 import { isManagerRole } from "../../sessions/session-role.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
 import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
-import { harnessTeammateStartRefusal, sessionMayStartHarness } from "../harness-permissions/index.js";
 import { harnessChatModels } from "../harness-chat-model/chat-models.js";
 import { chooseHarnessChatSettings, type HarnessPinGate } from "../harness-chat-model/write.js";
+import { harnessTeammateStartRefusal, sessionMayStartHarness } from "../harness-permissions/index.js";
 import { isTurnFromInside } from "../pins/turn-from-inside.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
 import {
@@ -310,7 +310,10 @@ async function chooseStartSettings(
   const sessionKey = `agent:${params.subject.agentId}:acp:start`;
   const models = await (deps.models ?? harnessChatModels)({ cfg: params.cfg, sessionKey });
   if (!models) {
-    return { ok: false, error: `${params.subject.agentId} runs on no coding harness this installation knows. Nothing was started.` };
+    return {
+      ok: false,
+      error: `${params.subject.agentId} runs on no coding harness this installation knows. Nothing was started.`,
+    };
   }
   const choice = chooseHarnessChatSettings({
     models,

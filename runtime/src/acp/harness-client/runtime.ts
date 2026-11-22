@@ -54,7 +54,6 @@ const CAPABILITIES: AcpRuntimeCapabilities = {
   controls: ["session/set_mode", "session/set_config_option", "session/status"],
 };
 
-
 export type ArcHarnessRuntimeDeps = {
   /** The harness definitions (`canon/harnesses/`); tests hand in their own. */
   definitionOf?: (agent: string | undefined) => HarnessDefinition | undefined;

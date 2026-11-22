@@ -54,7 +54,12 @@ describe("one definition per harness", () => {
   it("says how each harness takes effort: its ACP option's id, the levels it takes, and whether Arc's endpoint gets it", () => {
     const effort = Object.fromEntries(HARNESS_IDS.map((id) => [id, HARNESSES[id].effort]));
     expect(effort).toEqual({
-      claude: { via: "acp-option", id: "effort", levels: ["low", "medium", "high", "xhigh", "max"], throughEndpoint: true },
+      claude: {
+        via: "acp-option",
+        id: "effort",
+        levels: ["low", "medium", "high", "xhigh", "max"],
+        throughEndpoint: true,
+      },
       codex: {
         via: "acp-option",
         id: "reasoning_effort",

@@ -16,8 +16,16 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
-const model = (provider: string, modelId: string) => ({ type: "custom", customType: "model-snapshot", data: { provider, modelId } });
-const effort = (thinkingLevel: string) => ({ type: "custom", customType: "thinking-snapshot", data: { thinkingLevel } });
+const model = (provider: string, modelId: string) => ({
+  type: "custom",
+  customType: "model-snapshot",
+  data: { provider, modelId },
+});
+const effort = (thinkingLevel: string) => ({
+  type: "custom",
+  customType: "thinking-snapshot",
+  data: { thinkingLevel },
+});
 
 describe("what a harness turn records before its first reply", () => {
   it("is the model and effort, model first, when the transcript has recorded neither", () => {
@@ -28,7 +36,11 @@ describe("what a harness turn records before its first reply", () => {
   });
 
   it("is nothing when both are what the transcript last recorded, a native record included", () => {
-    const entries = [model("anthropic", "model-b"), { type: "model_change", provider: "anthropic", modelId: "model-a" }, effort("high")];
+    const entries = [
+      model("anthropic", "model-b"),
+      { type: "model_change", provider: "anthropic", modelId: "model-a" },
+      effort("high"),
+    ];
     expect(harnessTurnSnapshots(entries, { provider: "anthropic", model: "model-a", effort: "high" })).toEqual([]);
   });
 
@@ -38,19 +50,30 @@ describe("what a harness turn records before its first reply", () => {
       { customType: "thinking-snapshot", data: { timestamp: 1, thinkingLevel: "low" } },
     ]);
     expect(
-      harnessTurnSnapshots(entries, { provider: "anthropic", model: "model-b", effort: "high", initiatedBy: "agent" }, 1),
+      harnessTurnSnapshots(
+        entries,
+        { provider: "anthropic", model: "model-b", effort: "high", initiatedBy: "agent" },
+        1,
+      ),
     ).toEqual([
-      { customType: "model-snapshot", data: { timestamp: 1, provider: "anthropic", modelId: "model-b", initiatedBy: "agent" } },
+      {
+        customType: "model-snapshot",
+        data: { timestamp: 1, provider: "anthropic", modelId: "model-b", initiatedBy: "agent" },
+      },
     ]);
   });
 
   it("records no effort for a turn that ran at none", () => {
-    expect(harnessTurnSnapshots([model("anthropic", "model-a")], { provider: "anthropic", model: "model-a" })).toEqual([]);
+    expect(harnessTurnSnapshots([model("anthropic", "model-a")], { provider: "anthropic", model: "model-a" })).toEqual(
+      [],
+    );
   });
 });
 
 describe("a harness chat's transcript across turns", () => {
-  async function turns(settings: Array<{ provider: string; model: string; effort?: string }>): Promise<unknown[]> {
+  async function turns(
+    settings: Array<{ provider: string; model: string; effort?: string }>,
+  ): Promise<Array<Record<string, unknown>>> {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "acp-turn-snapshots-"));
     dirs.push(dir);
     for (const [index, turn] of settings.entries()) {

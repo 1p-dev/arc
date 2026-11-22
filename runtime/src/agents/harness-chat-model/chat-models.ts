@@ -16,6 +16,7 @@
  * the check a change of model passes is `chat-model-check.ts`'s.
  */
 
+import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { curatedEffortSpec, curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -27,7 +28,6 @@ import {
   type HarnessSessionEndpointAccess,
   readHarnessSessionEndpointAccess,
 } from "../../seat-keys/harness-session-registry.js";
-import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import { type AgentHarnessRow, getAgentHarness } from "../agent-harness/store.js";
 import { harnessEffortLevels, sessionEffortOf } from "./chat-efforts.js";
 import { formatHarnessModelRef, type HarnessModelRef, harnessModelRefOf } from "./model-ref.js";
@@ -268,6 +268,7 @@ export async function harnessTurnModel(
   if (!ref || slash <= 0) {
     return undefined;
   }
-  const effort = definition.effort.via === "acp-option" ? (reported?.efforts?.current ?? sessionEffortOf(meta)) : undefined;
+  const effort =
+    definition.effort.via === "acp-option" ? (reported?.efforts?.current ?? sessionEffortOf(meta)) : undefined;
   return { provider: ref.slice(0, slash), model: ref.slice(slash + 1), ...(effort ? { effort } : {}) };
 }

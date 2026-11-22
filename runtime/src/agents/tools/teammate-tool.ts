@@ -94,7 +94,7 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       description:
-        "Required for start and send. Put no callback or return sessionKey in it: your route is attached for you.",
+        "Required for start and send. On start, do not put a callback or return sessionKey in it: the gateway attaches the authoritative sender route separately.",
     }),
   ),
   hours: Type.Optional(

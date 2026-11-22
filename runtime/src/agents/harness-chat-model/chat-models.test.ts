@@ -5,7 +5,12 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { type AgentHarnessRow, defaultAgentHarnessRow } from "../agent-harness/store.js";
 import { harnessChatModelRef, harnessChatModelRefusal } from "./chat-model-check.js";
-import { type HarnessChatModels, type HarnessChatModelsDeps, harnessChatModels, harnessTurnModel } from "./chat-models.js";
+import {
+  type HarnessChatModels,
+  type HarnessChatModelsDeps,
+  harnessChatModels,
+  harnessTurnModel,
+} from "./chat-models.js";
 
 /**
  * The models a chat with a harness may use, which the composer's picker offers and every change of its model is

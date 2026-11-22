@@ -133,7 +133,12 @@ export async function maybeHandleHarnessModelDirective(
   }
   const model = outcome.ref ?? raw;
   const effort = outcome.effort ?? level;
-  const set = raw && level ? `Model set to ${model} and effort to ${effort}` : raw ? `Model set to ${model}` : `Effort set to ${effort}`;
+  const set =
+    raw && level
+      ? `Model set to ${model} and effort to ${effort}`
+      : raw
+        ? `Model set to ${model}`
+        : `Effort set to ${effort}`;
   return { text: `${set} for this chat on ${name}: it takes ${raw && level ? "them" : "it"} from its next turn.` };
 }
 
