@@ -19,7 +19,7 @@ import { GatewayDrainingError, markGatewayDraining, resetAllLanes } from "../pro
 import type { RuntimeEnv } from "../runtime.js";
 import { MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
 import { isTypedSystemEntry, readSystemEntryType } from "../sessions/system-entry-reader.js";
-import { teamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
+import { queueTeamChatChainForNextTurn, teamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { agentCommand } from "./agent.js";
 
@@ -1176,6 +1176,26 @@ describe("agentCommand ACP runtime routing", () => {
 
         expect(seen).toEqual([{ id: "chain-1", hop: 7 }, undefined]);
         expect(teamChatTurnChain("agent:codex:acp:test")).toBeUndefined();
+      });
+    });
+
+    it("holds its start's chain for a harness's first task, which no teammate record carries", async () => {
+      // A teammate start queues its next hop for the new session (`startHarnessTeammate`, review M2).
+      await withAcpSessionEnv(async () => {
+        const seen: Array<{ id: string; hop: number } | undefined> = [];
+        const answer = createRunTurnFromTextDeltas(["On it."]);
+        mockAcpManager({
+          runTurn: async (input: unknown) => {
+            seen.push(teamChatTurnChain("agent:codex:acp:test"));
+            await answer(input);
+          },
+        });
+        queueTeamChatChainForNextTurn("agent:codex:acp:test", { id: "start-chain", hop: 3 });
+        await agentCommand({ message: "Rewrite the parser", sessionKey: "agent:codex:acp:test" }, runtime);
+        // Taken once: the next turn answers no chain.
+        await agentCommand({ message: "typed", sessionKey: "agent:codex:acp:test" }, runtime);
+
+        expect(seen).toEqual([{ id: "start-chain", hop: 3 }, undefined]);
       });
     });
 

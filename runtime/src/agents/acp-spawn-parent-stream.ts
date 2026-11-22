@@ -3,6 +3,8 @@ import path from "node:path";
 import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../config/sessions/paths.js";
 import { isCutShortLifecycleEnd, onAgentEvent } from "../infra/agent-events.js";
+import { queueTeamChatChainForNextTurn } from "../sessions/team-chat-turn-chain.js";
+import { nextTeamChatWakeChain, type TeamChatCausalChain } from "../sessions/team-chat.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
 import { noteManagerTold } from "./session-told.js";
 
@@ -106,6 +108,11 @@ export function startAcpSpawnParentStreamRelay(params: {
    * (`harnessSessionHasArcMcp`). Then a completed run sends nothing; otherwise its final message is brought.
    */
   reportsItself?: () => boolean;
+  /**
+   * The teammate chain the harness's start continued: what the relay brings wakes the starter one hop further on it,
+   * so the turn it wakes counts (security review of lane J, M2).
+   */
+  teamChatChain?: TeamChatCausalChain;
   /** Called once when the relay ends, whether the run finished, failed or was cancelled. */
   onDispose?: () => void;
   deps?: {
@@ -206,6 +213,9 @@ export function startAcpSpawnParentStreamRelay(params: {
     }
     logEvent("system_event", { contextKey, text: cleaned });
     eventSequence += 1;
+    if (params.teamChatChain) {
+      queueTeamChatChainForNextTurn(parentSessionKey, nextTeamChatWakeChain(params.teamChatChain));
+    }
     void deliverSessionInput({
       sessionKey: parentSessionKey,
       idempotencyKey: `${contextKey}:${eventSequence}`,

@@ -1,7 +1,11 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { diagnosticLogger as diag, logMessageQueued, logSessionStateChange } from "../../logging/diagnostic.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { endTeamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
+import {
+  advanceTeamChatTurnChain,
+  endTeamChatTurnChain,
+  takeQueuedTeamChatChain,
+} from "../../sessions/team-chat-turn-chain.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { signalEmbeddedRunSteerabilityChange } from "./run-steerability-signal.js";
 
@@ -666,6 +670,10 @@ export function setActiveEmbeddedRun(
 ) {
   const wasActive = ACTIVE_EMBEDDED_RUNS.has(sessionId);
   ACTIVE_EMBEDDED_RUNS.set(sessionId, handle);
+  if (sessionKey) {
+    // A wake that carried no teammate record of its own (a harness's start relay) is counted by the turn that takes it.
+    advanceTeamChatTurnChain(sessionKey, takeQueuedTeamChatChain(sessionKey));
+  }
   ACTIVE_EMBEDDED_RUN_INFO.set(sessionId, {
     sessionId,
     ...(sessionKey ? { sessionKey } : {}),

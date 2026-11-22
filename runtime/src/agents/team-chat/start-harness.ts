@@ -3,6 +3,13 @@ import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
 import { writeHarnessKeys } from "../../sessions/harness-keys-store.js";
 import { isManagerRole } from "../../sessions/session-role.js";
+import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
+import {
+  nextTeamChatWakeChain,
+  normalizeTeamChatCausalChain,
+  TEAM_CHAT_MAX_CAUSAL_HOPS,
+  teamChatHopLimitReached,
+} from "../../sessions/team-chat.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
 import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
 import { harnessTeammateStartRefusal, sessionMayStartHarness } from "../harness-permissions/index.js";
@@ -158,6 +165,19 @@ export async function startHarnessTeammate(
   if (startRefusal) {
     return refuse(startRefusal.error, startRefusal.status);
   }
+  // A start is a send of its first task, counted on the starting turn's chain as any send is (security review of
+  // lane J, M2): a turn at the limit starts nothing, and the harness's first task answers the next hop.
+  const parentChain = teamChatTurnChain(starterKey, normalizeTeamChatCausalChain(options.teamChatChain));
+  if (teamChatHopLimitReached(parentChain)) {
+    return {
+      status: "error",
+      code: "team_chat_causal_hop_limit",
+      error: `This team-chat chain reached the ${TEAM_CHAT_MAX_CAUSAL_HOPS}-hop loop limit, so no harness was started. A new independent turn can start one.`,
+      maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
+      hopsRemaining: 0,
+    };
+  }
+  const teamChatChain = nextTeamChatWakeChain(parentChain);
 
   // Its place in the arc, refused by shape and by the founding rule before anything exists.
   const arcStart = parseArcStart(args);
@@ -227,6 +247,7 @@ export async function startHarnessTeammate(
         agentSessionKey: starterKey,
         sandboxed: options.sandboxed,
         operatorDeviceTurn: options.operatorDeviceTurn,
+        teamChatChain,
         afterCreate: async (sessionKey) => {
           if ((placed.team || placed.role) && !(await deps.arcTeams.write({ sessionKey, ...placed }))) {
             throw new Error("The harness's team could not be recorded: the session store has no row for it.");

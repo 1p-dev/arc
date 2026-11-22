@@ -5,8 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import type { ArcTeamFields } from "../../sessions/arc-team.js";
+import { resolveTurnOrigin } from "../../sessions/message-origin.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { SpawnAcpContext, SpawnAcpParams } from "../acp-spawn.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
+import { harnessTargetRefusal } from "../harness-permissions/index.js";
 import { startHarnessTeammate, takeHarnessModel, type StartHarnessDeps } from "./start-harness.js";
 
 // The stores the pin writer's check reads, stood in for: the one rule's verdict, the switch and the operator's yes.
@@ -274,6 +277,48 @@ describe("teammate start of a harness agent", () => {
 });
 
 // A harness's model is a pin on it: allowed as the pin writer allows an agent's pin.
+describe("a harness start on the teammate chain (security review of lane J, M2)", () => {
+  it("refuses a harness start from a turn at the hop limit, and starts nothing", async () => {
+    const { deps, spawned } = setup();
+    const answer = await startHarnessTeammate(
+      START,
+      { ...TURN, teamChatChain: { id: "c1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS } },
+      deps,
+    );
+    expect(answer).toMatchObject({ status: "error", code: "team_chat_causal_hop_limit", hopsRemaining: 0 });
+    expect(spawned).toHaveLength(0);
+  });
+
+  it("starts the harness one hop on from its starting turn's chain, or on a new chain from an independent turn", async () => {
+    const { deps, spawned } = setup();
+    await startHarnessTeammate(START, { ...TURN, teamChatChain: { id: "c1", hop: 7 } }, deps);
+    expect(spawned[0]?.ctx.teamChatChain).toEqual({ id: "c1", hop: 8 });
+
+    const fresh = setup();
+    await startHarnessTeammate(START, TURN, fresh.deps);
+    expect(fresh.spawned[0]?.ctx.teamChatChain).toMatchObject({ hop: 1 });
+  });
+
+  it("leaves a turn a harness's manager_respond woke unable to message that harness back, which bounds that loop", () => {
+    // `manager_respond` reaches its starter as a peer's input with no stamp of its own (`chat-send-harness.ts`), so the
+    // turn it wakes is outside, and an outside turn messages no harness: that origin rule, not the chain, ends it.
+    for (const fromAnotherSession of [false, true]) {
+      const origin = resolveTurnOrigin({
+        fromAnotherSession,
+        systemEntry: false,
+        entry: { provenanceKind: "remote_peer" },
+      });
+      expect(
+        harnessTargetRefusal({
+          cfg: {},
+          targetSessionKey: HARNESS_KEY,
+          sender: { sessionKey: MANAGER, sandboxed: false, origin },
+        }),
+      ).toContain("only a turn from inside this installation");
+    }
+  });
+});
+
 describe("the model a harness is started on", () => {
   it("spends the operator's yes to a model outside routing, once", () => {
     gate.routable = false;
