@@ -118,12 +118,11 @@ describe("refreshGitHubCopilotTokens", () => {
 
   it("keeps the token exchange for a Copilot sign-in made with any other app, or with none named", async () => {
     for (const clientId of [undefined, "Iv1.b507a08c87ecfe98", `${COPILOT_OAUTH_CLIENT_ID} `]) {
-      const fetchFn = vi.fn(
-        async (_input: string | URL | Request, _init?: RequestInit) =>
-          jsonResponse(200, {
-            token: EXCHANGED,
-            expires_at: 1_800_000_000,
-          }),
+      const fetchFn = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>
+        jsonResponse(200, {
+          token: EXCHANGED,
+          expires_at: 1_800_000_000,
+        }),
       );
       const { clientId: _arc, ...unnamed } = signIn;
       const credential: ResolvedOAuthCredential = clientId === undefined ? unnamed : { ...unnamed, clientId }; // secret-scan-ok: synthetic credential
