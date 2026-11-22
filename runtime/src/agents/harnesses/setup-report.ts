@@ -36,7 +36,8 @@ export async function reportHarnessSetup(params: {
   const cli = await ensureHarnessCli(harness, deps.cli);
   const agent = pickHarnessAgent(harness, params.agentId, deps.readiness);
   const row = "row" in agent ? agent.row : undefined;
-  const onArc = (row?.account ?? (harness.endpoint ? "arc" : "own")) === "arc";
+  // A harness with no sign-in of its own (GitHub Copilot CLI, Gemini CLI) is on Arc's account whatever its row says.
+  const onArc = harness.login.kind === "none" || (row?.account ?? (harness.endpoint ? "arc" : "own")) === "arc";
   const arc = onArc && harness.endpoint ? await readArcAccountFacts(harness, row, deps.readiness) : undefined;
   const cfg = deps.readiness.config();
   const readiness = decideHarnessReadiness({

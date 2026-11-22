@@ -606,7 +606,7 @@ describe("reading", () => {
 
   it("has a tab for Claude Code and Codex, each its own address, and one for a harness the table has a rule for", async () => {
     state.routing.getTable.mockResolvedValue({
-      rules: [{ id: "harness-gemini", when: [{ provider: "scope", value: "harness:gemini" }], use: { models: ["google/gemini-3-pro"] } }],
+      rules: [{ id: "harness-aider", when: [{ provider: "scope", value: "harness:aider" }], use: { models: ["google/gemini-3-pro"] } }],
     });
     answer(poolView());
     open("/admin/harnesses/codex");
@@ -616,6 +616,8 @@ describe("reading", () => {
     expect(codex.getAttribute("href")).toBe("/admin/harnesses/codex");
     // jsdom measures no widths, so the strip folds a tab it has no room for into "More tabs".
     fireEvent.click(await screen.findByRole("button", { name: "More tabs" }));
-    expect((await screen.findByRole("link", { name: "Gemini CLI" })).getAttribute("href")).toBe("/admin/harnesses/gemini");
+    // Gemini CLI is always a tab now (it runs only on its list); a harness only the table names follows the standing ones.
+    expect((await screen.findByRole("link", { name: "aider" })).getAttribute("href")).toBe("/admin/harnesses/aider");
+    expect(screen.getByRole("link", { name: "Gemini CLI" }).getAttribute("href")).toBe("/admin/harnesses/gemini");
   });
 });

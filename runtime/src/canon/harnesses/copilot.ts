@@ -38,7 +38,7 @@ export const COPILOT_HARNESS = {
   id: "copilot",
   displayName: "GitHub Copilot CLI",
   description:
-    "GitHub's coding agent for the terminal. It runs its own subagents and reads AGENTS.md; its plan mode blocks file edits but is no guarantee. It runs on a GitHub Copilot plan, or any account in its list, through Arc.",
+    "GitHub's coding agent for the terminal. It runs its own subagents and reads AGENTS.md; its plan mode blocks file edits but is no guarantee.",
   logo: "/harness-logos/copilot.svg",
   avatarTint: "#E8E6F2",
   setupSkill: "copilot-setup",
