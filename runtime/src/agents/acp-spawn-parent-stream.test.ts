@@ -230,7 +230,10 @@ describe("startAcpSpawnParentStreamRelay", () => {
       });
       emitAgentEvent({ runId, stream: "assistant", data: { delta: "Done." } });
       emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "end", startedAt: 1_000, endedAt: 2_000 } });
-      return (deliverSystemSessionInputMock.mock.calls.at(-1)?.[0] as { input?: Record<string, unknown> }).input;
+      const last = deliverSystemSessionInputMock.mock.calls.at(-1)?.[0] as
+        | { input?: Record<string, unknown> }
+        | undefined;
+      return last?.input;
     };
 
     const input = finish("run-jobs", "agent:claude:acp:child-jobs");
