@@ -33,7 +33,7 @@ export function isHarnessModelRef(value: string): boolean {
  * Anything else (a newline, markup, a long string) is no model name and is never read, stamped on a reply or put in an
  * Arc-authored line: the reply names no model rather than the harness's own words.
  */
-const REPORTED_MODEL_NAME = /^[A-Za-z0-9._:@\[\]/-]{1,128}$/u;
+const REPORTED_MODEL_NAME = /^[A-Za-z0-9._:@[\]/-]{1,128}$/u;
 
 type NamingFacts = Pick<HarnessDefinition, "models" | "endpoint">;
 
