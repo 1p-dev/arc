@@ -34,6 +34,7 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
   setTrashProofCaptureForTests,
   trashChatMoveTreeResult,
@@ -45,7 +46,8 @@ import { putTrashItem } from "./store.js";
 const ROOT_KEY = "agent:main:dashboard:aaaaaaaa-1111-2222-3333-444444444444";
 const NEVER_KEY = "agent:t-gemini:acp:bbbbbbbb-1111-2222-3333-444444444444";
 const NEIGHBOUR_KEY = "agent:t-gemini:acp:bbbbbbbb-1111-2222-3333-4444444444445";
-const PROJECT = "project-lane-t";
+// The project rows reference a real project.
+const PROJECT = DEFAULT_PROJECT_ID;
 
 let directory = "";
 
