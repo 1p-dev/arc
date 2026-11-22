@@ -53,6 +53,11 @@ export type HarnessChatModels = {
   /** What a chat with no model of its own runs: the agent's default model, else its harness's route. */
   agentDefault?: string;
   /**
+   * The open chat's harness runs one model for the session's life (its definition's `models.switchMidSession`), so
+   * `models` is that model alone and a change to another is refused saying so; a new chat picks from the whole list.
+   */
+  modelFixed?: true;
+  /**
    * The effort levels each model of `models` takes in this chat, in the harness's own words; none for a model that
    * takes no effort. Absent for a harness that takes no effort at all.
    */
@@ -219,6 +224,13 @@ export async function harnessChatModels(
     models = fromHarness.length > 0 ? fromHarness : catalogueRefs(harness, providers);
     source = fromHarness.length > 0 ? "harness" : models.length > 0 ? "catalogue" : "none";
   }
+  // A harness that keeps its model for a session offers an open chat only the model it runs (lane M, 22 Nov: GitHub
+  // Copilot CLI on Arc's accounts, whose pick fell back cleanly and did nothing); a new chat keeps the whole list.
+  const modelFixed = definition.models.switchMidSession === false && entry?.acp !== undefined;
+  if (modelFixed) {
+    const runs = running ?? agentDefault;
+    models = runs && source !== "unreadable" ? [runs] : [];
+  }
   const levels = harnessEffortLevels({
     definition,
     account,
@@ -238,6 +250,7 @@ export async function harnessChatModels(
     source,
     ...(running ? { running } : {}),
     ...(agentDefault ? { agentDefault } : {}),
+    ...(modelFixed ? { modelFixed: true as const } : {}),
     ...(levels ? { efforts: levels.efforts, effortLevels: levels.effortLevels } : {}),
     ...(levels && effort ? { effort } : {}),
     ...(levels && row?.effort ? { agentDefaultEffort: row.effort } : {}),

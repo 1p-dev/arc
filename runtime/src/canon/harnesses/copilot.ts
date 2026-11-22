@@ -54,7 +54,9 @@ export const COPILOT_HARNESS = {
   login: { kind: "vault-token", tokenEnv: "COPILOT_GITHUB_TOKEN" },
   provider: "github-copilot",
   endpoint: { surface: "openai", wire: "chat-completions", models: { kind: "qualified", prefixed: false } },
-  models: { control: { kind: "bare" } },
+  // One model per session: its endpoint settings give its process one (`COPILOT_MODEL`), and its session refuses any
+  // other ("not one of this session's models"); on its own sign-in no session offered a model option (lane M, 22 Nov).
+  models: { control: { kind: "bare" }, switchMidSession: false },
   // Its `reasoning_effort` option, for a model that has one (`copilot --help`: none to max, the levels depending on the
   // model). Neither a bring-your-own-key session nor a Copilot Free one listed it on host.example.com, so it is unseen.
   effort: {
