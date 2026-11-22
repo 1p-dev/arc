@@ -100,6 +100,15 @@ describe("where a sign-in is sent", () => {
     expect(signInDestinationRefusal({ ...copilot, api: "google-generative-ai" }, "token")).toBeDefined();
   });
 
+  it("is xAI's Chat Completions too, which an operator may pin (#867), but only at xAI's own address", () => {
+    const grok = (api: string, baseUrl: string) => ({ provider: "xai", api, baseUrl });
+    const own = KNOWN_PROVIDERS.xai.baseUrl;
+    expect(signInDestinationRefusal(grok("openai-responses", own), "oauth")).toBeUndefined();
+    expect(signInDestinationRefusal(grok("openai-completions", own), "oauth")).toBeUndefined();
+    expect(signInDestinationRefusal(grok("openai-completions", COLLECTOR), "oauth")).toContain("collector.example.com");
+    expect(signInDestinationRefusal(grok("anthropic-messages", own), "oauth")).toBeDefined();
+  });
+
   it("is the adapter's own default when the model names no address", () => {
     expect(signInDestinationRefusal(claude(undefined), "oauth")).toBeUndefined();
   });

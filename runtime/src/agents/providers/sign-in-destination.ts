@@ -10,8 +10,8 @@ import { providerNeedsDispatchSeam } from "./provider-dispatch.js";
  *
  * A sign-in (an OAuth or token credential: a Claude or ChatGPT subscription, an xAI or MiniMax sign-in, a setup
  * token) goes only to its provider's own service: an address of `officialProviderEndpoints` (its default base URL,
- * the path of each wire it serves apart, a region its card offers), over one of its own APIs (its entry's and its
- * catalogue rows'). A base URL or an API the config names otherwise (`models.providers.<id>` in 1p.json, which an
+ * the path of each wire it serves apart, a region its card offers), over one of its own APIs (its entry's, its
+ * `otherApis` and its catalogue rows'). A base URL or an API the config names otherwise (`models.providers.<id>` in 1p.json, which an
  * agent can write, or a stored connection) never carries one: the model is refused with a plain sentence, and the
  * run moves to another account. An API key follows such a base URL, as an operator's proxy needs. A provider with no
  * known entry has no address of its own Arc knows, so its sign-in is refused.
@@ -56,13 +56,14 @@ function hostOf(url: string): string {
   }
 }
 
-/** The APIs a known provider's own service is reached over: its entry's, its per-wire paths' and its rows'. */
+/** The APIs a known provider's own service is reached over: its entry's, its per-wire paths', its others' and its rows'. */
 function ownApis(provider: string): Set<string> {
   const known = getKnownProvider(provider);
   return new Set(
     [
       known?.api,
       ...Object.keys(known?.baseUrlByApi ?? {}),
+      ...(known?.otherApis ?? []),
       ...curatedRowsForProvider(provider).map((row) => row.api),
     ].filter((api): api is string => Boolean(api)),
   );

@@ -51,6 +51,12 @@ export interface KnownProvider {
    * the generic curated registration (resolveGenericCuratedProviders).
    */
   baseUrlByApi?: Readonly<Record<string, string>>;
+  /**
+   * APIs the provider's own service also serves at its own addresses, beyond `api` and the ones its catalogue rows
+   * name, so a sign-in may be sent over them (`sign-in-destination.ts`). xAI: Chat Completions, which an operator may
+   * pin a connection to (#867).
+   */
+  otherApis?: readonly string[];
   /** See the file header: true => curated list (discovery off); false => live /models. */
   curated: boolean;
   /** Env var(s) that also carry this provider's key (display/help only). */
@@ -189,6 +195,8 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     displayName: "xAI (Grok)",
     type: "xai",
     baseUrl: "https://api.x.ai/v1",
+    // Its rows are on Responses; api.x.ai serves Chat Completions too, the API an operator may pin (#867).
+    otherApis: ["openai-completions"],
     curated: true,
     envVars: ["XAI_API_KEY"],
   },
