@@ -5,9 +5,11 @@
  * - no install scripts (`--ignore-scripts`, as `agents/skills-install.ts` installs): a package's postinstall would run
  *   as the gateway user. Kimi Code 2.7.2's only one moves an old Python `kimi` shim aside; Gemini CLI 0.70.0 and GitHub
  *   Copilot CLI 1.0.114 have none, and Copilot picks its platform binary from its optional dependencies;
- * - the public registry, named on the command line, and no npm config file read (`--userconfig` and `--globalconfig`
- *   at `/dev/null`): the user's `~/.npmrc` and the prefix's `etc/npmrc` are agent-writable, so an agent could
- *   otherwise point the install at a registry of its own;
+ * - the public registry, named on the command line, and no npm config file of the machine's read: `--userconfig` and
+ *   `--globalconfig` name two empty files in a fresh private directory, made for the install and removed after (the
+ *   user's `~/.npmrc` and the prefix's `etc/npmrc` are agent-writable, so an agent could otherwise point the install
+ *   at a registry of its own). Two files, since npm refuses one file for both ("double-loading config "/dev/null" as
+ *   "global", previously loaded as "user"", npm 10, seen on a bare-metal host on 22 Nov 2026);
  * - an environment built from scratch: `buildAgentRuntimeBaseEnv` keeps no credential by name (the gateway's own token
  *   among them) and, on the vault-native profile, only the allowed names, and every `npm_config_*` is dropped so
  *   nothing in it reconfigures npm; the cache directory is passed back on its own;
@@ -22,6 +24,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
+import { createManagedTempDir } from "../../infra/managed-temp.js";
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { endProcessTree } from "../../process/kill-tree.js";
 
@@ -69,15 +72,29 @@ export function harnessNpmInstallArgs(spec: string, prefix: string): string[] {
     "--ignore-scripts",
     "--registry",
     HARNESS_NPM_REGISTRY,
-    "--userconfig",
-    "/dev/null",
-    "--globalconfig",
-    "/dev/null",
     "--no-audit",
     "--no-fund",
     "--loglevel",
     "error",
   ];
+}
+
+/** The flags that point npm's user and global config at two files of Arc's, so it reads no config file of the machine's. */
+export function harnessNpmConfigArgs(configDir: string): string[] {
+  return ["--userconfig", path.join(configDir, "user-npmrc"), "--globalconfig", path.join(configDir, "global-npmrc")];
+}
+
+/** Runs the work with a fresh private directory holding the two empty config files, removed after. */
+async function withEmptyNpmConfig<T>(work: (configDir: string) => Promise<T>): Promise<T> {
+  const configDir = await createManagedTempDir("harness-npm-config-");
+  try {
+    for (const name of ["user-npmrc", "global-npmrc"]) {
+      fs.writeFileSync(path.join(configDir, name), "", { mode: 0o600, flag: "wx" });
+    }
+    return await work(configDir);
+  } finally {
+    fs.rmSync(configDir, { recursive: true, force: true });
+  }
 }
 
 /** The whole environment npm runs with: an agent child's, less every npm setting, plus the shared cache. */
@@ -113,6 +130,17 @@ export async function runHarnessNpmInstall(
     return { code: null, timedOut: false, missing: true };
   }
   const env = opts.env ?? harnessNpmEnv();
+  return await withEmptyNpmConfig((configDir) =>
+    spawnNpm(npm, [...args, ...harnessNpmConfigArgs(configDir)], env, timeoutMs),
+  );
+}
+
+async function spawnNpm(
+  npm: HarnessNpmCommand,
+  args: string[],
+  env: Record<string, string>,
+  timeoutMs: number,
+): Promise<HarnessNpmRun> {
   let pid: number | undefined;
   try {
     return await withTimeout(

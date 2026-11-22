@@ -9,7 +9,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { HARNESS_IDS, HARNESSES, type HarnessDefinition } from "../../canon/harnesses/index.js";
 import {
+  HARNESS_NPM_REGISTRY,
   harnessNpmCommand,
+  harnessNpmConfigArgs,
   harnessNpmEnv,
   harnessNpmInstallArgs,
   npmErrorCode,
@@ -60,15 +62,22 @@ describe("which harnesses need their CLI for a session", () => {
 });
 
 describe("the install's command line and environment", () => {
-  it("installs the exact pinned version, with no scripts, from the public registry, reading no npm config file", () => {
+  it("installs the exact pinned version, with no scripts, from the public registry", () => {
     const args = harnessNpmInstallArgs("@moonshot-ai/kimi-code@2.7.2", "/state/tools/npm");
     expect(args.slice(0, 3)).toEqual(["install", "--global", "@moonshot-ai/kimi-code@2.7.2"]);
     const flag = (name: string) => args[args.indexOf(name) + 1];
     expect(args).toContain("--ignore-scripts");
     expect(flag("--registry")).toBe("https://registry.npmjs.org/");
-    expect(flag("--userconfig")).toBe("/dev/null");
-    expect(flag("--globalconfig")).toBe("/dev/null");
     expect(flag("--prefix")).toBe("/state/tools/npm");
+  });
+
+  // npm refuses one file for both ("double-loading config "/dev/null" as "global", previously loaded as "user""),
+  // seen on a bare-metal host on 22 Nov 2026, so the two config flags name two files of Arc's.
+  it("points npm's user and global config at two different files of Arc's", () => {
+    const args = harnessNpmConfigArgs("/tmp/arc-npm-config");
+    const flag = (name: string) => args[args.indexOf(name) + 1];
+    expect(flag("--userconfig")).toBe("/tmp/arc-npm-config/user-npmrc");
+    expect(flag("--globalconfig")).toBe("/tmp/arc-npm-config/global-npmrc");
   });
 
   it("carries no credential of the gateway's and no npm setting an agent could have set, only the shared cache", () => {
@@ -132,14 +141,21 @@ describe("which npm runs", () => {
   });
 
   it.skipIf(process.platform !== "linux" || harnessNpmCommand() === null)(
-    "never runs an npm an agent put on the PATH",
+    "never runs an npm an agent put on the PATH, and the real one takes the config files it is given",
     async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "path-npm-"));
       try {
         fs.writeFileSync(path.join(dir, "npm"), `#!/bin/sh\ntouch "${dir}/ran"\n`, { mode: 0o755 });
         const env = harnessNpmEnv({ PATH: `${dir}:/usr/bin:/bin`, HOME: dir });
-        const run = await runHarnessNpmInstall(["--version"], 60_000, { env });
-        expect(run.code).toBe(0);
+        // The real npm, with the config flags the install adds: it accepts them (one file for both it refuses).
+        const run = await runHarnessNpmInstall(
+          ["config", "get", "registry", "--registry", HARNESS_NPM_REGISTRY],
+          60_000,
+          {
+            env,
+          },
+        );
+        expect(run).toMatchObject({ code: 0, timedOut: false });
         expect(fs.existsSync(path.join(dir, "ran"))).toBe(false);
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
@@ -171,6 +187,28 @@ describe.skipIf(process.platform !== "linux")("running npm", () => {
       const run = await runHarnessNpmInstall(["install"], 10_000, { env, npm });
       expect(run).toEqual({ code: 1, errorCode: "E404", timedOut: false });
       expect(fs.readFileSync(path.join(dir, "seen-env"), "utf8")).not.toContain(TOKEN);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("hands npm two empty config files of its own, which are gone once it has run", async () => {
+    const { dir, env, npm } = fakeNpm(
+      [
+        'out="$(dirname "$0")/seen-config"',
+        'while [ $# -gt 0 ]; do case "$1" in --userconfig|--globalconfig) f="$2"; [ -f "$f" ] && [ ! -s "$f" ] && echo "$1 $f" >> "$out";; esac; shift; done',
+        "exit 0",
+      ].join("\n"),
+    );
+    try {
+      expect(await runHarnessNpmInstall(["install"], 10_000, { env, npm })).toMatchObject({ code: 0 });
+      const seen = fs.readFileSync(path.join(dir, "seen-config"), "utf8").trim().split("\n");
+      const files = seen.map((line) => line.split(" ")[1] ?? "");
+      expect(seen.map((line) => line.split(" ")[0])).toEqual(["--userconfig", "--globalconfig"]);
+      expect(new Set(files).size).toBe(2);
+      for (const file of files) {
+        expect(fs.existsSync(file)).toBe(false);
+      }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
