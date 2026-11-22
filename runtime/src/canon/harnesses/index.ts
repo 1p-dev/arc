@@ -60,10 +60,15 @@ export function isCanonicalLoginHarness(id: HarnessId): id is CanonicalLoginHarn
 }
 
 /**
- * The harnesses whose sessions can go through Arc's endpoint (those with an `endpoint`), in the canon's order: the
- * ones Admin > Harnesses always has a tab for, each with its own account pool.
+ * The harnesses whose sessions go through Arc's endpoint (those with an `endpoint`, and those with no sign-in of their
+ * own, which run only there), in the canon's order: the ones Admin > Harnesses always has a tab for, each with its own
+ * account pool.
  */
-export const ENDPOINT_HARNESS_IDS: readonly HarnessId[] = HARNESS_IDS.filter((id) => HARNESSES[id].endpoint);
+export const ENDPOINT_HARNESS_IDS: readonly HarnessId[] = HARNESS_IDS.filter(
+  // A harness with no sign-in of its own (Gemini CLI) runs only through the endpoint, so its list is kept even before
+  // this build serves its wire.
+  (id) => HARNESSES[id].endpoint !== undefined || HARNESSES[id].login.kind === "none",
+);
 
 /**
  * Harnesses as a tool's words list them: `claude (Claude Code), codex (Codex) or opencode (OpenCode)`, or by id alone.
