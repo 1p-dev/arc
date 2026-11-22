@@ -21,12 +21,13 @@
  * disk, a backup, a log or a session record.
  *
  * ONE RUN OF THE HARNESS (`harnessRun`). Each credential belongs to a run,
- * which lasts as long as the harness process Arc started: it ends only where
- * the manager lets the session's runtime go (`disconnectHarnessSessionMcp`'s
- * revoke), since that is when the process is gone or about to be replaced. A re-mint for another starter (a move) keeps the run,
- * and so does a mint after a revoke that left the run standing
- * (`revokeHarnessSessionCredential` with `keepRun`, which the session tools
- * use when the session no longer stands as its credential was bound, as in
+ * which lasts as long as the harness process Arc started: it ends where the
+ * manager lets the session's runtime go (`disconnectHarnessSessionMcp`'s
+ * revoke), since that is when the process is gone or about to be replaced,
+ * and where a session tool finds the session gone or its harness turned off.
+ * A re-mint for another starter (a move) keeps the run, and so does a mint
+ * after a revoke that left the run standing (`revokeHarnessSessionCredential`
+ * with `keepRun`, which the session tools use for a changed starter alone,
  * the moment between a move's row and its re-mint): the same process goes on.
  * A mint for another agent or harness starts a new run. The relay's sockets
  * and streams are bound to the run of the launch they serve, and their
@@ -203,8 +204,9 @@ export function rebindHarnessSessionCredential(
 
 /**
  * Revokes the session's credential, if it has one. Answers the revoked credential's id. Its run ends with it, unless
- * `keepRun` says the harness process goes on (a session tool's refusal of a session that no longer stands as it was
- * bound): the next mint for the same agent and harness is then the same run ("One run of the harness").
+ * `keepRun` says the harness process goes on (a session tool's refusal of a session whose starter changed, as between
+ * a move's row and its re-mint): the next mint for the same agent and harness is then the same run ("One run of the
+ * harness").
  */
 export function revokeHarnessSessionCredential(
   sessionKey: string,
