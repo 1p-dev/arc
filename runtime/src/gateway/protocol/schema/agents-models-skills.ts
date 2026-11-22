@@ -199,6 +199,8 @@ export const AgentSummarySchema = Type.Object(
           model: Type.Union([NonEmptyString, Type.Null()]),
           models: Type.Array(NonEmptyString),
           mcpServers: Type.Array(NonEmptyString),
+          /** Its default effort, in its harness's own words, or null for its harness's own (`rosterHarnessOf`). */
+          effort: Type.Union([NonEmptyString, Type.Null()]),
         },
         { additionalProperties: false },
       ),

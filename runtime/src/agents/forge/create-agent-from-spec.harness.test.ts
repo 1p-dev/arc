@@ -44,6 +44,8 @@ describe("a forged harness agent", () => {
       isSessionSandboxed: () => false,
       config: () => ({}) as PlayerOneConfig,
       readMachine: () => undefined,
+      // Claude Code brings a model of its own, so no account's model is needed to make it.
+      arcDefaultModel: async () => ({ own: true }),
     });
     expect(planned).toMatchObject({ ok: true, plan: { row: { reach: "folder", readOnly: false, machine: null } } });
     expect(planned.ok && scopeOf(planned.plan.row)).toBe("folder");
