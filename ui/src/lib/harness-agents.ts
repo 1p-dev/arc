@@ -10,6 +10,10 @@
  * itself. Until the roster answers, every key reads as before harness agents.
  */
 
+/** What a harness agent may change, as the runtime names it: nothing (read only), its folder, or anything. */
+export const HARNESS_ACCESS = ["nothing", "folder", "anything"] as const;
+export type HarnessAccess = (typeof HARNESS_ACCESS)[number];
+
 export type AgentHarness = {
   /** The harness's id, such as "claude" or "codex". */
   id: string;
@@ -27,6 +31,11 @@ export type AgentHarness = {
   home?: string;
   /** "arc", Arc's own provider, or "own", the harness's own login. */
   account: "arc" | "own";
+  /**
+   * What it may change, in the runtime's own words (`mayChange`): the one setting the page shows for `reach` and
+   * `readOnly`, which the block still carries as the columns the choice is stored in.
+   */
+  mayChange: HarnessAccess;
   /** "folder", its home and extra folders, or "computer", the sandbox off. */
   reach: "folder" | "computer";
   readOnly: boolean;
@@ -54,6 +63,8 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
   if (typeof row.id !== "string" || !row.id) return undefined;
   if (row.account !== "arc" && row.account !== "own") return undefined;
   if (row.reach !== "folder" && row.reach !== "computer") return undefined;
+  const mayChange = HARNESS_ACCESS.find((access) => access === row.mayChange);
+  if (!mayChange) return undefined;
   const names = (value: unknown) =>
     Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
   return {
@@ -66,6 +77,7 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
     machine: typeof row.machine === "string" ? row.machine : null,
     ...(typeof row.home === "string" && row.home ? { home: row.home } : {}),
     account: row.account,
+    mayChange,
     reach: row.reach,
     readOnly: row.readOnly === true,
     model: typeof row.model === "string" ? row.model : null,

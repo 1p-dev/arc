@@ -93,6 +93,7 @@ const HARNESS = {
   machine: null,
   home: "/data/workspaces/robin",
   account: "arc",
+  mayChange: "folder",
   reach: "folder",
   readOnly: false,
   model: null,

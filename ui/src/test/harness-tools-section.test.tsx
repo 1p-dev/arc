@@ -25,6 +25,7 @@ const HARNESS: AgentHarness = {
   seeded: false,
   machine: null,
   account: "arc",
+  mayChange: "folder",
   reach: "folder",
   readOnly: false,
   model: null,

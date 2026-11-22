@@ -16,6 +16,7 @@ const HARNESS = {
   seeded: false,
   machine: null as string | null,
   account: "arc",
+  mayChange: "folder",
   reach: "folder",
   readOnly: false,
   model: null,

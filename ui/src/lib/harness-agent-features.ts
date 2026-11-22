@@ -1,5 +1,5 @@
 import type { AgentExecutionKind } from "@/lib/agentExecutionKind";
-import type { AgentHarness } from "@/lib/harness-agents";
+import type { AgentHarness, HarnessAccess } from "@/lib/harness-agents";
 
 /**
  * What a harness agent's page offers (plan `harness-agents`, part 2: "the
@@ -57,6 +57,8 @@ export type HarnessSettingChoices = {
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
   /** The computers paired through Sidekick it may run on, by their names in the machines list. */
   machines: string[];
+  /** The values of what it may change that the runtime offers; "nothing" is offered only where `readOnly` says so. */
+  mayChange: HarnessAccess[];
   /**
    * The models each account offers this agent as `provider/model` (the chat picker's own list, asked about the agent),
    * and what a chat with no default runs on now.
@@ -82,7 +84,7 @@ export type HarnessOfferedModels = {
 /** The settings a person edits on the page: the harness block less the harness, which is fixed. */
 export type HarnessSettingsDraft = Pick<
   AgentHarness,
-  "machine" | "account" | "reach" | "readOnly" | "model" | "models" | "mcpServers"
+  "machine" | "account" | "mayChange" | "model" | "models" | "mcpServers"
 > & {
   /** Its default effort, or null for its harness's own; left out where a caller names none. */
   effort?: string | null;
@@ -92,8 +94,7 @@ export function harnessSettingsDraft(harness: AgentHarness): HarnessSettingsDraf
   return {
     machine: harness.machine,
     account: harness.account,
-    reach: harness.reach,
-    readOnly: harness.readOnly,
+    mayChange: harness.mayChange,
     model: harness.model,
     models: [...harness.models],
     effort: harness.effort ?? null,

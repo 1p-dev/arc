@@ -29,6 +29,7 @@ const CLAUDE_HARNESS: AgentHarness = {
   seeded: false,
   machine: null,
   account: "arc",
+  mayChange: "folder",
   reach: "folder",
   readOnly: false,
   model: null,
@@ -54,6 +55,15 @@ describe("the roster's harness block", () => {
     expect(readAgentHarness({ ...CLAUDE_HARNESS, effort: null })?.effort).toBeUndefined();
     expect(readAgentHarness({ ...CLAUDE_HARNESS, reach: "everywhere" })).toBeUndefined();
     expect(readAgentHarness({ ...CLAUDE_HARNESS, id: "" })).toBeUndefined();
+  });
+
+  it("carries what it may change in the runtime's words, and is no harness without one the page knows", () => {
+    for (const mayChange of ["nothing", "folder", "anything"] as const) {
+      expect(readAgentHarness({ ...CLAUDE_HARNESS, mayChange })?.mayChange).toBe(mayChange);
+    }
+    for (const mayChange of ["everything", "", undefined, 7, null]) {
+      expect(readAgentHarness({ ...CLAUDE_HARNESS, mayChange }), String(mayChange)).toBeUndefined();
+    }
   });
 });
 
