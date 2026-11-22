@@ -139,20 +139,9 @@ describe("the harness block", () => {
     });
   });
 
-  // Arc's endpoint does not serve Gemini's wire, so a Gemini CLI agent runs on its own sign-in, a Vault key, alone.
-  describe("a harness Arc's endpoint cannot serve", () => {
-    it("is made on its own sign-in when no account is named", async () => {
-      expect(await plan({ name: "gemini" })).toMatchObject({
-        ok: true,
-        plan: { row: { harness: "gemini", account: "own", model: null } },
-      });
-    });
-
-    it("is refused Arc's account, saying why", async () => {
-      const refused = await plan({ name: "gemini", account: "arc" });
-      expect(refused).toMatchObject({ ok: false, error: "harness_account_unsupported" });
-      expect(refused.ok ? "" : refused.message).toMatch(/Gemini CLI runs only on its own sign-in/u);
-    });
+  // Lane T, 22 Nov 2026: Arc's endpoint serves Gemini's own wire (`/proxy/google`), so Gemini CLI runs on Arc's account.
+  it("makes a harness agent on Gemini CLI on Arc's account when no account is named", async () => {
+    expect(await plan({ name: "gemini" })).toMatchObject({ ok: true, plan: { row: { harness: "gemini", account: "arc" } } });
   });
 
   // host.example.com, 21 Nov: an agent made on Arc's account with no model was started on its harness's own login, and told to

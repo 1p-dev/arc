@@ -23,9 +23,12 @@ export type HarnessId = (typeof HARNESS_IDS)[number];
 export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "vault-token"] as const;
 export type HarnessLoginKind = (typeof HARNESS_LOGIN_KINDS)[number];
 
-/** The surface of Arc's model endpoint a harness speaks to (a `PROTOCOL_PROXY_ENDPOINTS` id), and its wire there. */
-export type HarnessEndpointSurface = "anthropic" | "openai";
-export type HarnessEndpointWire = "anthropic-messages" | "responses" | "chat-completions";
+/**
+ * The surface of Arc's model endpoint a harness speaks to (a `PROTOCOL_PROXY_ENDPOINTS` id), and its wire there:
+ * `generate-content` is the Gemini API's own (`/proxy/google`, Gemini CLI's).
+ */
+export type HarnessEndpointSurface = "anthropic" | "openai" | "google";
+export type HarnessEndpointWire = "anthropic-messages" | "responses" | "chat-completions" | "generate-content";
 
 /**
  * How a harness knows a model Arc's endpoint serves it.
@@ -274,7 +277,7 @@ export type HarnessDefinition = {
    * provider of its own (OpenCode), which runs on whatever accounts it is given.
    */
   provider?: string;
-  /** How its sessions go through Arc's endpoint; absent for one whose wire the endpoint does not serve (Gemini CLI). */
+  /** How its sessions go through Arc's endpoint; absent for one whose wire the endpoint does not serve. */
   endpoint?: {
     surface: HarnessEndpointSurface;
     wire: HarnessEndpointWire;

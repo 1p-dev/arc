@@ -68,10 +68,10 @@ describe("the harness tabs", () => {
   });
 
   it("always has the harnesses Arc runs through its endpoint, then the ones the table names, then the open one", () => {
-    const always = ["claude", "codex", "kimi", "opencode", "copilot"];
+    const always = ["claude", "codex", "kimi", "opencode", "gemini", "copilot"];
     expect(harnessTabs([], "claude")).toEqual(always);
-    expect(harnessTabs(["gemini", "codex"], "claude")).toEqual([...always, "gemini"]);
-    expect(harnessTabs(["gemini"], "aider")).toEqual([...always, "gemini", "aider"]);
+    expect(harnessTabs(["pi", "codex"], "claude")).toEqual([...always, "pi"]);
+    expect(harnessTabs(["pi"], "aider")).toEqual([...always, "pi", "aider"]);
   });
 });
 

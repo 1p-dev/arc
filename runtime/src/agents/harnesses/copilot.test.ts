@@ -68,9 +68,3 @@ describe("a routed GitHub Copilot CLI", () => {
     expect(harnessEndpointSpawn("copilot", { ...ACCESS, endpoints: {} })).toBeUndefined();
   });
 });
-
-describe("Gemini CLI", () => {
-  it("has no endpoint route, so a session's own sign-in is all it has", () => {
-    expect(harnessEndpointSpawn("gemini", ACCESS)).toBeUndefined();
-  });
-});

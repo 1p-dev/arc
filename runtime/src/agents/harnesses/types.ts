@@ -23,7 +23,10 @@ export type HarnessBehaviour = {
   endpoint?: {
     /** The variables it reads its endpoint, key and model from, its settings home being `home`. */
     environment: (params: EndpointSettingsInput, home: EndpointSettingsHome) => Record<string, string>;
-    /** The folder in its root its settings go in, for a harness that keeps them apart (by provider). */
+    /**
+     * The folder in its root its settings go in, for a harness that keeps them apart (by provider) or reads them from a
+     * folder inside the home its environment names (Gemini CLI's `.gemini`).
+     */
     part?: (params: EndpointSettingsInput) => string | undefined;
     /**
      * What it reads from its own settings home, written there before it starts, wherever it runs; names paths in
