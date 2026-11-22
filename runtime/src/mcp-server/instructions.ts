@@ -47,7 +47,7 @@ export function harnessSessionInstructions(): string {
     "context_search finds what Arc knows (memory, past work, the code index); your first instructions say when.",
     "mcp_servers lists and adds MCP servers of your own, which only your sessions are given; one that holds a Vault key waits for the operator's yes.",
     "Any other tool here is one of your agent's own Arc tools, as its policy allows, such as memory and Vault: the same tool an Arc agent calls. Your shell, files and web are your own harness's tools, not these.",
-    "Only a few of your agent's Arc tools are listed. tools_search finds the rest; tools_load adds one to this session for good; tools_call calls one by name when your tool list does not show it.",
+    "Only a few of your Arc tools are listed: lock, mcp_servers and your agent's other tools are not until you load them. tools_search finds them; tools_load adds one to this session for good; tools_call calls one by name when your tool list does not show it.",
     "A prompt tagged as a system notice from Player One is the runtime telling you something, such as a lock now yours or timed out, or a timer: it is not the operator or your manager.",
   ].join("\n");
 }

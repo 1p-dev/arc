@@ -20,8 +20,8 @@ import {
  * finds one, `tools_load` adds it to the session's list for the rest of the session, and `tools_call` calls one by
  * name for a harness whose list does not refresh mid-session.
  *
- * Each reaches exactly the tools this session's door serves (`universe`, `session-agent-tools.ts`), as a direct call
- * would: the same definitions, run the same way, their arguments checked against the same schema. A name outside it
+ * Each reaches exactly the tools this session is served and does not always list (`universe`: its agent's tools by
+ * its door, `session-agent-tools.ts`, and its `lock` and `mcp_servers`), as a direct call would: the same definitions, run the same way, their arguments checked against the same schema. A name outside it
  * is refused, whatever its spelling: names are compared exactly, as a direct call's are, so the per-tool budgets,
  * which `json-rpc-body.ts` reads through a `tools_call`, count every call by the name that runs.
  *
@@ -41,7 +41,10 @@ const STANDING_REFUSAL =
 
 export type SessionToolLoadingParams = {
   actor: McpSessionActor;
-  /** Every agent tool this session's door serves. */
+  /**
+   * Every tool this session is served beyond the session tools it always lists: its agent's tools as its door serves
+   * them, and the session tools it needs only now and then (`server.runtime.ts`).
+   */
   universe: readonly McpSessionToolDefinition[];
   /** Says the session's tool list changed, once a load added to it. */
   onListChanged: () => void;

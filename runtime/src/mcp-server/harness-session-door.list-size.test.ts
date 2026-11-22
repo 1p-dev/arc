@@ -15,15 +15,15 @@ import { resetMcpRateLimitsForTests } from "./request-budget.js";
 /**
  * What a harness session's MCP costs it up front (lane U, 22 Nov 2026). Before, every agent tool its door serves was
  * listed: 107 tools and about 247,000 characters for one harness agent on a test instance, some 60,000 tokens a
- * session, and more than Copilot CLI on GPT-4.1 has room for. Now its list is its session tools, the three that reach
- * the rest and its one messaging tool. Measured here with the real agent tools, door and server, the agent's policy
+ * session, and more than Copilot CLI on GPT-4.1 has room for. Now its list is `manager_respond`, `journal`,
+ * `context_search`, the three that reach the rest and its one messaging tool. Measured here with the real agent tools, door and server, the agent's policy
  * opened to everything (the most a harness could be served); the whole list is what the session lists once it has
  * loaded every tool, which is what every session listed before.
  */
 
 const SESSION = "agent:claude:acp:33333333-3333-4333-8333-333333333333";
 
-/** The short list's ceiling, in characters of the `tools` JSON; its size on 22 Nov 2026 is in the commit. */
+/** The short list's ceiling, in characters of the `tools` JSON (22,075 on 22 Nov 2026, `teammate` and `journal` the most). */
 const SHORT_LIST_MAX_CHARS = 24_000;
 
 const loaded = vi.hoisted(() => new Map<string, string[]>());

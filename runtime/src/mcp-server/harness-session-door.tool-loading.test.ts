@@ -187,14 +187,20 @@ describe("a harness session's short list", () => {
     expect(names).toEqual([
       "manager_respond",
       "journal",
-      "lock",
       "context_search",
-      "mcp_servers",
       "tools_search",
       "tools_load",
       "tools_call",
       "teammate",
     ]);
+  });
+
+  it("lists lock and mcp_servers once the session loads them", async () => {
+    const client = await connect();
+    await call(client, "tools_load", { tools: ["lock", "mcp_servers"] });
+    const names = await listed(client);
+    await client.close();
+    expect(names.slice(0, 5)).toEqual(["manager_respond", "journal", "lock", "context_search", "mcp_servers"]);
   });
 
   it("finds a tool its door serves, and none it does not", async () => {
@@ -204,7 +210,7 @@ describe("a harness session's short list", () => {
     await client.close();
 
     const found = ((all.structured?.tools ?? []) as Array<{ name: string; listed: boolean }>).map((tool) => tool.name);
-    expect(found).toEqual(["agents_list", "save_memory", "teammate", "workspace_read_file"]);
+    expect(found).toEqual(["agents_list", "lock", "mcp_servers", "save_memory", "teammate", "workspace_read_file"]);
     expect(one.structured).toMatchObject({ name: "agents_list", listed: false, inputSchema: { type: "object" } });
   });
 
@@ -312,6 +318,8 @@ describe("the deferred path holds every boundary a direct call holds", () => {
 
     expect(((found.structured?.tools ?? []) as Array<{ name: string }>).map((tool) => tool.name)).toEqual([
       "agents_list",
+      "lock",
+      "mcp_servers",
       "workspace_read_file",
     ]);
     expect(load.isError).toBe(true);

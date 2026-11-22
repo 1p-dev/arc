@@ -191,8 +191,11 @@ describe("a harness session's credential with its agent's own tools", () => {
     const names = tools.map((tool) => tool.name);
     await client.close();
 
-    expect(names.slice(0, 4)).toEqual(["manager_respond", "journal", "lock", "context_search"]);
-    expect(names).toEqual(expect.arrayContaining(["mcp_servers", "tools_search", "tools_load", "tools_call"]));
+    expect(names.slice(0, 3)).toEqual(["manager_respond", "journal", "context_search"]);
+    expect(names).toEqual(expect.arrayContaining(["tools_search", "tools_load", "tools_call"]));
+    // A lock and its own MCP servers it needs only now and then: found and loaded as the rest.
+    expect(names).not.toContain("lock");
+    expect(names).not.toContain("mcp_servers");
     // Its agent's other tools are served but not listed: found, loaded and called on demand (lane U).
     expect(names).not.toContain("agents_list");
     expect(names).not.toContain("save_memory");
