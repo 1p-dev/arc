@@ -25,6 +25,16 @@ vi.mock("../runtime/session-meta.js", () => ({
   upsertAcpSessionMeta: (params: unknown) => hoisted.upsertAcpSessionMetaMock(params),
 }));
 
+// Every harness session runs only through Arc's endpoint, or does not start (`harness-endpoint.ts`): here the endpoint's
+// reads answer that the session routes, so these tests keep to what they are about.
+vi.mock("./harness-endpoint.runtime.js", () => ({
+  harnessPoolRoutingAccount: async () => "routes",
+  harnessSessionWasRouted: async () => true,
+  readHarnessEndpointModels: async () => ({ main: "claude-opus-5-5", served: [] }),
+  ensureHarnessSessionKey: async () => ({ keyId: "ak_test" }),
+  endTakenHarnessSessionKey: async () => {},
+}));
+
 vi.mock("../runtime/registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../runtime/registry.js")>();
   return {
@@ -86,6 +96,7 @@ function createRuntime(): {
       setConfigOption,
       cancel,
       close,
+      routesThroughEndpoint: () => true,
     },
     ensureSession,
     runTurn,
@@ -620,7 +631,18 @@ describe("AcpSessionManager", () => {
       }
     });
 
-    const manager = new AcpSessionManager();
+    // Both sessions route through Arc's endpoint, told so by the deps themselves rather than the module's mock.
+    const { DEFAULT_DEPS } = await import("./manager.types.js");
+    const manager = new AcpSessionManager({
+      ...DEFAULT_DEPS,
+      harnessEndpoint: {
+        routingAccount: async () => "routes",
+        wasRouted: async () => true,
+        servedModels: async () => ({ main: "gpt-6", served: [] }),
+        ensureKey: async () => true,
+        endKey: async () => {},
+      },
+    });
     await Promise.all([
       manager.runTurn({
         cfg: baseCfg,
@@ -2495,6 +2517,7 @@ describe("AcpSessionManager", () => {
       getCapabilities: vi.fn(async () => ({ controls: [] })),
       cancel: runtimeState.cancel as AcpRuntime["cancel"],
       close: runtimeState.close as AcpRuntime["close"],
+      routesThroughEndpoint: () => true,
     };
     hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
       id: "acpx",

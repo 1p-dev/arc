@@ -75,6 +75,17 @@ vi.mock("../../vault/harness-key-files.js", () => ({
   releaseHarnessKeyFiles: (sessionKey: string, why?: string) => keyFiles.release(sessionKey, why),
 }));
 
+// Every harness session runs only through Arc's endpoint, or does not start (`harness-endpoint.ts`). These tests are
+// about the session's MCP credential and first prompt, so the endpoint's real reads (the accounts, the served models,
+// the key) answer that the session routes; the endpoint key's own life is the second describe's, with its own deps.
+vi.mock("./harness-endpoint.runtime.js", () => ({
+  harnessPoolRoutingAccount: async () => "routes",
+  harnessSessionWasRouted: async () => true,
+  readHarnessEndpointModels: async () => ({ main: "claude-opus-5-5", served: [] }),
+  ensureHarnessSessionKey: async () => ({ keyId: "ak_test" }),
+  endTakenHarnessSessionKey: async () => {},
+}));
+
 vi.mock("../runtime/registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../runtime/registry.js")>()),
   requireAcpRuntimeBackend: (backendId?: string) => hoisted.requireAcpRuntimeBackendMock(backendId),
@@ -125,6 +136,7 @@ function createRuntime(connected: (agent: string) => boolean = (agent) => agent 
     getStatus,
     getCapabilities: async () => ({ controls: ["session/set_mode", "session/set_config_option", "session/status"] }),
     connectsPlayerOneMcp: ({ agent }) => connected(agent),
+    routesThroughEndpoint: () => true,
     setMode: async () => {},
     setConfigOption: async () => {},
     cancel: async () => {},
@@ -229,8 +241,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     const manager = new AcpSessionManager();
     // A chat the operator opened with a harness agent: nobody started it (harness agents plan, part 5).
     const opened = "agent:claude:acp:66666666-6666-4666-8666-666666666666";
-    // Kimi Code here, a harness with a login of its own: one with none (Gemini CLI) is refused a start the endpoint
-    // cannot route (acp/control-plane/harness-endpoint.ts).
+    // Kimi Code here, a harness whose backend connects no Player One MCP in this test.
     const gemini = "agent:kimi:acp:77777777-7777-4777-8777-777777777777";
     hoisted.store.set(gemini, { spawnedBy: STARTER });
     await manager.initializeSession({ cfg, sessionKey: opened, agent: "claude", mode: "persistent" });
@@ -771,9 +782,7 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     runtime.close = vi.fn(async () => {
       steps.push("runtime-close");
     });
-    if (opts.routes !== false) {
-      runtime.routesThroughEndpoint = ({ agent }) => agent === "claude";
-    }
+    runtime.routesThroughEndpoint = opts.routes !== false ? ({ agent }) => agent === "claude" : undefined;
     const { DEFAULT_DEPS } = await import("./manager.types.js");
     const harnessEndpoint = {
       routingAccount: vi.fn(async () => (opts.planAccount !== false ? ("routes" as const) : ("no-account" as const))),

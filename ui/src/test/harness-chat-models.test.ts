@@ -37,11 +37,11 @@ describe("a harness chat's models, as the runtime answers", () => {
         agentId: "robin",
         harness: "claude",
         models: [ref(flagship), "bare-id", 7],
-        source: "harness",
+        source: "arc",
         running: ref(mini),
         agentDefault: ref(flagship),
       }),
-    ).toEqual(models({ models: [ref(flagship)], source: "harness", running: ref(mini), agentDefault: ref(flagship) }));
+    ).toEqual(models({ models: [ref(flagship)], source: "arc", running: ref(mini), agentDefault: ref(flagship) }));
   });
 
   it("reads nothing from a shape this build cannot read", () => {

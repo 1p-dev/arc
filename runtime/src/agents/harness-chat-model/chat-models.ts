@@ -16,7 +16,7 @@
 
 import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
-import { curatedEffortSpec, curatedRowsForProvider } from "../../catalog/curated-models.js";
+import { curatedEffortSpec } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -182,21 +182,27 @@ export async function harnessChatModels(
   const running = refOf(reported?.current) ?? refOf(entry?.acp?.currentModel) ?? pinned;
 
   // The session's own model, else the agent's default, else its routing profile, picks what a new session is served.
+  // The endpoint is asked only when the answer needs it: an agent that names its models and its default needs nothing
+  // of it, so a page or a picker reading it costs no read of the accounts.
   const own = pinned ?? row?.model ?? undefined;
+  const listed = row !== undefined && row.models.length > 0;
+  const needsEndpoint = !listed || !row?.model;
   const endpoint =
     served ??
-    (await attempt<HarnessEndpointModels | undefined>(
-      "endpoint",
-      harness,
-      () =>
-        deps.arcModels({
+    (!needsEndpoint
+      ? undefined
+      : await attempt<HarnessEndpointModels | undefined>(
+          "endpoint",
           harness,
-          cfg,
-          ...(own ? { pinned: own } : {}),
-          ...(row?.routingProfile ? { profile: row.routingProfile } : {}),
-        }),
-      undefined,
-    ));
+          () =>
+            deps.arcModels({
+              harness,
+              cfg,
+              ...(own ? { pinned: own } : {}),
+              ...(row?.routingProfile ? { profile: row.routingProfile } : {}),
+            }),
+          undefined,
+        ));
   const profileMain = endpoint?.main && endpoint.provider ? `${endpoint.provider}/${endpoint.main}` : undefined;
   const agentDefault =
     refOf(row?.model ?? undefined) ??

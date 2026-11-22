@@ -16,11 +16,7 @@ import {
   ensureHarnessSessionCredential,
   resetHarnessSessionCredentialsForTests,
 } from "../../mcp-server/harness-session/credential.js";
-import {
-  holdHarnessSessionKey,
-  recordHarnessSessionRoute,
-  resetHarnessSessionKeysForTests,
-} from "../../seat-keys/harness-session-registry.js";
+import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
 import type { AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
 import { decodeHarnessHandle } from "./handle.js";
 import type { HarnessOwnTurnEnd } from "./own-turn.js";

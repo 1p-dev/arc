@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { harnessEndpointHome } from "./endpoint-home.js";
 import { harnessEndpointModelValue, harnessEndpointSpawn } from "./endpoint.js";
-import { harnessBehaviour } from "./index.js";
 
 // GitHub Copilot CLI through Arc's endpoint: its bring-your-own-key variables alone, which need no GitHub sign-in
 // (`copilot help providers-env`, 1.0.114; against a stand-in model on a test instance, 22 Nov 2026). One model per process.

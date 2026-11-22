@@ -31,7 +31,8 @@ export const AGENT_HARNESS_TABLE = "agent_harness";
 
 /** What every write stores in the closed `account` column, which an older image still reads (plan decision 7). */
 const STORED_ACCOUNT = "arc";
-const STORED_ACCOUNTS: readonly string[] = ["arc", "own"];
+/** What an older build may have stored there: read as any row, whichever it holds. */
+const STORED_ACCOUNTS: ReadonlySet<string> = new Set(["arc", "own"]);
 
 /** Its home and extra folders, or the whole computer with the sandbox off (plan decision 16). */
 export const HARNESS_REACHES = ["folder", "computer"] as const;
@@ -93,7 +94,7 @@ const COLUMNS =
   "agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, effort, model_set_by, routing_profile";
 
 function isAccount(value: string): boolean {
-  return STORED_ACCOUNTS.includes(value);
+  return STORED_ACCOUNTS.has(value);
 }
 
 function isReach(value: string): value is AgentHarnessReach {

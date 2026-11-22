@@ -81,9 +81,6 @@ export type HarnessOfferedModels = {
   /** The levels Automatic takes: those of the model a chat with no default runs on. */
   automaticEfforts?: string[];
 };
-  /** The levels Automatic takes on each account: those of the model a chat with no default runs on. */
-  automaticEfforts?: { arc: string[]; own: string[] };
-};
 
 /** The settings a person edits on the page: the harness block less the harness, which is fixed. */
 export type HarnessSettingsDraft = Pick<

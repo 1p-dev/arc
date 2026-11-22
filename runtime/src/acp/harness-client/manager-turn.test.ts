@@ -60,13 +60,15 @@ function managerOn(start: HarnessSessionStart, initial?: SessionAcpMeta) {
     ) as never,
     requireRuntimeBackend: vi.fn(() => ({ id: "arc", runtime })),
     isInArc: vi.fn(async () => false),
+    // Every harness session runs only through Arc's endpoint, or does not start (`harness-endpoint.ts`): here it routes,
+    // and its key, which these tests do not read, is made elsewhere.
     harnessEndpoint: {
-      routingAccount: vi.fn(async () => "no-account" as const),
-      wasRouted: vi.fn(async () => false),
-      servedModels: vi.fn(async () => undefined),
-      ensureKey: vi.fn(async () => false),
+      routingAccount: vi.fn(async () => "routes" as const),
+      wasRouted: vi.fn(async () => true),
+      servedModels: vi.fn(async () => ({ main: "claude-opus-5-5", served: [] })),
+      ensureKey: vi.fn(async () => true),
       endKey: vi.fn(async () => {}),
-    } as never,
+    },
     harnessSessionStart: vi.fn(async () => start),
     harnessAgentRouting: vi.fn(async () => undefined),
   };

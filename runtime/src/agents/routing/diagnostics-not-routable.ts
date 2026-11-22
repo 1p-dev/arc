@@ -67,8 +67,17 @@ export function notRoutableChainDiagnostics(
     }
   }
   // A named list is a routing profile too (`profiles.ts`): a harness agent runs on it whether or not any rule names it,
-  // and its later models are fallbacks it moves to by itself (review of lane W, finding 1).
+  // and its later models are fallbacks it moves to by itself (review of lane W, finding 1). One the default or a rule
+  // uses was read through it above, at least as strictly, so it is not said twice.
+  const readAbove = new Set(
+    [table.default, ...(table.rules ?? []).map((rule) => rule.use)].flatMap((use) =>
+      use && "list" in use ? [use.list] : [],
+    ),
+  );
   for (const [id, list] of Object.entries(table.lists ?? {})) {
+    if (readAbove.has(id)) {
+      continue;
+    }
     for (const key of new Set(automaticEntries(table, { list: id }, true))) {
       if (notRoutableModels.has(key)) {
         found.push(refusal(`Routing profile "${list.label?.trim() || id}"`, key, "as a fallback"));

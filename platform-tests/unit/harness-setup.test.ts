@@ -70,6 +70,7 @@ function fakeReportDeps(): HarnessSetupReportDeps {
         effort: null,
         mcpServers: [],
         modelSetBy: null,
+        routingProfile: null,
       }),
       agentRows: () => [],
       routingAccount: async () => reads.route,
