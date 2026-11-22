@@ -24,6 +24,13 @@ vi.mock("../agent-harness/store.js", async (importOriginal) => {
       }
       return actual.getAgentHarness(agentId);
     },
+    // The read the harness-agent state takes since Pi left (a row naming a harness this image no longer runs).
+    getAgentHarnessOrUnavailable: (agentId: string) => {
+      if (flags.unreadable) {
+        throw new Error("database is locked");
+      }
+      return actual.getAgentHarnessOrUnavailable(agentId);
+    },
   };
 });
 const started = vi.hoisted(() => ({ calls: [] as unknown[] }));
