@@ -192,6 +192,51 @@ describe("AssistantMessageFooterMetadata", () => {
     expect(within(tooltip).getByText(/summed over the reply's 5 model calls/i)).toBeInTheDocument();
   });
 
+  // A coding harness's reply (Claude Code, Codex) shows what its turn's model calls spent, summed from the endpoint's
+  // call log, as an Arc reply does; its calls are counted, and no last prompt is made up from a sum.
+  it("names a harness reply's calls and offers no last prompt when the row has none", async () => {
+    render(
+      <AssistantMessageFooterMetadata
+        provider="anthropic"
+        model="claude-opus-5-5"
+        usage={{ input: 6_000, output: 900, cacheRead: 40_000, cacheWrite: 0, calls: 4 }}
+        usageAccounting={{
+          version: 1,
+          epoch: 0,
+          sinceCompaction: { input: 6_000, output: 900, cacheRead: 40_000, cacheWrite: 0 },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("4 calls")).toBeInTheDocument();
+    expect(screen.getByText("87% cached")).toBeInTheDocument();
+
+    fireEvent.focus(screen.getByLabelText(/across 4 model calls/i));
+    const tooltip = await screen.findByRole("tooltip");
+    const turnSection = within(tooltip).getByRole("region", { name: "This reply" });
+    expect(within(turnSection).getByText("Model calls")).toBeInTheDocument();
+    expect(within(turnSection).queryByText("Last prompt")).not.toBeInTheDocument();
+  });
+
+  it("names the model alone for a reply that spent nothing, though the chat's running total is above zero", () => {
+    render(
+      <AssistantMessageFooterMetadata
+        provider="anthropic"
+        model="claude-opus-5-5"
+        usage={{ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 }}
+        usageAccounting={{
+          version: 1,
+          epoch: 0,
+          sinceCompaction: { input: 6_000, output: 900, cacheRead: 40_000, cacheWrite: 0 },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("opus 5.5")).toBeInTheDocument();
+    expect(screen.queryByText(/ in$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ out$/)).not.toBeInTheDocument();
+  });
+
   // Since 6478fd8d8a a tools_load appends to the messages and leaves the cached
   // prompt where it was, so a reply that loaded tools across several calls is
   // mostly cached and its popup must not say the load re-reads the prompt.

@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import { createAcpTurnTranscriptWriter } from "./acp-turn-writer.js";
 
 /**
@@ -62,5 +63,96 @@ describe("a harness turn's rows on disk", () => {
     const written = await writeTurn(`Use ${STORED} for the database.`, false);
     expect(written).toContain(`Use ${STORED} for the database.`);
     expect(written.split(STORED)).toHaveLength(2);
+  });
+});
+
+/**
+ * A harness turn's usage is written on its last reply row, from the endpoint's calls since the turn took the session
+ * (`acp-turn-endpoint-usage.ts`), or since the time a turn written after it ended names.
+ */
+describe("a harness turn's usage on disk", () => {
+  const spent: HarnessTurnUsage = { calls: 3, input: 500, output: 70, cacheRead: 9_000, cacheWrite: 0, costUsd: 0.02 };
+
+  async function writeUsageTurn(opts: {
+    usage: HarnessTurnUsage | undefined;
+    startedAt?: number;
+    asked?: Array<{ sessionKey: string; sinceMs: number }>;
+  }): Promise<Array<Record<string, unknown>>> {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "acp-turn-writer-usage-"));
+    dirs.push(dir);
+    const writer = createAcpTurnTranscriptWriter({
+      runId: "run-1",
+      live: false,
+      sessionId: "s1",
+      sessionKey: "agent:claude:acp:w1",
+      sessionEntry: { sessionId: "s1", updatedAt: 1 },
+      storePath: path.join(dir, "sessions.json"),
+      sessionAgentId: "claude",
+      sessionCwd: dir,
+      userText: "fix it",
+      secretValues: async () => [],
+      ...(opts.startedAt !== undefined ? { startedAt: opts.startedAt } : {}),
+      turnUsage: (since) => {
+        opts.asked?.push(since);
+        return opts.usage;
+      },
+    });
+    await writer.start();
+    writer.onEvent({ type: "text_delta", text: "Looking.", stream: "output" });
+    writer.onEvent({
+      type: "tool_call",
+      text: "Run (completed)",
+      title: "Run tests",
+      kind: "execute",
+      status: "completed",
+      toolCallId: "t1",
+    });
+    writer.onEvent({ type: "text_delta", text: "All green.", stream: "output" });
+    await writer.settle({ interrupted: false });
+    const files = (await fs.readdir(dir, { recursive: true })).filter((name) => String(name).endsWith(".jsonl"));
+    const lines = (await Promise.all(files.map((name) => fs.readFile(path.join(dir, String(name)), "utf8"))))
+      .join("\n")
+      .split("\n")
+      .filter(Boolean);
+    return lines
+      .map((line) => JSON.parse(line) as { type?: string; message?: Record<string, unknown> })
+      .filter((entry) => entry.type === "message" && entry.message?.role === "assistant")
+      .map((entry) => entry.message as Record<string, unknown>);
+  }
+
+  it("is on the turn's last reply row, in a field of its own", async () => {
+    const rows = await writeUsageTurn({ usage: spent });
+    expect(rows).toHaveLength(3);
+    expect(rows[2]).toMatchObject({
+      content: [{ type: "text", text: "All green." }],
+      harnessTurnUsage: spent,
+    });
+    expect(rows[0]).not.toHaveProperty("harnessTurnUsage");
+    expect(rows[1]).not.toHaveProperty("harnessTurnUsage");
+    // What the gateway bills and reads as a prompt is each row's own usage, which stays none.
+    for (const row of rows) {
+      expect(row).toMatchObject({ usage: { input: 0, output: 0, totalTokens: 0, calls: 0 } });
+    }
+  });
+
+  it("is on no row for a turn the endpoint recorded no call for", async () => {
+    const rows = await writeUsageTurn({ usage: undefined });
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row).not.toHaveProperty("harnessTurnUsage");
+    }
+  });
+
+  it("reads the calls of this session since the turn took it, or since the time a late-written turn names", async () => {
+    const before = Date.now();
+    const prompted: Array<{ sessionKey: string; sinceMs: number }> = [];
+    await writeUsageTurn({ usage: spent, asked: prompted });
+    expect(prompted).toHaveLength(1);
+    expect(prompted[0]?.sessionKey).toBe("agent:claude:acp:w1");
+    expect(prompted[0]?.sinceMs).toBeGreaterThanOrEqual(before);
+
+    const own: Array<{ sessionKey: string; sinceMs: number }> = [];
+    await writeUsageTurn({ usage: spent, startedAt: 1_234, asked: own });
+    expect(own).toEqual([{ sessionKey: "agent:claude:acp:w1", sinceMs: 1_234 }]);
   });
 });

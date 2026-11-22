@@ -3,6 +3,7 @@ import type { AcpHarnessNotice, AcpRuntimeEvent } from "../acp/runtime/types.js"
 import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
 import { createHarnessTextStream } from "../agents/tool-result-mask/harness-text-stream.js";
 import { scrubAndCapHarnessText, scrubHarnessText } from "../agents/tool-result-mask/harness-text.js";
+import { harnessTurnUsageField, NO_HARNESS_ROW_USAGE, type HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 
 /**
@@ -97,23 +98,17 @@ export function harnessToolName(kind: string | undefined): string {
 }
 
 /**
- * What a harness reply row carries beside its content. The harness reports no usage of its own here. Its provider and
- * model are the placeholder for "not known": the agent command's writer puts the model the harness ran the turn on in
- * their place (`harnessTurnModel`), so the reply's footer names it as any reply's does, and the chat shows no model
- * for a row still carrying the placeholder.
+ * What a harness reply row carries beside its content. Its provider and model are the placeholder for "not known":
+ * the agent command's writer puts the model the harness ran the turn on in their place (`harnessTurnModel`), so the
+ * reply's footer names it as any reply's does, and the chat shows no model for a row still carrying the placeholder.
+ * Its usage is none (`NO_HARNESS_ROW_USAGE`): the turn's usage is on the last row it writes (`finish`), since only the
+ * turn's end knows it.
  */
 export const ACP_TURN_ASSISTANT_SHAPE = {
   api: "openai-responses",
   provider: "player-one",
   model: "acp-runtime",
-  usage: {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  },
+  usage: NO_HARNESS_ROW_USAGE,
 } as const;
 
 type OpenTool = {
@@ -165,8 +160,11 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     }
   };
 
-  /** Write the current message (its thinking and its text), if it has anything, masked as a step's text is. */
-  const flushSegment = () => {
+  /**
+   * Write the current message (its thinking and its text), if it has anything, masked as a step's text is. The turn's
+   * usage, when it is this message's to carry (`finish`), goes on its row.
+   */
+  const flushSegment = (usage?: HarnessTurnUsage) => {
     const rawText = segment.finalizeRaw();
     const content: Array<Record<string, unknown>> = [];
     if (thinking.trim()) {
@@ -188,6 +186,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
         role: "assistant",
         content,
         ...ACP_TURN_ASSISTANT_SHAPE,
+        ...(usage ? harnessTurnUsageField(usage) : {}),
         stopReason: "stop",
         timestamp: sink.now(),
       });
@@ -195,8 +194,8 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     startSegment();
   };
 
-  /** Write a finished call and its result, side by side. */
-  const writeToolCall = (id: string, tool: OpenTool, status: string, summary: string) => {
+  /** Write a finished call and its result, side by side; the turn's usage, when it is this call's to carry, on its row. */
+  const writeToolCall = (id: string, tool: OpenTool, status: string, summary: string, usage?: HarnessTurnUsage) => {
     const isError = FAILED_TOOL_STATUSES.has(status);
     wroteOutput = true;
     const input = tool.input ? (tool.subagent ? { brief: tool.input } : { input: tool.input }) : {};
@@ -217,6 +216,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
         },
       ],
       ...ACP_TURN_ASSISTANT_SHAPE,
+      ...(usage ? harnessTurnUsageField(usage) : {}),
       stopReason: "toolUse",
       timestamp: sink.now(),
     });
@@ -393,19 +393,24 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     },
     /**
      * Write what is left: the text after the last call, and a result for any
-     * call the harness never finished (the turn ended, or was cancelled).
+     * call the harness never finished (the turn ended, or was cancelled). The
+     * turn's usage, when it has any, goes on the last reply row written here:
+     * the turn's usage is known only now, and a row already written is not
+     * changed. A turn that ends with nothing written here (its last row went
+     * out before its end) shows none.
      */
-    finish(params: { interrupted?: boolean } = {}): void {
-      flushSegment();
-      // Deleting the entry being visited is safe while iterating a Map.
-      for (const [id, tool] of openTools) {
+    finish(params: { interrupted?: boolean; usage?: HarnessTurnUsage } = {}): void {
+      const stillOpen = [...openTools];
+      flushSegment(stillOpen.length === 0 ? params.usage : undefined);
+      stillOpen.forEach(([id, tool], index) => {
         writeToolCall(
           id,
           tool,
           params.interrupted ? "cancelled" : "completed",
           params.interrupted ? `${tool.title} (stopped with the turn)` : `${tool.title} (no result reported)`,
+          index === stillOpen.length - 1 ? params.usage : undefined,
         );
-      }
+      });
     },
     /**
      * Whether the turn left anything to read: thinking, text or a step. A turn
