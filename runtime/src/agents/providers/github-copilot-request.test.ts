@@ -9,7 +9,16 @@ import { providerDispatchModel } from "./provider-dispatch.js";
 
 const TOKEN = "github_pat_fixture"; // secret-scan-ok: inert fixture
 
-function row(api: string, extra: Record<string, unknown> = {}) {
+type Row = {
+  id: string;
+  provider: string;
+  api: string;
+  baseUrl: string;
+  headers?: Record<string, string>;
+  compat?: Record<string, unknown>;
+};
+
+function row(api: string, extra: Partial<Row> = {}): Row {
   return {
     id: "fixture",
     provider: "github-copilot",

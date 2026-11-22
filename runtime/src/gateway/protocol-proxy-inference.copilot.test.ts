@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   getAll: vi.fn(),
   find: vi.fn(),
   getApiKeyForModel: vi.fn(),
-  prepareProviderDispatch: vi.fn(async () => {}),
+  prepareProviderDispatch: vi.fn(async (_params: { provider: string }) => {}),
 }));
 
 vi.mock("../agents/agent-paths.js", () => ({ resolvePlayerOneCodingAgentDir: () => "/test/agent" }));
@@ -90,7 +90,7 @@ describe("GitHub Copilot on Arc's endpoint", () => {
     }
     // An ordinary key never even reaches the account read for Copilot.
     expect(
-      mocks.prepareProviderDispatch.mock.calls.some(([params]) => (params as { provider: string }).provider === "github-copilot"),
+      mocks.prepareProviderDispatch.mock.calls.some(([params]) => params.provider === "github-copilot"),
     ).toBe(false);
   });
 

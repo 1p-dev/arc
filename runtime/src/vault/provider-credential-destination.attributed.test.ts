@@ -13,7 +13,7 @@ const HOUR = 60 * 60 * 1000;
 function item(provenance: VaultItemProvenance | undefined, createdAt = NOW - 5 * 60_000): VaultStoredItem {
   return {
     id: "item-1",
-    accessMode: "shared",
+    accessMode: "operator-managed",
     creator: { principalType: "operator" },
     status: "active",
     currentVersion: 1,
@@ -22,7 +22,7 @@ function item(provenance: VaultItemProvenance | undefined, createdAt = NOW - 5 *
     createdAt,
     updatedAt: createdAt,
     metadata: { kind: "api-key", title: "token", tags: [], aliases: [], ...(provenance ? { provenance } : {}) },
-  } as VaultStoredItem;
+  };
 }
 
 const copilot: ProviderCredentialDestination = {
