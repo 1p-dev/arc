@@ -1178,6 +1178,33 @@ export function createContextConnectionsService(
     };
   }
 
+  /**
+   * A global link reaches every project, so a harness agent needs a manage link
+   * to each of them, not to the one project the call names (security re-read of
+   * lane H, 22 Nov 2026). Every other agent keeps the membership rule.
+   */
+  async function requireHarnessChangeOfEveryProject(
+    context: ContextConnectionsCallContext,
+    issues: ContextConnectionsValidationIssue[],
+  ): Promise<void> {
+    if (!context.requireProjectAccess || !context.callerAgentId) {
+      return;
+    }
+    for (const project of await deps.listProjects()) {
+      const refusal = await deps.projectChangeRefusal(context.callerAgentId, project.id);
+      if (refusal) {
+        issues.push({
+          code: "project_access_denied",
+          message: refusal,
+          entityType: "project",
+          entityId: project.id,
+          projectId: project.id,
+          agentId: context.callerAgentId,
+        });
+      }
+    }
+  }
+
   async function resolveBulkProjects(
     input: ContextConnectionsBulkUpdateInput,
     context: ContextConnectionsCallContext,
@@ -1297,6 +1324,9 @@ export function createContextConnectionsService(
     }
 
     const targetProjects = await resolveBulkProjects(input, context, issues);
+    if (connectionScope === "global") {
+      await requireHarnessChangeOfEveryProject(context, issues);
+    }
     const [agents, memories, workspaces, sources] = await Promise.all([
       deps.listAgents(),
       deps.listMemories(),
