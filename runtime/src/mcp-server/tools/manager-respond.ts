@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { sendHarnessSessionReport } from "../../gateway/server-methods/chat-send-harness.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { harnessReportChain } from "../../sessions/team-chat-turn-chain.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { MCP_BUDGET } from "../budget.js";
 import { defineMcpSessionTool, McpToolError, type McpToolErrorCode } from "../tool-definition.js";
 

@@ -8,7 +8,6 @@ import type { SessionParticipant } from "../../config/sessions/types.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { findChannelContactRef, touchContactLastSeen } from "../../flowdown/runtime/contacts.js";
 import { type TurnOrigin, turnProvenanceStamp } from "../../sessions/message-origin.js";
-import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import {
   buildHarnessSessionRemoteAuthor,
   buildMcpHarnessRemoteAuthor,
@@ -19,6 +18,7 @@ import {
 } from "../../sessions/remote-author.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
+import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { type ApiKeyCaller, callerHasScope } from "../api-key-caller.js";
 import {
   buildInlineUserTurnRejectionDetails,

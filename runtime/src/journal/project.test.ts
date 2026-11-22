@@ -107,7 +107,12 @@ describe("a journal read's project", () => {
     const deps = arc();
     for (const who of [ARC.worker1, ARC.away, ARC.stranger]) {
       await writeLifecycleTaskEvent(
-        { sessionKey: who.sessionKey, entry: undefined, event: { runId: "r1", data: { phase: "start" } }, teammate: true },
+        {
+          sessionKey: who.sessionKey,
+          entry: undefined,
+          event: { runId: "r1", data: { phase: "start" } },
+          teammate: true,
+        },
         deps,
       );
     }

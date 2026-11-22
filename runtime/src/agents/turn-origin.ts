@@ -1,5 +1,9 @@
 import { readJobOriginForSession } from "../jobs/store/job-origin.js";
-import { type InputProvenance, isHarnessSessionReport, readHttpApiSourceChannel } from "../sessions/input-provenance.js";
+import {
+  type InputProvenance,
+  isHarnessSessionReport,
+  readHttpApiSourceChannel,
+} from "../sessions/input-provenance.js";
 import {
   type MessageOrigin,
   moreOutsideOrigin,

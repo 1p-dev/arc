@@ -8,7 +8,12 @@ import type { InputProvenance } from "../sessions/input-provenance.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
-import { isHarnessSession, isTeammateSession, journalsItsRuns, noticeGatewaySessionEnd } from "./session-end-notices.js";
+import {
+  isHarnessSession,
+  isTeammateSession,
+  journalsItsRuns,
+  noticeGatewaySessionEnd,
+} from "./session-end-notices.js";
 import { loadSessionEntry } from "./session-utils.js";
 import type { GatewaySessionRow, SessionRunStatus } from "./session-utils.types.js";
 
