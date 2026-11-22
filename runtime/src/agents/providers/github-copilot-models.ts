@@ -28,6 +28,14 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
+/**
+ * The version of GitHub's model list Arc reads. Without one the list carries no `billing` at all (live on host.example.com, 22
+ * Nov 2026: every model then read as priced, so Copilot Free was served none); `2026-06-01` carries the plans each
+ * model is restricted to and its prices per tier under `token_prices.default`, as the recorded fixture does. Older
+ * versions carry other shapes, and later dates are refused as invalid.
+ */
+export const COPILOT_MODELS_API_VERSION = "2026-06-01";
+
 /** Whether GitHub's plan name is Copilot Free (`free_limited_copilot`, read 22 Nov 2026). */
 export function isCopilotFreePlan(sku: string | undefined): boolean {
   return typeof sku === "string" && sku.trim().toLowerCase().startsWith("free");
@@ -88,7 +96,12 @@ export async function readCopilotModels(params: {
   try {
     const response = await fetchFn(`${params.baseUrl}/models`, {
       method: "GET",
-      headers: { Authorization: `Bearer ${params.token}`, Accept: "application/json", ...COPILOT_REQUEST_HEADERS },
+      headers: {
+        Authorization: `Bearer ${params.token}`,
+        Accept: "application/json",
+        ...COPILOT_REQUEST_HEADERS,
+        "X-GitHub-Api-Version": COPILOT_MODELS_API_VERSION,
+      },
       redirect: "error",
       signal: AbortSignal.timeout(params.timeoutMs ?? 8000),
     });

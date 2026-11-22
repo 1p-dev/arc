@@ -170,6 +170,9 @@ describe("reading GitHub's model list", () => {
     const [url, init] = ok.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.individual.githubcopilot.com/models");
     expect((init.headers as Record<string, string>)["Copilot-Integration-Id"]).toBe("copilot-sdk");
+    // Without a version GitHub's list carries no billing, and every model read as priced served Free nothing (live on
+    // host.example.com, 22 Nov 2026).
+    expect((init.headers as Record<string, string>)["X-GitHub-Api-Version"]).toBe("2026-06-01");
     expect(init.redirect).toBe("error");
     const failing = vi.fn(async () => {
       throw new TypeError(`Headers.append: "Bearer ${token}" is an invalid header value`);
