@@ -66,6 +66,7 @@ import { readShareChange, type ShareChange } from "@/components/sharing/share-pe
 import { AccountPlaceTerms, readAccountPlaceChange, type AccountPlaceChange } from "./AccountPlaceTerms";
 import { readHarnessPoolChange, type HarnessPoolChange } from "./harness-pool-change";
 import { HarnessPoolTerms } from "./HarnessPoolTerms";
+import { InstructionsEditText } from "./InstructionsEditText";
 
 /** The last stretch of the window, when the card says it will not wait much longer. */
 const EXPIRES_SOON_MS = 60 * 1000;
@@ -304,7 +305,7 @@ function ChangeDetail({ change }: { change: Change }) {
             tabIndex={0}
             className="mt-1.5 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-2 font-mono text-[11px] text-foreground/85"
           >
-            {change.content}
+            <InstructionsEditText text={change.content} />
           </pre>
         ) : null}
         <p data-permission-request-instructions-note className="mt-1 text-[11px] text-muted-foreground">

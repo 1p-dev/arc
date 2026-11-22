@@ -153,6 +153,14 @@ describe("instructions.set", () => {
     expect((await readInstructionFile({ scope: "site" })).content).toBe("second\n");
   });
 
+  // Security review of lane H item 6, M1: the operator's page saves only text that can be seen, as a card does.
+  it("refuses content with a character that does not show, from the operator's page too", async () => {
+    const response = await call("instructions.set", { scope: "site", content: "Be kind.\u202Eyebo" });
+    expect(response.ok).toBe(false);
+    expect(response.error?.message).toContain("instruction_file_hidden_character");
+    expect((await readInstructionFile({ scope: "site" })).exists).toBe(false);
+  });
+
   it("refuses content over the shared ceiling and leaves the file untouched", async () => {
     await call("instructions.set", { scope: "site", content: "keep me", expectedRevision: null });
 
