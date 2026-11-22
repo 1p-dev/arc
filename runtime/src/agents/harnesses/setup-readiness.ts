@@ -80,7 +80,10 @@ function cliCheck(harness: HarnessDefinition, cli: HarnessCliState): HarnessSetu
       id: "cli",
       ok: false,
       says: cli.error,
-      fix: { by: "agent", step: `Run harness_setup again; if npm fails the same way, report its words to the operator.` },
+      fix: {
+        by: "agent",
+        step: `Run harness_setup again; if npm fails the same way, report its words to the operator.`,
+      },
     };
   }
   return {

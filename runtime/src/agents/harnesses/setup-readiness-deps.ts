@@ -17,7 +17,11 @@ export const DEFAULT_HARNESS_CLI_DEPS: HarnessCliDeps = {
   find: (harness) => findHarnessCli(harness),
   npm: async (args, timeoutMs) => {
     const run = await runCommandWithTimeout(["npm", ...args], { timeoutMs, input: "" });
-    return { code: run.code, output: `${run.stdout}\n${run.stderr}`, timedOut: run.termination === "timeout" || run.termination === "no-output-timeout" };
+    return {
+      code: run.code,
+      output: `${run.stdout}\n${run.stderr}`,
+      timedOut: run.termination === "timeout" || run.termination === "no-output-timeout",
+    };
   },
   prefix: () => harnessToolsPrefix(),
   prefixFromEnv: () => Boolean(process.env.NPM_CONFIG_PREFIX?.trim()),
@@ -33,5 +37,7 @@ export const DEFAULT_HARNESS_READINESS_DEPS: HarnessReadinessDeps = {
   routingAccount: async (params) => (await loadRoute()).harnessPoolRoutingAccount(params),
   servedModels: async (params) => await (await loadRoute()).readHarnessEndpointModels(params),
   poolView: async (harness) =>
-    await withLoopbackGateway((client: LoopbackGatewayClient) => client.request<HarnessPoolRead>("harnesses.pool.get", { harness })),
+    await withLoopbackGateway((client: LoopbackGatewayClient) =>
+      client.request<HarnessPoolRead>("harnesses.pool.get", { harness }),
+    ),
 };

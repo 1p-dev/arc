@@ -4,8 +4,8 @@
  * in through deps, so the decision tests with plain facts.
  */
 
-import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { BILLING_PHRASE_LABELS, type BillingPhrase, isBillingPhrase } from "../../canon/billing-phrase.js";
+import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { HarnessRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
@@ -30,7 +30,11 @@ export type HarnessReadinessDeps = {
   allowed: (cfg: PlayerOneConfig, harness: string) => boolean;
   agentRow: (agentId: string) => AgentHarnessRow | undefined;
   agentRows: () => AgentHarnessRow[];
-  routingAccount: (params: { harness: string; cfg: PlayerOneConfig; pinned?: string }) => Promise<HarnessRoutingAccount>;
+  routingAccount: (params: {
+    harness: string;
+    cfg: PlayerOneConfig;
+    pinned?: string;
+  }) => Promise<HarnessRoutingAccount>;
   servedModels: (params: { harness: string; cfg: PlayerOneConfig; pinned?: string }) => Promise<HarnessEndpointModels>;
   /** The harness's list and the accounts that could go in, as the Admin Harnesses page reads them. */
   poolView: (harness: string) => Promise<HarnessPoolRead>;

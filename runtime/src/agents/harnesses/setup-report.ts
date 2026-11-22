@@ -8,8 +8,8 @@
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { ensureHarnessCli, type HarnessCliDeps, type HarnessCliState } from "./cli-install.js";
 import { harnessSetupOptions, type HarnessSetupOption } from "./setup-options.js";
-import { decideHarnessReadiness, type HarnessSetupCheck, type OwnLoginFacts } from "./setup-readiness.js";
 import { type HarnessReadinessDeps, pickHarnessAgent, readArcAccountFacts } from "./setup-readiness-read.js";
+import { decideHarnessReadiness, type HarnessSetupCheck, type OwnLoginFacts } from "./setup-readiness.js";
 
 export type HarnessSetupReportDeps = { cli: HarnessCliDeps; readiness: HarnessReadinessDeps };
 

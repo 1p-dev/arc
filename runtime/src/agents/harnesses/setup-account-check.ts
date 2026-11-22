@@ -24,7 +24,9 @@ function named(account: { profileId: string; label?: string; bills: string }): s
 /** What to connect on Accounts for a provider, in the catalogue's terms: a sign-in where a sign-in is the plan. */
 function whatToConnect(provider: string): string {
   const name = providerDisplayName(provider);
-  return curatedProviderAccount(provider)?.plan === "oauth" ? `a ${name} sign-in (your subscription)` : `a ${name} account`;
+  return curatedProviderAccount(provider)?.plan === "oauth"
+    ? `a ${name} sign-in (your subscription)`
+    : `a ${name} account`;
 }
 
 /** Whether an account could start the harness on that provider's model once it is in the list. */
@@ -102,7 +104,10 @@ export function accountCheck(
       id: "account",
       ok: false,
       says: `Arc's endpoint does not serve ${harness.displayName}'s wire, so it runs on its own sign-in only.`,
-      fix: { by: "agent", step: `harness_agent_update({ agentId: "${row?.agentId ?? harness.id}", harness: { account: "own" } }).` },
+      fix: {
+        by: "agent",
+        step: `harness_agent_update({ agentId: "${row?.agentId ?? harness.id}", harness: { account: "own" } }).`,
+      },
     };
   }
   if (!arc || "unreadable" in arc) {
@@ -148,6 +153,9 @@ export function accountCheck(
       arc.route === "no-model"
         ? `It has no model, and ${harness.displayName} brings none of its own.`
         : `Arc's endpoint does not serve ${row?.model ?? "its model"} from ${providerDisplayName(arc.provider ?? "")}.`,
-    fix: { by: "agent", step: modelStep(harness, row, arc.served, [...new Set(usable.map((account) => account.provider))]) },
+    fix: {
+      by: "agent",
+      step: modelStep(harness, row, arc.served, [...new Set(usable.map((account) => account.provider))]),
+    },
   };
 }

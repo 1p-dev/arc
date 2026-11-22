@@ -71,7 +71,12 @@ export async function ensureHarnessCli(harness: HarnessDefinition, deps: Harness
   if (found) {
     return { needed: true, path: found, installed: "already" };
   }
-  const args = ["install", "-g", harness.install.npmPackage, ...(deps.prefixFromEnv() ? [] : ["--prefix", deps.prefix()])];
+  const args = [
+    "install",
+    "-g",
+    harness.install.npmPackage,
+    ...(deps.prefixFromEnv() ? [] : ["--prefix", deps.prefix()]),
+  ];
   const run = await deps.npm(args, INSTALL_TIMEOUT_MS).catch((error: unknown) => ({
     code: null,
     output: error instanceof Error ? error.message : String(error),

@@ -5,7 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 import { HARNESS_IDS, HARNESSES } from "../../canon/harnesses/index.js";
 import { ensureHarnessCli, type HarnessCliDeps, harnessSessionsRunCli } from "./cli-install.js";
 
-function deps(overrides: Partial<HarnessCliDeps> & { found?: Array<string | null> } = {}): HarnessCliDeps & { calls: string[][] } {
+function deps(
+  overrides: Partial<HarnessCliDeps> & { found?: Array<string | null> } = {},
+): HarnessCliDeps & { calls: string[][] } {
   const found = [...(overrides.found ?? [])];
   const calls: string[][] = [];
   return {
