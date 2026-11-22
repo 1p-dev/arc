@@ -14,7 +14,8 @@ import { withEnvAsync } from "../test-utils/env.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import {
   installModelsConfigTestHooks,
-  mockCopilotTokenExchangeSuccess,
+  COPILOT_TEST_API_BASE_URL,
+  mockCopilotAccountRead,
   withModelsTempHome as withTempHome,
   withUnsetCopilotTokenEnv,
 } from "./models-config.e2e-harness.js";
@@ -41,7 +42,7 @@ describe("models-config", () => {
   it("auto-injects github-copilot provider when a token profile is stored", async () => {
     await withTempHome(async (home) => {
       await withUnsetCopilotTokenEnv(async () => {
-        mockCopilotTokenExchangeSuccess();
+        mockCopilotAccountRead();
         const agentDir = path.join(home, "agent-default-base-url");
         await storeCopilotTokenProfile(agentDir);
         await ensurePlayerOneModelsJson({ models: { providers: {} } }, agentDir);
@@ -51,7 +52,7 @@ describe("models-config", () => {
           providers: Record<string, { baseUrl?: string; models?: Array<{ id: string }> }>;
         };
 
-        expect(parsed.providers["github-copilot"]?.baseUrl).toBe("https://api.copilot.example");
+        expect(parsed.providers["github-copilot"]?.baseUrl).toBe(COPILOT_TEST_API_BASE_URL);
         // The models are the catalogue's github-copilot rows.
         const rowIds = curatedRowsForProvider("github-copilot").map((row) => row.id);
         expect(rowIds.length).toBeGreaterThan(0);
@@ -69,7 +70,7 @@ describe("models-config", () => {
           GITHUB_TOKEN: "github-token", // secret-scan-ok: inert fixture
         },
         async () => {
-          const fetchMock = mockCopilotTokenExchangeSuccess();
+          const fetchMock = mockCopilotAccountRead();
           const agentDir = path.join(home, "agent-profile-and-env");
           await storeCopilotTokenProfile(agentDir);
 
@@ -91,7 +92,7 @@ describe("models-config", () => {
           GITHUB_TOKEN: "github-token", // secret-scan-ok: inert fixture
         },
         async () => {
-          const fetchMock = mockCopilotTokenExchangeSuccess();
+          const fetchMock = mockCopilotAccountRead();
           const agentDir = path.join(home, "agent-env-only");
 
           await ensurePlayerOneModelsJson({ models: { providers: {} } }, agentDir);

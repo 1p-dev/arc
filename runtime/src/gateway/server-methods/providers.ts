@@ -956,9 +956,11 @@ export const providersHandlers: GatewayRequestHandlers = {
       // A provider that proves a key before it is linked (agents/providers/connect-checks.ts) gets the
       // chance here; any other is linked as it is.
       const proveKey = providerCredentialCheck(providerId);
+      let provenFacts: Record<string, string> = {};
       const storedCredential = proveKey
         ? await validateAndLinkProviderVaultCredential(vaultInput, async (apiKey) => {
-            await proveKey({ apiKey, baseUrl: parsed.value.baseUrl ?? known?.baseUrl });
+            const proven = await proveKey({ apiKey, baseUrl: parsed.value.baseUrl ?? known?.baseUrl });
+            provenFacts = proven?.metadata ?? {};
           })
         : await linkProviderVaultCredential(vaultInput);
       // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
@@ -967,6 +969,9 @@ export const providersHandlers: GatewayRequestHandlers = {
       const authStore = await upsertAuthProfileWithLock({
         profileId: `${providerId}:${label}`,
         credential: /* secret-scan-ok */ buildApiKeyCredential(providerId, storedCredential.ref, {
+          // What the provider said about the account as the key was proved (GitHub Copilot: whether usage past the
+          // plan bills), first, so nothing it says can stand in for the Vault fields below.
+          ...provenFacts,
           vaultCutover: VAULT_CUTOVER_MARKER,
           vaultCutoverMode: "secure",
           vaultMigrationSource: storedCredential.sourceId,

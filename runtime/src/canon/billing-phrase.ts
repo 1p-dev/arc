@@ -42,6 +42,22 @@ export function isBillingPhrase(value: unknown): value is BillingPhrase {
   return typeof value === "string" && (BILLING_PHRASES as readonly string[]).includes(value);
 }
 
+/**
+ * An account's own answer to "does usage past its plan bill", kept as `metadata.paidExtra` on its credential: "on" or
+ * "off", read from the provider when the account is connected (GitHub Copilot's account read says whether paid usage
+ * past the allowance is permitted: a budget the person set, or extra usage their admins allow; lane O, 22 Nov 2026).
+ * "on" makes a plan account's uses "Plan, can cost extra", so they wait for the operator's OK like any use that bills.
+ * It is as fresh as the last connect: a budget turned on later reads "off" until the account is connected again.
+ */
+export const PAID_EXTRA_METADATA_KEY = "paidExtra";
+
+/** Whether the provider said this account's usage past its plan bills. */
+export function credentialDrawsPaidExtra(
+  credential: { metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+): boolean {
+  return credential?.metadata?.[PAID_EXTRA_METADATA_KEY] === "on";
+}
+
 /** Whether a row with this phrase can add to a bill. */
 export function phraseCanBill(phrase: BillingPhrase): boolean {
   return phrase === "pay_per_use" || phrase === "plan_can_cost_extra";

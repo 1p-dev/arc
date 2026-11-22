@@ -21,6 +21,7 @@
 // (here). Do not scatter per-provider endpoint constants across the UI again.
 
 import { bedrockRegionFromBaseUrl, isAwsRegionName } from "../amazon-bedrock-region.js";
+import { COPILOT_DEFAULT_API_BASE_URL, COPILOT_TOKEN_PAGE_URL } from "./github-copilot-api.js";
 
 export interface KnownProvider {
   /** Canonical provider id (matches the dispatch + auth-profile provider id). */
@@ -128,20 +129,33 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://chatgpt.com/backend-api",
     curated: true,
   },
-  // GitHub Copilot: a Copilot plan, connected by the plugin's GitHub device
-  // login, so no generic card. curated:true, registered by the generic curated
-  // gate on the device login's token profile or a GitHub token in the env.
-  // The plugin exchanges that token for a Copilot API token, which names the
-  // real host for each dispatch (prepareRuntimeAuth); this is the individual
-  // plan's default host, the one the plugin falls back to.
+  // GitHub Copilot: a Copilot plan, connected on Accounts with a GitHub
+  // fine-grained token that has the Copilot Requests permission (lane O,
+  // 22 Nov 2026), kept in the Vault like any key and proved before it is
+  // linked (connect-checks.ts). curated:true. The token is the bearer at the
+  // host GitHub names for the account, found at each dispatch
+  // (extensions/github-copilot/api-host.ts); this is an individual plan's
+  // host, the one used until then.
   "github-copilot": {
     id: "github-copilot",
     displayName: "GitHub Copilot",
     type: "github-copilot",
     api: "openai-responses",
-    baseUrl: "https://api.individual.githubcopilot.com",
+    baseUrl: COPILOT_DEFAULT_API_BASE_URL,
     curated: true,
     envVars: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
+    card: {
+      auth: "api_key",
+      description: "Subscription, uses your Copilot plan's allowance",
+      keyPlaceholder: "github_pat_...",
+      keyHelp: {
+        url: COPILOT_TOKEN_PAGE_URL,
+        linkText: "Create a fine-grained GitHub token",
+        hint: "on your personal account, with the Copilot Requests permission (Account permissions). Classic tokens (ghp_...) will not work.",
+      },
+      docsUrl: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli",
+      logo: "github-copilot.svg",
+    },
   },
   google: {
     id: "google",

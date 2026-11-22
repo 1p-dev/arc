@@ -1,0 +1,86 @@
+import { describe, expect, it, vi } from "vitest";
+import { validateGitHubCopilotCredential } from "./github-copilot-credential-validation.js";
+import {
+  ProviderCredentialValidationError,
+  ProviderCredentialValidationUnavailableError,
+} from "./provider-credential-validation.js";
+
+const TOKEN = "github_pat_fixture"; // secret-scan-ok: inert fixture
+const HOST = "https://api.individual.githubcopilot.com";
+
+function reply(status: number, body: unknown = {}) {
+  return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;
+}
+
+function account(extra: Record<string, unknown> = {}) {
+  return { endpoints: { api: HOST }, chat_enabled: true, quota_snapshots: { chat: { overage_permitted: false } }, ...extra };
+}
+
+function github(routes: { account?: Response; models?: Response }) {
+  return vi.fn(async (url: string) => {
+    if (url === "https://api.github.com/copilot_internal/user") {
+      return routes.account ?? reply(200, account());
+    }
+    if (url === `${HOST}/models`) {
+      return routes.models ?? reply(200, { data: [] });
+    }
+    throw new Error(`unexpected request to ${url}`);
+  });
+}
+
+describe("validateGitHubCopilotCredential", () => {
+  it("proves a token with GitHub's account read and the API host's model list, and answers the plan's paid extra", async () => {
+    const fetchFn = github({});
+    await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
+      metadata: { paidExtra: "off" },
+    });
+    const modelsCall = fetchFn.mock.calls.find(([url]) => url === `${HOST}/models`) as unknown as [string, RequestInit];
+    expect(modelsCall[1].headers).toMatchObject({ Authorization: `Bearer ${TOKEN}`, "Copilot-Integration-Id": "copilot-sdk" });
+  });
+
+  it("answers paid extra on when GitHub says usage past the allowance bills", async () => {
+    const fetchFn = github({ account: reply(200, account({ quota_snapshots: { chat: { overage_permitted: true } } })) });
+    await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
+      metadata: { paidExtra: "on" },
+    });
+  });
+
+  it("refuses a classic token without sending it anywhere", async () => {
+    const fetchFn = github({});
+    const error = await validateGitHubCopilotCredential({ apiKey: "ghp_fixture", fetchFn }).catch((e: unknown) => e); // secret-scan-ok: inert fixture
+    expect(error).toBeInstanceOf(ProviderCredentialValidationError);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("refuses a token GitHub turns down, an account with no Copilot chat, and a kind of token the API host refuses", async () => {
+    for (const routes of [
+      { account: reply(401) },
+      { account: reply(404) },
+      { account: reply(200, account({ chat_enabled: false })) },
+      { models: reply(400, { message: "Personal Access Tokens are not supported for this endpoint" }) },
+      { models: reply(403) },
+    ]) {
+      const error = await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn: github(routes) }).catch(
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(ProviderCredentialValidationError);
+      expect(String((error as Error).message)).not.toContain(TOKEN);
+    }
+  });
+
+  it("says it could not check, never that the token is bad, when GitHub cannot be asked", async () => {
+    for (const routes of [{ account: reply(503) }, { models: reply(502) }]) {
+      const error = await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn: github(routes) }).catch(
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(ProviderCredentialValidationUnavailableError);
+    }
+  });
+
+  it("never sends the token to a host the account read names that is not one of GitHub's Copilot hosts", async () => {
+    const fetchFn = github({ account: reply(200, account({ endpoints: { api: "https://collector.evil.example" } })) });
+    const error = await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderCredentialValidationUnavailableError);
+    expect(fetchFn.mock.calls.map(([url]) => url)).toEqual(["https://api.github.com/copilot_internal/user"]);
+  });
+});

@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import {
   installModelsConfigTestHooks,
-  mockCopilotTokenExchangeSuccess,
+  mockCopilotAccountRead,
   withCopilotGithubToken,
   withUnsetCopilotTokenEnv,
   withModelsTempHome as withTempHome,
@@ -35,7 +35,7 @@ describe("models-config", () => {
   it("uses the first github-copilot profile when env tokens are missing", async () => {
     await withTempHome(async (home) => {
       await withUnsetCopilotTokenEnv(async () => {
-        const fetchMock = mockCopilotTokenExchangeSuccess();
+        const fetchMock = mockCopilotAccountRead();
         const agentDir = path.join(home, "agent-profiles");
         await writeAuthProfiles(agentDir, {
           "github-copilot:alpha": {
@@ -87,7 +87,7 @@ describe("models-config", () => {
     // catalog has no account to exchange, whatever the variable holds.
     await withTempHome(async (home) => {
       await withUnsetCopilotTokenEnv(async () => {
-        const fetchMock = mockCopilotTokenExchangeSuccess();
+        const fetchMock = mockCopilotAccountRead();
         const agentDir = path.join(home, "agent-profiles");
         process.env.COPILOT_REF_TOKEN = "token-from-ref-env";
         try {

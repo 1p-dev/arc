@@ -9,11 +9,12 @@ process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_COPILOT_API_BASE_URL } from "../../extensions/github-copilot/token.js";
+import { COPILOT_DEFAULT_API_BASE_URL as DEFAULT_COPILOT_API_BASE_URL } from "./providers/github-copilot-api.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import {
   installModelsConfigTestHooks,
-  mockCopilotTokenExchangeSuccess,
+  COPILOT_TEST_API_BASE_URL,
+  mockCopilotAccountRead,
   withUnsetCopilotTokenEnv,
   withModelsTempHome as withTempHome,
 } from "./models-config.e2e-harness.js";
@@ -63,7 +64,7 @@ describe("models-config", () => {
   it("uses agentDir override auth profiles for copilot injection", async () => {
     await withTempHome(async (home) => {
       await withUnsetCopilotTokenEnv(async () => {
-        mockCopilotTokenExchangeSuccess();
+        mockCopilotAccountRead();
         const agentDir = path.join(home, "agent-override");
         await fs.mkdir(agentDir, { recursive: true });
         await fs.writeFile(
@@ -86,7 +87,7 @@ describe("models-config", () => {
 
         await ensurePlayerOneModelsJson({ models: { providers: {} } }, agentDir);
 
-        expect(await readCopilotBaseUrl(agentDir)).toBe("https://api.copilot.example");
+        expect(await readCopilotBaseUrl(agentDir)).toBe(COPILOT_TEST_API_BASE_URL);
       });
     });
   });

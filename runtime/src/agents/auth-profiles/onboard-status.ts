@@ -26,7 +26,7 @@ import * as path from "node:path";
 import type { AccountKind } from "../../canon/account-kind.js";
 import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-plan.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
-import { type BillingPhrase, billingPhraseOfRow } from "../../canon/billing-phrase.js";
+import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import {
   resolvePlayerOneCanonicalAuthDir,
@@ -43,8 +43,8 @@ import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
 import {
   accountKindOfStoredProfile,
+  billingPhraseOfStoredProfile,
   chatRoutabilityOfProfile,
-  isKeylessStoredProfile,
   isPlaceStepOpen,
 } from "./routability.js";
 import { loadAuthProfileStoreForAgent } from "./store.js";
@@ -73,7 +73,7 @@ function routabilityFields(
     ...(answer.place ? { place: answer.place } : {}),
     routable: answer.routable,
     ...(answer.reason ? { notRoutableReason: answer.reason } : {}),
-    billing: billingPhraseOfRow({ accountKind, keyless: isKeylessStoredProfile(core, profileId) }),
+    billing: billingPhraseOfStoredProfile(core, profileId),
     // The account's own kind, from its credential and its provider's catalogue facts: the tag the pages draw.
     ...(accountKind ? { accountKind } : {}),
     ...(isPlaceStepOpen(core, profileId) ? { placeStepOpen: true as const } : {}),

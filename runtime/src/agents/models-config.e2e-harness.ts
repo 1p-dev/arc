@@ -139,14 +139,15 @@ export async function withUnsetCopilotTokenEnv<T>(fn: () => Promise<T>): Promise
   });
 }
 
-export function mockCopilotTokenExchangeSuccess(): MockFn {
+/** The host GitHub's account read names in these tests (one of GitHub's Copilot hosts, as the extension requires). */
+export const COPILOT_TEST_API_BASE_URL = "https://api.business.githubcopilot.com";
+
+/** GitHub's account read answering with the account's API host (`extensions/github-copilot/api-host.ts`). */
+export function mockCopilotAccountRead(): MockFn {
   const fetchMock = vi.fn().mockResolvedValue({
     ok: true,
     status: 200,
-    json: async () => ({
-      token: "copilot-token;proxy-ep=proxy.copilot.example",
-      expires_at: Math.floor(Date.now() / 1000) + 3600,
-    }),
+    json: async () => ({ endpoints: { api: COPILOT_TEST_API_BASE_URL }, chat_enabled: true }),
   });
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   return fetchMock;
@@ -155,7 +156,7 @@ export function mockCopilotTokenExchangeSuccess(): MockFn {
 export async function withCopilotGithubToken<T>(token: string, fn: (fetchMock: MockFn) => Promise<T>): Promise<T> {
   return withTempEnv(["COPILOT_GITHUB_TOKEN"], async () => {
     process.env.COPILOT_GITHUB_TOKEN = token;
-    const fetchMock = mockCopilotTokenExchangeSuccess();
+    const fetchMock = mockCopilotAccountRead();
     return fn(fetchMock);
   });
 }

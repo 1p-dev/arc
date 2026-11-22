@@ -27,7 +27,12 @@ import {
   type RoutableKind,
 } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
-import { type BillingPhrase, billingPhraseOfRow, phraseCanBill } from "../../canon/billing-phrase.js";
+import {
+  type BillingPhrase,
+  billingPhraseOfRow,
+  credentialDrawsPaidExtra,
+  phraseCanBill,
+} from "../../canon/billing-phrase.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { type DecidingLevel, resolveRowRoutability } from "../../canon/model-routability.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
@@ -293,6 +298,8 @@ export function billingPhraseOfStoredProfile(store: AuthProfileStore, profileId:
   return billingPhraseOfRow({
     accountKind: accountKindOfStoredProfile(store, profileId),
     keyless: isKeylessStoredProfile(store, profileId),
+    // A plan account whose provider said usage past the plan bills (canon `PAID_EXTRA_METADATA_KEY`).
+    chargedApart: credentialDrawsPaidExtra(store.profiles?.[profileId]),
   });
 }
 
@@ -451,6 +458,7 @@ export function newAccountPlacements(params: {
   return placementsForNewAccount({
     accountKind: accountKindForCredential(credential.provider, credential),
     keyless: isKeylessStoredProfile(params.store, params.profileId),
+    chargedApart: credentialDrawsPaidExtra(credential),
     servedKinds: servedKindsOfStoredProfile(params.store, params.profileId),
     planCoveredKinds: planCoveredKinds({ store: params.store, excludeProfileId: params.profileId, now: params.now }),
     holdBillingUses: params.holdBillingUses === true,
