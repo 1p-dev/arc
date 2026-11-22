@@ -1133,7 +1133,9 @@ function isSameCredential(a: AuthProfileCredential, b: AuthProfileCredential): b
   }
   const [refA, refB] = [coerceSecretRef(secretRefOf(a)), coerceSecretRef(secretRefOf(b))];
   if (refA || refB) {
-    return Boolean(refA && refB && refA.source === refB.source && refA.provider === refB.provider && refA.id === refB.id);
+    return Boolean(
+      refA && refB && refA.source === refB.source && refA.provider === refB.provider && refA.id === refB.id,
+    );
   }
   const inline = inlineSecretOf(a);
   return typeof inline === "string" && inline.length > 0 && inline === inlineSecretOf(b);
