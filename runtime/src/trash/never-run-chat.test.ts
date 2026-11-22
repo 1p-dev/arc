@@ -244,6 +244,41 @@ describe("a Trash move of a chat tree with a child that never ran (#166)", () =>
     expect(rows()).toHaveLength(2);
   });
 
+  it("never removes a never-run chat outside the tree: naming one refuses the move, and its row stays", () => {
+    seedRow(NEIGHBOUR_KEY, "", "Another tree's refused start");
+    expect(() =>
+      trashChatMoveTreeResult(
+        ROOT_KEY,
+        [{ key: ROOT_KEY, sessionId: "sid-root" }, { key: NEVER_KEY }, { key: NEIGHBOUR_KEY, parentKey: ROOT_KEY }],
+        () => group(),
+      ),
+    ).toThrow(/^trash_chat_tree_incomplete:before_prepare:missing=none:extra=/u);
+    expect(rows()).toHaveLength(3);
+    expect(projectKeys()).toContain(NEIGHBOUR_KEY);
+  });
+
+  it("checks the tree before removing a never-run row even when the chat that moves is already in the Trash", () => {
+    trashChatMoveTreeResult(ROOT_KEY, [{ key: ROOT_KEY, sessionId: "sid-root" }, { key: NEVER_KEY }], () => group());
+    seedRow(NEIGHBOUR_KEY, "", "Another tree's refused start");
+    // The tree is the root alone now; the neighbour was never in it.
+    const rootAlone = (): AuthoritativeChatTrashGroup => ({
+      ...group(),
+      members: [{ ...group().members[0], childKeys: [] }],
+    });
+    expect(() =>
+      trashChatMoveTreeResult(
+        ROOT_KEY,
+        [
+          { key: ROOT_KEY, sessionId: "sid-root" },
+          { key: NEIGHBOUR_KEY, parentKey: ROOT_KEY },
+        ],
+        rootAlone,
+      ),
+    ).toThrow(/^trash_chat_tree_incomplete:before_prepare:missing=none:extra=/u);
+    expect(rows().map((row) => row.key)).toContain(NEIGHBOUR_KEY);
+    expect(projectKeys()).toContain(NEIGHBOUR_KEY);
+  });
+
   it("still refuses the tree while the runtime store holds the child, even with no generation", () => {
     sessionStoreMocks.get.mockImplementation((_path, key) => (key === NEVER_KEY ? {} : undefined));
     expect(() =>

@@ -866,7 +866,10 @@ export function trashChatMoveTreeResult(
     };
   }
 
-  const hasNewItems = prepared.some((entry) => !entry.existing);
+  // A never-run row is removed only from the tree the group proves, so its
+  // removal always takes the tree checks, even when every chat that moves is
+  // already in the Trash.
+  const hasNewItems = prepared.some((entry) => !entry.existing) || neverRunKeys.length > 0;
   if (hasNewItems) {
     assertAuthoritativeTrashTree(rootKey, items, loadAuthoritativeGroup, "before_prepare");
   }
