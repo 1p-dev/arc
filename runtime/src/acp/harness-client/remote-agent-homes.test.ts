@@ -101,6 +101,43 @@ describe("an agent's own harness homes on a paired computer", () => {
     expect(fs.readFileSync(path.join(outside, "precious.txt"), "utf8")).toBe("keep me");
   });
 
+  // Another account's folder cannot be made without root, so the script sees one: a preload reports the path that
+  // ends as given as owned by another uid, and every other path as it is.
+  it.each([
+    ["a folder on the way", "/arc-endpoint"],
+    ["the home itself", "/arc-endpoint/ada"],
+  ])("refuses when %s is another account's, and leaves the home", async (_what, foreign) => {
+    const preload = path.join(outside, "foreign-owner.cjs");
+    fs.writeFileSync(
+      preload,
+      [
+        "const fs = require('node:fs');",
+        "const lstat = fs.lstatSync;",
+        "fs.lstatSync = (p, ...rest) => {",
+        "  const st = lstat(p, ...rest);",
+        "  if (!String(p).endsWith(process.env.FOREIGN_SUFFIX)) return st;",
+        "  return Object.assign(Object.create(Object.getPrototypeOf(st)), st, { uid: st.uid + 1 });",
+        "};",
+      ].join("\n"),
+    );
+    const local = new LocalProcessTransport();
+    const transport: AcpTransport = {
+      open: async (launch) =>
+        await local.open({
+          ...launch,
+          command: process.execPath,
+          args: ["--require", preload, ...launch.args],
+          env: { HOME: home, PATH: process.env.PATH ?? "", FOREIGN_SUFFIX: foreign },
+        }),
+    };
+    const ada = seed("ada");
+
+    await expect(
+      removeRemoteHarnessAgentHomes({ transport, homes: [{ harness: "gemini", folder: "ada" }] }),
+    ).rejects.toThrow(/could not be removed/u);
+    expect(fs.readFileSync(path.join(ada, ".gemini", "GEMINI.md"), "utf8")).toBe("- memory\n");
+  });
+
   it("sends no name that is not one folder, and starts nothing for it", async () => {
     const { transport, launches } = computer();
     for (const folder of ["../ada", "a/b", ".", "..", "", "a..b", "/etc"]) {

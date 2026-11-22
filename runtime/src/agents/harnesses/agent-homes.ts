@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import type { HarnessId } from "../../canon/harnesses/index.js";
 import { resolveStateDir } from "../../config/paths.js";
@@ -32,9 +33,21 @@ export function harnessAgentHomes(agentId: string, stateDir: string = resolveSta
 export async function removeHarnessAgentHomes(agentId: string, stateDir: string = resolveStateDir()): Promise<string> {
   const removed: string[] = [];
   const failed: string[] = [];
+  let stateReal: string;
+  try {
+    stateReal = realpathSync(stateDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return "no entry";
+    }
+    throw error;
+  }
   for (const home of harnessAgentHomes(agentId, stateDir)) {
     try {
-      if ((await removeTreeAt(home.dir, stateDir)).removed) {
+      // Its folder must be the harness's own root of endpoint homes, by real path: being inside the state dir is not
+      // enough, since a link there to another folder of the state dir (`agents/`) would lead the delete into it.
+      const folderReal = path.join(stateReal, path.relative(stateDir, path.dirname(home.dir)));
+      if ((await removeTreeAt(home.dir, stateDir, folderReal)).removed) {
         removed.push(home.harness);
       }
     } catch (error) {

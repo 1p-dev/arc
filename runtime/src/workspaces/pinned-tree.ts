@@ -41,13 +41,16 @@ export async function holdPinnedFolder(pin: PinnedDirectory): Promise<TreeFolder
 /**
  * Holds the folder `dir`, proven to be under `root` once both are followed to their real paths, for the length of
  * `use`. The default root is the folder itself, for a caller whose path is its own record (a build directory, a cache).
+ * `dirReal`, when given, is the real path the folder must have: a folder on the way swapped for a link to another
+ * folder still inside the root refuses too.
  */
 export async function withPinnedFolder<T>(
   dir: string,
   use: (pin: PinnedDirectory) => Promise<T>,
   root: string = dir,
+  dirReal?: string,
 ): Promise<T> {
-  const pin = pinContainedDirectorySync(realpathSync(root), dir);
+  const pin = pinContainedDirectorySync(realpathSync(root), dir, undefined, dirReal);
   try {
     return await use(pin);
   } finally {
@@ -61,9 +64,10 @@ export async function withPinnedFolder<T>(
  * the workspace a tree sits in, so a folder on the way swapped for a link out refuses rather than leading the delete out
  * (#152). Nothing there, the folder above included, is not an error; a folder that goes while the walk is in it is,
  * since the tree may still stand. This stands where `fs.rm(target, { recursive: true, force: true })` stood for a
- * caller that holds a path rather than a pin.
+ * caller that holds a path rather than a pin. `folderReal`, when given, is the real path `target`'s folder must have
+ * (`withPinnedFolder`'s `dirReal`), for a caller whose root holds other folders the target must never be found in.
  */
-export async function removeTreeAt(target: string, root: string): Promise<RemovedTree> {
+export async function removeTreeAt(target: string, root: string, folderReal?: string): Promise<RemovedTree> {
   let pinned = false;
   try {
     return await withPinnedFolder(
@@ -73,6 +77,7 @@ export async function removeTreeAt(target: string, root: string): Promise<Remove
         return removePinnedTree(pin, [basename(target)], { missingOk: true });
       },
       root,
+      folderReal,
     );
   } catch (error) {
     if (!pinned && errorCode(error) === "ENOENT") {

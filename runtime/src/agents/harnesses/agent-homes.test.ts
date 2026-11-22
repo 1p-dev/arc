@@ -130,6 +130,21 @@ describe("an agent's own harness homes", () => {
     expect(fs.readFileSync(path.join(outside, "arc-endpoint", "ada", "theirs.txt"), "utf8")).toBe("theirs");
   });
 
+  // Review of ha-t2: proving the home's folder is inside the state dir is not enough. Arc's root of Gemini homes
+  // swapped for a link to another folder of the state dir (the agents' own folders) stays inside it, and the delete
+  // would have removed the agent's folder there instead of its home.
+  it("refuses when Arc's root of homes is a link to another folder inside the state dir, and leaves that folder", async () => {
+    const agents = path.join(state, "agents");
+    fs.mkdirSync(path.join(agents, "ada", "sessions"), { recursive: true });
+    fs.writeFileSync(path.join(agents, "ada", "sessions", "sessions.json"), "{}");
+    fs.mkdirSync(path.join(state, "gemini"), { recursive: true });
+    fs.symlinkSync(agents, geminiRoot());
+
+    await expect(removeHarnessAgentHomes("ada", state)).rejects.toThrow(/not removed: gemini/u);
+
+    expect(fs.readFileSync(path.join(agents, "ada", "sessions", "sessions.json"), "utf8")).toBe("{}");
+  });
+
   it("never follows a folder of the home swapped for a link while the walk is in it", async () => {
     const precious = sentinel();
     for (let round = 0; round < 40; round += 1) {
