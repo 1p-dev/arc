@@ -33,62 +33,23 @@ describe("startAcpSpawnParentStreamRelay", () => {
     vi.useRealTimers();
   });
 
-  it("tells the parent nothing while the run works, then how it ended, with its final message, for a harness without Arc's MCP", () => {
-    const relay = startAcpSpawnParentStreamRelay({
-      runId: "run-1",
-      parentSessionKey: "agent:main:aa:parent-1",
-      childSessionKey: "agent:codex:acp:child-1",
-      agentId: "codex",
-      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
-    });
-
-    // Quiet for longer than the stall notice the removed progress stream gave.
-    vi.advanceTimersByTime(120_000);
-    emitAgentEvent({ runId: "run-1", stream: "assistant", data: { delta: "hello from child" } });
-    vi.advanceTimersByTime(5_000);
-    expect(collectedTexts()).toEqual([]);
-
-    emitAgentEvent({
-      runId: "run-1",
-      stream: "lifecycle",
-      data: {
-        phase: "end",
-        startedAt: 1_000,
-        endedAt: 3_100,
-      },
-    });
-
-    const texts = collectedTexts();
-    expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain("codex run completed in 2s");
-    expect(texts[0]).toContain("Final message from codex:\n\nhello from child");
-    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sessionKey: "agent:main:aa:parent-1",
-        input: expect.objectContaining({
-          kind: "system",
-          type: "acp-progress",
-        }),
-      }),
-    );
-    relay.dispose();
-  });
-
-  // Frank, 21 Nov: "there should be no auto reply ofc, agents decide who they reply to". A harness that holds Arc's
-  // MCP reports with `manager_respond` or `teammate`; what the runtime has to say, a failure, still reaches the starter.
-  it("sends nothing of a completed first task when the harness answers for itself, and still tells a failure", () => {
-    const start = (runId: string) =>
+  // Frank, 21 Nov: "there should be no auto reply ofc, agents decide who they reply to", and every harness has Arc's
+  // MCP everywhere (lane L), so a harness reports with `manager_respond` or `teammate`, Codex on a paired computer
+  // included; what the runtime has to say, a failure, still reaches the starter.
+  it("sends nothing of a completed run, whatever the harness wrote, and still tells a failure", () => {
+    const start = (runId: string, agentId: string) =>
       startAcpSpawnParentStreamRelay({
         runId,
         parentSessionKey: "agent:main:aa:parent-1",
-        childSessionKey: "agent:claude:acp:child-1",
-        agentId: "claude",
-        reportsItself: () => true,
+        childSessionKey: `agent:${agentId}:acp:child-1`,
+        agentId,
         deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
       });
-    start("run-done");
-    start("run-failed");
+    start("run-done", "codex");
+    start("run-failed", "claude");
 
+    // Quiet for longer than the stall notice the removed progress stream gave.
+    vi.advanceTimersByTime(120_000);
     emitAgentEvent({ runId: "run-done", stream: "assistant", data: { delta: "All done, branch pushed." } });
     emitAgentEvent({
       runId: "run-done",
@@ -98,6 +59,13 @@ describe("startAcpSpawnParentStreamRelay", () => {
     emitAgentEvent({ runId: "run-failed", stream: "lifecycle", data: { phase: "error", error: "adapter exited" } });
 
     expect(collectedTexts()).toEqual(["claude run failed: adapter exited"]);
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:aa:parent-1",
+        steerMode: "interrupt",
+        input: expect.objectContaining({ kind: "system", type: "acp-progress" }),
+      }),
+    );
   });
 
   it("ignores turns with other runIds in the same child session (human-driven turns stay out of the parent)", () => {
@@ -156,60 +124,6 @@ describe("startAcpSpawnParentStreamRelay", () => {
     relay.dispose();
   });
 
-  it("keeps the whitespace between deltas in the final message", () => {
-    const relay = startAcpSpawnParentStreamRelay({
-      runId: "run-5",
-      parentSessionKey: "agent:main:main",
-      childSessionKey: "agent:codex:acp:child-5",
-      agentId: "codex",
-      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
-    });
-
-    emitAgentEvent({ runId: "run-5", stream: "assistant", data: { delta: "hello" } });
-    emitAgentEvent({ runId: "run-5", stream: "assistant", data: { delta: " world" } });
-    emitAgentEvent({ runId: "run-5", stream: "lifecycle", data: { phase: "end" } });
-
-    expect(collectedTexts()).toEqual(["codex run completed.\n\nFinal message from codex:\n\nhello world"]);
-    relay.dispose();
-  });
-
-  it("delivers the child's final message on completion, newlines intact, as an interrupt", () => {
-    const relay = startAcpSpawnParentStreamRelay({
-      runId: "run-6",
-      parentSessionKey: "agent:coordinator:aa:parent-6",
-      childSessionKey: "agent:claude:acp:child-6",
-      agentId: "claude",
-      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
-    });
-
-    emitAgentEvent({
-      runId: "run-6",
-      stream: "assistant",
-      data: {
-        delta: "Done.\n\n**Output:**\n```\nHello, World!\n```",
-      },
-    });
-    emitAgentEvent({
-      runId: "run-6",
-      stream: "lifecycle",
-      data: {
-        phase: "end",
-        startedAt: 1_000,
-        endedAt: 2_000,
-      },
-    });
-
-    const completion = deliverSystemSessionInputMock.mock.calls
-      .map((call) => call[0] as { steerMode?: string; input?: { text?: string; suppressAssistantDisplay?: boolean } })
-      .find((params) => params.input?.text?.includes("run completed"));
-    expect(completion).toBeDefined();
-    expect(completion?.input?.text).toContain("Final message from claude:");
-    expect(completion?.input?.text).toContain("**Output:**\n```\nHello, World!\n```");
-    expect(completion?.input?.suppressAssistantDisplay).toBe(false);
-    expect(completion?.steerMode).toBe("interrupt");
-    relay.dispose();
-  });
-
   // Roll 121 on mai: a harness chat moved to the Trash mid-turn sent its
   // manager the closed line and then an empty "claude run completed.".
   it("says nothing of a turn cut short on purpose, and ends the relay", () => {
@@ -235,37 +149,6 @@ describe("startAcpSpawnParentStreamRelay", () => {
     // Ended: a later end of the same run is not told either.
     emitAgentEvent({ runId: "run-cut", stream: "lifecycle", data: { phase: "end" } });
     expect(collectedTexts()).toEqual([]);
-  });
-
-  it("marks an over-long final message as truncated", () => {
-    const relay = startAcpSpawnParentStreamRelay({
-      runId: "run-8",
-      parentSessionKey: "agent:main:aa:parent-8",
-      childSessionKey: "agent:claude:acp:child-8",
-      agentId: "claude",
-      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
-    });
-
-    emitAgentEvent({
-      runId: "run-8",
-      stream: "assistant",
-      data: {
-        delta: "x".repeat(17_000),
-      },
-    });
-    emitAgentEvent({
-      runId: "run-8",
-      stream: "lifecycle",
-      data: {
-        phase: "end",
-      },
-    });
-
-    const texts = collectedTexts();
-    expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain("…(final message truncated)");
-    expect(texts[0].length).toBeLessThan(16_500);
-    relay.dispose();
   });
 
   it("resolves ACP spawn stream log path from session metadata", () => {

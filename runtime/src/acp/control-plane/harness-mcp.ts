@@ -9,10 +9,10 @@
  * by the harness definition's route, `mcp.arcMcp`), with a starter or
  * without: a chat the operator opens with a harness agent has none, and its
  * credential acts as the agent all the same (harness agents plan, part 5).
- * Holding a credential is not yet having the MCP: a harness whose route does
- * not reach where the session runs (Kimi Code, OpenCode or Pi on a paired
- * computer, Pi on its own login) has none there, and the backend says so
- * (`AcpRuntime.sessionHasPlayerOneMcp`), so its first prompt says so too. The manager calls
+ * Holding a credential is not yet having the MCP: a session on a paired
+ * computer whose Sidekick is too old to carry the bridge's relay has none
+ * there, and the backend says so (`AcpRuntime.sessionHasPlayerOneMcp`), so its
+ * first prompt says so too. The manager calls
  * `connectHarnessSessionMcp` before every start or resume of the session's
  * runtime and before every turn, and `disconnectHarnessSessionMcp` whenever
  * it lets the runtime go. So a credential lives exactly as long as the
@@ -21,8 +21,6 @@
  */
 
 import { playerOneConfigHomePath } from "../../canon/paths.js";
-import type { PlayerOneConfig } from "../../config/config.js";
-import { resolveGatewayPort } from "../../config/paths.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -30,7 +28,6 @@ import {
   revokeHarnessSessionCredential,
 } from "../../mcp-server/harness-session/credential.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
-import { MCP_HTTP_PATH } from "../../mcp-server/path.js";
 import { buildHarnessManagerModelMarker } from "../../sessions/team-chat.js";
 import type { HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import type { AcpRuntime } from "../runtime/types.js";
@@ -56,25 +53,13 @@ export const NO_MANAGER_MCP_BRIEF =
 
 /**
  * What a harness session without Player One's MCP is told in place of the
- * lines about its tools: Kimi Code, OpenCode and Pi on a paired computer,
- * where only a harness that takes the MCP inside its ACP connection has it
- * (decision 11), Pi on its own login, and any session on a gateway serving
- * TLS. Its reply is the one way it reports.
+ * lines about its tools. Every harness takes it everywhere (Frank, 21 Nov
+ * 2026: "they should ALL be working the same way"), so this is only for a
+ * session whose backend does not connect it, which is a fault to fix; its
+ * reply is then the one way it reports.
  */
 export const NO_PLAYER_ONE_MCP_BRIEF =
   "This session has no Player One MCP, so Arc's own tools are not yours here: put what you report in your reply, which reaches whoever you work for when your turn ends.";
-
-/**
- * The loopback address a harness on this machine reaches the MCP at, or
- * undefined when it cannot: a gateway serving TLS has a certificate the
- * harness's client would not trust on 127.0.0.1.
- */
-export function playerOneMcpLoopbackUrl(cfg: PlayerOneConfig): string | undefined {
-  if (cfg.gateway?.tls?.enabled === true) {
-    return undefined;
-  }
-  return `http://127.0.0.1:${resolveGatewayPort(cfg)}${MCP_HTTP_PATH}`;
-}
 
 /**
  * Makes sure a session that should be connected holds a credential for itself
@@ -82,15 +67,13 @@ export function playerOneMcpLoopbackUrl(cfg: PlayerOneConfig): string | undefine
  * should not holds none. Answers whether it is connected.
  */
 export function connectHarnessSessionMcp(params: {
-  cfg: PlayerOneConfig;
   sessionKey: string;
   agent: string;
   runtime: AcpRuntime;
   entry: SessionEntry | undefined;
 }): boolean {
   const starterSessionKey = harnessSessionStarter(params.entry);
-  const url = playerOneMcpLoopbackUrl(params.cfg);
-  if (!url || params.runtime.connectsPlayerOneMcp?.({ agent: params.agent }) !== true) {
+  if (params.runtime.connectsPlayerOneMcp?.({ agent: params.agent }) !== true) {
     disconnectHarnessSessionMcp(params.sessionKey);
     return false;
   }
@@ -98,7 +81,6 @@ export function connectHarnessSessionMcp(params: {
     sessionKey: params.sessionKey,
     ...(starterSessionKey ? { starterSessionKey } : {}),
     agent: params.agent,
-    url,
   });
   if (minted) {
     log.info(

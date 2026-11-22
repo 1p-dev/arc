@@ -192,6 +192,11 @@ export class HarnessConnection {
     return this.channel.keyFiles;
   }
 
+  /** The relay socket's path on the process's machine, when its launch asked for one (`AcpLaunch.relay`). */
+  get relayPath(): string | undefined {
+    return this.channel.relayPath;
+  }
+
   /** The adapter's `agentCapabilities`, as it stated them. */
   get capabilities(): Fields {
     const capabilities = this.initialize.agentCapabilities;

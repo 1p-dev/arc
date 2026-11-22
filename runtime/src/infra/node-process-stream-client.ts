@@ -9,7 +9,9 @@ import {
   type NodeProcessStreamInvoke,
 } from "./node-process-stream-call.js";
 import { NodeProcessStreamInput } from "./node-process-stream-input.js";
+import { NodeProcessStreamRelay } from "./node-process-stream-relay.js";
 import { registerNodeProcessStream, type NodeProcessStreamExit } from "./node-process-streams.js";
+import type { RelayServer } from "./relay-connection.js";
 import {
   SIDEKICK_PROCESS_STREAM_KEY_NAME_PATTERN,
   SIDEKICK_PROCESS_STREAM_KEY_PUT_VERB,
@@ -54,7 +56,14 @@ export type NodeProcessStreamDeps = {
   renewMs?: number;
 };
 
-export type NodeProcessLaunch = { command: string; args: string[]; env: Record<string, string>; cwd: string };
+export type NodeProcessLaunch = {
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  cwd: string;
+  /** A relay socket for the process (`sidekick-process-stream.ts`, "The relay"), and what serves its connections. */
+  relay?: { env: string; greeting: Uint8Array; sameSession: boolean; serve: RelayServer };
+};
 
 export type NodeProcessStream = {
   streamId: string;
@@ -82,6 +91,8 @@ export type NodeProcessStream = {
   putKey: (name: string, data: Uint8Array) => Promise<string>;
   /** Take a key away, as when its grant is withdrawn. Answers whether one was there. */
   removeKey: (name: string) => Promise<boolean>;
+  /** The relay socket's path on the computer, when the launch asked for one. */
+  relayPath?: string;
 };
 
 const OPEN_TIMEOUT_MS = 30_000;
@@ -143,6 +154,7 @@ export async function openNodeProcessStream(
   );
 
   let input: NodeProcessStreamInput | undefined;
+  const relay = launch.relay ? new NodeProcessStreamRelay({ streamId, call, serve: launch.relay.serve }) : undefined;
   let release = () => {};
   let streamOpen = false;
   /**
@@ -157,6 +169,7 @@ export async function openNodeProcessStream(
     }
     endReason = reason;
     release();
+    relay?.end();
     if (tellComputer && streamOpen) {
       void call(SIDEKICK_PROCESS_STREAM_KILL_VERB, { streamId, graceMs: 0 }, STOP_WAIT_MS);
     }
@@ -198,13 +211,29 @@ export async function openNodeProcessStream(
         room = resolve;
       });
     },
+    ...(relay ? { onRelay: (conn: number, data: Uint8Array | null) => relay.onEvent(conn, data) } : {}),
     onExit: (exit: NodeProcessStreamExit) => finish(exit.reason, exit.reason === "exited" ? exit.exitCode : null),
     onBroken: (why) => finish("broken", null, new Error(`the process stream broke: ${why}`), true),
   });
 
   const opened = await call(
     SIDEKICK_PROCESS_STREAM_OPEN_VERB,
-    { streamId, command: launch.command, args: launch.args, env: launch.env, cwd: launch.cwd },
+    {
+      streamId,
+      command: launch.command,
+      args: launch.args,
+      env: launch.env,
+      cwd: launch.cwd,
+      ...(launch.relay
+        ? {
+            relay: {
+              env: launch.relay.env,
+              greeting: Buffer.from(launch.relay.greeting).toString("base64"),
+              sameSession: launch.relay.sameSession,
+            },
+          }
+        : {}),
+    },
     OPEN_TIMEOUT_MS,
   );
   if (!opened.ok) {
@@ -212,6 +241,12 @@ export async function openNodeProcessStream(
     throw opened.error;
   }
   streamOpen = true;
+  const relayPath = launch.relay ? readRelayPath(opened.payload.relayPath) : undefined;
+  if (launch.relay && !relayPath) {
+    // Started there without a socket its bridge can reach: ended there too, rather than run without Arc's MCP.
+    finish("broken", null, undefined, true);
+    throw new NodeProcessStreamError("SIDEKICK_STREAM_RELAY_FAILED", "the computer answered no relay socket");
+  }
   log.info(`process stream opened node=${nodeId} stream=${tag}`);
 
   const stop = async () => {
@@ -283,5 +318,17 @@ export async function openNodeProcessStream(
     stderrTail: () => scrubExactValues(stderr.toString("utf8"), Object.values(launch.env)).text,
     putKey,
     removeKey,
+    ...(relayPath ? { relayPath } : {}),
   };
+}
+
+/** A relay socket's path as the companion answers it: absolute, one line, of a length a socket path can have. */
+function readRelayPath(value: unknown): string | undefined {
+  return typeof value === "string" &&
+    value.startsWith("/") &&
+    value.length <= 104 &&
+    !value.includes("\u0000") &&
+    !/[\r\n]/u.test(value)
+    ? value
+    : undefined;
 }

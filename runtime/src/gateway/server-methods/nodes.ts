@@ -18,7 +18,7 @@ import {
   resolveApnsAuthConfigFromEnv,
   resolveApnsRelayConfigFromEnv,
 } from "../../infra/push-apns.js";
-import { SIDEKICK_PROCESS_STREAM_VERBS } from "../../infra/sidekick-process-stream.js";
+import { SIDEKICK_PROCESS_STREAM_VERB_PREFIX } from "../../infra/sidekick-process-stream.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { maxStamp, pairedLastSeenMs } from "../../shared/node-last-seen.js";
 import { buildCanvasScopedHostUrl, CANVAS_CAPABILITY_TTL_MS, mintCanvasCapabilityToken } from "../canvas-capability.js";
@@ -907,7 +907,8 @@ export const nodeHandlers: GatewayRequestHandlers = {
     // (`gateway/sidekick-transport-deps.ts`): through this method anyone with
     // operator write, or an agent's nodes tool, could write into a harness's
     // input, kill it, renew an orphan or put a key, given a stream's id.
-    if ((SIDEKICK_PROCESS_STREAM_VERBS as readonly string[]).includes(command)) {
+    // By prefix, so a stream verb added later (the relay's, lane L) is refused here before anyone remembers to list it.
+    if (command.toLowerCase().startsWith(SIDEKICK_PROCESS_STREAM_VERB_PREFIX)) {
       respond(
         false,
         undefined,

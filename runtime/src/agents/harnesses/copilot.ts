@@ -1,5 +1,4 @@
 import { COPILOT_HARNESS } from "../../canon/harnesses/index.js";
-import { harnessEndpointHome } from "./endpoint-home.js";
 import { qualifiedEndpointModels } from "./endpoint-models.js";
 import { ensureHarnessHome, harnessOwnLoginHome } from "./own-login-home.js";
 import type { HarnessBehaviour } from "./types.js";
@@ -18,11 +17,6 @@ const PROVIDER_ENV = {
   model: "COPILOT_MODEL",
 } as const;
 
-/** The home of its routed sessions, `<state>/copilot/arc-endpoint`: no GitHub sign-in is kept there. */
-export function copilotEndpointHome(stateDir?: string): string {
-  return harnessEndpointHome(COPILOT_HARNESS.id, stateDir);
-}
-
 /** Its home for sessions on its own sign-in, `<state>/copilot/own`, so its settings and sessions survive a redeploy. */
 export function copilotOwnLoginHome(stateDir?: string): string {
   return harnessOwnLoginHome(COPILOT_HARNESS.id, stateDir);
@@ -31,12 +25,14 @@ export function copilotOwnLoginHome(stateDir?: string): string {
 /**
  * Copilot CLI. Through Arc's endpoint it runs on its bring-your-own-key variables alone: chat completions to the OpenAI
  * surface with the session's key, and the session's model by its qualified id, with that model's sizes so it fits its
- * context to them. One model per process: the variables name one, so the session lists it and `auto` only. On its own
- * sign-in its home is in the state dir; the sign-in itself is the Vault token `own-login.ts` adds.
+ * context to them. One model per process: the variables name one, so the session lists it and `auto` only. Its home
+ * there is its settings home of Arc's (`<state>/copilot/arc-endpoint`, or Arc's folder on a paired computer), which it
+ * makes itself and where no GitHub sign-in is kept; it reads no settings file of Arc's. On its own sign-in its home is
+ * in the state dir; the sign-in itself is the Vault token `own-login.ts` adds.
  */
 export const COPILOT_BEHAVIOUR: HarnessBehaviour = {
   endpoint: {
-    environment: ({ baseUrl, token, models }) => {
+    environment: ({ baseUrl, token, models }, home) => {
       const { main, served } = qualifiedEndpointModels(models);
       const model = served.find((entry) => entry.ref === main) ?? served[0];
       const promptTokens =
@@ -44,7 +40,7 @@ export const COPILOT_BEHAVIOUR: HarnessBehaviour = {
           ? model.contextWindow - (model.maxTokens ?? 0)
           : undefined;
       return {
-        [COPILOT_HARNESS.settings.homeEnv]: copilotEndpointHome(),
+        [COPILOT_HARNESS.settings.homeEnv]: home.dir,
         [PROVIDER_ENV.baseUrl]: baseUrl,
         [PROVIDER_ENV.type]: "openai",
         [PROVIDER_ENV.wireApi]: "completions",
@@ -53,9 +49,6 @@ export const COPILOT_BEHAVIOUR: HarnessBehaviour = {
         ...(promptTokens ? { [PROVIDER_ENV.maxPromptTokens]: String(promptTokens) } : {}),
         ...(model?.maxTokens ? { [PROVIDER_ENV.maxOutputTokens]: String(model.maxTokens) } : {}), // secret-scan-ok: a model's output limit
       };
-    },
-    install: async () => {
-      await ensureHarnessHome(copilotEndpointHome());
     },
   },
   ownLogin: async () => {

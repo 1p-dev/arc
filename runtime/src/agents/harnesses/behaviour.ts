@@ -5,7 +5,6 @@ import { COPILOT_BEHAVIOUR } from "./copilot.js";
 import { GEMINI_BEHAVIOUR } from "./gemini.js";
 import { KIMI_BEHAVIOUR } from "./kimi.js";
 import { OPENCODE_BEHAVIOUR } from "./opencode.js";
-import { PI_BEHAVIOUR } from "./pi.js";
 import type { HarnessBehaviour } from "./types.js";
 
 const BEHAVIOURS: Readonly<Record<HarnessId, HarnessBehaviour>> = {
@@ -13,7 +12,6 @@ const BEHAVIOURS: Readonly<Record<HarnessId, HarnessBehaviour>> = {
   codex: CODEX_BEHAVIOUR,
   kimi: KIMI_BEHAVIOUR,
   opencode: OPENCODE_BEHAVIOUR,
-  pi: PI_BEHAVIOUR,
   gemini: GEMINI_BEHAVIOUR,
   copilot: COPILOT_BEHAVIOUR,
 };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { copilotEndpointHome, copilotOwnLoginHome } from "./copilot.js";
+import { copilotOwnLoginHome } from "./copilot.js";
+import { harnessEndpointHome } from "./endpoint-home.js";
 import { harnessEndpointModelValue, harnessEndpointSpawn } from "./endpoint.js";
 import { harnessBehaviour } from "./index.js";
 
@@ -21,7 +22,7 @@ const ACCESS = {
 describe("a routed GitHub Copilot CLI", () => {
   it("speaks chat completions to the OpenAI surface on the session's key, with the session's model and its sizes", () => {
     expect(harnessEndpointSpawn("copilot", ACCESS)?.environment).toEqual({
-      COPILOT_HOME: copilotEndpointHome(),
+      COPILOT_HOME: harnessEndpointHome("copilot"),
       COPILOT_PROVIDER_BASE_URL: "http://127.0.0.1:1/proxy/openai/v1",
       COPILOT_PROVIDER_TYPE: "openai",
       COPILOT_PROVIDER_WIRE_API: "completions",
@@ -49,9 +50,13 @@ describe("a routed GitHub Copilot CLI", () => {
     expect(harnessEndpointModelValue("copilot", ACCESS, "claude-haiku-5-5")).toBe("anthropic/claude-haiku-5-5");
   });
 
-  it("keeps its routed sessions' home apart from its own sign-in's, both in the state dir", () => {
-    expect(copilotEndpointHome("/state")).toBe("/state/copilot/arc-endpoint");
+  it("keeps its routed sessions' home apart from its own sign-in's, both in the state dir, and writes no settings file", () => {
+    expect(harnessEndpointHome("copilot", "/state")).toBe("/state/copilot/arc-endpoint");
     expect(copilotOwnLoginHome("/state")).toBe("/state/copilot/own");
+    // Its settings home on a paired computer is the folder the caller names there.
+    const remote = harnessEndpointSpawn("copilot", ACCESS, "/home/sam/.player-one/harnesses/copilot");
+    expect(remote?.environment.COPILOT_HOME).toBe("/home/sam/.player-one/harnesses/copilot");
+    expect(remote?.settings).toBeUndefined();
     expect(harnessBehaviour("copilot").ownLoginEnvironment?.()).toEqual({ COPILOT_HOME: copilotOwnLoginHome() });
   });
 

@@ -6,6 +6,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { installEndpointHome } from "../../agents/harnesses/endpoint-home.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { ArcMcpOverAcp } from "./arc-mcp-over-acp.js";
 import type { ComputerPlace, HarnessComputerSide } from "./computer-session.js";
@@ -13,7 +14,7 @@ import { deliverHarnessSession, harnessNeedsOwnProcess } from "./delivery.js";
 import { harnessAdapterLaunch } from "./launch.js";
 import type { HarnessSessionPlan, LiveSessionDeps } from "./live-session.js";
 import { holdHarnessOwnLoginSecret } from "./own-login-secret.js";
-import { readHarnessSessionFacts } from "./session-facts.js";
+import { type HarnessSessionRead, readHarnessSessionFacts } from "./session-facts.js";
 import type { AcpLaunch } from "./transport.js";
 
 function hash(value: unknown): string {
@@ -23,7 +24,14 @@ function hash(value: unknown): string {
 export type PreparedHarnessOpen = {
   launch: AcpLaunch;
   poolKey: string | undefined;
-  deliverFor: (support: { additionalDirectories: boolean; systemPrompt: boolean }) => Record<string, unknown>;
+  /**
+   * The `session/new` fields for what the adapter supports, with Arc's MCP named at the relay's socket (`relayPath`,
+   * the channel's own on a paired computer).
+   */
+  deliverFor: (
+    support: { additionalDirectories: boolean; systemPrompt: boolean },
+    relayPath?: string,
+  ) => Record<string, unknown>;
   readOnlyMode?: string;
   reachMode?: string;
   install?: () => Promise<void>;
@@ -54,12 +62,13 @@ export async function prepareHarnessOpen(params: {
     ...(plan.systemPrompt ? { systemPrompt: plan.systemPrompt } : {}),
     readOnly: plan.readOnly,
     mcpServers: plan.mcpServers,
-    ...(computerSide
+    ...(computerSide && place
       ? {
           remote: {
             endpoints: deps.computer?.publicEndpoints(),
             // A process of its own took its environment when it started: its key files are told in words.
             keyFiles: ownProcess ? {} : computerSide.keyFileEnvironment(),
+            harnessesRoot: computerSide.harnessesRoot(place),
           },
         }
       : {}),
@@ -74,14 +83,9 @@ export async function prepareHarnessOpen(params: {
     throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", ownLogin.reason);
   }
   holdHarnessOwnLoginSecret(plan.sessionKey, ownLogin?.token);
-  // Arc's own MCP as the harness's route says, beside the servers the agent selected (`arc-mcp.ts`). On a computer only
-  // the one inside the ACP connection reaches it.
-  const arc = await deps.arcMcp({
-    plan,
-    // Its settings home is Arc's when Arc writes the endpoint settings it reads for this start.
-    onArcSettingsHome: read.installEndpointSettings !== undefined,
-    overAcp: arcMcp,
-  });
+  // Arc's own MCP as the harness's route says, beside the servers the agent selected (`arc-mcp.ts`), here and on a
+  // computer alike.
+  const arc = await deps.arcMcp({ plan, overAcp: arcMcp, computerSide });
   const passwordEnv = plan.definition.acp.serverPasswordEnv;
   const facts = {
     ...read.facts,
@@ -91,11 +95,14 @@ export async function prepareHarnessOpen(params: {
       ...arc.env,
       ...(passwordEnv && params.serverPassword ? { [passwordEnv]: params.serverPassword } : {}),
     },
-    mcpServers: [...arc.servers, ...read.facts.mcpServers],
     ...(place ? { reach: place.reach } : {}),
   };
-  const deliver = (support: { additionalDirectories: boolean; systemPrompt: boolean }) => {
-    const result = deliverHarnessSession({ definition: plan.definition, facts, support });
+  const deliver = (support: { additionalDirectories: boolean; systemPrompt: boolean }, relayPath?: string) => {
+    const result = deliverHarnessSession({
+      definition: plan.definition,
+      facts: { ...facts, mcpServers: [...arc.servers(relayPath), ...read.facts.mcpServers] },
+      support,
+    });
     if (!result.ok) {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", result.error);
     }
@@ -118,17 +125,20 @@ export async function prepareHarnessOpen(params: {
     ...(ownProcess ? { sessionEnv: first.processEnv } : {}),
     ...(place ? { onComputer: true } : {}),
   });
+  // Arc's bridge on the command line, for a harness that takes stdio servers only at launch: the process is the session's.
+  const launched = ownProcess && arc.launchArgs ? { ...launch, args: [...launch.args, ...arc.launchArgs] } : launch;
   return {
-    launch,
+    // The relay is the session's because the process is (a `stdio-bridge` harness runs one per session).
+    launch: ownProcess && arc.relay ? { ...launched, relay: arc.relay } : launched,
     poolKey,
-    deliverFor: (support) => deliver(support).params,
+    deliverFor: (support, relayPath) => deliver(support, relayPath).params,
     ...(first.readOnlyMode ? { readOnlyMode: first.readOnlyMode } : {}),
     ...(first.reachMode ? { reachMode: first.reachMode } : {}),
-    ...(read.installEndpointSettings ? { install: read.installEndpointSettings } : {}),
+    ...(read.endpointSettings ? { install: endpointSettingsInstaller(plan, read.endpointSettings, computerSide) } : {}),
     routed: read.routed,
     ...(place?.reach === "folder" ? { folders: [place.cwd] } : {}),
     // The whole of what it would open with, secrets included, as a hash only: never logged, never kept as text.
-    signature: hash({ launch: ownProcess ? launch : undefined, poolKey, params: first.params }),
+    signature: hash({ launch: ownProcess ? launched : undefined, poolKey, params: first.params }),
   };
 }
 
@@ -140,16 +150,30 @@ function refuseOnComputer(
 ): void {
   const { definition } = plan;
   const where = plan.computer?.name ?? "that computer";
-  if (read.installEndpointSettings) {
-    throw new AcpRuntimeError(
-      "ACP_SESSION_INIT_FAILED",
-      `${definition.displayName} reads Arc's endpoint from a settings home Arc writes on this installation, which it cannot write on ${where}, so it was not started there. Run it on this installation, or with its own sign-in there.`,
-    );
-  }
   if (read.routed && !deps.computer?.publicEndpoints()) {
     throw new AcpRuntimeError(
       "ACP_SESSION_INIT_FAILED",
       `${definition.displayName} on ${where} calls its models at this installation's public address, and this installation has none set, so it was not started there.`,
     );
   }
+}
+
+/**
+ * Writes the harness's settings for Arc's endpoint into its settings home before it starts: in this installation's
+ * state dir, or in Arc's folder for it on the paired computer it runs on (`remote-folder.ts`), the same files either way.
+ */
+function endpointSettingsInstaller(
+  plan: HarnessSessionPlan,
+  settings: NonNullable<HarnessSessionRead["endpointSettings"]>,
+  computerSide: HarnessComputerSide | undefined,
+): () => Promise<void> {
+  const harness = plan.definition.id;
+  return async () => {
+    const files = await settings.files();
+    if (computerSide) {
+      await computerSide.writeEndpointFolder({ harness, part: settings.part, files, expected: settings.home.dir });
+      return;
+    }
+    await installEndpointHome({ harness, ...(settings.part ? { part: settings.part } : {}), files });
+  };
 }

@@ -6,10 +6,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CLAUDE_HARNESS,
   CODEX_HARNESS,
+  GEMINI_HARNESS,
+  HARNESS_ARC_MCP_RELAY_ENV,
   type HarnessDefinition,
   KIMI_HARNESS,
   OPENCODE_HARNESS,
-  PI_HARNESS,
 } from "../../canon/harnesses/index.js";
 import {
   ensureHarnessSessionCredential,
@@ -79,6 +80,8 @@ function makeRuntime(definitions: Record<string, HarnessDefinition>, cancelGrace
       ownLogins.push(definition.id);
     },
     sharedProcessCwd: () => dir,
+    // Arc's MCP door is the gateway's own; a bridged session here asks for no catalogue of it.
+    relayDeps: { catalogue: async () => undefined },
     cancelGraceMs,
     idleMs: 50,
   });
@@ -204,25 +207,24 @@ describe("Arc's ACP client as the arc backend", () => {
     }
   });
 
-  it("names Arc's MCP for Codex as the bridge, its socket and the loopback address, with no credential in the list", async () => {
+  it("names Arc's MCP for Codex as the bridge with its relay socket in its environment, and no credential anywhere", async () => {
     runtime = makeRuntime({ codex: withFakeCommand(CODEX_HARNESS) });
     const sessionKey = "agent:codex:acp:mcp";
     ensureHarnessSessionCredential({
       sessionKey,
       starterSessionKey: "agent:main:main",
       agent: "codex",
-      url: "http://127.0.0.1:18789/mcp",
     });
     await ensureOpen({ sessionKey, agent: "codex", mode: "persistent", cwd: dir });
     const servers = logged("session/new")[0].params.mcpServers as Array<{
       name: string;
       args: string[];
-      env: unknown[];
+      env: Array<{ name: string; value: string }>;
     }>;
     expect(servers).toHaveLength(1);
     expect(servers[0]?.name).toBe("player-one");
-    expect(servers[0]?.args.at(-1)).toBe("http://127.0.0.1:18789/mcp");
-    expect(servers[0]?.env).toEqual([]);
+    expect(servers[0]?.args.slice(0, 2)).toEqual(["--input-type=module", "-e"]);
+    expect(servers[0]?.env.map((variable) => variable.name)).toEqual([HARNESS_ARC_MCP_RELAY_ENV]);
     expect(JSON.stringify(logged())).not.toMatch(/eh_[A-Za-z0-9_-]{20,}/);
   });
 
@@ -245,7 +247,6 @@ describe("Arc's ACP client as the arc backend", () => {
       sessionKey,
       starterSessionKey: "agent:main:main",
       agent: "claude",
-      url: "http://127.0.0.1:18789/mcp",
     });
     const handle = await ensureOpen({ sessionKey, agent: "claude", mode: "persistent", cwd: dir });
     const servers = logged("session/new")[0].params.mcpServers;
@@ -515,7 +516,6 @@ describe("Arc's ACP client as the arc backend", () => {
       sessionKey,
       starterSessionKey: "agent:main:main",
       agent: "claude",
-      url: "http://127.0.0.1:18789/mcp",
     });
     const handle = await ensureOpen({ sessionKey, agent: "claude", mode: "persistent", cwd: dir });
     await turn(handle, "#crash");
@@ -564,7 +564,7 @@ describe("Arc's ACP client as the arc backend", () => {
   });
 
   it("sends the servers the agent selected beside Arc's own, again at a reopen, and a remote one only to a harness that takes HTTP", async () => {
-    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), pi: withFakeCommand(PI_HARNESS) });
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), gemini: withFakeCommand(GEMINI_HARNESS) });
     const selected = [
       {
         name: "files",
@@ -579,7 +579,6 @@ describe("Arc's ACP client as the arc backend", () => {
       sessionKey,
       starterSessionKey: "agent:main:main",
       agent: "claude",
-      url: "http://127.0.0.1:18789/mcp",
     });
     const handle = await ensureOpen({
       sessionKey,
@@ -600,8 +599,8 @@ describe("Arc's ACP client as the arc backend", () => {
     }
 
     await ensureOpen({
-      sessionKey: "agent:pi:acp:selected",
-      agent: "pi",
+      sessionKey: "agent:gemini:acp:selected",
+      agent: "gemini",
       mode: "persistent",
       cwd: dir,
       mcpServers: selected,
@@ -684,7 +683,7 @@ describe("a turn the harness starts on its own", () => {
 // system". The client declares the capability only where the definition takes it, and routes each child's updates.
 describe("a harness's own subagents as sessions", () => {
   it("are declared for a harness whose definition takes them, and kept, with their brief, text and end", async () => {
-    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), pi: withFakeCommand(PI_HARNESS) });
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), gemini: withFakeCommand(GEMINI_HARNESS) });
     const handle = await ensureOpen({
       sessionKey: "agent:claude:acp:sub",
       agent: "claude",
@@ -719,8 +718,13 @@ describe("a harness's own subagents as sessions", () => {
     );
     expect(events).not.toContainEqual(expect.objectContaining({ text: "Done reading." }));
 
-    const pi = await ensureOpen({ sessionKey: "agent:pi:acp:sub", agent: "pi", mode: "persistent", cwd: dir });
-    await turn(pi, "hello");
+    const gemini = await ensureOpen({
+      sessionKey: "agent:gemini:acp:sub",
+      agent: "gemini",
+      mode: "persistent",
+      cwd: dir,
+    });
+    await turn(gemini, "hello");
     expect(logged("initialize").at(-1)?.params.clientCapabilities).not.toHaveProperty("subagents");
   });
 });

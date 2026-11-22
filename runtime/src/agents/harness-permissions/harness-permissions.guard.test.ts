@@ -93,13 +93,17 @@ const RULES_DEFINED_HERE = [
   "makerStampAfterEdit",
   "patchReshapesJob",
   "harnessChangeTightens",
-  "harnessArcMcpReaches",
-  "isLoopbackMcpUrl",
   "harnessSessionHasArcMcp",
   "harnessFolderReachSettings",
 ];
 /** Names a rule had before it moved into the folder; they must not come back. */
-const RETIRED_NAMES = ["cronJobCreatingSession", "sessionInputTargetRefusal"];
+const RETIRED_NAMES = [
+  "cronJobCreatingSession",
+  "sessionInputTargetRefusal",
+  // Arc's MCP reaches every harness everywhere since lane L; there is no route to check and no loopback address.
+  "harnessArcMcpReaches",
+  "isLoopbackMcpUrl",
+];
 /** The folder-reach hardening's own settings, written only by `computer.ts`'s `harnessFolderReachSettings`. */
 const SETTING_LITERALS = ["allowUnsandboxedCommands", "disableAllHooks"];
 /** The tool groups that define the coding-harness mark and spread it into the role groups. */

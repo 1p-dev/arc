@@ -19,6 +19,11 @@ export class LocalProcessTransport implements AcpTransport {
   constructor(private readonly deps: { spawn?: typeof spawn; endTree?: typeof endProcessTree } = {}) {}
 
   async open(launch: AcpLaunch): Promise<AcpChannel> {
+    if (launch.relay) {
+      // The gateway serves a session's relay socket here itself (`arc-mcp-relay-socket.ts`): a launch asking this
+      // transport for one is a wiring fault, refused rather than started without the session's Arc MCP.
+      throw new Error("A relay socket is the gateway's own on this instance; the launch must not ask for one.");
+    }
     const child = (this.deps.spawn ?? spawn)(launch.command, launch.args, {
       cwd: launch.cwd,
       env: launch.env,

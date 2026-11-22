@@ -44,7 +44,6 @@ describe("one definition per harness", () => {
       codex: "canonical-oauth",
       kimi: "native-login",
       opencode: "native-login",
-      pi: "native-login",
       gemini: "vault-token",
       copilot: "vault-token",
     });
@@ -78,7 +77,7 @@ describe("one definition per harness", () => {
   it("refuses a stale Vault binding for a harness on Arc's canonical login, and only for one", () => {
     expect(harnessAllowsVaultBinding("claude")).toBe(false);
     expect(harnessAllowsVaultBinding(" Codex ")).toBe(false);
-    for (const name of ["pi", "opencode", "gemini", "kimi", "custom", undefined]) {
+    for (const name of ["opencode", "gemini", "kimi", "custom", undefined]) {
       expect(harnessAllowsVaultBinding(name)).toBe(true);
     }
   });
@@ -117,8 +116,10 @@ describe("one definition per harness", () => {
   });
 
   it("lists the harnesses routed through Arc's endpoint in words a tool can say", () => {
-    expect(ENDPOINT_HARNESS_IDS).toEqual(["claude", "codex", "kimi", "opencode", "pi", "copilot"]);
-    expect(harnessRoster(["claude", "codex", "pi"])).toBe("claude (Claude Code), codex (Codex) or pi (Pi)");
+    expect(ENDPOINT_HARNESS_IDS).toEqual(["claude", "codex", "kimi", "opencode", "copilot"]);
+    expect(harnessRoster(["claude", "codex", "opencode"])).toBe(
+      "claude (Claude Code), codex (Codex) or opencode (OpenCode)",
+    );
     expect(harnessRoster(["kimi", "opencode"], "ids")).toBe("kimi or opencode");
   });
 
@@ -138,14 +139,13 @@ describe("one definition per harness", () => {
     expect(HARNESS_IDS.filter((id) => HARNESSES[id].acp.process === "shared")).toEqual(["claude"]);
   });
 
-  it("gives each harness Arc's MCP by a route its adapter takes", () => {
+  it("gives every harness Arc's MCP by a route its adapter takes", () => {
     expect(HARNESS_IDS.filter((id) => HARNESSES[id].mcp.overAcp)).toEqual(["claude"]);
     expect(Object.fromEntries(HARNESS_IDS.map((id) => [id, HARNESSES[id].mcp.arcMcp]))).toEqual({
       claude: "over-acp",
       codex: "stdio-bridge",
       kimi: "stdio-bridge",
-      opencode: "http",
-      pi: "settings-home",
+      opencode: "stdio-bridge",
       gemini: "stdio-bridge",
       copilot: "stdio-bridge",
     });
@@ -155,11 +155,9 @@ describe("one definition per harness", () => {
       if (mcp.arcMcp === "over-acp") {
         expect(mcp.overAcp, id).toBe(true);
       }
-      if (mcp.arcMcp === "http") {
-        expect(mcp.transports, id).toContain("http");
-      }
-      if (mcp.arcMcp === "over-acp" || mcp.arcMcp === "http" || mcp.arcMcp === "stdio-bridge") {
-        expect(mcp.quirks, id).not.toContain("ignores-session-mcp-servers");
+      if (mcp.arcMcp === "stdio-bridge") {
+        // The bridge's relay is the session's because its process is: a shared adapter would share one relay.
+        expect(definition.acp.process, id).toBe("per-session");
       }
       if (mcp.launchFlag || mcp.quirks.includes("refuses-session-stdio-servers")) {
         // A stdio server reaches it only in its launch arguments, which are the session's only in a process of its own.
@@ -170,11 +168,6 @@ describe("one definition per harness", () => {
       if (definition.acp.serverPasswordEnv) {
         // The password goes in the session's own process environment, which a shared adapter does not have.
         expect(definition.acp.process, id).toBe("per-session");
-      }
-      if (mcp.arcMcp === "settings-home") {
-        // Its MCP config is a file in a settings home Arc writes: only a harness routed through Arc's endpoint has one.
-        expect(definition.endpoint?.settingsProvider, id).toBeTruthy();
-        expect(definition.settings.homeEnv, id).toBeTruthy();
       }
     }
   });

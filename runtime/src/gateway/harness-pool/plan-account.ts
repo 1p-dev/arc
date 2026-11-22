@@ -7,14 +7,14 @@
  *   routes it. A harness's family's plan accounts are in its list by themselves, and they are the accounts Arc used to
  *   log the harness in with, so routing them changes how the harness reaches them and never who pays.
  * - A key that bills, which is in the list only with the operator's yes, routes it only for a model outside the
- *   harness's own family (OpenCode and Pi on any provider, Kimi Code on a Moonshot model, Codex on a Claude model):
+ *   harness's own family (OpenCode on any provider, Kimi Code on a Moonshot model, Codex on a Claude model):
  *   the operator chose that model for the harness and said yes to that key for it, and the harness's own login could
  *   not serve that model anyway. For its own family's model a harness is never moved from its own free login onto a
  *   bill by such a key: it serves a session that is already there, in the list's order.
  *
  * With none, the harness keeps its own login, exactly as before. The provider is the one the session's model comes
  * from: the model pinned on the session (a harness agent's own) when it names one, else the harness's rule's or its
- * family's. A harness with neither (OpenCode or Pi with no model and no rule) has no provider to route to.
+ * family's. A harness with neither (OpenCode with no model and no rule) has no provider to route to.
  */
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";

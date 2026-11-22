@@ -22,7 +22,7 @@ afterEach(() => {
 
 describe("a harness on the operator's own computer", () => {
   it.each([
-    "install Kimi Code and Pi on my PC",
+    "install Kimi Code on my PC",
     "run Claude Code on my computer",
     "test Codex on my Mac",
     "install OpenCode on my laptop and try it",

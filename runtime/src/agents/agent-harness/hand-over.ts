@@ -21,7 +21,7 @@
  */
 
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
-import { type HarnessId, harnessDefinition } from "../../canon/harnesses/index.js";
+import { harnessDefinition } from "../../canon/harnesses/index.js";
 import { relativeWithin } from "../../canon/paths.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -60,10 +60,10 @@ export type HarnessHandOverDeps = {
   }) => Promise<string | undefined>;
   hostRules: (prompt: string) => string;
   /**
-   * Whether the session has Arc's MCP where it runs (`acp/harness-client/arc-mcp.ts`): Kimi Code, OpenCode and Pi
-   * have none on a paired computer, nor Pi on its own login, so they are not told of tools they lack.
+   * Whether the session has Arc's MCP now (`agents/harness-permissions/arc-mcp.ts`): every harness has it, here and on
+   * a paired computer, while its credential lives; a session without it is not told of tools it lacks.
    */
-  hasArcMcp: (params: { sessionKey: string; harness: HarnessId; onComputer: boolean }) => boolean;
+  hasArcMcp: (params: { sessionKey: string }) => boolean;
   /** The agent's name, as every reader shows it (`agents/agent-name.ts`); the agent's own unless a test gives one. */
   agentName?: (agentId: string) => string;
 };
@@ -80,15 +80,9 @@ const DEFAULT_DEPS: HarnessHandOverDeps = {
   },
   sessionPart: harnessSessionBrief,
   hostRules: (prompt) => prependHostRules(prompt, getOperatorExtensions().packages),
-  hasArcMcp: ({ sessionKey, harness, onComputer }) =>
-    harnessSessionHasArcMcp({ sessionKey, definition: harnessDefinition(harness), onComputer }),
+  hasArcMcp: ({ sessionKey }) => harnessSessionHasArcMcp({ sessionKey }),
   agentName: (agentId) => resolveAgentName({}, agentId),
 };
-
-/** Whether the target's session has Arc's MCP. */
-function targetHasArcMcp(target: HarnessAgentTarget, sessionKey: string, deps: HarnessHandOverDeps): boolean {
-  return deps.hasArcMcp({ sessionKey, harness: target.harness, onComputer: target.machine !== null });
-}
 
 /** The whole hand-over, for a session's system prompt. */
 export async function buildHarnessHandOver(
@@ -96,7 +90,7 @@ export async function buildHarnessHandOver(
   deps: HarnessHandOverDeps = DEFAULT_DEPS,
 ): Promise<HarnessHandOver> {
   const target = harnessTargetOrThrow(input.agentId, input.cwdSubfolder);
-  const connected = targetHasArcMcp(target, input.sessionKey, deps);
+  const connected = deps.hasArcMcp({ sessionKey: input.sessionKey });
   const [agentPart, sessionPart] = await Promise.all([
     buildHarnessAgentBrief(target, input.sessionKey, deps, connected),
     deps.sessionPart({ sessionKey: input.sessionKey, starterSessionKey: input.starterSessionKey, connected }),
@@ -139,7 +133,7 @@ export async function harnessAgentFirstPromptBrief(
       target,
       params.sessionKey,
       deps,
-      targetHasArcMcp(target, params.sessionKey, deps),
+      deps.hasArcMcp({ sessionKey: params.sessionKey }),
     );
   } catch (error) {
     log.warn(`evt=harness_hand_over_failed session=${params.sessionKey} error=${formatErrorMessage(error)}`);

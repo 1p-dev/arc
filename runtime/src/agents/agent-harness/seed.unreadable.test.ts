@@ -22,6 +22,13 @@ vi.mock("./store.js", async (importOriginal) => {
       }
       return actual.getAgentHarness(agentId);
     },
+    // Whether an agent is a harness agent reads this one, which also knows a row on a harness Arc no longer runs.
+    getAgentHarnessOrUnavailable: (agentId: string) => {
+      if (flags.unreadable) {
+        throw new Error("database is locked");
+      }
+      return actual.getAgentHarnessOrUnavailable(agentId);
+    },
     setAgentHarness: vi.fn(actual.setAgentHarness),
   };
 });

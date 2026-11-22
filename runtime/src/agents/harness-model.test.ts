@@ -83,7 +83,6 @@ describe("resolveHarnessModel", () => {
     resolveRoute.mockReturnValue(defaultRoute());
     curatedModelsForRole.mockReturnValue(["anthropic/fake-claude-model", "kimi/fake-kimi-model"]);
     expect(resolveHarnessModel("opencode")).toBeUndefined();
-    expect(resolveHarnessModel("pi")).toBeUndefined();
   });
 
   it("a harness with no provider of its own is routable via the generic harness:<name> path", () => {
@@ -138,14 +137,13 @@ describe("harnessRunsOnPlan, from the catalogue's account block", () => {
   // The same answers the hand-kept subscription flags gave before the account
   // block carried them: claude and codex run on a plan (claude through its
   // sign-in), Kimi Code's every account is one, gemini bills per token, and a
-  // harness with no provider (OpenCode, Pi) is on none.
+  // harness with no provider (OpenCode) is on none.
   it.each([
     ["claude", true],
     ["codex", true],
     ["gemini", false],
     ["kimi", true],
     ["opencode", false],
-    ["pi", false],
   ])("%s runs on a plan: %s", (harness, onPlan) => {
     expect(harnessRunsOnPlan(harness)).toBe(onPlan);
   });

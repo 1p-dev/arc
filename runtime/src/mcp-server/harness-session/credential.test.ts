@@ -10,14 +10,12 @@ import {
 
 const SESSION = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
 const STARTER = "agent:main:main";
-const URL = "http://127.0.0.1:18789/mcp";
 
 function mint(overrides: Partial<Parameters<typeof ensureHarnessSessionCredential>[0]> = {}) {
   return ensureHarnessSessionCredential({
     sessionKey: SESSION,
     starterSessionKey: STARTER,
     agent: "claude",
-    url: URL,
     ...overrides,
   });
 }
@@ -92,7 +90,6 @@ describe("a harness session's MCP credential", () => {
   it.each([
     ["another starter", { starterSessionKey: "agent:main:aa:other" }],
     ["another harness", { agent: "codex" }],
-    ["another address", { url: "http://127.0.0.1:9999/mcp" }],
   ])("is replaced when the session is bound to %s, and the old one dies in the same step", (_label, change) => {
     mint();
     const old = tokenOf();

@@ -56,26 +56,38 @@ export function renderCodexEndpointConfig(baseUrl: string, model?: string, catal
   ].join("\n");
 }
 
-/** Write the config; answers the Codex home to start Codex with. Throws when it cannot be written. */
-export async function installCodexEndpointHome(params: {
+/**
+ * The Codex home's files for a home at `home` on the machine Codex runs on: the catalogue first, then the config that
+ * names it by its path there.
+ */
+export async function codexEndpointFiles(params: {
   baseUrl: string;
   /** The models the endpoint serves the session, by the bare ids it serves them by, and the session's own. */
   models?: HarnessEndpointModels;
-  stateDir?: string;
+  home: string;
   /** Codex's bundled catalogue; the process's reading from the pinned codex-acp's Codex by default. */
   readBundled?: () => ReturnType<typeof readCodexBundledCatalogue>;
-}): Promise<string> {
+}): Promise<Record<string, string>> {
   const read = params.readBundled ?? readCodexBundledCatalogue;
   const bundled = params.models?.served.length ? await read() : undefined;
   const catalog = renderCodexModelCatalog(params.models, bundled);
-  const catalogPath = catalog ? path.join(codexEndpointHome(params.stateDir), CODEX_MODEL_CATALOG_FILE) : undefined;
+  const catalogPath = catalog ? path.posix.join(params.home, CODEX_MODEL_CATALOG_FILE) : undefined;
+  return {
+    ...(catalog ? { [CODEX_MODEL_CATALOG_FILE]: catalog } : {}),
+    "config.toml": renderCodexEndpointConfig(params.baseUrl, params.models?.main, catalogPath),
+  };
+}
+
+/** Write the config on this installation; answers the Codex home to start Codex with. Throws when it cannot be written. */
+export async function installCodexEndpointHome(params: {
+  baseUrl: string;
+  models?: HarnessEndpointModels;
+  stateDir?: string;
+  readBundled?: () => ReturnType<typeof readCodexBundledCatalogue>;
+}): Promise<string> {
   return await installEndpointHome({
     harness: "codex",
-    // The catalogue first: the config that names it is written after it.
-    files: {
-      ...(catalog ? { [CODEX_MODEL_CATALOG_FILE]: catalog } : {}),
-      "config.toml": renderCodexEndpointConfig(params.baseUrl, params.models?.main, catalogPath),
-    },
+    files: await codexEndpointFiles({ ...params, home: codexEndpointHome(params.stateDir) }),
     ...(params.stateDir ? { stateDir: params.stateDir } : {}),
   });
 }

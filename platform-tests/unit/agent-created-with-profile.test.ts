@@ -1126,7 +1126,7 @@ describe("an agent made with a harness block", () => {
     const operator = { creator: { kind: "operator" as const } };
     await createAs(operator, { agentId: "robin", name: "Robin", harness: { name: "claude" } });
     await createAs(operator, { agentId: "kite", name: "Kite", harness: { name: "kimi", account: "own" } });
-    await createAs(operator, { agentId: "pip", name: "Pip", harness: { name: "pi", account: "own" } });
+    await createAs(operator, { agentId: "otto", name: "Otto", harness: { name: "opencode", account: "own" } });
     const card = (agentId: string) => getContact(readAgentCardName(agentId)?.contactId ?? "");
     const digests: string[] = [];
 
@@ -1137,9 +1137,9 @@ describe("an agent made with a harness block", () => {
       expect(card(agentId)?.avatarSource).toBe("platform");
       expect(agentCardPictureDigestOf(card(agentId)?.metadata)).toBe(digests.at(-1));
     }
-    // Pi has no logo: its agent starts with the face any new agent gets.
-    expect(readAgentCardName("pip")?.avatarRef).toMatch(/^\/__avatars__\/shared\//);
-    expect(digests).not.toContain(agentCardPictureDigestOf(card("pip")?.metadata));
+    // OpenCode has no logo: its agent starts with the face any new agent gets.
+    expect(readAgentCardName("otto")?.avatarRef).toMatch(/^\/__avatars__\/shared\//);
+    expect(digests).not.toContain(agentCardPictureDigestOf(card("otto")?.metadata));
   });
 
   // Hostile: an agent creator with no session and no turn to judge is refused.

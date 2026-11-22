@@ -1,8 +1,10 @@
 // A harness agent's session on a computer paired through Sidekick (plan `harness-agents`, decisions 10, 11, 14 and
-// 17), run through Arc's client against the stand-in adapter, with a transport that stands in for the Sidekick
-// stream: it starts the adapter here and holds its key files in a folder of the test's.
+// 17; lane L), run through Arc's client against the stand-in adapter, with a transport that stands in for the Sidekick
+// stream: it starts the adapter here, holds its key files in a folder of the test's, and serves a relay socket as
+// Sidekick does, greeting each connection and handing its bytes to the relay's server.
 
 import fs from "node:fs";
+import { connect, createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,15 +13,16 @@ import type { HarnessComputerFacts } from "../../agents/harness-permissions/inde
 import {
   CLAUDE_HARNESS,
   CODEX_HARNESS,
+  HARNESS_ARC_MCP_RELAY_ENV,
   type HarnessDefinition,
   KIMI_HARNESS,
   OPENCODE_HARNESS,
-  PI_HARNESS,
 } from "../../canon/harnesses/index.js";
 import {
   ensureHarnessSessionCredential,
   resetHarnessSessionCredentialsForTests,
 } from "../../mcp-server/harness-session/credential.js";
+import type { HarnessMcpAnswer } from "../../mcp-server/harness-session/in-process.js";
 import {
   holdHarnessSessionKey,
   recordHarnessSessionRoute,
@@ -27,6 +30,7 @@ import {
 } from "../../seat-keys/harness-session-registry.js";
 import { hasHarnessKeyFileSink, resetHarnessKeyFileSinksForTests } from "../../vault/harness-key-files-remote.js";
 import type { AcpRuntimeComputer, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
+import type { ArcMcpRelayDeps } from "./arc-mcp-relay.js";
 import { ArcHarnessRuntime } from "./runtime.js";
 import { LocalProcessTransport } from "./transport-local.js";
 import type { AcpLaunch, AcpTransport } from "./transport.js";
@@ -44,6 +48,19 @@ let home: string;
 let runtime: ArcHarnessRuntime;
 let facts: HarnessComputerFacts;
 const launches: Array<{ where: "computer" | "here"; launch: AcpLaunch }> = [];
+const relaySockets: Array<ReturnType<typeof createServer>> = [];
+/** Each line Arc's relay answered for a bridged session there, by the session it answered as. */
+const answeredAs: string[] = [];
+const relayDeps: ArcMcpRelayDeps = {
+  catalogue: async () => ({ protocolVersion: "2025-06-18", capabilities: {}, tools: [{ name: "context_search" }] }),
+  answer: (async (params: { sessionKey: string; message: { id?: unknown } }): Promise<HarnessMcpAnswer> => {
+    answeredAs.push(params.sessionKey);
+    return {
+      kind: "answer",
+      message: { jsonrpc: "2.0", id: params.message.id as number, result: { as: params.sessionKey } },
+    };
+  }) as ArcMcpRelayDeps["answer"],
+};
 const relay = vi.fn(async (_params: { sessionKey: string }) => ({ result: { tools: [{ name: "manager_respond" }] } }));
 
 type Logged = { pid: number; method: string; params: Record<string, unknown> };
@@ -53,14 +70,40 @@ function logged(method: string): Logged[] {
   return lines.map((line) => JSON.parse(line) as Logged).filter((entry) => entry.method === method);
 }
 
+/** Serves a relay socket as Sidekick does: in a folder of its own, the greeting first, each connection's bytes to `serve`. */
+async function standInRelay(relay: NonNullable<AcpLaunch["relay"]>): Promise<string> {
+  const folder = fs.mkdtempSync(path.join(dir, "sidekick-relay-"));
+  const socketPath = path.join(folder, "s");
+  const server = createServer((socket) => {
+    socket.on("error", () => {});
+    socket.write(relay.greeting);
+    const handler = relay.serve({
+      write: async (data) => {
+        socket.write(data);
+      },
+      close: () => socket.destroy(),
+    });
+    socket.on("data", (chunk: Buffer) => handler.onData(chunk));
+    socket.once("close", () => handler.onClosed());
+  });
+  await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+  relaySockets.push(server);
+  return socketPath;
+}
+
 function recording(where: "computer" | "here", inner: AcpTransport, keys?: string): AcpTransport {
   return {
     open: async (launch) => {
       launches.push({ where, launch });
-      const channel = await inner.open(launch);
+      const relayPath = launch.relay ? await standInRelay(launch.relay) : undefined;
+      const { relay: _relay, ...started } = launch;
+      const channel = await inner.open(
+        relayPath && launch.relay ? { ...started, env: { ...started.env, [launch.relay.env]: relayPath } } : started,
+      );
       return keys
         ? {
             ...channel,
+            ...(relayPath ? { relayPath } : {}),
             keyFiles: {
               putKey: async (name, data) => {
                 fs.writeFileSync(path.join(keys, name), data, { mode: 0o600 });
@@ -108,7 +151,8 @@ beforeEach(() => {
   fs.mkdirSync(keys);
   launches.length = 0;
   relay.mockClear();
-  facts = { connected: true, platform: "linux", displayName: "Sam's server" };
+  facts = { connected: true, platform: "linux", displayName: "Sam's server", relay: true };
+  answeredAs.length = 0;
   resetHarnessSessionKeysForTests();
   resetHarnessSessionCredentialsForTests();
   resetHarnessKeyFileSinksForTests();
@@ -120,7 +164,6 @@ beforeEach(() => {
         codex: CODEX_HARNESS,
         kimi: KIMI_HARNESS,
         opencode: OPENCODE_HARNESS,
-        pi: PI_HARNESS,
       }[agent ?? ""];
       return definition ? fake(definition) : undefined;
     },
@@ -133,13 +176,26 @@ beforeEach(() => {
       facts: () => facts,
       publicEndpoints: () => PUBLIC,
       ensureHome: async () => home,
+      // Arc's folders for harnesses on the computer, beside the agents' own.
+      writeFolder: async ({ harness, folder, files }) => {
+        const target = path.join(dir, "computer-home", ".player-one", "harnesses", harness, ...folder.split("/"));
+        fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+        for (const [name, content] of Object.entries(files)) {
+          fs.writeFileSync(path.join(target, name), content, { mode: 0o600 });
+        }
+        return target;
+      },
     },
     relayMcp: relay,
+    relayDeps,
   });
 });
 
 afterEach(async () => {
   await runtime.stop();
+  for (const server of relaySockets.splice(0)) {
+    server.close();
+  }
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -163,7 +219,7 @@ describe("a harness agent's session on its paired computer", () => {
 
   it("serves Arc's MCP inside the ACP connection, with no bridge and no credential sent to the computer", async () => {
     const sessionKey = "agent:robin:acp:mcp";
-    ensureHarnessSessionCredential({ sessionKey, agent: "claude", url: "http://127.0.0.1:18789/mcp" });
+    ensureHarnessSessionCredential({ sessionKey, agent: "claude" });
     const handle = await onComputer(sessionKey);
     const events = await turn(handle, "#mcp");
     expect(events).toContainEqual(
@@ -178,30 +234,68 @@ describe("a harness agent's session on its paired computer", () => {
 
   it("answers an MCP request for a server id the session was not given as unavailable", async () => {
     const sessionKey = "agent:robin:acp:forged";
-    ensureHarnessSessionCredential({ sessionKey, agent: "claude", url: "http://127.0.0.1:18789/mcp" });
+    ensureHarnessSessionCredential({ sessionKey, agent: "claude" });
     const events = await turn(await onComputer(sessionKey), "#mcp-forged");
     const answer = events.find((event) => event.type === "text_delta" && event.text.startsWith("mcp "));
     expect((answer as { text: string }).text).toContain("-33001");
     expect(relay).not.toHaveBeenCalled();
   });
 
-  // Decision 11: no key that opens Arc's tools may sit on a computer, so a harness that cannot take the MCP inside its
-  // ACP connection gets none there, and its credential never leaves the gateway.
-  it("gives Codex, Kimi Code, OpenCode and Pi no Arc MCP there, and sends no credential to the computer", async () => {
-    for (const agent of ["codex", "kimi", "opencode", "pi"]) {
+  // Frank, 21 Nov 2026: "they should ALL be working the same way or they're not working". A harness that cannot take
+  // the MCP inside its ACP connection takes it through its stream's relay socket there; no credential goes with it.
+  it("gives Codex, Kimi Code and OpenCode Arc's MCP there through the stream's relay, answered as each session", async () => {
+    for (const agent of ["codex", "kimi", "opencode"]) {
       const sessionKey = `agent:${agent}:acp:on-computer`;
-      ensureHarnessSessionCredential({ sessionKey, agent, url: "http://127.0.0.1:18789/mcp" });
+      ensureHarnessSessionCredential({ sessionKey, agent });
       const handle = await onComputer(sessionKey, { ...SAMS, reach: "computer" }, agent);
       expect((await turn(handle, "hello")).at(-1), agent).toEqual({ type: "done", stopReason: "end_turn" });
-      expect(runtime.sessionHasPlayerOneMcp({ handle }), agent).toBe(false);
-      const servers = logged("session/new").at(-1)?.params.mcpServers as Array<{ name: string }>;
-      expect(
-        servers.map((server) => server.name),
-        agent,
-      ).not.toContain("player-one");
+      expect(runtime.sessionHasPlayerOneMcp({ handle }), agent).toBe(true);
+      const launch = launches.filter((entry) => entry.where === "computer").at(-1)?.launch;
+      // The stream asked Sidekick for the relay, greeting with this session's catalogue, Unix sessions not required yet.
+      expect(launch?.relay?.env, agent).toBe(HARNESS_ARC_MCP_RELAY_ENV);
+      expect(JSON.parse(Buffer.from(launch?.relay?.greeting ?? []).toString()), agent).toMatchObject({
+        tools: [{ name: "context_search" }],
+      });
+      const servers = logged("session/new").at(-1)?.params.mcpServers as Array<{
+        name: string;
+        command: string;
+        env: Array<{ name: string; value: string }>;
+      }>;
+      const bridge = servers.find((server) => server.name === "player-one");
+      // On the computer it is the Node on that account's path, with the relay's socket there.
+      expect(bridge?.command, agent).toBe("node");
+      const socketPath = bridge?.env.find((variable) => variable.name === HARNESS_ARC_MCP_RELAY_ENV)?.value ?? "";
+      expect(path.basename(path.dirname(socketPath)), agent).toMatch(/^sidekick-relay-/u);
+      await new Promise<void>((resolve, reject) => {
+        const client = connect(socketPath);
+        let text = "";
+        client.on("connect", () => client.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" })}\n`));
+        client.on("data", (chunk) => {
+          text += String(chunk);
+          if (text.split("\n").filter(Boolean).length >= 2) {
+            client.destroy();
+            resolve();
+          }
+        });
+        client.on("error", reject);
+      });
     }
+    expect(answeredAs).toEqual([
+      "agent:codex:acp:on-computer",
+      "agent:kimi:acp:on-computer",
+      "agent:opencode:acp:on-computer",
+    ]);
     expect(fs.readFileSync(logPath, "utf8")).not.toMatch(/eh_[A-Za-z0-9_-]{20,}/u);
-    expect(JSON.stringify(launches)).not.toMatch(/eh_[A-Za-z0-9_-]{20,}|P1_ARC_MCP_AUTH_FILE|p1mcp-/u);
+    expect(JSON.stringify(launches)).not.toMatch(/eh_[A-Za-z0-9_-]{20,}|p1mcp-/u);
+  });
+
+  it("refuses a bridged harness, before starting anything, on a computer whose Sidekick carries no relay", async () => {
+    facts = { ...facts, relay: false };
+    const sessionKey = "agent:codex:acp:old-sidekick";
+    ensureHarnessSessionCredential({ sessionKey, agent: "codex" });
+    const handle = await onComputer(sessionKey, { ...SAMS, reach: "computer" }, "codex");
+    await expect(turn(handle, "hello")).rejects.toThrow(/Update Sidekick/u);
+    expect(launches).toEqual([]);
   });
 
   it("calls the models at this installation's public address, with the session's own key", async () => {
@@ -252,8 +346,10 @@ describe("a harness agent's session on its paired computer", () => {
     expect(launches).toEqual([]);
   });
 
-  it("refuses a harness that reads Arc's endpoint from a home Arc writes on this installation", async () => {
-    const sessionKey = "agent:robin:acp:codex";
+  // Frank, 21 Nov 2026: Arc's account works the same everywhere. A routed Codex reads Arc's endpoint from a settings home
+  // Arc writes, which on a computer is in Arc's folder there; its key stays in the process's environment.
+  it("writes a routed harness's settings home in Arc's folder on the computer and points it there", async () => {
+    const sessionKey = "agent:codex:acp:routed-there";
     recordHarnessSessionRoute(sessionKey, true);
     holdHarnessSessionKey({
       keyId: "k2",
@@ -262,8 +358,17 @@ describe("a harness agent's session on its paired computer", () => {
       access: { token: ENDPOINT_KEY, endpoints: { openai: "http://127.0.0.1:9/proxy/openai/v1" } }, // secret-scan-ok: the fixture above
     });
     const handle = await onComputer(sessionKey, { ...SAMS, reach: "computer" }, "codex");
-    await expect(turn(handle, "hello")).rejects.toThrow(/settings home/u);
-    expect(launches.filter((entry) => entry.where === "computer").map((entry) => entry.launch.command)).toEqual([]);
+    expect((await turn(handle, "hello")).at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    const settingsHome = path.join(dir, "computer-home", ".player-one", "harnesses", "codex", "arc-endpoint");
+    const config = fs.readFileSync(path.join(settingsHome, "config.toml"), "utf8");
+    // The computer calls this installation's public address, with the key in the variable the config names.
+    expect(config).toContain(`base_url = "${PUBLIC.openai}"`);
+    expect(config).not.toContain(ENDPOINT_KEY);
+    const launch = launches.filter((entry) => entry.where === "computer").at(-1)?.launch;
+    expect(launch?.env.CODEX_HOME).toBe(settingsHome);
+    expect(launch?.env.P1_SEAT_KEY).toBe(ENDPOINT_KEY);
+    // Nothing of this installation's state dir is named there.
+    expect(JSON.stringify(launch?.env)).not.toContain(path.join(dir, "state"));
   });
 
   // Security review of arc/ha-int 60122f12a3, H3: approve-all answered a folder session's way out of its folder.

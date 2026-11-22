@@ -1,130 +1,132 @@
 /**
- * How Arc's own MCP reaches a harness session (plan `harness-agents`, decision 12): the one place that reads the
- * harness definition's route (`mcp.arcMcp`, `canon/harnesses/types.ts`) and gives the session what that route needs,
- * with the session's `eh_` credential, which never goes on a command line, into a log or to a paired computer.
+ * How Arc's own MCP reaches a harness session (plan `harness-agents`, decision 12; lane L): the one place that reads
+ * the harness definition's route (`mcp.arcMcp`, `canon/harnesses/types.ts`) and gives the session what that route
+ * needs. Every harness has it, on this installation and on a paired computer alike (Frank, 21 Nov 2026), and the
+ * session's `eh_` credential never leaves the gateway: each route hands the gateway MCP messages, which it answers in
+ * its own process (`mcp-server/harness-session/in-process.ts`).
  *
- * - `over-acp` (Claude Code): inside the ACP connection (`arc-mcp-over-acp.ts`); no credential leaves the gateway.
- * - `stdio-bridge` (Codex, Kimi Code): a stdio server the harness starts, the bridge (`harness-mcp-bridge.mjs`),
- *   named with its socket and the loopback address only (`mcp-credential-socket.ts` says why). Before the session
- *   opens, the gateway asks the route for the session's catalogue with its own credential (`arc-mcp-catalogue.ts`) and
- *   the socket hands it over beside the credential, so the bridge answers `initialize` and the first `tools/list` at
- *   once: Kimi Code gives its model only the tools it has when a session opens. The socket hands the credential to any
- *   process of the gateway's user that connects (security review of `arc/ha-int` 60122f12a3, L11), which is why a
- *   harness that can take MCP over ACP never gets the bridge.
- * - `http` (OpenCode): an HTTP server in `session/new`, at the gateway's loopback `/mcp`, the credential in its
- *   `Authorization` header. Its adapter process is the session's own, so no other session's process holds it.
- * - `settings-home` (Pi): its adapter ignores `session/new`'s servers, so the entry is in the `mcp.json` of the agent
- *   folder Arc gives a routed session (`agents/harnesses/pi-endpoint-home.ts`), and the session's variable names an
- *   owner-only file holding the header (`mcp-credential-file.ts`). A session on Pi's own login gets none.
+ * - `over-acp` (Claude Code): inside the ACP connection (`arc-mcp-over-acp.ts`).
+ * - `stdio-bridge` (every other harness): Arc's bridge (`arc-mcp-bridge-script.ts`), a fixed Node script the harness
+ *   starts, whose upstream is a Unix socket named by `HARNESS_ARC_MCP_RELAY_ENV`, served by the session's relay
+ *   (`arc-mcp-relay.ts`): the gateway's own socket here (`arc-mcp-relay-socket.ts`), Sidekick's on a paired computer,
+ *   asked for through the session's stream (`relay` here, `AcpLaunch.relay`). Before the session opens the relay asks
+ *   for the session's catalogue, which every connection is greeted with, so the bridge answers `initialize` and the
+ *   first `tools/list` at once (Kimi Code fixes its model's tools as a session opens). The bridge goes in the
+ *   session's `session/new`, with the socket's path in its entry; for a harness that refuses stdio servers there and
+ *   takes them at launch (`mcp.launchFlag`, GitHub Copilot CLI), it goes on the adapter's command line instead, with
+ *   no environment of its own: the harness hands its own environment to the servers it starts (Copilot CLI 1.0.114,
+ *   seen), which carries the socket's path here and on a paired computer alike, where it is known only once the
+ *   process has started.
  *
- * On a paired computer only `over-acp` reaches a session (decision 11). A session without a credential (a gateway
- * serving TLS, a harness Arc does not connect) gets none, and so does one whose credential names an address that is
- * not this machine's loopback: `/mcp` takes an `eh_` credential only from there.
+ * A session without a credential (a harness Arc does not connect) gets none.
  */
 
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { harnessArcMcpReaches, isLoopbackMcpUrl } from "../../agents/harness-permissions/index.js";
-import { HARNESS_ARC_MCP_AUTH_FILE_ENV, type HarnessDefinition } from "../../canon/harnesses/index.js";
+import { HARNESS_ARC_MCP_RELAY_ENV, type HarnessDefinition } from "../../canon/harnesses/index.js";
 import { readHarnessSessionMcpAccess } from "../../mcp-server/harness-session/credential.js";
 import type { AcpRuntimeMcpServer } from "../runtime/types.js";
-import { type ArcMcpCatalogue, fetchArcMcpCatalogue } from "./arc-mcp-catalogue.js";
+import { arcMcpBridgeServer } from "./arc-mcp-bridge-script.js";
 import type { ArcMcpOverAcp } from "./arc-mcp-over-acp.js";
-import type { HarnessMcpCredentialFiles } from "./mcp-credential-file.js";
-import type { HarnessMcpCredentialSockets } from "./mcp-credential-socket.js";
+import type { ArcMcpRelaySockets } from "./arc-mcp-relay-socket.js";
+import { ArcMcpRelay, type ArcMcpRelayDeps } from "./arc-mcp-relay.js";
+import type { AcpLaunchRelay } from "./transport.js";
 
-/** The name the harness lists Arc's server under (its tools read `mcp__player-one__...` in Claude Code). */
-export const ARC_MCP_SERVER_NAME = "player-one";
+export { ARC_MCP_SERVER_NAME } from "./arc-mcp-bridge-script.js";
 
-const BRIDGE_FILE = "harness-mcp-bridge.mjs";
-
-/** What a session is given for Arc's MCP: servers for its `session/new`, and variables for its own process. */
-export type ArcMcpForSession = { servers: AcpRuntimeMcpServer[]; env: Record<string, string> };
-
-const NONE: ArcMcpForSession = { servers: [], env: {} };
+/** What a session is given for Arc's MCP. */
+export type ArcMcpForSession = {
+  /**
+   * Arc's MCP for the session's `session/new`, once the relay's socket is known: on a paired computer Sidekick makes it
+   * when the session's process starts, so it is known only then.
+   */
+  servers: (relayPath: string | undefined) => AcpRuntimeMcpServer[];
+  /** Variables for the session's own process. */
+  env: Record<string, string>;
+  /** On a paired computer: the relay the session's stream asks Sidekick for. */
+  relay?: AcpLaunchRelay;
+  /** For a harness that takes stdio servers only at launch (`mcp.launchFlag`): the arguments that add Arc's bridge. */
+  launchArgs?: string[];
+};
 
 /**
- * The bridge script: beside this module in the source tree, and beside the chunk this module is bundled into in a
- * build, where `scripts/copy-harness-client-launch-files.ts` puts it.
+ * Arc's bridge as the arguments of a harness's launch flag (`mcp.launchFlag`): its MCP config as JSON, with the bridge
+ * as a local server that takes the relay's socket from the harness's own environment. Nothing secret: the fixed script
+ * and the flag. Copilot CLI's `local` type, with every tool allowed.
  */
-export function harnessMcpBridgePath(moduleUrl: string = import.meta.url): string {
-  const dir = path.dirname(fileURLToPath(moduleUrl));
-  const candidates = [path.join(dir, BRIDGE_FILE), path.join(dir, "..", BRIDGE_FILE)];
-  return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
+export function arcMcpLaunchArgs(flag: string, onComputer: boolean): string[] {
+  const { name, command, args } = arcMcpBridgeServer({ relayPath: "", onComputer });
+  return [flag, JSON.stringify({ mcpServers: { [name]: { type: "local", command, args, tools: ["*"] } } })];
 }
 
-/** Where a session's credential lives while it runs: the bridge's sockets and the settings harnesses' files. */
+const NONE: ArcMcpForSession = { servers: () => [], env: {} };
+
+/** What holds each session's relay while it runs, and how it is reached. */
 export type ArcMcpHolders = {
-  sockets: HarnessMcpCredentialSockets;
-  files: HarnessMcpCredentialFiles;
-  bridgePath?: string;
-  /** How the bridge's catalogue is asked of the route; the route itself unless a test gives its own. */
-  catalogue?: (access: { url: string; token: string }) => Promise<ArcMcpCatalogue | undefined>;
+  sockets: ArcMcpRelaySockets;
+  relays: Map<string, ArcMcpRelay>;
+  /** How a relay answers and finds its catalogue; tests hand in their own. */
+  relayDeps?: ArcMcpRelayDeps;
 };
+
+/** The session's relay, made once and kept while the session runs. */
+export function arcMcpRelayOf(holders: ArcMcpHolders, sessionKey: string): ArcMcpRelay {
+  let relay = holders.relays.get(sessionKey);
+  if (!relay) {
+    relay = new ArcMcpRelay(sessionKey, holders.relayDeps);
+    holders.relays.set(sessionKey, relay);
+  }
+  return relay;
+}
+
+/** Ends the session's relay: every connection it serves, and its socket here. */
+export async function closeArcMcpRelay(holders: ArcMcpHolders, sessionKey: string): Promise<void> {
+  holders.relays.get(sessionKey)?.closeAll();
+  holders.relays.delete(sessionKey);
+  await holders.sockets.close(sessionKey);
+}
 
 export async function arcMcpFor(params: {
   sessionKey: string;
   definition: HarnessDefinition;
   /** The session runs on a paired computer. */
   onComputer: boolean;
-  /** The session runs on a settings home Arc writes (through Arc's endpoint), for a `settings-home` harness. */
-  onArcSettingsHome: boolean;
   /** Arc's MCP inside the session's ACP connection, for an `over-acp` harness. */
   overAcp: ArcMcpOverAcp | undefined;
   holders: ArcMcpHolders;
 }): Promise<ArcMcpForSession> {
   const { definition, sessionKey, holders } = params;
-  if (
-    !harnessArcMcpReaches(definition, { onComputer: params.onComputer, onArcSettingsHome: params.onArcSettingsHome })
-  ) {
+  if (definition.mcp.arcMcp === "over-acp") {
+    const servers = params.overAcp?.servers() ?? [];
+    return { servers: () => servers, env: {} };
+  }
+  if (!readHarnessSessionMcpAccess(sessionKey)) {
     return NONE;
   }
-  const route = definition.mcp.arcMcp;
-  if (route === "over-acp") {
-    return { servers: params.overAcp?.servers() ?? [], env: {} };
-  }
-  const access = readHarnessSessionMcpAccess(sessionKey);
-  if (!access || !isLoopbackMcpUrl(access.url)) {
-    return NONE;
-  }
-  if (route === "stdio-bridge") {
-    const socketPath = await holders.sockets.socketPath(sessionKey);
-    if (socketPath) {
-      await holders.sockets.prepare(sessionKey, access.token, () =>
-        (holders.catalogue ?? fetchArcMcpCatalogue)(access),
-      );
-    }
-    return socketPath
-      ? {
-          servers: [
-            {
-              name: ARC_MCP_SERVER_NAME,
-              command: process.execPath,
-              args: [holders.bridgePath ?? harnessMcpBridgePath(), socketPath, access.url],
-              env: [],
-            },
-          ],
-          env: {},
-        }
-      : NONE;
-  }
-  if (route === "http") {
+  const relay = arcMcpRelayOf(holders, sessionKey);
+  await relay.prepare();
+  const launchFlag = definition.mcp.launchFlag;
+  const launchArgs = launchFlag ? arcMcpLaunchArgs(launchFlag, params.onComputer) : undefined;
+  const servers = (relayPath: string | undefined): AcpRuntimeMcpServer[] =>
+    relayPath && !launchArgs ? [arcMcpBridgeServer({ relayPath, onComputer: params.onComputer })] : [];
+  if (params.onComputer) {
     return {
-      servers: [
-        {
-          type: "http",
-          name: ARC_MCP_SERVER_NAME,
-          url: access.url,
-          headers: [{ name: "Authorization", value: `Bearer ${access.token}` }], // secret-scan-ok: the session's own credential
-        },
-      ],
+      servers,
       env: {},
+      relay: {
+        env: HARNESS_ARC_MCP_RELAY_ENV,
+        greeting: relay.greeting(),
+        sameSession: definition.mcp.serversInSession === true,
+        serve: relay.serve,
+      },
+      ...(launchArgs ? { launchArgs } : {}),
     };
   }
-  if (route === "settings-home") {
-    const file = await holders.files.path(sessionKey);
-    return file ? { servers: [], env: { [HARNESS_ARC_MCP_AUTH_FILE_ENV]: file } } : NONE;
+  const socketPath = await holders.sockets.socketPath(relay);
+  if (!socketPath) {
+    return NONE;
   }
-  return NONE;
+  return {
+    servers: () => servers(socketPath),
+    env: { [HARNESS_ARC_MCP_RELAY_ENV]: socketPath },
+    ...(launchArgs ? { launchArgs } : {}),
+  };
 }
