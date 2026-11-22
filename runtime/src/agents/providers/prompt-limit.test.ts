@@ -32,8 +32,8 @@ describe("the prompt a GitHub Copilot row lets a client send", () => {
     for (const { id, row } of rows) {
       const tier = DEFAULT_TIER_PROMPT_LIMIT[id];
       expect(tier, `${id} has no recorded default-tier prompt limit`).toBeDefined();
-      expect(row.contextWindow, id).toBeLessThanOrEqual(tier!);
-      expect(promptTokenLimit("github-copilot", row), id).toBeLessThanOrEqual(tier!);
+      expect(row.contextWindow, id).toBeLessThanOrEqual(tier);
+      expect(promptTokenLimit("github-copilot", row), id).toBeLessThanOrEqual(tier);
     }
   });
 
