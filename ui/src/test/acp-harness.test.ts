@@ -38,13 +38,15 @@ describe("acp harness identity mapping", () => {
     expect(acpHarnessDisplayName("kimi")).toBe("Kimi Code");
     expect(acpHarnessDisplayName("opencode")).toBe("OpenCode");
     expect(acpHarnessDisplayName("pi")).toBe("Pi");
+    expect(acpHarnessDisplayName("copilot")).toBe("GitHub Copilot CLI");
     expect(acpHarnessDisplayName("some-future-harness")).toBe("some-future-harness");
   });
 
   it("maps harnesses with bundled brand marks and leaves the rest without", () => {
     expect(acpHarnessAvatarUrl("claude")).toBe("/harness-logos/claude.svg");
     expect(acpHarnessAvatarUrl("codex")).toBe("/harness-logos/codex.svg");
-    expect(acpHarnessAvatarUrl("gemini")).toBe("/google-logo.png");
+    expect(acpHarnessAvatarUrl("gemini")).toBe("/harness-logos/gemini.svg");
+    expect(acpHarnessAvatarUrl("copilot")).toBe("/harness-logos/copilot.svg");
     expect(acpHarnessAvatarUrl("kimi")).toBe("/provider-logos/kimi.svg");
     expect(acpHarnessAvatarUrl("opencode")).toBeUndefined();
     expect(acpHarnessAvatarUrl("pi")).toBeUndefined();

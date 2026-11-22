@@ -12,10 +12,11 @@ import { harnessOfAgent } from "@/lib/harness-agents";
 const ACP_HARNESS_INFO: Record<string, { displayName: string; avatarUrl?: string }> = {
   claude: { displayName: "Claude Code", avatarUrl: "/harness-logos/claude.svg" },
   codex: { displayName: "Codex", avatarUrl: "/harness-logos/codex.svg" },
-  gemini: { displayName: "Gemini CLI", avatarUrl: "/google-logo.png" },
+  gemini: { displayName: "Gemini CLI", avatarUrl: "/harness-logos/gemini.svg" },
   kimi: { displayName: "Kimi Code", avatarUrl: "/provider-logos/kimi.svg" },
   opencode: { displayName: "OpenCode" },
   pi: { displayName: "Pi" },
+  copilot: { displayName: "GitHub Copilot CLI", avatarUrl: "/harness-logos/copilot.svg" },
 };
 
 /** The agent a harness chat's key names: the harness itself, or a harness agent (`lib/harness-agents.ts`). */

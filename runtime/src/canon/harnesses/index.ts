@@ -7,6 +7,7 @@
  */
 import { CLAUDE_HARNESS } from "./claude.js";
 import { CODEX_HARNESS } from "./codex.js";
+import { COPILOT_HARNESS } from "./copilot.js";
 import { GEMINI_HARNESS } from "./gemini.js";
 import { KIMI_HARNESS } from "./kimi.js";
 import { OPENCODE_HARNESS } from "./opencode.js";
@@ -15,6 +16,7 @@ import { HARNESS_IDS, type HarnessDefinition, type HarnessId } from "./types.js"
 
 export { CLAUDE_HARNESS } from "./claude.js";
 export { CODEX_ACP_EFFORT_CONFIG_ID, CODEX_ACP_VERSION, CODEX_HARNESS } from "./codex.js";
+export { COPILOT_HARNESS } from "./copilot.js";
 export { GEMINI_HARNESS } from "./gemini.js";
 export { KIMI_HARNESS } from "./kimi.js";
 export { OPENCODE_HARNESS } from "./opencode.js";
@@ -44,6 +46,7 @@ const DEFINITIONS = {
   opencode: OPENCODE_HARNESS,
   pi: PI_HARNESS,
   gemini: GEMINI_HARNESS,
+  copilot: COPILOT_HARNESS,
 } as const satisfies Record<HarnessId, HarnessDefinition>;
 
 export const HARNESSES: Readonly<Record<HarnessId, HarnessDefinition>> = DEFINITIONS;

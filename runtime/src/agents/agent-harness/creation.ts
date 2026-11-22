@@ -7,8 +7,9 @@
  * WHAT A CREATOR MAY MAKE stays within D-4a22cbaa105a: the harness profile's
  * tools are the worker group's less what the harness does itself
  * (`agent-profiles/table.ts`), and the block adds no tool, skill or profile.
- * Claude Code and Codex only, for now: the other harnesses are verified first
- * (decision 23), and Gemini CLI stays out until it can use Arc's endpoint.
+ * The harnesses `creatable.ts` names, each verified before it joined
+ * (decision 23). Gemini CLI, whose wire Arc's endpoint does not serve, runs on
+ * its own sign-in only: its account defaults to `own`, and `arc` is refused.
  *
  * WHO MAY MAKE ONE, and what an agent may not set, are the harness rules'
  * (`agents/harness-permissions/start.ts`, `harnessCreatorRefusal`, and
@@ -36,7 +37,7 @@ import {
   mcpServerNeedsSecret,
 } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
-import type { AgentHarnessRow } from "./store.js";
+import type { AgentHarnessAccount, AgentHarnessRow } from "./store.js";
 
 /** Who is making the agent: the operator on the page, or an agent in its turn (`harness-permissions`). */
 export type { HarnessCreator };
@@ -96,6 +97,14 @@ export function harnessHasReadOnly(harness: HarnessId): boolean {
   return harnessDefinition(harness).reach?.readOnly !== undefined;
 }
 
+/**
+ * The accounts a harness can run on, the first its default: Arc's own provider where Arc's endpoint serves its wire
+ * (its definition has an `endpoint`), and its own sign-in always (decision 7). Gemini CLI has its own sign-in only.
+ */
+export function harnessAccounts(harness: HarnessId): AgentHarnessAccount[] {
+  return harnessDefinition(harness).endpoint ? ["arc", "own"] : ["own"];
+}
+
 export type HarnessBlockContext = {
   creator: HarnessCreator;
   /** The one registry (`mcp.servers`), as `normalizeConfiguredMcpServers` reads it. */
@@ -132,11 +141,20 @@ export function parseHarnessBlock(
   if (isRefusal(machine)) {
     return machine;
   }
-  const account = block.account ?? "arc";
+  // A harness whose wire Arc's endpoint does not serve (Gemini CLI) runs on its own sign-in alone.
+  const accounts = harnessAccounts(harness);
+  const account = block.account ?? accounts[0];
   if (account !== "arc" && account !== "own") {
     return refuse(
       "invalid_harness",
       "harness.account is 'arc', Arc's own provider, or 'own', the harness's own login.",
+    );
+  }
+  if (!accounts.includes(account)) {
+    const name = harnessDefinition(harness).displayName;
+    return refuse(
+      "harness_account_unsupported",
+      `${name} runs only on its own sign-in, since Arc's endpoint does not serve its wire, so harness.account is 'own' for it.`,
     );
   }
   const reach = block.reach ?? "folder";

@@ -11,15 +11,16 @@
  */
 
 /** Every built-in harness, by its routing name, in the order the pages list them. */
-export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "pi", "gemini"] as const;
+export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "pi", "gemini", "copilot"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
 /**
  * How a harness signs in when its session does not go through Arc's endpoint: a canonical OAuth account of Arc's
- * projected into its on-disk login (`agents/claude-cli-provision.ts`), its own login in its own home, or an approved
- * Vault binding.
+ * projected into its on-disk login (`agents/claude-cli-provision.ts`), its own login in its own home, or a token from
+ * Arc's Vault in a variable of its session's own process (`vault-token`): the item the operator named for that
+ * harness's own login (`acp.logins.<id>`, `agents/harnesses/own-login.ts`).
  */
-export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "vault-binding"] as const;
+export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "vault-token"] as const;
 export type HarnessLoginKind = (typeof HARNESS_LOGIN_KINDS)[number];
 
 /** The surface of Arc's model endpoint a harness speaks to (a `PROTOCOL_PROXY_ENDPOINTS` id), and its wire there. */
@@ -98,8 +99,16 @@ export type HarnessReach = {
  *   (`mcp_servers.<server>.tools.<tool>.approval_mode = "approve"`), Codex's rule under an approval policy of never.
  * - `ignores-session-mcp-servers`: its adapter accepts `session/new`'s `mcpServers` and never hands them on; the
  *   harness reads MCP servers only from its own config (pi-acp 0.0.35 with Pi's `mcp.json`).
+ * - `refuses-session-stdio-servers`: its adapter refuses the stdio servers `session/new` names and takes only HTTP and
+ *   SSE ones there (Copilot CLI 1.0.114: "Rejecting non-http/sse MCP server … from client"); a stdio server reaches it
+ *   only at launch (`mcp.launchFlag`), where no secret may go, so an agent's own local server whose entry holds one is
+ *   left out with a notice.
  */
-export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by-name" | "ignores-session-mcp-servers";
+export type HarnessMcpQuirk =
+  | "scrubs-credential-env-names"
+  | "approves-tools-by-name"
+  | "ignores-session-mcp-servers"
+  | "refuses-session-stdio-servers";
 
 /**
  * How Arc's own MCP reaches a session of the harness (decision 12), with the session's `eh_` credential
@@ -234,6 +243,12 @@ export type HarnessDefinition = {
     stateFolder?: string;
     /** For a canonical-OAuth harness: the file in its home that Arc projects the account into. */
     credentialFile?: string;
+    /**
+     * For a `vault-token` harness: the variable it reads its own sign-in from (Copilot CLI's `COPILOT_GITHUB_TOKEN`,
+     * Gemini CLI's `GEMINI_API_KEY`), filled at each start from the Vault item `acp.logins.<id>` names. It goes only in
+     * the session's own process environment, so the harness runs a process per session (`acp.process`).
+     */
+    tokenEnv?: string;
   };
   /**
    * The provider whose accounts its own login draws on (`anthropic`, `openai-codex`). None for a harness with no
@@ -280,6 +295,13 @@ export type HarnessDefinition = {
     transports: readonly ("http" | "sse")[];
     /** Whether it takes an MCP server carried inside the ACP connection (`{ type: "acp" }`, decision 11). */
     overAcp: boolean;
+    /**
+     * The flag its adapter takes extra MCP servers in at launch, as JSON (`{ "mcpServers": { <name>: { type: "local",
+     * command, args, env, tools } } }`), for a harness that refuses stdio servers in `session/new`
+     * (`refuses-session-stdio-servers`): Arc's bridge goes there. Only a harness with a process per session has one, so
+     * the flag is the session's own; nothing secret goes in it, since any process on the machine reads a command line.
+     */
+    launchFlag?: string;
     quirks: readonly HarnessMcpQuirk[];
   };
   /** Where it reads Agent Skills, for the person's own harness: the user's folder and a project's. */

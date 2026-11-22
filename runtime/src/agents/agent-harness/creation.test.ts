@@ -124,6 +124,31 @@ describe("the harness block", () => {
     expect(await plan({ name })).toMatchObject({ ok: true, plan: { row: { harness: name, account: "arc" } } });
   });
 
+  // Frank, 22 Nov 2026: "yes". GitHub Copilot CLI runs on Arc's endpoint through its bring-your-own-key mode.
+  it("makes a harness agent on GitHub Copilot CLI, on Arc's account by default or on its own sign-in", async () => {
+    expect(await plan({ name: "copilot" })).toMatchObject({ ok: true, plan: { row: { harness: "copilot", account: "arc" } } });
+    expect(await plan({ name: "copilot", account: "own", readOnly: true })).toMatchObject({
+      ok: true,
+      plan: { row: { harness: "copilot", account: "own", readOnly: true } },
+    });
+  });
+
+  // Arc's endpoint does not serve Gemini's wire, so a Gemini CLI agent runs on its own sign-in, a Vault key, alone.
+  describe("a harness Arc's endpoint cannot serve", () => {
+    it("is made on its own sign-in when no account is named", async () => {
+      expect(await plan({ name: "gemini" })).toMatchObject({
+        ok: true,
+        plan: { row: { harness: "gemini", account: "own", model: null } },
+      });
+    });
+
+    it("is refused Arc's account, saying why", async () => {
+      const refused = await plan({ name: "gemini", account: "arc" });
+      expect(refused).toMatchObject({ ok: false, error: "harness_account_unsupported" });
+      expect(refused.ok ? "" : refused.message).toMatch(/Gemini CLI runs only on its own sign-in/u);
+    });
+  });
+
   // host.example.com, 21 Nov: a Pi agent made on Arc's account with no model was started on Pi's own login, and told to sign
   // Pi in. A harness with no family and no rule has no model to go through Arc on without one.
   describe("a harness that brings no model of its own, on Arc's account", () => {
@@ -182,7 +207,7 @@ describe("the harness block", () => {
   });
 
   it.each([
-    ["Gemini CLI, which cannot use Arc's endpoint", { name: "gemini" }, "unknown_harness"],
+    ["a harness Arc does not define", { name: "cursor" }, "unknown_harness"],
     ["no harness", { account: "arc" }, "unknown_harness"],
     [
       "a paired computer to run on, which the operator sets",

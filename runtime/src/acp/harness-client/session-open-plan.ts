@@ -12,6 +12,7 @@ import type { ComputerPlace, HarnessComputerSide } from "./computer-session.js";
 import { deliverHarnessSession, harnessNeedsOwnProcess } from "./delivery.js";
 import { harnessAdapterLaunch } from "./launch.js";
 import type { HarnessSessionPlan, LiveSessionDeps } from "./live-session.js";
+import { holdHarnessOwnLoginSecret } from "./own-login-secret.js";
 import { readHarnessSessionFacts } from "./session-facts.js";
 import type { AcpLaunch } from "./transport.js";
 
@@ -66,6 +67,13 @@ export async function prepareHarnessOpen(params: {
   if (computerSide) {
     refuseOnComputer(plan, deps, read);
   }
+  // On its own sign-in on this installation: its home in the state dir and, for a harness that signs in with a Vault
+  // token, that token in its own process (`agents/harnesses/own-login.ts`). On a paired computer it signs in there.
+  const ownLogin = read.routed || computerSide || !deps.ownLogin ? undefined : await deps.ownLogin(plan);
+  if (ownLogin && !ownLogin.ok) {
+    throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", ownLogin.reason);
+  }
+  holdHarnessOwnLoginSecret(plan.sessionKey, ownLogin?.token);
   // Arc's own MCP as the harness's route says, beside the servers the agent selected (`arc-mcp.ts`). On a computer only
   // the one inside the ACP connection reaches it.
   const arc = await deps.arcMcp({
@@ -79,6 +87,7 @@ export async function prepareHarnessOpen(params: {
     ...read.facts,
     env: {
       ...read.facts.env,
+      ...ownLogin?.env,
       ...arc.env,
       ...(passwordEnv && params.serverPassword ? { [passwordEnv]: params.serverPassword } : {}),
     },

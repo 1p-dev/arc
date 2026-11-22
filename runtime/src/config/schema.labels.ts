@@ -343,6 +343,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "acp.stream.tagVisibility": "ACP Stream Tag Visibility",
   "acp.runtime.ttlMinutes": "ACP Runtime TTL (minutes)",
   "acp.runtime.installCommand": "ACP Runtime Install Command",
+  "acp.logins": "ACP Harness Sign-in Tokens",
   models: "Models",
   "models.mode": "Model Catalog Mode",
   "models.providers": "Model Providers",

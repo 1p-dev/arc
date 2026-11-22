@@ -31,6 +31,10 @@
  *   broken; a remote server's headers are sent as values and pass.
  * - `approves-tools-by-name` (Codex): its tools run only once approved by
  *   name, which the client's permission answer does, not the server's form.
+ * - `refuses-session-stdio-servers` (GitHub Copilot CLI): its adapter refuses
+ *   a local server in `session/new` and takes one only on its command line,
+ *   where no filled value may go, so a local server is left out with a notice
+ *   rather than sent to be refused unseen; a remote server passes.
  *
  * A server this cannot give the harness (it needs a working folder, or signs
  * its requests with this instance's identity) is dropped with a notice too.
@@ -122,6 +126,9 @@ async function translate(selected: SelectedMcpServer, input: HarnessSessionMcpIn
   const { name, kind, server } = selected;
   const refused = (why: string): Translated => ({ ok: false, notice: `The MCP server ${name} was left out: ${why}.` });
   if (kind === "local") {
+    if (input.quirks.includes("refuses-session-stdio-servers")) {
+      return refused("its harness takes a local MCP server only on its command line, where no setting of the agent's goes; a remote server works");
+    }
     if (typeof server.cwd === "string" || typeof server.workingDirectory === "string") {
       return refused("it needs a working folder, which a harness's session cannot give a server");
     }

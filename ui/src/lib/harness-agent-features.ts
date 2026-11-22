@@ -51,6 +51,8 @@ export function harnessAgentControlPolicy(
 export type HarnessSettingChoices = {
   harnesses: string[];
   readOnly: Record<string, boolean>;
+  /** The accounts each harness can run on: Arc's only where Arc's endpoint serves its wire (Gemini CLI has its own only). */
+  accounts?: Record<string, Array<"arc" | "own">>;
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
   /** The computers paired through Sidekick it may run on, by their names in the machines list. */
   machines: string[];

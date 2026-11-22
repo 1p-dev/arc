@@ -22,6 +22,7 @@ import {
 } from "../../canon/exec-permission-modes.js";
 import { normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { HARNESS_LOGINS_CONFIG_KEY } from "../harnesses/own-login-ref.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
@@ -1062,6 +1063,16 @@ export function applyConfigOp(
       ok: false,
       error: "operator_only",
       message: `Refusing update_config: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL}.`,
+    };
+  }
+  // Which Vault item a harness signs in with is the operator's yes for its sessions to use it
+  // (`agents/harnesses/own-login-ref.ts`): only `harness_setup` in a turn the operator drives writes it.
+  if (section === "acp" && Object.keys(updates).some((key) => key.split(".")[0] === HARNESS_LOGINS_CONFIG_KEY)) {
+    return {
+      ok: false,
+      error: "operator_only",
+      message:
+        "Refusing update_config: the Vault item a harness signs in with (acp.logins) is the operator's to name, with harness_setup's loginToken in a turn they drive.",
     };
   }
 

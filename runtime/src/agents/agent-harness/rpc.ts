@@ -16,10 +16,10 @@ import { listMachines } from "../../machines/store.js";
 import { harnessChatModels } from "../harness-chat-model/chat-models.js";
 import { mcpServerNeedsSecret } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
-import { harnessHasReadOnly } from "./creation.js";
+import { harnessAccounts, harnessHasReadOnly } from "./creation.js";
 import { rosterHarnessOf } from "./execution-kind.js";
 import { type HarnessOfferedModels, harnessOfferedModels } from "./offered-models.js";
-import { getAgentHarness } from "./store.js";
+import { type AgentHarnessAccount, getAgentHarness } from "./store.js";
 import { defaultHarnessUpdateDeps } from "./update-deps.js";
 import { updateHarnessAgent } from "./update.js";
 
@@ -50,6 +50,8 @@ function readSessionKey(params: unknown): string {
 export type HarnessSettingChoices = {
   harnesses: string[];
   readOnly: Record<string, boolean>;
+  /** The accounts each harness can run on: Arc's only where Arc's endpoint serves its wire (`harnessAccounts`). */
+  accounts: Record<string, AgentHarnessAccount[]>;
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
   machines: string[];
 };
@@ -59,6 +61,7 @@ export function harnessSettingChoices(): HarnessSettingChoices {
   return {
     harnesses: [...CREATABLE_HARNESSES],
     readOnly: Object.fromEntries(HARNESS_IDS.map((id) => [id, harnessHasReadOnly(id)])),
+    accounts: Object.fromEntries(HARNESS_IDS.map((id) => [id, harnessAccounts(id)])),
     mcpServers: Object.entries(servers)
       .map(([name, server]) => ({ name, operatorOnly: mcpServerNeedsSecret(server) }))
       .toSorted((a, b) => a.name.localeCompare(b.name)),

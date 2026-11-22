@@ -27,4 +27,9 @@ export type HarnessBehaviour = {
   };
   /** Readies its own login, for a session that does not go through the endpoint. Must not throw. */
   ownLogin?: () => Promise<void>;
+  /**
+   * The variables a session on its own login is started with, beside its sign-in (`own-login.ts`): where its home is,
+   * for a harness whose home in the gateway user's home would not survive a redeploy. Holds no secret.
+   */
+  ownLoginEnvironment?: () => Record<string, string>;
 };

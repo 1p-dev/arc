@@ -58,6 +58,9 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
   useEffect(() => setDraft(JSON.parse(savedKey) as ModelDraft), [savedKey]);
 
   const offered = useMemo(() => offeredRefs(draft.account, choices), [draft.account, choices]);
+  // A harness Arc's endpoint does not serve (Gemini CLI) runs on its own sign-in alone: no choice to offer.
+  const accounts = choices?.accounts?.[harness.id];
+  const ownSignInOnly = accounts !== undefined && !accounts.includes("arc");
   const known = choices !== null;
   const label = (ref: string) => harnessModelLabel(ref, catalogue);
   const notOffered = (ref: string) => known && !offered.includes(ref);
@@ -112,20 +115,24 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
         <div className={ROW}>
           <span className="text-sm font-medium text-foreground">Account</span>
           <div className="space-y-1.5">
-            <SegmentedFilter
-              label="Account"
-              value={draft.account}
-              onChange={(account) => setDraft((current) => ({ ...current, account }))}
-              describedBy={accountHint}
-              options={[
-                { value: "arc", label: "Arc's accounts" },
-                { value: "own", label: "Its own sign-in" },
-              ]}
-            />
+            {ownSignInOnly ? null : (
+              <SegmentedFilter
+                label="Account"
+                value={draft.account}
+                onChange={(account) => setDraft((current) => ({ ...current, account }))}
+                describedBy={accountHint}
+                options={[
+                  { value: "arc", label: "Arc's accounts" },
+                  { value: "own", label: "Its own sign-in" },
+                ]}
+              />
+            )}
             <p id={accountHint} className="text-sm text-muted-foreground">
-              {draft.account === "arc"
-                ? `Its sessions go through Arc's own ${harness.displayName} accounts, or fail saying why. `
-                : `Its sessions use ${harness.displayName}'s own sign-in, even when Arc holds an account for it. `}
+              {ownSignInOnly
+                ? `Its own sign-in: Arc's accounts cannot serve ${harness.displayName}, so its sessions always use its own. `
+                : draft.account === "arc"
+                  ? `Its sessions go through Arc's own ${harness.displayName} accounts, or fail saying why. `
+                  : `Its sessions use ${harness.displayName}'s own sign-in, even when Arc holds an account for it. `}
               <Link to="/admin/harnesses" className="underline underline-offset-2 hover:text-foreground">
                 Manage accounts
               </Link>

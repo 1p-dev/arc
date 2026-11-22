@@ -15,8 +15,8 @@
  * (`syncHarnessAgentPicture`, from `registry/provision.ts`), and once to the
  * harness agents an instance had before this build
  * (`migrations/2026-11-21-harness-agent-pictures.ts`). A harness with no SVG
- * mark (Gemini CLI's is a small bitmap; OpenCode and Pi have none) gives its
- * agents the face any new agent gets.
+ * mark (OpenCode and Pi have none) gives its agents the face any new agent
+ * gets.
  *
  * THE MARKS ARE THE UI'S. The canon names each harness's mark by the path the
  * UI serves it at (`canon/harnesses`, `logo`), from `ui/public`. The runtime

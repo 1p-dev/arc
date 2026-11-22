@@ -45,4 +45,9 @@ export type AcpConfig = {
   maxConcurrentSessions?: number;
   stream?: AcpStreamConfig;
   runtime?: AcpRuntimeConfig;
+  /**
+   * By harness id, the Vault reference (`vault:{id}`) of the token a harness that signs in with one (`login.kind`
+   * `vault-token`) is given on its own sign-in (`agents/harnesses/own-login.ts`). Operator-only.
+   */
+  logins?: Record<string, string>;
 };
