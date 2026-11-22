@@ -116,6 +116,8 @@ type HarnessStartSubject = {
   machine: string | null;
   /** Its agent's default effort, which a start that names none starts on where its model takes it. */
   defaultEffort: string | null;
+  /** Its agent's default model was the operator's own choice, which stands as his yes for starts on it. */
+  defaultModelByOperator: boolean;
 };
 
 function readSubject(
@@ -141,6 +143,7 @@ function readSubject(
       start: cwd,
       machine: machine?.name ?? null,
       defaultEffort: row.effort,
+      defaultModelByOperator: row.model !== null && row.modelSetBy === "operator",
     },
   };
 }
@@ -322,7 +325,7 @@ export async function startHarnessTeammate(
  * the pin writer allows an agent's pin (one the one rule lets run by itself, or one the operator said yes to, a card or
  * the told start's grant), the effort one of the levels that model takes. A start that names no model is held to the
  * same rule for the model it will run, its agent's default, so a default an agent set never carries a model past the
- * operator's rules. A start that names no effort starts on its agent's default where the model takes it. The yes is
+ * operator's rules; a default the operator set himself is his standing yes for starts on it (`modelSetBy`). A start that names no effort starts on its agent's default where the model takes it. The yes is
  * spent here, before the start, so two starts at once cannot share it.
  */
 async function chooseStartSettings(
@@ -342,8 +345,9 @@ async function chooseStartSettings(
     ...(params.model ? { model: params.model } : {}),
     effort: params.effort || null,
     initiatedBy: "agent",
-    // The model it will run, named or the agent's default, meets the operator's rules either way (review M-1).
-    gateEffective: true,
+    // The model it will run meets the operator's rules either way (review M-1): a named one always, the agent's default
+    // unless the operator chose it himself, which stands as his yes for its starts (the ruling of 22 Nov 2026).
+    gateEffective: !params.subject.defaultModelByOperator,
     ...(deps.pinGate ? { gate: deps.pinGate } : {}),
   });
   if (choice.kind !== "chosen") {

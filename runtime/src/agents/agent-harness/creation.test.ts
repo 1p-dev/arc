@@ -312,6 +312,23 @@ describe("a harness agent's default model, given by an agent", () => {
     });
   });
 
+  it("is recorded as set by whoever made the agent, never by the block", async () => {
+    const byAgent = await plan({ name: "claude", model: "anthropic/model-a" }, AGENT);
+    expect(byAgent).toMatchObject({ ok: true, plan: { row: { model: "anthropic/model-a", modelSetBy: "agent" } } });
+    const byOperator = await plan({ name: "claude", model: "anthropic/model-a" }, OPERATOR);
+    expect(byOperator).toMatchObject({ ok: true, plan: { row: { modelSetBy: "operator" } } });
+    // One Arc found for a harness that brings none is its maker's; no default has no setter.
+    expect(await plan({ name: "opencode" }, AGENT)).toMatchObject({ ok: true, plan: { row: { modelSetBy: "agent" } } });
+    expect(await plan("claude", OPERATOR)).toMatchObject({
+      ok: true,
+      plan: { row: { model: null, modelSetBy: null } },
+    });
+    expect(await plan({ name: "claude", model: "anthropic/model-a", modelSetBy: "operator" }, AGENT)).toMatchObject({
+      ok: false,
+      error: "invalid_harness",
+    });
+  });
+
   it("is not gated when the operator gives it", async () => {
     expect(
       (await plan({ name: "claude", model: "anthropic/model-kept-out" }, OPERATOR, deps({ pinGate: kept }))).ok,
