@@ -15,7 +15,7 @@ import { VaultLeaseStore } from "./leases.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { maskableSecretValues } from "./maskable-values.js";
 import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
-import { isUserPromptCapturedVaultItem } from "./provenance.js";
+import { isUserPromptCapturedVaultItem, newlyNamedProvider } from "./provenance.js";
 import { accessRequestCanBill, isProviderApiKeyItem } from "./provider-key.js";
 import type { VaultItemReference } from "./references.js";
 import { matchesVaultSearchPattern, normalizeVaultSearchPattern } from "./search-pattern.js";
@@ -2340,6 +2340,11 @@ export class VaultService {
     }
     if (isUserPromptCapturedVaultItem(current.metadata) && !isUserPromptCapturedVaultItem(next)) {
       this.#deny(context, action, current.id, "capture_marker_required");
+    }
+    // Only the operator names or changes the provider an item is for (`newlyNamedProvider`). `oc_vault_manage` runs as
+    // the operator in the operator's own turn, so it holds the same rule itself.
+    if (newlyNamedProvider(current.metadata, next) && !isOperatorContext(context)) {
+      this.#deny(context, action, current.id, "provenance_provider_fixed");
     }
   }
 

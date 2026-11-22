@@ -103,3 +103,18 @@ export function removeVaultProvenanceSource(metadata: VaultItemMetadata, sourceI
     },
   };
 }
+
+/**
+ * The provider a metadata change would newly name for an item: one where it named none, or a different one. Undefined
+ * when the provider stays or is dropped, which only narrows.
+ *
+ * The provider an item names is what links it to that provider's account where only attributed items link (GitHub
+ * Copilot's `attributedKeysOnly`, `provider-credential-destination.ts`), so naming one is the operator's alone: an
+ * agent that could relabel a git token as a Copilot key could link it (re-review of lane O, B). Linking an item on
+ * Accounts names its provider after the destination check (`provider-credentials.ts`).
+ */
+export function newlyNamedProvider(before: VaultItemMetadata, after: VaultItemMetadata): string | undefined {
+  const named = before.provenance?.provider?.trim() || undefined;
+  const next = after.provenance?.provider?.trim() || undefined;
+  return next && next !== named ? next : undefined;
+}

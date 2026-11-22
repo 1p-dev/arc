@@ -18,6 +18,7 @@ import {
   scanPlayerOneConfigMigration,
   scanProviderEnvironmentMigration,
 } from "../../vault/migration/registry.js";
+import { newlyNamedProvider } from "../../vault/provenance.js";
 import { VaultReferenceCheckError } from "../../vault/references.js";
 import {
   getVaultRuntimeStatus,
@@ -325,6 +326,16 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           }
           if (!metadata) {
             return invalidRequest("metadata", "an object of item metadata fields");
+          }
+          // The service sees this tool as the operator, so it holds the operator-only rule on an item's provider
+          // itself: an agent never relabels an item for a provider (re-review of lane O, B).
+          const current = await service.getManagedItem(authorization, ref.id);
+          const named = newlyNamedProvider(current.metadata, metadata);
+          if (named) {
+            return errorResult("access_denied", {
+              field: "metadata.provenance.provider",
+              message: `The provider a Vault item is for is set when the operator connects it on Accounts, never by this tool, so it was not changed to ${named}. Nothing was changed.`,
+            });
           }
           const item = await service.updateItemMetadata(authorization, ref.id, metadata);
           return jsonResult({ ok: true, item: publicItem(item) });
