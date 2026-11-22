@@ -5,7 +5,10 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { recordChosenAgentProfile } from "../agents/agent-profiles/store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
-import { ensureHarnessSessionCredential, resetHarnessSessionCredentialsForTests } from "./harness-session/credential.js";
+import {
+  ensureHarnessSessionCredential,
+  resetHarnessSessionCredentialsForTests,
+} from "./harness-session/credential.js";
 import { connectHarnessSession } from "./harness-session/in-process.test-helpers.js";
 import { resetMcpRateLimitsForTests } from "./request-budget.js";
 
@@ -83,9 +86,13 @@ afterAll(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-async function listJson(client: Client): Promise<{ names: string[]; chars: number }> {
+async function listJson(client: Client): Promise<{ names: string[]; chars: number; each: string }> {
   const { tools } = await client.listTools();
-  return { names: tools.map((tool) => tool.name), chars: JSON.stringify(tools).length };
+  return {
+    names: tools.map((tool) => tool.name),
+    chars: JSON.stringify(tools).length,
+    each: tools.map((tool) => `${tool.name}=${JSON.stringify(tool).length}`).join(" "),
+  };
 }
 
 describe("a harness session's list, measured", () => {
@@ -94,7 +101,9 @@ describe("a harness session's list, measured", () => {
     const client = await connectHarnessSession(SESSION);
     const short = await listJson(client);
     const every = await client.callTool({ name: "tools_search", arguments: {} });
-    const names = ((every.structuredContent as { tools: Array<{ name: string }> }).tools ?? []).map((tool) => tool.name);
+    const names = ((every.structuredContent as { tools: Array<{ name: string }> }).tools ?? []).map(
+      (tool) => tool.name,
+    );
     for (let at = 0; at < names.length; at += 20) {
       await client.callTool({ name: "tools_load", arguments: { tools: names.slice(at, at + 20) } });
     }
@@ -103,10 +112,11 @@ describe("a harness session's list, measured", () => {
 
     if (process.env.HARNESS_LIST_SIZE_REPORT) {
       process.stdout.write(
-        `harness list size: short ${short.names.length} tools ${short.chars} chars; whole ${whole.names.length} tools ${whole.chars} chars\n`,
+        `harness list size: short ${short.names.length} tools ${short.chars} chars; whole ${whole.names.length} tools ${whole.chars} chars\nshort: ${short.each}\nwhole: ${whole.each}\n`,
       );
     }
-    expect(names.length).toBeGreaterThan(40);
+    // The standalone agent tools alone, without the plugins' (which a live instance adds): more than the short list.
+    expect(names.length).toBeGreaterThan(15);
     expect(short.names.length).toBeLessThan(12);
     expect(short.chars).toBeLessThan(SHORT_LIST_MAX_CHARS);
     expect(whole.names).toEqual(expect.arrayContaining(names));

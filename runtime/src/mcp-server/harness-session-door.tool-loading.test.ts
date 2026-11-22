@@ -7,7 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordChosenAgentProfile } from "../agents/agent-profiles/store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { MCP_BUDGET } from "./budget.js";
-import { ensureHarnessSessionCredential, resetHarnessSessionCredentialsForTests } from "./harness-session/credential.js";
+import {
+  ensureHarnessSessionCredential,
+  resetHarnessSessionCredentialsForTests,
+} from "./harness-session/credential.js";
 import { connectHarnessSession } from "./harness-session/in-process.test-helpers.js";
 import { resetMcpRateLimitsForTests } from "./request-budget.js";
 
@@ -121,7 +124,10 @@ vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
 
 vi.mock("./harness-session/standing.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./harness-session/standing.js")>()),
-  readHarnessSessionStanding: vi.fn((session: { sessionKey: string }) => ({ ok: true, displayName: session.sessionKey })),
+  readHarnessSessionStanding: vi.fn((session: { sessionKey: string }) => ({
+    ok: true,
+    displayName: session.sessionKey,
+  })),
 }));
 
 let directory = "";
@@ -197,7 +203,7 @@ describe("a harness session's short list", () => {
     const one = await call(client, "tools_search", { name: "agents_list" });
     await client.close();
 
-    const found = (all.structured?.tools as Array<{ name: string; listed: boolean }>).map((tool) => tool.name);
+    const found = ((all.structured?.tools ?? []) as Array<{ name: string; listed: boolean }>).map((tool) => tool.name);
     expect(found).toEqual(["agents_list", "save_memory", "teammate", "workspace_read_file"]);
     expect(one.structured).toMatchObject({ name: "agents_list", listed: false, inputSchema: { type: "object" } });
   });

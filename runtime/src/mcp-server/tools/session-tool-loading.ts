@@ -88,7 +88,11 @@ export function buildSessionToolLoadingTools(params: SessionToolLoadingParams): 
     description:
       "Find your agent's other Arc tools: only a few are in your tool list, and every other tool its policy allows is found here. Pass `query` (words for what you need) for a ranked list, `name` for one tool's whole description and arguments, or nothing for every tool with a one-line summary. Then tools_load it, or call it now with tools_call.",
     inputSchema: {
-      query: z.string().max(500).optional().describe("What you need, in a few words: 'memory', 'decision card', 'vault key'."),
+      query: z
+        .string()
+        .max(500)
+        .optional()
+        .describe("What you need, in a few words: 'memory', 'decision card', 'vault key'."),
       name: z.string().max(NAME_MAX).optional().describe("One tool's exact name, for its description and arguments."),
       limit: z.number().int().min(1).max(SEARCH_LIMIT.max).optional().describe("Most results for a query (10)."),
     },
@@ -115,7 +119,8 @@ export function buildSessionToolLoadingTools(params: SessionToolLoadingParams): 
         : [...universe].toSorted((a, b) => a.name.localeCompare(b.name));
       const tools = found.map((tool) => ({ name: tool.name, summary: summaryOf(tool), listed: shown.has(tool.name) }));
       const lines = tools.map(
-        (tool) => `- ${tool.name}${tool.listed ? " (in your tool list)" : ""}${tool.summary ? `: ${tool.summary}` : ""}`,
+        (tool) =>
+          `- ${tool.name}${tool.listed ? " (in your tool list)" : ""}${tool.summary ? `: ${tool.summary}` : ""}`,
       );
       return {
         text:
@@ -160,7 +165,8 @@ export function buildSessionToolLoadingTools(params: SessionToolLoadingParams): 
         return tool ? [{ name, description: tool.description, inputSchema: inputJsonSchemaOf(tool) }] : [];
       });
       const blocks = tools.map(
-        (tool) => `${tool.name}: ${tool.description}\nArguments (JSON Schema): ${JSON.stringify(tool.inputSchema ?? {})}`,
+        (tool) =>
+          `${tool.name}: ${tool.description}\nArguments (JSON Schema): ${JSON.stringify(tool.inputSchema ?? {})}`,
       );
       const one = names.length === 1;
       const head =
