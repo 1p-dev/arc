@@ -11,15 +11,11 @@
 import { HARNESS_EFFORT_CATEGORY } from "../../canon/harnesses/index.js";
 import type { ModelInitiatedBy, SessionEntry } from "../../config/sessions/types.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
-import {
-  type AgentNotRoutablePinRefusal,
-  formatNotRoutablePinRefusal,
-  resolveAgentNotRoutablePinRefusal,
-  spendAgentNotRoutablePinGrant,
-} from "../model-pin-approval.js";
+import type { AgentNotRoutablePinRefusal } from "../model-pin-approval.js";
 import { harnessChatEffortRefusal, sessionEffortOf } from "./chat-efforts.js";
 import { harnessChatModelRef, harnessChatModelRefusal } from "./chat-model-check.js";
 import type { HarnessChatModels } from "./chat-models.js";
+import { gateHarnessPin, type HarnessPinGate } from "./pin-gate.js";
 
 /** The session's own model, where the ACP control plane reads it; none puts it back on its harness's route. */
 function setSessionModel(entry: SessionEntry, ref: string | undefined): void {
@@ -46,22 +42,6 @@ function setSessionEffort(entry: SessionEntry, level: string | undefined): void 
   const runtimeOptions = Object.keys(nextExtras).length > 0 ? { ...rest, backendExtras: nextExtras } : rest;
   entry.acp = Object.keys(runtimeOptions).length > 0 ? { ...meta, runtimeOptions } : meta;
 }
-
-/**
- * How an agent's change meets the operator's rules on models kept out of automatic use, as the ordinary pin writer's
- * agent arms do (`gateway/sessions-patch.ts`, `agents/model-pin-approval.ts`): a harness on Arc's account bills like
- * any Arc chat, so it is not exempt. `refusal` asks before the write; `spend` uses the operator's one yes, if one is
- * needed, as the pin is written, so no grant outlives the pin it was given for.
- */
-export type HarnessPinGate = {
-  refusal: (ref: { provider: string; model: string }) => AgentNotRoutablePinRefusal | null;
-  spend: (ref: { provider: string; model: string }) => boolean;
-};
-
-const PIN_GATE: HarnessPinGate = {
-  refusal: resolveAgentNotRoutablePinRefusal,
-  spend: spendAgentNotRoutablePinGrant,
-};
 
 type Refused = { kind: "refused"; message: string } | { kind: "pin-refused"; refusal: AgentNotRoutablePinRefusal };
 
@@ -95,6 +75,8 @@ export function chooseHarnessChatSettings(params: {
   current?: string;
   initiatedBy?: ModelInitiatedBy;
   gate?: HarnessPinGate;
+  /** Gate the model the session will run, named or its agent's default: a start's, whose model nothing else checks. */
+  gateEffective?: boolean;
 }): HarnessChatChoice {
   const { models } = params;
   let ref: string | null | undefined;
@@ -107,8 +89,13 @@ export function chooseHarnessChatSettings(params: {
       return { kind: "refused", message: refusal };
     }
   }
-  // The model the chat runs once this change is written.
-  const runs = ref === null ? models.agentDefault : (ref ?? undefined);
+  // The model the chat runs once this change is written: the one it names, else the chat's own (set, and perhaps not
+  // yet applied, so a level is never checked against the model it is leaving; security review of lane I, L-1), else
+  // what its session runs now.
+  const runs =
+    ref === null
+      ? models.agentDefault
+      : (ref ?? (params.current && models.efforts?.[params.current] ? params.current : undefined));
   const modelMoves = ref !== undefined && (ref ?? models.agentDefault) !== params.current;
   let effort: string | null | undefined;
   if (typeof params.effort === "string") {
@@ -120,20 +107,14 @@ export function chooseHarnessChatSettings(params: {
   } else if (params.effort === null || (modelMoves && models.efforts)) {
     effort = defaultEffortFor(models, runs ?? models.running ?? models.agentDefault);
   }
-  if (typeof ref === "string" && params.initiatedBy === "agent") {
-    const slash = ref.indexOf("/");
-    const selection = { provider: ref.slice(0, slash), model: ref.slice(slash + 1) };
-    const gate = params.gate ?? PIN_GATE;
-    const pinRefusal = gate.refusal(selection);
+  // An agent's choice meets the operator's rules on models kept out of automatic use (`pin-gate.ts`): the model it
+  // names, or for a start (`gateEffective`) the model the session will run whether it names one or not, so a default
+  // never carries a model past them (security review of lane I, M-1). Spent only now, as the choice is written.
+  const gated = typeof ref === "string" ? ref : params.gateEffective ? models.agentDefault : undefined;
+  if (gated && params.initiatedBy === "agent") {
+    const pinRefusal = gateHarnessPin(gated, params.gate);
     if (pinRefusal) {
       return { kind: "pin-refused", refusal: pinRefusal };
-    }
-    // Spent only now the pin is going to be written; a grant another pin spent in between refuses this one.
-    if (!gate.spend(selection)) {
-      return {
-        kind: "pin-refused",
-        refusal: { kind: "MODEL_NOT_ROUTABLE", candidate: ref, message: formatNotRoutablePinRefusal(ref) },
-      };
     }
   }
   return {

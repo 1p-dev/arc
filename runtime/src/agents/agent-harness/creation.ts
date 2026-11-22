@@ -28,6 +28,7 @@ import { LOCAL_MACHINE_NAME, type MachineRecord } from "../../machines/types.js"
 import { planProfiledCreation, type ProfiledCreationPlan } from "../agent-profiles/creation.js";
 import { harnessDefaultEffortRefusal } from "../harness-chat-model/chat-efforts.js";
 import { HARNESS_MODEL_REF } from "../harness-chat-model/model-ref.js";
+import type { HarnessPinGate } from "../harness-chat-model/pin-gate.js";
 import {
   type HarnessCreator,
   type HarnessCreatorDeps,
@@ -37,6 +38,7 @@ import {
   mcpServerNeedsSecret,
 } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
+import { harnessDefaultModelPinRefusal } from "./default-model-gate.js";
 import type { AgentHarnessRow } from "./store.js";
 
 /** Who is making the agent: the operator on the page, or an agent in its turn (`harness-permissions`). */
@@ -61,6 +63,8 @@ export type HarnessCreationDeps = HarnessCreatorDeps & {
    * model is found, and such an agent whose harness brings none is refused.
    */
   arcDefaultModel?: (params: { harness: HarnessId; among: readonly string[] }) => Promise<HarnessArcDefaultModel>;
+  /** The operator's rules on models kept out of automatic use; the routing store's when left out (`pin-gate.ts`). */
+  pinGate?: HarnessPinGate;
 };
 
 const MAX_MODELS = 32;
@@ -337,6 +341,10 @@ export async function planHarnessCreation(
     if (refused) {
       return refused;
     }
+  }
+  const pinRefusal = harnessDefaultModelPinRefusal(creator, parsed.row.model, null, deps.pinGate, "created");
+  if (pinRefusal) {
+    return pinRefusal;
   }
   const row = await withArcDefaultModel(parsed.row, deps);
   if ("ok" in row) {

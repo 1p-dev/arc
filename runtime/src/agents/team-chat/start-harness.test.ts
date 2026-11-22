@@ -306,6 +306,26 @@ describe("the model and effort a harness is started on", () => {
     expect(second.deps.spawn).not.toHaveBeenCalled();
   });
 
+  // The security review of lane I, M-1, the reviewer's sequence: a harness agent's default is a model the operator
+  // keeps out of automatic use, and a start names no model. The start is held to the rule for the model it will run.
+  it("refuses a start that names no model when its agent's default is kept out of automatic use, and spends a yes once", async () => {
+    gate.routable = false;
+    const plain = setup();
+    const refused = await startHarnessTeammate(START, TURN, plain.deps);
+    expect(refused).toMatchObject({ status: "error" });
+    expect(refused.error).toContain("models(action=ask_pin");
+    expect(refused.error).toContain("Nothing was started.");
+    expect(plain.deps.spawn).not.toHaveBeenCalled();
+
+    gate.grant = true;
+    const granted = setup();
+    expect(await startHarnessTeammate(START, TURN, granted.deps)).toMatchObject({ status: "accepted" });
+    // One yes is one start.
+    const again = setup();
+    expect((await startHarnessTeammate(START, TURN, again.deps)).error).toContain("models(action=ask_pin");
+    expect(again.deps.spawn).not.toHaveBeenCalled();
+  });
+
   it("lands a named model and effort on the first session", async () => {
     const { deps, spawned } = setup();
     expect(await startHarnessTeammate({ ...START, model: OPUS, effort: "max" }, TURN, deps)).toMatchObject({

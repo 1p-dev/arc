@@ -53,6 +53,8 @@ function deps(rows: Record<string, AgentHarnessRow>, overrides: Partial<HarnessU
       ended.push(agentId);
       return 1;
     },
+    // Every model may run by itself, unless a test says the operator keeps it out of automatic use.
+    pinGate: { refusal: () => null, spend: () => true },
     ...overrides,
   };
   return { using, writes, announced, ended };
@@ -95,6 +97,30 @@ describe("the operator changing a harness agent's settings", () => {
     expect(same.announced).toEqual([]);
     const cleared = await change({ model: null }, OPERATOR, robin({ model: "anthropic/claude-opus-4-7" }));
     expect(cleared.result).toMatchObject({ ok: true, changed: ["model"], harness: { model: null } });
+  });
+
+  // The security review of lane I, M-1: an agent set a harness agent's default to a model the operator keeps out of
+  // automatic use, then started it naming none, and the worker ran on it with no card and no yes spent.
+  it("refuses an agent's default model the operator keeps out of automatic use, and spends their one yes once", async () => {
+    const MODEL = "anthropic/model-kept-out";
+    let grants = 0;
+    const pinGate = {
+      refusal: vi.fn(() => null),
+      spend: vi.fn(() => (grants > 0 ? (grants -= 1) >= 0 : false)),
+    };
+    const refused = await change({ model: MODEL }, AGENT, robin(), { pinGate });
+    expect(refused.result).toMatchObject({ ok: false, error: "model_not_routable" });
+    expect(!refused.result.ok && refused.result.message).toContain("Nothing was changed.");
+    expect(refused.writes).toEqual([]);
+    grants = 1;
+    const granted = await change({ model: MODEL }, AGENT, robin(), { pinGate });
+    expect(granted.result).toMatchObject({ ok: true, changed: ["model"], harness: { model: MODEL } });
+    // The operator's own choice is not gated, and keeping the default asks nothing.
+    const byOperator = await change({ model: MODEL }, OPERATOR, robin(), { pinGate });
+    expect(byOperator.result).toMatchObject({ ok: true });
+    const kept = await change({ readOnly: true }, AGENT, robin({ model: MODEL }), { pinGate });
+    expect(kept.result).toMatchObject({ ok: true });
+    expect(pinGate.spend).toHaveBeenCalledTimes(2);
   });
 
   // Frank, 22 Nov 2026: the agent's default effort, beside its default model.

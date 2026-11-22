@@ -1,0 +1,63 @@
+/**
+ * How an agent's choice of a harness's model meets the operator's rules on models kept out of automatic use, as the
+ * ordinary pin writer's agent arms do (`gateway/sessions-patch.ts`, `agents/model-pin-approval.ts`): a harness on
+ * Arc's account bills like any Arc chat, so it is not exempt. Every way an agent picks one passes it: a change of a
+ * chat's model (`write.ts`), a `teammate` start, named or on the agent's default (`team-chat/start-harness.ts`), and a
+ * harness agent's default model, at its making and on a change (`agent-harness/creation.ts`, `agent-harness/update.ts`).
+ * `refusal` asks before anything is written; `spend` uses the operator's one yes, if one is needed, as the choice is
+ * about to be written, so no grant outlives the choice it was given for, and two choices at once cannot share it.
+ */
+
+import {
+  type AgentNotRoutablePinRefusal,
+  formatNotRoutablePinRefusal,
+  resolveAgentNotRoutablePinRefusal,
+  spendAgentNotRoutablePinGrant,
+} from "../model-pin-approval.js";
+
+export type HarnessPinGate = {
+  refusal: (ref: { provider: string; model: string }) => AgentNotRoutablePinRefusal | null;
+  spend: (ref: { provider: string; model: string }) => boolean;
+};
+
+export const HARNESS_PIN_GATE: HarnessPinGate = {
+  refusal: resolveAgentNotRoutablePinRefusal,
+  spend: spendAgentNotRoutablePinGrant,
+};
+
+function selectionOf(ref: string): { provider: string; model: string } | undefined {
+  const slash = ref.indexOf("/");
+  return slash > 0 ? { provider: ref.slice(0, slash), model: ref.slice(slash + 1) } : undefined;
+}
+
+/** Why an agent may not choose `ref` (a `provider/model`), asked before anything is written; undefined when it may. */
+export function harnessPinRefusal(
+  ref: string,
+  gate: HarnessPinGate = HARNESS_PIN_GATE,
+): AgentNotRoutablePinRefusal | undefined {
+  const selection = selectionOf(ref);
+  return (selection && gate.refusal(selection)) || undefined;
+}
+
+/**
+ * The operator's one yes for `ref`, spent as the choice is written, when one is needed; the refusal when a grant it
+ * relied on was spent in between. Ask `harnessPinRefusal` first.
+ */
+export function spendHarnessPin(
+  ref: string,
+  gate: HarnessPinGate = HARNESS_PIN_GATE,
+): AgentNotRoutablePinRefusal | undefined {
+  const selection = selectionOf(ref);
+  if (!selection || gate.spend(selection)) {
+    return undefined;
+  }
+  return { kind: "MODEL_NOT_ROUTABLE", candidate: ref, message: formatNotRoutablePinRefusal(ref) };
+}
+
+/** Both, for a choice written at once: the refusal, else the spend's refusal, else undefined. */
+export function gateHarnessPin(
+  ref: string,
+  gate: HarnessPinGate = HARNESS_PIN_GATE,
+): AgentNotRoutablePinRefusal | undefined {
+  return harnessPinRefusal(ref, gate) ?? spendHarnessPin(ref, gate);
+}

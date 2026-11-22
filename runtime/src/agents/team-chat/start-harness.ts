@@ -6,7 +6,8 @@ import { isManagerRole } from "../../sessions/session-role.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
 import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
 import { harnessChatModels } from "../harness-chat-model/chat-models.js";
-import { chooseHarnessChatSettings, type HarnessPinGate } from "../harness-chat-model/write.js";
+import type { HarnessPinGate } from "../harness-chat-model/pin-gate.js";
+import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
 import { harnessTeammateStartRefusal, sessionMayStartHarness } from "../harness-permissions/index.js";
 import { isTurnFromInside } from "../pins/turn-from-inside.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
@@ -225,10 +226,9 @@ export async function startHarnessTeammate(
   const namedEffort = readText(args.effort);
   const label = readText(args.label);
   const start = async (): Promise<Answer> => {
-    const settings =
-      namedModel || namedEffort || subject.defaultEffort
-        ? await chooseStartSettings({ subject, cfg, model: namedModel, effort: namedEffort }, deps)
-        : { ok: true as const };
+    // Every start, a plain one included: the model it will run is checked whether it names one or runs the agent's
+    // default (security review of lane I, M-1).
+    const settings = await chooseStartSettings({ subject, cfg, model: namedModel, effort: namedEffort }, deps);
     if (!settings.ok) {
       return refuse(settings.error);
     }
@@ -299,9 +299,10 @@ export async function startHarnessTeammate(
  * The model and effort a harness agent's start names, checked as every change of its chats' is
  * (`chooseHarnessChatSettings`), against the list its new chat would offer: the model one of its list and allowed as
  * the pin writer allows an agent's pin (one the one rule lets run by itself, or one the operator said yes to, a card or
- * the told start's grant), the effort one of the levels that model takes. A start that names no effort starts on its
- * agent's default where the model takes it. The yes is spent here, before the start, so two starts at once cannot
- * share it.
+ * the told start's grant), the effort one of the levels that model takes. A start that names no model is held to the
+ * same rule for the model it will run, its agent's default, so a default an agent set never carries a model past the
+ * operator's rules. A start that names no effort starts on its agent's default where the model takes it. The yes is
+ * spent here, before the start, so two starts at once cannot share it.
  */
 async function chooseStartSettings(
   params: { subject: HarnessStartSubject; cfg: PlayerOneConfig; model: string; effort: string },
@@ -320,6 +321,8 @@ async function chooseStartSettings(
     ...(params.model ? { model: params.model } : {}),
     effort: params.effort || null,
     initiatedBy: "agent",
+    // The model it will run, named or the agent's default, meets the operator's rules either way (review M-1).
+    gateEffective: true,
     ...(deps.pinGate ? { gate: deps.pinGate } : {}),
   });
   if (choice.kind !== "chosen") {

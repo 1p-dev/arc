@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { HarnessChatModels } from "./chat-models.js";
-import { chooseHarnessChatSettings, type HarnessPinGate, writeHarnessChatModel } from "./write.js";
+import type { HarnessPinGate } from "./pin-gate.js";
+import { chooseHarnessChatSettings, writeHarnessChatModel } from "./write.js";
 
 /**
  * The one write of a harness chat's effort, beside its model: where the ACP control plane reads it, checked against the
@@ -64,6 +65,19 @@ describe("a harness chat's effort", () => {
     expect(outcome).toMatchObject({ kind: "refused" });
     expect(outcome.kind === "refused" && outcome.message).toContain("low, medium, high, max");
     expect(effortOf(next)).toBe("low");
+  });
+
+  // The security review of lane I, L-1: a bare level was checked against the model the session still ran, not the
+  // one the chat was set to and its next turn sends.
+  it("is checked against the model the chat is set to, not the one its session still runs", () => {
+    const setToB = chat("low");
+    setToB.acp = { ...setToB.acp!, runtimeOptions: { model: B } };
+    const outcome = writeHarnessChatModel({ next: setToB, models: { ...MODELS, running: A }, effort: "max" });
+    expect(outcome).toMatchObject({ kind: "refused" });
+    expect(outcome.kind === "refused" && outcome.message).toContain(`levels ${B} on Claude Code takes (low, high)`);
+    expect(writeHarnessChatModel({ next: setToB, models: { ...MODELS, running: A }, effort: "high" })).toMatchObject({
+      kind: "applied",
+    });
   });
 
   it("is checked against the new model when a change names both", () => {

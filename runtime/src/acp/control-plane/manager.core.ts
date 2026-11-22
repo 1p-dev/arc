@@ -2354,6 +2354,10 @@ export class AcpSessionManager {
     return await applyManagerRuntimeControls({
       ...params,
       getCachedRuntimeState: (sessionKey) => this.getCachedRuntimeState(sessionKey),
+      offeredEfforts: async () =>
+        await (
+          await import("./harness-efforts.runtime.js")
+        ).harnessTurnEffortLevels({ cfg: params.cfg, sessionKey: params.sessionKey, meta: params.meta }),
     });
   }
 
