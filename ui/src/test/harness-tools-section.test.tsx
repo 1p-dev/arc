@@ -74,6 +74,7 @@ describe("Advanced > Tools on a harness agent", () => {
     expect(arc).toBeChecked();
     expect(arc).toBeDisabled();
     expect(await screen.findByRole("switch", { name: "docs" })).not.toBeChecked();
+    expect(document.querySelector("[data-section-count]")).toHaveTextContent("0 of 2 MCP servers on");
     expect(screen.getByRole("switch", { name: "postgres" })).not.toBeChecked();
     expect(screen.getAllByRole("switch")).toHaveLength(3);
   });
@@ -130,6 +131,8 @@ describe("Advanced > Tools on a harness agent", () => {
     renderSection({ choices: { ...CHOICES, mcpServers: [] } });
 
     const line = await screen.findByText(/No other MCP servers are set up yet/);
+    // "0 of 0 MCP servers on" says nothing, so there is no count with no servers (seen on host.example.com).
+    expect(document.querySelector("[data-section-count]")).toBeNull();
     expect(within(line).getByRole("link", { name: "Admin › MCP" })).toHaveAttribute("href", "/admin/mcp");
     expect(screen.getAllByRole("switch")).toHaveLength(1);
   });

@@ -22,6 +22,9 @@ import { useHarnessChoices } from "./use-harness-choices";
 
 type ModelDraft = Pick<AgentHarness, "account" | "model" | "models">;
 
+/** One setting: its label above its control on a phone, beside it from `sm` up. */
+const ROW = "grid gap-1.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-6";
+
 const draftOf = (harness: AgentHarness): ModelDraft => ({
   account: harness.account,
   model: harness.model,
@@ -94,119 +97,127 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
       <SectionHeader
         headingId="agent-harness-model-heading"
         title="Model"
+        // Models chosen, or, with none chosen (which means any), how many the account offers: never "0 models it may use".
         count={
-          <SectionCount
-            value={draft.models.length}
-            label={draft.models.length === 1 ? "model it may use" : "models it may use"}
-          />
+          draft.models.length > 0 ? (
+            <SectionCount value={draft.models.length} label={draft.models.length === 1 ? "model it may use" : "models it may use"} />
+          ) : known ? (
+            <SectionCount value={offered.length} label={offered.length === 1 ? "model offered" : "models offered"} />
+          ) : undefined
         }
         description="What its chats run on. A chat can switch to any of the models it may use from its model picker."
       />
 
-      <div className="grid max-w-3xl gap-x-6 gap-y-5 sm:grid-cols-[10rem_minmax(0,1fr)]">
-        <span className="text-sm font-medium text-foreground">Account</span>
-        <div className="space-y-1.5">
-          <SegmentedFilter
-            label="Account"
-            value={draft.account}
-            onChange={(account) => setDraft((current) => ({ ...current, account }))}
-            describedBy={accountHint}
-            options={[
-              { value: "arc", label: "Arc's accounts" },
-              { value: "own", label: "Its own sign-in" },
-            ]}
-          />
-          <p id={accountHint} className="text-sm text-muted-foreground">
-            {draft.account === "arc"
-              ? `Its sessions go through Arc's own ${harness.displayName} accounts, or fail saying why. `
-              : `Its sessions use ${harness.displayName}'s own sign-in, even when Arc holds an account for it. `}
-            <Link to="/admin/harnesses" className="underline underline-offset-2 hover:text-foreground">
-              Manage accounts
-            </Link>
-          </p>
+      <div className="max-w-3xl space-y-5">
+        <div className={ROW}>
+          <span className="text-sm font-medium text-foreground">Account</span>
+          <div className="space-y-1.5">
+            <SegmentedFilter
+              label="Account"
+              value={draft.account}
+              onChange={(account) => setDraft((current) => ({ ...current, account }))}
+              describedBy={accountHint}
+              options={[
+                { value: "arc", label: "Arc's accounts" },
+                { value: "own", label: "Its own sign-in" },
+              ]}
+            />
+            <p id={accountHint} className="text-sm text-muted-foreground">
+              {draft.account === "arc"
+                ? `Its sessions go through Arc's own ${harness.displayName} accounts, or fail saying why. `
+                : `Its sessions use ${harness.displayName}'s own sign-in, even when Arc holds an account for it. `}
+              <Link to="/admin/harnesses" className="underline underline-offset-2 hover:text-foreground">
+                Manage accounts
+              </Link>
+            </p>
+          </div>
         </div>
 
-        <span className="text-sm font-medium text-foreground">Default model</span>
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <div className={ROW}>
+          <span className="text-sm font-medium text-foreground">Default model</span>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 max-w-full justify-start text-xs"
+                aria-label={`Default model: ${draft.model ? label(draft.model) : "Automatic"}. Change`}
+                aria-haspopup="dialog"
+                disabled={!known || saving}
+                onClick={() => setPicker("default")}
+              >
+                <span className="truncate">{draft.model ? label(draft.model) : "Automatic"}</span>
+              </Button>
+              {draft.model === null && automatic && draft.account === harness.account ? (
+                <span className="text-sm text-muted-foreground">Automatic now means {label(automatic)}</span>
+              ) : null}
+            </div>
+            {draft.model && notOffered(draft.model) ? (
+              <p className="text-sm text-muted-foreground" data-not-offered="default">
+                {draft.account === "arc" ? "Arc's accounts do" : "Its own sign-in does"} not offer {label(draft.model)}.
+                Choose another model, or Automatic.
+              </p>
+            ) : null}
+          </div>
+        </div>
+
+        <div className={ROW}>
+          <span className="text-sm font-medium text-foreground">Models its chats may use</span>
+          <div className="space-y-2">
+            {draft.models.length > 0 ? (
+              <ul className="divide-y divide-border rounded-xl bg-card shadow-surface" aria-label="Models its chats may use">
+                {draft.models.map((ref) => (
+                  <li
+                    key={ref}
+                    className={`flex items-center gap-3 px-3 py-2 text-sm ${notOffered(ref) ? UNAVAILABLE_CONFIG_ROW_CLASSES : ""}`}
+                    data-not-offered={notOffered(ref) ? "true" : undefined}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{label(ref)}</span>
+                      {notOffered(ref) ? (
+                        <span className="block text-xs">
+                          {draft.account === "arc" ? "Arc's accounts do" : "Its own sign-in does"} not offer it.
+                        </span>
+                      ) : null}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs"
+                      aria-label={`Remove ${label(ref)}`}
+                      disabled={saving}
+                      onClick={() =>
+                        setDraft((current) => ({ ...current, models: current.models.filter((item) => item !== ref) }))
+                      }
+                    >
+                      Remove
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : showSkeleton ? (
+              <Skeleton className="h-9 w-full rounded-xl" />
+            ) : (
+              <p className="text-sm text-muted-foreground" data-any-model="true">
+                {known
+                  ? `Any model its account offers: ${offered.length} ${offered.length === 1 ? "model" : "models"}.`
+                  : "Any model its account offers."}
+              </p>
+            )}
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 max-w-full justify-start text-xs"
-              aria-label={`Default model: ${draft.model ? label(draft.model) : "Automatic"}. Change`}
-              aria-haspopup="dialog"
-              disabled={!known || saving}
-              onClick={() => setPicker("default")}
+              className="h-8 gap-1.5 text-xs"
+              disabled={!known || saving || unchosen.length === 0}
+              onClick={() => setPicker("add")}
             >
-              <span className="truncate">{draft.model ? label(draft.model) : "Automatic"}</span>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Add model
             </Button>
-            {draft.model === null && automatic && draft.account === harness.account ? (
-              <span className="text-sm text-muted-foreground">Automatic now means {label(automatic)}</span>
-            ) : null}
           </div>
-          {draft.model && notOffered(draft.model) ? (
-            <p className="text-sm text-muted-foreground" data-not-offered="default">
-              {draft.account === "arc" ? "Arc's accounts do" : "Its own sign-in does"} not offer {label(draft.model)}.
-              Choose another model, or Automatic.
-            </p>
-          ) : null}
-        </div>
-
-        <span className="text-sm font-medium text-foreground">Models its chats may use</span>
-        <div className="space-y-2">
-          {draft.models.length > 0 ? (
-            <ul className="divide-y divide-border rounded-xl bg-card shadow-surface" aria-label="Models its chats may use">
-              {draft.models.map((ref) => (
-                <li
-                  key={ref}
-                  className={`flex items-center gap-3 px-3 py-2 text-sm ${notOffered(ref) ? UNAVAILABLE_CONFIG_ROW_CLASSES : ""}`}
-                  data-not-offered={notOffered(ref) ? "true" : undefined}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{label(ref)}</span>
-                    {notOffered(ref) ? (
-                      <span className="block text-xs">
-                        {draft.account === "arc" ? "Arc's accounts do" : "Its own sign-in does"} not offer it.
-                      </span>
-                    ) : null}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 text-xs"
-                    aria-label={`Remove ${label(ref)}`}
-                    disabled={saving}
-                    onClick={() =>
-                      setDraft((current) => ({ ...current, models: current.models.filter((item) => item !== ref) }))
-                    }
-                  >
-                    Remove
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : showSkeleton ? (
-            <Skeleton className="h-9 w-full rounded-xl" />
-          ) : (
-            <p className="text-sm text-muted-foreground" data-any-model="true">
-              {known
-                ? `Any model its account offers: ${offered.length} ${offered.length === 1 ? "model" : "models"}.`
-                : "Any model its account offers."}
-            </p>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 gap-1.5 text-xs"
-            disabled={!known || saving || unchosen.length === 0}
-            onClick={() => setPicker("add")}
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            Add model
-          </Button>
         </div>
       </div>
 
