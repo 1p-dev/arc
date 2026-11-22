@@ -371,6 +371,41 @@ describe("strict Anthropic endpoint: forwarding", () => {
 });
 
 describe("strict Anthropic endpoint: which models it serves", () => {
+  // Re-review of lane O, C: this endpoint sends the caller's body and headers as they came, so it never serves a
+  // provider whose requests must pass the dispatch seam (GitHub Copilot: its account's host and integration header),
+  // even when the list it reads holds one of its rows.
+  it("never forwards to GitHub Copilot, by a qualified id, a bare id or a harness session's own model", async () => {
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+    const copilotClaude = entry(
+      anthropicModel({
+        provider: "github-copilot",
+        id: "claude-sonnet-5.5",
+        baseUrl: "https://api.individual.githubcopilot.com",
+      }),
+    );
+    inference.list.mockResolvedValue([copilotClaude, claude]);
+    const { resolveStrictAnthropicModel } = await import("./protocol-proxy-anthropic-strict.js");
+    await expect(resolveStrictAnthropicModel({ requested: "github-copilot/claude-sonnet-5.5" })).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(resolveStrictAnthropicModel({ requested: "claude-sonnet-5.5" })).rejects.toMatchObject({ status: 404 });
+    const harness = { main: { provider: "github-copilot", id: "claude-sonnet-5.5" } };
+    await expect(resolveStrictAnthropicModel({ requested: "claude-opus-4-8", harness })).rejects.toMatchObject({
+      status: 404,
+    });
+    const { res } = await runForward({
+      model: "github-copilot/claude-sonnet-5.5",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.statusCode).toBe(404);
+    expect(calls).toHaveLength(0);
+    // Only Copilot is left out: the Anthropic row beside it is still served.
+    expect(await resolveStrictAnthropicModel({ requested: "claude-sonnet-4-6" })).toMatchObject({
+      upstreamId: "claude-sonnet-4-6",
+    });
+  });
+
   it("refuses a model from another family and points at the translating endpoint", async () => {
     const { calls } = stubFetch({ body: MESSAGE_REPLY });
     const { res } = await runForward({

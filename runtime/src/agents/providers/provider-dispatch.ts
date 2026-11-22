@@ -1,3 +1,4 @@
+import { GITHUB_COPILOT_PROVIDER_ID } from "./github-copilot-api.js";
 import { copilotDispatchModel } from "./github-copilot-request.js";
 
 /**
@@ -11,4 +12,12 @@ export function providerDispatchModel<M extends { provider: string; api: string;
   apiKey?: string,
 ): M {
   return copilotDispatchModel(model, apiKey);
+}
+
+/**
+ * Whether a provider's requests must pass that seam: its host and headers are set at dispatch. A path that sends a
+ * caller's body and headers as they came (the strict Anthropic forwarder) never serves such a provider.
+ */
+export function providerNeedsDispatchSeam(provider: string): boolean {
+  return provider === GITHUB_COPILOT_PROVIDER_ID;
 }
