@@ -126,7 +126,7 @@ const gateway = { status: "connected", request: vi.fn(), on: vi.fn(() => () => u
 afterEach(cleanup);
 
 function cardOf(name: string): HTMLElement {
-  return screen.getByRole("heading", { name }).closest("div.relative") as HTMLElement;
+  return screen.getByRole("heading", { name }).closest("div.cursor-pointer") as HTMLElement;
 }
 
 describe("the gallery card's line under the name", () => {
