@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { toolSummaryLine } from "../../agents/tools/policy/tools-load.js";
 import { getTool, searchTools, type ToolEntry } from "../../agents/tools/registry/catalog.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { McpSessionActor } from "../session-actor.js";
 import { defineMcpSessionTool, type McpSessionToolDefinition, McpToolError } from "../tool-definition.js";
 import {
@@ -30,6 +31,8 @@ import {
  * calls the tool directly. Every answer carries what a call needs, so a harness that never re-lists calls it through
  * `tools_call`.
  */
+
+const log = createSubsystemLogger("mcp");
 
 const SEARCH_LIMIT = { default: 10, max: 30 } as const;
 const LOAD_MAX = 20;
@@ -204,7 +207,21 @@ export function buildSessionToolLoadingTools(params: SessionToolLoadingParams): 
           `Invalid arguments for ${tool.name}: ${z.prettifyError(parsed.error)}. tools_search with name "${tool.name}" gives its arguments.`,
         );
       }
-      return await tool.run(ctx, parsed.data);
+      try {
+        return await tool.run(ctx, parsed.data);
+      } catch (error) {
+        if (error instanceof McpToolError) {
+          throw error;
+        }
+        // Logged here, once, by the tool that failed: the runner would name only `tools_call`. Never its arguments.
+        log.warn(
+          `evt=mcp_tool_failed tool=${tool.name} via=${SESSION_TOOLS_CALL_NAME} ${ctx.actor.logId} error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+        );
+        throw new McpToolError(
+          "unavailable",
+          `${tool.name} failed; try again, or ask the operator to check the runtime log.`,
+        );
+      }
     },
   });
 

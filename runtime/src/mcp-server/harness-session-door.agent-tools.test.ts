@@ -185,7 +185,7 @@ async function rawList(token: string, headers: Record<string, string> = {}): Pro
 }
 
 describe("a harness session's credential with its agent's own tools", () => {
-  it("lists its session tools and the three that reach the rest, never a denied or owner-only one", async () => {
+  it("lists its session tools and the three that reach the rest", async () => {
     const client = await connect();
     const { tools } = await client.listTools();
     const names = tools.map((tool) => tool.name);
@@ -199,18 +199,6 @@ describe("a harness session's credential with its agent's own tools", () => {
     // Its agent's other tools are served but not listed: found, loaded and called on demand (lane U).
     expect(names).not.toContain("agents_list");
     expect(names).not.toContain("save_memory");
-    for (const denied of [
-      "sessions_spawn",
-      "cron",
-      "web_fetch",
-      "browser",
-      "site_admin",
-      "gateway",
-      "connections",
-      "oc_vault_manage",
-    ]) {
-      expect(names).not.toContain(denied);
-    }
     // The session's own journal and tools_load, once each: the agent tools of those names are held back.
     expect(names.filter((name) => name === "journal")).toHaveLength(1);
     expect(tools.find((tool) => tool.name === "tools_load")?.description).not.toBe("the tools_load tool");
@@ -220,6 +208,39 @@ describe("a harness session's credential with its agent's own tools", () => {
       senderIsOwner: false,
       operatorDeviceTurn: { sessionKey: SESSION, origin: { passedOn: true } },
     });
+  });
+
+  // The list is short whatever is denied, so the denied tools are checked against everything it is served: the whole
+  // of `tools_search`, and a call through `tools_call` (lane U's review). The operator here lifted the HTTP door's own
+  // deny list for `sessions_spawn` and `cron`; the harness's fixed list holds anyway.
+  it.each([
+    "sessions_spawn",
+    "cron",
+    "web_fetch",
+    "browser",
+    "site_admin",
+    "gateway",
+    "connections",
+    "oc_vault_manage",
+  ])("never serves %s: not found by tools_search, refused through tools_call", async (denied) => {
+    const client = await connect();
+    const every = await client.callTool({ name: "tools_search", arguments: {} });
+    const named = await client.callTool({ name: "tools_search", arguments: { name: denied } });
+    const through = await client.callTool({
+      name: "tools_call",
+      arguments: { name: denied, arguments: { note: "x" } },
+    });
+    await client.close();
+
+    const found = ((every.structuredContent as { tools?: Array<{ name: string }> } | undefined)?.tools ?? []).map(
+      (tool) => tool.name,
+    );
+    // The search is whole: the agent's allowed tools are in it.
+    expect(found).toEqual(expect.arrayContaining(["agents_list", "save_memory"]));
+    expect(found).not.toContain(denied);
+    expect(named.isError).toBe(true);
+    expect(through.isError).toBe(true);
+    expect(state.ran).toEqual([]);
   });
 
   it("runs an allowed agent tool as the agent tool itself", async () => {

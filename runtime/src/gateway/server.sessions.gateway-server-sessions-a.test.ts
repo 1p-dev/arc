@@ -1786,6 +1786,33 @@ describe("gateway server sessions", () => {
     ws.close();
   });
 
+  // A harness session's MCP lists the tools its session loaded (`mcp-server/tools/session-listed-tools.ts`, lane U):
+  // a reset starts the conversation again, so its list is short again, as an Arc agent's is.
+  test("sessions.reset drops the tools the session loaded", async () => {
+    const { storePath } = await createSessionStoreDir();
+    await writeSessionStore({
+      entries: { main: { sessionId: "sess-loaded", updatedAt: Date.now(), loadedTools: ["agents_list", "lock"] } },
+    });
+
+    const { ws } = await openClient();
+    const reset = await rpcReq<{ ok: true; key: string; entry: { sessionId: string; loadedTools?: unknown } }>(
+      ws,
+      "sessions.reset",
+      { key: "main" },
+    );
+
+    expect(reset.ok).toBe(true);
+    expect(reset.payload?.entry.loadedTools).toBeUndefined();
+    // Written so, not only answered so: the store's guard against stale writers does not bring them back.
+    const stored = Object.values(loadSessionStore(storePath, "test")).find(
+      (entry) => entry.sessionId === reset.payload?.entry.sessionId,
+    );
+    expect(stored).toBeDefined();
+    expect(stored?.loadedTools).toBeUndefined();
+
+    ws.close();
+  });
+
   test("sessions.reset keeps who the session reports to, so a reset worker stays in its place", async () => {
     await createSessionStoreDir();
     await writeSessionStore({

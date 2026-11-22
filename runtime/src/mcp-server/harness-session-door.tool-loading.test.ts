@@ -35,13 +35,22 @@ const state = vi.hoisted(() => ({
   built: [] as Array<Record<string, unknown>>,
   ran: [] as Array<{ name: string; args: unknown }>,
   loaded: new Map<string, string[]>(),
+  /** What `claude`'s policy allows, and whether it is read-only: a case narrows them after a load. */
+  claudeAllow: ["*"] as string[],
+  claudeReadOnly: false,
+  halted: false,
+  standing: true,
 }));
 
 vi.mock("../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: () => ({
     agents: {
-      list: [{ id: "main" }, { id: "claude", tools: { allow: ["*"] } }, { id: "reader", tools: { allow: ["*"] } }],
+      list: [
+        { id: "main" },
+        { id: "claude", tools: { allow: state.claudeAllow } },
+        { id: "reader", tools: { allow: ["*"] } },
+      ],
     },
   }),
 }));
@@ -52,7 +61,7 @@ vi.mock("../agents/agent-harness/store.js", async (importOriginal) => {
     ...actual,
     getAgentHarness: (agentId: string) =>
       agentId === "claude"
-        ? actual.defaultAgentHarnessRow("claude", "claude")
+        ? { ...actual.defaultAgentHarnessRow("claude", "claude"), readOnly: state.claudeReadOnly }
         : agentId === "reader"
           ? { ...actual.defaultAgentHarnessRow("reader", "claude"), readOnly: true }
           : undefined,
@@ -124,10 +133,14 @@ vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
 
 vi.mock("./harness-session/standing.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./harness-session/standing.js")>()),
-  readHarnessSessionStanding: vi.fn((session: { sessionKey: string }) => ({
-    ok: true,
-    displayName: session.sessionKey,
-  })),
+  readHarnessSessionStanding: vi.fn((session: { sessionKey: string }) =>
+    state.standing ? { ok: true, displayName: session.sessionKey } : { ok: false, reason: "session_gone" },
+  ),
+}));
+
+vi.mock("../gateway/session-lifecycle-state.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../gateway/session-lifecycle-state.js")>()),
+  isSessionHalted: () => state.halted,
 }));
 
 let directory = "";
@@ -143,6 +156,10 @@ beforeEach(async () => {
   state.built = [];
   state.ran = [];
   state.loaded.clear();
+  state.claudeAllow = ["*"];
+  state.claudeReadOnly = false;
+  state.halted = false;
+  state.standing = true;
 });
 
 afterEach(() => {
@@ -273,6 +290,8 @@ describe("the deferred path holds every boundary a direct call holds", () => {
     "oc_vault_manage",
     "manager_respond",
     "tools_call",
+    "tools_load",
+    "tools_search",
     "AGENTS_LIST",
     "../agents_list",
     "agents_list​",
@@ -368,5 +387,77 @@ describe("the deferred path holds every boundary a direct call holds", () => {
     expect(over.text).toContain("teammate");
     expect(direct.isError).toBe(true);
     expect(state.ran).toHaveLength(cap);
+  });
+
+  it("stops listing or serving a loaded tool once the agent's policy drops it", async () => {
+    const client = await connect();
+    await call(client, "tools_load", { tools: ["save_memory"] });
+    expect(await listed(client)).toContain("save_memory");
+    state.claudeAllow = ["teammate", "agents_list"];
+    const names = await listed(client);
+    const through = await call(client, "tools_call", { name: "save_memory", arguments: { note: "x" } });
+    const direct = await call(client, "save_memory", { note: "x" });
+    await client.close();
+
+    expect(names).not.toContain("save_memory");
+    expect(through.isError).toBe(true);
+    expect(direct.isError).toBe(true);
+    expect(state.ran).toEqual([]);
+  });
+
+  it("stops listing or serving a loaded write once the agent is made read-only", async () => {
+    const client = await connect();
+    await call(client, "tools_load", { tools: ["save_memory", "workspace_read_file"] });
+    state.claudeReadOnly = true;
+    const names = await listed(client);
+    const through = await call(client, "tools_call", { name: "save_memory", arguments: { note: "x" } });
+    const read = await call(client, "tools_call", { name: "workspace_read_file", arguments: { note: "x" } });
+    await client.close();
+
+    expect(names).not.toContain("save_memory");
+    expect(names).toContain("workspace_read_file");
+    expect(through.isError).toBe(true);
+    expect(read.isError).toBe(false);
+    expect(state.ran).toEqual([{ name: "workspace_read_file", args: { note: "x" } }]);
+  });
+
+  it("runs nothing through tools_call for a halted session", async () => {
+    const client = await connect();
+    state.halted = true;
+    const through = await call(client, "tools_call", { name: "agents_list", arguments: { note: "x" } });
+    await client.close();
+
+    expect(through.isError).toBe(true);
+    expect(through.text).toContain("halted");
+    expect(state.ran).toEqual([]);
+  });
+
+  it("runs nothing through tools_call once the session no longer stands, and loads nothing either", async () => {
+    const client = await connect();
+    state.standing = false;
+    const through = await call(client, "tools_call", { name: "agents_list", arguments: { note: "x" } });
+    const load = await call(client, "tools_load", { tools: ["agents_list"] });
+    await client.close();
+
+    expect(through.isError).toBe(true);
+    expect(load.isError).toBe(true);
+    expect(state.ran).toEqual([]);
+    expect(state.loaded.size).toBe(0);
+  });
+
+  it("counts mcp_servers called through against its own budget", async () => {
+    const cap = MCP_BUDGET.toolCallsPerKey.mcp_servers;
+    const client = await connect();
+    for (let sent = 0; sent < cap; sent += 1) {
+      const answer = await call(client, "tools_call", { name: "mcp_servers", arguments: { action: "list" } });
+      expect(answer.text).not.toContain("more than");
+    }
+    const over = await call(client, "tools_call", { name: "mcp_servers", arguments: { action: "list" } });
+    const direct = await call(client, "mcp_servers", { action: "list" });
+    await client.close();
+
+    expect(over.isError).toBe(true);
+    expect(over.text).toContain(`called mcp_servers more than ${cap} times`);
+    expect(direct.text).toContain(`called mcp_servers more than ${cap} times`);
   });
 });

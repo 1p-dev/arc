@@ -162,7 +162,8 @@ export async function invokeAgentDoorTool(call: AgentToolDoorCall): Promise<Agen
     if (call.refusalsBySentence && isThrownPlatformRefusal(err)) {
       return { ok: false, status: 403, error: { type: "tool_refused", message: getErrorMessage(err) } };
     }
-    logWarn(`tools-invoke: tool execution failed: ${String(err)}`);
+    // Named by its tool and session, since a harness's `tools_call` and `/tools/invoke` both reach it by another name.
+    logWarn(`tools-invoke: tool execution failed tool=${toolName} session=${sessionKey}: ${String(err)}`);
     return toolError(500, "tool execution failed");
   }
 }
