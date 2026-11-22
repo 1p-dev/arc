@@ -21,6 +21,7 @@ const ROBIN: AgentHarnessRow = {
   mcpServers: ["github"],
   effort: null,
   modelSetBy: null,
+  routingProfile: null,
 };
 
 const cfg = {

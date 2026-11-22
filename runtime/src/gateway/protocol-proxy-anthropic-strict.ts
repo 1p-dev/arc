@@ -14,6 +14,7 @@ import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import type { Refusal } from "./harness-pool/limit-signal.js";
 import { logHarnessModelMapped } from "./harness-pool/model-id.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
+import { outsideProfileRefusal } from "./harness-pool/session-serving.js";
 import { sendJson } from "./http-common.js";
 import { attemptAccounts } from "./protocol-proxy-account-attempts.js";
 import { createAccountWalk } from "./protocol-proxy-account-walk.js";
@@ -503,6 +504,12 @@ async function forwardToUpstream(
       cfg: opts.cfg,
       ...harnessOf(opts.apiKey?.id),
     });
+    // A session's key is held to its routing profile: the body is forwarded as it came, so a model outside it is
+    // refused rather than served as another (`harness-pool/session-serving.ts`).
+    const outside = outsideProfileRefusal(opts.apiKey?.id, target.resolved.model.provider);
+    if (outside) {
+      throw new ProtocolRequestError(403, outside);
+    }
     if (opts.apiKey?.id && target.swapped) {
       logHarnessModelMapped({ keyId: opts.apiKey.id, asked: String(parsed.model), served: target.upstreamId });
     }

@@ -788,9 +788,9 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
         steps.push(`end:${reason}`);
       }),
     };
-    const harnessAgentAccount = vi.fn(async () => opts.account);
+    const harnessAgentRouting = vi.fn(async () => (opts.account ? { account: opts.account } : undefined));
     return {
-      manager: new AcpSessionManager({ ...DEFAULT_DEPS, harnessEndpoint, harnessAgentAccount }),
+      manager: new AcpSessionManager({ ...DEFAULT_DEPS, harnessEndpoint, harnessAgentRouting }),
       harnessEndpoint,
       runtime,
     };

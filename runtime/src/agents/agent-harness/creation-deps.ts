@@ -11,6 +11,7 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { sessionMayStartHarness } from "../harness-permissions/index.js";
 import { isTurnFromInside } from "../pins/turn-from-inside.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { readRoutingProfile } from "../routing/profiles.js";
 import type { HarnessCreationDeps } from "./creation.js";
 
 export function defaultHarnessCreationDeps(): HarnessCreationDeps {
@@ -21,6 +22,7 @@ export function defaultHarnessCreationDeps(): HarnessCreationDeps {
     isSessionSandboxed: (sessionKey) => isAgentJailed(resolveAgentIdFromSessionKey(sessionKey)),
     config: loadConfig,
     readMachine,
+    routingProfileExists: (id) => readRoutingProfile(id) !== undefined,
     // Loaded only for a harness agent on Arc's account made with no model: it reads the accounts and the endpoint.
     arcDefaultModel: async ({ harness, among }) =>
       await (

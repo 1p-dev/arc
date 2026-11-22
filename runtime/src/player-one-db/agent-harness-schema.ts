@@ -30,7 +30,10 @@ import type { DatabaseSync } from "node:sqlite";
  * written before it reads as null. `model_set_by` (added with it) says who set
  * the default model, `operator` or `agent`, written by the runtime from who
  * made the change, never from what it named; null, as for a row written
- * before it, counts as no operator's choice.
+ * before it, counts as no operator's choice. `routing_profile` (added later
+ * the same way) names the routing profile its sessions take their models from
+ * (`agents/routing/profiles.ts`); null, as for a row written before it, is its
+ * harness's built-in one, which is what such a row ran on.
  *
  * `agent_id` is the agent's registered id as `agentProfileRowKey` spells it,
  * not a foreign key, since registrations live in files. The row goes with its
@@ -62,5 +65,8 @@ export function ensureAgentHarnessSchema(db: DatabaseSync): void {
   }
   if (!present.has("model_set_by")) {
     db.exec("ALTER TABLE agent_harness ADD COLUMN model_set_by TEXT");
+  }
+  if (!present.has("routing_profile")) {
+    db.exec("ALTER TABLE agent_harness ADD COLUMN routing_profile TEXT");
   }
 }

@@ -19,6 +19,7 @@
 
 import { isHarnessId, type HarnessId } from "../../canon/harnesses/index.js";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../../player-one-db/database.js";
+import { isRoutingProfileId } from "../routing/profile-id.js";
 import { agentProfileRowKey } from "../agent-profiles/store.js";
 
 export const AGENT_HARNESS_TABLE = "agent_harness";
@@ -48,6 +49,11 @@ export type AgentHarnessRow = {
   /** Names of `mcp.servers` entries it is given; Arc's own MCP is always given. */
   mcpServers: string[];
   /**
+   * The routing profile its sessions take their models and option at a limit from (`agents/routing/profiles.ts`), or
+   * null for its harness's built-in one, the `harness:<name>` rule Admin › Harnesses edits.
+   */
+  routingProfile: string | null;
+  /**
    * Who set the default model: the operator, whose choice stands as his yes for starts of the agent on it, or an agent,
    * whose yes was spent once, at setting. Written by the runtime from who made the change, never from input; null for no
    * default, or a row written before it was recorded, which counts as no operator's choice.
@@ -76,10 +82,11 @@ type Row = {
   mcp_servers_json: string;
   effort: string | null;
   model_set_by: string | null;
+  routing_profile: string | null;
 };
 
 const COLUMNS =
-  "agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, effort, model_set_by";
+  "agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, effort, model_set_by, routing_profile";
 
 function isAccount(value: string): value is AgentHarnessAccount {
   return (HARNESS_ACCOUNTS as readonly string[]).includes(value);
@@ -115,6 +122,8 @@ function rowOf(row: Row | undefined): AgentHarnessRow | undefined {
     mcpServers: names(row.mcp_servers_json),
     effort: row.effort || null,
     modelSetBy: row.model ? modelSetter(row.model_set_by) : null,
+    // A name that is no profile id reads as none: the harness's built-in profile.
+    routingProfile: isRoutingProfileId(row.routing_profile) ? row.routing_profile : null,
   };
 }
 
@@ -177,7 +186,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
   await runPlayerOneDbWrite(() => {
     db.prepare(
       `INSERT INTO ${AGENT_HARNESS_TABLE} (${COLUMNS}, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(agent_id) DO UPDATE SET
          harness = excluded.harness,
          machine = excluded.machine,
@@ -189,6 +198,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
          mcp_servers_json = excluded.mcp_servers_json,
          effort = excluded.effort,
          model_set_by = excluded.model_set_by,
+         routing_profile = excluded.routing_profile,
          updated_at = excluded.updated_at`,
     ).run(
       key,
@@ -202,6 +212,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
       JSON.stringify(row.mcpServers),
       row.effort,
       row.model ? row.modelSetBy : null,
+      row.routingProfile,
       now,
       now,
     );
@@ -236,5 +247,6 @@ export function defaultAgentHarnessRow(agentId: string, harness: HarnessId): Age
     mcpServers: [],
     effort: null,
     modelSetBy: null,
+    routingProfile: null,
   };
 }

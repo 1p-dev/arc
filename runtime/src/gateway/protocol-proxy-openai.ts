@@ -734,8 +734,15 @@ export async function handleProtocolProxyChatRequest(
       resolve: async (request) =>
         await resolveRequestModel(request, opts.cfg, undefined, { harness: caller?.harness !== undefined }),
     });
-    // A harness's key is served from its harness's own list of accounts, as on every route.
-    resolved = await servedFromHarnessList({ resolved, apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
+    // A harness's key is served from its harness's own list of accounts, as on every route, and falls along its
+    // routing profile when no account there can serve the asked model now (`harness-pool/translated.ts`).
+    resolved = await servedFromHarnessList({
+      resolved,
+      apiKeyId: opts.apiKey?.id,
+      cfg: opts.cfg,
+      resolveModel: async (ref) =>
+        await resolveRequestModel({ model: ref }, opts.cfg, undefined, { harness: caller?.harness !== undefined }),
+    });
     assertRequestOpen(abort.signal);
     const parsed = parseChatRequest(body, resolved);
     prompt = summariseRequestPrompt(parsed.context, opts.apiKey);
@@ -1060,6 +1067,8 @@ export async function handleProtocolProxyResponsesRequest(
       apiKeyId: opts.apiKey?.id,
       cfg: opts.cfg,
       ...(pool && requested?.provider === resolved.model.provider ? { pool } : {}),
+      resolveModel: async (ref) =>
+        await resolveRequestModel({ model: ref }, opts.cfg, undefined, { harness: caller?.harness !== undefined }),
     });
     const parsed = parseResponsesRequest(body, resolved);
     announceDropped(res, [...parsed.dropped].toSorted(), "responses", resolved.id);

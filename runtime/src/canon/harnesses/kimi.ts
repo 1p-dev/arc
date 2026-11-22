@@ -46,6 +46,7 @@ export const KIMI_HARNESS = {
   home: ".kimi-code",
   login: { kind: "native-login" },
   provider: "kimi",
+  routingProfile: "kimi-code",
   endpoint: {
     surface: "openai",
     wire: "chat-completions",

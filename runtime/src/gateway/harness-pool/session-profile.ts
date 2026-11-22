@@ -1,0 +1,118 @@
+/**
+ * The models a harness session may start on, in the order it tries them, read once at its start from its routing
+ * profile (`agents/routing/profiles.ts`): the model pinned on the session alone when it has one (a harness agent's own
+ * default, a chat's pick), else its profile's chain, else what the harness's rule resolves to (a rule that picks by
+ * role, need or Auto), else nothing. The route decision (`plan-account.ts`) and the served models (`served-models.ts`)
+ * read these same candidates, so the provider that decides whether Arc can route the session is one it is served from.
+ *
+ * Nothing here names an account: a profile chooses models, and the accounts that serve them stay the harness's own list.
+ */
+
+import { resolveHarnessRoute } from "../../agents/harness-model.js";
+import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
+import { normalizeProviderId } from "../../agents/provider-id.js";
+import { readRoutingProfile, sessionRoutingProfileId } from "../../agents/routing/profiles.js";
+import { curatedRowsForProvider } from "../../catalog/curated-models.js";
+import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { readHarnessPoolProviders } from "./providers.js";
+
+/** A model as `provider` and the id the endpoint serves it by. */
+export type HarnessModelCandidate = { provider: string; id: string };
+
+export type HarnessSessionCandidates = {
+  /** The profile the session reads, when its harness has one (every harness Arc knows does). */
+  profile?: string;
+  /** The model pinned on the session, when it names one the session can read: it is the only candidate then. */
+  pinned?: HarnessModelCandidate;
+  /** The models to try, in order; empty when the session has no model of Arc's choosing. */
+  models: HarnessModelCandidate[];
+  /** Their providers in order; with no models, the harness's rule's or its family's (`readHarnessPoolProviders`). */
+  providers: string[];
+};
+
+export type SessionProfileReads = {
+  /** A profile's chain entries; undefined when there is no such profile. */
+  profileModels: (id: string, cfg: PlayerOneConfig | undefined) => string[] | undefined;
+  /** What the harness's rule resolves to when its profile names no chain (`resolveHarnessRoute`). */
+  ruleModel: (harness: string, cfg: PlayerOneConfig | undefined) => string | undefined;
+  poolProviders: (harness: string, cfg: PlayerOneConfig | undefined) => string[];
+};
+
+const defaultReads: SessionProfileReads = {
+  profileModels: (id, cfg) => readRoutingProfile(id, cfg ? { cfg } : {})?.models,
+  ruleModel: (harness, cfg) => resolveHarnessRoute(harness, cfg ? { cfg } : undefined)?.model,
+  poolProviders: readHarnessPoolProviders,
+};
+
+/** A chain entry (`provider/model[@account][ [level] ]`) as a candidate; undefined for one that names no provider. */
+export function chainEntryCandidate(entry: string): HarnessModelCandidate | undefined {
+  const ref = splitTrailingAuthProfile(splitTrailingThinkingLevel(entry).ref).model.trim();
+  const slash = ref.indexOf("/");
+  return slash > 0 && slash < ref.length - 1
+    ? { provider: normalizeProviderId(ref.slice(0, slash)), id: ref.slice(slash + 1) }
+    : undefined;
+}
+
+/**
+ * A bare pin (`opus`, `claude-sonnet-5-5`) is read in the harness's pool's first provider: a row's id there, or its name
+ * in a harness's vocabulary.
+ */
+function barePin(pin: string, providers: readonly string[]): HarnessModelCandidate | undefined {
+  const provider = providers[0];
+  const row = provider
+    ? curatedRowsForProvider(provider).find(
+        (candidate) => candidate.id === pin || Object.values(candidate.harnessNames ?? {}).includes(pin),
+      )
+    : undefined;
+  return provider && row ? { provider, id: row.id } : undefined;
+}
+
+function uniqueProviders(models: readonly HarnessModelCandidate[]): string[] {
+  const providers: string[] = [];
+  for (const model of models) {
+    if (!providers.includes(model.provider)) {
+      providers.push(model.provider);
+    }
+  }
+  return providers;
+}
+
+/** Throws when the routing table cannot be read; the caller decides what that means. */
+export function readHarnessSessionCandidates(
+  params: {
+    harness: string;
+    cfg?: PlayerOneConfig;
+    /** The model pinned on the session itself. */
+    pinned?: string;
+    /** The profile its agent names; none for its harness's built-in one. */
+    profile?: string | null;
+  },
+  reads: SessionProfileReads = defaultReads,
+): HarnessSessionCandidates {
+  const { harness, cfg } = params;
+  const profile = sessionRoutingProfileId(harness, params.profile ?? null);
+  const chain = profile ? (reads.profileModels(profile, cfg) ?? []) : [];
+  let models = chain.flatMap((entry) => chainEntryCandidate(entry) ?? []);
+  if (models.length === 0) {
+    // A built-in profile whose rule picks some other way: the router's answer for it.
+    const ruled = reads.ruleModel(harness, cfg);
+    const candidate = ruled ? chainEntryCandidate(ruled) : undefined;
+    models = candidate ? [candidate] : [];
+  }
+  const fallbackProviders = () => reads.poolProviders(harness, cfg);
+  const pin = params.pinned?.trim();
+  if (pin) {
+    const pinned = pin.includes("/")
+      ? chainEntryCandidate(pin)
+      : barePin(pin, models.length > 0 ? uniqueProviders(models) : fallbackProviders());
+    if (pinned) {
+      return { ...(profile ? { profile } : {}), pinned, models: [pinned], providers: [pinned.provider] };
+    }
+  }
+  return {
+    ...(profile ? { profile } : {}),
+    models,
+    providers: models.length > 0 ? uniqueProviders(models) : fallbackProviders(),
+  };
+}

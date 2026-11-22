@@ -33,6 +33,7 @@ export const OPENCODE_HARNESS = {
   },
   home: ".config/opencode",
   login: { kind: "native-login" },
+  routingProfile: "opencode",
   endpoint: {
     surface: "openai",
     wire: "chat-completions",

@@ -389,3 +389,45 @@ describe("who may make a harness agent", () => {
     expect(await plan("claude", { kind: "agent" })).toMatchObject({ error: "harness_creator_forbidden" });
   });
 });
+
+// A harness agent's routing profile (lane W): a profile names models and an option at a limit, never an account, so
+// choosing one widens nothing; it must exist, its id is a slug an address can carry, and its harness's own built-in
+// profile is stored as none, so there is one way to say it.
+describe("the harness block's routing profile", () => {
+  const known = (id: string) => ["gpt-coding", "codex"].includes(id);
+  const using = deps({ routingProfileExists: known });
+
+  it("names a profile that exists, and its harness's own reads as none", async () => {
+    expect(await plan({ name: "claude", routingProfile: "gpt-coding" }, AGENT, using)).toMatchObject({
+      ok: true,
+      plan: { row: { routingProfile: "gpt-coding" } },
+    });
+    expect(await plan({ name: "claude", routingProfile: "codex" }, AGENT, using)).toMatchObject({
+      ok: true,
+      plan: { row: { routingProfile: "codex" } },
+    });
+    expect(await plan({ name: "claude", routingProfile: "claude-code" }, AGENT, using)).toMatchObject({
+      ok: true,
+      plan: { row: { routingProfile: null } },
+    });
+    expect(await plan("codex", AGENT, using)).toMatchObject({ ok: true, plan: { row: { routingProfile: null } } });
+  });
+
+  it("refuses one that does not exist, and an id an address or a path could read another way", async () => {
+    expect(await plan({ name: "claude", routingProfile: "ghost" }, AGENT, using)).toMatchObject({
+      ok: false,
+      error: "unknown_routing_profile",
+    });
+    for (const routingProfile of ["../codex", "Codex", "a/b", "a%2fb", "a.b", 7, { id: "codex" }]) {
+      expect(await plan({ name: "claude", routingProfile }, AGENT, using)).toMatchObject({
+        ok: false,
+        error: "invalid_harness",
+      });
+    }
+  });
+
+  it("makes an agent on a profile of its own with no model, as the profile supplies them", async () => {
+    const made = await plan({ name: "opencode", routingProfile: "gpt-coding" }, AGENT, using);
+    expect(made).toMatchObject({ ok: true, plan: { row: { model: null, routingProfile: "gpt-coding" } } });
+  });
+});

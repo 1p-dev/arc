@@ -65,6 +65,7 @@ const PATCH_FIELDS = [
   "models",
   "effort",
   "mcpServers",
+  "routingProfile",
 ] as const;
 
 /** The row's fields what the agent may change is stored in (`scope.ts`). */
@@ -85,6 +86,7 @@ export function planHarnessUpdate(
     mcpServers: ConfigMcpServers;
     readOnlySupported?: Parameters<typeof parseHarnessBlock>[1]["readOnlySupported"];
     readMachine?: Parameters<typeof parseHarnessBlock>[1]["readMachine"];
+    routingProfileExists?: (id: string) => boolean;
   },
 ): { ok: true; row: AgentHarnessRow; changed: string[]; ask?: HarnessReachRequestChange } | HarnessCreationRefusal {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
@@ -113,6 +115,7 @@ export function planHarnessUpdate(
       current: before,
       ...(ctx.readOnlySupported ? { readOnlySupported: ctx.readOnlySupported } : {}),
       ...(ctx.readMachine ? { readMachine: ctx.readMachine } : {}),
+      ...(ctx.routingProfileExists ? { routingProfileExists: ctx.routingProfileExists } : {}),
     },
   );
   if (!parsed.ok) {
@@ -212,6 +215,7 @@ export async function updateHarnessAgent(
     editor: params.editor,
     mcpServers: normalizeConfiguredMcpServers(cfg.mcp?.servers),
     readMachine: deps.readMachine,
+    ...(deps.routingProfileExists ? { routingProfileExists: deps.routingProfileExists } : {}),
   });
   if (!plan.ok) {
     return plan;

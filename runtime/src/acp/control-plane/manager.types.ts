@@ -24,6 +24,13 @@ import { DEFAULT_HARNESS_ENDPOINT_DEPS, type HarnessEndpointDeps } from "./harne
 import type { AcpIdentityReconcileSummary } from "./identity-reconcile-policy.js";
 import type { HarnessSessionStart } from "./manager.hand-over-meta.js";
 
+/** What a harness agent's row says about where its sessions' models come from. */
+export type HarnessAgentRouting = {
+  account: "arc" | "own";
+  /** Its routing profile; absent for its harness's built-in one. */
+  routingProfile?: string;
+};
+
 export type AcpSessionResolution =
   | {
       kind: "none";
@@ -193,10 +200,10 @@ export type AcpSessionManagerDeps = {
     cwd: string | undefined;
   }) => Promise<HarnessSessionStart>;
   /**
-   * The account a harness agent's row names for the session's agent (`arc` or `own`), none for a harness started by
+   * The account and routing profile a harness agent's row names for the session's agent, none for a harness started by
    * name (`manager.hand-over.ts`). Absent, the real one, loaded on a harness session's first route.
    */
-  harnessAgentAccount?: (sessionKey: string) => Promise<"arc" | "own" | undefined>;
+  harnessAgentRouting?: (sessionKey: string) => Promise<HarnessAgentRouting | undefined>;
 };
 
 export const DEFAULT_DEPS: AcpSessionManagerDeps = {

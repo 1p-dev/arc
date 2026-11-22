@@ -58,6 +58,7 @@ export const COPILOT_HARNESS = {
   home: ".copilot",
   login: { kind: "none" },
   provider: "github-copilot",
+  routingProfile: "copilot-cli",
   endpoint: { surface: "openai", wire: "chat-completions", models: { kind: "served-id" } },
   // One model per session: its endpoint settings give its process one (`COPILOT_PROVIDER_MODEL_ID`), and its session
   // refuses any other ("not one of this session's models") (lane M, 22 Nov).

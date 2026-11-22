@@ -98,3 +98,100 @@ describe("the models a routed harness may name", () => {
     expect(models.served[1]).toEqual({ id: "not-a-row", names: {} });
   });
 });
+
+// Routing profiles (lane W, 22 Nov 2026): a session's models come from its agent's routing profile. Its model is the
+// first of the profile's that the endpoint serves and its harness's list can serve now; a harness whose own surface does
+// not serve that model is pointed at its wire's translating surface, and one whose wire has none is not routed on it.
+describe("the models a routed harness may name, from its routing profile", () => {
+  const rows = (...refs: Array<[string, string]>) => async () =>
+    refs.map(([ref, api]) => ({
+      model: { provider: ref.slice(0, ref.indexOf("/")), id: ref.slice(ref.indexOf("/") + 1), api, contextWindow: 400_000 },
+    }));
+  const candidates = (profile: string, ...refs: string[]) => () => ({
+    profile,
+    models: refs.map((ref) => ({ provider: ref.slice(0, ref.indexOf("/")), id: ref.slice(ref.indexOf("/") + 1) })),
+    providers: [...new Set(refs.map((ref) => ref.slice(0, ref.indexOf("/"))))],
+  });
+  const served = rows(
+    ["anthropic/claude-opus-5-5", "anthropic-messages"],
+    ["openai-codex/gpt-6.2-sol", "openai-codex-responses"],
+    ["openai-codex/gpt-6-luna", "openai-codex-responses"],
+    ["openrouter/z-ai/glm-5", "openai-completions"],
+  );
+
+  it("point Claude Code on a GPT model at the translating surface, with every profile provider's models", async () => {
+    const models = await readHarnessEndpointModels({
+      harness: "claude",
+      listServed: served,
+      readCandidates: candidates("gpt-coding", "openai-codex/gpt-6.2-sol", "anthropic/claude-opus-5-5"),
+      ready: () => true,
+    });
+
+    expect(models).toMatchObject({ main: "gpt-6.2-sol", provider: "openai-codex", profile: "gpt-coding" });
+    expect(models.surface).toBe("anthropic-any");
+    expect(models.chain).toEqual(["openai-codex/gpt-6.2-sol", "anthropic/claude-opus-5-5"]);
+    expect(models.served.map((model) => `${model.provider}/${model.id}`)).toEqual([
+      "openai-codex/gpt-6.2-sol",
+      "openai-codex/gpt-6-luna",
+      "anthropic/claude-opus-5-5",
+    ]);
+  });
+
+  it("keep Claude Code on its own strict surface for a Claude model, naming no other surface", async () => {
+    const models = await readHarnessEndpointModels({
+      harness: "claude",
+      listServed: served,
+      readCandidates: candidates("claude-code", "anthropic/claude-opus-5-5"),
+      ready: () => true,
+    });
+
+    expect(models.main).toBe("claude-opus-5-5");
+    expect(models.surface).toBeUndefined();
+    expect(models.chain).toBeUndefined();
+  });
+
+  it("start on the profile's next model when no account in the list can serve the first now", async () => {
+    const models = await readHarnessEndpointModels({
+      harness: "codex",
+      listServed: served,
+      readCandidates: candidates("mixed", "openai-codex/gpt-6.2-sol", "openrouter/z-ai/glm-5"),
+      ready: (provider) => provider !== "openai-codex",
+    });
+
+    expect(models).toMatchObject({ main: "z-ai/glm-5", provider: "openrouter" });
+  });
+
+  it("start on the profile's first model when every account is at its limit, so the pool answers with the reset", async () => {
+    const models = await readHarnessEndpointModels({
+      harness: "codex",
+      listServed: served,
+      readCandidates: candidates("mixed", "openai-codex/gpt-6.2-sol", "openrouter/z-ai/glm-5"),
+      ready: () => false,
+    });
+
+    expect(models.main).toBe("gpt-6.2-sol");
+  });
+
+  it("route Gemini CLI on no model its wire cannot reach, saying which", async () => {
+    const models = await readHarnessEndpointModels({
+      harness: "gemini",
+      listServed: served,
+      readCandidates: candidates("gpt-coding", "openai-codex/gpt-6.2-sol"),
+      ready: () => true,
+    });
+
+    expect(models.main).toBeUndefined();
+    expect(models.offWire).toBe("openai-codex/gpt-6.2-sol");
+  });
+
+  it("never start on a profile model the endpoint does not serve", async () => {
+    const models = await readHarnessEndpointModels({
+      harness: "codex",
+      listServed: served,
+      readCandidates: candidates("ghost", "openai-codex/not-served", "openai-codex/gpt-6-luna"),
+      ready: () => true,
+    });
+
+    expect(models.main).toBe("gpt-6-luna");
+  });
+});

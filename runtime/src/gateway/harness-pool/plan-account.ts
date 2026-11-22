@@ -12,9 +12,10 @@
  *   not serve that model anyway. For its own family's model a harness is never moved from its own free login onto a
  *   bill by such a key: it serves a session that is already there, in the list's order.
  *
- * With none, the harness keeps its own login, exactly as before. The provider is the one the session's model comes
- * from: the model pinned on the session (a harness agent's own) when it names one, else the harness's rule's or its
- * family's. A harness with neither (OpenCode with no model and no rule) has no provider to route to.
+ * With none, the harness keeps its own login, exactly as before. The providers are those the session's candidate models
+ * come from (`session-profile.ts`): the model pinned on the session (a harness agent's own) when it names one, else its
+ * routing profile's, else the harness's rule's or its family's; any one of them routes it. A harness with none (OpenCode
+ * with no model, no profile and no rule) has no provider to route to.
  */
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
@@ -25,12 +26,44 @@ import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { pluginFamilyReader, readHarnessPoolList } from "./list-store.js";
 import { type HarnessFamilyReader, type HarnessListedAccount, usableListedAccounts } from "./list.js";
-import { readHarnessPoolProviders } from "./providers.js";
-import { harnessSessionProvider } from "./served-models.js";
+import { type HarnessSessionCandidates, readHarnessSessionCandidates } from "./session-profile.js";
 import { readPoolStanding } from "./standing.js";
 
 /** Whether Arc can route the harness: it can, it has no model to route, or no account in its list serves that model. */
 export type HarnessRoutingAccount = "routes" | "no-model" | "no-account";
+
+/**
+ * Whether the harness's list holds an account that may serve it on `provider`: `ready` with one usable now, `resting`
+ * with only accounts at a limit, `none` without one. A key that bills counts only with the operator's yes for it as it
+ * bills now, and, for a harness that keeps its own family's models off a bill (`ownFamilyOffBill`), only for a model
+ * outside that family.
+ */
+export function harnessListServes(params: {
+  harness: string;
+  provider: string;
+  list: readonly HarnessListedAccount[];
+  store: AuthProfileStore;
+  cfg?: PlayerOneConfig;
+  now: number;
+  familyHarnessesOf: HarnessFamilyReader;
+}): "ready" | "resting" | "none" {
+  const { harness, provider } = params;
+  // A listed entry that bills is usable only with the operator's yes for it as it bills now (`needsOk` is left out).
+  const listed = usableListedAccounts(params.list, provider);
+  // The harness's own provider is its family whatever its plugin answers: a plugin that cannot be read names no family,
+  // and that must not let a key that bills start Claude Code or Codex on their own family's model. A harness with no
+  // sign-in of its own in Arc (GitHub Copilot CLI, Gemini CLI) has no free login to keep, so an account that bills and
+  // is in its list with the operator's yes routes it on its own family's model too (lane O, 22 Nov 2026).
+  const keepsOwnLogin = harnessDefinitionOf(harness)?.login.kind !== "none";
+  const ownFamily =
+    keepsOwnLogin && (harnessProviderOf(harness) === provider || params.familyHarnessesOf(provider).includes(harness));
+  const accounts = readPoolStanding({ store: params.store, provider, cfg: params.cfg, now: params.now, listed })
+    .accounts.filter((account) => !account.canBill || !ownFamily);
+  if (accounts.length === 0) {
+    return "none";
+  }
+  return accounts.some((account) => account.restingUntil === undefined) ? "ready" : "resting";
+}
 
 /** Throws when the routing table or the accounts cannot be read; the caller decides what that means. */
 export function harnessPoolRoutingAccount(params: {
@@ -38,41 +71,56 @@ export function harnessPoolRoutingAccount(params: {
   cfg?: PlayerOneConfig;
   /** The model pinned on the session itself, whose provider it routes to when it names one. */
   pinned?: string;
+  /** The routing profile its agent names; none for its harness's built-in one. */
+  profile?: string | null;
   store?: AuthProfileStore;
   now?: number;
+  /** The session's candidates (`session-profile.ts`); read from the routing store by default. */
+  readCandidates?: (params: {
+    harness: string;
+    cfg?: PlayerOneConfig;
+    pinned?: string;
+    profile?: string | null;
+  }) => HarnessSessionCandidates;
+  /** The harness's providers when no profile or pin names a model; for a test. */
   readProviders?: (harness: string, cfg: PlayerOneConfig | undefined) => string[];
   readList?: (harness: string, store: AuthProfileStore, cfg: PlayerOneConfig | undefined) => HarnessListedAccount[];
   familyHarnessesOf?: HarnessFamilyReader;
 }): HarnessRoutingAccount {
   const store = params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
   const now = params.now ?? Date.now();
-  // The provider the harness's own model comes from: its rule's first, else the harness's own. It is the one a harness
-  // that names its model bare is served from (`model-id.ts`), so the route and the walk read the same pool.
-  const provider = harnessSessionProvider(
-    params.harness,
-    params.cfg,
-    params.pinned,
-    params.readProviders ?? readHarnessPoolProviders,
-  );
-  if (!provider) {
+  const readProviders = params.readProviders;
+  const read =
+    params.readCandidates ??
+    (readProviders
+      ? (input: Parameters<typeof readHarnessSessionCandidates>[0]) =>
+          readHarnessSessionCandidates(input, {
+            profileModels: () => undefined,
+            ruleModel: () => undefined,
+            poolProviders: readProviders,
+          })
+      : readHarnessSessionCandidates);
+  // The providers its candidate models come from, in the order it tries them: the pin's alone, else its profile's, any
+  // of which can start it (it falls along its profile at the start). With no model of Arc's choosing, the provider its
+  // harness's own model would come from, alone.
+  const candidates = read({
+    harness: params.harness,
+    ...(params.cfg ? { cfg: params.cfg } : {}),
+    ...(params.pinned ? { pinned: params.pinned } : {}),
+    ...(params.profile ? { profile: params.profile } : {}),
+  });
+  const providers = candidates.models.length > 0 ? candidates.providers : candidates.providers.slice(0, 1);
+  if (providers.length === 0) {
     return "no-model";
   }
   const list = (
     params.readList ?? ((harness, s, cfg) => readHarnessPoolList({ harness, store: s, ...(cfg ? { cfg } : {}) }))
   )(params.harness, store, params.cfg);
-  // A listed entry that bills is usable only with the operator's yes for it as it bills now (`needsOk` is left out).
-  const listed = usableListedAccounts(list, provider);
-  // The harness's own provider is its family whatever its plugin answers: a plugin that cannot be read names no family,
-  // and that must not let a key that bills start Claude Code or Codex on their own family's model. A harness with no
-  // sign-in of its own in Arc (GitHub Copilot CLI, Gemini CLI) has no free login to keep, so an account that bills and
-  // is in its list with the operator's yes routes it on its own family's model too (lane O, 22 Nov 2026).
-  const keepsOwnLogin = harnessDefinitionOf(params.harness)?.login.kind !== "none";
-  const ownFamily =
-    keepsOwnLogin &&
-    (harnessProviderOf(params.harness) === provider ||
-      (params.familyHarnessesOf ?? pluginFamilyReader(params.cfg))(provider).includes(params.harness));
-  return readPoolStanding({ store, provider, cfg: params.cfg, now, listed }).accounts.some(
-    (account) => !account.canBill || !ownFamily,
+  const familyHarnessesOf = params.familyHarnessesOf ?? pluginFamilyReader(params.cfg);
+  return providers.some(
+    (provider) =>
+      harnessListServes({ harness: params.harness, provider, list, store, cfg: params.cfg, now, familyHarnessesOf }) !==
+      "none",
   )
     ? "routes"
     : "no-account";

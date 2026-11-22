@@ -71,6 +71,13 @@ export type GatewayAgentHarness = {
   mcpServers: string[];
   /** Its default reasoning effort, in its harness's own words, or null for its harness's own. */
   effort: string | null;
+  /**
+   * The routing profile its sessions take their models from (`agents/routing/profiles.ts`), or null for its harness's
+   * built-in one (`builtInRoutingProfile`).
+   */
+  routingProfile: string | null;
+  /** Its harness's built-in routing profile, which `routingProfile: null` reads as. */
+  builtInRoutingProfile: string;
 };
 
 export type SessionsListResultBase<TDefaults, TRow> = {

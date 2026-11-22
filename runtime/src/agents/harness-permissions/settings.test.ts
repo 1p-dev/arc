@@ -96,6 +96,7 @@ describe("which change ends an agent's open sessions", () => {
     mcpServers: [],
     effort: null,
     modelSetBy: null,
+    routingProfile: null,
     ...overrides,
   });
 

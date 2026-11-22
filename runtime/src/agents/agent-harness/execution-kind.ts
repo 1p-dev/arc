@@ -122,5 +122,7 @@ export function rosterHarnessOf(row: AgentHarnessRow): GatewayAgentHarness {
     models: [...row.models],
     mcpServers: [...row.mcpServers],
     effort: row.effort,
+    routingProfile: row.routingProfile,
+    builtInRoutingProfile: definition?.routingProfile ?? row.harness,
   };
 }

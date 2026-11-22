@@ -96,6 +96,7 @@ import {
   rejectUnregisteredPluginChatAppend,
 } from "./server-methods/reserved-engram-session.js";
 import { routingKindListsHandlers } from "./server-methods/routing-kind-lists.js";
+import { routingProfilesHandlers } from "./server-methods/routing-profiles.js";
 import { routingHandlers } from "./server-methods/routing.js";
 import { searchEventsHandlers } from "./server-methods/search-events.js";
 import { sendHandlers } from "./server-methods/send.js";
@@ -269,6 +270,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...embeddingProbeHandlers,
   ...chatMeaningHandlers,
   ...routingHandlers,
+  ...routingProfilesHandlers,
   ...routingKindListsHandlers,
   ...onboardHandlers,
   ...platformStatusHandlers,

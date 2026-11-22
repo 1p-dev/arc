@@ -104,6 +104,7 @@ export function readHarnessSessionFacts(params: {
       readOnly: params.readOnly,
       env,
       mcpServers: params.mcpServers,
+      ...(endpoint?.sessionSettings ? { settings: endpoint.sessionSettings } : {}),
     },
     routed: endpoint !== undefined || harnessSessionGoesThroughEndpoint(params.sessionKey),
     ...(endpoint?.settings ? { endpointSettings: endpoint.settings } : {}),

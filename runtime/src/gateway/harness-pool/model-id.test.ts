@@ -36,3 +36,53 @@ describe("a harness's model id at the endpoint", () => {
     ).toBe("gpt-6-luna");
   });
 });
+
+// A session on a routing profile (lane W): its key is held to the profile it started on. A bare id is read in the
+// session's own served models, and a model of a provider outside the profile is served as the session's own model,
+// whatever the harness names, so one session never reaches another profile's models.
+describe("a harness's model id at the endpoint, for a session on a routing profile", () => {
+  const holdProfile = async (keyId: string) => {
+    const { holdHarnessSessionKey } = await import("../../seat-keys/harness-session-registry.js");
+    holdHarnessSessionKey({
+      keyId,
+      sessionKey: `agent:robin:acp:${keyId}`,
+      harness: "claude",
+      access: {
+        token: "t",
+        endpoints: {},
+        models: {
+          main: "gpt-6.2-sol",
+          provider: "openai-codex",
+          profile: "gpt-coding",
+          served: [
+            { id: "gpt-6.2-sol", provider: "openai-codex", names: {} },
+            { id: "z-ai/glm-5", provider: "openrouter", names: {} },
+          ],
+        },
+      },
+    });
+  };
+  const claude = (keyId: string): HarnessCaller => ({ keyId, sessionKey: `agent:robin:acp:${keyId}`, harness: "claude" });
+
+  it("reads a bare id in the served model of that id's provider, else the session model's", async () => {
+    await holdProfile("ak_p1");
+    expect(qualifyHarnessModel("z-ai/glm-5", claude("ak_p1"), undefined, pools)).toBe("openrouter/z-ai/glm-5");
+    expect(qualifyHarnessModel("gpt-6.2-sol", claude("ak_p1"), undefined, pools)).toBe("openai-codex/gpt-6.2-sol");
+    // Claude Code's own release default, which its profile does not name: read in the session's provider.
+    expect(qualifyHarnessModel("claude-opus-4-8", claude("ak_p1"), undefined, pools)).toBe("openai-codex/claude-opus-4-8");
+  });
+
+  it("serves a model of a provider outside the profile as the session's own model", async () => {
+    await holdProfile("ak_p2");
+    expect(qualifyHarnessModel("anthropic/claude-opus-5-5", claude("ak_p2"), undefined, pools)).toBe(
+      "openai-codex/gpt-6.2-sol",
+    );
+    expect(qualifyHarnessModel("openrouter/z-ai/glm-5", claude("ak_p2"), undefined, pools)).toBe("openrouter/z-ai/glm-5");
+  });
+
+  it("holds nothing for a key with no profile, nor for one the harness does not name", async () => {
+    expect(qualifyHarnessModel("anthropic/claude-opus-5-5", claude("ak_unheld"), undefined, pools)).toBe(
+      "anthropic/claude-opus-5-5",
+    );
+  });
+});

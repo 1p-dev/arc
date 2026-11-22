@@ -22,10 +22,22 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { logProxyEventOnce } from "../protocol-proxy-log-events.js";
 import type { HarnessCaller } from "./caller.js";
 import { readHarnessPoolProviders } from "./providers.js";
+import {
+  keyMayUseProvider,
+  profiledSessionOfKey,
+  sessionMainOfKey,
+  sessionProviderOfBareId,
+} from "./session-serving.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
 
-/** The model a request from `caller` names, qualified when it is a harness's bare id; otherwise `model` itself. */
+/**
+ * The model a request from `caller` names, as the endpoint reads it; otherwise `model` itself. A bare id from a
+ * harness's key is qualified: by the served model of that id its session was given, else in its session's provider,
+ * else in its pool's first. A key bound to a routing profile is held to it (`session-serving.ts`): a model of a provider
+ * outside its profile is served as its session's own model, logged `evt=harness-model-mapped`, so a session never
+ * reaches another profile's models by naming them.
+ */
 export function qualifyHarnessModel(
   model: string,
   caller: HarnessCaller | undefined,
@@ -33,16 +45,32 @@ export function qualifyHarnessModel(
   readProviders: (harness: string, cfg: PlayerOneConfig | undefined) => string[] = readHarnessPoolProviders,
 ): string {
   const bare = model.trim();
-  if (!caller?.harness || !bare || bare.includes("/")) {
+  if (!caller?.harness || !bare) {
     return model;
   }
-  try {
-    const provider = readProviders(caller.harness, cfg)[0];
-    return provider ? `${provider}/${bare}` : model;
-  } catch (error) {
-    log.warn(`evt=harness-pool-model-unqualified harness=${caller.harness} error=${String(error)}`);
-    return model;
+  const session = profiledSessionOfKey(caller.keyId);
+  let qualified = model;
+  // A served id is read as served, a slash in it or not (OpenRouter's `z-ai/glm-5`, which Codex names bare).
+  const servedAs = session?.served.find((candidate) => candidate.id === bare);
+  const servedProvider = servedAs ? (servedAs.provider ?? session?.provider) : undefined;
+  if (servedProvider) {
+    qualified = `${servedProvider}/${bare}`;
+  } else if (!bare.includes("/")) {
+    try {
+      const provider = (session && sessionProviderOfBareId(session, bare)) ?? readProviders(caller.harness, cfg)[0];
+      qualified = provider ? `${provider}/${bare}` : model;
+    } catch (error) {
+      log.warn(`evt=harness-pool-model-unqualified harness=${caller.harness} error=${String(error)}`);
+      return model;
+    }
   }
+  const provider = qualified.includes("/") ? qualified.slice(0, qualified.indexOf("/")) : undefined;
+  const main = sessionMainOfKey(caller.keyId);
+  if (provider && main && !keyMayUseProvider(caller.keyId, provider)) {
+    logHarnessModelMapped({ keyId: caller.keyId, asked: bare, served: main });
+    return main;
+  }
+  return qualified;
 }
 
 /**

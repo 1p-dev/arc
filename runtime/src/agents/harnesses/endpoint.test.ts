@@ -141,3 +141,70 @@ describe("a routed Kimi Code and OpenCode's models", () => {
     expect(harnessEndpointSpawn("kimi", { ...QUALIFIED, endpoints: {} })).toBeUndefined();
   });
 });
+
+// Claude Code on a model it does not describe (lane W, 22 Nov 2026): a session whose routing profile starts on a GPT
+// model is pointed at the translating surface, with its profile in the address, its ids qualified, the model's real
+// window, and model picker settings that tell Claude Code which of its own models such an id behaves as.
+describe("a routed Claude Code on a model outside its own family", () => {
+  const GPT = {
+    token: "ek_test", // secret-scan-ok: a test fixture
+    endpoints: {
+      anthropic: "http://127.0.0.1:1/proxy/anthropic",
+      "anthropic-any": "http://127.0.0.1:1/proxy/anthropic-any",
+    },
+    models: {
+      main: "gpt-6.2-sol",
+      provider: "openai-codex",
+      profile: "gpt-coding",
+      surface: "anthropic-any" as const,
+      served: [
+        { id: "gpt-6.2-sol", provider: "openai-codex", names: {}, contextWindow: 400_000 },
+        { id: "gpt-6-luna", provider: "openai-codex", names: {} },
+        { id: "claude-haiku-5-5", provider: "anthropic", names: { claude: "haiku", "claude-cli": "haiku" } },
+      ],
+    },
+  };
+
+  it("calls the translating surface with its profile in the address, and names every model qualified", () => {
+    const spawn = harnessEndpointSpawn("claude", GPT);
+    expect(spawn?.environment).toMatchObject({
+      ANTHROPIC_BASE_URL: "http://127.0.0.1:1/proxy/anthropic-any/p/gpt-coding",
+      ANTHROPIC_MODEL: "openai-codex/gpt-6.2-sol",
+      ANTHROPIC_DEFAULT_OPUS_MODEL: "openai-codex/gpt-6.2-sol",
+      ANTHROPIC_DEFAULT_SONNET_MODEL: "openai-codex/gpt-6.2-sol",
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: "anthropic/claude-haiku-5-5",
+      CLAUDE_CODE_MAX_CONTEXT_TOKENS: "400000",
+    });
+  });
+
+  it("describes each model it does not know in its model picker settings, the session's own first", () => {
+    const settings = harnessEndpointSpawn("claude", GPT)?.sessionSettings as {
+      modelPicker: { options: Array<{ model: string; behavesAs: string }> };
+    };
+    expect(settings.modelPicker.options.map((option) => option.model)).toEqual([
+      "openai-codex/gpt-6.2-sol",
+      "openai-codex/gpt-6-luna",
+    ]);
+    // A model of its own family it knows behind a gateway: the catalogue's row it calls `sonnet`.
+    expect(settings.modelPicker.options[0]?.behavesAs).toMatch(/^claude-sonnet-/u);
+  });
+
+  it("tells a session on its own strict surface nothing new: no window, no picker settings, its profile in the address", () => {
+    const own = { ...ACCESS, models: { ...MODELS, provider: "anthropic", profile: "claude-code" } };
+    const spawn = harnessEndpointSpawn("claude", own);
+    expect(spawn?.environment).not.toHaveProperty("CLAUDE_CODE_MAX_CONTEXT_TOKENS");
+    expect(spawn?.environment.ANTHROPIC_BASE_URL).toBe("http://127.0.0.1:1/proxy/anthropic/p/claude-code");
+    expect(spawn?.sessionSettings).toBeUndefined();
+  });
+
+  it("puts no profile in the address that is no profile id, nor any for a session with none", () => {
+    expect(harnessEndpointSpawn("claude", ACCESS)?.environment.ANTHROPIC_BASE_URL).toBe(ACCESS.endpoints.anthropic);
+    const hostile = { ...ACCESS, models: { ...MODELS, profile: "../openai/v1" } };
+    expect(harnessEndpointSpawn("claude", hostile)?.environment.ANTHROPIC_BASE_URL).toBe(ACCESS.endpoints.anthropic);
+  });
+
+  it("takes the model Arc sets as the qualified id the translating surface serves", () => {
+    expect(harnessEndpointModelValue("claude", GPT, "gpt-6-luna")).toBe("openai-codex/gpt-6-luna");
+    expect(harnessEndpointModelValue("claude", GPT, "haiku")).toBe("haiku");
+  });
+});

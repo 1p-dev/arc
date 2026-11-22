@@ -9,7 +9,7 @@
  *
  * `agent.harness.set` takes `{ agentId, harness }`, where `harness` names the
  * settings to change: `account`, `mayChange` (nothing, folder or anything),
- * `machine`, `model`, `models`, `effort`, `mcpServers`, and still the older `reach` and
+ * `machine`, `model`, `models`, `effort`, `mcpServers`, `routingProfile`, and still the older `reach` and
  * `readOnly`, which must agree with `mayChange` when both are given. It
  * answers `{ agentId, harness, changed }`, `harness` as the roster gives it
  * (`mayChange` beside `reach` and `readOnly`), or `{ error, message }`.
@@ -21,6 +21,7 @@ import { loadConfig } from "../../config/config.js";
 import { normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { listMachines } from "../../machines/store.js";
 import { harnessChatModels } from "../harness-chat-model/chat-models.js";
+import { readRoutingProfiles } from "../routing/profiles.js";
 import { mcpServerNeedsSecret } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import { harnessAccounts, harnessHasReadOnly } from "./creation.js";
@@ -66,6 +67,11 @@ export type HarnessSettingChoices = {
   accounts: Record<string, AgentHarnessAccount[]>;
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
   machines: string[];
+  /**
+   * The routing profiles an agent may be pointed at (`agents/routing/profiles.ts`): every one, a built-in one with the
+   * harness whose rule it is, and its models in order. Empty when the routing table cannot be read.
+   */
+  routingProfiles: Array<{ id: string; label: string; models: string[]; harness?: string }>;
 };
 
 export function harnessSettingChoices(): HarnessSettingChoices {
@@ -81,7 +87,21 @@ export function harnessSettingChoices(): HarnessSettingChoices {
     machines: listMachines()
       .filter((machine) => machine.kind === "sidekick")
       .map((machine) => machine.name),
+    routingProfiles: readProfileChoices(),
   };
+}
+
+function readProfileChoices(): HarnessSettingChoices["routingProfiles"] {
+  try {
+    return readRoutingProfiles({ cfg: loadConfig() }).map((profile) => ({
+      id: profile.id,
+      label: profile.label,
+      models: profile.models,
+      ...(profile.harness ? { harness: profile.harness } : {}),
+    }));
+  } catch {
+    return [];
+  }
 }
 
 export function registerHarnessAgentRpcs(api: Host): void {

@@ -28,6 +28,7 @@ function row(harness: HarnessId, extra: Partial<AgentHarnessRow> = {}): AgentHar
     effort: null,
     mcpServers: [],
     modelSetBy: null,
+    routingProfile: null,
     ...extra,
   };
 }

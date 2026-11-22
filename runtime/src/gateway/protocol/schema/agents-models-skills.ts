@@ -201,6 +201,9 @@ export const AgentSummarySchema = Type.Object(
           mcpServers: Type.Array(NonEmptyString),
           /** Its default effort, in its harness's own words, or null for its harness's own (`rosterHarnessOf`). */
           effort: Type.Union([NonEmptyString, Type.Null()]),
+          /** Its routing profile, or null for its harness's built-in one (`builtInRoutingProfile`). */
+          routingProfile: Type.Union([NonEmptyString, Type.Null()]),
+          builtInRoutingProfile: NonEmptyString,
         },
         { additionalProperties: false },
       ),

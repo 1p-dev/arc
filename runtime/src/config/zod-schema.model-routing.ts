@@ -75,6 +75,7 @@ const RoutingListSchema = z
   .object({
     label: z.string().optional(),
     models: z.array(ChainEntrySchema),
+    onLimit: z.enum(ROUTING_ON_LIMIT).optional(),
   })
   .strict();
 

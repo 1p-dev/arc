@@ -81,6 +81,7 @@ import {
   type AcpStartupIdentityReconcileResult,
   type ActiveTurnState,
   DEFAULT_DEPS,
+  type HarnessAgentRouting,
   type ReportedSessionModels,
   type SessionAcpIdentityReconcile,
   type SessionAcpMeta,
@@ -2627,8 +2628,14 @@ export class AcpSessionManager {
   }): Promise<boolean> {
     let account: "arc" | "own" | undefined;
     try {
-      account = await this.harnessAgentAccount(params.sessionKey);
-      return await routeHarnessSession({ ...params, ...(account ? { account } : {}), deps: this.deps.harnessEndpoint });
+      const agent = await this.harnessAgentRouting(params.sessionKey);
+      account = agent?.account;
+      return await routeHarnessSession({
+        ...params,
+        ...(account ? { account } : {}),
+        ...(agent?.routingProfile ? { routingProfile: agent.routingProfile } : {}),
+        deps: this.deps.harnessEndpoint,
+      });
     } catch (error) {
       if (error instanceof AcpRuntimeError) {
         throw error;
@@ -2722,11 +2729,11 @@ export class AcpSessionManager {
   }
 
   /** The account a harness agent's row names (`manager.hand-over.ts`); none for any other session. */
-  private async harnessAgentAccount(sessionKey: string): Promise<"arc" | "own" | undefined> {
-    if (this.deps.harnessAgentAccount) {
-      return await this.deps.harnessAgentAccount(sessionKey);
+  private async harnessAgentRouting(sessionKey: string): Promise<HarnessAgentRouting | undefined> {
+    if (this.deps.harnessAgentRouting) {
+      return await this.deps.harnessAgentRouting(sessionKey);
     }
-    return await (await import("./manager.hand-over.js")).readHarnessAgentAccount(sessionKey);
+    return await (await import("./manager.hand-over.js")).readHarnessAgentRouting(sessionKey);
   }
 
   /** What a harness agent's session starts with (`manager.hand-over.ts`); nothing for any other session. */

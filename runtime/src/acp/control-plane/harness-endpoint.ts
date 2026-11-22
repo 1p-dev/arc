@@ -53,11 +53,17 @@ export type HarnessEndpointDeps = {
     harness: string;
     cfg: PlayerOneConfig;
     pinned?: string;
+    profile?: string;
   }) => Promise<HarnessRoutingAccount>;
   /** The session has had an endpoint key: it started routed. */
   wasRouted: (sessionKey: string) => Promise<boolean>;
   /** The models the endpoint serves the harness, and its own when served (`gateway/harness-pool/served-models.ts`). */
-  servedModels: (params: { harness: string; cfg: PlayerOneConfig; pinned?: string }) => Promise<HarnessEndpointModels>;
+  servedModels: (params: {
+    harness: string;
+    cfg: PlayerOneConfig;
+    pinned?: string;
+    profile?: string;
+  }) => Promise<HarnessEndpointModels>;
   /** The session's endpoint key, made when it has none, carrying the models it may name; false when none can be made. */
   ensureKey: (params: { sessionKey: string; harness: string; models?: HarnessEndpointModels }) => Promise<boolean>;
   /**
@@ -95,6 +101,8 @@ type RouteHarnessSessionParams = {
   pinnedModel?: string;
   /** The account a harness agent's row names (`arc` or `own`); none for a harness started by name. */
   account?: "arc" | "own";
+  /** The routing profile a harness agent's row names; none for its harness's built-in one. */
+  routingProfile?: string;
 };
 
 /** Why a session does not go through the endpoint, and what to do about it, in words for the person. */
@@ -169,7 +177,10 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
           : "Set the agent to its own login in its settings.",
     });
   }
-  const pinned = params.pinnedModel ? { pinned: params.pinnedModel } : {};
+  const pinned = {
+    ...(params.pinnedModel ? { pinned: params.pinnedModel } : {}),
+    ...(params.routingProfile ? { profile: params.routingProfile } : {}),
+  };
   let routes: boolean;
   let reason: Unrouted;
   try {
@@ -226,10 +237,15 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
   if (routes && params.starting && models?.main === undefined) {
     log.info(`evt=harness-endpoint-model-unserved session=${sessionKey} harness=${harness}`);
     routes = false;
-    reason = {
-      why: `Arc's endpoint does not serve ${params.pinnedModel ?? "its model"}`,
-      fix: "Choose another model in the agent's settings.",
-    };
+    reason = models?.offWire
+      ? {
+          why: `${named(harness)} speaks a wire that can reach ${models.offWire} through no surface of Arc's endpoint`,
+          fix: "Give the agent a routing profile whose first model is one its harness's own surface serves.",
+        }
+      : {
+          why: `Arc's endpoint does not serve ${params.pinnedModel ?? "its model"}`,
+          fix: "Choose another model or routing profile in the agent's settings.",
+        };
   }
   if (!routes) {
     return await unrouted(reason);

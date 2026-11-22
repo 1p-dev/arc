@@ -277,6 +277,12 @@ export type HarnessDefinition = {
    * provider of its own (OpenCode), which runs on whatever accounts it is given.
    */
   provider?: string;
+  /**
+   * The id of its built-in routing profile (`agents/routing/profiles.ts`): a view of its `harness:<id>` rule, which its
+   * harness agents use unless they name another profile. A lowercase slug, unique among harnesses and kept apart from
+   * the names of the profiles an operator makes.
+   */
+  routingProfile: string;
   /** How its sessions go through Arc's endpoint; absent for one whose wire the endpoint does not serve. */
   endpoint?: {
     surface: HarnessEndpointSurface;
@@ -291,6 +297,12 @@ export type HarnessDefinition = {
     models: HarnessEndpointModelNaming;
     /** The model slots it reads from its environment. */
     slots?: HarnessModelSlots;
+    /**
+     * How it is told about a model its release does not describe, one served to it through its wire's translating
+     * surface (Claude Code on a GPT model): the variable it reads that model's real context window from, and the alias
+     * (in the catalogue's `harnessNames[models.key]`) of the model of its own family whose handling it borrows.
+     */
+    foreignModels?: { windowEnv: string; behavesAsAlias: string };
   };
   models: {
     control: HarnessModelControlNaming;

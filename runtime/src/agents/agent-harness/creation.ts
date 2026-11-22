@@ -33,6 +33,7 @@ import { planProfiledCreation, type ProfiledCreationPlan } from "../agent-profil
 import { harnessDefaultEffortRefusal } from "../harness-chat-model/chat-efforts.js";
 import { HARNESS_MODEL_REF } from "../harness-chat-model/model-ref.js";
 import type { HarnessPinGate } from "../harness-chat-model/pin-gate.js";
+import { isRoutingProfileId } from "../routing/profile-id.js";
 import {
   type HarnessCreator,
   type HarnessCreatorDeps,
@@ -71,6 +72,8 @@ export type HarnessCreationDeps = HarnessCreatorDeps & {
   arcDefaultModel?: (params: { harness: HarnessId; among: readonly string[] }) => Promise<HarnessArcDefaultModel>;
   /** The operator's rules on models kept out of automatic use; the routing store's when left out (`pin-gate.ts`). */
   pinGate?: HarnessPinGate;
+  /** Whether a routing profile of that id exists (`agents/routing/profiles.ts`). Absent: every well-formed id does. */
+  routingProfileExists?: (id: string) => boolean;
 };
 
 const MAX_MODELS = 32;
@@ -111,6 +114,7 @@ const KNOWN_FIELDS = new Set([
   "models",
   "effort",
   "mcpServers",
+  "routingProfile",
 ]);
 
 /** The block's fields that say what the agent may change: `mayChange`, or the two columns it is stored as. */
@@ -148,6 +152,8 @@ export type HarnessBlockContext = {
   readOnlySupported?: (harness: HarnessId) => boolean;
   /** The machines list, for a machine the block names; without it, every machine is unknown. */
   readMachine?: (name: string) => MachineRecord | undefined;
+  /** Whether a routing profile of that id exists; without it, every well-formed id does. */
+  routingProfileExists?: (id: string) => boolean;
 };
 
 /**
@@ -222,6 +228,10 @@ export function parseHarnessBlock(
       return refuse("invalid_harness", why);
     }
   }
+  const routingProfile = readRoutingProfileField(block.routingProfile, harness, ctx);
+  if (isRefusal(routingProfile)) {
+    return routingProfile;
+  }
   const mcpServers = readNames(
     block.mcpServers,
     MAX_SERVERS,
@@ -252,6 +262,7 @@ export function parseHarnessBlock(
       effort: effort as string | null,
       // Who set the default, from who makes the change, never from the block (the ruling of 22 Nov 2026).
       modelSetBy: harnessModelSetBy(ctx.creator, model, ctx.current),
+      routingProfile,
     },
     scopeVerdict: scoped.verdict,
   };
@@ -284,6 +295,38 @@ function readScope(
   }
   const verdict = harnessScopeVerdict(ctx.creator, { machine, before: scopeOf(current), after: scope });
   return verdict.verdict === "refuse" ? refuse(verdict.error, verdict.message) : { scope, verdict: verdict.verdict };
+}
+
+/**
+ * The routing profile its sessions take their models from: null (or its harness's own built-in profile, stored as
+ * null so there is one way to say it) for its harness's, or a profile that exists. A profile names models and an
+ * option at a limit, never an account, so choosing one widens nothing an agent could not already reach: the accounts
+ * stay its harness's own list.
+ */
+function readRoutingProfileField(
+  raw: unknown,
+  harness: HarnessId,
+  ctx: HarnessBlockContext,
+): string | null | HarnessCreationRefusal {
+  if (raw === undefined || raw === null || raw === "") {
+    return null;
+  }
+  if (!isRoutingProfileId(raw)) {
+    return refuse(
+      "invalid_harness",
+      "harness.routingProfile is a routing profile's id (lower case letters, digits and dashes), or null for its harness's own.",
+    );
+  }
+  if (raw === harnessDefinition(harness).routingProfile) {
+    return null;
+  }
+  if (ctx.routingProfileExists && !ctx.routingProfileExists(raw)) {
+    return refuse(
+      "unknown_routing_profile",
+      `There is no routing profile '${raw}'. The routing tool's profiles action lists them.`,
+    );
+  }
+  return raw;
 }
 
 /** The longest machine name the block may give; the machines list's names are shorter. */
@@ -390,6 +433,7 @@ export async function planHarnessCreation(
     creator,
     mcpServers,
     readMachine: deps.readMachine,
+    ...(deps.routingProfileExists ? { routingProfileExists: deps.routingProfileExists } : {}),
   });
   if (!parsed.ok) {
     return parsed;
@@ -441,7 +485,8 @@ async function withArcDefaultModel(
   row: Omit<AgentHarnessRow, "agentId">,
   deps: HarnessCreationDeps,
 ): Promise<Omit<AgentHarnessRow, "agentId"> | HarnessCreationRefusal> {
-  if (row.account !== "arc" || row.model !== null) {
+  // A profile of its own supplies its models (`agents/routing/profiles.ts`).
+  if (row.account !== "arc" || row.model !== null || row.routingProfile !== null) {
     return row;
   }
   let found: HarnessArcDefaultModel = { own: false };

@@ -6,18 +6,27 @@
  * served as it resolved.
  *
  * These routes make one attempt, with no walk on to the next account; the forwarding routes are where a harness's pool
- * walks, rests and waits. What this adds is only the boundary: a key that bills and is not in the list, with the
- * operator's yes, never serves a harness here either.
+ * walks, rests and waits. What this adds is the boundary: a key that bills and is not in the list, with the operator's
+ * yes, never serves a harness here either. And a session on a routing profile falls along it here: when no account in
+ * its list can serve the asked model's provider now (every one resting at a limit, or none listed), the request is
+ * served on the profile's next model whose provider one can (`chain`, `served-models.ts`), logged
+ * `evt=harness-profile-fallover`. A translated request is converted anyway, so another model's provider can take it;
+ * the forwarding routes send the harness's own body and do not move models. A call that meets the limit itself still
+ * fails that one request, since nothing is resent once it has been tried.
  */
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { prepareProviderDispatch } from "../../agents/providers/provider-dispatch-prepare.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createAccountWalk } from "../protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "../protocol-proxy-carried-credentials.js";
 import { ProtocolRequestError } from "../protocol-proxy-errors.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
 import { openHarnessPool, type HarnessPool } from "./pool.js";
+import { profiledSessionOfKey } from "./session-serving.js";
+
+const log = createSubsystemLogger("gateway/harness-pool");
 
 export async function servedFromHarnessList(params: {
   resolved: ProtocolProxyModel;
@@ -25,9 +34,17 @@ export async function servedFromHarnessList(params: {
   cfg?: PlayerOneConfig;
   /** The pool already opened for the resolved model's provider, when the route has one. */
   pool?: HarnessPool;
+  /** Resolves another `provider/model` of the session's profile, to fall along it; absent: no move. */
+  resolveModel?: (ref: string) => Promise<ProtocolProxyModel>;
+  /** Opens the key's pool for a provider; the harness pool by default. */
+  openPool?: (provider: string) => HarnessPool;
 }): Promise<ProtocolProxyModel> {
   const { resolved, cfg } = params;
-  const pool = params.pool ?? openHarnessPool({ apiKeyId: params.apiKeyId, provider: resolved.model.provider, cfg });
+  const pool =
+    params.pool ??
+    (params.openPool ?? ((provider) => openHarnessPool({ apiKeyId: params.apiKeyId, provider, cfg })))(
+      resolved.model.provider,
+    );
   const listed = pool.walkOptions.listed;
   if (!listed || (resolved.profileId !== undefined && listed.includes(resolved.profileId))) {
     return resolved;
@@ -41,6 +58,10 @@ export async function servedFromHarnessList(params: {
   });
   const account = await walk.next();
   if (!account?.profileId) {
+    const next = params.resolveModel ? await nextInProfile(params, params.resolveModel) : undefined;
+    if (next) {
+      return next;
+    }
     throw new ProtocolRequestError(
       503,
       `No account in this harness's list can serve ${resolved.model.provider} models now. Add one on Admin, Harnesses.`,
@@ -62,4 +83,39 @@ export async function servedFromHarnessList(params: {
     );
   }
   return { ...resolved, apiKey: account.apiKey, profileId: account.profileId }; // secret-scan-ok -- the walk's credential going into the call, never logged
+}
+
+/** The profile's next model after the asked one, of another provider, that an account in the list can serve now. */
+async function nextInProfile(
+  params: {
+    resolved: ProtocolProxyModel;
+    apiKeyId: string | undefined;
+    cfg?: PlayerOneConfig;
+    openPool?: (provider: string) => HarnessPool;
+  },
+  resolveModel: (ref: string) => Promise<ProtocolProxyModel>,
+): Promise<ProtocolProxyModel | undefined> {
+  const chain = profiledSessionOfKey(params.apiKeyId)?.chain ?? [];
+  const asked = `${params.resolved.model.provider}/${params.resolved.model.id}`;
+  const from = chain.indexOf(asked);
+  for (const ref of chain.slice(from + 1)) {
+    if (ref.startsWith(`${params.resolved.model.provider}/`)) {
+      continue;
+    }
+    try {
+      const candidate = await resolveModel(ref);
+      // No further move from here: one step along the profile per request, each its own walk of the list.
+      const served = await servedFromHarnessList({
+        resolved: candidate,
+        apiKeyId: params.apiKeyId,
+        ...(params.cfg ? { cfg: params.cfg } : {}),
+        ...(params.openPool ? { openPool: params.openPool } : {}),
+      });
+      log.info(`evt=harness-profile-fallover key=${params.apiKeyId ?? ""} from=${asked} to=${ref}`);
+      return served;
+    } catch {
+      // That model's provider cannot serve it either: the next one is tried.
+    }
+  }
+  return undefined;
 }

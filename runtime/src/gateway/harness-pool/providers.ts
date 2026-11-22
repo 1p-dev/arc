@@ -7,12 +7,12 @@
 import { harnessProviderOf } from "../../agents/harness-model.js";
 import { buildModelAliasIndex, resolveModelRefFromString } from "../../agents/model-selection.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
+import { findHarnessRule } from "../../agents/routing/harness-rule.js";
 import { listRefModels } from "../../agents/routing/list-ref.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
-import { findHarnessRule } from "./limit-option.js";
 
 export type PoolProviderReads = {
   /** The chain entries a rule's `use` names (`listRefModels`: inline models, or a named list's). */

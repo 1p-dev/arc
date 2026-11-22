@@ -69,7 +69,7 @@ function managerOn(start: HarnessSessionStart, initial?: SessionAcpMeta) {
       endKey: vi.fn(async () => {}),
     } as never,
     harnessSessionStart: vi.fn(async () => start),
-    harnessAgentAccount: vi.fn(async () => undefined),
+    harnessAgentRouting: vi.fn(async () => undefined),
   };
   return { manager: new AcpSessionManager(deps), meta: () => meta };
 }

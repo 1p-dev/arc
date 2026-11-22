@@ -1,6 +1,8 @@
 import path from "node:path";
 import { HARNESSES, type HarnessDefinition, type HarnessId, harnessIdOf } from "../../canon/harnesses/index.js";
+import { ROUTING_PROFILE_PATH_SEGMENT } from "../../gateway/protocol-proxy-endpoints.js";
 import type { HarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
+import { isRoutingProfileId } from "../routing/profile-id.js";
 import { harnessBehaviour } from "./behaviour.js";
 import { harnessEndpointHome } from "./endpoint-home.js";
 import { type EndpointModelNaming, qualifiedModelNaming } from "./endpoint-models.js";
@@ -87,6 +89,8 @@ export function harnessOwnLoginPreparation(agent: string | undefined): (() => Pr
  */
 export type HarnessEndpointSpawn = {
   environment: Record<string, string>;
+  /** Settings for this session alone, for a harness that takes them per session (`HarnessBehaviour`). */
+  sessionSettings?: Record<string, unknown>;
   settings?: {
     /** The folder in the harness's root of settings homes they go in, when it keeps them apart. */
     part?: string;
@@ -108,11 +112,11 @@ export function harnessEndpointSpawn(
   agentId?: string,
 ): HarnessEndpointSpawn | undefined {
   const routed = routedHarness(agent);
-  const baseUrl = routed && access ? access.endpoints[routed.endpoint.surface] : undefined;
+  const baseUrl = routed && access ? endpointAddress(access, routed.endpoint.surface) : undefined;
   if (!routed || !access || !baseUrl) {
     return undefined;
   }
-  const { environment, part, files } = routed.settings;
+  const { environment, part, files, sessionSettings } = routed.settings;
   const input: EndpointSettingsInput = {
     baseUrl,
     token: access.token, // secret-scan-ok: hands the session's key on, no literal
@@ -122,10 +126,24 @@ export function harnessEndpointSpawn(
   const folder = part?.(input);
   const rootDir = root ?? harnessEndpointHome(routed.id);
   const home: EndpointSettingsHome = { root: rootDir, dir: folder ? path.posix.join(rootDir, folder) : rootDir };
+  const perSession = sessionSettings?.(input);
   return {
     environment: environment(input, home),
+    ...(perSession ? { sessionSettings: perSession } : {}),
     ...(files ? { settings: { ...(folder ? { part: folder } : {}), home, files: () => files(input, home) } } : {}),
   };
+}
+
+/**
+ * The address a routed session's harness calls: the surface its start chose (its own, or its wire's translating one
+ * for a model outside the own surface's family), with the session's routing profile in it (`<surface>/p/<profile>`),
+ * which the endpoint holds to the profile the session's key is bound to (`gateway/protocol-proxy-profile-path.ts`).
+ * Undefined when the gateway handed over no such surface.
+ */
+export function endpointAddress(access: HarnessSessionEndpointAccess, own: HarnessEndpoint["surface"]): string | undefined {
+  const base = access.endpoints[access.models?.surface ?? own];
+  const profile = access.models?.profile;
+  return base && profile && isRoutingProfileId(profile) ? `${base}${ROUTING_PROFILE_PATH_SEGMENT}${profile}` : base;
 }
 
 /**
@@ -145,7 +163,12 @@ export function harnessEndpointModelValue(
     return value;
   }
   const model = served.find((candidate) => names.arc(candidate) === value || candidate.id === value);
-  return (model && names.harness(model, access?.models?.provider)) ?? value;
+  if (!model) {
+    return value;
+  }
+  const provider = model.provider ?? access?.models?.provider;
+  // A model the harness has no name of its own for, on its wire's translating surface, by the qualified id it takes.
+  return names.harness(model, provider) ?? (access?.models?.surface && provider ? `${provider}/${model.id}` : value);
 }
 
 /** Claude Code marks the 1M-context variant of a model it lists behind a gateway with this suffix (`opus[1m]`). */
@@ -168,6 +191,8 @@ export function harnessEndpointArcModelName(
   }
   const base = listed.replace(CONTEXT_VARIANT_SUFFIX, "");
   const provider = access?.models?.provider;
-  const model = served.find((candidate) => names.harness(candidate, provider) === base || candidate.id === base);
+  const model = served.find(
+    (candidate) => names.harness(candidate, candidate.provider ?? provider) === base || candidate.id === base,
+  );
   return (model && names.arc(model)) ?? listed;
 }

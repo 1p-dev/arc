@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { isWireHeaderName } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { GatewayHttpProxyConfig } from "../config/types.gateway.js";
+import { harnessSessionModelsOfKey } from "../seat-keys/harness-session-registry.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
@@ -23,6 +24,7 @@ import { handleProtocolProxyGoogleModelsRequest } from "./protocol-proxy-google-
 import { type GeminiCall, parseGeminiCall } from "./protocol-proxy-google-path.js";
 import { handleProtocolProxyGoogleRequest } from "./protocol-proxy-google.js";
 import { sendProtocolError } from "./protocol-proxy-http-errors.js";
+import { profilePathRefusal, splitProfilePath } from "./protocol-proxy-profile-path.js";
 import {
   handleProtocolProxyChatRequest,
   handleProtocolProxyModelsRequest,
@@ -112,20 +114,24 @@ export async function handleProtocolProxyHttpRequest(
   res: ServerResponse,
   opts: ProtocolProxyHttpOptions,
 ): Promise<boolean> {
-  const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+  const fullPath = new URL(req.url ?? "/", "http://localhost").pathname;
   const endpoint: ProtocolProxyEndpoint | undefined = PROTOCOL_PROXY_ENDPOINTS.find((entry) =>
-    pathname.startsWith(`${entry.basePath}/`),
+    fullPath.startsWith(`${entry.basePath}/`),
   );
   if (!endpoint) {
     return false;
   }
 
+  // A routing profile named in the address (`<base>/p/<profile>/<route>`) is held to the caller's key below.
+  const split = splitProfilePath(endpoint.basePath, fullPath);
+  const pathname = "unknown" in split ? fullPath : split.pathname;
+  const profile = "unknown" in split ? undefined : split.profile;
   const gemini: GeminiCall | undefined =
-    endpoint.wire === "google" ? parseGeminiCall(endpoint.modelsPath, pathname) : undefined;
-  const route = gemini ? "gemini" : routeForPath(endpoint, pathname);
+    "unknown" in split || endpoint.wire !== "google" ? undefined : parseGeminiCall(endpoint.modelsPath, pathname);
+  const route = "unknown" in split ? undefined : gemini ? "gemini" : routeForPath(endpoint, pathname);
   const { wire } = endpoint;
   if (!route) {
-    sendProtocolError(res, 404, `Unknown ${endpoint.label} endpoint path "${pathname}".`, { wire });
+    sendProtocolError(res, 404, `Unknown ${endpoint.label} endpoint path "${fullPath}".`, { wire });
     return true;
   }
 
@@ -153,6 +159,13 @@ export async function handleProtocolProxyHttpRequest(
   });
   if (!authorization) {
     return true;
+  }
+  if (profile !== undefined) {
+    const refused = profilePathRefusal(profile, harnessSessionModelsOfKey(authorization.apiKeyId)?.profile);
+    if (refused) {
+      sendProtocolError(res, 403, refused, { wire });
+      return true;
+    }
   }
   // Every spelling, from `canon/wire-headers`: the readers fall back to the old
   // prefixes, so an `x-easy-` or `x-openclaw-` twin that slipped past this

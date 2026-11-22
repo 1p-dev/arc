@@ -108,24 +108,7 @@ export function resolveHarnessRoute(harness: string, opts?: { cfg?: PlayerOneCon
     // 2. Catalogue auto-default — only for KNOWN harnesses, where we know the provider
     //    AND whether it's plan-billed. An unknown/future harness with no operator route
     //    falls through here to keep its own baked default (no guessing its provider).
-    const provider = harnessProviderOf(harness);
-    if (!provider) {
-      return undefined;
-    }
-    // A harness on a plan gets a silent catalogue default; a per-token one does not, and
-    // must be operator-routed (step 1) to opt into the spend.
-    if (!harnessRunsOnPlan(harness)) {
-      log.info("harness model: no silent default for per-token harness (route to opt in)", {
-        harness,
-        provider,
-      });
-      return undefined;
-    }
-    // A silent default is an automatic choice: only a row the one rule lets
-    // run by itself for chat (its account not kept out, or the model allowed;
-    // the model not blocked).
-    const routable = routableHarnessRef();
-    const recommended = curatedModelsForRole("coding").find((ref) => ref.startsWith(`${provider}/`) && routable(ref));
+    const recommended = harnessCatalogueModels(harness)[0];
     if (recommended) {
       log.info("harness model: catalogue-recommended default", { harness, model: recommended });
       return { model: recommended, source: "catalogue" };
@@ -138,6 +121,27 @@ export function resolveHarnessRoute(harness: string, opts?: { cfg?: PlayerOneCon
     });
     return undefined;
   }
+}
+
+/**
+ * Arc's own models for a harness with no rule of the operator's: its family's coding rows, flagship first, that the one
+ * rule lets run by themselves for chat (their account not kept out, or the model allowed; the model not blocked), as
+ * `<provider>/<id>` refs. Empty for a harness with no family (OpenCode), and for one whose family bills per token: a
+ * per-token harness gets no silent default, and must be routed by the operator to opt into the spend. The first is the
+ * harness's catalogue default (`resolveHarnessRoute`); the whole list is its built-in routing profile while it has no
+ * rule (`agents/routing/profiles.ts`). Throws when the stores cannot be read.
+ */
+export function harnessCatalogueModels(harness: string): string[] {
+  const provider = harnessProviderOf(harness);
+  if (!provider) {
+    return [];
+  }
+  if (!harnessRunsOnPlan(harness)) {
+    log.info("harness model: no silent default for per-token harness (route to opt in)", { harness, provider });
+    return [];
+  }
+  const routable = routableHarnessRef();
+  return curatedModelsForRole("coding").filter((ref) => ref.startsWith(`${provider}/`) && routable(ref));
 }
 
 /**

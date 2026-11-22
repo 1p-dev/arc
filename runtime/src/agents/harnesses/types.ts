@@ -32,6 +32,11 @@ export type HarnessBehaviour = {
      * `home`. No file holds a secret.
      */
     files?: (params: EndpointSettingsInput, home: EndpointSettingsHome) => Promise<Record<string, string>>;
+    /**
+     * Settings handed to the harness for this session alone, beside its environment (Claude Code's programmatic
+     * settings tier, `_meta.claudeCode.options.settings`); undefined when it needs none. No value holds a secret.
+     */
+    sessionSettings?: (params: EndpointSettingsInput) => Record<string, unknown> | undefined;
   };
   /** Readies its own login, for a session that does not go through the endpoint. Must not throw. */
   ownLogin?: () => Promise<void>;
