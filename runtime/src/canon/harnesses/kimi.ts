@@ -56,6 +56,9 @@ export const KIMI_HARNESS = {
     readOnly: { via: "acp-mode", mode: "plan" },
     computer: { via: "acp-mode", mode: "yolo" },
   },
+  // No `serversInSession`: Kimi Code 2.7.2 starts each MCP server in a session of its own (lane L's live check on
+  // host.example.com, 22 Nov 2026: the bridge was its own session's leader), so Sidekick's relay cannot hold it to the
+  // adapter's session.
   mcp: { arcMcp: "stdio-bridge", transports: ["http", "sse"], overAcp: false, quirks: [] },
   unverified: ["reach.computer", "skills"],
 } as const satisfies HarnessDefinition;
