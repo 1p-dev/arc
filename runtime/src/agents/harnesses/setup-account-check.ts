@@ -64,7 +64,7 @@ function accountStep(
   if (needsOk) {
     return {
       by: "agent",
-      step: `harness_pools add ${needsOk.profileId} for ${harness.id}: ${named(needsOk)} can bill, so it raises the operator's Allow card.`,
+      step: `harness_pools add ${needsOk.profileId} for ${harness.id}: ${named(needsOk)} can bill, so it raises a card the operator approves.`,
     };
   }
   const parked = held.find((account) => account.state === "parked");
@@ -80,7 +80,7 @@ function accountStep(
   if (add) {
     return {
       by: "agent",
-      step: `harness_pools add ${add.profileId} for ${harness.id}: ${named(add)}${add.canBill ? ", which can bill, so it raises the operator's Allow card" : ", which goes in at once"}.`,
+      step: `harness_pools add ${add.profileId} for ${harness.id}: ${named(add)}${add.canBill ? ", which can bill, so it raises a card the operator approves" : ", which goes in at once"}.`,
     };
   }
   const connect = provider ?? harness.provider;
@@ -118,7 +118,12 @@ export function accountCheck(
     return {
       id: "account",
       ok: true,
-      says: `Runs through Arc on ${arc.model}, from ${usable.map(named).join(", ") || "its list"}.`,
+      says: `Runs through Arc on ${arc.model}, from ${
+        usable
+          .filter((account) => account.provider === arc.provider)
+          .map(named)
+          .join(", ") || "its list"
+      }.`,
     };
   }
   if (arc.route === "no-account" || (arc.route === "no-model" && usable.length === 0)) {

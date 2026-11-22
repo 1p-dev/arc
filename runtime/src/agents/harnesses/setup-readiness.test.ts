@@ -89,14 +89,14 @@ describe("a harness agent on Arc's account", () => {
     expect(result.nextStep?.step).not.toContain("anthropic:key");
   });
 
-  it("puts another provider's key in its list itself, through the operator's Allow card", () => {
+  it("puts another provider's key in its list itself, through a card the operator approves", () => {
     const result = decide("codex", {
       agent: { row: row("codex", { model: "openai/gpt-6" }) },
       arc: arc({ route: "no-account", provider: "openai", addable: [key("openai:key", "openai")] }),
     });
     expect(result.nextStep).toMatchObject({ by: "agent" });
     expect(result.nextStep?.step).toMatch(/^harness_pools add openai:key for codex/);
-    expect(result.nextStep?.step).toContain("Allow card");
+    expect(result.nextStep?.step).toContain("a card the operator approves");
   });
 
   it("adds a plan account that is connected but not in the list before one that bills", () => {
