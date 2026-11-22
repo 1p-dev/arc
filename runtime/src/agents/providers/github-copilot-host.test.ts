@@ -91,7 +91,9 @@ describe("resolveCopilotApiBase", () => {
     forgetCopilotHosts();
     routes.mockClear();
     await resolveCopilotApiBase({ githubToken: TOKEN }, { fetchFn: routes, now: () => 0 });
-    expect(routes.mock.calls.map(([url]) => String(url))).toEqual(["https://api.github.com/copilot_internal/user"]);
+    expect(routes.mock.calls.map(([input]) => (typeof input === "string" ? input : (input as URL).href))).toEqual([
+      "https://api.github.com/copilot_internal/user",
+    ]);
   });
 
   it("fails the dispatch with a sentence that names Accounts, never the token, when GitHub refuses it", async () => {
