@@ -17,7 +17,9 @@
  * and the instruction store's every write (`store.ts`).
  */
 
-const HIDDEN = /(?![\t\n\uFE0F])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Variation_Selector}\u{E0000}-\u{E007F}]/u;
+// The exceptions are a lookahead of alternatives, not a class: a variation selector inside a class reads as a
+// combining sequence to the lint, and the rule is about each character on its own.
+const HIDDEN = /(?!\t|\n|\uFE0F)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Variation_Selector}\u{E0000}-\u{E007F}]/u;
 
 /**
  * The storage form of an instruction file's text: LF line endings, and no
@@ -41,7 +43,8 @@ export function firstHiddenCharacter(text: string): HiddenCharacter | null {
   return {
     codePoint: `U+${(match[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`,
     line: before.split("\n").length,
-    column: [...before.slice(lineStart)].length + 1,
+    // Counted in code points, as a person counts characters: a tag character is one, not a pair of halves.
+    column: Array.from(before.slice(lineStart)).length + 1,
   };
 }
 

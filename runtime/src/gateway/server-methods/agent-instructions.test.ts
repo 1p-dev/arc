@@ -155,7 +155,10 @@ describe("instructions.set", () => {
 
   // Security review of lane H item 6, M1: the operator's page saves only text that can be seen, as a card does.
   it("refuses content with a character that does not show, from the operator's page too", async () => {
-    const response = await call("instructions.set", { scope: "site", content: "Be kind.\u202Eyebo" });
+    const response = await call("instructions.set", {
+      scope: "site",
+      content: `Be kind.${String.fromCodePoint(0x202e)}yebo`,
+    });
     expect(response.ok).toBe(false);
     expect(response.error?.message).toContain("instruction_file_hidden_character");
     expect((await readInstructionFile({ scope: "site" })).exists).toBe(false);

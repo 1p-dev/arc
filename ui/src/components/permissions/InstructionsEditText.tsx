@@ -11,7 +11,7 @@
 import type { ReactNode } from "react";
 
 /** Control characters other than a tab and a new line, format characters, separators, and variation selectors but an emoji's own. */
-const HIDDEN = /(?![\t\n\uFE0F])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Variation_Selector}\u{E0000}-\u{E007F}]/gu;
+const HIDDEN = /(?!\t|\n|\uFE0F)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Variation_Selector}\u{E0000}-\u{E007F}]/gu;
 
 function codePointOf(character: string): string {
   return `U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;

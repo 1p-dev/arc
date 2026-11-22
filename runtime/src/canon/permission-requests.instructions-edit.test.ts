@@ -60,7 +60,8 @@ describe("the instructions-edit change", () => {
   // Security review of lane H item 6, M1: what the card shows is what is written, so no character the operator
   // would not see is carried on a card at all.
   it("refuses a text with a character the operator would not see on the card", () => {
-    for (const hidden of ["\u{E0041}", "\u202E", "\u200B"]) {
+    // Built by code point, never typed: a formatter may turn an escape into the character itself.
+    for (const hidden of [0xe0041, 0x202e, 0x200b].map((codePoint) => String.fromCodePoint(codePoint))) {
       const result = normalizePermissionRequestChange({
         kind: "instructions-edit",
         scope: "site",
@@ -71,9 +72,13 @@ describe("the instructions-edit change", () => {
       expect(result.ok ? "" : result.reason).toMatch(/does not show/u);
     }
     expect(
-      normalized({ scope: "site", content: "\uFEFF# Rules\r\nLove it \u2764\uFE0F\n", expectedRevision: null }),
+      normalized({
+        scope: "site",
+        content: `${String.fromCodePoint(0xfeff)}# Rules\r\nLove it ${String.fromCodePoint(0x2764, 0xfe0f)}\n`,
+        expectedRevision: null,
+      }),
     ).toMatchObject({
-      content: "# Rules\nLove it \u2764\uFE0F\n",
+      content: `# Rules\nLove it ${String.fromCodePoint(0x2764, 0xfe0f)}\n`,
     });
   });
 

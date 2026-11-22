@@ -70,7 +70,9 @@ describe("the instructions-edit request card", () => {
   // Security review of lane H item 6, M1: a character that would not show is drawn as its code point, so what the
   // operator approves is what is written.
   it("draws a character that would not show as its code point", () => {
-    const { container } = render(card({ ...edit, content: "Prefer British spelling.\u202Eyebo\u{E0041}\n" }));
+    // Built by code point, never typed: a formatter may turn an escape into the character itself.
+    const cp = (codePoint: number): string => String.fromCodePoint(codePoint);
+    const { container } = render(card({ ...edit, content: `Prefer British spelling.${cp(0x202e)}yebo${cp(0xe0041)}\n` }));
     const chips = [...container.querySelectorAll("[data-permission-request-hidden-character]")].map(
       (chip) => chip.getAttribute("data-permission-request-hidden-character"),
     );
