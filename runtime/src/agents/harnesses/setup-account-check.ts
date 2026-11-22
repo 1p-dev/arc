@@ -80,6 +80,15 @@ function accountStep(
     return { by: "operator", step: `Sign in to ${named(signedOut)} again, on ${ACCOUNTS}.` };
   }
   const candidates = ofProvider(addable).filter((account) => couldStart(harness, account));
+  if (!provider && candidates.length > 1) {
+    // A harness with no model yet (OpenCode) can run on any of them, and which one fits is the person's and the
+    // harness's setup skill's call (a provider's terms can keep its plan to its own tool), so the step names them all.
+    const plans = candidates.filter((account) => !account.canBill);
+    return {
+      by: "agent",
+      step: `harness_pools add one of these for ${harness.id}, as the ${harness.setupSkill} skill says: ${(plans.length > 0 ? plans : candidates).map((account) => `${account.profileId} ${named(account)}`).join("; ")}.`,
+    };
+  }
   const add = candidates.find((account) => !account.canBill) ?? candidates[0];
   if (add) {
     return {

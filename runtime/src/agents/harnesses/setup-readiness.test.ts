@@ -116,6 +116,25 @@ describe("a harness agent on Arc's account", () => {
     expect(result.nextStep?.step).toContain("goes in at once");
   });
 
+  it("names every plan account that could go in when the harness has no model to choose one by", () => {
+    const result = decide("opencode", {
+      agent: { missing: undefined },
+      arc: arc({
+        route: "no-model",
+        addable: [
+          { ...key("anthropic:me", "anthropic"), canBill: false, bills: "In your plan" },
+          { ...key("kimi:me", "kimi"), canBill: false, bills: "In your plan" },
+          key("openai:key", "openai"),
+        ],
+      }),
+    });
+    expect(result.nextStep?.by).toBe("agent");
+    expect(result.nextStep?.step).toContain("opencode-setup");
+    expect(result.nextStep?.step).toContain("anthropic:me");
+    expect(result.nextStep?.step).toContain("kimi:me");
+    expect(result.nextStep?.step).not.toContain("openai:key");
+  });
+
   it("asks for the yes on a listed account that needs it, and sends the operator to turn on a parked one", () => {
     const needsOk = decide("codex", {
       arc: arc({
@@ -154,6 +173,8 @@ describe("a harness agent on Arc's account", () => {
     expect(listed.checks.find((check) => check.id === "account")?.ok).toBe(true);
     expect(failing(listed)?.id).toBe("agent");
     expect(listed.nextStep?.step).toContain('agent_create with harness: { name: "opencode" }');
+    // A harness's own id is reserved for its chats (live on host.example.com, 22 Nov 2026: `kimi` was refused).
+    expect(listed.nextStep?.step).toContain('"opencode", is reserved');
   });
 
   it("reads a harness with no sign-in of its own on Arc's account, even when its stored row says its own login", () => {

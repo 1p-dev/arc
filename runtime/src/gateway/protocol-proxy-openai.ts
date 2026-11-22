@@ -648,8 +648,16 @@ function sendProtocolError(res: ServerResponse, status: number, message: string)
   replyJson(res, status, { error: { message, type } });
 }
 
+/**
+ * The provider's own status beside the one the caller is given: a request the provider refused (a 400) reaches the
+ * caller as a 502, so without it a harness's "Upstream inference failed" says nothing of whether the request or the
+ * provider failed (#155, OpenCode on a Claude model). The provider's words stay out, since they can carry its paths.
+ */
 function logProviderFailure(resolved: ProtocolProxyModel, error: unknown): void {
-  log.warn(`raw inference failed for ${resolved.id} (status ${providerFailureStatus(error)})`);
+  const upstream = (error as { status?: unknown } | undefined)?.status;
+  log.warn(
+    `raw inference failed for ${resolved.id} (status ${providerFailureStatus(error)}${typeof upstream === "number" ? `, upstream ${upstream}` : ""})`,
+  );
 }
 
 function logStreamStalled(resolved: ProtocolProxyModel | undefined, caller: ProxyUsageKey | undefined): void {

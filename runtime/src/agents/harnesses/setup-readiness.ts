@@ -108,7 +108,10 @@ function agentCheck(harness: HarnessDefinition, agent: HarnessReadinessFacts["ag
     says: agent.missing
       ? `${agent.missing} is not a harness agent on ${harness.displayName}.`
       : `No harness agent runs ${harness.displayName} yet.`,
-    fix: { by: "agent", step: `Make one: agent_create with harness: { name: "${harness.id}" }.` },
+    fix: {
+      by: "agent",
+      step: `Make one: agent_create with harness: { name: "${harness.id}" } and an id of its own, such as "${harness.id}-code": the harness's own id, "${harness.id}", is reserved.`,
+    },
   };
 }
 
