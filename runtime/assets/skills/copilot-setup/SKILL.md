@@ -63,6 +63,10 @@ Arc gives the token to each Copilot session on its own sign-in in `COPILOT_GITHU
 - **Read-only** is its plan mode, which blocks file edits; GitHub calls it a safety net rather than a guarantee, since a shell command or an MCP tool can still change things.
 - **It has the Player One MCP on this machine**, through Arc's bridge, which Copilot takes when it starts, so it reports with `manager_respond`, searches with `context_search` and messages other agents with `teammate`, as its agent's tool policy allows (`acp-router`). Of the agent's own MCP servers, remote ones reach it; a local one is left out with a notice, since Copilot takes local servers only on its command line.
 
+## On a paired computer
+
+GitHub Copilot CLI runs on one of the operator's own computers paired through Sidekick as a harness agent whose machine is that computer, which only the operator sets (`machines-sidekick` has the flow). It must be installed there (`npm i -g @github/copilot`, Node 22 or later, on the PATH of the account Sidekick runs as). On **Arc's accounts** it calls this installation's public address, as on this machine. On **Its own sign-in** it uses that computer's own Copilot login (`copilot login` there, by the person): the Vault token named here never goes to a computer. Arc's MCP reaches it there through the same bridge.
+
 ## Do not
 
 - **Don't hand-edit `1p.json`**: use `harness_setup`.
