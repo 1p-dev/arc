@@ -26,6 +26,8 @@ const ADAPTER = { package: "@agentclientprotocol/claude-agent-acp", version: "0.
 export const CLAUDE_HARNESS = {
   id: "claude",
   displayName: "Claude Code",
+  description:
+    "Anthropic's coding agent. Plans changes across many files, runs commands and checks its own work, and can split a task across its own subagents. It can be set read-only.",
   logo: "/harness-logos/claude.svg",
   avatarTint: "#F6E7DF",
   setupSkill: "claude-code-setup",

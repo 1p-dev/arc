@@ -2,7 +2,7 @@ import { execFile as execFileCb } from "child_process";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { promisify } from "util";
-import { harnessDisplayName, type HarnessId, isHarnessId } from "../../canon/harnesses/index.js";
+import { harnessDefinition, harnessDisplayName, type HarnessId, isHarnessId } from "../../canon/harnesses/index.js";
 import { playerOneStatePath, playerOneWorkspaceDir, resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { checkAgentCardEmoji } from "../../flowdown/runtime/agent-card-emoji.js";
@@ -621,7 +621,11 @@ export function createAgentCreateTool(
           domain,
           role: "worker",
           capabilities: [`${domain}-specialist`],
-          strengths: strengths ?? description ?? genericProfileStrengths(domain),
+          // A harness agent whose creator says nothing is described by its harness (`description` in the canon's definition).
+          strengths:
+            strengths ??
+            description ??
+            (harnessPlan ? harnessDefinition(harnessPlan.row.harness).description : genericProfileStrengths(domain)),
           antiPatterns: [],
           ...(resolvedSearchKeywords.length > 0 ? { searchKeywords: resolvedSearchKeywords } : {}),
           preloadSkills: resolvedPreloadSkills,

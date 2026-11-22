@@ -82,7 +82,8 @@ import { resolveAgentProfileId, resolveAgentPromptBlocks } from "../../runtime/s
 import { readAgentProfileRow, recordChosenAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
 import { AGENT_PROFILES } from "../../runtime/src/agents/agent-profiles/table.js";
 import { PLUGIN_STATE_BASENAME } from "../../runtime/src/agents/agent-record/plugin-state-file.js";
-import { readAgentProfile } from "../../runtime/src/agents/agent-registry.js";
+import { genericProfileStrengths, readAgentProfile } from "../../runtime/src/agents/agent-registry.js";
+import { harnessDefinition } from "../../runtime/src/canon/harnesses/index.js";
 import {
   DEPRECATED_FORCE_LOADED_SKILLS,
   getDefaultConfig,
@@ -1098,6 +1099,26 @@ describe("an agent made with a harness block", () => {
     for (const name of HARNESS_WITHOUT_TOOLS) {
       expect(entryOf("robin").tools.alsoAllow ?? [], name).not.toContain(name);
     }
+  });
+
+  // Frank, 22 Nov 2026: the default description says what the harness is, not the generic line every agent gets.
+  it("is described by its harness when its creator gives no description, and by its creator's words when they do", async () => {
+    const operator = { creator: { kind: "operator" } } as const;
+    await createAs(operator, { agentId: "robin", name: "Robin", harness: { name: "claude" } });
+    await createAs(operator, { agentId: "kite", name: "Kite", harness: { name: "kimi", account: "own" } });
+    await createAs(operator, {
+      agentId: "pia",
+      name: "Pia",
+      strengths: "Reviews pull requests for the payments team.",
+      harness: { name: "claude" },
+    });
+    await createAs(operator, { agentId: "scout", name: "Scout", domain: "research" });
+
+    expect(readAgentProfile("robin")?.strengths).toBe(harnessDefinition("claude").description);
+    expect(readAgentProfile("kite")?.strengths).toBe(harnessDefinition("kimi").description);
+    expect(readAgentProfile("pia")?.strengths).toBe("Reviews pull requests for the payments team.");
+    // An ordinary agent keeps the generic line.
+    expect(readAgentProfile("scout")?.strengths).toBe(genericProfileStrengths("research"));
   });
 
   // Frank, 21 Nov 2026: "make an avatar from the template avatar (the logo) as normal - so each has their own".
