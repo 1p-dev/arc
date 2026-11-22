@@ -41,6 +41,7 @@
 // Plan: private-repo/1p/plans/backup-restore/sections/03-full-export-import.md, "The census and the
 // inventory".
 
+import { SEEDED_HARNESS_AGENTS } from "../agents/agent-harness/seeded.js";
 import { BUILTIN_PROFILES } from "../agents/registry/builtin-profiles.js";
 import { CONTACT_AVATAR_KEY_PREFIX } from "../flowdown/runtime/contact-avatar-key.js";
 import { MAIN_CONTACT_LIST_ID } from "../flowdown/runtime/types.js";
@@ -1045,6 +1046,24 @@ export const CENSUS_BOOT_DEFAULTS: readonly CensusBootDefault[] = [
       by: "ownerAgent",
       id: profile.agentId,
       reason: "A built-in agent's own workspace, registered at boot.",
+    }),
+  ),
+  // Claude Code and Codex are seeded on every instance at boot (`ensureCoreAgents`), so a new tenant holds them and
+  // their homes: without these a full restore into a fresh instance is refused, and an import makes a second beside them.
+  ...SEEDED_HARNESS_AGENTS.map(
+    (seed): CensusBootDefault => ({
+      entityType: "agent",
+      by: "id",
+      id: seed.agentId,
+      reason: "A harness agent every instance seeds at boot (`SEEDED_HARNESS_AGENTS`).",
+    }),
+  ),
+  ...SEEDED_HARNESS_AGENTS.map(
+    (seed): CensusBootDefault => ({
+      entityType: "workspace",
+      by: "ownerAgent",
+      id: seed.agentId,
+      reason: "A seeded harness agent's own home, registered at boot.",
     }),
   ),
   {

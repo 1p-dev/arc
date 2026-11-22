@@ -648,6 +648,22 @@ describe("boot defaults", () => {
     expect(bootDefaultKey("agent", "eira")).toBeNull();
   });
 
+  // The battery at c0c884312e (22 Nov 2026): every new instance seeds Claude Code and Codex, and the fresh check
+  // counted them and their homes as the operator's, so a full restore into a fresh instance was refused.
+  it("take the seeded harness agents and their homes, and no other harness agent", () => {
+    expect(bootDefaultKey("agent", "claude")).toBe("agent:id:claude");
+    expect(bootDefaultKey("agent", "codex")).toBe("agent:id:codex");
+    expect(bootDefaultKey("workspace", "ws_c", { slug: "claude", agentId: "claude", kind: "agent" })).toBe(
+      "workspace:ownerAgent:claude",
+    );
+    expect(bootDefaultKey("workspace", "ws_x", { slug: "codex", agentId: "codex", kind: "agent" })).toBe(
+      "workspace:ownerAgent:codex",
+    );
+    // A harness agent the operator made is theirs.
+    expect(bootDefaultKey("agent", "robin")).toBeNull();
+    expect(bootDefaultKey("workspace", "ws_r", { slug: "robin", agentId: "robin", kind: "agent" })).toBeNull();
+  });
+
   it("name agents, their workspaces and the core Memory Spaces", () => {
     const agents = CENSUS_BOOT_DEFAULTS.filter((item) => item.entityType === "agent").map((item) => item.id);
     expect(agents).toEqual(expect.arrayContaining(["main", "general", "coordinator", "engram", "passthrough"]));
