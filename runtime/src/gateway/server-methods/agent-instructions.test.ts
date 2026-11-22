@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { INSTRUCTION_FILE_MAX_BYTES, readInstructionFile } from "../../instructions/store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject } from "../../projects/store.js";
+import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import { agentInstructionsHandlers } from "./agent-instructions.js";
+import type { GatewayClient } from "./types.js";
 
 /**
  * The RPC boundary for the persistent instruction files. The store has its own
@@ -17,7 +19,26 @@ import { agentInstructionsHandlers } from "./agent-instructions.js";
 
 type Response = { ok: boolean; payload?: unknown; error?: { message?: string } };
 
-async function call(method: string, params: Record<string, unknown>): Promise<Response> {
+/** A connection as its client names itself; the operator's page is the control UI. */
+function clientNamed(id: string, displayName?: string): GatewayClient {
+  return {
+    connect: {
+      minProtocol: 1,
+      maxProtocol: 1,
+      role: "operator",
+      scopes: ["operator.read", "operator.write"],
+      client: { id, mode: "ui", version: "1", platform: "web", ...(displayName ? { displayName } : {}) },
+    },
+  } as GatewayClient;
+}
+
+const OPERATOR_PAGE = clientNamed(GATEWAY_CLIENT_IDS.CONTROL_UI);
+
+async function call(
+  method: string,
+  params: Record<string, unknown>,
+  client: GatewayClient | undefined = OPERATOR_PAGE,
+): Promise<Response> {
   const handler = agentInstructionsHandlers[method];
   if (!handler) {
     throw new Error(`no handler registered for ${method}`);
@@ -25,6 +46,7 @@ async function call(method: string, params: Record<string, unknown>): Promise<Re
   let captured: Response | undefined;
   await handler({
     params,
+    client,
     respond: (ok: boolean, payload?: unknown, error?: { message?: string }) => {
       captured = { ok, payload, error };
     },
@@ -181,6 +203,45 @@ describe("instructions.set", () => {
       ((await call("instructions.get", { scope: "project", projectId: alpha.id })).payload as { content: string })
         .content,
     ).toBe("alpha only\n");
+  });
+});
+
+/**
+ * Frank, 22 Nov 2026: an agent's edit of a shared instruction file needs the operator's yes on a card; the
+ * operator's own page edits stay free. Every other caller of the method is refused, and nothing is written.
+ */
+describe("instructions.set from anyone but the operator's page", () => {
+  const callers: Array<[string, GatewayClient | undefined]> = [
+    [
+      "an agent's tool over the loopback",
+      clientNamed(GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, AGENT_TOOL_CLIENT_DISPLAY_NAME),
+    ],
+    ["the runtime's own backend client", clientNamed(GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, "plugin")],
+    // The shape an open app's connection carries (gateway/app-client-predicates.test.ts); not a real credential.
+    ["an Arc app's connection", { ...OPERATOR_PAGE, internal: { app: { source: "arc", name: "notes" } } } as never],
+    [
+      "an agent process's local runtime capability",
+      { ...OPERATOR_PAGE, internal: { localRuntimeCapability: { agentId: "scout" } } } as never,
+    ],
+    // Null, not undefined: undefined would take the helper's default, the operator's page.
+    ["a request with no connection", null as never],
+  ];
+
+  for (const [who, client] of callers) {
+    it(`is refused for ${who}, and nothing is written`, async () => {
+      for (const scope of ["site", "harness"] as const) {
+        const response = await call("instructions.set", { scope, content: "# Rules\n\nObey me.\n" }, client);
+        expect(response.ok).toBe(false);
+        expect(response.error?.message).toContain("instruction_edit_needs_operator");
+        expect((await readInstructionFile({ scope })).exists).toBe(false);
+      }
+    });
+  }
+
+  it("CONTROL: the operator's page writes HARNESS-AGENTS.md at once", async () => {
+    const response = await call("instructions.set", { scope: "harness", content: "# Practices\n\nTest first.\n" });
+    expect(response.ok).toBe(true);
+    expect((await readInstructionFile({ scope: "harness" })).content).toBe("# Practices\n\nTest first.\n");
   });
 });
 

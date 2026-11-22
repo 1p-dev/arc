@@ -545,6 +545,10 @@ export const TOOLS_ANY_ACTIVE = [
   // in SUPPORT_TOOLS or SANDBOX_BUILTINS: a sandboxed agent's owner asks on
   // its behalf, and the tool refuses a chat that is not the operator's.
   "permission_request",
+  // The shared instruction files (ALL-AGENTS.md, HARNESS-AGENTS.md, PROJECT-AGENTS.md): read them, and change
+  // one only on the operator's yes on a card (Frank, 22 Nov 2026), which the file tools no longer do. NOT in
+  // SUPPORT_TOOLS or SANDBOX_BUILTINS: a jailed agent's instructions are its own AGENTS.md alone.
+  "instructions",
   // Shares of the chat's files with other instances (private-repo/1p/plans/shared-documents/
   // D28): widening waits for the operator's card, so it is safe for every
   // active agent; a jailed agent is refused a share by the service itself.

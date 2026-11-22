@@ -59,6 +59,7 @@ import { createForgePackOpenTool } from "../../agents/tools/forge-pack-open.js";
 import { createHarnessAgentUpdateTool } from "../../agents/tools/harness-agent-update-tool.js";
 import { createHarnessPoolsTool } from "../../agents/tools/harness-pools.js";
 import { createHostSiteTool } from "../../agents/tools/host-site.js";
+import { createInstructionsTool } from "../../agents/tools/instructions-tool.js";
 import { createJobCancelTool } from "../../agents/tools/jobs/job-cancel.js";
 import { createJobCloseTool } from "../../agents/tools/jobs/job-close.js";
 import { createJobCreateTool, resolveJobCreatedBySession } from "../../agents/tools/jobs/job-create.js";
@@ -518,6 +519,8 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createMemoryAccountsTool(ctx));
   // The Trash page for an agent: list, restore, and empty it on the operator's yes on a card.
   api.registerTool((ctx: any) => createTrashTool(ctx));
+  // The shared instruction files for an agent: read them, and change one only on the operator's yes on a card.
+  api.registerTool((ctx: any) => createInstructionsTool(ctx));
 
   // --- Sandbox workspace sharing (owner-only; caller agent id gates the share) ---
   api.registerTool((ctx: any) =>

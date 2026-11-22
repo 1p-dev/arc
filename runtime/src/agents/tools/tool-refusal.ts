@@ -202,6 +202,13 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // arriving unmarked -- the plugin's module graph reaches these tools through
   // `player-one/plugin-sdk/player-one-workspaces` -- reads the same way.
   "protected_path",
+  // A shared instruction file (ALL-AGENTS.md, HARNESS-AGENTS.md, a project's PROJECT-AGENTS.md) where it really is:
+  // an agent changes it only through the `instructions` tool, on the operator's yes (instructions/locations.ts).
+  "shared_instruction_file",
+  // The `instructions` tool: an edit of a file that exists names the revision it read, and a project is the chat's
+  // own or one the agent is in.
+  "revision_required",
+  "not_a_member",
   "flowdown_compile_plan_locked",
   "workspace_delete_confirm_required",
   "cloud_sync_folder_shadowed",
@@ -710,6 +717,8 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "harness_pools_failed",
   // `trash`: a Trash read or restore failed with no code of its own.
   "trash_failed",
+  // `instructions`: a read or an ask failed with no code of its own.
+  "instructions_failed",
   // The installation does not know its own public address, so nothing elsewhere has an address to call.
   "no_public_address",
   "no_agent",

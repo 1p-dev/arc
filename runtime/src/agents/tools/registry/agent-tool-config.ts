@@ -239,6 +239,9 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * v24 → v25 (2026-11-15): `embeddings` added to `TOOLS_ANY_ACTIVE`
  *   (private-repo/1p/plans/semantic-chat-search/sections/01-the-embeddings-tool.md). Loadable only,
  *   by name or search; the re-resolve lets an existing agent load it.
+ * v25 → v26 (2026-11-22): `instructions` added to `TOOLS_ANY_ACTIVE`: the shared instruction files,
+ *   changed only on the operator's yes on a card (Frank, 22 Nov 2026), now that the file tools refuse
+ *   them. Loadable only, by name or search; the re-resolve lets an existing agent load it.
  */
 /**
  * Exported so a test pins the CONTRACT (the migration stamps the current
@@ -246,7 +249,7 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * carried the number as a literal, and the bump to 14 broke eighteen
  * assertions that were only ever restating the constant.
  */
-export const TOOL_CONFIG_VERSION = 25;
+export const TOOL_CONFIG_VERSION = 26;
 
 /**
  * A name a migration writes as another in a stored override, mapped to the

@@ -70,6 +70,8 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
     "Inspects and manages which agents, shared Memory Spaces, standalone Workspaces and Fold sources apply to a project, previews an agent's effective context and handles parent-project inheritance.",
 
   // ── Memory and knowledge ──────────────────────────────────────────────
+  instructions:
+    "Reads ALL-AGENTS.md, HARNESS-AGENTS.md or a project's PROJECT-AGENTS.md with its revision, and asks the operator on a card to replace one with a whole new text. The file tools refuse these files; your own AGENTS.md is written with them.",
   save_memory:
     "Saves a learning: appends a lesson to a skill's NOTES.md, or says where a memory may be saved and how: the memory systems in use and each Memory Space the agent may save to, most specific first. Use when a save trigger fires.",
   memory_system_create:

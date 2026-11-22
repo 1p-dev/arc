@@ -79,6 +79,14 @@
  *   like a model default, and raised only by the `share` tool, which resolves
  *   everything the change names first; its vocabulary and wording are
  *   `permission-requests-share.ts`.
+ * - `mcp-server`: a harness agent adds an MCP server of its own that names a
+ *   Vault key; its wording is `permission-requests-mcp-server.ts`.
+ * - `instructions-edit`: an agent's change to ALL-AGENTS.md,
+ *   HARNESS-AGENTS.md or a project's PROJECT-AGENTS.md, the files every agent
+ *   in a scope loads (Frank, 22 Nov 2026). The card carries the whole new file
+ *   and the revision it replaces; approving writes exactly that, or nothing
+ *   when the file changed since. Instance-wide, and raised only by the
+ *   `instructions` tool; its wording is `permission-requests-instructions.ts`.
  *
  * Who asks: any agent with the tool, for itself or for another agent. For a
  * sandboxed agent only its owner may ask, the same rule its configuration
@@ -100,6 +108,12 @@ import {
   normalizeHarnessPoolRequestChange,
   type HarnessPoolRequestChange,
 } from "./permission-requests-harness-pool.js";
+import {
+  describeInstructionsEditChangeAsked,
+  describeInstructionsEditRequestOutcome,
+  type InstructionsEditRequestChange,
+  normalizeInstructionsEditRequestChange,
+} from "./permission-requests-instructions.js";
 import {
   describeMcpServerChangeAsked,
   describeMcpServerRequestOutcome,
@@ -140,6 +154,7 @@ export const PERMISSION_REQUEST_KINDS = [
   "trash-purge",
   "share",
   "mcp-server",
+  "instructions-edit",
 ] as const;
 
 export type PermissionRequestKind = (typeof PERMISSION_REQUEST_KINDS)[number];
@@ -337,7 +352,8 @@ export type PermissionRequestChange =
   | HarnessPoolRequestChange
   | TrashPurgeRequestChange
   | ShareRequestChange
-  | McpServerRequestChange;
+  | McpServerRequestChange
+  | InstructionsEditRequestChange;
 
 /**
  * What an `account-place` card shows beside the question, as the last step of adding an account shows it: every kind
@@ -388,7 +404,8 @@ export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind)
     kind === "memory" ||
     kind === "harness-pool" ||
     kind === "trash-purge" ||
-    kind === "share"
+    kind === "share" ||
+    kind === "instructions-edit"
   );
 }
 
@@ -774,6 +791,8 @@ export function normalizePermissionRequestChange(
       return normalizeShareRequestChange(raw);
     case "mcp-server":
       return normalizeMcpServerRequestChange(raw);
+    case "instructions-edit":
+      return normalizeInstructionsEditRequestChange(raw);
     default:
       return { ok: false, reason: 'kind must be "mode", "tools", "workspaces" or "sandbox-admin"' };
   }
@@ -853,6 +872,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return describeShareChangeAsked(change);
     case "mcp-server":
       return describeMcpServerChangeAsked(change);
+    case "instructions-edit":
+      return describeInstructionsEditChangeAsked(change);
   }
 }
 
@@ -968,6 +989,9 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "mcp-server") {
     return describeMcpServerRequestOutcome(change, status);
+  }
+  if (change.kind === "instructions-edit") {
+    return describeInstructionsEditRequestOutcome(change, status);
   }
   if (change.kind === "model-default") {
     if (change.setting === CHAT_ROUTE_SETTING) {
