@@ -437,9 +437,8 @@
     // GPT-4.1 on Copilot: in the API's model list with no token price (0 credits) and no plan restriction, and the one
     // model a Copilot Free account answered through the API on 22 Nov 2026 (chat completions with a fine-grained token:
     // a reply; every other row answered model_not_supported, since Free gets its other models through auto selection
-    // in GitHub's own clients only). A 128K window with a 64K prompt and a 16K output (the list's limits). No family
-    // and no grades: no current source grades it, so a pick by need never chooses it, and an operator or agent names
-    // it. Not a reasoning model, so it takes no effort.
+    // in GitHub's own clients only). A 128K window with a 64K prompt and a 16K output (the list's limits). No family:
+    // no current source gives it global grades. Not a reasoning model, so it takes no effort.
     {
       "id": "gpt-4.1",
       "name": "GPT-4.1",
@@ -449,6 +448,11 @@
       "contextWindow": 64000,
       "maxTokens": 16384,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades: power 3, an estimate. Artificial Analysis no longer scores GPT-4.1 (its page shows no Intelligence Index
+      // on v5.0.1, read 2026-11-22): a non-reasoning model from April 2025, one point over the small-model anchor (2,
+      // about 11) and below every reasoning row here. Speed 6: Artificial Analysis times it on OpenAI at 109 tokens/s
+      // with 1.73 s to the first token (same page), about 6.3 s for 500 tokens; borrowed from OpenAI's host.
+      "grades": { "power": 3, "speed": 6 },
       "tokenizerFamily": "openai-o200k",
       "capabilities": { "agentic": "limited", "coding": "limited" },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
