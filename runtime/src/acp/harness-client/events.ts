@@ -37,12 +37,32 @@ function chunkText(update: Fields): string | undefined {
 /** How long a step's input and output may be in the chat; the harness keeps the whole in its own record. */
 export const HARNESS_STEP_INPUT_MAX_CHARS = 4_000;
 export const HARNESS_STEP_OUTPUT_MAX_CHARS = 8_000;
+/** How much of a step's title is kept and masked here; the chat shows less. */
+const HARNESS_STEP_TITLE_MASK_CHARS = 1_000;
 
 /** What a harness's tool calls carry that Arc reads: which of its tools are its own subagents. */
 export type HarnessToolCallFacts = Pick<HarnessDefinition["acp"], "subagentTools">;
 
-function capped(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max)}\n…(truncated)` : value;
+/** What ends a step's text the cap cut short. */
+export const HARNESS_STEP_TRUNCATED = "\n…(truncated)";
+
+/**
+ * Room past the cap that is masked with it, so a secret that starts before the cap is whole when masked: a PEM block
+ * is a few kilobytes.
+ */
+const MASK_LOOKAHEAD_CHARS = 8_192;
+
+/**
+ * A step's text with known secret shapes masked, capped at `max`. Only its head is masked: the text is whatever the
+ * harness read (a web page, a file), and a pattern over all of it would run on the gateway's loop (security review of
+ * 21 Nov 2026, L1).
+ */
+function maskedAndCapped(value: string, max: number): string {
+  const head = value.length > max + MASK_LOOKAHEAD_CHARS ? value.slice(0, max + MASK_LOOKAHEAD_CHARS) : value;
+  const masked = maskSecretShapes(head);
+  return masked.length > max || head.length < value.length
+    ? `${masked.slice(0, max)}${HARNESS_STEP_TRUNCATED}`
+    : masked;
 }
 
 /** The text blocks of an ACP tool call's `content` (`{ type: "content", content: { type: "text", text } }`). */
@@ -155,7 +175,9 @@ function withoutTagBlocks(value: string, tags: readonly string[] | undefined): s
 }
 
 function toolCallEvent(update: Fields, tag: AcpSessionUpdateTag, facts?: HarnessToolCallFacts): AcpRuntimeEvent {
-  const title = text(update.title) || "tool call";
+  // A shell step's title is its command: its known secret shapes are masked for every reader of the event, over a
+  // bounded head (the transcript keeps 200 characters of it and masks it of stored values too).
+  const title = maskSecretShapes(text(update.title).slice(0, HARNESS_STEP_TITLE_MASK_CHARS)) || "tool call";
   const status = text(update.status);
   const toolCallId = text(update.toolCallId);
   const kind = text(update.kind);
@@ -178,8 +200,8 @@ function toolCallEvent(update: Fields, tag: AcpSessionUpdateTag, facts?: Harness
     ...(kind ? { kind } : {}),
     ...(subagent ? { subagent: true } : {}),
     ...(childSessionId ? { childSessionId } : {}),
-    ...(input ? { input: capped(maskSecretShapes(input), HARNESS_STEP_INPUT_MAX_CHARS) } : {}),
-    ...(output ? { output: capped(maskSecretShapes(output), HARNESS_STEP_OUTPUT_MAX_CHARS) } : {}),
+    ...(input ? { input: maskedAndCapped(input, HARNESS_STEP_INPUT_MAX_CHARS) } : {}),
+    ...(output ? { output: maskedAndCapped(output, HARNESS_STEP_OUTPUT_MAX_CHARS) } : {}),
   };
 }
 
