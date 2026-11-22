@@ -101,7 +101,10 @@ export type HarnessReach = {
  *   SSE ones there (Copilot CLI 1.0.114: "Rejecting non-http/sse MCP server … from client"); a stdio server reaches it
  *   only at launch (`mcp.launchFlag`), where no secret may go, so an agent's own local server is left out with a notice.
  */
-export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by-name" | "refuses-session-stdio-servers";
+export type HarnessMcpQuirk =
+  | "scrubs-credential-env-names"
+  | "approves-tools-by-name"
+  | "refuses-session-stdio-servers";
 
 /**
  * How Arc's own MCP reaches a session of the harness (decision 12). Every harness has it, on this installation and on a

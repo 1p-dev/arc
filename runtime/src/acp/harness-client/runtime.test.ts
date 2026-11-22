@@ -79,6 +79,8 @@ function makeRuntime(definitions: Record<string, HarnessDefinition>, cancelGrace
     prepareOwnLogin: async (definition) => {
       ownLogins.push(definition.id);
     },
+    // A harness that signs in with a Vault token (Gemini CLI) is given none here: its own sign-in is not under test.
+    ownLogin: async () => ({ ok: true, env: {} }),
     sharedProcessCwd: () => dir,
     // Arc's MCP door is the gateway's own; a bridged session here asks for no catalogue of it.
     relayDeps: { catalogue: async () => undefined },
@@ -564,7 +566,9 @@ describe("Arc's ACP client as the arc backend", () => {
   });
 
   it("sends the servers the agent selected beside Arc's own, again at a reopen, and a remote one only to a harness that takes HTTP", async () => {
-    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), gemini: withFakeCommand(GEMINI_HARNESS) });
+    // Every harness Arc runs takes HTTP servers now (Gemini CLI 0.70.0 advertises them): one that does not stands in.
+    const noHttp: HarnessDefinition = { ...GEMINI_HARNESS, mcp: { ...GEMINI_HARNESS.mcp, transports: [] } };
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), gemini: withFakeCommand(noHttp) });
     const selected = [
       {
         name: "files",

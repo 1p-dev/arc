@@ -17,11 +17,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
 import { HARNESS_IDS, harnessDefinitionOf } from "../../canon/harnesses/index.js";
-import {
-  HARNESS_LOGINS_CONFIG_KEY,
-  harnessLoginTokenEnv,
-  parseHarnessLoginRef,
-} from "../harnesses/own-login-ref.js";
 import { playerOneStatePath } from "../../canon/paths.js";
 import {
   hasCanonicalCliCredentialFile,
@@ -29,6 +24,7 @@ import {
   resolveCanonicalCliHarness,
 } from "../claude-cli-provision.js";
 import type { CliProvisionResult } from "../cli-credentials.js";
+import { HARNESS_LOGINS_CONFIG_KEY, harnessLoginTokenEnv, parseHarnessLoginRef } from "../harnesses/own-login-ref.js";
 import { mutateConfigSafely } from "./site-admin.js";
 
 /** The backend the acpx plugin registered under, which old configs still name; read as Arc's client. */
@@ -177,7 +173,9 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
       const backendRegistered = Boolean(getAcpRuntimeBackend("arc"));
       // null = unknown: a native login lives inside the harness's own home, invisible from here.
       const loginNamed = tokenEnv ? loginRefAfter !== undefined : undefined;
-      const authConnected = canonical ? projection?.provisioned === true || canonicalCredentialPresent : (loginNamed ?? null);
+      const authConnected = canonical
+        ? projection?.provisioned === true || canonicalCredentialPresent
+        : (loginNamed ?? null);
       const nextStep = tokenEnv
         ? loginNamed
           ? `Ready: a ${agent} session on its own sign-in is given the Vault item named for it, in ${tokenEnv}.${harness.endpoint ? ` One on Arc's account runs through Arc's endpoint instead.` : ""} Start a one-line session of a harness agent on ${harness.displayName} to verify; the ${harness.setupSkill} skill says how.`

@@ -25,8 +25,8 @@
  * (`own-turn.ts`), so the chat shows it; what it replays while it opens again is its history and goes nowhere.
  */
 
-import type { HarnessOwnLogin } from "../../agents/harnesses/own-login.js";
 import { randomBytes } from "node:crypto";
+import type { HarnessOwnLogin } from "../../agents/harnesses/own-login.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -37,10 +37,10 @@ import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-sessio
 import type { HarnessConnection, SessionListener } from "./connection.js";
 import { harnessNeedsOwnProcess } from "./delivery.js";
 import type { relayArcMcpMessage } from "./mcp-over-acp.js";
+import { releaseHarnessOwnLoginSecret } from "./own-login-secret.js";
 import { type HarnessOwnTurnRecorder, HarnessOwnTurns } from "./own-turn.js";
 import { HARNESS_SESSION_TAG_ENV, harnessSessionTag, withoutHarnessSessionSecrets } from "./session-facts.js";
 import { type PreparedHarnessOpen, prepareHarnessOpen } from "./session-open-plan.js";
-import { releaseHarnessOwnLoginSecret } from "./own-login-secret.js";
 import { holdHarnessSessionSecret } from "./session-secrets.js";
 import { type HarnessSessionState, sessionStateAfterUpdate, sessionStateFromAnswer } from "./session-state.js";
 import { type HarnessSubagentRecorder, HarnessSubagentSessions } from "./subagent-sessions.js";

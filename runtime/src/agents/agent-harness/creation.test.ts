@@ -126,7 +126,10 @@ describe("the harness block", () => {
 
   // Frank, 22 Nov 2026: "yes". GitHub Copilot CLI runs on Arc's endpoint through its bring-your-own-key mode.
   it("makes a harness agent on GitHub Copilot CLI, on Arc's account by default or on its own sign-in", async () => {
-    expect(await plan({ name: "copilot" })).toMatchObject({ ok: true, plan: { row: { harness: "copilot", account: "arc" } } });
+    expect(await plan({ name: "copilot" })).toMatchObject({
+      ok: true,
+      plan: { row: { harness: "copilot", account: "arc" } },
+    });
     expect(await plan({ name: "copilot", account: "own", readOnly: true })).toMatchObject({
       ok: true,
       plan: { row: { harness: "copilot", account: "own", readOnly: true } },

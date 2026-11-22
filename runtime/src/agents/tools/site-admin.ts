@@ -22,7 +22,6 @@ import {
 } from "../../canon/exec-permission-modes.js";
 import { normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../canon/paths.js";
-import { HARNESS_LOGINS_CONFIG_KEY } from "../harnesses/own-login-ref.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
@@ -45,6 +44,7 @@ import {
 } from "../../update-gate/index.js";
 import { agentNameFrom, isImportedAgentEntry } from "../agent-name.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.js";
+import { HARNESS_LOGINS_CONFIG_KEY } from "../harnesses/own-login-ref.js";
 import { ENGRAM_AGENT_ID, systemAgentRefusal } from "../policy/system-agents.js";
 import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import {

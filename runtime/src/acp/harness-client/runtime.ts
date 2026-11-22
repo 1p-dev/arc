@@ -9,13 +9,13 @@
  * chat started on acpx resumes here by its stored ACP session id.
  */
 
-import { readHarnessOwnLogin } from "../../agents/harnesses/own-login.js";
 import { harnessSessionHasArcMcp } from "../../agents/harness-permissions/index.js";
 import {
   harnessEndpointArcModelName,
   harnessEndpointModelValue,
   harnessRoutesThroughEndpoint,
 } from "../../agents/harnesses/index.js";
+import { readHarnessOwnLogin } from "../../agents/harnesses/own-login.js";
 import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";

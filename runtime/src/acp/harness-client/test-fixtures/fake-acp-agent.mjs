@@ -32,7 +32,8 @@ let nextSession = 1;
 let nextClientId = 1;
 
 function log(entry) {
-  const env = reportEnv.length > 0 ? { env: Object.fromEntries(reportEnv.map((name) => [name, process.env[name]])) } : {};
+  const env =
+    reportEnv.length > 0 ? { env: Object.fromEntries(reportEnv.map((name) => [name, process.env[name]])) } : {};
   fs.appendFileSync(logPath, `${JSON.stringify({ pid: process.pid, argv: process.argv, ...env, ...entry })}\n`);
 }
 function send(message) {

@@ -127,7 +127,9 @@ async function translate(selected: SelectedMcpServer, input: HarnessSessionMcpIn
   const refused = (why: string): Translated => ({ ok: false, notice: `The MCP server ${name} was left out: ${why}.` });
   if (kind === "local") {
     if (input.quirks.includes("refuses-session-stdio-servers")) {
-      return refused("its harness takes a local MCP server only on its command line, where no setting of the agent's goes; a remote server works");
+      return refused(
+        "its harness takes a local MCP server only on its command line, where no setting of the agent's goes; a remote server works",
+      );
     }
     if (typeof server.cwd === "string" || typeof server.workingDirectory === "string") {
       return refused("it needs a working folder, which a harness's session cannot give a server");

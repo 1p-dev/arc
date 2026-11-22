@@ -79,6 +79,8 @@ function makeRuntime(definitions: Record<string, HarnessDefinition>): ArcHarness
   return new ArcHarnessRuntime({
     definitionOf: (agent) => (agent ? definitions[agent] : undefined),
     prepareOwnLogin: async () => {},
+    // A harness that signs in with a Vault token (Copilot CLI) is given none here: its own sign-in is not under test.
+    ownLogin: async () => ({ ok: true, env: {} }),
     sharedProcessCwd: () => dir,
     sockets: new ArcMcpRelaySockets({ tmpDir: () => dir }),
     relayDeps,
@@ -320,7 +322,12 @@ describe("Arc's MCP for a harness that takes stdio servers only at launch", () =
       expect(greeting).toMatchObject({ tools: [{ name: `tools-of-${sessionKey}` }] });
       expect(answer).toEqual({ jsonrpc: "2.0", id: 1, result: { as: sessionKey } });
     }
-    for (const text of [opened.argv.join(" "), procText(opened.pid, "cmdline"), procText(opened.pid, "environ"), records.join("\n")]) {
+    for (const text of [
+      opened.argv.join(" "),
+      procText(opened.pid, "cmdline"),
+      procText(opened.pid, "environ"),
+      records.join("\n"),
+    ]) {
       expect(text).not.toContain(credential);
       expect(text).not.toMatch(CREDENTIAL_SHAPE);
     }
