@@ -69,7 +69,13 @@ describe("the models GitHub serves a Copilot account", () => {
 
   it("leaves out on Free every model Frank's main was sent, and every priced one that is enabled", () => {
     const served = copilotServedModelIds(FREE_LIST, FREE_SKU) ?? [];
-    for (const refused of ["claude-sonnet-5.5", "gemini-4-argon", "gpt-6-luna", "claude-haiku-4.5", "mai-code-2-flash"]) {
+    for (const refused of [
+      "claude-sonnet-5.5",
+      "gemini-4-argon",
+      "gpt-6-luna",
+      "claude-haiku-4.5",
+      "mai-code-2-flash",
+    ]) {
       expect(served, refused).not.toContain(refused);
     }
   });
@@ -96,9 +102,21 @@ describe("the models GitHub serves a Copilot account", () => {
         { id: "", policy: { state: "enabled" } },
         { id: "no-policy" },
         { id: "string-policy", policy: "enabled" },
-        { id: "zero-priced", policy: { state: "enabled" }, billing: { token_prices: { default: { input_price: 0, output_price: 0 } } } },
-        { id: "priced-as-text", policy: { state: "enabled" }, billing: { token_prices: { default: { input_price: "0", output_price: "0" } } } },
-        { id: "free-not-listed", policy: { state: "enabled" }, billing: { restricted_to: ["pro"], token_prices: { default: { input_price: 0, output_price: 0 } } } },
+        {
+          id: "zero-priced",
+          policy: { state: "enabled" },
+          billing: { token_prices: { default: { input_price: 0, output_price: 0 } } },
+        },
+        {
+          id: "priced-as-text",
+          policy: { state: "enabled" },
+          billing: { token_prices: { default: { input_price: "0", output_price: "0" } } },
+        },
+        {
+          id: "free-not-listed",
+          policy: { state: "enabled" },
+          billing: { restricted_to: ["pro"], token_prices: { default: { input_price: 0, output_price: 0 } } },
+        },
       ],
     };
     expect(copilotServedModelIds(odd, FREE_SKU)).toEqual(["zero-priced"]);
@@ -156,7 +174,11 @@ describe("reading GitHub's model list", () => {
     const failing = vi.fn(async () => {
       throw new TypeError(`Headers.append: "Bearer ${token}" is an invalid header value`);
     });
-    const failed = await readCopilotModels({ token, baseUrl: "https://api.individual.githubcopilot.com", fetchFn: failing });
+    const failed = await readCopilotModels({
+      token,
+      baseUrl: "https://api.individual.githubcopilot.com",
+      fetchFn: failing,
+    });
     expect(failed).toEqual({ ok: false, refused: false, message: "TypeError" });
     const refused = vi.fn(async () => ({ ok: false, status: 400, json: async () => ({}) }) as Response);
     expect(

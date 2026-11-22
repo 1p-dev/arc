@@ -81,7 +81,9 @@ describe("validateGitHubCopilotCredential", () => {
   });
 
   it("stores no models answer when the host's list cannot be read, and still connects", async () => {
-    const fetchFn = github({ models: { ok: true, status: 200, json: async () => Promise.reject(new SyntaxError("x")) } as unknown as Response });
+    const fetchFn = github({
+      models: { ok: true, status: 200, json: async () => Promise.reject(new SyntaxError("x")) } as unknown as Response,
+    });
     await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
       metadata: { paidExtra: "off" },
     });
