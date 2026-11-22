@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Kimi setup
 
-**To set Kimi Code up for someone, follow "Getting a harness working" in `acp-router`:** `harness_setup({ agent: "kimi" })` installs the `kimi` CLI its sessions run (`@moonshot-ai/kimi-code`, the Node distribution), says the ways it runs, what stands and the one next step. No harness agent runs Kimi Code until one is made (`agent_create` with `harness: { name: "kimi" }`, named `kimi`).
+**To set Kimi Code up for someone, follow "Getting a harness working" in `acp-router`:** `harness_setup({ agent: "kimi" })` installs the `kimi` CLI its sessions run (`@moonshot-ai/kimi-code`, the Node distribution), says the ways it runs, what stands and the one next step. No harness agent runs Kimi Code until one is made (`agent_create` with `harness: { name: "kimi" }`, with an id such as `kimi-code`, since `kimi` is reserved).
 
 What is particular to Kimi Code:
 

@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # OpenCode setup
 
-**To set OpenCode up for someone, follow "Getting a harness working" in `acp-router`:** `harness_setup({ agent: "opencode" })` says the ways it runs, what stands and the one next step. Its sessions run the OpenCode their adapter fetches (`npx -y opencode-ai acp`), so nothing is installed for them. No harness agent runs OpenCode until one is made (`agent_create` with `harness: { name: "opencode" }`, named `opencode`); made once its list holds an account, it is given the first model that list serves.
+**To set OpenCode up for someone, follow "Getting a harness working" in `acp-router`:** `harness_setup({ agent: "opencode" })` says the ways it runs, what stands and the one next step. Its sessions run the OpenCode their adapter fetches (`npx -y opencode-ai acp`), so nothing is installed for them. No harness agent runs OpenCode until one is made (`agent_create` with `harness: { name: "opencode" }`, with an id other than `opencode`, which is reserved); made once its list holds an account, it is given the first model that list serves.
 
 What is particular to OpenCode:
 
