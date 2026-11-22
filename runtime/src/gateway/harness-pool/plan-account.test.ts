@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { credentialIdentity } from "./credential-identity.js";
 import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
-import { harnessPoolHasRoutingAccount } from "./plan-account.js";
+import { harnessPoolRoutingAccount } from "./plan-account.js";
 
 // Whether Arc holds an account to route a harness through its endpoint (`acp/control-plane/harness-endpoint.ts`): an
 // account of its own list that cannot bill, resting or not. A key that can bill never routes a harness onto its own
@@ -28,14 +28,16 @@ const apiKey = { type: "api_key", provider: "anthropic", key: "sk-test" }; // se
 const family = (provider: string) => (provider === "anthropic" ? ["claude"] : []);
 
 function has(s: AuthProfileStore, providers = ["anthropic"], record?: HarnessPoolRecord, harness = "claude"): boolean {
-  return harnessPoolHasRoutingAccount({
-    harness,
-    store: s,
-    now: NOW,
-    readProviders: () => providers,
-    readList: (name, st) => harnessPoolList({ harness: name, record, store: st, familyHarnessesOf: family }),
-    familyHarnessesOf: family,
-  });
+  return (
+    harnessPoolRoutingAccount({
+      harness,
+      store: s,
+      now: NOW,
+      readProviders: () => providers,
+      readList: (name, st) => harnessPoolList({ harness: name, record, store: st, familyHarnessesOf: family }),
+      familyHarnessesOf: family,
+    }) === "routes"
+  );
 }
 
 describe("a harness's plan account", () => {
@@ -102,7 +104,7 @@ describe("a harness's plan account", () => {
     expect(has(keyStore, ["anthropic"], withYes, "claude")).toBe(false);
     // Not even when the provider's plugin cannot be read and names no family: Claude Code's own provider is its family.
     expect(
-      harnessPoolHasRoutingAccount({
+      harnessPoolRoutingAccount({
         harness: "claude",
         store: keyStore,
         now: NOW,
@@ -111,7 +113,7 @@ describe("a harness's plan account", () => {
           harnessPoolList({ harness: name, record: withYes, store: st, familyHarnessesOf: () => [] }),
         familyHarnessesOf: () => [],
       }),
-    ).toBe(false);
+    ).toBe("no-account");
     // Not without the yes: the list holds it as needing the operator's OK, and it serves nothing.
     expect(
       has(
@@ -131,5 +133,40 @@ describe("a harness's plan account", () => {
         "opencode",
       ),
     ).toBe(true);
+  });
+});
+
+// host.example.com, 21 Nov: a Pi agent with no model, and a Claude sign-in in Pi's list, was not routed (Pi has no family and
+// no rule), so it started on Pi's own login and was told to sign Pi in.
+describe("the provider a harness with no family routes to", () => {
+  const signedIn = store({ "anthropic:work": signIn });
+  const route = (pinned?: string) =>
+    harnessPoolRoutingAccount({
+      harness: "pi",
+      store: signedIn,
+      now: NOW,
+      readProviders: () => [],
+      readList: (name, st) =>
+        harnessPoolList({
+          harness: name,
+          record: { accounts: [{ profileId: "anthropic:work" }] },
+          store: st,
+          familyHarnessesOf: family,
+        }),
+      familyHarnessesOf: family,
+      ...(pinned ? { pinned } : {}),
+    });
+
+  it("is the provider of the model pinned on its session, so a Claude model routes on the Claude sign-in in its list", () => {
+    expect(route("anthropic/claude-sonnet-5")).toBe("routes");
+  });
+
+  it("is none without a model, which says so rather than that no account serves it", () => {
+    expect(route()).toBe("no-model");
+    expect(route("  ")).toBe("no-model");
+  });
+
+  it("finds no account for a model whose provider has none in its list", () => {
+    expect(route("openai/gpt-5.5")).toBe("no-account");
   });
 });

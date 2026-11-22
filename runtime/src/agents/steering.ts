@@ -19,6 +19,7 @@ import {
 } from "../sessions/remote-author.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { buildSystemEntryMessage, type InboundSystemEntry, type InputSystemEntry } from "../sessions/system-entry.js";
+import { advanceTeamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
 import {
   buildTeamChatGuidanceSystemEntry,
   buildTeamChatModelMarker,
@@ -401,6 +402,17 @@ export function steerIntoActiveRun(
     idempotencyKey: `${opts?.clientMessageId ?? steerId ?? generateSecureUuid()}:team-chat-guidance`,
     now: Date.now() + 1,
   });
+  // A teammate's message the turn read counts on its chain: the turn's sends from here are its answer's next hop,
+  // not its first message's (`sessions/team-chat-turn-chain.ts`).
+  const steeredChain = opts?.teamChat?.direction === "incoming" ? opts.teamChat.chain : undefined;
+  const chainKey = opts?.sessionKey;
+  const onDrained =
+    steeredChain && chainKey
+      ? () => {
+          advanceTeamChatTurnChain(chainKey, steeredChain);
+          return opts?.onDrained?.();
+        }
+      : opts?.onDrained;
   return pushOrArmSteer({
     sessionId,
     messages: [
@@ -417,7 +429,7 @@ export function steerIntoActiveRun(
     steerOptions,
     ...(steerId ? { steerId } : {}),
     ...(opts?.onQueued ? { onQueued: opts.onQueued } : {}),
-    ...(opts?.onDrained ? { onDrained: opts.onDrained } : {}),
+    ...(onDrained ? { onDrained } : {}),
     ...(opts?.onLost ? { onLost: opts.onLost } : {}),
     ...(opts?.onWithdrawn ? { onWithdrawn: opts.onWithdrawn } : {}),
     ...(opts?.nextRun ? { nextRun: opts.nextRun } : {}),

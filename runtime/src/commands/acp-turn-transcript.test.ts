@@ -188,6 +188,83 @@ describe("an ACP harness turn in its transcript", () => {
     expect(live[0]).toEqual({ stream: "thinking", data: { text: "Guardian Review", delta: "Guardian Review" } });
   });
 
+  // Frank, 21 Nov: a harness step read "tool call (completed)", nothing more. Its input and what it reported are its own.
+  it("writes what a step was called with in its arguments, and what it reported as its result", () => {
+    const { written, feed } = harnessTurn();
+    feed(
+      {
+        type: "tool_call",
+        text: "Run tests",
+        title: "Run tests",
+        status: "pending",
+        kind: "execute",
+        toolCallId: "b1",
+        input: '{"command":"pnpm test"}',
+      },
+      {
+        type: "tool_call",
+        text: "Run tests (completed)",
+        title: "Run tests",
+        status: "completed",
+        kind: "execute",
+        toolCallId: "b1",
+        output: "12 passed",
+      },
+    );
+    expect(written).toEqual([
+      expect.objectContaining({
+        content: [
+          {
+            type: "toolCall",
+            id: "b1",
+            name: "harness_execute",
+            arguments: { title: "Run tests", kind: "execute", input: '{"command":"pnpm test"}' },
+          },
+        ],
+      }),
+      expect.objectContaining({ role: "toolResult", toolCallId: "b1", content: [{ type: "text", text: "12 passed" }] }),
+    ]);
+  });
+
+  // Frank, 21 Nov: a harness's own subagents show as Arc's own helpers do, with their brief and their result. Claude
+  // Code sends its Agent tool with the ACP kind `think`, which would otherwise fold it into the thinking.
+  it("writes one of the harness's own subagents as a step with its brief and its report, not as thinking", () => {
+    const { written, live, feed } = harnessTurn();
+    const agent = (status: string, extra: Partial<AcpRuntimeEvent> = {}): AcpRuntimeEvent =>
+      ({
+        type: "tool_call",
+        text: `Review the parser (${status})`,
+        title: "Review the parser",
+        status,
+        kind: "think",
+        toolCallId: "a1",
+        ...extra,
+      }) as AcpRuntimeEvent;
+    feed(
+      agent("pending", { subagent: true, input: "Read src/parser.ts and list the bugs." }),
+      // Its later updates need not say again that it is a subagent.
+      agent("completed", { output: "Two bugs: an off-by-one and a missing escape." }),
+    );
+    expect(written).toEqual([
+      expect.objectContaining({
+        content: [
+          {
+            type: "toolCall",
+            id: "a1",
+            name: "harness_subagent",
+            arguments: { title: "Review the parser", brief: "Read src/parser.ts and list the bugs." },
+          },
+        ],
+      }),
+      expect.objectContaining({
+        role: "toolResult",
+        toolName: "harness_subagent",
+        content: [{ type: "text", text: "Two bugs: an off-by-one and a missing escape." }],
+      }),
+    ]);
+    expect(live.filter((event) => event.stream === "thinking")).toEqual([]);
+  });
+
   it("joins a think call to the thinking before it, and a second think call after it", () => {
     const { turn, written, feed } = harnessTurn();
     feed(thought("Checking the diff."));

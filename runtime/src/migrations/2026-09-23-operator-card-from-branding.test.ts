@@ -32,7 +32,10 @@ const ONE_PIXEL_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
 );
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** `RIFF`, a size, then `WEBP`: what every picture the store keeps starts with now (`agents/avatar-sizes.ts`). */
+function isWebp(bytes: Buffer | null | undefined): boolean {
+  return Boolean(bytes) && bytes!.toString("latin1", 0, 4) === "RIFF" && bytes!.toString("latin1", 8, 12) === "WEBP";
+}
 
 const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
 let stateDir: string;
@@ -120,7 +123,7 @@ describe("the operator card migration", () => {
     const stored = findA2aSharedAvatar(key);
     expect(stored?.filePath.startsWith(stateDir)).toBe(true);
     const bytes = fs.readFileSync(stored?.filePath ?? "");
-    expect(bytes.subarray(0, 8)).toEqual(PNG_SIGNATURE);
+    expect(isWebp(bytes)).toBe(true);
     expect(bytes).not.toEqual(ONE_PIXEL_PNG);
 
     expect(journal()).toHaveLength(1);

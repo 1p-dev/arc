@@ -342,6 +342,11 @@ export type SessionEntry = {
   /** Final persisted subagent run status, used after in-memory run archival. */
   status?: "running" | "done" | "failed" | "killed" | "timeout";
   /**
+   * One of a coding harness's own subagents, kept as a helper session of the harness chat that ran it
+   * (`gateway/harness-subagent-session.ts`): its harness and that chat. Read-only: only its parent runs it.
+   */
+  harnessSubagent?: { harness: string; parentSessionKey: string };
+  /**
    * Session-level stop cutoff captured when /stop is received.
    * Messages at/before this boundary are skipped to avoid replaying
    * queued pre-stop backlog.

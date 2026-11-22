@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import type { AgentExecutionKind } from "../canon/agent-execution-kind.js";
 import { sourceKindManageableAsProjectConnection } from "../knowledge/context-source-resolver.js";
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
+import { unreachableResourceIssues } from "./caller-reach.js";
 import {
   inheritedCovers,
   knowledgeMembershipMatches,
@@ -1386,6 +1387,28 @@ export function createContextConnectionsService(
           memoryId: workspace.memorySpaceIds[0],
         });
       }
+    }
+    // An agent links only a Memory Space or Workspace it already reaches, at no more than its own access (#159).
+    if (membershipAction === "ensure" && linkPolicy && context.callerAgentId && !operatorCall(context)) {
+      const callerAgentId = context.callerAgentId;
+      // One refusal per resource: one already refused (not found, owner-managed, connected) is not asked again.
+      const refused = new Set(issues.map((issue) => issue.entityId));
+      issues.push(
+        ...(await unreachableResourceIssues({
+          deps,
+          callerAgentId,
+          entityType: "memory",
+          entityIds: memoryIds.filter((id) => memoryById.has(id) && !refused.has(id)),
+          linkPolicy,
+        })),
+        ...(await unreachableResourceIssues({
+          deps,
+          callerAgentId,
+          entityType: "workspace",
+          entityIds: workspaceIds.filter((id) => workspaceById.has(id) && !refused.has(id)),
+          linkPolicy,
+        })),
+      );
     }
     for (const sourceId of sourceIds) {
       if (!sourceById.has(sourceId)) {

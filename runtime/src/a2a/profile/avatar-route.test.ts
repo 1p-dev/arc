@@ -22,6 +22,7 @@ import {
   pruneA2aSharedAvatarPreviews,
   removeA2aSharedAvatar,
   writeA2aSharedAvatar,
+  writeA2aSharedAvatarSync,
 } from "./avatar-store.js";
 
 const PNG = A2A_SHARED_AVATAR_TYPES[0];
@@ -90,6 +91,63 @@ describe("the imported picture on disk", () => {
     // The control: an ordinary local agent id, which is what `normalizeAgentId`
     // produces, is accepted.
     expect(isA2aSharedAvatarKey("acme-researcher-2")).toBe(true);
+  });
+
+  it("writes a full-size WebP under no key that is a path trick, whatever the spelling", async () => {
+    const directory = path.join(env.directory, "a2a", "shared-avatars");
+    const tricks = [
+      "%2e%2e%2fescape", // percent-encoded traversal, which a key is never decoded from
+      "%252e%252e%252fescape", // double-encoded
+      "..\\escape", // a backslash separator
+      "/etc/passwd", // absolute
+      "C:\\Windows\\x", // a Windows drive
+      "a\0b", // a NUL
+      "a\nb", // a newline
+      "\uff41cme", // a full-width letter that folds to a plain one under normalization
+      "cafe\u0301", // a combining mark: differs from "café" only by normalization
+      "-leading-dash",
+    ];
+    for (const key of tricks) {
+      expect(isA2aSharedAvatarKey(key), JSON.stringify(key)).toBe(false);
+      expect(await writeA2aSharedAvatar({ key, bytes: BYTES, type: WEBP }), JSON.stringify(key)).toBeNull();
+    }
+    // Nothing was written anywhere: not in the directory, and not beside it.
+    expect(fs.existsSync(directory) ? fs.readdirSync(directory) : []).toEqual([]);
+    expect(fs.readdirSync(env.directory).filter((entry) => entry.includes("escape"))).toEqual([]);
+  });
+
+  it("writes through no link at the target: the link is replaced, and what it pointed at is untouched", async () => {
+    const directory = path.join(env.directory, "a2a", "shared-avatars");
+    fs.mkdirSync(directory, { recursive: true });
+    const victim = path.join(env.directory, "1p.json");
+    fs.writeFileSync(victim, "{}");
+
+    for (const [index, write] of [
+      async (key: string) => await writeA2aSharedAvatar({ key, bytes: BYTES, type: WEBP }),
+      (key: string) => writeA2aSharedAvatarSync({ key, bytes: BYTES, type: WEBP }),
+    ].entries()) {
+      const key = `acme-link-${index}`;
+      const target = path.join(directory, `${key}.webp`);
+      fs.symlinkSync(victim, target);
+
+      expect(await write(key), key).not.toBeNull();
+
+      expect(fs.readFileSync(victim, "utf8"), key).toBe("{}");
+      expect(fs.lstatSync(target).isSymbolicLink(), key).toBe(false);
+      expect(fs.readFileSync(target), key).toEqual(BYTES);
+    }
+  });
+
+  it("leaves no temporary file beside a picture it wrote, or after a write that fails", async () => {
+    await writeA2aSharedAvatar({ key: "acme-researcher", bytes: BYTES, type: WEBP });
+    const directory = path.join(env.directory, "a2a", "shared-avatars");
+    expect(fs.readdirSync(directory)).toEqual(["acme-researcher.webp"]);
+
+    // A directory where the file goes: the rename cannot replace it, the write fails, and no temporary file stays.
+    fs.rmSync(path.join(directory, "acme-researcher.webp"));
+    fs.mkdirSync(path.join(directory, "acme-researcher.webp"));
+    await expect(writeA2aSharedAvatar({ key: "acme-researcher", bytes: BYTES, type: WEBP })).rejects.toThrow();
+    expect(fs.readdirSync(directory).filter((name) => name.endsWith(".tmp"))).toEqual([]);
   });
 
   it("drops a preview nobody paired with, and keeps an imported agent's", async () => {
@@ -178,6 +236,20 @@ describe("GET /__avatars__/shared/<key>", () => {
     expect((await fetch(`${origin}/__avatars__/shared/nothing-here`)).status).toBe(404);
     const escape = await fetch(`${origin}/__avatars__/shared/${encodeURIComponent("../../1p.db")}`);
     expect(escape.status).toBe(404);
+    // Double-encoded, so a proxy that decodes once still hands this route `%2e%2e`.
+    const twice = await fetch(`${origin}/__avatars__/shared/${encodeURIComponent(encodeURIComponent("../../1p.db"))}`);
+    expect(twice.status).toBe(404);
+  });
+
+  it("serves a kept WebP as image/webp, nosniff, immutably under its own fingerprint", async () => {
+    const written = await writeA2aSharedAvatar({ key: "acme-researcher", bytes: BYTES, type: WEBP });
+
+    const response = await fetch(`${origin}${a2aSharedAvatarPath("acme-researcher", written!.modifiedMs)}`);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/webp");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
   });
 
   it("does not own a path that is not its own", async () => {

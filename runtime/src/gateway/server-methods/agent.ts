@@ -57,6 +57,7 @@ import {
   parseAgentSessionKey,
 } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
+import { harnessSubagentSendRefusal } from "../../sessions/harness-subagent.js";
 import {
   inputProvenanceAllowsCommands,
   normalizeInputProvenance,
@@ -840,6 +841,8 @@ export const agentHandlers: GatewayRequestHandlers = {
         readEntry: () => loadSessionEntry(requestedSessionKeyRaw).entry,
         // The runtime's own connection (hooks, jobs, the queue) is never a person.
         byPerson: request.inputProvenance === undefined && client?.internal === undefined,
+        // The new chat's first session runs the model picked for it, as its route is decided at that start.
+        ...(typeof sessionOverridesPatch?.model === "string" ? { model: sessionOverridesPatch.model } : {}),
       });
       if (harnessChat.kind === "refused") {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessChat.message));
@@ -1168,6 +1171,12 @@ export const agentHandlers: GatewayRequestHandlers = {
 
     if (requestedSessionKey) {
       const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(requestedSessionKey);
+      // A harness's own subagent runs only under the harness chat that started it (`harness-subagent-session.ts`).
+      const subagentRefusal = harnessSubagentSendRefusal(entry);
+      if (subagentRefusal) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, subagentRefusal));
+        return;
+      }
       const chatSend = chatHandlers["chat.send"];
       if (
         chatSend &&

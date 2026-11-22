@@ -193,7 +193,9 @@ describe("forge apply-pack config transaction", () => {
     const card = getContact(readAgentCardName("work")?.contactId ?? "");
     expect(card?.avatarSource).toBe("platform");
     const saved = await fs.readFile(findA2aSharedAvatar(contactAvatarKey(card?.id ?? ""))?.filePath ?? "");
-    expect(saved.subarray(1, 4).toString("latin1")).toBe("PNG");
+    // Kept as WebP whatever the pack shipped (`agents/avatar-sizes.ts`).
+    expect(saved.toString("latin1", 0, 4)).toBe("RIFF");
+    expect(saved.toString("latin1", 8, 12)).toBe("WEBP");
     expect(fsSync.existsSync(path.join(workspace, "avatar.webp"))).toBe(false);
     expect(fsSync.existsSync(path.join(workspace, "avatar.png"))).toBe(false);
   });

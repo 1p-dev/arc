@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { acpHarnessAgentLike, acpHarnessIdFromSessionKey } from "@/lib/acp-harness";
 import { allowedDangerousActions, composerControlsForAgent } from "@/lib/agent-detail-policy";
-import { getAgentAvatarFallback } from "@/lib/agentAvatar";
+import { getAgentAvatarFallback, getAgentAvatarUrl, resolveAvatarRef } from "@/lib/agentAvatar";
+import { generatedFacePath } from "@/lib/generated-face";
 import { harnessAgentControlPolicy, harnessAgentSettingsRows } from "@/lib/harness-agent-features";
 import {
   type AgentHarness,
@@ -14,8 +15,8 @@ import {
 /**
  * Harness agents in the UI (plan `harness-agents`): the roster says which
  * agents run on a harness, a chat keyed by such an agent speaks as the agent,
- * its picture falls back to its harness's logo by harness, never by id, and
- * its page follows the feature table.
+ * its picture is its own, with no guess from its harness, and its page
+ * follows the feature table.
  */
 
 const CLAUDE_HARNESS: AgentHarness = {
@@ -66,12 +67,14 @@ describe("a harness agent's chats", () => {
 });
 
 describe("a harness agent's picture", () => {
-  it("falls back to its harness's logo by its harness, whatever its id", () => {
-    expect(getAgentAvatarFallback({ id: "robin", harness: { id: "codex" } })).toBe("/chatgpt-logo.png");
+  // Frank, 21 Nov 2026: "it should just be a regular avatar". The runtime gives it one of its own, made from
+  // its harness's logo, so the UI guesses none from its harness: it is drawn and falls back as any agent is.
+  it("is the one it has, and falls back as any agent's does, never to its harness's logo", () => {
     rememberHarnessAgents([{ id: "quill", harness: CLAUDE_HARNESS }]);
-    expect(getAgentAvatarFallback({ id: "quill" })).toBe("/claude-logo.png");
-    // An ordinary agent gets its generated face.
-    expect(getAgentAvatarFallback({ id: "scout" })).not.toMatch(/logo/);
+    expect(getAgentAvatarUrl({ id: "quill", identity: { avatarUrl: "/__avatars__/shared/contact-ab12?v=1" } })).toBe(
+      "/__avatars__/shared/contact-ab12?v=1",
+    );
+    expect(getAgentAvatarFallback({ id: "quill" })).toBe(resolveAvatarRef(generatedFacePath("quill")));
   });
 });
 

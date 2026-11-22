@@ -140,6 +140,24 @@ export function readAgentCardNames(): Map<string, AgentCard> {
  */
 export const AGENT_CARD_PICTURE_DIGEST_KEY = "pictureDigest";
 
+/**
+ * Where an agent card's metadata records how its picture was encoded
+ * (`agents/avatar-sizes.ts`, `AGENT_PICTURE_ENCODING`), beside the digest of
+ * what it was made from: a built-in picture whose source is unchanged is made
+ * again when the encoding is older than the current one.
+ */
+export const AGENT_CARD_PICTURE_ENCODING_KEY = "pictureEncoding";
+
+/**
+ * The encoding a card's metadata records for its picture. 1 for a card that
+ * records none, which is every picture kept before the number existed (a
+ * 250 px palette PNG), so an unreadable value reads as the oldest.
+ */
+export function agentCardPictureEncodingOf(metadata: Record<string, unknown> | null | undefined): number {
+  const value = metadata?.[AGENT_CARD_PICTURE_ENCODING_KEY];
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : 1;
+}
+
 /** The digest of the bytes a picture was made from, as a card's metadata records it. */
 export function agentPictureDigest(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");

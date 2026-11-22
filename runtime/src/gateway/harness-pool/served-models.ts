@@ -48,6 +48,22 @@ function harnessModelRef(
     : undefined;
 }
 
+/**
+ * The provider a session's model comes from: the pinned model's when it names one (`provider/model`), else the
+ * harness's pool's first (its rule's, else its family's). Undefined for a harness with neither (OpenCode or Pi with no
+ * model and no rule). The route reads it (`plan-account.ts`) as the models do (`harnessModelRef`), so both name one pool.
+ */
+export function harnessSessionProvider(
+  harness: string,
+  cfg: PlayerOneConfig | undefined,
+  pinned: string | undefined,
+  readProviders: (harness: string, cfg: PlayerOneConfig | undefined) => string[] = readHarnessPoolProviders,
+): string | undefined {
+  const pin = pinned?.trim();
+  const slash = pin?.indexOf("/") ?? -1;
+  return pin && slash > 0 ? normalizeProviderId(pin.slice(0, slash)) : readProviders(harness, cfg)[0];
+}
+
 /** A model's sizes as the endpoint serves it, when it states them: a harness given its models' sizes is told these. */
 function sizesOf(model: { contextWindow?: number; maxTokens?: number } | undefined): {
   contextWindow?: number;

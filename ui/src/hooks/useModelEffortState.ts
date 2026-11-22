@@ -9,6 +9,7 @@ import {
   type ModelEffortSpec,
 } from "@/monitors/hooks";
 import { displayModelName } from "@/components/modelProviders";
+import { harnessFallbackModel, type HarnessChatModels } from "@/lib/harness-chat-models";
 import {
   chatEffortFor,
   effortOnSwitch,
@@ -199,14 +200,24 @@ export function chosenByFor(params: {
   return (session?.pin === null ? session.chosenBy : null) ?? params.routed;
 }
 
-export function useModelEffortState(): ModelEffortState | null {
+/**
+ * `harness`: the chat runs on a coding harness (lib/harness-chat-models.ts).
+ * Its model is the chat's own pick, else what its session runs, else the
+ * agent's default, never what Arc's routing gives a chat: a harness reaches
+ * its models through its own account. Effort, Fast, Auto, fallbacks and the
+ * route's levels are Arc's own and do not apply, so they read as absent.
+ */
+export function useModelEffortState(harness?: HarnessChatModels | null): ModelEffortState | null {
   const ctx = useChatModelOptional();
+  const onHarness = harness != null;
   // Auto chooses this chat's model: set on the new chat, or its route is an
   // Auto pick and the new chat has no model of its own yet.
   const autoModel =
-    ctx?.autoModel === true ||
-    (ctx?.routeIsAutoPick === true && ctx.activeModel === null && ctx.isChatStarted?.() === false);
-  const effectiveModel = ctx?.effectiveModel ?? null;
+    !onHarness &&
+    (ctx?.autoModel === true ||
+      (ctx?.routeIsAutoPick === true && ctx.activeModel === null && ctx.isChatStarted?.() === false));
+  const harnessModel = harnessFallbackModel(harness);
+  const effectiveModel = onHarness ? (ctx?.activeModel ?? harnessModel) : (ctx?.effectiveModel ?? null);
   const [provider, modelId] = splitModelRef(effectiveModel);
   const lookup = useSingleModelLookup(provider, modelId);
   const fallbackNotice = ctx?.modelFallback ?? null;
@@ -277,7 +288,7 @@ export function useModelEffortState(): ModelEffortState | null {
   const selectFast = ctx?.selectFast;
   const cancelQueuedModelChange = ctx?.cancelQueuedModelChange;
   const activeModel = ctx?.activeModel ?? null;
-  const routingModel = ctx?.routingModel ?? null;
+  const routingModel = onHarness ? harnessModel : (ctx?.routingModel ?? null);
   const pickModel = useCallback<ModelEffortState["pickModel"]>(
     (ref, rowOf, effort) => {
       if (!selectModel) return "unchanged";
@@ -291,7 +302,11 @@ export function useModelEffortState(): ModelEffortState | null {
         rememberPickedModel(
           nextRef && nextRow ? { ref: nextRef, label: displayModelName(nextRow), spec: nextRow.effort } : null,
         );
-        selectModel(next, effort ?? effortOnSwitch(activeEffort, activeEffortIsOverride, nextRow?.effort));
+        // A harness keeps its own effort, so its switch names none.
+        selectModel(
+          next,
+          onHarness ? undefined : (effort ?? effortOnSwitch(activeEffort, activeEffortIsOverride, nextRow?.effort)),
+        );
       };
       const follow = (): "unpinned" | "unchanged" => {
         // A new chat on Auto has no pin, but following routing still takes Auto off.
@@ -313,6 +328,7 @@ export function useModelEffortState(): ModelEffortState | null {
       autoModel,
       cancelQueuedModelChange,
       effectiveModel,
+      onHarness,
       routingModel,
       selectModel,
     ],
@@ -329,6 +345,35 @@ export function useModelEffortState(): ModelEffortState | null {
   }, [effectiveModel, fallbackLookup.model, fallbackNotice, label]);
 
   if (!ctx) return null;
+  if (onHarness) {
+    return {
+      effectiveModel,
+      activeModel,
+      routingModel,
+      current,
+      ready: !modelId || lookup.settled || interim !== null,
+      label,
+      spec: undefined,
+      shape: effortShape(undefined),
+      level: null,
+      effortText: null,
+      routeLevel: null,
+      fast: false,
+      pendingApply: ctx.pendingApply,
+      fallback: null,
+      routeLevelFor: () => null,
+      levelOn: () => null,
+      pickModel,
+      pickEffort: () => {},
+      setFast: () => {},
+      autoModel: false,
+      needsSelection: false,
+      canStartOnAuto: false,
+      routeIsAutoPick: false,
+      pickAuto: () => {},
+      chosenBy: null,
+    };
+  }
   const shape = effortShape(spec);
   return {
     effectiveModel,

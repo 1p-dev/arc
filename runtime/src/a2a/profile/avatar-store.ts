@@ -37,6 +37,7 @@
  * for the three picture types.
  */
 
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -60,9 +61,10 @@ const PENDING_AVATAR_KEY_PREFIX = "pending-";
  * decoder a stranger's bytes reach.
  *
  * DO NOT REDUCE THIS TO ONE ENTRY, although a reader will be tempted. Since the
- * import re-encodes through `compressMaster`, everything WRITTEN here is now a
- * PNG -- but the list has two other jobs. It is what `findA2aSharedAvatar`
- * reads with, so a `.jpg` or `.webp` left by a build before the re-encode
+ * import re-encodes through `encodeAvatarWebp` (`picture-encode.ts`), everything
+ * WRITTEN here is now a WebP -- but the list has two other jobs. It is what
+ * `findA2aSharedAvatar` reads with, so a `.png` (what every build before the
+ * full-size pictures wrote) or a `.jpg` left by a build before the re-encode
  * landed still resolves instead of silently becoming a missing face; and it is
  * the allowlist the PUBLISHING side checks a served content type against
  * (`http/share-route.ts`), which is what stops an operator's SVG avatar
@@ -111,6 +113,43 @@ export function pendingA2aSharedAvatarKey(shareTokenFingerprint: string): string
 
 function sharedAvatarDir(): string {
   return playerOneStatePath("a2a", SHARED_AVATAR_DIRNAME);
+}
+
+/**
+ * A file's path with a name of its own beside it, for a write that must never
+ * follow a link planted at the target and never leave half a file there.
+ */
+function tempPathBeside(filePath: string): string {
+  return `${filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+}
+
+/**
+ * Write `data` to `filePath` by writing a temporary file in the same folder
+ * and renaming it over the target. A rename REPLACES a link at the target
+ * instead of writing through it (so a link planted at `<key>.webp` pointing at
+ * `1p.json` is never written to), and it is all or nothing, so a process that
+ * dies mid-write leaves the old picture, never a truncated one.
+ */
+function writeFileViaTempSync(filePath: string, data: Buffer | string): void {
+  const temp = tempPathBeside(filePath);
+  try {
+    fs.writeFileSync(temp, data, { flag: "wx" });
+    fs.renameSync(temp, filePath);
+  } catch (error) {
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+async function writeFileViaTemp(filePath: string, data: Buffer | string): Promise<void> {
+  const temp = tempPathBeside(filePath);
+  try {
+    await fsp.writeFile(temp, data, { flag: "wx" });
+    await fsp.rename(temp, filePath);
+  } catch (error) {
+    await fsp.rm(temp, { force: true });
+    throw error;
+  }
 }
 
 /** The file for a key and a type, checked to be inside the directory it names. */
@@ -162,10 +201,12 @@ export function findA2aSharedAvatar(key: string): A2aSharedAvatarFile | null {
 /**
  * Write a picture, replacing whatever was there.
  *
- * Every other extension for the same key is removed first, so a peer that
- * changes format between two refreshes leaves one file rather than two, and
- * `findA2aSharedAvatar` cannot start answering with the older one because it
- * happens to come first in the list.
+ * Every other extension for the same key is removed once the new file is in
+ * place, so a peer that changes format between two refreshes leaves one file
+ * rather than two, and `findA2aSharedAvatar` cannot start answering with the
+ * older one because it happens to come first in the list. The file is written
+ * through a temporary one and renamed (`writeFileViaTemp`), never through a
+ * link at the target.
  */
 export async function writeA2aSharedAvatar(params: {
   key: string;
@@ -183,12 +224,14 @@ export async function writeA2aSharedAvatar(params: {
     return null;
   }
   await fsp.mkdir(path.dirname(filePath), { recursive: true });
+  // The new file first, then the others: a failure between the two leaves the
+  // old picture served, never none.
+  await writeFileViaTemp(filePath, params.bytes);
   await removeA2aSharedAvatar(params.key, { except: params.type.ext });
-  await fsp.writeFile(filePath, params.bytes);
   const version = params.version && A2A_PICTURE_VERSION_PATTERN.test(params.version) ? params.version : null;
   const versionPath = sharedAvatarPath(params.key, VERSION_SUFFIX);
   if (versionPath && version) {
-    await fsp.writeFile(versionPath, version);
+    await writeFileViaTemp(versionPath, version);
   }
   storedVersions.set(params.key, version);
   const stat = await fsp.stat(filePath);
@@ -239,18 +282,19 @@ export function writeA2aSharedAvatarSync(params: {
     return null;
   }
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  // The new file first, then the others, as the async writer does.
+  writeFileViaTempSync(filePath, params.bytes);
   for (const type of A2A_SHARED_AVATAR_TYPES) {
     const other = type.ext === params.type.ext ? null : sharedAvatarPath(params.key, type.ext);
     if (other) {
       fs.rmSync(other, { force: true });
     }
   }
-  fs.writeFileSync(filePath, params.bytes);
   const version = params.version && A2A_PICTURE_VERSION_PATTERN.test(params.version) ? params.version : null;
   const versionPath = sharedAvatarPath(params.key, VERSION_SUFFIX);
   if (versionPath) {
     if (version) {
-      fs.writeFileSync(versionPath, version);
+      writeFileViaTempSync(versionPath, version);
     } else {
       fs.rmSync(versionPath, { force: true });
     }

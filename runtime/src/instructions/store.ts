@@ -33,6 +33,8 @@ import {
 
 export const ALL_AGENTS_FILENAME = "ALL-AGENTS.md";
 export const PROJECT_AGENTS_FILENAME = "PROJECT-AGENTS.md";
+/** The practices every harness agent is handed, beside ALL-AGENTS.md (`agents/agent-harness/practices.ts`). */
+export const HARNESS_AGENTS_FILENAME = "HARNESS-AGENTS.md";
 export const AGENT_INSTRUCTIONS_FILENAME = "AGENTS.md";
 
 /**
@@ -47,7 +49,14 @@ export const AGENT_INSTRUCTIONS_FILENAME = "AGENTS.md";
  */
 export const INSTRUCTION_FILE_MAX_BYTES = INSTRUCTION_PROMPT_MAX_CHARS;
 
-export const INSTRUCTION_SCOPES = ["site", "project"] as const;
+/**
+ * `site` is `ALL-AGENTS.md`, `project` a project's `PROJECT-AGENTS.md`, and
+ * `harness` the practices every harness agent is handed (`HARNESS-AGENTS.md`,
+ * `agents/agent-harness/practices.ts`), which sits beside the site file and
+ * resolves the same way. A blank harness file is a deliberate state: the
+ * hand-over leaves it out, and saving blank removes it.
+ */
+export const INSTRUCTION_SCOPES = ["site", "project", "harness"] as const;
 export type InstructionScope = (typeof INSTRUCTION_SCOPES)[number];
 
 export type InstructionFileTarget = {
@@ -88,7 +97,7 @@ export type WriteInstructionFileInput = InstructionFileTarget & {
 const writeQueue = new KeyedAsyncQueue();
 
 function assertInstructionScope(value: unknown): InstructionScope {
-  if (value === "site" || value === "project") {
+  if (value === "site" || value === "project" || value === "harness") {
     return value;
   }
   throw new Error("invalid_instruction_scope");
@@ -125,15 +134,25 @@ function resolveSiteRoot(): string {
   return fsSync.existsSync(stateRootPath) ? fsSync.realpathSync(stateRootPath) : stateRootPath;
 }
 
-/** Exact location of the site-wide instruction file. */
-export function resolveAllAgentsFilePath(): string {
+/** Exact location of a site-level instruction file, refused when it is a link or shares its inode. */
+function resolveSiteInstructionFilePath(fileName: string): string {
   const root = resolveSiteRoot();
-  const filePath = path.resolve(root, ALL_AGENTS_FILENAME);
+  const filePath = path.resolve(root, fileName);
   if (!isPathInside(root, filePath)) {
     throw new Error("instruction_file_path_escape");
   }
   assertPlainInstructionFile(filePath);
   return filePath;
+}
+
+/** Exact location of the site-wide instruction file. */
+export function resolveAllAgentsFilePath(): string {
+  return resolveSiteInstructionFilePath(ALL_AGENTS_FILENAME);
+}
+
+/** Exact location of the practices every harness agent is handed, beside the site-wide file. */
+export function resolveHarnessAgentsFilePath(): string {
+  return resolveSiteInstructionFilePath(HARNESS_AGENTS_FILENAME);
 }
 
 /**
@@ -156,6 +175,9 @@ export function resolveInstructionFilePath(target: InstructionFileTarget): strin
   if (scope === "site") {
     return resolveAllAgentsFilePath();
   }
+  if (scope === "harness") {
+    return resolveHarnessAgentsFilePath();
+  }
   const projectId = typeof target?.projectId === "string" ? target.projectId.trim() : "";
   if (!projectId) {
     throw new Error("project_id_required");
@@ -164,7 +186,11 @@ export function resolveInstructionFilePath(target: InstructionFileTarget): strin
 }
 
 export function instructionFileName(scope: InstructionScope): string {
-  return scope === "site" ? ALL_AGENTS_FILENAME : PROJECT_AGENTS_FILENAME;
+  return scope === "site"
+    ? ALL_AGENTS_FILENAME
+    : scope === "harness"
+      ? HARNESS_AGENTS_FILENAME
+      : PROJECT_AGENTS_FILENAME;
 }
 
 function revisionOf(content: string): string {

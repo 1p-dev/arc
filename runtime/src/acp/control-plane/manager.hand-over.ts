@@ -13,11 +13,22 @@
 
 import { buildHarnessHandOver } from "../../agents/agent-harness/hand-over.js";
 import { resolveHarnessAgentTarget } from "../../agents/agent-harness/start-target.js";
+import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import { harnessAgentSessionMcpServers } from "./harness-mcp-session.js";
 import { handOverHash, type HarnessSessionStart } from "./manager.hand-over-meta.js";
+
+/**
+ * The account a harness agent's row names (`arc`, Arc's provider, or `own`, the harness's own login); none for a
+ * session whose agent is no harness agent. A session on Arc's account never falls back to its own login
+ * (`harness-endpoint.ts`).
+ */
+export async function readHarnessAgentAccount(sessionKey: string): Promise<"arc" | "own" | undefined> {
+  const agentId = parseAgentSessionKey(sessionKey)?.agentId;
+  return agentId ? getAgentHarness(agentId)?.account : undefined;
+}
 
 export async function readHarnessSessionStart(params: {
   cfg: PlayerOneConfig;

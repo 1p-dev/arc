@@ -33,7 +33,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
     vi.useRealTimers();
   });
 
-  it("tells the parent nothing while the run works, then how it ended, with its final message", () => {
+  it("tells the parent nothing while the run works, then how it ended, with its final message, for a harness without Arc's MCP", () => {
     const relay = startAcpSpawnParentStreamRelay({
       runId: "run-1",
       parentSessionKey: "agent:main:aa:parent-1",
@@ -74,69 +74,30 @@ describe("startAcpSpawnParentStreamRelay", () => {
     relay.dispose();
   });
 
-  it("hands the answer to a teammate's message to the reply hook, and writes no entry for it", () => {
-    const deliverReply = vi.fn(async (_text: string) => undefined);
-    const relay = startAcpSpawnParentStreamRelay({
-      runId: "team-run-1",
-      parentSessionKey: "agent:main:main",
-      childSessionKey: "agent:claude:acp:child-1",
-      agentId: "claude",
-      deliverReply,
-      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
-    });
-
-    emitAgentEvent({ runId: "team-run-1", stream: "assistant", data: { delta: "The branch is rebased." } });
-    emitAgentEvent({
-      runId: "team-run-1",
-      stream: "lifecycle",
-      data: { phase: "end", startedAt: 1_000, endedAt: 2_000 },
-    });
-
-    expect(deliverReply).toHaveBeenCalledWith("The branch is rebased.");
-    expect(collectedTexts()).toEqual([]);
-    relay.dispose();
-  });
-
-  it("writes the entry the reply hook asks for when the answer was not delivered", async () => {
-    const relay = startAcpSpawnParentStreamRelay({
-      runId: "team-run-4",
-      parentSessionKey: "agent:main:main",
-      childSessionKey: "agent:claude:acp:child-1",
-      agentId: "claude",
-      deliverReply: async () => "The answer could not be delivered.",
-      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
-    });
-
-    emitAgentEvent({ runId: "team-run-4", stream: "assistant", data: { delta: "Done." } });
-    emitAgentEvent({ runId: "team-run-4", stream: "lifecycle", data: { phase: "end" } });
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(collectedTexts()).toEqual(["The answer could not be delivered."]);
-    relay.dispose();
-  });
-
-  it("keeps a failed turn and a turn with no answer as entries when it answers a teammate", () => {
-    const deliverReply = vi.fn(async (_text: string) => undefined);
+  // Frank, 21 Nov: "there should be no auto reply ofc, agents decide who they reply to". A harness that holds Arc's
+  // MCP reports with `manager_respond` or `teammate`; what the runtime has to say, a failure, still reaches the starter.
+  it("sends nothing of a completed first task when the harness answers for itself, and still tells a failure", () => {
     const start = (runId: string) =>
       startAcpSpawnParentStreamRelay({
         runId,
-        parentSessionKey: "agent:main:main",
+        parentSessionKey: "agent:main:aa:parent-1",
         childSessionKey: "agent:claude:acp:child-1",
         agentId: "claude",
-        deliverReply,
+        reportsItself: () => true,
         deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
       });
-    start("team-run-2");
-    start("team-run-3");
+    start("run-done");
+    start("run-failed");
 
-    emitAgentEvent({ runId: "team-run-2", stream: "lifecycle", data: { phase: "end" } });
-    emitAgentEvent({ runId: "team-run-3", stream: "lifecycle", data: { phase: "error", error: "boom" } });
+    emitAgentEvent({ runId: "run-done", stream: "assistant", data: { delta: "All done, branch pushed." } });
+    emitAgentEvent({
+      runId: "run-done",
+      stream: "lifecycle",
+      data: { phase: "end", startedAt: 1_000, endedAt: 2_000 },
+    });
+    emitAgentEvent({ runId: "run-failed", stream: "lifecycle", data: { phase: "error", error: "adapter exited" } });
 
-    expect(deliverReply).not.toHaveBeenCalled();
-    expect(collectedTexts()).toEqual([
-      "claude finished your team chat message without a written reply.",
-      "claude run failed: boom",
-    ]);
+    expect(collectedTexts()).toEqual(["claude run failed: adapter exited"]);
   });
 
   it("ignores turns with other runIds in the same child session (human-driven turns stay out of the parent)", () => {
@@ -247,6 +208,37 @@ describe("startAcpSpawnParentStreamRelay", () => {
     expect(completion?.input?.suppressAssistantDisplay).toBe(false);
     expect(completion?.steerMode).toBe("interrupt");
     relay.dispose();
+  });
+
+  // The review of lane G (eddd3a0a5b), G3, moved here when lane J's start relay replaced the harness's auto reply: the
+  // parent's turn this wakes carries the scheduled jobs the harness's work descends from, and nothing for none.
+  it("carries the scheduled jobs of the harness's run to the parent, and none for a run with none", async () => {
+    const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("./turn-origin.js");
+    resetRunTurnOriginsForTest();
+    holdRunTurnOrigin(
+      "run-jobs",
+      { origin: "operator", passedOn: true, scheduledJobs: ["job-w"] },
+      "agent:claude:acp:child-jobs",
+    );
+    const finish = (runId: string, childSessionKey: string) => {
+      startAcpSpawnParentStreamRelay({
+        runId,
+        parentSessionKey: "agent:main:aa:parent-jobs",
+        childSessionKey,
+        agentId: "claude",
+        deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+      });
+      emitAgentEvent({ runId, stream: "assistant", data: { delta: "Done." } });
+      emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "end", startedAt: 1_000, endedAt: 2_000 } });
+      return (deliverSystemSessionInputMock.mock.calls.at(-1)?.[0] as { input?: Record<string, unknown> }).input;
+    };
+
+    const input = finish("run-jobs", "agent:claude:acp:child-jobs");
+    expect(input).toMatchObject({ kind: "system", scheduledJobs: ["job-w"] });
+    // Its origin stays the parent's own last turn's, as before: only the jobs are added.
+    expect(input).not.toHaveProperty("origin");
+    expect(finish("run-none", "agent:claude:acp:child-none")).not.toHaveProperty("scheduledJobs");
+    resetRunTurnOriginsForTest();
   });
 
   // Roll 121 on mai: a harness chat moved to the Trash mid-turn sent its

@@ -71,3 +71,21 @@ export async function endTaggedProcesses(params: {
   const ended = await Promise.all(roots.map((pid) => endTree(pid, { graceMs: params.graceMs }).catch(() => [])));
   return new Set(ended.flat()).size;
 }
+
+/**
+ * The session tag a process carries (`HARNESS_SESSION_TAG_ENV`), read from its environment on Linux; none elsewhere,
+ * for a process gone or another user's. A process's word for who sent a message is its own claim, so this names only
+ * which of Arc's sessions the process belongs to, for display.
+ */
+export function readProcessSessionTag(params: {
+  pid: number;
+  name: string;
+  deps?: Pick<SessionProcessDeps, "procRoot" | "platform">;
+}): string | undefined {
+  if ((params.deps?.platform ?? process.platform) !== "linux" || !Number.isSafeInteger(params.pid) || params.pid <= 0) {
+    return undefined;
+  }
+  const prefix = `${params.name}=`;
+  const entry = readEnviron(params.deps?.procRoot ?? "/proc", params.pid).find((line) => line.startsWith(prefix));
+  return entry ? entry.slice(prefix.length) || undefined : undefined;
+}

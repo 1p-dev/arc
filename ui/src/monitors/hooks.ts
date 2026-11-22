@@ -811,6 +811,9 @@ export interface ProviderMeta {
 
 export interface ConnectedModelsResult {
   models: ModelChoice[];
+  /** Every catalogue row `models.list` sent, connected or not: a coding harness reaches models through accounts of
+   *  its own, so its chat's picker finds its rows here (lib/harness-chat-models.ts). */
+  allModels?: ModelChoice[];
   providers: ProviderMeta[];
   loading: boolean;
   error: string | null;
@@ -824,7 +827,7 @@ export interface ConnectedModelsResult {
 // the other stayed stale ("two separate lists"). Now they all read the same
 // cached result; a refetch (first mount, runtime reconnect, or explicit refresh)
 // updates everyone via the subscriber set.
-let connectedState: ConnectedModelsResult = { models: [], providers: [], loading: true, error: null };
+let connectedState: ConnectedModelsResult = { models: [], allModels: [], providers: [], loading: true, error: null };
 let connectedInflight: Promise<void> | null = null;
 let connectedInflightRevision = -1;
 let connectedSnapshotRevision = -1;
@@ -842,7 +845,7 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
     return connectedInflight;
   }
   if (gw.status !== "connected") {
-    publishConnected({ models: [], providers: [], loading: false });
+    publishConnected({ models: [], allModels: [], providers: [], loading: false });
     return Promise.resolve();
   }
   const gen = ++connectedGen;
@@ -869,7 +872,7 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
       // Connection truth is projected by the runtime for every model.
       const filtered = allModels.filter((model) => model.connected === true);
       connectedSnapshotRevision = catalogRevision;
-      publishConnected({ models: filtered, providers: providerInfos, loading: false, error: null });
+      publishConnected({ models: filtered, allModels, providers: providerInfos, loading: false, error: null });
     })
     .catch((err) => {
       if (gen !== connectedGen) return;
@@ -1203,6 +1206,8 @@ export interface SessionGroupMemberRow {
    * when the harness session ended and its runtime metadata was cleared. A
    * dead queue owner still carries this block -- prompts revive the session,
    * so presence (not state) is the liveness signal. */
+  /** One of a coding harness's own subagents, run by the harness chat `parentSessionKey` names: it takes no message. */
+  harnessSubagent?: { harness: string; parentSessionKey: string };
   acp?: {
     agent: string;
     mode: "persistent" | "oneshot";

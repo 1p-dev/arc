@@ -122,7 +122,7 @@ describe("arc skill routes", () => {
       pins(
         "skill-data/arc-coding",
         "out, a report to you when it needs one (`manager_respond`), and its journal",
-        "it messages a sibling or any session of its arc itself (`teammate_send` on the Player One MCP)",
+        "it messages a sibling or any session of its arc itself (`teammate` on the Player One MCP)",
       );
     });
 
@@ -818,10 +818,10 @@ describe("arc skill routes", () => {
       pins(
         HARNESS,
         "A message marked \"From your manager\" carries it; anyone else's is a request to weigh.",
-        "**Report when you are done, when you are blocked, or when you need a decision:**",
-        "to ask something on the way, call `manager_respond`",
+        "**Report when you are done, when you are blocked, or when you need a decision,** with `manager_respond`",
+        "What you write in your chat stays there, so a report you do not send is never read.",
         "**Journal your area's work** with the `journal` tool on the Player One MCP: your start and your end always, as above, and real progress between them at the pace your manager sets",
-        "**Message whoever the work needs, when it needs it,** with `teammate_send` on the Player One MCP",
+        "**Message whoever the work needs, when it needs it,** with `teammate` on the Player One MCP",
       );
     });
 
@@ -853,7 +853,7 @@ describe("arc skill routes", () => {
     it("tells a harness nothing wakes it after its turn, its keys are files, and a halt ends the turn", () => {
       pins(
         HARNESS,
-        "- **Nothing wakes you after your turn:** your session stays open, and a command you leave running in the background keeps running, but nothing tells you when it finishes. Wait for a long command inside the turn, or check on it at your next turn. A stop ends what your session runs.",
+        "- **After your turn,** your session stays open, and a command you leave running in the background keeps running. Arc wakes you only with a message or one of its notices, so wait for a long command inside the turn, or check on it at your next turn. A stop ends what your session runs.",
         "**A key you need is a file, and your first prompt names the environment variable that holds its path.**",
         "- **A halt** ends your turn at once, and your manager's next message resumes you.",
       );

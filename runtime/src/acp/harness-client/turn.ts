@@ -86,7 +86,7 @@ export async function* runHarnessTurn(params: {
   };
   session.setSink({
     update: (update) => {
-      const event = harnessUpdateEvent(update);
+      const event = harnessUpdateEvent(update, definition.acp);
       if (event) {
         events.push(event);
       }

@@ -402,7 +402,7 @@ describe("the always-on flood guard, per client address", () => {
 });
 
 describe("a long conversation with a person (operator ruling, 2026-09-20)", () => {
-  it("is never ended by the causal-hop bound: the 101st and the 130th reply still cross", async () => {
+  it("is never ended by the causal-hop bound: the reply past the bound and thirty after it still cross", async () => {
     // The hop bound guards against agents answering agents. Every reply that
     // crosses costs the hosting side one hop, and on the paired wire only a
     // PERSON's send resets the count. A visitor is a person and sends no
@@ -412,14 +412,15 @@ describe("a long conversation with a person (operator ruling, 2026-09-20)", () =
     // an earlier pin counted the 101st TURN as admitted and stayed green.
     await open();
     replies = [{ kind: "reply", reply: { entryId: "entry-1", parts: [{ kind: "text", text: "Certainly." }] } }];
-    expect(TEAM_CHAT_MAX_CAUSAL_HOPS).toBeLessThan(130);
+    // Thirty past the bound, whatever the bound is (500 since 2026-11-21).
+    const lastTurn = TEAM_CHAT_MAX_CAUSAL_HOPS + 30;
 
     let contextId: string | undefined;
-    for (let turn = 1; turn <= 130; turn += 1) {
-      // A different address each turn, so this is about hops and not the flood guard.
+    for (let turn = 1; turn <= lastTurn; turn += 1) {
+      // A different, valid address each turn (past 255 the last octet moves on), so this is about hops, not the flood guard.
       const frames = handler().sendMessageStream(
         request(contextId ? { contextId } : {}),
-        contextFrom(`198.51.100.${turn}`),
+        contextFrom(`198.51.${100 + Math.floor(turn / 200)}.${(turn % 200) + 1}`),
       );
       const seen: Array<Record<string, unknown>> = [];
       for await (const frame of frames) {
@@ -430,7 +431,7 @@ describe("a long conversation with a person (operator ruling, 2026-09-20)", () =
       expect(JSON.stringify(seen), `turn ${turn} carried no reply`).toContain("Certainly.");
       expect(last?.status?.state, `turn ${turn}`).toBe("TASK_STATE_COMPLETED");
     }
-    expect(turnsOf()).toEqual([130]);
+    expect(turnsOf()).toEqual([lastTurn]);
   });
 
   it("never writes the conversation's durable chain, for a message that is taken or for one that is refused", async () => {

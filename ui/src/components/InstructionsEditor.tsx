@@ -6,14 +6,17 @@ import { useGateway } from "@/gateway/hooks";
 import { Notice, NoticeText } from "@/components/ui/notice";
 
 /**
- * Editor for one persistent instruction file (`ALL-AGENTS.md` or a project's
- * `PROJECT-AGENTS.md`). Reads and writes go through the guarded runtime
+ * Editor for one persistent instruction file (`ALL-AGENTS.md`, a project's
+ * `PROJECT-AGENTS.md`, or the practices every harness agent is handed,
+ * `HARNESS-AGENTS.md`). Reads and writes go through the guarded runtime
  * service, never a raw workspace path, and a save carries the revision the
- * edit was based on so a concurrent write is reported rather than lost.
+ * edit was based on so a concurrent write is reported rather than lost. A
+ * blank save removes the file, which is fine for every scope.
  */
 
 export type InstructionsScope =
   | { scope: "site" }
+  | { scope: "harness" }
   | { scope: "project"; projectId: string };
 
 type InstructionFilePayload = {
@@ -40,11 +43,14 @@ export default function InstructionsEditor({
   target,
   description,
   surfaceLabel,
+  emptyText = "No instructions yet. Saving here creates the file.",
 }: {
   target: InstructionsScope;
   /** One sentence explaining the blast radius of this scope. */
   description: string;
   surfaceLabel: string;
+  /** What the empty state says: a scope where blank is a fine state says so. */
+  emptyText?: string;
 }) {
   const gateway = useGateway();
   const [file, setFile] = useState<InstructionFilePayload | null>(null);
@@ -59,9 +65,9 @@ export default function InstructionsEditor({
   // every render and re-fire the load effect in a loop.
   const scope = target.scope;
   const projectId = target.scope === "project" ? target.projectId : null;
-  const targetKey = projectId ? `project:${projectId}` : "site";
+  const targetKey = projectId ? `project:${projectId}` : scope;
   const params = useMemo<Record<string, unknown>>(
-    () => (scope === "site" ? { scope } : { scope, projectId }),
+    () => (scope === "project" ? { scope, projectId } : { scope }),
     [scope, projectId],
   );
   const draftRef = useRef(draft);
@@ -224,7 +230,7 @@ export default function InstructionsEditor({
         </pre>
       ) : (
         <Notice className="text-center">
-          <NoticeText>No instructions yet. Saving here creates the file.</NoticeText>
+          <NoticeText>{emptyText}</NoticeText>
         </Notice>
       )}
 

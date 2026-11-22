@@ -25,6 +25,7 @@ import {
   extractTeamChatMessageDescriptors,
   isTeamChatOutgoingMirror,
 } from "../../../sessions/team-chat.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../../sessions/team-chat.js";
 import { readShareChatBudget, writeShareChatChain } from "../../../sharing/files/budget-store.js";
 import { setShareFilesConsumer, shareFilesConsumer } from "../../../sharing/files/consumer-instance.js";
 import { installShareFiles, uninstallShareFiles } from "../../../sharing/files/install.js";
@@ -421,7 +422,7 @@ describe("the share tool, hostile", () => {
     await writeShareChatChain(world.sessionKey, { id: "chain-7", hop: 3 }, T0);
     await run({ action: "send", share: shareId, text: "thanks, taking it in" }, "run-member");
     expect(world.wire.at(-1)?.body).toMatchObject({ chain: { id: "chain-7", hop: 4 } });
-    await writeShareChatChain(world.sessionKey, { id: "chain-7", hop: 100 }, T0);
+    await writeShareChatChain(world.sessionKey, { id: "chain-7", hop: TEAM_CHAT_MAX_CAUSAL_HOPS }, T0);
     expect(await run({ action: "send", share: shareId, text: "again" }, "run-member")).toMatchObject({
       error: "share_hop_limit",
     });

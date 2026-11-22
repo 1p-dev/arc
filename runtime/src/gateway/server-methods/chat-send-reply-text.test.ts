@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatSendReplyText } from "./chat-send-reply-text.js";
+import { chatSendReplyIsHarnessTurn, chatSendReplyText } from "./chat-send-reply-text.js";
 
 describe("the reply chat.send writes for a turn that wrote none", () => {
   const blocks = [
@@ -24,5 +24,21 @@ describe("the reply chat.send writes for a turn that wrote none", () => {
       "status ok",
     );
     expect(chatSendReplyText(blocks, { acpTurn: false })).toBe("");
+  });
+});
+
+// Lane I gap 6 (21 Nov 2026): the reply row names the harness's model only for the harness's own turn.
+describe("whether chat.send's reply is a harness turn's own", () => {
+  const blocks = [{ kind: "block" as const, payload: { text: "pong" } }];
+
+  it("is, for the blocks a harness streamed in its chat", () => {
+    expect(chatSendReplyIsHarnessTurn(blocks, { acpTurn: true })).toBe(true);
+  });
+
+  it("is not, for a command's final in a harness chat, or any reply in another chat", () => {
+    expect(chatSendReplyIsHarnessTurn([{ kind: "final", payload: { text: "status ok" } }], { acpTurn: true })).toBe(
+      false,
+    );
+    expect(chatSendReplyIsHarnessTurn(blocks, { acpTurn: false })).toBe(false);
   });
 });

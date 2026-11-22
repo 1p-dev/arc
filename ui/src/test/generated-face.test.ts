@@ -40,7 +40,7 @@ describe("the generated face", () => {
 
   it("stays behind the brand mark, a harness's mark and the anonymous person", () => {
     expect(getAgentAvatarFallback({ id: "main" })).toBe(PLAYER_ONE_MARK_DATA_URI);
-    expect(getAgentAvatarFallback({ id: "claude" })).toBe("/claude-logo.png");
+    expect(getAgentAvatarFallback({ id: "claude" })).toBe("/harness-logos/claude.svg");
     expect(getAgentAvatarFallback({ id: "contact:c1", person: true })).toBe(PERSON_AVATAR_URL);
   });
 

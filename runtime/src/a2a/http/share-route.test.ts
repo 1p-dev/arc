@@ -307,6 +307,30 @@ describe("GET /__a2a__/share/<token>/picture", () => {
     expect(response.headers.get("etag")).toBeTruthy();
   });
 
+  it("sends at most 250 px of a face kept at full size, as a PNG", async () => {
+    // The agent's picture is kept at 1024 px for the Agents page
+    // (`agents/avatar-sizes.ts`); a stranger holding a link is sent the small
+    // derivative every avatar that leaves this instance is.
+    const token = await publishWithFace({ hostAgentId: "researcher", displayName: "Rae", withPicture: true });
+    const sharp = (await import("sharp")).default;
+    await giveAgentPicture(
+      "researcher",
+      await sharp({ create: { width: 2000, height: 1500, channels: 3, background: "#4f46e5" } })
+        .png()
+        .toBuffer(),
+    );
+    const kept = await sharp(fs.readFileSync(resolveAgentAvatarFile("researcher") ?? "")).metadata();
+    expect(kept.width).toBe(1024);
+
+    const response = await fetch(`${origin}/__a2a__/share/${token}/picture`);
+    const bytes = Buffer.from(await response.arrayBuffer());
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/png");
+    const sent = await sharp(bytes).metadata();
+    expect(Math.max(sent.width ?? 0, sent.height ?? 0)).toBe(250);
+  });
+
   it("has nothing to serve for a token whose card said there is no picture", async () => {
     const token = await publishWithFace({ hostAgentId: "faceless", displayName: "Rae" });
     expect((await get(`/__a2a__/share/${token}`)).text).toContain('"picture":false');

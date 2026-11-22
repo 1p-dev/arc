@@ -62,13 +62,14 @@ function managerOn(start: HarnessSessionStart, initial?: SessionAcpMeta) {
     failOverHarnessLogin: vi.fn(async () => null),
     isInArc: vi.fn(async () => false),
     harnessEndpoint: {
-      hasRoutingAccount: vi.fn(async () => false),
+      routingAccount: vi.fn(async () => "no-account" as const),
       wasRouted: vi.fn(async () => false),
       servedModels: vi.fn(async () => undefined),
       ensureKey: vi.fn(async () => false),
       endKey: vi.fn(async () => {}),
     } as never,
     harnessSessionStart: vi.fn(async () => start),
+    harnessAgentAccount: vi.fn(async () => undefined),
   };
   return { manager: new AcpSessionManager(deps), meta: () => meta };
 }
