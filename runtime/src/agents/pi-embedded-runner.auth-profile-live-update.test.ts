@@ -4,6 +4,7 @@ import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmbeddedRunAttemptResult } from "./pi-embedded-runner/run/types.js";
+import { KNOWN_PROVIDERS } from "./providers/known-providers.js";
 
 const previousSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
@@ -34,9 +35,10 @@ function installRunEmbeddedMocks(): void {
       model: {
         id: modelId,
         name: modelId,
-        api: "openai-responses",
+        // Anthropic's own wire and address: an OAuth sign-in goes nowhere else (sign-in-destination.ts).
+        api: "anthropic-messages",
         provider,
-        baseUrl: "https://example.com",
+        baseUrl: KNOWN_PROVIDERS.anthropic.baseUrl,
         reasoning: false,
         input: ["text"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

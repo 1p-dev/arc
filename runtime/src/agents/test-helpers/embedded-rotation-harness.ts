@@ -19,6 +19,7 @@ import { vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { AuthProfileFailureReason } from "../auth-profiles.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
+import { getKnownProvider } from "../providers/known-providers.js";
 import type { buildMigratedRoutingTable as BuildMigratedRoutingTable } from "../routing/migrate.js";
 import type { flushRouterCaches as FlushRouterCaches } from "../routing/router.js";
 import type {
@@ -136,7 +137,12 @@ export const installRunEmbeddedMocks = () => {
         name: modelId,
         api: "openai-responses",
         provider,
-        baseUrl: provider === "github-copilot" ? "https://api.copilot.example" : "https://example.com",
+        // A known provider's own address: a sign-in is sent nowhere else (sign-in-destination.ts). Copilot's host is
+        // its dispatch seam's, so its fixture host stays.
+        baseUrl:
+          provider === "github-copilot"
+            ? "https://api.copilot.example"
+            : (getKnownProvider(provider)?.baseUrl ?? "https://example.com"),
         reasoning: false,
         input: ["text"],
         cost: { ...harnessModelCost },

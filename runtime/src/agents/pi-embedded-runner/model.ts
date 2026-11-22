@@ -14,7 +14,7 @@ import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { buildModelAliasLines } from "../model-alias-lines.js";
 import { isSecretRefHeaderValueMarker } from "../model-auth-markers.js";
 import { normalizeModelCompat } from "../model-compat.js";
-import { findNormalizedProviderValue, normalizeProviderId } from "../model-selection.js";
+import { normalizeProviderId } from "../model-selection.js";
 import { buildSuppressedBuiltInModelError, shouldSuppressBuiltInModel } from "../model-suppression.js";
 import {
   discoverAuthStorage,
@@ -22,7 +22,7 @@ import {
   type AuthProfilesCredentialStore,
   type DiscoveredModelRegistry,
 } from "../pi-model-discovery.js";
-import { rowWire } from "../providers/row-wire.js";
+import { providerConnection, rowWire } from "../providers/row-wire.js";
 import { normalizeResolvedProviderModel } from "./model.provider-normalization.js";
 
 type InlineModelEntry = ModelDefinitionConfig & {
@@ -124,21 +124,6 @@ function findInlineModelMatch(params: {
 
 export { buildModelAliasLines };
 
-function resolveConfiguredProviderConfig(
-  cfg: PlayerOneConfig | undefined,
-  provider: string,
-): InlineProviderConfig | undefined {
-  const configuredProviders = cfg?.models?.providers;
-  if (!configuredProviders) {
-    return undefined;
-  }
-  const exactProviderConfig = configuredProviders[provider];
-  if (exactProviderConfig) {
-    return exactProviderConfig;
-  }
-  return findNormalizedProviderValue(configuredProviders, provider);
-}
-
 function applyConfiguredProviderOverrides(params: {
   provider: string;
   discoveredModel: Model<Api>;
@@ -175,11 +160,11 @@ function applyConfiguredProviderOverrides(params: {
       ? resolvedInput.filter((item) => item === "text" || item === "image")
       : (["text"] as Array<"text" | "image">);
   // A built-in provider's catalogue row keeps its own wire unless the operator chose another (#164).
-  const wire = rowWire({ provider, row: discoveredModel, connection: providerConfig });
+  const wire = rowWire({ provider, row: discoveredModel, connection: providerConfig, modelApi: configuredModel?.api });
 
   return {
     ...discoveredModel,
-    api: (configuredModel?.api ?? wire.api ?? discoveredModel.api) as Api,
+    api: (wire.api ?? discoveredModel.api) as Api,
     baseUrl: wire.baseUrl ?? discoveredModel.baseUrl,
     reasoning: configuredModel?.reasoning ?? discoveredModel.reasoning,
     input: normalizedInput,
@@ -240,7 +225,7 @@ function resolveExplicitModelWithRegistry(params: {
   if (shouldSuppressBuiltInModel({ provider, id: modelId, config: cfg })) {
     return { kind: "suppressed" };
   }
-  const providerConfig = resolveConfiguredProviderConfig(cfg, provider);
+  const providerConfig = providerConnection(cfg, provider);
   const inlineMatch = findInlineModelMatch({
     providers: cfg?.models?.providers ?? {},
     provider,
@@ -310,7 +295,7 @@ function resolvePluginDynamicModelWithRegistry(params: {
 }): Model<Api> | undefined {
   const { provider, modelId, modelRegistry, cfg, agentDir } = params;
   const runtimeHooks = params.runtimeHooks ?? DEFAULT_PROVIDER_RUNTIME_HOOKS;
-  const providerConfig = resolveConfiguredProviderConfig(cfg, provider);
+  const providerConfig = providerConnection(cfg, provider);
   const pluginDynamicModel = runtimeHooks.runProviderDynamicModel({
     provider,
     config: cfg,
@@ -349,7 +334,7 @@ function resolveConfiguredFallbackModel(params: {
   runtimeHooks?: ProviderRuntimeHooks;
 }): Model<Api> | undefined {
   const { provider, modelId, cfg, agentDir, runtimeHooks } = params;
-  const providerConfig = resolveConfiguredProviderConfig(cfg, provider);
+  const providerConfig = providerConnection(cfg, provider);
   const configuredModel = providerConfig?.models?.find((candidate) => candidate.id === modelId);
   const providerHeaders = sanitizeModelHeaders(providerConfig?.headers, {
     stripSecretRefMarkers: true,
@@ -497,7 +482,7 @@ export async function resolveModelAsync(
       modelRegistry,
     };
   }
-  const providerConfig = resolveConfiguredProviderConfig(cfg, provider);
+  const providerConfig = providerConnection(cfg, provider);
   const runtimeHooks = options?.runtimeHooks ?? DEFAULT_PROVIDER_RUNTIME_HOOKS;
   const resolveDynamicAttempt = async (attemptOptions?: { clearHookCache?: boolean }) => {
     if (attemptOptions?.clearHookCache) {

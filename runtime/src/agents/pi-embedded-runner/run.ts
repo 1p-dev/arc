@@ -130,6 +130,7 @@ import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "./lanes.
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
 import { clearRunQueued, noteRunQueued } from "./queued-runs.js";
+import { refreshedSignInAuth } from "./refreshed-sign-in.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
 import { storeCompactOnlyCheckpoint } from "./run/compact-only-store.js";
 import { decideCompactOnlyRoute, type CompactOnlyOutcome } from "./run/compact-only.js";
@@ -1116,12 +1117,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               }
               const latest = candidate ? latestRuntimeApiKeys.get(candidate) : undefined;
               if (candidate && latest) {
-                return {
-                  apiKey: latest.apiKey, // secret-scan-ok: in-process runtime key
-                  profileId: candidate,
-                  source: `profile:${candidate}`,
-                  mode: "oauth" as const,
-                };
+                return refreshedSignInAuth({ profileId: candidate, apiKey: latest.apiKey, model: runtimeModel }); // secret-scan-ok: in-process runtime key
               }
               return getApiKeyForModel({
                 model: runtimeModel,
