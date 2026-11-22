@@ -72,10 +72,11 @@ describe("what a sign-in may be carried to", () => {
   // Security review of lane O3, finding 6: a GitHub Copilot sign-in serves Copilot CLI its account's GPT rows, since
   // the dispatch seam sends every Copilot request to the account's own host at GitHub with Copilot's header.
   it("carries one on every wire of a provider whose requests pass the dispatch seam, and no other's", () => {
-    for (const api of ["openai-completions", "openai-responses", "anthropic-messages"] as Api[]) {
-      expect(carriesNonApiKeyCredential(row("github-copilot", api, "https://api.individual.githubcopilot.com")), api).toBe(
-        true,
-      );
+    for (const provider of ["github-copilot", "GitHub-Copilot"]) {
+      for (const api of ["openai-completions", "openai-responses", "anthropic-messages"] as Api[]) {
+        const model = row(provider, api, "https://api.individual.githubcopilot.com");
+        expect(carriesNonApiKeyCredential(model), `${provider} ${api}`).toBe(true);
+      }
     }
     for (const provider of ["acme", "github-copilot-evil", "copilot"]) {
       expect(carriesNonApiKeyCredential(row(provider, "openai-completions")), provider).toBe(false);
