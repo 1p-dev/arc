@@ -25,6 +25,10 @@ import type { DatabaseSync } from "node:sqlite";
  * the agent depends on them: a reach this image could not reason about must
  * not be stored at all.
  *
+ * `effort` (added later, by `ALTER TABLE`) is the agent's default reasoning
+ * effort, in its harness's own words, or null for its harness's own; a row
+ * written before it reads as null.
+ *
  * `agent_id` is the agent's registered id as `agentProfileRowKey` spells it,
  * not a foreign key, since registrations live in files. The row goes with its
  * agent: `removeAgentRecord` (agents/agent-record/remove.ts) removes it, and
@@ -47,4 +51,10 @@ export function ensureAgentHarnessSchema(db: DatabaseSync): void {
       updated_at       TEXT NOT NULL
     )
   `);
+  const present = new Set(
+    (db.prepare("PRAGMA table_info(agent_harness)").all() as Array<{ name: string }>).map((column) => column.name),
+  );
+  if (!present.has("effort")) {
+    db.exec("ALTER TABLE agent_harness ADD COLUMN effort TEXT");
+  }
 }

@@ -491,6 +491,8 @@ describe("Arc's ACP client as the arc backend", () => {
     });
     await runtime.setConfigOption({ handle, key: "thought_level", value: "low" });
     expect(logged("session/set_config_option").at(-1)?.params).toMatchObject({ configId: "effort", value: "low" });
+    // The levels its effort option offers for the session's model, which the chat's picker offers.
+    expect(await runtime.getStatus({ handle })).toMatchObject({ availableEfforts: ["low", "medium"] });
     await expect(runtime.setMode({ handle, mode: "bad" })).rejects.toMatchObject({
       code: "ACP_BACKEND_UNSUPPORTED_CONTROL",
     });

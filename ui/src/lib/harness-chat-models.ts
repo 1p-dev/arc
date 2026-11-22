@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
 import { subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
 import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
+import type { ModelEffortSpec } from "@/monitors/hooks";
 
 /**
  * The models a chat with a coding harness may use, as `agent.harness.models`
@@ -12,11 +13,13 @@ import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
  * `provider/model` ref, as the picker and `sessions.patch` spell them.
  *
  * The composer's model picker offers these in a harness chat, new or open,
- * marks the one its session runs, and hides the effort control, which the
- * harness keeps for itself (`harness-agent-features.ts`). A pick goes through
- * the chat's model context as any chat's does: a live chat's `sessions.patch`
- * reaches the running session at its next turn, and a new chat's first
- * message carries it, so its first session starts on it.
+ * marks the one its session runs, and offers the effort levels the chosen
+ * model takes there (`efforts`, in the harness's own words: on Arc's account
+ * the catalogue's levels the harness takes, on its own login what its session
+ * lists or its definition's); a harness that takes no effort shows no effort
+ * control. A pick goes through the chat's model context as any chat's does: a
+ * live chat's `sessions.patch` reaches the running session at its next turn,
+ * and a new chat's first message carries it, so its first session starts on it.
  */
 export interface HarnessChatModels {
   agentId: string;
@@ -27,6 +30,23 @@ export interface HarnessChatModels {
   running?: string;
   /** What the chat runs with no model of its own. */
   agentDefault?: string;
+  /** The effort levels each model takes in this chat; absent when the harness takes no effort. */
+  efforts?: Record<string, string[]>;
+  /** The levels the chat's model takes now. */
+  effortLevels?: string[];
+  /** The effort the chat runs at from its next turn. */
+  effort?: string;
+  /** What a chat with no effort of its own starts on, where its model takes it. */
+  agentDefaultEffort?: string;
+}
+
+function levelList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((level): level is string => typeof level === "string" && !!level) : [];
+}
+
+function readEfforts(value: unknown): Record<string, string[]> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return Object.fromEntries(Object.entries(value).map(([ref, levels]) => [ref, levelList(levels)]));
 }
 
 /** The runtime's answer, or null for a shape this build cannot read. */
@@ -35,6 +55,7 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
   const raw = payload as Record<string, unknown>;
   if (typeof raw.agentId !== "string" || typeof raw.harness !== "string" || !Array.isArray(raw.models)) return null;
   const refs = raw.models.filter((ref): ref is string => typeof ref === "string" && ref.includes("/"));
+  const efforts = readEfforts(raw.efforts);
   const source = ["agent", "arc", "harness", "catalogue", "none", "unreadable"].includes(String(raw.source))
     ? (raw.source as HarnessChatModels["source"])
     : "none";
@@ -45,7 +66,34 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
     source,
     ...(typeof raw.running === "string" && raw.running ? { running: raw.running } : {}),
     ...(typeof raw.agentDefault === "string" && raw.agentDefault ? { agentDefault: raw.agentDefault } : {}),
+    ...(efforts ? { efforts, effortLevels: levelList(raw.effortLevels) } : {}),
+    ...(efforts && typeof raw.effort === "string" && raw.effort ? { effort: raw.effort } : {}),
+    ...(efforts && typeof raw.agentDefaultEffort === "string" && raw.agentDefaultEffort
+      ? { agentDefaultEffort: raw.agentDefaultEffort }
+      : {}),
   };
+}
+
+/**
+ * The effort control's spec for a model of a harness chat (the chat's own model when `ref` is null): its levels in
+ * the harness's words, none recommended, since the harness's own default is its own. Undefined when the harness takes
+ * no effort, or the model takes no level there, so the control is hidden.
+ */
+export function harnessEffortSpec(models: HarnessChatModels | null | undefined, ref: string | null): ModelEffortSpec | undefined {
+  if (!models?.efforts) return undefined;
+  const levels = (ref ? models.efforts[ref] : undefined) ?? models.effortLevels ?? [];
+  return levels.length > 0 ? { levels, native: "default", default: "" } : undefined;
+}
+
+/**
+ * The level a harness chat shows for a model: the chat's own when that model takes it, else the agent's default when
+ * it does, else none.
+ */
+export function harnessEffortOn(models: HarnessChatModels | null | undefined, ref: string | null, own: string | null): string | null {
+  const levels = harnessEffortSpec(models, ref)?.levels ?? [];
+  if (own && levels.includes(own)) return own;
+  const fallback = models?.agentDefaultEffort;
+  return fallback && levels.includes(fallback) ? fallback : null;
 }
 
 /** What the chat runs while it has no model of its own: what its session runs, else the agent's default. */

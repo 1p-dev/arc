@@ -71,7 +71,7 @@ const TeammateToolSchema = Type.Object({
   pinnedFiles: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       description:
-        "start only. Workspace paths of files pinned to the new session: it gets their full text before its first model call and after each compaction. Up to 20 files and texts together. To change a file's text, edit it and tell the session; on a live session, use the pins tool.",
+        "start only. Workspace paths of files pinned to the new session: it gets their full text before its first model call and after each compaction. Up to 20 files and texts together. On a live session, use the pins tool.",
     }),
   ),
   pinnedText: Type.Optional(
@@ -115,7 +115,7 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       description:
-        "start only. OMIT for nearly every chat: routing decides. Name a model only when the operator asked for one, or a skill, brief, AGENTS.md or team page you are following names one for this work, never because the task feels hard or a dearer model might do better. Pins the new session to it (provider/model-id, bare id or alias). Strict: one the catalogue lacks is refused by name and no session is created; an unavailable one falls back down the usual chain. models(action=list) shows the catalogue.",
+        "start only. OMIT for nearly every chat: routing decides, or a harness agent's own default. Name a model only when the operator asked for one or instructions you follow name one for this work, never because the task feels hard or a dearer model might do better. Pins the new session to it (provider/model-id, bare id or alias). Strict: one the catalogue lacks, or a harness agent's list lacks, is refused by name and nothing starts; an unavailable one falls back down the usual chain. models(action=list) shows the catalogue.",
     }),
   ),
   auto: Type.Optional(
@@ -125,22 +125,12 @@ const TeammateToolSchema = Type.Object({
     }),
   ),
   effort: Type.Optional(
-    Type.Union(
-      [
-        Type.Literal("off"),
-        Type.Literal("minimal"),
-        Type.Literal("low"),
-        Type.Literal("medium"),
-        Type.Literal("high"),
-        Type.Literal("xhigh"),
-        Type.Literal("max"),
-        Type.Literal("adaptive"),
-      ],
-      {
-        description:
-          "start only. The new session's reasoning effort. As strict as `model` and omitted on its rule: name a level only when the operator asked for one or your instructions require it.",
-      },
-    ),
+    Type.String({
+      minLength: 1,
+      maxLength: 24,
+      description:
+        "start only. The new session's reasoning effort, as strict as `model` and omitted on its rule: one of the model's levels (models(action=levels)), or for a harness agent one its harness takes for the model. A refusal lists them.",
+    }),
   ),
   compaction: compactionSettingsParameter("start only."),
   arcDivision: Type.Optional(
@@ -215,9 +205,9 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     name: "teammate",
     description:
       "Message another agent session: start a chat, send, move a running session to another manager, or reparent a division. action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or label.\n" +
-      "action=move: hand a running session below you to another manager without restarting it; use it when work changes hands, not stop and start again.\n" +
+      "action=move: hand a running session below you to another manager without restarting it, when work changes hands.\n" +
       "action=reparent: give a division a new parent; its managers and all below move.\n" +
-      "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. ACP harness targets relay their final answer here. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
+      "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. A harness agent's last message comes back here when its turn ends. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
     // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields
     // (compaction-settings-param.ts); `arcTeam`, the old name of `arcDivision`, read as it.

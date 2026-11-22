@@ -16,7 +16,7 @@ import {
   harnessRoutesThroughEndpoint,
 } from "../../agents/harnesses/index.js";
 import { readHarnessOwnLogin } from "../../agents/harnesses/own-login.js";
-import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -43,7 +43,7 @@ import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } fro
 import { HarnessConnectionPool } from "./pool.js";
 import { HARNESS_SESSION_TAG_ENV, harnessSessionTag } from "./session-facts.js";
 import { readProcessSessionTag } from "./session-processes.js";
-import { findConfigOption, sessionModels } from "./session-state.js";
+import { findConfigOption, sessionEfforts, sessionModels } from "./session-state.js";
 import { LocalProcessTransport } from "./transport-local.js";
 import type { AcpTransport } from "./transport.js";
 import { describeHarnessFailure, isHarnessControlRejection } from "./turn-failure.js";
@@ -54,9 +54,6 @@ export const ARC_ACP_BACKEND_ID = "arc";
 const CAPABILITIES: AcpRuntimeCapabilities = {
   controls: ["session/set_mode", "session/set_config_option", "session/status"],
 };
-
-/** The ACP config option category effort is named by, as the manager sends it. */
-const EFFORT_CATEGORY = "thought_level";
 
 export type ArcHarnessRuntimeDeps = {
   /** The harness definitions (`canon/harnesses/`); tests hand in their own. */
@@ -246,6 +243,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     const arcName = (id: string) => harnessEndpointArcModelName(definition.id, access, id);
     const models = sessionModels(session.sessionState);
     const availableModels = [...new Set(models.available.map(arcName))];
+    const efforts = sessionEfforts(session.sessionState);
     const status = session.alive ? "alive" : "idle";
     // A session that has not opened yet (it opens at its first turn) has no id to report.
     const ids = session.acpSessionId
@@ -256,6 +254,8 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...ids,
       ...(availableModels.length > 0 ? { availableModels } : {}),
       ...(models.current ? { currentModel: arcName(models.current) } : {}),
+      ...(efforts ? { availableEfforts: efforts.available } : {}),
+      ...(efforts?.current ? { currentEffort: efforts.current } : {}),
       details: { status, ...(session.sessionState.currentModeId ? { mode: session.sessionState.currentModeId } : {}) },
     };
   }
@@ -301,7 +301,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     // (codex-acp's `reasoning_effort`, Claude Code's `effort`).
     const configId =
       findConfigOption(session.sessionState, key)?.id ??
-      (key === EFFORT_CATEGORY ? definition.acp.effortOptionId : undefined) ??
+      (key === HARNESS_EFFORT_CATEGORY && definition.effort.via === "acp-option" ? definition.effort.id : undefined) ??
       key;
     const answer = await this.control(session, `session/set_config_option for "${configId}"="${value}"`, () =>
       session.request("session/set_config_option", { configId, value }),

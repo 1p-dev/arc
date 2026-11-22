@@ -55,6 +55,14 @@ export const COPILOT_HARNESS = {
   provider: "github-copilot",
   endpoint: { surface: "openai", wire: "chat-completions", models: { kind: "qualified", prefixed: false } },
   models: { control: { kind: "bare" } },
+  // Its `reasoning_effort` option, for a model that has one (`copilot --help`: none to max, the levels depending on the
+  // model). Neither a bring-your-own-key session nor a Copilot Free one listed it on host.example.com, so it is unseen.
+  effort: {
+    via: "acp-option",
+    id: "reasoning_effort",
+    levels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+    throughEndpoint: false,
+  },
   settings: { homeEnv: "COPILOT_HOME" },
   systemPrompt: { via: "first-prompt" },
   instructionFile: "AGENTS.md",
@@ -69,5 +77,5 @@ export const COPILOT_HARNESS = {
     quirks: ["refuses-session-stdio-servers"],
   },
   skills: { user: "~/.copilot/skills", project: ".github/skills" },
-  unverified: ["login", "mcp", "skills"],
+  unverified: ["login", "mcp", "skills", "effort"],
 } as const satisfies HarnessDefinition;

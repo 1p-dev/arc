@@ -200,6 +200,7 @@ describe("agents_list detail", () => {
         model: null,
         models: [],
         mcpServers: [],
+        effort: null,
       });
     } finally {
       closePlayerOneDb();

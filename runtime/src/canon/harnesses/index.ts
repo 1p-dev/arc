@@ -19,10 +19,11 @@ export { COPILOT_HARNESS } from "./copilot.js";
 export { GEMINI_HARNESS } from "./gemini.js";
 export { KIMI_HARNESS } from "./kimi.js";
 export { OPENCODE_HARNESS } from "./opencode.js";
-export { HARNESS_IDS, HARNESS_LOGIN_KINDS } from "./types.js";
+export { HARNESS_EFFORT_CATEGORY, HARNESS_IDS, HARNESS_LOGIN_KINDS } from "./types.js";
 export type {
   HarnessArcMcpRoute,
   HarnessDefinition,
+  HarnessEffort,
   HarnessEndpointModelNaming,
   HarnessEndpointSurface,
   HarnessEndpointWire,

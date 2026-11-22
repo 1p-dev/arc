@@ -65,6 +65,7 @@ describe("agent_harness store", () => {
       model: "gpt-5.5",
       models: ["gpt-5.5", "gpt-5.5-mini"],
       mcpServers: ["github", "linear"],
+      effort: "xhigh",
     };
     await setAgentHarness(robin);
     expect(getAgentHarness("robin")).toEqual(robin);
@@ -80,6 +81,7 @@ describe("agent_harness store", () => {
       model: null,
       models: [],
       mcpServers: [],
+      effort: null,
     });
     expect(listAgentHarnesses()).toHaveLength(1);
   });

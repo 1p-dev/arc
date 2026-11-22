@@ -85,7 +85,7 @@ async function patch(model: string | null, existing: SessionEntry | undefined = 
 describe("a harness chat's model change", () => {
   it("sets the session's model where its control plane reads it, and the chat's pin beside it", async () => {
     const { outcome, next } = await patch(SMALL_REF);
-    expect(outcome).toEqual({ kind: "applied" });
+    expect(outcome).toEqual({ kind: "applied", modelChanged: true });
     expect(next.acp?.runtimeOptions).toEqual({ model: SMALL_REF, cwd: "/home/robin" });
     expect(next).toMatchObject({ providerOverride: SMALL.provider, modelOverride: SMALL.id });
   });
@@ -119,7 +119,7 @@ describe("a harness chat's model change", () => {
       providerOverride: SMALL.provider,
       modelOverride: SMALL.id,
     });
-    expect(outcome).toEqual({ kind: "applied" });
+    expect(outcome).toEqual({ kind: "applied", modelChanged: true });
     expect(next.acp?.runtimeOptions).toEqual({ model: TOP_REF });
     expect(next.providerOverride).toBeUndefined();
     expect(next.modelOverride).toBeUndefined();
@@ -250,5 +250,61 @@ describe("a harness chat whose list says nothing", () => {
       );
       expect(outcome.kind, model).toBe("refused");
     }
+  });
+});
+
+// Frank, 22 Nov 2026: the picker's effort in a harness chat, as the levels its model takes there.
+describe("a harness chat's effort change through sessions.patch", () => {
+  const WITH_EFFORTS: HarnessChatModels = {
+    ...MODELS,
+    running: TOP_REF,
+    efforts: { [TOP_REF]: ["low", "high"], [SMALL_REF]: ["low"] },
+    effortLevels: ["low", "high"],
+  };
+
+  function patchEffort(thinkingLevel: string | null) {
+    listed.current = WITH_EFFORTS;
+    return applySessionsPatchToStore({
+      cfg,
+      store: { [KEY]: harnessChat() },
+      storeKey: KEY,
+      patch: { key: KEY, thinkingLevel },
+    });
+  }
+
+  it("writes the level where the harness's control plane reads it, and none of Arc's own thinking level", async () => {
+    const result = await patchEffort("high");
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.entry.acp?.runtimeOptions?.backendExtras).toEqual({ thought_level: "high" });
+    expect(result.ok && result.entry.thinkingLevel).toBeUndefined();
+    // An effort alone is no model selection.
+    expect(result.ok && result.entry.modelOverride).toBeUndefined();
+  });
+
+  // Hostile: a level the model does not take is refused, and the row keeps what it had.
+  it("refuses a level the chat's model does not take, naming the levels it does", async () => {
+    const result = await patchEffort("max");
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.error.message).toContain("max is not one of the levels");
+  });
+
+  it("reaches the harness: its next turn's controls send the chat's level", async () => {
+    const result = await patchEffort("low");
+    const setConfigOption = vi.fn(async () => {});
+    const runtime = {
+      getCapabilities: vi.fn(async () => ({ controls: ["session/set_mode", "session/set_config_option"] })),
+      setMode: vi.fn(async () => {}),
+      setConfigOption,
+    } as unknown as AcpRuntime;
+    await applyManagerRuntimeControls({
+      cfg,
+      sessionKey: KEY,
+      runtime,
+      handle: { sessionKey: KEY, backend: "arc", runtimeSessionName: KEY },
+      meta: (result.ok ? result.entry.acp : undefined) as NonNullable<SessionEntry["acp"]>,
+      getCachedRuntimeState: () => ({ appliedControlSignature: "the old level's" }) as never,
+      platform: "darwin",
+    });
+    expect(setConfigOption).toHaveBeenCalledWith(expect.objectContaining({ key: "thought_level", value: "low" }));
   });
 });

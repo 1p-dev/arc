@@ -474,7 +474,8 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
-  if ("thinkingLevel" in patch) {
+  // A coding-harness chat's effort is its harness's, written with its model below (sessions-patch-harness-model.ts).
+  if ("thinkingLevel" in patch && !existing?.acp) {
     const raw = patch.thinkingLevel;
     if (raw === null) {
       // Clear the override and fall back to model default
@@ -612,14 +613,19 @@ export async function applySessionsPatchToStore(params: {
 
   // A coding-harness chat's model is its harness's, checked against the chat's own list and handed to its session
   // (sessions-patch-harness-model.ts); the routing arms below are for chats Arc itself runs.
+  const harnessModelNamed = "model" in patch && patch.model !== undefined;
+  const harnessEffortNamed = Boolean(existing?.acp) && "thinkingLevel" in patch && patch.thinkingLevel !== undefined;
   const harnessModel =
-    "model" in patch && patch.model !== undefined
+    harnessModelNamed || harnessEffortNamed
       ? await applyHarnessChatModelPatch({
           cfg,
           sessionKey: storeKey,
           existing,
           next,
-          model: typeof patch.model === "string" ? patch.model.trim() : null,
+          ...(harnessModelNamed ? { model: typeof patch.model === "string" ? patch.model.trim() : null } : {}),
+          ...(harnessEffortNamed
+            ? { effort: typeof patch.thinkingLevel === "string" ? patch.thinkingLevel.trim() : null }
+            : {}),
           ...(patch.initiatedBy ? { initiatedBy: patch.initiatedBy } : {}),
         })
       : ({ kind: "not-harness" } as const);
@@ -630,7 +636,7 @@ export async function applySessionsPatchToStore(params: {
     // Refuses but answers, as the ordinary arm's not-routable refusal does: the row keeps its model.
     modelRefused = harnessModel.refusal;
   } else if (harnessModel.kind === "applied") {
-    acceptedModelSelection = true;
+    acceptedModelSelection = harnessModel.modelChanged;
   } else if ("model" in patch) {
     const raw = patch.model;
     if (raw === null) {
@@ -826,7 +832,7 @@ export async function applySessionsPatchToStore(params: {
   // never asked for. A model switch is included because it can make the
   // inherited level out-of-spec.
   const patchTouchesEffort = "thinkingLevel" in patch || "model" in patch;
-  if (next.thinkingLevel && patchTouchesEffort) {
+  if (next.thinkingLevel && patchTouchesEffort && !next.acp) {
     const effectiveProvider = next.providerOverride ?? resolvedDefault?.provider;
     const effectiveModel = next.modelOverride ?? resolvedDefault?.model;
     const reconciled = reconcileThinkLevel({

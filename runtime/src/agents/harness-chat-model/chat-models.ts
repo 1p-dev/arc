@@ -12,11 +12,13 @@
  *   names models by their ids.
  *
  * Every model is a catalogue ref (`provider/model`), the spelling the picker, `sessions.patch` and the reply footer
- * share; `model-ref.ts` reads a harness's own names into it.
+ * share; `model-ref.ts` reads a harness's own names into it. The efforts each model takes are `chat-efforts.ts`'s, and
+ * the check a change of model passes is `chat-model-check.ts`'s.
  */
 
+import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
-import { curatedRowsForProvider } from "../../catalog/curated-models.js";
+import { curatedEffortSpec, curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -27,7 +29,8 @@ import {
   readHarnessSessionEndpointAccess,
 } from "../../seat-keys/harness-session-registry.js";
 import { type AgentHarnessRow, getAgentHarness } from "../agent-harness/store.js";
-import { formatHarnessModelRef, type HarnessModelRef, harnessModelRefOf, isHarnessModelRef } from "./model-ref.js";
+import { harnessEffortLevels, sessionEffortOf } from "./chat-efforts.js";
+import { formatHarnessModelRef, type HarnessModelRef, harnessModelRefOf } from "./model-ref.js";
 
 const log = createSubsystemLogger("harness-chat-model");
 
@@ -49,6 +52,17 @@ export type HarnessChatModels = {
   running?: string;
   /** What a chat with no model of its own runs: the agent's default model, else its harness's route. */
   agentDefault?: string;
+  /**
+   * The effort levels each model of `models` takes in this chat, in the harness's own words; none for a model that
+   * takes no effort. Absent for a harness that takes no effort at all.
+   */
+  efforts?: Record<string, string[]>;
+  /** The levels the chat's model takes now: the one it runs, else its default. Absent with `efforts`. */
+  effortLevels?: string[];
+  /** The effort the chat runs at from its next turn: its own, else the one its session reports it runs at. */
+  effort?: string;
+  /** What a chat with no effort of its own starts on, where its model takes it: the agent's default effort. */
+  agentDefaultEffort?: string;
 };
 
 export type HarnessChatModelsDeps = {
@@ -61,7 +75,9 @@ export type HarnessChatModelsDeps = {
   /** Its routing rule's model, else the catalogue's (`resolveHarnessRoute`). */
   routeModel: (harness: string, cfg: PlayerOneConfig) => Promise<string | undefined>;
   /** What the session's open handle reports, by Arc's names (`AcpSessionManager.reportedSessionModels`). */
-  reported: (sessionKey: string) => Promise<{ available: string[]; current?: string } | undefined>;
+  reported: (sessionKey: string) => Promise<ReportedSessionModels | undefined>;
+  /** The catalogue's effort levels for a model (`curatedEffortSpec`). */
+  catalogueEfforts?: (provider: string, model: string) => readonly string[] | undefined;
 };
 
 const loadRuntime = async () => await import("./chat-models.runtime.js");
@@ -73,6 +89,7 @@ export const DEFAULT_HARNESS_CHAT_MODELS_DEPS: HarnessChatModelsDeps = {
   poolProviders: async (harness, cfg) => (await loadRuntime()).readHarnessPoolProviders(harness, cfg),
   routeModel: async (harness, cfg) => (await loadRuntime()).resolveHarnessRoute(harness, { cfg })?.model,
   reported: async (sessionKey) => await (await loadRuntime()).getAcpSessionManager().reportedSessionModels(sessionKey),
+  catalogueEfforts: (provider, model) => curatedEffortSpec(provider, model)?.levels,
 };
 
 function servedRefs(served: HarnessEndpointModels): string[] {
@@ -121,7 +138,7 @@ async function readSessionModels(
   refOf: (name: string | undefined) => string | undefined;
   providers: string[];
   served?: HarnessEndpointModels;
-  reported?: { available: string[]; current?: string };
+  reported?: ReportedSessionModels;
 }> {
   const { cfg, sessionKey, definition } = params;
   const harness = definition.id;
@@ -178,10 +195,12 @@ export async function harnessChatModels(
 
   let models: string[] = [];
   let source: HarnessChatModelsSource = "none";
+  const account = row?.account === "arc" || (!row && served) ? "arc" : "own";
+  let endpoint = served;
   if (row && row.models.length > 0) {
     models = unique(row.models);
     source = "agent";
-  } else if (row?.account === "arc" || (!row && served)) {
+  } else if (account === "arc") {
     // The session's own model's provider, else the agent's default's, picks the pool a new session would route to.
     const own = pinned ?? row?.model ?? undefined;
     const fromEndpoint =
@@ -194,11 +213,23 @@ export async function harnessChatModels(
       ));
     models = fromEndpoint ? unique(servedRefs(fromEndpoint)) : [];
     source = !fromEndpoint ? "unreadable" : models.length > 0 ? "arc" : "none";
+    endpoint = fromEndpoint;
   } else {
     const fromHarness = unique((reported?.available ?? []).map((name) => refOf(name) ?? ""));
     models = fromHarness.length > 0 ? fromHarness : catalogueRefs(harness, providers);
     source = fromHarness.length > 0 ? "harness" : models.length > 0 ? "catalogue" : "none";
   }
+  const levels = harnessEffortLevels({
+    definition,
+    account,
+    refs: models,
+    current: running ?? agentDefault,
+    ...(running ? { running } : {}),
+    ...(reported?.efforts ? { reported: reported.efforts } : {}),
+    ...(endpoint ? { served: endpoint } : {}),
+    catalogue: deps.catalogueEfforts ?? DEFAULT_HARNESS_CHAT_MODELS_DEPS.catalogueEfforts ?? (() => undefined),
+  });
+  const effort = sessionEffortOf(entry?.acp) ?? reported?.efforts?.current;
   return {
     agentId,
     harness,
@@ -206,50 +237,23 @@ export async function harnessChatModels(
     source,
     ...(running ? { running } : {}),
     ...(agentDefault ? { agentDefault } : {}),
+    ...(levels ? { efforts: levels.efforts, effortLevels: levels.effortLevels } : {}),
+    ...(levels && effort ? { effort } : {}),
+    ...(levels && row?.effort ? { agentDefaultEffort: row.effort } : {}),
   };
-}
-
-/**
- * Why a harness chat may not change to `ref`, or undefined when it may: a ref that is no `provider/model` of a model
- * id's shape and length, a chat whose list is empty or could not be read (nothing is taken on trust then, from the
- * operator or an agent: an agent may name only a model of its list), or a model outside the list.
- */
-export function harnessChatModelRefusal(models: HarnessChatModels, ref: string): string | undefined {
-  const name = harnessDefinitionOf(models.harness)?.displayName ?? models.harness;
-  if (!isHarnessModelRef(ref)) {
-    return `Model not changed: name the model as provider/model, as ${name}'s list in this chat spells it.`;
-  }
-  if (models.source === "unreadable") {
-    return `Model not changed: the models this chat on ${name} can use cannot be read now. Try again in a moment.`;
-  }
-  if (models.models.length === 0) {
-    return `Model not changed: this chat on ${name} has no models to choose from now.`;
-  }
-  if (models.models.includes(ref)) {
-    return undefined;
-  }
-  return `Model not changed: ${ref} is not one of the models this chat on ${name} can use (${models.models.join(", ")}).`;
-}
-
-/** A bare id written for a harness chat, read as the one model of its list it names; unchanged otherwise. */
-export function harnessChatModelRef(models: HarnessChatModels, raw: string): string {
-  const ref = raw.trim();
-  if (ref.includes("/")) {
-    return ref;
-  }
-  const matches = models.models.filter((candidate) => candidate.slice(candidate.indexOf("/") + 1) === ref);
-  return matches.length === 1 ? matches[0] : ref;
 }
 
 /**
  * The model and provider a harness turn ran on, for its reply's row in the transcript: the one the session's harness
  * reports now (the model the client set it to, or the one it said it runs), else the one recorded as current when the
- * turn's controls were applied, else the one the session was set to. Undefined when none is known.
+ * turn's controls were applied, else the one the session was set to. Undefined when none is known. With it, the
+ * effort the turn ran at, by the same order (its harness's report, else the session's setting), for the chat's
+ * divider (`commands/acp-turn-snapshots.ts`).
  */
 export async function harnessTurnModel(
   params: { cfg: PlayerOneConfig; sessionKey: string; meta: SessionAcpMeta | undefined },
   deps: HarnessChatModelsDeps = DEFAULT_HARNESS_CHAT_MODELS_DEPS,
-): Promise<HarnessModelRef | undefined> {
+): Promise<(HarnessModelRef & { effort?: string }) | undefined> {
   const { meta } = params;
   const definition = harnessDefinitionOf(meta?.agent);
   if (!meta || !definition) {
@@ -261,5 +265,10 @@ export async function harnessTurnModel(
   );
   const ref = refOf(reported?.current) ?? refOf(meta.currentModel) ?? refOf(meta.runtimeOptions?.model);
   const slash = ref?.indexOf("/") ?? -1;
-  return ref && slash > 0 ? { provider: ref.slice(0, slash), model: ref.slice(slash + 1) } : undefined;
+  if (!ref || slash <= 0) {
+    return undefined;
+  }
+  const effort =
+    definition.effort.via === "acp-option" ? (reported?.efforts?.current ?? sessionEffortOf(meta)) : undefined;
+  return { provider: ref.slice(0, slash), model: ref.slice(slash + 1), ...(effort ? { effort } : {}) };
 }

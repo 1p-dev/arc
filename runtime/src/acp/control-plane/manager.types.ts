@@ -49,7 +49,19 @@ export type AcpInitializeSessionInput = {
   cwd?: string;
   /** The model the session's harness runs on, as `/acp model` sets it; absent, its route decides. */
   model?: string;
+  /** The effort it runs at, by the harness's own name for it, already checked; absent, its harness's own. */
+  effort?: string;
   backendId?: string;
+};
+
+/**
+ * What a session's open handle reports: the models its harness offers and the one it runs, by Arc's names, and the
+ * effort levels it offers for that model and the one it runs at, by the harness's own (absent until it lists them).
+ */
+export type ReportedSessionModels = {
+  available: string[];
+  current?: string;
+  efforts?: { available: string[]; current?: string };
 };
 
 export type AcpTurnAttachment = {

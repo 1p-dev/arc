@@ -74,6 +74,42 @@ describe("one definition per harness", () => {
     expect(named).toEqual(expect.arrayContaining(["COPILOT_GITHUB_TOKEN", "COPILOT_PROVIDER_API_KEY"]));
   });
 
+  // Frank, 22 Nov 2026: effort for harness agents, each harness's way read from its adapter, never named in shared code.
+  it("says how each harness takes effort: its ACP option's id, the levels it takes, and whether Arc's endpoint gets it", () => {
+    const effort = Object.fromEntries(HARNESS_IDS.map((id) => [id, HARNESSES[id].effort]));
+    expect(effort).toEqual({
+      claude: {
+        via: "acp-option",
+        id: "effort",
+        levels: ["low", "medium", "high", "xhigh", "max"],
+        throughEndpoint: true,
+      },
+      codex: {
+        via: "acp-option",
+        id: "reasoning_effort",
+        levels: ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
+        throughEndpoint: true,
+        default: "high",
+      },
+      kimi: { via: "acp-option", id: "thinking", levels: ["off", "on"], throughEndpoint: false },
+      opencode: { via: "acp-option", id: "effort", levels: [], throughEndpoint: false },
+      gemini: { via: "none" },
+      copilot: {
+        via: "acp-option",
+        id: "reasoning_effort",
+        levels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+        throughEndpoint: false,
+      },
+    });
+    // A default is one of the levels it takes, or there is none.
+    for (const id of HARNESS_IDS) {
+      const way = HARNESSES[id].effort;
+      if (way.via === "acp-option" && way.default) {
+        expect(way.levels, id).toContain(way.default);
+      }
+    }
+  });
+
   it("refuses a stale Vault binding for a harness on Arc's canonical login, and only for one", () => {
     expect(harnessAllowsVaultBinding("claude")).toBe(false);
     expect(harnessAllowsVaultBinding(" Codex ")).toBe(false);

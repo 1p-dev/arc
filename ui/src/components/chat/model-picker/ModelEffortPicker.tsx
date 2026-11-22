@@ -36,8 +36,9 @@ import { NARROW_ROOM_HIDDEN, NARROW_ROOM_SR_ONLY, TOUCH_REACH, WARN_TEXT } from 
  *
  * `harness`: a chat with a coding harness (lib/harness-chat-models.ts). The
  * picker offers the models it may use and marks the one its session runs,
- * with no effort control and no routing or Auto choice; `onOpen` re-reads
- * the list as it opens.
+ * with the effort levels the chosen model takes there (none where its harness
+ * takes no effort) and no routing or Auto choice; `onOpen` re-reads the list
+ * as it opens.
  */
 function ModelEffortPickerImpl({
   currentSessionTokens,
@@ -82,12 +83,14 @@ function ModelEffortPickerImpl({
   const tooltip = (children: ReactElement) => (
     <ComposerActionTooltip
       icon={<Cpu className="h-4 w-4" />}
-      title={harnessName ? "Model" : "Model and effort"}
+      title={harnessName && !harness?.efforts ? "Model" : "Model and effort"}
       description={
         harnessName
           ? state.pendingApply
             ? "Your change applies from the next turn."
-            : `Choose which model ${harnessName} runs this chat on.`
+            : harness?.efforts
+              ? `Choose which model ${harnessName} runs this chat on, and its effort.`
+              : `Choose which model ${harnessName} runs this chat on.`
           : state.fallback
           ? `${state.fallback.selectedLabel} isn't answering: runs are on ${state.fallback.activeLabel}${state.fallback.reason ? ` (${state.fallback.reason})` : ""}.`
           : state.pendingApply
