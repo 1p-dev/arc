@@ -102,7 +102,9 @@ export function readCopilotServedModels(
 export function copilotServedModelIds(reply: unknown, sku: string | undefined): string[] | undefined {
   const read = readCopilotServedModels(reply, sku);
   if (!read.ok) {
-    log.warn(`evt=copilot-served-models-unread missing=${read.missing} plan=${isCopilotFreePlan(sku) ? "free" : "paid"}`);
+    log.warn(
+      `evt=copilot-served-models-unread missing=${read.missing} plan=${isCopilotFreePlan(sku) ? "free" : "paid"}`,
+    );
     return undefined;
   }
   return read.ids;

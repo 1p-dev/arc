@@ -151,10 +151,12 @@ describe("a model list the plan's rule cannot read", () => {
   });
 
   it("serves a paid plan from its policy alone, billing or not", () => {
-    expect(readCopilotServedModels({ data: [{ id: "gpt-4.1", policy: { state: "enabled" } }] }, "copilot_pro")).toEqual({
-      ok: true,
-      ids: ["gpt-4.1"],
-    });
+    expect(readCopilotServedModels({ data: [{ id: "gpt-4.1", policy: { state: "enabled" } }] }, "copilot_pro")).toEqual(
+      {
+        ok: true,
+        ids: ["gpt-4.1"],
+      },
+    );
   });
 });
 

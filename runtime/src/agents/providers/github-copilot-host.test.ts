@@ -104,7 +104,10 @@ describe("resolveCopilotApiBase", () => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       return url.endsWith("/models")
         ? reply(200, { data: [{ id: "gpt-4.1", policy: { state: "enabled" } }] })
-        : reply(200, { ...account("https://api.individual.githubcopilot.com"), access_type_sku: "free_limited_copilot" });
+        : reply(200, {
+            ...account("https://api.individual.githubcopilot.com"),
+            access_type_sku: "free_limited_copilot",
+          });
     });
     const recorded: Array<Record<string, string | undefined>> = [];
     await resolveCopilotApiBase(
