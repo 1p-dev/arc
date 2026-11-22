@@ -55,7 +55,7 @@ case "$LANE" in
     # directly -- so it needs strictly less than runtime-concurrency does.
     runtime=1
     ;;
-  ui | ui-build | ui-dev-boot | tc-ui)
+  ui | ui-motion | ui-build | ui-dev-boot | tc-ui)
     ui=1
     ;;
   tests-unit)

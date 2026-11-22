@@ -431,8 +431,20 @@ set_select ui-dev-boot "roots:$UI_ROOTS,scripts/dev-server-boot-check.mjs"
 # The plugin lanes (plugin-build, plugin, tc-plugin) retired with THE FLIP
 # (chunk 23): no bundle, no sources, no tsconfig -- plugin/ holds only the
 # container pre-flight scripts, which tests-unit covers.
-add_lane ui                  ui                   "npm test"
+# BROKEN OUT OF ui: the one file that measures wall clock under load and kept
+# turning the whole ui lane red on the runners (CardStack.motion.test.tsx: "keeps
+# an opened card where it is on Choose..." in the 4.0.33 pre-tag battery of
+# 2026-11-16 and again in the battery of 2026-11-22 at e5422d91c0, each time 9 of
+# 9 green alone in the same job). On its own lane a red names it, nothing runs
+# beside it, and a re-run costs seconds rather than the ui lane's 20 minutes. The
+# exclusion is in ui's COMMAND (`npm test -- ...` is `vitest run ...`, and a CLI
+# --exclude adds to the config's own), the same way runtime-agents leaves out the
+# files that own a lane, so the config still collects the file here.
+UI_MOTION_FILES="src/components/ui-cards/components/CardStack.motion.test.tsx"
+add_lane ui                  ui                   "npm test --$(printf ' --exclude %s' $UI_MOTION_FILES)"
 set_select ui "graph:$UI_REACH"
+add_lane ui-motion           ui                   "npm test -- $UI_MOTION_FILES"
+set_select ui-motion "graph:$UI_REACH"
 add_lane tests-unit          platform-tests       "npm run test:unit" tests npm-vitest
 set_select tests-unit "graph:$TESTS_REACH"
 add_lane search-indexer      services/search-indexer "npm test"
