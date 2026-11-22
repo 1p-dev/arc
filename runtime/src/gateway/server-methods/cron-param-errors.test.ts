@@ -14,7 +14,9 @@ import { cronEmptyPatchMessage, cronParamsErrorMessage, describeCronParamsShape 
  */
 describe("describeCronParamsShape", () => {
   it("collapses the id/jobId union into one alternation", () => {
-    expect(describeCronParamsShape(validateCronUpdateParams.schema)).toBe("{ 'id' or 'jobId', 'patch' }");
+    expect(describeCronParamsShape(validateCronUpdateParams.schema)).toBe(
+      "{ 'id' or 'jobId', 'patch', optional: 'makerSessionKey', 'parentJobs' }",
+    );
     expect(describeCronParamsShape(validateCronRemoveParams.schema)).toBe("{ 'id' or 'jobId' }");
     expect(describeCronParamsShape(validateCronRunParams.schema)).toBe("{ 'id' or 'jobId', optional: 'mode' }");
   });
@@ -23,7 +25,8 @@ describe("describeCronParamsShape", () => {
     const shape = describeCronParamsShape(validateCronAddParams.schema);
     expect(shape).toBe(
       "{ 'name', 'schedule', 'sessionTarget', 'wakeMode', 'payload', optional: 'agentId', 'sessionKey', " +
-        "'description', 'enabled', 'deleteAfterRun', 'createdBy', 'delivery', 'failureAlert' }",
+        "'description', 'enabled', 'deleteAfterRun', 'createdBy', 'makerSessionKey', 'parentJobs', 'delivery', " +
+        "'failureAlert' }",
     );
     // The control the 0.3.194 shakedown needed: `projectId` is plainly not a
     // root key of cron.add, and the sentence says so by omission.
@@ -48,7 +51,7 @@ describe("cronParamsErrorMessage", () => {
       params,
       errors: validateCronUpdateParams.errors,
     });
-    expect(message).toContain("expected { 'id' or 'jobId', 'patch' }");
+    expect(message).toContain("expected { 'id' or 'jobId', 'patch', optional: 'makerSessionKey', 'parentJobs' }");
     expect(message).toContain("must have required property 'patch'");
     expect(message).toContain("unexpected property 'payload'");
     expect(message).not.toContain("required property 'jobId'");

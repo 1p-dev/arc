@@ -292,21 +292,22 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("skips metadata for optional bundled clusters only when explicitly disabled", () => {
+    // `diffs` is one of `optionalBundledClusters` (acpx was, until it was deleted on 21 Nov 2026).
     const repoRoot = makeRepoRoot("player-one-bundled-plugin-optional-skip-");
-    const pluginDir = path.join(repoRoot, "extensions", "acpx");
+    const pluginDir = path.join(repoRoot, "extensions", "diffs");
     fs.mkdirSync(pluginDir, { recursive: true });
     writeJson(path.join(pluginDir, "1p.plugin.json"), {
-      id: "acpx",
+      id: "diffs",
       configSchema: { type: "object" },
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@1p-dev/acpx-plugin",
+      name: "@1p-dev/diffs",
       "player-one": { extensions: ["./index.ts"] },
     });
 
     copyBundledPluginMetadataWithEnv({ repoRoot, env: excludeOptionalEnv });
 
-    expect(fs.existsSync(path.join(repoRoot, "dist", "extensions", "acpx"))).toBe(false);
+    expect(fs.existsSync(path.join(repoRoot, "dist", "extensions", "diffs"))).toBe(false);
   });
 
   it("still bundles previously released optional plugins without the opt-in env", () => {
