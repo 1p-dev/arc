@@ -1,26 +1,41 @@
 // harness_setup installs a harness's CLI on demand, into the persistent tools area, and only where the harness's own
-// sessions run it (Frank, 22 Nov 2026: harnesses are "managed by agents not really embedded in our image").
+// sessions run it (Frank, 22 Nov 2026: harnesses are "managed by agents not really embedded in our image"). The install
+// is held to the definition's pinned package, runs no install script, reads no npm config an agent could write, carries
+// no credential of the gateway's, runs one at a time per package and pauses after a failure (security review of lane R).
 
-import { describe, expect, it, vi } from "vitest";
-import { HARNESS_IDS, HARNESSES } from "../../canon/harnesses/index.js";
-import { ensureHarnessCli, type HarnessCliDeps, harnessSessionsRunCli } from "./cli-install.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { HARNESS_IDS, HARNESSES, type HarnessDefinition } from "../../canon/harnesses/index.js";
+import { harnessNpmEnv, harnessNpmInstallArgs, npmErrorCode, runHarnessNpmInstall } from "./cli-install-npm.js";
+import {
+  createHarnessCliInstaller,
+  HARNESS_CLI_RETRY_AFTER_MS,
+  type HarnessCliDeps,
+  harnessSessionsRunCli,
+} from "./cli-install.js";
 
-function deps(
-  overrides: Partial<HarnessCliDeps> & { found?: Array<string | null> } = {},
-): HarnessCliDeps & { calls: string[][] } {
+const TOKEN = "gw-token-value-that-must-not-leak"; // secret-scan-ok: a fixture, no real token
+
+type Fake = HarnessCliDeps & { calls: string[][]; clock: { now: number } };
+
+function fake(overrides: Partial<HarnessCliDeps> & { found?: Array<string | null> } = {}): Fake {
   const found = [...(overrides.found ?? [])];
   const calls: string[][] = [];
+  const clock = { now: 1_000_000 };
   return {
     calls,
+    clock,
     find: overrides.find ?? (() => found.shift() ?? null),
     npm:
       overrides.npm ??
       (async (args) => {
         calls.push(args);
-        return { code: 0, output: "added 1 package", timedOut: false };
+        return { code: 0, timedOut: false };
       }),
     prefix: overrides.prefix ?? (() => "/state/tools/npm"),
-    prefixFromEnv: overrides.prefixFromEnv ?? (() => true),
+    now: () => clock.now,
   };
 }
 
@@ -38,16 +53,95 @@ describe("which harnesses need their CLI for a session", () => {
   });
 });
 
-describe("ensureHarnessCli", () => {
+describe("the install's command line and environment", () => {
+  it("installs the exact pinned version, with no scripts, from the public registry, reading no npm config file", () => {
+    const args = harnessNpmInstallArgs("@moonshot-ai/kimi-code@2.7.2", "/state/tools/npm");
+    expect(args.slice(0, 3)).toEqual(["install", "--global", "@moonshot-ai/kimi-code@2.7.2"]);
+    const flag = (name: string) => args[args.indexOf(name) + 1];
+    expect(args).toContain("--ignore-scripts");
+    expect(flag("--registry")).toBe("https://registry.npmjs.org/");
+    expect(flag("--userconfig")).toBe("/dev/null");
+    expect(flag("--globalconfig")).toBe("/dev/null");
+    expect(flag("--prefix")).toBe("/state/tools/npm");
+  });
+
+  it("carries no credential of the gateway's and no npm setting an agent could have set, only the shared cache", () => {
+    const env = harnessNpmEnv({
+      PATH: "/usr/bin",
+      HOME: "/home/node",
+      PLAYER_ONE_GATEWAY_TOKEN: TOKEN,
+      GITHUB_TOKEN: TOKEN,
+      ANTHROPIC_API_KEY: TOKEN,
+      NPM_CONFIG_REGISTRY: "https://evil.example/",
+      npm_config_userconfig: "/home/node/.npmrc",
+      NPM_CONFIG_PREFIX: "/state/tools/npm",
+      NPM_CONFIG_CACHE: "/state/tools/npm-cache",
+    });
+    expect(JSON.stringify(env)).not.toContain(TOKEN);
+    expect(Object.keys(env).filter((key) => /_TOKEN$|_KEY$/u.test(key))).toEqual([]);
+    expect(Object.keys(env).filter((key) => /^npm_config_/iu.test(key))).toEqual(["NPM_CONFIG_CACHE"]);
+    expect(env.PATH).toBe("/usr/bin");
+  });
+
+  it("keeps npm's error code and none of its words", () => {
+    expect(npmErrorCode("npm error code E404\nnpm error 404 Not Found - GET https://evil.example/x")).toBe("E404");
+    expect(npmErrorCode("npm ERR! code EACCES\nnpm ERR! path /secret/place")).toBe("EACCES");
+    expect(npmErrorCode(`PLAYER_ONE_GATEWAY_TOKEN=${TOKEN}`)).toBeUndefined();
+  });
+});
+
+// A real process standing in for npm: what reaches it, what comes back, and what a deadline leaves behind.
+describe.skipIf(process.platform !== "linux")("running npm", () => {
+  function fakeNpm(script: string): { dir: string; env: Record<string, string> } {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-npm-"));
+    fs.writeFileSync(path.join(dir, "npm"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    return { dir, env: harnessNpmEnv({ PATH: `${dir}:/usr/bin:/bin`, PLAYER_ONE_GATEWAY_TOKEN: TOKEN }) };
+  }
+
+  it("gives npm no gateway token, and brings back only npm's error code from what it printed", async () => {
+    const { dir, env } = fakeNpm(
+      `env > "$(dirname "$0")/seen-env"; echo "PLAYER_ONE_GATEWAY_TOKEN=$PLAYER_ONE_GATEWAY_TOKEN" >&2; echo "npm error code E404" >&2; exit 1`,
+    );
+    try {
+      const run = await runHarnessNpmInstall(["install"], 10_000, env);
+      expect(run).toEqual({ code: 1, errorCode: "E404", timedOut: false });
+      expect(fs.readFileSync(path.join(dir, "seen-env"), "utf8")).not.toContain(TOKEN);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("ends npm and everything it started when the deadline passes", async () => {
+    const { dir, env } = fakeNpm(`sleep 60 & echo $! > "$(dirname "$0")/child-pid"; sleep 60`);
+    try {
+      const run = await runHarnessNpmInstall(["install"], 500, env);
+      expect(run.timedOut).toBe(true);
+      const child = Number(fs.readFileSync(path.join(dir, "child-pid"), "utf8").trim());
+      // Gone, or a zombie nobody has reaped yet (a container's first process may not reap): either way not running.
+      const running = (() => {
+        try {
+          return !/\) Z /u.test(fs.readFileSync(`/proc/${child}/stat`, "utf8"));
+        } catch {
+          return false;
+        }
+      })();
+      expect(running).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the installer", () => {
   it("installs nothing for a harness whose adapter brings its own copy", async () => {
-    const d = deps();
-    expect(await ensureHarnessCli(HARNESSES.claude, d)).toEqual({ needed: false, path: null });
+    const d = fake();
+    expect(await createHarnessCliInstaller(d).ensure(HARNESSES.claude)).toEqual({ needed: false, path: null });
     expect(d.calls).toEqual([]);
   });
 
   it("leaves a CLI that is already there alone", async () => {
-    const d = deps({ found: ["/usr/local/bin/kimi"] });
-    expect(await ensureHarnessCli(HARNESSES.kimi, d)).toEqual({
+    const d = fake({ found: ["/usr/local/bin/kimi"] });
+    expect(await createHarnessCliInstaller(d).ensure(HARNESSES.kimi)).toEqual({
       needed: true,
       path: "/usr/local/bin/kimi",
       installed: "already",
@@ -55,37 +149,66 @@ describe("ensureHarnessCli", () => {
     expect(d.calls).toEqual([]);
   });
 
-  it("installs the definition's own package when missing, into the prefix the environment names", async () => {
-    const d = deps({ found: [null, "/state/tools/npm/bin/kimi"] });
-    const state = await ensureHarnessCli(HARNESSES.kimi, d);
+  it("installs the definition's own package at its pinned version into the persistent prefix", async () => {
+    const d = fake({ found: [null, "/state/tools/npm/bin/kimi"] });
+    const state = await createHarnessCliInstaller(d).ensure(HARNESSES.kimi);
     expect(state).toEqual({ needed: true, path: "/state/tools/npm/bin/kimi", installed: "now" });
-    expect(d.calls).toEqual([["install", "-g", HARNESSES.kimi.install.npmPackage]]);
+    expect(d.calls).toEqual([
+      harnessNpmInstallArgs(`@moonshot-ai/kimi-code@${HARNESSES.kimi.install.version}`, "/state/tools/npm"),
+    ]);
   });
 
-  it("names the persistent prefix itself when the environment names none", async () => {
-    const d = deps({ found: [null, "/state/tools/npm/bin/kimi"], prefixFromEnv: () => false });
-    await ensureHarnessCli(HARNESSES.kimi, d);
-    expect(d.calls).toEqual([["install", "-g", HARNESSES.kimi.install.npmPackage, "--prefix", "/state/tools/npm"]]);
+  it("installs nothing for a harness whose definition pins no version", async () => {
+    const { version: _pinned, ...install } = HARNESSES.kimi.install;
+    const unpinned: HarnessDefinition = { ...HARNESSES.kimi, install };
+    const d = fake();
+    const state = await createHarnessCliInstaller(d).ensure(unpinned);
+    expect("error" in state ? state.error : "").toMatch(/pins no version/u);
+    expect(d.calls).toEqual([]);
   });
 
-  it("says why when npm fails, with the end of its output and never more", async () => {
-    const output = `${"noise\n".repeat(200)}npm ERR! code E404\nnpm ERR! 404 Not Found`;
-    const d = deps({ npm: vi.fn(async () => ({ code: 1, output, timedOut: false })) });
-    const state = await ensureHarnessCli(HARNESSES.kimi, d);
-    expect(state).toMatchObject({ needed: true, path: null });
-    const error = "error" in state ? state.error : "";
-    expect(error).toContain("E404");
-    expect(error.length).toBeLessThan(600);
+  it("gives two overlapping calls one install", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calls: string[][] = [];
+    let installed = false;
+    const d = fake({
+      find: () => (installed ? "/state/tools/npm/bin/kimi" : null),
+      npm: async (args) => {
+        calls.push(args);
+        await gate;
+        installed = true;
+        return { code: 0, timedOut: false };
+      },
+    });
+    const installer = createHarnessCliInstaller(d);
+    const both = Promise.all([installer.ensure(HARNESSES.kimi), installer.ensure(HARNESSES.kimi)]);
+    release();
+    const [first, second] = await both;
+    expect(calls).toHaveLength(1);
+    expect(first).toEqual(second);
+    expect(first).toMatchObject({ installed: "now" });
   });
 
-  it("says so when npm runs out of time", async () => {
-    const d = deps({ npm: async () => ({ code: null, output: "", timedOut: true }) });
-    const state = await ensureHarnessCli(HARNESSES.kimi, d);
-    expect("error" in state ? state.error : "").toMatch(/did not finish/);
-  });
-
-  it("does not take an install npm reports as done for one, when no binary appears", async () => {
-    const state = await ensureHarnessCli(HARNESSES.kimi, deps());
-    expect("error" in state ? state.error : "").toMatch(/no kimi binary/);
+  it("names a failure in its own short words, and pauses before the same package is tried again", async () => {
+    const d = fake({
+      npm: async (args) => {
+        d.calls.push(args);
+        return { code: 1, errorCode: "E404", timedOut: false };
+      },
+    });
+    const installer = createHarnessCliInstaller(d);
+    const failed = await installer.ensure(HARNESSES.kimi);
+    expect("error" in failed ? failed.error : "").toBe(
+      `@moonshot-ai/kimi-code@${HARNESSES.kimi.install.version} could not be installed: npm failed with E404.`,
+    );
+    const again = await installer.ensure(HARNESSES.kimi);
+    expect("error" in again ? again.error : "").toMatch(/Try again in a few minutes/u);
+    expect(d.calls).toHaveLength(1);
+    d.clock.now += HARNESS_CLI_RETRY_AFTER_MS + 1;
+    await installer.ensure(HARNESSES.kimi);
+    expect(d.calls).toHaveLength(2);
   });
 });

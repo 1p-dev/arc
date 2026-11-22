@@ -234,6 +234,16 @@ describe("the checks before the account", () => {
     expect(result.nextStep).toMatchObject({ by: "operator" });
   });
 
+  // Security review of lane R, L4: a harness the operator has not allowed is not installed, and the allowed list's fix,
+  // the operator's, is the next step rather than the CLI it would take.
+  it("holds the CLI back for a harness this installation does not allow, and names the allowed list first", () => {
+    const result = decide("kimi", { allowed: false, cli: { needed: true, path: null, held: "not-allowed" } });
+    expect(result.checks.map((check) => check.id)).toEqual(["acp", "allowed", "cli", "account", "agent"]);
+    expect(result.checks.find((check) => check.id === "cli")).toMatchObject({ ok: false });
+    expect(failing(result)?.id).toBe("allowed");
+    expect(result.nextStep).toMatchObject({ by: "operator" });
+  });
+
   it("fails on a CLI that could not be installed, with npm's reason", () => {
     const result = decide("kimi", {
       cli: { needed: true, path: null, error: "@moonshot-ai/kimi-code could not be installed (npm failed: E404)." },

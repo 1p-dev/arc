@@ -30,6 +30,7 @@ vi.mock("../../runtime/src/agents/tools/site-admin.js", () => ({
   }),
 }));
 
+import { createHarnessCliInstaller } from "../../runtime/src/agents/harnesses/cli-install.js";
 import type { HarnessSetupReportDeps } from "../../runtime/src/agents/harnesses/setup-report.js";
 import { createHarnessSetupTool } from "../../runtime/src/agents/tools/harness-setup.js";
 
@@ -38,23 +39,25 @@ const reads = vi.hoisted(() => ({
   route: "routes" as "routes" | "no-model" | "no-account",
   cliThere: true,
   npm: [] as string[][],
+  allowed: true,
+  poolReads: 0,
 }));
 
 function fakeReportDeps(): HarnessSetupReportDeps {
   return {
-    cli: {
+    cli: createHarnessCliInstaller({
       find: (harness) => (reads.cliThere ? `/state/tools/npm/bin/${harness.install.binary}` : null),
       npm: async (args) => {
         reads.npm.push(args);
         reads.cliThere = true;
-        return { code: 0, output: "added 1 package", timedOut: false };
+        return { code: 0, timedOut: false };
       },
       prefix: () => "/state/tools/npm",
-      prefixFromEnv: () => true,
-    },
+      now: () => Date.now(),
+    }),
     readiness: {
       config: () => ({}),
-      allowed: () => true,
+      allowed: () => reads.allowed,
       agentRow: (agentId) => ({
         agentId,
         harness: agentId as never,
@@ -76,13 +79,16 @@ function fakeReportDeps(): HarnessSetupReportDeps {
         ...(reads.route === "routes" ? { main: "claude-opus-5-5" } : {}),
         served: [],
       }),
-      poolView: async () => ({ list: [], addable: [] }),
+      poolView: async () => {
+        reads.poolReads += 1;
+        return { list: [], addable: [] };
+      },
     },
   };
 }
 
-async function run(agent: string, extra: Record<string, unknown> = {}): Promise<Record<string, any>> {
-  return (await createHarnessSetupTool({ reportDeps: fakeReportDeps() }).execute("t1", {
+async function run(agent: string, extra: Record<string, unknown> = {}, senderIsOwner = true): Promise<Record<string, any>> {
+  return (await createHarnessSetupTool({ senderIsOwner, reportDeps: fakeReportDeps() }).execute("t1", {
     agent,
     ...extra,
   })) as Record<string, any>;
@@ -154,7 +160,7 @@ describe("harness_setup", () => {
       reads.cliThere = true;
       const result = await run("claude");
       expect(result).toMatchObject({ status: "ok", ready: true, agentId: "claude", nextStepBy: "agent" });
-      expect(result.checks.map((check: { id: string }) => check.id)).toEqual(["cli", "acp", "allowed", "account", "agent"]);
+      expect(result.checks.map((check: { id: string }) => check.id)).toEqual(["acp", "allowed", "cli", "account", "agent"]);
       expect(result.options.find((option: { recommended: boolean }) => option.recommended)?.account).toBe("arc");
       expect(result.nextStep).toMatch(/teammate/);
     });
@@ -171,9 +177,43 @@ describe("harness_setup", () => {
       reads.cliThere = false;
       reads.npm = [];
       const result = await run("kimi");
-      expect(reads.npm).toEqual([["install", "-g", "@moonshot-ai/kimi-code"]]);
+      expect(reads.npm).toHaveLength(1);
+      expect(reads.npm[0]?.slice(0, 3)).toEqual(["install", "--global", "@moonshot-ai/kimi-code@2.7.2"]);
+      expect(reads.npm[0]).toContain("--ignore-scripts");
       expect(result.cli).toMatchObject({ needed: true, installed: "now" });
       expect(result.cliInstalled).toBe(true);
+    });
+
+    // Security review of lane R, M3: a turn the operator is not driving (a contact's DM with main, a harness's
+    // session) neither reads the accounts a harness's list could hold nor installs anything.
+    it("does nothing for a turn the operator is not driving: no config, no account read, no install", async () => {
+      reads.route = "routes";
+      reads.cliThere = false;
+      reads.npm = [];
+      reads.poolReads = 0;
+      written.config = undefined;
+      const result = await run("kimi", {}, false);
+      expect(result).toMatchObject({ status: "error", error: "operator_only" });
+      expect(reads.poolReads).toBe(0);
+      expect(reads.npm).toEqual([]);
+      expect(written.config).toBeUndefined();
+      expect(createHarnessSetupTool({ senderIsOwner: true }).ownerOnly).toBe(true);
+    });
+
+    // Security review of lane R, L4.
+    it("installs nothing for a harness this installation does not allow, and says the allowed list is the step", async () => {
+      reads.allowed = false;
+      reads.cliThere = false;
+      reads.npm = [];
+      try {
+        const result = await run("kimi");
+        expect(reads.npm).toEqual([]);
+        expect(result.cli).toEqual({ needed: true, path: null, held: "not-allowed" });
+        expect(result).toMatchObject({ ready: false, nextStepBy: "operator" });
+      } finally {
+        reads.allowed = true;
+        reads.cliThere = true;
+      }
     });
   });
 });

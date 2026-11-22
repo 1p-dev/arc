@@ -567,8 +567,8 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // setup skill; surfaces the real ACP error (auth, spawn) not just exit code.
   tools.registerTool((ctx) => createAcpTestTool(ctx));
   // Generic "ready a coding harness" -- safe idempotent config enable
-  // (sanctioned writer) + status; loaded by the harness setup skill.
-  tools.registerTool(() => createHarnessSetupTool());
+  // (sanctioned writer) + status; loaded by the harness setup skill. The operator's alone: it refuses any other turn.
+  tools.registerTool((ctx) => createHarnessSetupTool({ senderIsOwner: ctx?.senderIsOwner === true }));
 
   // Flow run management — exposes flow.runs.start / get as agent
   // tools so an operator can fire a v4 flow from chat and watch it.
