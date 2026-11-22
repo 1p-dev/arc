@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
   sessionId: "session-acp-reply",
   acp: undefined as Record<string, unknown> | undefined,
   transcriptPath: "",
+  /** The turn's own writer wrote it (`dispatch-acp.ts`), and a failure's final followed its streamed answer. */
+  writerWrote: false,
 }));
 
 // Spread the real store and override only the call this suite observes.
@@ -47,6 +49,7 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
   dispatchInboundMessage: vi.fn(
     async (params: {
       ctx: MsgContext;
+      replyOptions?: { onAcpTurnWritten?: () => void };
       dispatcher: {
         sendFinalReply: (payload: { text: string }) => boolean;
         sendBlockReply: (payload: { text: string }) => boolean;
@@ -58,6 +61,10 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
       (params.dispatcher as unknown as { sendBlockReply: (payload: { text: string }) => boolean }).sendBlockReply({
         text: "pong",
       });
+      if (state.writerWrote) {
+        params.replyOptions?.onAcpTurnWritten?.();
+        params.dispatcher.sendFinalReply({ text: "The harness's turn failed: adapter exited." });
+      }
       params.dispatcher.markComplete();
       await params.dispatcher.waitForIdle();
       return { ok: true };
@@ -147,6 +154,7 @@ describe("chat.send to an ACP harness's chat", () => {
   afterEach(() => {
     setPlayerOneDbPathForTests(null);
     state.acp = undefined;
+    state.writerWrote = false;
     if (fixtureDir) {
       fs.rmSync(fixtureDir, { recursive: true, force: true });
       fixtureDir = "";
@@ -178,6 +186,22 @@ describe("chat.send to an ACP harness's chat", () => {
     };
     await send("acp-reply-3", "agent:claude:acp:11111111-2222-3333-4444-555555555555");
     expect(assistantRows()).toEqual([expect.objectContaining({ provider, model: named.id })]);
+  });
+
+  // Lane M's live check, 22 Nov 2026: the turn is now written by its own writer (`dispatch-acp.ts`), steps included.
+  it("leaves a turn its writer wrote to it: neither its message nor its streamed answer again, only a final it did not stream", async () => {
+    state.acp = { backend: "arc", agent: "claude", mode: "persistent", state: "idle", lastActivityAt: 0 };
+    state.writerWrote = true;
+    await send("acp-reply-4", "agent:claude:acp:11111111-2222-3333-4444-555555555555");
+    const rows = fs
+      .readFileSync(state.transcriptPath, "utf-8")
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { type?: string; message?: { role?: string } })
+      .filter((entry) => entry.type === "message");
+    expect(rows.filter((entry) => entry.message?.role === "user")).toEqual([]);
+    expect(assistantTexts()).toEqual([expect.stringContaining("adapter exited")]);
+    expect(assistantTexts().join("\n")).not.toContain("pong");
   });
 
   it("writes no blocks for a session that is not a harness's, whose run writes its own", async () => {

@@ -30,6 +30,12 @@ export type GetReplyOptions = {
   /** Notifies when an agent run actually starts (useful for webchat command handling). */
   onAgentRunStart?: (runId: string) => void;
   /**
+   * An ACP harness turn's own writer wrote it into the transcript: its user message (keyed by `runId`), its steps and
+   * its reply, masked (`commands/acp-turn-writer.ts`, through `dispatch-acp.ts`). The caller then writes neither the
+   * message nor the reply itself (`chat.send`), only a final the turn did not stream (a failure's text).
+   */
+  onAcpTurnWritten?: () => void;
+  /**
    * Fires when the session lane accepts this turn but cannot start it yet,
    * carrying how many turns sit ahead and how many are running (#481). It does
    * NOT fire for a turn that starts immediately -- a false "you are queued" is
