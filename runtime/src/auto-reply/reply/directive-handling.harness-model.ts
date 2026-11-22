@@ -27,9 +27,9 @@ const DEFAULT_DEPS: HarnessModelDirectiveDeps = {
   readModels: harnessChatModels,
   // Loaded when a harness chat's `/model` is written, through its runtime boundary.
   updateKeys: (async (params) =>
-    await (await import("./directive-handling.harness-model.runtime.js")).updateSessionStoreKeys(
-      params,
-    )) as typeof updateSessionStoreKeys,
+    await (
+      await import("./directive-handling.harness-model.runtime.js")
+    ).updateSessionStoreKeys(params)) as typeof updateSessionStoreKeys,
 };
 
 /** The row's key as the store holds it, among the keys the update loaded for this chat. */
