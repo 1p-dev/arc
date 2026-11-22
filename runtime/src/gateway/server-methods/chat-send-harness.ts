@@ -8,6 +8,7 @@ import type { SessionParticipant } from "../../config/sessions/types.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { findChannelContactRef, touchContactLastSeen } from "../../flowdown/runtime/contacts.js";
 import { type TurnOrigin, turnProvenanceStamp } from "../../sessions/message-origin.js";
+import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import {
   buildHarnessSessionRemoteAuthor,
   buildMcpHarnessRemoteAuthor,
@@ -199,6 +200,12 @@ type HarnessSpeaker = {
    * under the owner switch).
    */
   turn?: TurnOrigin;
+  /**
+   * Set only for a harness session Player One runs: the team-chat chain its
+   * report continues, so a starter and its harness answering each other meet
+   * the loop limit (`sessions/team-chat-turn-chain.ts`).
+   */
+  chain?: TeamChatCausalChain;
 };
 
 export async function sendHarnessChatMessage(
@@ -252,6 +259,12 @@ export async function sendHarnessChatMessage(
  * follow-up should be allowed"); one a job or an outside turn drove reports as
  * that, and is refused as before. A report between turns carries nothing and
  * is judged at the door: `remote`, outside.
+ *
+ * AND ITS TURN'S TEAM-CHAT CHAIN, one hop on. With an origin that lets the
+ * starter answer, the two can answer each other with nobody there, so the
+ * report counts as a hop of their exchange as a `teammate` send does, and the
+ * loop limit stops them (`sessions/team-chat-turn-chain.ts`; security review
+ * of lane N, finding 1).
  */
 export async function sendHarnessSessionReport(
   params: {
@@ -262,6 +275,8 @@ export async function sendHarnessSessionReport(
     speaker: { starterSessionKey: string; speakerKey: string };
     /** The harness session's current turn (`McpSessionActor.turn`), never anything the request carries. */
     turn: TurnOrigin;
+    /** The chain the report continues: its turn's, one hop on (`manager_respond`). */
+    chain: TeamChatCausalChain;
     displayName: string;
     message: string;
     idempotencyKey: string;
@@ -278,6 +293,7 @@ export async function sendHarnessSessionReport(
         idempotencyScope: params.speaker.speakerKey,
         steerMode: "interrupt",
         turn: params.turn,
+        chain: params.chain,
       },
       sessionKey: params.speaker.starterSessionKey,
       message: params.message,
@@ -397,6 +413,7 @@ async function deliverHarnessMessage(
           sourceTool: MCP_HARNESS_SOURCE_TOOL,
           remoteAuthor: speaker.remoteAuthor,
           ...turnProvenanceStamp(speaker.turn),
+          ...(speaker.chain ? { chain: speaker.chain } : {}),
         },
       },
       steerMode: speaker.steerMode,
