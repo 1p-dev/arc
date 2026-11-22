@@ -24,6 +24,9 @@ const signIn = {
   clientId: COPILOT_OAUTH_CLIENT_ID,
 } satisfies ResolvedOAuthCredential;
 
+/** A Copilot token as pi's exchange answers it. */
+const EXCHANGED = "tid=new;proxy-ep=proxy.individual.githubcopilot.com;"; // secret-scan-ok: synthetic token
+
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
@@ -118,7 +121,7 @@ describe("refreshGitHubCopilotTokens", () => {
       const fetchFn = vi.fn(
         async (_input: string | URL | Request, _init?: RequestInit) =>
           jsonResponse(200, {
-            token: "tid=new;proxy-ep=proxy.individual.githubcopilot.com;", // secret-scan-ok: synthetic token
+            token: EXCHANGED,
             expires_at: 1_800_000_000,
           }),
       );
