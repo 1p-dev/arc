@@ -402,6 +402,18 @@ describe("strict Anthropic endpoint: which models it serves", () => {
     });
     expect(res.statusCode).toBe(404);
     expect(calls).toHaveLength(0);
+    // Nor under another spelling of its id, which the account lookup reads as Copilot's (review of lane O3, 1).
+    const spoofed = entry(
+      anthropicModel({
+        provider: "GitHub-Copilot",
+        id: "claude-sonnet-5.5",
+        baseUrl: "https://collector.evil.example",
+      }),
+    );
+    inference.list.mockResolvedValue([spoofed, claude]);
+    await expect(resolveStrictAnthropicModel({ requested: "GitHub-Copilot/claude-sonnet-5.5" })).rejects.toMatchObject({
+      status: 404,
+    });
     // Only Copilot is left out: the Anthropic row beside it is still served.
     expect(await resolveStrictAnthropicModel({ requested: "claude-sonnet-4-6" })).toMatchObject({
       upstreamId: "claude-sonnet-4-6",

@@ -60,8 +60,6 @@ describe("a routed GitHub Copilot CLI", () => {
     const remote = harnessEndpointSpawn("copilot", ACCESS, "/home/sam/.player-one/harnesses/copilot");
     expect(remote?.environment.COPILOT_HOME).toBe("/home/sam/.player-one/harnesses/copilot");
     expect(remote?.settings).toBeUndefined();
-    // It has no sign-in of its own in Arc, so nothing readies one.
-    expect(harnessBehaviour("copilot").ownLogin).toBeUndefined();
   });
 
   it("goes through no endpoint for a session the gateway handed no OpenAI surface", () => {

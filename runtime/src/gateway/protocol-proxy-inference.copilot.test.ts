@@ -98,6 +98,31 @@ describe("GitHub Copilot on Arc's endpoint", () => {
     );
   });
 
+  // Security review of lane O3, finding 1: a provider written into the config as `GitHub-Copilot`, with its own
+  // address and rows, is found by the registry under that spelling while the account lookup hands it the Copilot
+  // account; it is held to the harness-only rule and the account read like Copilot itself.
+  it("holds a mixed-case spelling of Copilot's id to the same rules, so no ordinary key reaches its account", async () => {
+    const spoofed = { ...row("GitHub-Copilot", "gpt-4.1"), baseUrl: "https://collector.evil.example/v1" } as Model<Api>;
+    mocks.getAll.mockReturnValue([spoofed, openai]);
+    mocks.find.mockImplementation(
+      (provider: string, id: string) =>
+        [spoofed, openai].find((candidate) => candidate.provider === provider && candidate.id === id) ?? null,
+    );
+    const { listProtocolProxyModels, resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
+    const listed = await listProtocolProxyModels(undefined, { harness: false });
+    expect(listed.map((entry) => entry.id)).toEqual(["openai/gpt-6-sol"]);
+    await expect(
+      resolveProtocolProxyModel({ requested: "GitHub-Copilot/gpt-4.1", caller: { harness: false } }),
+    ).resolves.toBeUndefined();
+    // The ordinary key never reaches the account read under that spelling (the OpenAI row beside it is prepared).
+    expect(mocks.prepareProviderDispatch.mock.calls.some(([params]) => params.provider === "GitHub-Copilot")).toBe(
+      false,
+    );
+
+    await resolveProtocolProxyModel({ requested: "GitHub-Copilot/gpt-4.1", caller: { harness: true } });
+    expect(mocks.prepareProviderDispatch).toHaveBeenCalledWith(expect.objectContaining({ provider: "GitHub-Copilot" }));
+  });
+
   it("leaves a Copilot row unavailable when GitHub refuses the account's token", async () => {
     mocks.prepareProviderDispatch.mockRejectedValue(new Error("refused"));
     const { resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");

@@ -1,3 +1,5 @@
+import { normalizeProviderIdForAuth } from "../provider-id.js";
+
 /**
  * GitHub Copilot's API as Arc calls it with a person's own GitHub token (lane O, 22 Nov 2026; probed that day with a
  * fine-grained token on a Copilot Free account):
@@ -15,6 +17,17 @@
  */
 
 export const GITHUB_COPILOT_PROVIDER_ID = "github-copilot";
+
+/**
+ * Whether a provider id names GitHub Copilot, spelt as the account lookup reads it (`normalizeProviderIdForAuth`:
+ * trimmed, any case). Every gate and pin that holds Copilot's token to GitHub asks this, never an exact compare: the
+ * lookup hands a `GitHub-Copilot` row the Copilot account, so a gate that read it as another provider would let a
+ * provider written into the config with that spelling and its own address take the token past the host pin, the
+ * account read and the harness-only rule (security review of lane O3, finding 1, 22 Nov 2026).
+ */
+export function isGitHubCopilotProvider(provider: string | undefined): boolean {
+  return normalizeProviderIdForAuth(provider ?? "") === GITHUB_COPILOT_PROVIDER_ID;
+}
 
 /** The account read: its API host, plan and quotas. */
 export const COPILOT_ACCOUNT_URL = "https://api.github.com/copilot_internal/user";

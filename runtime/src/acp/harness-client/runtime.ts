@@ -10,6 +10,7 @@
  */
 
 import { harnessSessionHasArcMcp } from "../../agents/harness-permissions/index.js";
+import { harnessAgentHomeFolders } from "../../agents/harnesses/agent-home-folders.js";
 import {
   harnessEndpointArcModelName,
   harnessEndpointModelValue,
@@ -40,6 +41,7 @@ import { deliverHarnessSession } from "./delivery.js";
 import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { HarnessConnectionPool } from "./pool.js";
+import { removeRemoteHarnessAgentHomes } from "./remote-agent-homes.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { findConfigOption, sessionEfforts, sessionModels } from "./session-state.js";
 import { LocalProcessTransport } from "./transport-local.js";
@@ -350,6 +352,20 @@ export class ArcHarnessRuntime implements AcpRuntime {
 
   routesThroughEndpoint(input: { agent: string }): boolean {
     return harnessRoutesThroughEndpoint(input.agent);
+  }
+
+  async removeAgentHomes(input: { agentId: string; computer: { name: string; nodeId: string } }): Promise<string[]> {
+    const computer = this.deps.computer;
+    if (!computer) {
+      throw new Error("this installation reaches no paired computer");
+    }
+    if (!computer.facts(input.computer.nodeId).connected) {
+      throw new Error(`${input.computer.name} is not connected`);
+    }
+    return await removeRemoteHarnessAgentHomes({
+      transport: computer.transport(input.computer.nodeId),
+      homes: harnessAgentHomeFolders(input.agentId),
+    });
   }
 
   deliversSystemPrompt(input: { agent: string }): boolean {

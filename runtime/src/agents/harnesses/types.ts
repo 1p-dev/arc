@@ -38,4 +38,11 @@ export type HarnessBehaviour = {
      */
     sessionSettings?: (params: EndpointSettingsInput) => Record<string, unknown> | undefined;
   };
+  /**
+   * The folder in its root of endpoint homes (`<state>/<harness>/arc-endpoint`, or Arc's folder for it on a paired
+   * computer) that is one agent's alone, for a harness that keeps a home per agent (Gemini CLI): the agent's removal
+   * deletes it, so a new agent of the id is given nothing of it (`agent-homes.ts`). A single folder name, never a
+   * path, and never another agent's.
+   */
+  agentHome?: (agentId: string) => string;
 };
