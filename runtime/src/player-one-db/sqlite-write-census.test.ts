@@ -691,6 +691,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   },
   "sessions/turn-stamping.ts": { store: "1p.db", route: "sync" },
   "trash/store.ts": { store: "1p.db", route: "sync" },
+  "trash/never-run-chat.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "deletes one never-run chat's catalogue and project rows (#166): once at the end of an ephemeral sessions.delete, or inside a Trash move's own transaction, as chat-trash.ts writes the same tables.",
+  },
   "ui-prefs/store.ts": { store: "1p.db", route: "sync" },
 
   // ---- history.db (1) ----
