@@ -71,15 +71,33 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
+/** What a chat that ran leaves in its row, any one of which says it ran. */
+type RanColumns = Partial<{
+  messageCount: number;
+  firstText: string;
+  lastText: string;
+  firstTextAt: string;
+  lastTextAt: string;
+  lastExternalUserAt: string;
+}>;
+
 /** A catalogue row and its project row, as a spawn writes them; `sessionId` "" is a chat that never ran. */
-function seedRow(sessionKey: string, sessionId: string, title: string): void {
+function seedRow(
+  sessionKey: string,
+  sessionId: string,
+  title: string,
+  options: { agentId?: string; ran?: RanColumns } = {},
+): void {
   const timestamp = "2026-11-22T17:00:00.000Z";
-  const agentId = sessionKey.split(":")[1] ?? "main";
+  const agentId = options.agentId ?? sessionKey.split(":")[1] ?? "main";
   const db = getChatCatalogDb();
   db.prepare(
     `INSERT INTO session_index (sessionKey, sessionId, agentId, projectId, title, createdAt, updatedAt)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(sessionKey, sessionId, agentId, PROJECT, title, timestamp, timestamp);
+  for (const [column, value] of Object.entries(options.ran ?? {})) {
+    db.prepare(`UPDATE session_index SET ${column} = ? WHERE sessionKey = ?`).run(value, sessionKey);
+  }
   db.prepare("INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)").run(
     sessionKey,
     PROJECT,
@@ -171,6 +189,37 @@ describe("a chat that never ran, removed by the ephemeral delete", () => {
     expect(removeNeverRunChat(NEVER_KEY)).toBe(false);
     expect(rows()).toEqual([{ key: NEVER_KEY, sessionId: "" }]);
     expect(projectKeys()).toEqual([NEVER_KEY]);
+  });
+
+  // Review of ha-t2: a chat that ran but whose row was left blank (a crash before its generation was bound), then
+  // its store entry pruned, is missing everything a never-run chat is missing. Deleting its row would skip the Trash
+  // and orphan its transcript; what its row recorded happening keeps it.
+  it.each<[string, RanColumns]>([
+    ["messages", { messageCount: 3 }],
+    ["a first text", { firstText: "Can you look at the build?" }],
+    ["a last text", { lastText: "Done." }],
+    ["a first text time", { firstTextAt: "2026-11-22T16:00:00.000Z" }],
+    ["a last text time", { lastTextAt: "2026-11-22T16:05:00.000Z" }],
+    ["a person's activity", { lastExternalUserAt: "2026-11-22T16:00:00.000Z" }],
+  ])("keeps a blank row whose chat ran, as its row's %s says, after its store entry is gone", (_what, ran) => {
+    seedRow(NEVER_KEY, "", "Crashed before its generation was bound", { ran });
+    const db = getChatCatalogDb();
+    expect(removeNeverRunChat(NEVER_KEY)).toBe(false);
+    db.exec("BEGIN IMMEDIATE");
+    expect(() => deleteNeverRunChatRows(db, [NEVER_KEY])).toThrow(`trash_chat_never_run_changed:${NEVER_KEY}`);
+    db.exec("ROLLBACK");
+    expect(rows()).toEqual([{ key: NEVER_KEY, sessionId: "" }]);
+    expect(projectKeys()).toEqual([NEVER_KEY]);
+  });
+
+  it("asks the store of the agent the key names, not the agent the row defaulted to", () => {
+    // The row says `main` (the column's default); the key names t-gemini, whose store still holds it.
+    seedRow(NEVER_KEY, "", "Starting", { agentId: "main" });
+    sessionStoreMocks.get.mockImplementation((storePath, key) =>
+      key === NEVER_KEY && storePath.includes("/agents/t-gemini/") ? { sessionId: "sid-live" } : undefined,
+    );
+    expect(removeNeverRunChat(NEVER_KEY)).toBe(false);
+    expect(rows()).toEqual([{ key: NEVER_KEY, sessionId: "" }]);
   });
 
   it("keeps the row of a chat Trash has a record of", () => {
@@ -283,6 +332,16 @@ describe("a Trash move of a chat tree with a child that never ran (#166)", () =>
 
   it("still refuses the tree while the runtime store holds the child, even with no generation", () => {
     sessionStoreMocks.get.mockImplementation((_path, key) => (key === NEVER_KEY ? {} : undefined));
+    expect(() =>
+      trashChatMoveTreeResult(ROOT_KEY, [{ key: ROOT_KEY, sessionId: "sid-root" }, { key: NEVER_KEY }], () => group()),
+    ).toThrow("trash_chat_tree_partially_missing");
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("still refuses the tree when the blank child ran before its store entry went", () => {
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET messageCount = 4, lastTextAt = ? WHERE sessionKey = ?")
+      .run("2026-11-22T16:05:00.000Z", NEVER_KEY);
     expect(() =>
       trashChatMoveTreeResult(ROOT_KEY, [{ key: ROOT_KEY, sessionId: "sid-root" }, { key: NEVER_KEY }], () => group()),
     ).toThrow("trash_chat_tree_partially_missing");
