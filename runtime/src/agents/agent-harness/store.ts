@@ -47,7 +47,22 @@ export type AgentHarnessRow = {
   effort: string | null;
   /** Names of `mcp.servers` entries it is given; Arc's own MCP is always given. */
   mcpServers: string[];
+  /**
+   * Who set the default model: the operator, whose choice stands as his yes for starts of the agent on it, or an agent,
+   * whose yes was spent once, at setting. Written by the runtime from who made the change, never from input; null for no
+   * default, or a row written before it was recorded, which counts as no operator's choice.
+   */
+  modelSetBy: HarnessModelSetter | null;
 };
+
+export const HARNESS_MODEL_SETTERS = ["operator", "agent"] as const;
+export type HarnessModelSetter = (typeof HARNESS_MODEL_SETTERS)[number];
+
+function modelSetter(value: string | null): HarnessModelSetter | null {
+  return value !== null && (HARNESS_MODEL_SETTERS as readonly string[]).includes(value)
+    ? (value as HarnessModelSetter)
+    : null;
+}
 
 type Row = {
   agent_id: string;
@@ -60,9 +75,11 @@ type Row = {
   models_json: string;
   mcp_servers_json: string;
   effort: string | null;
+  model_set_by: string | null;
 };
 
-const COLUMNS = "agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, effort";
+const COLUMNS =
+  "agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, effort, model_set_by";
 
 function isAccount(value: string): value is AgentHarnessAccount {
   return (HARNESS_ACCOUNTS as readonly string[]).includes(value);
@@ -97,6 +114,7 @@ function rowOf(row: Row | undefined): AgentHarnessRow | undefined {
     models: names(row.models_json),
     mcpServers: names(row.mcp_servers_json),
     effort: row.effort || null,
+    modelSetBy: row.model ? modelSetter(row.model_set_by) : null,
   };
 }
 
@@ -159,7 +177,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
   await runPlayerOneDbWrite(() => {
     db.prepare(
       `INSERT INTO ${AGENT_HARNESS_TABLE} (${COLUMNS}, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(agent_id) DO UPDATE SET
          harness = excluded.harness,
          machine = excluded.machine,
@@ -170,6 +188,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
          models_json = excluded.models_json,
          mcp_servers_json = excluded.mcp_servers_json,
          effort = excluded.effort,
+         model_set_by = excluded.model_set_by,
          updated_at = excluded.updated_at`,
     ).run(
       key,
@@ -182,6 +201,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
       JSON.stringify(row.models),
       JSON.stringify(row.mcpServers),
       row.effort,
+      row.model ? row.modelSetBy : null,
       now,
       now,
     );
@@ -215,5 +235,6 @@ export function defaultAgentHarnessRow(agentId: string, harness: HarnessId): Age
     models: [],
     mcpServers: [],
     effort: null,
+    modelSetBy: null,
   };
 }

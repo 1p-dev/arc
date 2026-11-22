@@ -53,6 +53,9 @@ export function earlierDefaultHarnessInstructions(name: string): string {
   ].join("\n");
 }
 
+/** More than the old default ever was, whatever the agent's name: a larger file is not it, and is not read. */
+const EARLIER_DEFAULT_MAX_BYTES = 16 * 1024;
+
 /** Whether the bytes are exactly the old default, for the name on their first line. */
 function isEarlierDefault(bytes: Buffer): boolean {
   const text = bytes.toString("utf8");
@@ -65,7 +68,7 @@ function earlierDefaults(replace: boolean): { found: string[]; skipped: string[]
   const found: string[] = [];
   const homes = listAgentHarnesses().map((row) => ({ agentId: row.agentId, home: harnessAgentHome(row.agentId) }));
   const skipped = visitHarnessHomesSync(homes, (agentId, pinned) => {
-    const held = readHarnessHomeFileSync(pinned, HARNESS_HOME_INSTRUCTIONS_FILE);
+    const held = readHarnessHomeFileSync(pinned, HARNESS_HOME_INSTRUCTIONS_FILE, EARLIER_DEFAULT_MAX_BYTES);
     if (held && isEarlierDefault(held)) {
       if (replace) {
         replaceHarnessHomeFileSync(pinned, HARNESS_HOME_INSTRUCTIONS_FILE, DEFAULT_HARNESS_INSTRUCTIONS);
