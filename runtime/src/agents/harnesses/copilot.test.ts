@@ -78,7 +78,11 @@ describe("GitHub Copilot CLI on a GitHub Copilot account's GPT-4.1", () => {
     const { contextWindow, maxTokens } = row;
     const access = {
       ...ACCESS,
-      models: { main: "gpt-4.1", provider: "github-copilot", served: [{ id: "gpt-4.1", names: {}, contextWindow, maxTokens }] },
+      models: {
+        main: "gpt-4.1",
+        provider: "github-copilot",
+        served: [{ id: "gpt-4.1", names: {}, contextWindow, maxTokens }],
+      },
     };
     const environment = harnessEndpointSpawn("copilot", access)?.environment;
     expect(environment?.COPILOT_PROVIDER_MAX_PROMPT_TOKENS).toBe("64000");
