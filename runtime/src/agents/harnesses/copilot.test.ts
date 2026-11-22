@@ -5,7 +5,7 @@ import { harnessEndpointModelValue, harnessEndpointSpawn } from "./endpoint.js";
 import { harnessBehaviour } from "./index.js";
 
 // GitHub Copilot CLI through Arc's endpoint: its bring-your-own-key variables alone, which need no GitHub sign-in
-// (`copilot help providers-env`, 1.0.114; against a stand-in model on host.example.com, 22 Nov 2026). One model per process.
+// (`copilot help providers-env`, 1.0.114; against a stand-in model on a test instance, 22 Nov 2026). One model per process.
 const ACCESS = {
   token: "ek_copilot_test", // secret-scan-ok: a test fixture
   endpoints: { openai: "http://127.0.0.1:1/proxy/openai/v1" },
@@ -50,7 +50,7 @@ describe("a routed GitHub Copilot CLI", () => {
   });
 
   it("is set to a served model by the bare id it lists it by, as Arc names it", () => {
-    // Its session listed `kimi-for-coding` for COPILOT_PROVIDER_MODEL_ID and refused `kimi/kimi-for-coding` (host.example.com).
+    // Its session listed `kimi-for-coding` for COPILOT_PROVIDER_MODEL_ID and refused `kimi/kimi-for-coding` (a test instance).
     expect(harnessEndpointModelValue("copilot", ACCESS, "claude-haiku-5-5")).toBe("claude-haiku-5-5");
   });
 

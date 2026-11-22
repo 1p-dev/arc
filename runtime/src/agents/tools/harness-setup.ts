@@ -8,9 +8,10 @@
  * It replaces oc_acpx_setup, which enabled and configured the acpx plugin. A canonical OAuth harness gets its exact
  * CLI credential file projected; a native-login harness keeps its own login in its own home, which this tool cannot
  * see, so oc_acp_test is the authoritative check for it. A harness that signs in on its own with a Vault token (GitHub
- * Copilot CLI, Gemini CLI) is told which Vault item: `loginToken` names it in `acp.logins.<harness>`
- * (`agents/harnesses/own-login-ref.ts`), and only from a turn the operator drives, since the operator naming the item
- * is the yes for that harness's sessions to use it (orchestrator ruling, 22 Nov 2026).
+ * Copilot CLI, Gemini CLI) is told which Vault item through the operator's card: `loginToken` raises a `harness-login`
+ * card naming the harness and the item's title and kind, and only its Allow writes `acp.logins.<harness>` and the
+ * item's purpose grant (`agents/harnesses/own-login-request.ts`; security review of lane M, M2). An empty `loginToken`,
+ * which only narrows, removes both, from a turn the operator drives.
  */
 
 import fs from "node:fs";
@@ -25,6 +26,9 @@ import {
 } from "../claude-cli-provision.js";
 import type { CliProvisionResult } from "../cli-credentials.js";
 import { HARNESS_LOGINS_CONFIG_KEY, harnessLoginTokenEnv, parseHarnessLoginRef } from "../harnesses/own-login-ref.js";
+import { clearHarnessLogin, readHarnessLoginItem } from "../harnesses/own-login-request.js";
+import { askForAccess } from "./permission-request-tool.js";
+import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { mutateConfigSafely } from "./site-admin.js";
 
 /** The backend the acpx plugin registered under, which old configs still name; read as Arc's client. */
@@ -48,8 +52,13 @@ function findCli(binary: string, baked: readonly string[]): string | null {
   return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
 }
 
-/** What the tool knows of the turn it runs in: whether the operator is driving it. */
-export type HarnessSetupToolContext = { senderIsOwner?: boolean };
+/** What the tool knows of the turn it runs in: who asks, in which chat, and whether the operator is driving it. */
+export type HarnessSetupToolContext = {
+  senderIsOwner?: boolean;
+  agentId?: string;
+  sessionKey?: string;
+  operatorDeviceTurn?: OperatorDeviceTurn;
+};
 
 /** What `loginToken` asks for: nothing, to clear the reference, or to name an item. */
 type LoginTokenAsk = { kind: "none" } | { kind: "clear" } | { kind: "set"; itemId: string } | { kind: "invalid" };
@@ -77,7 +86,7 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
         loginToken: {
           type: "string",
           description:
-            "Only for a harness that signs in on its own with a token from the Vault (copilot, gemini), and only in a turn the operator is driving: the Vault reference of that token, written vault:{id}. An empty string removes it.",
+            "Only for a harness that signs in on its own with a token from the Vault (copilot, gemini): the Vault reference of that token, written vault:{id}. Nothing is written until the operator approves it on a card in this chat, naming the harness and the item. An empty string removes it, in a turn the operator drives.",
         },
         confirmedDangerouslySkipValidation: {
           type: "boolean",
@@ -102,18 +111,59 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
             `${harness.displayName} does not sign in with a token from the Vault, so loginToken does not apply to it. Nothing was changed.`,
           );
         }
-        if (context.senderIsOwner !== true) {
-          return err(
-            "operator_only",
-            `Only the operator names the Vault item ${harness.displayName} signs in with: it is their yes for every session of it to use that item. Ask them to say so in a chat with you, or to run this themselves. Nothing was changed.`,
-          );
-        }
         if (loginAsk.kind === "invalid") {
           return err(
             "invalid_login_token",
             "loginToken is one Vault reference written vault:{id}, as the Vault gave it, and nothing else. Nothing was changed.",
           );
         }
+        if (loginAsk.kind === "clear" && context.senderIsOwner !== true) {
+          return err(
+            "operator_only",
+            `Only the operator takes away the Vault item ${harness.displayName} signs in with. Ask them to say so in a chat with you. Nothing was changed.`,
+          );
+        }
+      }
+      // A named item is the operator's to approve, on a card: nothing is written now (security review of lane M, M2).
+      let loginCard: Record<string, unknown> | undefined;
+      if (loginAsk.kind === "set") {
+        const item = await readHarnessLoginItem(loginAsk.itemId);
+        if (!item.ok) {
+          return err("login_item_refused", `Refused: ${item.reason}. Nothing was asked.`);
+        }
+        const requesterId = context.agentId?.trim();
+        if (!requesterId) {
+          return err(
+            "caller_identity_required",
+            "A caller agent identity is required to ask the operator. Nothing was asked.",
+          );
+        }
+        const asking = await askForAccess({
+          requesterId,
+          change: {
+            kind: "harness-login",
+            harness: agent,
+            itemId: loginAsk.itemId,
+            itemTitle: item.title,
+            itemKind: item.kind,
+          },
+          reason: `${harness.displayName} signs in on its own with a token from the Vault.`,
+          ...(context.sessionKey ? { sessionKey: context.sessionKey } : {}),
+          operatorDeviceTurn: context.operatorDeviceTurn ?? { sessionKey: context.sessionKey, agentId: requesterId },
+        });
+        if (!asking.ok) {
+          return err(asking.denial ? "operator_only" : "ask_refused", asking.message);
+        }
+        loginCard = {
+          asked: true,
+          pending: true,
+          requestId: asking.requestId,
+          question: asking.question,
+          ...(asking.alreadyAsked ? { alreadyAsked: true } : {}),
+        };
+      }
+      if (loginAsk.kind === "clear") {
+        await clearHarnessLogin(agent);
       }
       const canonical = resolveCanonicalCliHarness(agent);
       let projection: CliProvisionResult | null = null;
@@ -141,22 +191,6 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
           const dispatch = typeof acp.dispatch === "object" && acp.dispatch !== null ? acp.dispatch : {};
           const next: Record<string, unknown> = { ...acp, enabled: true, dispatch: { ...dispatch, enabled: true } };
           delete next.backend;
-          if (loginAsk.kind === "set" || loginAsk.kind === "clear") {
-            const logins: Record<string, unknown> =
-              typeof acp[HARNESS_LOGINS_CONFIG_KEY] === "object" && acp[HARNESS_LOGINS_CONFIG_KEY] !== null
-                ? { ...(acp[HARNESS_LOGINS_CONFIG_KEY] as Record<string, unknown>) }
-                : {};
-            if (loginAsk.kind === "set") {
-              logins[agent] = `vault:{${loginAsk.itemId}}`;
-            } else {
-              delete logins[agent];
-            }
-            if (Object.keys(logins).length > 0) {
-              next[HARNESS_LOGINS_CONFIG_KEY] = logins;
-            } else {
-              delete next[HARNESS_LOGINS_CONFIG_KEY];
-            }
-          }
           config.acp = next;
           const loginsAfter = next[HARNESS_LOGINS_CONFIG_KEY];
           loginRefAfter =
@@ -177,9 +211,11 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
         ? projection?.provisioned === true || canonicalCredentialPresent
         : (loginNamed ?? null);
       const nextStep = tokenEnv
-        ? loginNamed
-          ? `Ready: a ${agent} session on its own sign-in is given the Vault item named for it, in ${tokenEnv}.${harness.endpoint ? ` One on Arc's account runs through Arc's endpoint instead.` : ""} Start a one-line session of a harness agent on ${harness.displayName} to verify; the ${harness.setupSkill} skill says how.`
-          : `${harness.displayName} signs in on its own with a token from the Vault, and none is named for it. The operator names it: harness_setup({ agent: "${agent}", loginToken: "vault:{id}" }) in a turn they drive.${harness.endpoint ? ` Meanwhile its agents can run on Arc's account.` : ""} The ${harness.setupSkill} skill says which token.`
+        ? loginCard
+          ? `The operator decides on the card in this chat whether ${harness.displayName} signs in with that Vault item; nothing is written until they approve. Then start a one-line session of a harness agent on ${harness.displayName} to verify; the ${harness.setupSkill} skill says how.`
+          : loginNamed
+            ? `Ready: a ${agent} session on its own sign-in is given the Vault item approved for it, in ${tokenEnv}, once the operator has approved it on its card.${harness.endpoint ? ` One on Arc's account runs through Arc's endpoint instead.` : ""} Start a one-line session of a harness agent on ${harness.displayName} to verify; the ${harness.setupSkill} skill says how.`
+            : `${harness.displayName} signs in on its own with a token from the Vault, and none is approved for it. Ask: harness_setup({ agent: "${agent}", loginToken: "vault:{id}" }) raises a card the operator approves.${harness.endpoint ? ` Meanwhile its agents can run on Arc's account.` : ""} The ${harness.setupSkill} skill says which token.`
         : authConnected === false
           ? `Connect the ${harness.provider} OAuth account in Arc, then re-run setup. The canonical login could not be projected (${projection?.provisioned === false ? projection.reason : "unavailable"}).`
           : canonical
@@ -194,7 +230,8 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
         cliInstalled: cliPath !== null,
         authKind: harness.login.kind,
         authConnected,
-        ...(tokenEnv ? { loginToken: loginNamed ? "named" : "missing" } : {}),
+        ...(tokenEnv ? { loginToken: loginCard ? "asked" : loginNamed ? "named" : "missing" } : {}),
+        ...(loginCard ? { loginCard } : {}),
         canonicalCredentialPresent,
         provisioned: projection,
         backendRegistered,

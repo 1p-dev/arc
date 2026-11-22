@@ -6,7 +6,7 @@ import type { HarnessBehaviour } from "./types.js";
 /**
  * The variables of Copilot CLI's bring-your-own-key mode (`copilot help providers-env`, 1.0.114), which need no GitHub
  * sign-in. It lists and is set to the model by `COPILOT_PROVIDER_MODEL_ID` and sends `COPILOT_PROVIDER_WIRE_MODEL`
- * (seen on host.example.com, 22 Nov 2026): the bare id, as Arc names it, and the qualified id the OpenAI surface takes. A
+ * (seen on a test instance, 22 Nov 2026): the bare id, as Arc names it, and the qualified id the OpenAI surface takes. A
  * qualified id in `COPILOT_MODEL` is listed without its provider, so setting it back by that id was refused.
  */
 const PROVIDER_ENV = {

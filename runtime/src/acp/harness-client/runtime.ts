@@ -42,6 +42,7 @@ import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { prepareHarnessOwnLogin } from "./launch.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { HarnessConnectionPool } from "./pool.js";
+import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { findConfigOption, sessionEfforts, sessionModels } from "./session-state.js";
 import { LocalProcessTransport } from "./transport-local.js";
 import type { AcpTransport } from "./transport.js";
@@ -299,7 +300,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
         return;
       }
       // One that offers no model at all picks its own: Copilot CLI on a Copilot Free sign-in took a model set anyway
-      // and then failed every turn ("Model ... is not available", host.example.com, 22 Nov 2026). Nothing is sent.
+      // and then failed every turn ("Model ... is not available", a test instance, 22 Nov 2026). Nothing is sent.
       log.info(
         `evt=harness-model-not-offered session=${sessionKey} harness=${definition.id} model=${JSON.stringify(value)}`,
       );
@@ -460,17 +461,19 @@ export class ArcHarnessRuntime implements AcpRuntime {
     try {
       return await run();
     } catch (error) {
-      const { definition } = session.plan;
+      const { definition, sessionKey } = session.plan;
+      // An adapter's answer may quote what it was sent: the session's own secrets are taken out first.
+      const scrub = (text: string) => withoutHarnessSessionSecrets(sessionKey, text);
       if (isHarnessControlRejection(error)) {
         throw new AcpRuntimeError(
           "ACP_BACKEND_UNSUPPORTED_CONTROL",
-          `${definition.id} rejected ${what}: ${error instanceof Error ? error.message : String(error)}`,
+          scrub(`${definition.id} rejected ${what}: ${error instanceof Error ? error.message : String(error)}`),
           { cause: error },
         );
       }
       throw new AcpRuntimeError(
         "ACP_TURN_FAILED",
-        describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error }),
+        scrub(describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error })),
         { cause: error },
       );
     }

@@ -581,6 +581,7 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // not one Vault reference; and an account a harness cannot run on (Gemini CLI on Arc's).
   "no_login_token",
   "invalid_login_token",
+  "login_item_refused",
   "harness_account_unsupported",
   "unknown_harness",
   "unknown_model",

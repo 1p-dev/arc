@@ -12,6 +12,7 @@ import type { AcpRuntimeEvent } from "../runtime/types.js";
 import { harnessUpdateEvent } from "./events.js";
 import type { HarnessLiveSession } from "./live-session.js";
 import { harnessNoticeText, readHarnessFailureNotice, readHarnessUpdateNotice } from "./notices.js";
+import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { describeHarnessFailure } from "./turn-failure.js";
 
 /**
@@ -127,7 +128,11 @@ export async function* runHarnessTurn(params: {
           : {
               type: "error",
               code: "ACP_TURN_FAILED",
-              message: describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error }),
+              // An adapter's answer may quote what it was sent: the session's own secrets are taken out first.
+              message: withoutHarnessSessionSecrets(
+                session.plan.sessionKey,
+                describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error }),
+              ),
             },
       );
     });
