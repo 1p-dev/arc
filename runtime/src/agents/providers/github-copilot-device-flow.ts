@@ -163,6 +163,11 @@ export async function pollCopilotDeviceToken(params: {
     return { status: "failed", code: error };
   }
   const tokens = answer.status === 200 ? readTokens(body, (params.now ?? Date.now)()) : undefined; // secret-scan-ok: runtime value, no literal
-  // A token with no refresh token would die in eight hours with no way on: the app is set to expire its tokens.
-  return tokens ? { status: "done", tokens } : { status: "failed", code: `incomplete_answer_${answer.status}` };
+  if (tokens) {
+    return { status: "done", tokens };
+  }
+  // Arc's app is set to expire its tokens, so each comes with a refresh token; one without would end the account in
+  // eight hours with no way on, and a token that never expires means the app's setting changed.
+  const noRefresh = answer.status === 200 && typeof body.access_token === "string" && !body.refresh_token;
+  return { status: "failed", code: noRefresh ? "no_refresh_token" : `incomplete_answer_${answer.status}` };
 }

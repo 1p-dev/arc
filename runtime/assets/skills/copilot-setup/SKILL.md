@@ -1,6 +1,6 @@
 ---
 name: copilot-setup
-description: "Set up GitHub Copilot CLI as a coding harness: it runs only through Arc's endpoint, on a GitHub Copilot account the operator adds on Accounts (a fine-grained token with Copilot Requests) or any other account in its list; harness_setup installs the copilot binary, turns ACP on and says what is missing; verify. For install, set up or 'add Copilot' requests; starting a harness agent on a working harness is acp-router. Sibling of claude-code-setup, codex-setup and kimi-setup."
+description: "Set up GitHub Copilot CLI as a coding harness: it runs only through Arc's endpoint, on a GitHub Copilot account the operator adds on Accounts (Sign in with GitHub, or a fine-grained token with Copilot Requests) or any other account in its list; harness_setup installs the copilot binary, turns ACP on and says what is missing; verify. For install, set up or 'add Copilot' requests; starting a harness agent on a working harness is acp-router. Sibling of claude-code-setup, codex-setup and kimi-setup."
 metadata:
   player-one:
     emoji: "🐙"
@@ -17,10 +17,10 @@ disable-model-invocation: true
 
 GitHub Copilot CLI has no sign-in of its own in Arc: every session goes through Arc's endpoint in Copilot's bring-your-own-key mode, on an account of **its list** (Admin, Harnesses, GitHub Copilot CLI), so no token ever enters its process. The ways, which `harness_setup`'s `options` also gives:
 
-- **The person's GitHub Copilot plan** (recommend this). The operator adds **GitHub Copilot** on [Accounts](/admin/accounts) with a fine-grained GitHub token from their personal account that has the **Copilot Requests** permission (the card links GitHub's page for it; a classic `ghp_` token is refused). The account joins Copilot CLI's list by itself and runs on the plan's allowance. If GitHub says the account may bill past its allowance (a budget, or extra usage an organisation allows), it shows **Plan, can cost extra**, and it serves Copilot CLI only after the operator's Approve on the card `harness_pools` raises.
+- **The person's GitHub Copilot plan** (recommend this). The operator adds **GitHub Copilot** on [Accounts](/admin/accounts): **Sign in with GitHub** on its card (a code they enter on GitHub, then approve Arc), or a fine-grained GitHub token from their personal account that has the **Copilot Requests** permission (the card links GitHub's page for it; a classic `ghp_` token is refused). The account joins Copilot CLI's list by itself and runs on the plan's allowance. If GitHub says the account may bill past its allowance (a budget, or extra usage an organisation allows), it shows **Plan, can cost extra**, and it serves Copilot CLI only after the operator's Approve on the card `harness_pools` raises.
 - **Any other account in its list**, for that provider's models: a Kimi Code key, a Claude sign-in, an OpenAI key (a key that bills goes in on the operator's card, as above).
 
-The token is the operator's to add: they add it on Accounts, or, if they would rather give it in this chat, you collect it in a secret field and connect it with the `providers` tool, as for any key. Never ask for it in plain chat.
+The account is the operator's to add. From this chat you can start the sign-in for them: `providers` action=sign_in with provider `github-copilot` gives a link and a code to pass on; they enter the code on GitHub and approve Arc, and action=sign_in_status says when it is done. Or, if they would rather give a token, collect it in a secret field and connect it with the `providers` tool, as for any key. Never ask for a token or their GitHub password in plain chat.
 
 ## What is particular
 
