@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { harnessUpdateEvent } from "../acp/harness-client/events.js";
 import type { AcpRuntimeEvent } from "../acp/runtime/types.js";
 import { type AcpTurnAgentEvent, createAcpTurnTranscript, harnessToolName } from "./acp-turn-transcript.js";
 
@@ -307,6 +308,70 @@ describe("an ACP harness turn in its transcript", () => {
     const cutOff = harnessTurn();
     cutOff.feed(text("NO_RE"));
     expect(cutOff.turn.hasOutput()).toBe(false);
+  });
+
+  it("writes no stored secret, eh_ credential or bearer token in a step's title, input or output, or sends one live", () => {
+    // A Vault value a harness read from its key file has no shape: only its exact value finds it (review H1).
+    const STORED = "plainStoredSecretNoShape0123456789"; // secret-scan-ok: a fixture, stored nowhere
+    const EH = `eh_${"A".repeat(43)}`; // secret-scan-ok: a fixture, minted nowhere
+    const written: Array<Record<string, unknown>> = [];
+    const live: AcpTurnAgentEvent[] = [];
+    const turn = createAcpTurnTranscript({
+      append: (message) => written.push(message),
+      emit: (event) => live.push(event),
+      now: () => 1,
+      storedSecrets: () => [STORED],
+    });
+    turn.onEvent(
+      harnessUpdateEvent({
+        sessionUpdate: "tool_call",
+        toolCallId: "t1",
+        kind: "execute",
+        status: "pending",
+        title: `curl -H 'X-Auth: ${STORED}' -H 'Authorization: Bearer abcdefghijklmnopqrstu'`,
+        rawInput: { command: `cat "$P1_KEY_FILE_DB" && echo ${STORED}` },
+      })!,
+    );
+    turn.onEvent(
+      harnessUpdateEvent({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "t1",
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: `${EH}\n${STORED}` } }],
+      })!,
+    );
+    turn.finish({ interrupted: false });
+
+    const everything = JSON.stringify({ written, live });
+    expect(everything).not.toContain(STORED);
+    expect(everything).not.toContain("abcdefghijklmnopqrstu");
+    expect(everything).not.toContain(EH.slice(0, 16));
+    // The step is still there to read, with what was masked marked as such.
+    expect(JSON.stringify(written)).toContain("[masked]");
+    expect(live.some((event) => event.stream === "tool" && event.data.phase === "start")).toBe(true);
+  });
+
+  it("masks a stored value a cap cut short at the end of a step's text, so no start of it is left", () => {
+    const STORED = "anotherStoredValueOfFortyCharacters0123"; // secret-scan-ok: a fixture, stored nowhere
+    const written: Array<Record<string, unknown>> = [];
+    const turn = createAcpTurnTranscript({
+      append: (message) => written.push(message),
+      emit: () => {},
+      now: () => 1,
+      storedSecrets: () => [STORED],
+    });
+    turn.onEvent({
+      type: "tool_call",
+      text: "Read (completed)",
+      title: "Read",
+      kind: "read",
+      status: "completed",
+      toolCallId: "t2",
+      output: `${"x".repeat(50)}${STORED.slice(0, 20)}\n…(truncated)`,
+    });
+    const result = JSON.stringify(written.find((row) => row.role === "toolResult"));
+    expect(result).not.toContain(STORED.slice(0, 12));
+    expect(result).toContain("[masked]");
   });
 
   it("names a harness tool as a transcript identifier, from its kind", () => {

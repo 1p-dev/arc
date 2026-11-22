@@ -14,6 +14,8 @@ import {
 } from "../agents/pi-embedded-runner/session-manager-init.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
+import { harnessSecretValues } from "../agents/tool-result-mask/harness-secrets.js";
+import { scrubHarnessText } from "../agents/tool-result-mask/harness-text.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
 import { canonicalSessionKeyForBroadcast } from "../gateway/session-utils.lookup.js";
@@ -51,6 +53,8 @@ export function createAcpTurnTranscriptWriter(
      * started on its own): its rows are written, and its events not sent again.
      */
     live?: boolean;
+    /** The values its steps are masked of (`agents/tool-result-mask/harness-secrets.ts`); a test gives its own. */
+    secretValues?: (sessionKey: string) => Promise<readonly string[]>;
   },
 ) {
   type Opened = Awaited<ReturnType<typeof openExternalTurnSessionManager>>;
@@ -62,6 +66,12 @@ export function createAcpTurnTranscriptWriter(
   /** A system turn's rows, written once the harness has the prompt, so a turn that never reached it is delivered again. */
   let pendingSystemRows: Array<Record<string, unknown>> = [];
   let chain: Promise<void> = Promise.resolve();
+  // Read when the turn starts and again before each row is written, so a key stored mid-turn is masked from then on.
+  const readSecretValues = params.secretValues ?? harnessSecretValues;
+  let secretValues: readonly string[] = [];
+  const refreshSecretValues = async () => {
+    secretValues = await readSecretValues(params.sessionKey).catch(() => secretValues);
+  };
   const guardOpts = {
     agentId: params.sessionAgentId,
     sessionKey: params.sessionKey,
@@ -87,7 +97,12 @@ export function createAcpTurnTranscriptWriter(
   };
   const writer = createAcpTurnTranscript({
     append: (message) => {
-      chain = chain.then(() => appendNow(message)).catch((error: unknown) => fail("write", error));
+      chain = chain
+        .then(async () => {
+          await refreshSecretValues();
+          await appendNow(message);
+        })
+        .catch((error: unknown) => fail("write", error));
     },
     emit: (event) => {
       if (params.live !== false) {
@@ -96,6 +111,7 @@ export function createAcpTurnTranscriptWriter(
     },
     now: () => Date.now(),
     subagentSessionKey: (childSessionId) => harnessSubagentSessionKey(params.sessionKey, childSessionId),
+    storedSecrets: () => secretValues,
   });
   const writeSystemRows = () => {
     for (const row of pendingSystemRows) {
@@ -116,6 +132,7 @@ export function createAcpTurnTranscriptWriter(
     },
     /** The turn took the session: open the transcript and write its input, a user message or system rows. */
     async start(): Promise<void> {
+      await refreshSecretValues();
       try {
         opened = await openExternalTurnSessionManager({ ...params, allowSyntheticToolResults: false });
         appender = new GuardedTranscriptAppender(opened.sessionFile, opened.sessionManager, guardOpts);
@@ -152,7 +169,13 @@ export function createAcpTurnTranscriptWriter(
         return;
       }
       if (params.userText) {
-        writer.begin({ ...externalTurnUserMessage(params.userText, params), idempotencyKey: params.runId });
+        // A message from another session (a peer of the harness's own, an agent's teammate message) is masked as the
+        // harness's own text is; the operator's own words are written as they typed them.
+        const userText =
+          params.inputProvenance?.kind === "inter_session"
+            ? scrubHarnessText(params.userText, secretValues)
+            : params.userText;
+        writer.begin({ ...externalTurnUserMessage(userText, params), idempotencyKey: params.runId });
         await chain;
         wroteUserTurn = wroteAny;
       }
