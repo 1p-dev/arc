@@ -103,7 +103,12 @@ function markReturnedRefusal(result: AgentToolResult<unknown>): AgentToolResult<
   };
 }
 
-function normalizeToolExecutionResult(params: { toolName: string; result: unknown }): AgentToolResult<unknown> {
+/**
+ * A tool's answer as the model reads it: a result with a `content[]` as it is, anything else (a tool that returns its
+ * payload as a plain object) as that payload's text with the payload as its details. Also read by a harness session's
+ * MCP (`mcp-server/tools/agent-tool-shape.ts`), so an agent tool answers a harness as it answers its own agent.
+ */
+export function normalizeToolExecutionResult(params: { toolName: string; result: unknown }): AgentToolResult<unknown> {
   const { toolName, result } = params;
   if (result && typeof result === "object") {
     const record = result as Record<string, unknown>;
