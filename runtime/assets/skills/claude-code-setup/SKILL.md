@@ -11,6 +11,8 @@ disable-model-invocation: true
 
 # Claude Code setup
 
+**To get Claude Code to do something, start the harness agent `claude` with `teammate` (`acp-router`)**, or one made on Claude Code that fits the work. It is on every installation and calls models through Arc's own account, so it needs no sign-in of its own. Come here when that start fails saying what is missing, for an agent set to its own login, or for headless `claude --print`.
+
 Get Claude Code working on this instance, on demand. It is **off until set up** —
 nothing is installed or enabled for a tenant until the user asks. Once done, the
 login persists across restarts and image rolls (it's stored on the durable disk),
