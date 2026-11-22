@@ -227,6 +227,46 @@ describe("owner authority on a peer's turn", () => {
   });
 });
 
+describe("an Arc app's text is never a command on the agent RPC", () => {
+  // An app reaches the gateway as the person, but never runs a command or an inline directive by text: `/model` there
+  // would switch the chat's model past `sessions.patch` (admin scope) and the billing consent (lane I review, G1).
+  const APP_CONNECTION = {
+    connect: {
+      role: "operator",
+      scopes: ["operator.read", "operator.write"],
+      client: { id: "player-one-app", mode: "app" },
+    },
+    internal: { app: { source: "arc", name: "arc-live", credential: `appcred_${"a".repeat(32)}` } }, // secret-scan-ok -- a test mark, not a value
+  };
+
+  it("runs an app's `/model` as words, the text exactly as sent", async () => {
+    await invokeAgent({ sessionKey: "agent:general:main", message: "/model other/model hello" }, APP_CONNECTION);
+
+    expect(dispatchedRun().parseInlineDirectives).toBe(false);
+    expect(dispatchedRun().message).toBe("/model other/model hello");
+  });
+
+  it("runs a row an app queued as words too, though the queue dispatches it without the app's mark", async () => {
+    await invokeAgent({
+      sessionKey: "agent:general:main",
+      message: "/model other/model hello",
+      inputProvenance: { kind: "external_user", sourceChannel: "arc-app" },
+    });
+
+    expect(dispatchedRun().parseInlineDirectives).toBe(false);
+  });
+
+  it("still reads the person's own `/model` as a directive", async () => {
+    // The control: the same text from the person's page keeps its directive.
+    await invokeAgent(
+      { sessionKey: "agent:general:main", message: "/model other/model hello" },
+      { connect: { role: "operator", scopes: ["operator.read", "operator.write"] } },
+    );
+
+    expect(dispatchedRun().parseInlineDirectives).toBeUndefined();
+  });
+});
+
 describe("a hosted conversation's chat", () => {
   it("refuses a local turn, so nothing local can stamp it or reach the peer's stream", async () => {
     await openHostedConversation();
