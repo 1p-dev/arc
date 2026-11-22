@@ -70,6 +70,7 @@ import { AgentIdentity } from "./agents/AgentIdentity";
 import { InfoTab } from "./agents/InfoTab";
 import { HarnessAgentPanel } from "./agents/HarnessAgentPanel";
 import { HarnessModelSection } from "./agents/harness/HarnessModelSection";
+import { HarnessToolsSection } from "./agents/harness/HarnessToolsSection";
 import { AgentDeleteDialog } from "./agents/AgentDeleteDialog";
 import { AgentDangerousActions } from "./agents/AgentDangerousActions";
 import {
@@ -737,7 +738,7 @@ function AgentDetailContent({
             )}
 
             {displaySettingsSubTab === "computer" && harnessControls && agentId && (
-              <HarnessAgentPanel agentId={agentId} harness={harnessControls.harness} part="computer" />
+              <HarnessAgentPanel agentId={agentId} harness={harnessControls.harness} />
             )}
 
             {displaySettingsSubTab === "models" && !harnessControls && (
@@ -799,7 +800,7 @@ function AgentDetailContent({
         {displayTopTab === "Advanced" && !isEngram && (
           <>
             {advancedSubTab === "tools" && agentId && harnessControls && (
-              <HarnessAgentPanel agentId={agentId} harness={harnessControls.harness} part="tools" />
+              <HarnessToolsSection agentId={agentId} harness={harnessControls.harness} />
             )}
 
             {advancedSubTab === "tools" && agentId && !harnessControls && (
