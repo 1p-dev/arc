@@ -40,9 +40,9 @@ Every harness works the same way through Arc, and where one lacks a feature the 
 | | Claude Code | Codex | Kimi Code | OpenCode | Gemini CLI | GitHub Copilot CLI |
 |---|---|---|---|---|---|---|
 | Accounts | Arc's, or its own (Arc's Claude sign-in projected) | Arc's, or its own (Arc's ChatGPT sign-in projected) | Arc's, or its own login | Arc's, or its own login | Its own only: a Gemini API key from the Vault | Arc's (bring-your-own-key, one model per session), or its own: a GitHub token from the Vault |
-| Model switch mid-session | Yes | Yes | Yes | Yes | Yes, with `session/set_model` (unverified) | On its own sign-in, from its session's list; on Arc's, from its next session |
+| Model switch mid-session | Yes | Yes | Yes | Yes | Yes, with `session/set_model` (unverified) | On Arc's account, from its next session (one model per session; a switch falls back to the session's model); on its own sign-in, from its session's list, and none on Copilot Free, which offers no model and is sent none |
 | Read-only | Yes (its writing tools removed) | No | Plan mode | Plan mode, partly | Plan mode (unverified) | Plan mode: blocks file edits, not every shell command |
-| Arc's MCP, here and on a paired computer | Over ACP | Stdio bridge | Stdio bridge | Stdio bridge | Stdio bridge in `session/new` (unverified) | Stdio bridge on its command line (`--additional-mcp-config`) |
+| Arc's MCP, here and on a paired computer | Over ACP | Stdio bridge | Stdio bridge | Stdio bridge | Stdio bridge in `session/new` (unverified) | Stdio bridge on its command line (`--additional-mcp-config`), live here; a paired computer unverified |
 | Its own subagents | Helper chats of their own | Steps (`spawnAgent`) | Ordinary steps | Ordinary steps | Ordinary steps (unverified) | Its own (unverified how they show) |
 | Turns it starts itself | Yes | None known | None known | Quiet watch only | None known | None known |
 | Hand-over | ACP `systemPrompt`, first start only | `CODEX_CONFIG` `developer_instructions`, first start only | First prompt | First prompt | First prompt | First prompt |
