@@ -1,10 +1,5 @@
 import { LEGACY_CONFIG_VAULT_SOURCE_TYPE } from "../canon/legacy-names.js";
-import type {
-  VaultItemExposure,
-  VaultItemMetadata,
-  VaultItemProvenance,
-  VaultItemProvenanceSource,
-} from "./types.js";
+import type { VaultItemExposure, VaultItemMetadata, VaultItemProvenance, VaultItemProvenanceSource } from "./types.js";
 
 function normalizedSource(source: VaultItemProvenanceSource): VaultItemProvenanceSource | undefined {
   const sourceType = source.sourceType.trim();
