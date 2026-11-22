@@ -16,11 +16,11 @@ export type HarnessId = (typeof HARNESS_IDS)[number];
 
 /**
  * How a harness signs in when its session does not go through Arc's endpoint: a canonical OAuth account of Arc's
- * projected into its on-disk login (`agents/claude-cli-provision.ts`), its own login in its own home, or a token from
- * Arc's Vault in a variable of its session's own process (`vault-token`): the item the operator named for that
- * harness's own login (`acp.logins.<id>`, `agents/harnesses/own-login.ts`).
+ * projected into its on-disk login (`agents/claude-cli-provision.ts`), its own login in its own home, or `none`: it has
+ * no sign-in of its own in Arc and runs only through Arc's endpoint, on an account of its own list (Admin, Harnesses),
+ * so no key ever enters its process (Frank, 22 Nov 2026: GitHub Copilot CLI and Gemini CLI first).
  */
-export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "vault-token"] as const;
+export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "none"] as const;
 export type HarnessLoginKind = (typeof HARNESS_LOGIN_KINDS)[number];
 
 /** The surface of Arc's model endpoint a harness speaks to (a `PROTOCOL_PROXY_ENDPOINTS` id), and its wire there. */
@@ -262,12 +262,6 @@ export type HarnessDefinition = {
     stateFolder?: string;
     /** For a canonical-OAuth harness: the file in its home that Arc projects the account into. */
     credentialFile?: string;
-    /**
-     * For a `vault-token` harness: the variable it reads its own sign-in from (Copilot CLI's `COPILOT_GITHUB_TOKEN`,
-     * Gemini CLI's `GEMINI_API_KEY`), filled at each start from the Vault item `acp.logins.<id>` names. It goes only in
-     * the session's own process environment, so the harness runs a process per session (`acp.process`).
-     */
-    tokenEnv?: string;
   };
   /**
    * The provider whose accounts its own login draws on (`anthropic`, `openai-codex`). None for a harness with no

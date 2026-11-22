@@ -22,7 +22,8 @@ function familyLine(harness: HarnessDefinition, provider: string): string {
     case "always":
       return `${name} accounts join it by themselves and run on their plan, nothing per use.`;
     default:
-      return `${name} accounts join it by themselves, and bill per use.`;
+      // A key that bills per use never joins a list by itself (`gateway/harness-pool/list.ts`).
+      return `A ${name} key bills per use, so it joins the list only on the operator's Allow card.`;
   }
 }
 
@@ -45,15 +46,17 @@ function ownOption(harness: HarnessDefinition): string {
       return `On its own sign-in: the ${name} sign-in on Accounts, projected into its own login, so it talks to ${name} directly, outside Arc's list and its limits.`;
     case "native-login":
       return `On its own login: ${harness.displayName}'s own sign-in in its home, which the person completes in a terminal (${harness.install.binary}); Arc cannot see it or sign it in.`;
-    case "vault-token":
-      return `On its own sign-in: a token from the Vault, which the operator approves on a card.`;
+    case "none":
+      return `${harness.displayName} has no sign-in of its own in Arc: it runs only through Arc's endpoint.`;
   }
 }
 
 export function harnessSetupOptions(harness: HarnessDefinition): HarnessSetupOption[] {
-  const viaArc = harness.endpoint !== undefined;
+  // A harness with no sign-in of its own (GitHub Copilot CLI, Gemini CLI) has the one way, through Arc's endpoint.
+  const ownLogin = harness.login.kind !== "none";
+  const viaArc = harness.endpoint !== undefined || !ownLogin;
   return [
     ...(viaArc ? [{ account: "arc" as const, recommended: true, says: arcOption(harness) }] : []),
-    { account: "own" as const, recommended: !viaArc, says: ownOption(harness) },
+    ...(ownLogin ? [{ account: "own" as const, recommended: !viaArc, says: ownOption(harness) }] : []),
   ];
 }

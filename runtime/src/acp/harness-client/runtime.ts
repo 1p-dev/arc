@@ -15,7 +15,6 @@ import {
   harnessEndpointModelValue,
   harnessRoutesThroughEndpoint,
 } from "../../agents/harnesses/index.js";
-import { readHarnessOwnLogin } from "../../agents/harnesses/own-login.js";
 import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -62,7 +61,6 @@ export type ArcHarnessRuntimeDeps = {
   definitionOf?: (agent: string | undefined) => HarnessDefinition | undefined;
   transport?: AcpTransport;
   prepareOwnLogin?: LiveSessionDeps["prepareOwnLogin"];
-  ownLogin?: LiveSessionDeps["ownLogin"];
   /** The gateway's own relay sockets for bridged sessions here (`arc-mcp-relay-socket.ts`). */
   sockets?: ArcMcpRelaySockets;
   /** How a session's relay answers and finds its catalogue (`arc-mcp-relay.ts`); tests hand in their own. */
@@ -119,8 +117,6 @@ export class ArcHarnessRuntime implements AcpRuntime {
           holders: this.mcp,
         }),
       prepareOwnLogin: deps.prepareOwnLogin ?? ((definition) => prepareHarnessOwnLogin(definition)),
-      ownLogin:
-        deps.ownLogin ?? ((plan) => readHarnessOwnLogin({ definition: plan.definition, sessionKey: plan.sessionKey })),
       sharedProcessCwd: deps.sharedProcessCwd ?? (() => resolvePlayerOneStateDir()),
       ...(deps.computer ? { computer: deps.computer } : {}),
       ...(deps.relayMcp ? { relayMcp: deps.relayMcp } : {}),

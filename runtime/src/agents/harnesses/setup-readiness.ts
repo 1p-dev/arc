@@ -128,15 +128,13 @@ export function ownLoginCheck(harness: HarnessDefinition, own: OwnLoginFacts): H
         ok: true,
         says: `Its own login is in its own home, which Arc cannot see: the test session shows whether it works.`,
       };
-    case "vault-token":
-      return own.connected
-        ? { id: "account", ok: true, says: `Its own sign-in has a Vault item named for it.` }
-        : {
-            id: "account",
-            ok: false,
-            says: `Its own sign-in has no Vault item approved for it.`,
-            ...(own.step ? { fix: { by: "agent" as const, step: own.step } } : {}),
-          };
+    case "none":
+      // Never asked: such a harness is always on Arc's account (`decideHarnessReadiness`).
+      return {
+        id: "account",
+        ok: false,
+        says: `${harness.displayName} has no sign-in of its own in Arc: it runs only through Arc's endpoint, on an account of its list.`,
+      };
   }
 }
 
@@ -156,7 +154,8 @@ export function decideHarnessReadiness(facts: HarnessReadinessFacts): HarnessRea
         },
     // The account before the agent: an account is the operator's one step, so the agent asks for it first, and a
     // harness agent made once its list holds an account is given the first model that account serves.
-    (row?.account ?? (harness.endpoint ? "arc" : "own")) === "own"
+    // A harness with no sign-in of its own (GitHub Copilot CLI, Gemini CLI) is always on Arc's account.
+    harness.login.kind !== "none" && (row?.account ?? (harness.endpoint ? "arc" : "own")) === "own"
       ? ownLoginCheck(harness, facts.own)
       : accountCheck(harness, row, facts.arc),
     agentCheck(harness, facts.agent),

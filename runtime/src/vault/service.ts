@@ -11,7 +11,6 @@ import {
   registeredFlowWebhookLookup,
 } from "./flow-webhook-grant.js";
 import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
-import { harnessLoginGrantPrincipal, harnessLoginItemRefusal } from "./harness-login-policy.js";
 import { VaultLeaseStore } from "./leases.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { maskableSecretValues } from "./maskable-values.js";
@@ -1998,101 +1997,6 @@ export class VaultService {
     const value = await this.#store.getMaterial(item.id);
     this.#audit(context, "harness_mcp_value", "allowed", item.id);
     return value;
-  }
-
-  /**
-   * A harness's own sign-in, handed to one session of a harness agent in the variable its definition names
-   * (`agents/harnesses/own-login.ts`). Only an item fit to be a raw token in a process a model drives, and only one the
-   * operator approved for exactly this harness: a plain token (`api-key`, `secret-text`), held to no one host by an
-   * HTTP or SSH-sign binding, with the `use` grant to `harness-login:<harness>` that the operator's Allow on the
-   * `harness-login` card makes (`vault/harness-login-policy.ts`; security review of lane M, H1). The recipient must be a
-   * harness agent's session. Written out literally for the audit census.
-   */
-  async resolveForHarnessLogin(context: VaultAuthorizationContext, itemId: string, harness: string): Promise<Buffer> {
-    if (context.principalType !== "harness") {
-      this.#deny(context, "harness_login_token", undefined, "harness_required");
-    }
-    const item = await this.#itemOrDeny(itemId, context, "harness_login_token");
-    const unfit = harnessLoginItemRefusal(item, this.#store.listUseBindings({ itemId: item.id, activeOnly: true }));
-    if (unfit) {
-      this.#deny(context, "harness_login_token", item.id, unfit);
-    }
-    if (!this.#harnessLoginApproved(item.id, harness, context)) {
-      this.#deny(context, "harness_login_token", item.id, "purpose_not_granted");
-    }
-    const value = await this.#store.getMaterial(item.id);
-    this.#audit(context, "harness_login_token", "allowed", item.id);
-    return value;
-  }
-
-  /**
-   * An item the operator is asked to approve as a harness's sign-in, as the card names it: its title and kind, or a
-   * refusal when it cannot be one (`harnessLoginItemRefusal`). Operator only, and metadata only: no value is read.
-   */
-  async describeHarnessLoginItem(
-    context: VaultAuthorizationContext,
-    itemId: string,
-  ): Promise<{ itemId: string; title: string; kind: VaultItemKind }> {
-    if (!isOperatorContext(context)) {
-      this.#deny(context, "harness_login_check", undefined, "operator_required");
-    }
-    const item = await this.#itemOrDeny(itemId, context, "harness_login_check");
-    const unfit = harnessLoginItemRefusal(item, this.#store.listUseBindings({ itemId: item.id, activeOnly: true }));
-    if (unfit) {
-      this.#deny(context, "harness_login_check", item.id, unfit);
-    }
-    this.#audit(context, "harness_login_check", "allowed", item.id);
-    return { itemId: item.id, title: item.metadata.title, kind: item.metadata.kind };
-  }
-
-  /**
-   * The operator's yes for a harness's own sign-in with an item, made on the card's Allow: the `use` grant to
-   * `harness-login:<harness>`, in every project, once. Checked again first, so an item that changed since the card was
-   * raised is refused. Operator only.
-   */
-  async approveHarnessLogin(context: VaultAuthorizationContext, itemId: string, harness: string): Promise<void> {
-    await this.describeHarnessLoginItem(context, itemId);
-    if (this.#harnessLoginApproved(itemId, harness, context)) {
-      return;
-    }
-    await this.grantItem(context, {
-      itemId,
-      principalType: "integration",
-      principalId: harnessLoginGrantPrincipal(harness),
-      projectId: null,
-      actions: ["use"],
-    });
-  }
-
-  /** Takes back the operator's yes for a harness's own sign-in with an item: its `harness-login:<harness>` grants. */
-  async withdrawHarnessLogin(context: VaultAuthorizationContext, itemId: string, harness: string): Promise<void> {
-    if (!isOperatorContext(context)) {
-      this.#deny(context, "harness_login_check", undefined, "operator_required");
-    }
-    const principal = harnessLoginGrantPrincipal(harness);
-    for (const grant of this.#store.listGrants(itemId)) {
-      if (grant.principalType === "integration" && grant.principalId === principal) {
-        await this.revokeGrant(context, grant.id);
-      }
-    }
-  }
-
-  /**
-   * Only the item's own grants to `harness-login:<harness>` count: read against every grant, a project's share of the
-   * item would match the session's project and stand in for the operator's yes.
-   */
-  #harnessLoginApproved(itemId: string, harness: string, context: VaultAuthorizationContext): boolean {
-    const principalId = harnessLoginGrantPrincipal(harness);
-    const purposeGrants = this.#store
-      .listGrants(itemId)
-      .filter((grant) => grant.principalType === "integration" && grant.principalId === principalId);
-    return authorizeVaultAction(purposeGrants, "use", {
-      principalType: "integration",
-      principalId,
-      ...(context.projectId ? { projectId: context.projectId } : {}),
-      consumer: context.consumer,
-      purpose: context.purpose,
-    });
   }
 
   /**

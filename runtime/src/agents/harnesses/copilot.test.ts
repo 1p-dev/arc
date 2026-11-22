@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { copilotOwnLoginHome } from "./copilot.js";
 import { harnessEndpointHome } from "./endpoint-home.js";
 import { harnessEndpointModelValue, harnessEndpointSpawn } from "./endpoint.js";
 import { harnessBehaviour } from "./index.js";
@@ -54,14 +53,14 @@ describe("a routed GitHub Copilot CLI", () => {
     expect(harnessEndpointModelValue("copilot", ACCESS, "claude-haiku-5-5")).toBe("claude-haiku-5-5");
   });
 
-  it("keeps its routed sessions' home apart from its own sign-in's, both in the state dir, and writes no settings file", () => {
+  it("keeps its routed sessions' home in the state dir, and writes no settings file", () => {
     expect(harnessEndpointHome("copilot", "/state")).toBe("/state/copilot/arc-endpoint");
-    expect(copilotOwnLoginHome("/state")).toBe("/state/copilot/own");
     // Its settings home on a paired computer is the folder the caller names there.
     const remote = harnessEndpointSpawn("copilot", ACCESS, "/home/sam/.player-one/harnesses/copilot");
     expect(remote?.environment.COPILOT_HOME).toBe("/home/sam/.player-one/harnesses/copilot");
     expect(remote?.settings).toBeUndefined();
-    expect(harnessBehaviour("copilot").ownLoginEnvironment?.()).toEqual({ COPILOT_HOME: copilotOwnLoginHome() });
+    // It has no sign-in of its own in Arc, so nothing readies one.
+    expect(harnessBehaviour("copilot").ownLogin).toBeUndefined();
   });
 
   it("goes through no endpoint for a session the gateway handed no OpenAI surface", () => {

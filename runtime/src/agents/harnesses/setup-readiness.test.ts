@@ -148,9 +148,30 @@ describe("a harness agent on Arc's account", () => {
     expect(listed.nextStep?.step).toContain('agent_create with harness: { name: "opencode" }');
   });
 
-  it("puts a harness Arc's endpoint cannot serve on its own sign-in", () => {
-    const result = decide("gemini", { agent: { row: row("gemini", { account: "arc" }) } });
-    expect(result.nextStep?.step).toContain('account: "own"');
+  it("reads a harness with no sign-in of its own on Arc's account, even when its stored row says its own login", () => {
+    for (const id of ["copilot", "gemini"] as const) {
+      const result = decide(id, { agent: { row: row(id, { account: "own" }) }, own: { connected: false } });
+      const account = result.checks.find((check) => check.id === "account");
+      expect(account?.says, id).not.toMatch(/Vault|its own login is/u);
+      expect(JSON.stringify(result), id).not.toContain('account: \\"own\\"');
+    }
+  });
+
+  it("offers a key that bills as the fix for a harness with no sign-in of its own, on the operator's card", () => {
+    const result = decide("copilot", {
+      agent: { row: row("copilot", { account: "arc" }) },
+      arc: {
+        route: "no-account",
+        provider: "github-copilot",
+        served: [],
+        listed: [],
+        addable: [
+          { profileId: "github-copilot:default", provider: "github-copilot", bills: "Plan, can cost extra", canBill: true },
+        ],
+      },
+    });
+    expect(result.nextStep?.step).toContain("harness_pools add github-copilot:default for copilot");
+    expect(result.nextStep?.step).toContain("Allow card");
   });
 
   it("says the accounts could not be read, rather than guess", () => {
@@ -201,8 +222,10 @@ describe("the ways a harness runs", () => {
     const options = harnessSetupOptions(HARNESSES[id]);
     const recommended = options.filter((option) => option.recommended);
     expect(recommended).toHaveLength(1);
-    expect(recommended[0]?.account).toBe(HARNESSES[id].endpoint ? "arc" : "own");
-    expect(options.some((option) => option.account === "own")).toBe(true);
+    const ownLogin = HARNESSES[id].login.kind !== "none";
+    expect(recommended[0]?.account).toBe(HARNESSES[id].endpoint || !ownLogin ? "arc" : "own");
+    // A harness with no sign-in of its own (GitHub Copilot CLI, Gemini CLI) is offered no own login.
+    expect(options.some((option) => option.account === "own")).toBe(ownLogin);
   });
 
   it("says a Claude key bills and never starts Claude Code, and a sign-in runs on its subscription", () => {

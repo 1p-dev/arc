@@ -1,6 +1,5 @@
 import { COPILOT_HARNESS } from "../../canon/harnesses/index.js";
 import { qualifiedEndpointModels } from "./endpoint-models.js";
-import { ensureHarnessHome, harnessOwnLoginHome } from "./own-login-home.js";
 import type { HarnessBehaviour } from "./types.js";
 
 /**
@@ -20,18 +19,13 @@ const PROVIDER_ENV = {
   wireModel: "COPILOT_PROVIDER_WIRE_MODEL",
 } as const;
 
-/** Its home for sessions on its own sign-in, `<state>/copilot/own`, so its settings and sessions survive a redeploy. */
-export function copilotOwnLoginHome(stateDir?: string): string {
-  return harnessOwnLoginHome(COPILOT_HARNESS.id, stateDir);
-}
-
 /**
  * Copilot CLI. Through Arc's endpoint it runs on its bring-your-own-key variables alone: chat completions to the OpenAI
  * surface with the session's key, and the session's model, listed by its bare id and sent by its qualified one, with
  * that model's sizes so it fits its context to them. One model per process: the variables name one, so the session lists it and `auto` only. Its home
  * there is its settings home of Arc's (`<state>/copilot/arc-endpoint`, or Arc's folder on a paired computer), which it
- * makes itself and where no GitHub sign-in is kept; it reads no settings file of Arc's. On its own sign-in its home is
- * in the state dir; the sign-in itself is the Vault token `own-login.ts` adds.
+ * makes itself and where no GitHub sign-in is kept; it reads no settings file of Arc's. It has no sign-in of its own in
+ * Arc: a GitHub Copilot plan serves it through the endpoint like any other account in its list.
  */
 export const COPILOT_BEHAVIOUR: HarnessBehaviour = {
   endpoint: {
@@ -54,8 +48,4 @@ export const COPILOT_BEHAVIOUR: HarnessBehaviour = {
       };
     },
   },
-  ownLogin: async () => {
-    await ensureHarnessHome(copilotOwnLoginHome());
-  },
-  ownLoginEnvironment: () => ({ [COPILOT_HARNESS.settings.homeEnv]: copilotOwnLoginHome() }),
 };

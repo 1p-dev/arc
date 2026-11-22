@@ -170,3 +170,53 @@ describe("the provider a harness with no family routes to", () => {
     expect(route("openai/gpt-5.5")).toBe("no-account");
   });
 });
+
+// Lane O, 22 Nov 2026: GitHub Copilot CLI and Gemini CLI have no sign-in of their own in Arc, so there is no free login
+// to keep them on. A key that bills routes them on their own family's model once it is in their list with the
+// operator's yes, and not before.
+describe("a harness with no sign-in of its own", () => {
+  const googleKey = { type: "api_key", provider: "google", key: "AIza-test" }; // secret-scan-ok: a test fixture
+  const noFamily = () => [];
+
+  function routes(s: AuthProfileStore, record?: HarnessPoolRecord): boolean {
+    return (
+      harnessPoolRoutingAccount({
+        harness: "gemini",
+        store: s,
+        now: NOW,
+        readProviders: () => ["google"],
+        readList: (name, st) => harnessPoolList({ harness: name, record, store: st, familyHarnessesOf: noFamily }),
+        familyHarnessesOf: noFamily,
+      }) === "routes"
+    );
+  }
+
+  it("is routed by a key that bills once the operator said yes to it for that harness", () => {
+    const s = store({ "google:default": googleKey });
+    const fingerprint = credentialIdentity(s, "google:default");
+    const withYes = {
+      accounts: [
+        {
+          profileId: "google:default",
+          yes: { at: NOW, via: "card" as const, phrase: "pay_per_use" as const, ...(fingerprint ? { fingerprint } : {}) },
+        },
+      ],
+    };
+    expect(routes(s, withYes)).toBe(true);
+  });
+
+  it("is not routed by that key before the yes, nor by a yes given for another key under the same id", () => {
+    const s = store({ "google:default": googleKey });
+    expect(routes(s)).toBe(false);
+    expect(routes(s, { accounts: [{ profileId: "google:default" }] })).toBe(false);
+    const staleYes = {
+      accounts: [
+        {
+          profileId: "google:default",
+          yes: { at: NOW, via: "card" as const, phrase: "pay_per_use" as const, fingerprint: "key:0000000000000000" },
+        },
+      ],
+    };
+    expect(routes(s, staleYes)).toBe(false);
+  });
+});

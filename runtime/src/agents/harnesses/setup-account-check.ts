@@ -5,7 +5,9 @@
  * an account first (connected on Accounts, then in the harness's list), then a model that account serves.
  *
  * A key that bills never starts a harness on its own family's models (`plan-account.ts`), so such a key is never
- * offered as the fix for that harness: offering it would raise a card whose yes still starts nothing.
+ * offered as the fix for that harness: offering it would raise a card whose yes still starts nothing. A harness with no
+ * sign-in of its own (GitHub Copilot CLI, Gemini CLI) has no free login to keep, so for it any account starts it once
+ * it is in the list, a key that bills on the operator's yes.
  */
 
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
@@ -29,7 +31,7 @@ function whatToConnect(provider: string): string {
 
 /** Whether an account could start the harness on that provider's model once it is in the list. */
 function couldStart(harness: HarnessDefinition, account: { provider: string; canBill: boolean }): boolean {
-  return !account.canBill || account.provider !== harness.provider;
+  return harness.login.kind === "none" || !account.canBill || account.provider !== harness.provider;
 }
 
 /** The step that changes the model the agent runs: its own default, or the harness's rule when no agent is named. */
@@ -98,12 +100,21 @@ export function accountCheck(
   arc: ArcAccountFacts | { unreadable: string } | undefined,
 ): HarnessSetupCheck {
   if (!harness.endpoint) {
-    return {
-      id: "account",
-      ok: false,
-      says: `Arc's endpoint does not serve ${harness.displayName}'s wire, so it runs on its own sign-in only.`,
-      fix: { by: "agent", step: `harness_agent_update({ agentId: "${row?.agentId ?? harness.id}", harness: { account: "own" } }).` },
-    };
+    return harness.login.kind === "none"
+      ? {
+          id: "account",
+          ok: false,
+          says: `${harness.displayName} runs only through Arc's endpoint, and this installation's endpoint does not serve its wire yet, so none of its agents can start here.`,
+        }
+      : {
+          id: "account",
+          ok: false,
+          says: `Arc's endpoint does not serve ${harness.displayName}'s wire, so it runs on its own sign-in only.`,
+          fix: {
+            by: "agent",
+            step: `harness_agent_update({ agentId: "${row?.agentId ?? harness.id}", harness: { account: "own" } }).`,
+          },
+        };
   }
   if (!arc || "unreadable" in arc) {
     return {

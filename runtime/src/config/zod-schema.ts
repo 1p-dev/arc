@@ -438,6 +438,7 @@ export const PlayerOneSchema = z
           })
           .strict()
           .optional(),
+        // Retired and unread (types.acp.ts): accepted so a stored config that still names it loads.
         logins: z.record(z.string(), z.string()).optional(),
       })
       .strict()
