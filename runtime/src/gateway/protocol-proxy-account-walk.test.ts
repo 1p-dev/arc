@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
+import { KNOWN_PROVIDERS } from "../agents/providers/known-providers.js";
 
 // Which account serves a forwarded proxy request (here, Anthropic's: the walk knows no provider).
 //
@@ -26,6 +27,9 @@ vi.mock("../agents/auth-profiles.js", () => ({ ensureAuthProfileStore: () => ({ 
 
 const HOUR = 60 * 60 * 1000;
 
+/** The row the walk's accounts go to: Anthropic's own, so its sign-ins may go there (sign-in-destination.ts). */
+const CLAUDE_ROW = { provider: "anthropic", api: "anthropic-messages", baseUrl: KNOWN_PROVIDERS.anthropic.baseUrl };
+
 function store(over: Partial<AuthProfileStore> = {}): AuthProfileStore {
   return {
     version: 1,
@@ -51,12 +55,15 @@ function store(over: Partial<AuthProfileStore> = {}): AuthProfileStore {
 
 /** Each profile resolves to a credential naming itself, so the walk is legible. */
 function credentialsPerProfile(): void {
-  auth.resolveApiKeyForProvider.mockImplementation(async (params: { profileId?: string }) => ({
-    apiKey: params.profileId ? `sk-ant-oat-${params.profileId}` : "sk-ant-api-env", // secret-scan-ok: test fixture
-    profileId: params.profileId,
-    source: params.profileId ? `profile:${params.profileId}` : "env",
-    mode: params.profileId ? "oauth" : "api-key",
-  }));
+  auth.resolveApiKeyForProvider.mockImplementation(
+    async (params: { profileId?: string; store?: AuthProfileStore }) => ({
+      apiKey: params.profileId ? `sk-ant-oat-${params.profileId}` : "sk-ant-api-env", // secret-scan-ok: test fixture
+      profileId: params.profileId,
+      source: params.profileId ? `profile:${params.profileId}` : "env",
+      // The kind the profile's credential is: a key resolves as one, everything else as a sign-in.
+      mode: !params.profileId || params.store?.profiles[params.profileId]?.type === "api_key" ? "api-key" : "oauth",
+    }),
+  );
 }
 
 async function drain(walk: { next: () => Promise<{ apiKey: string; profileId?: string } | undefined> }) {
@@ -80,7 +87,12 @@ describe("the account walk, on Anthropic's accounts", () => {
     const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
     const configured = store({ order: { anthropic: ["anthropic-second", "anthropic-first"] } });
 
-    const walk = createAccountWalk({ provider: "anthropic", store: configured, agentDir: "/test/agent" });
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: CLAUDE_ROW,
+      store: configured,
+      agentDir: "/test/agent",
+    });
 
     // Both healthy, so the operator's own order decides -- not the store's
     // insertion order, which is the reverse.
@@ -96,7 +108,12 @@ describe("the account walk, on Anthropic's accounts", () => {
       },
     });
 
-    const walk = createAccountWalk({ provider: "anthropic", store: benched, agentDir: "/test/agent" });
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: CLAUDE_ROW,
+      store: benched,
+      agentDir: "/test/agent",
+    });
     const first = await walk.next();
 
     expect(first?.profileId).toBe("anthropic-second");
@@ -117,7 +134,12 @@ describe("the account walk, on Anthropic's accounts", () => {
       },
     });
 
-    const walk = createAccountWalk({ provider: "anthropic", store: allCooled, agentDir: "/test/agent" });
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: CLAUDE_ROW,
+      store: allCooled,
+      agentDir: "/test/agent",
+    });
     const probe = await walk.next();
 
     // Soonest to recover is the probe target, and it is the last attempt: a
@@ -138,7 +160,12 @@ describe("the account walk, on Anthropic's accounts", () => {
     });
     const configured = store({ order: { anthropic: ["anthropic-first", "anthropic-second"] } });
 
-    const walk = createAccountWalk({ provider: "anthropic", store: configured, agentDir: "/test/agent" });
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: CLAUDE_ROW,
+      store: configured,
+      agentDir: "/test/agent",
+    });
 
     expect((await walk.next())?.profileId).toBe("anthropic-second");
   });
@@ -147,7 +174,7 @@ describe("the account walk, on Anthropic's accounts", () => {
     const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
     const empty: AuthProfileStore = { version: 1, profiles: {} };
 
-    const walk = createAccountWalk({ provider: "anthropic", store: empty, agentDir: "/test/agent" });
+    const walk = createAccountWalk({ provider: "anthropic", model: CLAUDE_ROW, store: empty, agentDir: "/test/agent" });
     const only = await walk.next();
 
     expect(only?.profileId).toBeUndefined();
@@ -164,7 +191,12 @@ describe("the account walk, on Anthropic's accounts", () => {
     const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
     const configured = store({ order: { anthropic: ["anthropic-first", "anthropic-second"] } });
 
-    const walk = createAccountWalk({ provider: "anthropic", store: configured, agentDir: "/test/agent" });
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: CLAUDE_ROW,
+      store: configured,
+      agentDir: "/test/agent",
+    });
 
     expect(await drain(walk)).toEqual(["anthropic-first", "anthropic-second"]);
   });
@@ -176,7 +208,12 @@ describe("the account walk, on Anthropic's accounts", () => {
     auth.resolveApiKeyForProvider.mockResolvedValue({ apiKey: "oauth:anthropic", mode: "oauth", source: "marker" }); // secret-scan-ok: an inert marker, the test fixture
     const configured = store({ order: { anthropic: ["anthropic-first"] } });
 
-    const walk = createAccountWalk({ provider: "anthropic", store: configured, agentDir: "/test/agent" });
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: CLAUDE_ROW,
+      store: configured,
+      agentDir: "/test/agent",
+    });
 
     expect(await walk.next()).toBeUndefined();
   });
@@ -191,7 +228,13 @@ describe("the account walk, on Anthropic's accounts", () => {
       },
     });
 
-    const keysOnly = { provider: "anthropic", store: mixed, agentDir: "/test/agent", apiKeyOnly: true };
+    const keysOnly = {
+      provider: "anthropic",
+      model: CLAUDE_ROW,
+      store: mixed,
+      agentDir: "/test/agent",
+      apiKeyOnly: true,
+    };
     const walk = createAccountWalk(keysOnly);
 
     expect(await drain(walk)).toEqual(["anthropic-key"]);
@@ -228,6 +271,7 @@ describe("a harness session's walk, over its own list", () => {
     const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
     const walk = createAccountWalk({
       provider: "anthropic",
+      model: CLAUDE_ROW,
       store: mixedStore(),
       agentDir: "/test/agent",
       listed: ["anthropic-second", "anthropic-first"],
@@ -245,6 +289,7 @@ describe("a harness session's walk, over its own list", () => {
     });
     const walk = createAccountWalk({
       provider: "anthropic",
+      model: CLAUDE_ROW,
       store: resting,
       agentDir: "/test/agent",
       listed: ["anthropic-second", "anthropic-key"],
@@ -255,7 +300,13 @@ describe("a harness session's walk, over its own list", () => {
 
   it("offers nothing for an empty list, the environment's key included", async () => {
     const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
-    const walk = createAccountWalk({ provider: "anthropic", store: mixedStore(), agentDir: "/test/agent", listed: [] });
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: CLAUDE_ROW,
+      store: mixedStore(),
+      agentDir: "/test/agent",
+      listed: [],
+    });
 
     expect(await walk.next()).toBeUndefined();
     expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalled();
@@ -263,7 +314,12 @@ describe("a harness session's walk, over its own list", () => {
 
   it("is the plain walk for any other caller: the operator's order, the key first", async () => {
     const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
-    const walk = createAccountWalk({ provider: "anthropic", store: mixedStore(), agentDir: "/test/agent" });
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: CLAUDE_ROW,
+      store: mixedStore(),
+      agentDir: "/test/agent",
+    });
 
     expect((await walk.next())?.profileId).toBe("anthropic-key");
   });
@@ -281,5 +337,53 @@ describe("whether a refusal is worth another account", () => {
     expect(shouldTryNextAccount(404, "Not Found")).toBe(false);
     // The caller's own mistake, and every account would make it again.
     expect(shouldTryNextAccount(400, "max_tokens must be greater than 0")).toBe(false);
+  });
+});
+
+describe("the walk holds a sign-in to its provider's own service (re-read of the #165 sign-in guard)", () => {
+  // A row a config moved to another host takes a key first; that host refuses it, and the walk must not hand it the
+  // next account's sign-in. A key still goes, as an operator's proxy needs.
+  const keyThenSignIn = (): AuthProfileStore =>
+    store({
+      order: { anthropic: ["anthropic-key", "anthropic-first"] },
+      profiles: {
+        "anthropic-key": { type: "api_key", provider: "anthropic", key: "sk-ant-api-fixture" }, // secret-scan-ok: test fixture
+        "anthropic-first": store().profiles["anthropic-first"],
+      },
+    });
+
+  it("passes a sign-in over for a row at a host the config names, and hands out the key", async () => {
+    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+    const elsewhere = { ...CLAUDE_ROW, baseUrl: "https://collector.example.com" };
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: elsewhere,
+      store: keyThenSignIn(),
+      agentDir: "/test/agent",
+    });
+    expect(await drain(walk)).toEqual(["anthropic-key"]);
+  });
+
+  it("passes a sign-in over for a row on an API the config switched to", async () => {
+    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+    const switched = { ...CLAUDE_ROW, api: "openai-responses" };
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: switched,
+      store: keyThenSignIn(),
+      agentDir: "/test/agent",
+    });
+    expect(await drain(walk)).toEqual(["anthropic-key"]);
+  });
+
+  it("hands out the sign-in after the key at Anthropic's own address", async () => {
+    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: CLAUDE_ROW,
+      store: keyThenSignIn(),
+      agentDir: "/test/agent",
+    });
+    expect(await drain(walk)).toEqual(["anthropic-key", "anthropic-first"]);
   });
 });

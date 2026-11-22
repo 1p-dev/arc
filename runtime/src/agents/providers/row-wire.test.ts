@@ -56,16 +56,32 @@ describe("the wire a built-in provider's row is sent on, connected on Accounts",
     ).toEqual({ api: "openai-completions", baseUrl: completions });
   });
 
-  it("reads the entry's base URL with a trailing slash as the default too", () => {
+  it("reads the entry's base URL with a trailing slash, or its host in other case, as the default too", () => {
     const messages = wirePath("opencode", "anthropic-messages");
     const connection = storedOnAccounts("opencode");
+    const upperHost = connection.baseUrl.replace("opencode.ai", "OpenCode.AI");
+    for (const baseUrl of [`${connection.baseUrl}/`, upperHost]) {
+      expect(
+        rowWire({
+          provider: "opencode",
+          row: { api: "anthropic-messages", baseUrl: messages },
+          connection: { ...connection, baseUrl },
+        }).baseUrl,
+        baseUrl,
+      ).toBe(messages);
+    }
+  });
+
+  it("reads a path in other case as another base URL: a path's case is the server's", () => {
+    const connection = storedOnAccounts("opencode");
+    const otherPath = connection.baseUrl.replace("/zen/v1", "/ZEN/v1");
     expect(
       rowWire({
         provider: "opencode",
-        row: { api: "anthropic-messages", baseUrl: messages },
-        connection: { ...connection, baseUrl: `${connection.baseUrl}/` },
+        row: { api: "anthropic-messages", baseUrl: wirePath("opencode", "anthropic-messages") },
+        connection: { ...connection, baseUrl: otherPath },
       }).baseUrl,
-    ).toBe(messages);
+    ).toBe(otherPath.replace(/\/v1$/, ""));
   });
 
   it("is the row's own when the connection holds the API an older build copied in (GitHub Copilot's Responses)", () => {
@@ -88,15 +104,48 @@ describe("what the operator chose still applies", () => {
     ).toEqual({ api: "openai-responses", baseUrl: connection.baseUrl });
   });
 
-  it("a base URL other than the entry's (a proxy) replaces every row's, its own path included", () => {
-    const proxy = "https://proxy.example.com/zen/v1";
+  it("a base URL other than the entry's (a proxy) is where every row goes, a wire's own path moved with it", () => {
+    const proxy = "https://proxy.example.com/opencode/zen/v1";
+    const viaProxy = (api: string) =>
+      rowWire({ provider: "opencode", row: { api }, connection: { ...storedOnAccounts("opencode"), baseUrl: proxy } });
+    // Entry: Chat Completions and Responses at /zen/v1, Messages at /zen. Through the proxy, the same.
+    expect(viaProxy("openai-responses")).toEqual({ api: "openai-responses", baseUrl: proxy });
+    expect(viaProxy("anthropic-messages")).toEqual({
+      api: "anthropic-messages",
+      baseUrl: "https://proxy.example.com/opencode/zen",
+    });
+  });
+
+  it("a proxy for Vercel AI Gateway keeps Chat Completions under /v1 of it", () => {
+    const proxy = "https://gateway.example.com/vercel";
+    expect(
+      rowWire({
+        provider: "vercel-ai-gateway",
+        row: { api: "openai-completions" },
+        connection: { ...storedOnAccounts("vercel-ai-gateway"), baseUrl: proxy },
+      }).baseUrl,
+    ).toBe(`${proxy}/v1`);
+  });
+
+  it("a base URL a wire's path cannot be placed on is used as it is", () => {
+    const bare = "https://proxy.example.com";
     expect(
       rowWire({
         provider: "opencode",
-        row: { api: "anthropic-messages", baseUrl: wirePath("opencode", "anthropic-messages") },
-        connection: { ...storedOnAccounts("opencode"), baseUrl: proxy },
-      }),
-    ).toEqual({ api: "anthropic-messages", baseUrl: proxy });
+        row: { api: "anthropic-messages" },
+        connection: { ...storedOnAccounts("opencode"), baseUrl: bare },
+      }).baseUrl,
+    ).toBe(bare);
+  });
+
+  it("an API a config row names for this one model wins, and its path comes with it", () => {
+    const wire = rowWire({
+      provider: "opencode",
+      row: { api: "openai-responses", baseUrl: KNOWN_PROVIDERS.opencode.baseUrl },
+      connection: storedOnAccounts("opencode"),
+      modelApi: "anthropic-messages",
+    });
+    expect(wire).toEqual({ api: "anthropic-messages", baseUrl: wirePath("opencode", "anthropic-messages") });
   });
 
   it("the region a connection stored is where every row goes (Kimi Code, China)", () => {

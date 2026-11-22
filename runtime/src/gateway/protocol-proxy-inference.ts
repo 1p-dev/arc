@@ -19,6 +19,7 @@ import {
 import { discoverAuthStorage, discoverModels, type DiscoveredModelRegistry } from "../agents/pi-model-discovery.js";
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
 import { endpointServesProvider, prepareProviderDispatch } from "../agents/providers/provider-dispatch-prepare.js";
+import { onConnectionWire } from "../agents/providers/row-wire.js";
 import { withRequestContract } from "../agents/request-contract.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
@@ -193,7 +194,9 @@ export async function listProtocolProxyModels(
   const agentDir = resolvePlayerOneCodingAgentDir();
   const registry = await loadRawRegistry();
   const unique = new Map<string, Model<Api>>();
-  for (const model of registry.getAll()) {
+  for (const row of registry.getAll()) {
+    // Each row on the region, base URL and API its provider's connection chose, as on an agent's turn (#165).
+    const model = onConnectionWire(row, cfg);
     if (!hasImmutableTransport(model) || !endpointServesProvider(model.provider, caller)) {
       continue;
     }
@@ -245,12 +248,12 @@ export async function resolveProtocolProxyModel(params: {
   }
   const agentDir = resolvePlayerOneCodingAgentDir();
   const registry = await loadRawRegistry();
-  const model = registry.find(parsed.provider, parsed.model) as Model<Api> | null;
-  if (!model || model.provider !== parsed.provider || model.id !== parsed.model) {
+  const row = registry.find(parsed.provider, parsed.model) as Model<Api> | null;
+  if (!row || row.provider !== parsed.provider || row.id !== parsed.model) {
     return undefined;
   }
   const resolved = await resolveEligibleModel({
-    model,
+    model: onConnectionWire(row, params.cfg),
     cfg: params.cfg,
     agentDir,
     ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),

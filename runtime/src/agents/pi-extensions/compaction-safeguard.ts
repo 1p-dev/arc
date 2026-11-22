@@ -45,6 +45,7 @@ import {
 import { collectTextContentBlocks } from "../content-blocks.js";
 import { isProviderKeyFromEnvironment } from "../model-auth-env.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
+import { signInDestinationRefusal } from "../providers/sign-in-destination.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
 import {
   canonicalizeAssistantContent,
@@ -1375,6 +1376,19 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
           operationId: runtime?.activeOperationId,
           outcome: "skipped",
           reason: "the compaction model's provider is not connected",
+        });
+        return { cancel: true };
+      }
+      // The connection's account may be a sign-in, sent here with the session's model: held to its provider's own
+      // service and API, as at every other dispatch (sign-in-destination.ts).
+      if (signInDestinationRefusal(model, connection.mode)) {
+        log.warn(
+          "Compaction safeguard: the connection's sign-in may not go to the compaction model's address; cancelling compaction.",
+        );
+        recordCompactionRefusal({
+          operationId: runtime?.activeOperationId,
+          outcome: "skipped",
+          reason: "the connection's sign-in may not go to the compaction model's address",
         });
         return { cancel: true };
       }
