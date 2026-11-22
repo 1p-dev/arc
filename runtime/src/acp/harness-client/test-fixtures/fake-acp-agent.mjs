@@ -108,7 +108,12 @@ async function prompt(id, params) {
       used: 5,
       size: 200,
       _meta: {
-        "_claude/rateLimit": { status: "allowed_warning", utilization: 0.9, resetsAt: 1795400000, rateLimitType: "five_hour" },
+        "_claude/rateLimit": {
+          status: "allowed_warning",
+          utilization: 0.9,
+          resetsAt: 1795400000,
+          rateLimitType: "five_hour",
+        },
       },
     });
     update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Still going." } });
