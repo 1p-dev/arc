@@ -12,6 +12,7 @@ import {
   MANAGER_RESPOND_BRIEF,
   NO_MANAGER_MCP_BRIEF,
   NO_PLAYER_ONE_MCP_BRIEF,
+  OPERATOR_MAY_NOT_BE_WATCHING_BRIEF,
   withHarnessFirstPromptBrief,
 } from "./harness-mcp.js";
 
@@ -63,6 +64,22 @@ describe("a harness session's first prompt", () => {
     for (const tool of ["manager_respond", "journal", "context_search", "teammate"]) {
       expect(without).not.toContain(tool);
     }
+  });
+
+  // Live on host.example.com, 22 Nov 2026: a harness another session started should know the operator may not be watching.
+  it("tells a harness another session started that the operator may not be watching, and to ask its manager", () => {
+    for (const connected of [true, false]) {
+      const prompt = withHarnessFirstPromptBrief("Fix it.", { managerName: "main", connected });
+      expect(prompt).toContain(OPERATOR_MAY_NOT_BE_WATCHING_BRIEF);
+      // The way to reach the manager follows it: the MCP's report tool, or the reply without the MCP.
+      expect(prompt.indexOf(OPERATOR_MAY_NOT_BE_WATCHING_BRIEF)).toBeLessThan(
+        prompt.indexOf(connected ? MANAGER_RESPOND_BRIEF : NO_PLAYER_ONE_MCP_BRIEF),
+      );
+    }
+    // A chat the operator opened with the agent has the operator in it.
+    expect(withHarnessFirstPromptBrief("Hello.", { managerName: undefined, connected: true })).not.toContain(
+      OPERATOR_MAY_NOT_BE_WATCHING_BRIEF,
+    );
   });
 
   it("is unchanged without one, and a blank one counts as none", () => {

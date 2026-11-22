@@ -147,9 +147,20 @@ export const HARNESS_TURN_ENDS_BRIEF =
   "Arc wakes you only with a message or one of its notices, such as a lock you wait for, so wait for a long command inside the turn, by reading its output until it finishes, or check on it at your next turn. " +
   "A stop ends what your session runs.";
 
-/** Who its manager is, and that nothing wakes it after its turn: what a harness outside an arc is told. */
+/**
+ * That its questions go to its manager, never to the operator: a session
+ * another session started is one the operator may never open, so a question
+ * left in it waits for nobody. Live on host.example.com (22 Nov 2026), Frank: a
+ * started harness "should know the operator may not be watching". The line
+ * after it says how to send (`MANAGER_RESPOND_BRIEF`, or the reply without
+ * the MCP). A chat the operator opened with the agent is not told this.
+ */
+export const OPERATOR_MAY_NOT_BE_WATCHING_BRIEF =
+  "The operator may not be watching this chat, so never wait for them to answer here: send every question and report to your manager.";
+
+/** Who its manager is, that the operator may not be watching, and that nothing wakes it after its turn: what a harness outside an arc is told. */
 export function harnessManagerBrief(managerName: string): string {
-  return `${harnessManagerIdentityBrief(managerName)} ${HARNESS_TURN_ENDS_BRIEF}`;
+  return `${harnessManagerIdentityBrief(managerName)} ${OPERATOR_MAY_NOT_BE_WATCHING_BRIEF} ${HARNESS_TURN_ENDS_BRIEF}`;
 }
 
 /**
