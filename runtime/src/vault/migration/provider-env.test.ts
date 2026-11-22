@@ -152,4 +152,24 @@ describe("provider environment migration discovery", () => {
     expect(JSON.stringify(discovered)).not.toContain(second);
     expect(JSON.stringify(discovered)).not.toContain(third);
   });
+
+  // Re-review of lane O, B: GH_TOKEN and GITHUB_TOKEN are git tokens and COPILOT_GITHUB_TOKEN is a GitHub token too, so
+  // none is labelled GitHub Copilot by an import: each imports with no provider, and only a key entered for GitHub
+  // Copilot on Accounts becomes its account.
+  it("names no GitHub Copilot for a GitHub token in the environment or the config", () => {
+    const discovered = discoverProviderEnvironmentCandidates({
+      env: {
+        GH_TOKEN: "fixture-gh", // secret-scan-ok
+        GITHUB_TOKEN: "fixture-github", // secret-scan-ok
+        COPILOT_GITHUB_TOKEN: "fixture-copilot", // secret-scan-ok
+      },
+      config: { env: { vars: { GITHUB_TOKEN: "fixture-config-github" } } }, // secret-scan-ok
+    });
+    const github = discovered.candidates.filter((candidate) => /GH_TOKEN|GITHUB_TOKEN/u.test(candidate.sourceName));
+    expect(github.length).toBeGreaterThan(0);
+    for (const candidate of github) {
+      expect(candidate.providers, candidate.sourceName).not.toContain("github-copilot");
+      expect(candidate.consumers, candidate.sourceName).not.toContain("provider:github-copilot");
+    }
+  });
 });

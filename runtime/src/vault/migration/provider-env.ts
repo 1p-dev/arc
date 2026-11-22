@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { KNOWN_PROVIDERS, type KnownProvider } from "../../agents/providers/known-providers.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getProviderRotationEnvSpec, PROVIDER_ENV_VARS } from "../../secrets/provider-env-vars.js";
 import { isPlatformCredentialEnvironmentKey } from "../platform-credential-env.js";
@@ -75,6 +76,13 @@ function providersByEnvironmentName(
   const result = new Map<string, Array<{ provider: string; precedence: number }>>();
   const registry = { ...PROVIDER_ENV_VARS, ...EXTRA_PROVIDER_ENV_VARS };
   for (const [provider, names] of Object.entries(registry)) {
+    // A provider whose keys are another service's general credential (GitHub Copilot: `GH_TOKEN` and `GITHUB_TOKEN`
+    // are git tokens) is never named for a variable: such a variable imports with no provider, and only a key entered
+    // for the provider on Accounts becomes its account (re-review of lane O, B).
+    const known: KnownProvider | undefined = KNOWN_PROVIDERS[provider];
+    if (known?.attributedKeysOnly) {
+      continue;
+    }
     names.forEach((name, precedence) => {
       const entries = result.get(name) ?? [];
       if (!entries.some((entry) => entry.provider === provider)) {
