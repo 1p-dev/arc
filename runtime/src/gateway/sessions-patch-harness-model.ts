@@ -4,8 +4,9 @@
  * patch), and an agent's `models` switch.
  *
  * The routing arms of the ordinary model arm do not apply: a harness reaches its models through its own account (Arc's
- * endpoint or its own login), not the chat's routing, so the one check is the chat's list (`harnessChatModels`, the
- * list the picker shows). An accepted change writes the session's model where the ACP control plane reads it
+ * endpoint or its own login), not the chat's routing, so the check is the chat's list (`harnessChatModels`, the list
+ * the picker shows), and for an agent's change the operator's rules on models kept out of automatic use, with their
+ * one yes spent as the pin is written (`write.ts`). An accepted change writes the session's model where the ACP control plane reads it
  * (`acp.runtimeOptions.model`, as `/acp model` does), and its next turn sends it to the harness
  * (`session/set_config_option`, `manager.runtime-controls.ts`). It also writes the chat's pin as any chat's
  * (`providerOverride`/`modelOverride`), which the picker and the chat's read-backs show; the two are written together
@@ -14,13 +15,16 @@
 
 import { harnessChatModels } from "../agents/harness-chat-model/chat-models.js";
 import { writeHarnessChatModel } from "../agents/harness-chat-model/write.js";
+import type { AgentNotRoutablePinRefusal } from "../agents/model-pin-approval.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelInitiatedBy, SessionEntry } from "../config/sessions/types.js";
 
 export type HarnessChatModelPatch =
   | { kind: "not-harness" }
   | { kind: "applied" }
-  | { kind: "refused"; message: string };
+  | { kind: "refused"; message: string }
+  /** An agent's change the operator's rules keep out: answered as the ordinary pin's refusal is, the row unchanged. */
+  | { kind: "pin-refused"; refusal: AgentNotRoutablePinRefusal };
 
 export async function applyHarnessChatModelPatch(
   params: {
@@ -48,5 +52,5 @@ export async function applyHarnessChatModelPatch(
     model: params.model,
     ...(params.initiatedBy ? { initiatedBy: params.initiatedBy } : {}),
   });
-  return outcome.kind === "refused" ? outcome : { kind: "applied" };
+  return outcome.kind === "applied" ? { kind: "applied" } : outcome;
 }

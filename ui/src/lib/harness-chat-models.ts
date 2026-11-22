@@ -22,7 +22,7 @@ export interface HarnessChatModels {
   agentId: string;
   harness: string;
   models: string[];
-  source: "agent" | "arc" | "harness" | "catalogue" | "none";
+  source: "agent" | "arc" | "harness" | "catalogue" | "none" | "unreadable";
   /** What the session runs now. */
   running?: string;
   /** What the chat runs with no model of its own. */
@@ -35,7 +35,7 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
   const raw = payload as Record<string, unknown>;
   if (typeof raw.agentId !== "string" || typeof raw.harness !== "string" || !Array.isArray(raw.models)) return null;
   const refs = raw.models.filter((ref): ref is string => typeof ref === "string" && ref.includes("/"));
-  const source = ["agent", "arc", "harness", "catalogue", "none"].includes(String(raw.source))
+  const source = ["agent", "arc", "harness", "catalogue", "none", "unreadable"].includes(String(raw.source))
     ? (raw.source as HarnessChatModels["source"])
     : "none";
   return {

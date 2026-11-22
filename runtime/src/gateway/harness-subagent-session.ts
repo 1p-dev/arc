@@ -19,6 +19,8 @@ import type {
 } from "../acp/harness-client/subagent-sessions.js";
 import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
 import type { AcpRuntimeEvent } from "../acp/runtime/types.js";
+import { harnessSecretValues } from "../agents/tool-result-mask/harness-secrets.js";
+import { scrubHarnessText } from "../agents/tool-result-mask/harness-text.js";
 import { createAcpTurnTranscript } from "../commands/acp-turn-transcript.js";
 import {
   announceExternalTurnTranscript,
@@ -60,6 +62,11 @@ export type HarnessSubagentSessionDeps = {
   inheritProject: (fromSessionKey: string, toSessionKey: string) => void;
   /** The helper's place in its team, on the chat list's row (`sessions/session-lineage-stamp.ts`). */
   projectLineage: typeof projectSessionLineage;
+  /**
+   * The values its rows are masked of: every stored secret and its parent session's own credentials, whose processes
+   * it runs in (`agents/tool-result-mask/harness-secrets.ts`).
+   */
+  secretValues: (parentSessionKey: string) => Promise<readonly string[]>;
   now: () => number;
 };
 
@@ -88,6 +95,7 @@ const DEFAULT_DEPS: HarnessSubagentSessionDeps = {
   rootOf: resolveRootSessionKey,
   inheritProject: inheritSessionProjectId,
   projectLineage: projectSessionLineage,
+  secretValues: (parentSessionKey) => harnessSecretValues(parentSessionKey),
   now: () => Date.now(),
 };
 
@@ -114,6 +122,11 @@ export function recordHarnessSubagentSession(
     });
   };
   let transcript: Awaited<ReturnType<HarnessSubagentSessionDeps["openTranscript"]>> | undefined;
+  // Read before each row is written, so its steps and messages are masked of what is stored now.
+  let secretValues: readonly string[] = [];
+  const refreshSecretValues = async () => {
+    secretValues = await deps.secretValues(parentSessionKey).catch(() => secretValues);
+  };
   let lastAnnounce = 0;
   const announce = (force = false) => {
     const now = deps.now();
@@ -122,18 +135,36 @@ export function recordHarnessSubagentSession(
       deps.announce(transcript.sessionFile, sessionKey);
     }
   };
-  const appendRow = (message: Record<string, unknown>) =>
+  // Each update is taken in the write chain, in the order it came, after the values it is masked of are read; the
+  // rows it makes are written in the same step.
+  const pending: Array<Record<string, unknown>> = [];
+  const writePending = async () => {
+    for (const row of pending.splice(0)) {
+      await transcript?.append(row);
+    }
+    announce();
+  };
+  const take = (handle: () => void) =>
     then(async () => {
-      await transcript?.append(message);
-      announce();
+      await refreshSecretValues();
+      handle();
+      await writePending();
     });
-  const newTurn = () => createAcpTurnTranscript({ append: appendRow, emit: () => {}, now: () => deps.now() });
+  const newTurn = () =>
+    createAcpTurnTranscript({
+      append: (row) => pending.push(row),
+      emit: () => {},
+      now: () => deps.now(),
+      storedSecrets: () => secretValues,
+    });
   let turn = newTurn();
   // Its last status was an end: work after that is more its parent sent it, and starts a new turn of its record.
   let idle = false;
 
   then(async () => {
-    const title = params.title ?? params.description ?? "Subagent";
+    await refreshSecretValues();
+    const title = scrubHarnessText(params.title ?? params.description ?? "Subagent", secretValues);
+    const description = params.description ? scrubHarnessText(params.description, secretValues) : undefined;
     // Written by the runtime itself, as the helper it is. Not through `sessions.patch`: a harness agent's key that is
     // no ACP chat is refused there for every caller (`harness-permissions/session.ts`), since nothing may run a turn
     // of it, and nothing does: the send paths refuse this session too (`sessions/harness-subagent.ts`).
@@ -144,7 +175,7 @@ export function recordHarnessSubagentSession(
       mutate: (existing) => {
         const next: SessionEntry = {
           ...(existing ?? { sessionId: crypto.randomUUID(), updatedAt: deps.now(), spawnedBy: parentSessionKey }),
-          ...(params.description && !existing?.description ? { description: params.description } : {}),
+          ...(description && !existing?.description ? { description } : {}),
           harnessSubagent: { harness: params.harness, parentSessionKey },
           status: "running",
           startedAt: existing?.startedAt ?? deps.now(),
@@ -204,38 +235,45 @@ export function recordHarnessSubagentSession(
 
   return {
     message(text) {
-      appendRow({
-        role: "user",
-        content: text,
-        timestamp: deps.now(),
-        provenance: {
-          kind: "inter_session",
-          sourceSessionKey: parentSessionKey,
-          sourceTool: HARNESS_SUBAGENT_SOURCE_TOOL,
-        },
-      });
+      // A brief can quote what its parent read: masked as the harness's own text is.
+      take(() =>
+        pending.push({
+          role: "user",
+          content: scrubHarnessText(text, secretValues),
+          timestamp: deps.now(),
+          provenance: {
+            kind: "inter_session",
+            sourceSessionKey: parentSessionKey,
+            sourceTool: HARNESS_SUBAGENT_SOURCE_TOOL,
+          },
+        }),
+      );
     },
     event(event: AcpRuntimeEvent) {
-      if (idle) {
-        idle = false;
-        turn = newTurn();
-      }
-      turn.onEvent(event);
-    },
-    status(status, error) {
-      if (status === "running") {
+      take(() => {
         if (idle) {
           idle = false;
           turn = newTurn();
         }
-      } else {
-        if (error) {
-          // What the adapter said of the failure ends the turn's text.
-          turn.onEvent({ type: "text_delta", text: error, stream: "output" });
+        turn.onEvent(event);
+      });
+    },
+    status(status, error) {
+      take(() => {
+        if (status === "running") {
+          if (idle) {
+            idle = false;
+            turn = newTurn();
+          }
+        } else {
+          if (error) {
+            // What the adapter said of the failure ends the turn's text.
+            turn.onEvent({ type: "text_delta", text: error, stream: "output" });
+          }
+          turn.finish({ interrupted: status !== "done" });
+          idle = true;
         }
-        turn.finish({ interrupted: status !== "done" });
-        idle = true;
-      }
+      });
       setStatus(status);
     },
   };

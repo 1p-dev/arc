@@ -39,6 +39,7 @@ import type { relayArcMcpMessage } from "./mcp-over-acp.js";
 import { type HarnessOwnTurnRecorder, HarnessOwnTurns } from "./own-turn.js";
 import { HARNESS_SESSION_TAG_ENV, harnessSessionTag, withoutHarnessSessionSecrets } from "./session-facts.js";
 import { type PreparedHarnessOpen, prepareHarnessOpen } from "./session-open-plan.js";
+import { holdHarnessSessionSecret } from "./session-secrets.js";
 import { type HarnessSessionState, sessionStateAfterUpdate, sessionStateFromAnswer } from "./session-state.js";
 import { type HarnessSubagentRecorder, HarnessSubagentSessions } from "./subagent-sessions.js";
 import type { AcpChannelKeyFiles, AcpLaunch, AcpTransport } from "./transport.js";
@@ -135,6 +136,8 @@ export class HarnessLiveSession {
    * (`acp.serverPasswordEnv`): random, the same for the session's whole life here, never logged.
    */
   private readonly serverPassword: string | undefined;
+  /** Forgets the server password as one of the session's secrets its chat is masked of (`session-secrets.ts`). */
+  private readonly releaseOnClose: () => void;
 
   private constructor(
     readonly plan: HarnessSessionPlan,
@@ -166,6 +169,7 @@ export class HarnessLiveSession {
       rules: () => ({ readOnly: plan.readOnly, ...(this.listenFolders ? { folders: this.listenFolders } : {}) }),
     });
     this.serverPassword = plan.definition.acp.serverPasswordEnv ? randomBytes(24).toString("base64url") : undefined; // secret-scan-ok: made at run time, never written
+    this.releaseOnClose = holdHarnessSessionSecret(plan.sessionKey, this.serverPassword);
   }
 
   /**
@@ -305,6 +309,7 @@ export class HarnessLiveSession {
   async close(): Promise<void> {
     this.ownTurns.end("closed");
     this.subagents.closed();
+    this.releaseOnClose();
     await this.computerSide?.release("closed");
     const pending = this.pending;
     this.pending = undefined;

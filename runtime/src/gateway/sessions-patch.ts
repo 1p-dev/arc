@@ -626,7 +626,10 @@ export async function applySessionsPatchToStore(params: {
   if (harnessModel.kind === "refused") {
     return invalid(harnessModel.message);
   }
-  if (harnessModel.kind === "applied") {
+  if (harnessModel.kind === "pin-refused") {
+    // Refuses but answers, as the ordinary arm's not-routable refusal does: the row keeps its model.
+    modelRefused = harnessModel.refusal;
+  } else if (harnessModel.kind === "applied") {
     acceptedModelSelection = true;
   } else if ("model" in patch) {
     const raw = patch.model;

@@ -17,6 +17,24 @@ import type { HarnessEndpointModels } from "../../seat-keys/harness-session-regi
 
 export type HarnessModelRef = { provider: string; model: string };
 
+/**
+ * A model as a harness agent's settings and its chat's changes write it: `provider/model`, short, of the characters
+ * model ids use. The one shape every harness model choice is checked against (`agent-harness/creation.ts`,
+ * `chat-models.ts`).
+ */
+export const HARNESS_MODEL_REF = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/u;
+
+export function isHarnessModelRef(value: string): boolean {
+  return HARNESS_MODEL_REF.test(value);
+}
+
+/**
+ * A name a harness reports for a model: a model id's characters, its variant brackets (`opus[1m]`), at most 128 long.
+ * Anything else (a newline, markup, a long string) is no model name and is never read, stamped on a reply or put in an
+ * Arc-authored line: the reply names no model rather than the harness's own words.
+ */
+const REPORTED_MODEL_NAME = /^[A-Za-z0-9._:@[\]/-]{1,128}$/u;
+
 type NamingFacts = Pick<HarnessDefinition, "models" | "endpoint">;
 
 /** The catalogue vocabularies its names are in: Arc's model control's, and the one it uses behind the endpoint. */
@@ -74,7 +92,7 @@ export function harnessModelRefOf(params: {
   providers: readonly string[];
 }): HarnessModelRef | undefined {
   const raw = params.name?.trim();
-  if (!raw) {
+  if (!raw || !REPORTED_MODEL_NAME.test(raw)) {
     return undefined;
   }
   const name = plainName(params.definition, raw);

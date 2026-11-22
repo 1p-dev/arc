@@ -27,11 +27,16 @@ import {
   readHarnessSessionEndpointAccess,
 } from "../../seat-keys/harness-session-registry.js";
 import { type AgentHarnessRow, getAgentHarness } from "../agent-harness/store.js";
-import { formatHarnessModelRef, type HarnessModelRef, harnessModelRefOf } from "./model-ref.js";
+import { formatHarnessModelRef, type HarnessModelRef, harnessModelRefOf, isHarnessModelRef } from "./model-ref.js";
 
 const log = createSubsystemLogger("harness-chat-model");
 
-export type HarnessChatModelsSource = "agent" | "arc" | "harness" | "catalogue" | "none";
+/**
+ * Where the list came from. `none`: nothing names one (an endpoint that serves nothing for the provider, a harness on
+ * its own login that reports nothing and has no catalogue rows). `unreadable`: a read failed (the agent's row, the
+ * endpoint's list), so the list is not known now. With either, no change is taken (`harnessChatModelRefusal`).
+ */
+export type HarnessChatModelsSource = "agent" | "arc" | "harness" | "catalogue" | "none" | "unreadable";
 
 export type HarnessChatModels = {
   agentId: string;
@@ -135,7 +140,8 @@ async function readSessionModels(
 
 /**
  * The chat's models, or undefined for a chat that runs on no harness. `entry` is the chat's session row, absent for
- * a new chat. Never throws: a list it cannot read is empty, with `source` `none`.
+ * a new chat. Never throws: a list it cannot read is empty, with `source` `unreadable`, and a failed read of the agent's
+ * row never falls through to a wider list than the operator's own `harness.models`.
  */
 export async function harnessChatModels(
   params: { cfg: PlayerOneConfig; sessionKey: string; entry?: SessionEntry },
@@ -146,11 +152,22 @@ export async function harnessChatModels(
   if (!agentId) {
     return undefined;
   }
-  const row = await attempt("row", agentId, () => deps.row(agentId), undefined);
+  let row: AgentHarnessRow | undefined;
+  let rowUnreadable = false;
+  try {
+    row = deps.row(agentId);
+  } catch (error) {
+    rowUnreadable = true;
+    log.warn(`evt=harness_chat_models_unreadable what=row agent=${agentId} error=${String(error)}`);
+  }
   const harness = row?.harness ?? entry?.acp?.agent;
   const definition = harnessDefinitionOf(harness);
   if (!harness || !definition) {
     return undefined;
+  }
+  if (rowUnreadable) {
+    // The operator's own list may be on the row: nothing wider stands in for it.
+    return { agentId, harness, models: [], source: "unreadable" };
   }
   const { refOf, providers, served, reported } = await readSessionModels({ cfg, sessionKey, definition }, deps);
   const pinned = refOf(entry?.acp?.runtimeOptions?.model);
@@ -169,11 +186,14 @@ export async function harnessChatModels(
     const own = pinned ?? row?.model ?? undefined;
     const fromEndpoint =
       served ??
-      (await attempt("endpoint", harness, () => deps.arcModels({ harness, cfg, ...(own ? { pinned: own } : {}) }), {
-        served: [],
-      }));
-    models = unique(servedRefs(fromEndpoint));
-    source = models.length > 0 ? "arc" : "none";
+      (await attempt<HarnessEndpointModels | undefined>(
+        "endpoint",
+        harness,
+        () => deps.arcModels({ harness, cfg, ...(own ? { pinned: own } : {}) }),
+        undefined,
+      ));
+    models = fromEndpoint ? unique(servedRefs(fromEndpoint)) : [];
+    source = !fromEndpoint ? "unreadable" : models.length > 0 ? "arc" : "none";
   } else {
     const fromHarness = unique((reported?.available ?? []).map((name) => refOf(name) ?? ""));
     models = fromHarness.length > 0 ? fromHarness : catalogueRefs(harness, providers);
@@ -190,15 +210,22 @@ export async function harnessChatModels(
 }
 
 /**
- * Why a harness chat may not change to `ref`, or undefined when it may: a model outside its list. A chat whose list
- * nothing names takes any model written as `provider/model`, and its harness or the endpoint answers for it.
+ * Why a harness chat may not change to `ref`, or undefined when it may: a ref that is no `provider/model` of a model
+ * id's shape and length, a chat whose list is empty or could not be read (nothing is taken on trust then, from the
+ * operator or an agent: an agent may name only a model of its list), or a model outside the list.
  */
 export function harnessChatModelRefusal(models: HarnessChatModels, ref: string): string | undefined {
   const name = harnessDefinitionOf(models.harness)?.displayName ?? models.harness;
-  if (!ref.includes("/")) {
+  if (!isHarnessModelRef(ref)) {
     return `Model not changed: name the model as provider/model, as ${name}'s list in this chat spells it.`;
   }
-  if (models.models.length === 0 || models.models.includes(ref)) {
+  if (models.source === "unreadable") {
+    return `Model not changed: the models this chat on ${name} can use cannot be read now. Try again in a moment.`;
+  }
+  if (models.models.length === 0) {
+    return `Model not changed: this chat on ${name} has no models to choose from now.`;
+  }
+  if (models.models.includes(ref)) {
     return undefined;
   }
   return `Model not changed: ${ref} is not one of the models this chat on ${name} can use (${models.models.join(", ")}).`;

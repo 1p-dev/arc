@@ -54,6 +54,31 @@ describe("harnessUpdateEvent", () => {
     expect((ended as { output?: string }).output).toHaveLength(HARNESS_STEP_OUTPUT_MAX_CHARS + "\n…(truncated)".length);
   });
 
+  it("masks a hostile step output in bounded time, over its head only, and still caps it", () => {
+    // Whatever the harness read (a web page, a file): BEGINs that never end once took one pass each (review L1).
+    const started = performance.now();
+    const ended = harnessUpdateEvent({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "h1",
+      status: "completed",
+      rawOutput: "-----BEGIN A-----".repeat(200_000),
+    }) as { output?: string };
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(ended.output?.length).toBeLessThanOrEqual(HARNESS_STEP_OUTPUT_MAX_CHARS + "\n…(truncated)".length);
+    expect(ended.output?.endsWith("\n…(truncated)")).toBe(true);
+  });
+
+  it("masks a PEM block that starts before the cap and ends past it whole", () => {
+    const pem = ["-----BEGIN PRIVATE KEY-----", "Q".repeat(3_000), "-----END PRIVATE KEY-----"].join("\n"); // secret-scan-ok: a fixture
+    const ended = harnessUpdateEvent({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "h2",
+      status: "completed",
+      content: [{ type: "content", content: { type: "text", text: `${"x ".repeat(3_500)}${pem}` } }],
+    }) as { output?: string };
+    expect(ended.output).not.toContain("Q".repeat(16));
+  });
+
   it("marks one of the harness's own subagents by the tool name its definition names, with its prompt as the brief", () => {
     const agent = {
       sessionUpdate: "tool_call",

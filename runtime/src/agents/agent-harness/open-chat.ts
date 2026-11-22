@@ -126,8 +126,15 @@ export async function openHarnessAgentChat(
   let model = target.row.model ?? undefined;
   if (picked) {
     const models = await (deps.models ?? harnessChatModels)({ cfg: params.cfg, sessionKey: params.sessionKey });
-    const ref = models ? harnessChatModelRef(models, picked) : picked;
-    const modelRefusal = models ? harnessChatModelRefusal(models, ref) : undefined;
+    if (!models) {
+      // Its row could not be read again: the pick is not taken on trust.
+      return {
+        kind: "refused",
+        message: `${harnessDefinition(target.harness).displayName} was not started: the models this chat can use cannot be read now. Try again in a moment.`,
+      };
+    }
+    const ref = harnessChatModelRef(models, picked);
+    const modelRefusal = harnessChatModelRefusal(models, ref);
     if (modelRefusal) {
       return { kind: "refused", message: modelRefusal };
     }
