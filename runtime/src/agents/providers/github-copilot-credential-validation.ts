@@ -30,7 +30,9 @@ export async function validateGitHubCopilotCredential(params: {
 }): Promise<{ metadata: Record<string, string> }> {
   const token = params.apiKey.trim(); // secret-scan-ok: runtime value, no literal
   if (isClassicGitHubToken(token)) {
-    throw new ProviderCredentialValidationError(`This is a classic GitHub token, which Copilot does not take. ${MAKE_ONE}`);
+    throw new ProviderCredentialValidationError(
+      `This is a classic GitHub token, which Copilot does not take. ${MAKE_ONE}`,
+    );
   }
   const fetchFn = params.fetchFn ?? fetch;
   const timeoutMs = params.timeoutMs ?? TIMEOUT_MS;
@@ -51,7 +53,9 @@ export async function validateGitHubCopilotCredential(params: {
   const models = await probeModels({ baseUrl: read.account.apiBaseUrl, token, fetchFn, timeoutMs });
   if (models !== "accepted") {
     if (models === "unavailable") {
-      throw new ProviderCredentialValidationUnavailableError("Could not reach GitHub Copilot's API to check the token.");
+      throw new ProviderCredentialValidationUnavailableError(
+        "Could not reach GitHub Copilot's API to check the token.",
+      );
     }
     throw new ProviderCredentialValidationError(
       `GitHub Copilot's API did not accept this kind of token (HTTP ${models}). ${MAKE_ONE}`,

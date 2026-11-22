@@ -13,7 +13,12 @@ function reply(status: number, body: unknown = {}) {
 }
 
 function account(extra: Record<string, unknown> = {}) {
-  return { endpoints: { api: HOST }, chat_enabled: true, quota_snapshots: { chat: { overage_permitted: false } }, ...extra };
+  return {
+    endpoints: { api: HOST },
+    chat_enabled: true,
+    quota_snapshots: { chat: { overage_permitted: false } },
+    ...extra,
+  };
 }
 
 function github(routes: { account?: Response; models?: Response }) {
@@ -35,11 +40,16 @@ describe("validateGitHubCopilotCredential", () => {
       metadata: { paidExtra: "off" },
     });
     const modelsCall = fetchFn.mock.calls.find(([url]) => url === `${HOST}/models`) as unknown as [string, RequestInit];
-    expect(modelsCall[1].headers).toMatchObject({ Authorization: `Bearer ${TOKEN}`, "Copilot-Integration-Id": "copilot-sdk" });
+    expect(modelsCall[1].headers).toMatchObject({
+      Authorization: `Bearer ${TOKEN}`,
+      "Copilot-Integration-Id": "copilot-sdk",
+    });
   });
 
   it("answers paid extra on when GitHub says usage past the allowance bills", async () => {
-    const fetchFn = github({ account: reply(200, account({ quota_snapshots: { chat: { overage_permitted: true } } })) });
+    const fetchFn = github({
+      account: reply(200, account({ quota_snapshots: { chat: { overage_permitted: true } } })),
+    });
     await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
       metadata: { paidExtra: "on" },
     });

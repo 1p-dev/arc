@@ -3,7 +3,9 @@ import { copilotApiOrigin, isClassicGitHubToken, parseCopilotAccount } from "./g
 
 describe("copilotApiOrigin", () => {
   it("takes GitHub's Copilot hosts over https, and an enterprise's copilot-api host", () => {
-    expect(copilotApiOrigin("https://api.individual.githubcopilot.com")).toBe("https://api.individual.githubcopilot.com");
+    expect(copilotApiOrigin("https://api.individual.githubcopilot.com")).toBe(
+      "https://api.individual.githubcopilot.com",
+    );
     expect(copilotApiOrigin("https://API.Business.GitHubCopilot.com/")).toBe("https://api.business.githubcopilot.com");
     expect(copilotApiOrigin("https://copilot-api.acme.ghe.com")).toBe("https://copilot-api.acme.ghe.com");
   });

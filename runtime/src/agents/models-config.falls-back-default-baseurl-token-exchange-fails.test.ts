@@ -9,7 +9,6 @@ process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { COPILOT_DEFAULT_API_BASE_URL as DEFAULT_COPILOT_API_BASE_URL } from "./providers/github-copilot-api.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import {
   installModelsConfigTestHooks,
@@ -19,6 +18,7 @@ import {
   withModelsTempHome as withTempHome,
 } from "./models-config.e2e-harness.js";
 import { ensurePlayerOneModelsJson } from "./models-config.js";
+import { COPILOT_DEFAULT_API_BASE_URL as DEFAULT_COPILOT_API_BASE_URL } from "./providers/github-copilot-api.js";
 
 installModelsConfigTestHooks({ restoreFetch: true });
 

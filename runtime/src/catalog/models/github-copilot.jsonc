@@ -437,11 +437,12 @@
     // GPT-4.1 on Copilot: in the API's model list with no token price (0 credits) and no plan restriction, and the one
     // model a Copilot Free account answered through the API on 22 Nov 2026 (chat completions with a fine-grained token:
     // a reply; every other row answered model_not_supported, since Free gets its other models through auto selection
-    // in GitHub's own clients only). A 128K window with a 64K prompt and a 16K output (the list's limits). No family:
-    // no current source gives it global grades. Not a reasoning model, so it takes no effort.
+    // in GitHub's own clients only). A 128K window with a 64K prompt and a 16K output (the list's limits). Its family
+    // has no global grades: no current source gives them. Not a reasoning model, so it takes no effort.
     {
       "id": "gpt-4.1",
       "name": "GPT-4.1",
+      "family": "gpt-4.1",
       "api": "openai-completions",
       "reasoning": false,
       "input": ["text", "image"],
