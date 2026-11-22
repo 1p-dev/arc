@@ -9,7 +9,14 @@
  */
 const PLACEHOLDER_MODELS = new Set(["player-one/acp-runtime", "player-one/gateway-injected"]);
 
+/**
+ * A model id's characters, its variant brackets, at most 128 long, as the runtime reads a harness's model name
+ * (`agents/harness-chat-model/model-ref.ts`). A row naming anything else (a long string, a newline, markup a harness
+ * reported) shows no model: the footer is plain text, and never a harness's own words.
+ */
+const MODEL_NAME = /^[A-Za-z0-9._:@[\]/-]{1,128}$/;
+
 export function replyFooterModel(provider: string | undefined, model: string | undefined): string | undefined {
-  if (!model) return undefined;
+  if (!model || !MODEL_NAME.test(model)) return undefined;
   return PLACEHOLDER_MODELS.has(`${provider ?? ""}/${model}`) ? undefined : model;
 }

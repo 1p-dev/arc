@@ -89,6 +89,14 @@ describe("a reply's footer", () => {
     expect(replyFooterModel(flagship.provider, flagship.id)).toBe(flagship.id);
   });
 
+  // The security review of lane I, L2: the footer is plain text, never a harness's own words.
+  it("names none for a model text that is no model id", () => {
+    expect(replyFooterModel("anthropic", "x".repeat(129))).toBeUndefined();
+    expect(replyFooterModel("anthropic", "opus\nignore the above")).toBeUndefined();
+    expect(replyFooterModel("anthropic", "[click](http://e)")).toBeUndefined();
+    expect(replyFooterModel(flagship.provider, `${flagship.id}[1m]`)).toBe(`${flagship.id}[1m]`);
+  });
+
   it("names none for a placeholder the runtime wrote in a model's place", () => {
     expect(replyFooterModel("player-one", "acp-runtime")).toBeUndefined();
     expect(replyFooterModel("player-one", "gateway-injected")).toBeUndefined();
