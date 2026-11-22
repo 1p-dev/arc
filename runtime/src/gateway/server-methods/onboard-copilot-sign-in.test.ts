@@ -35,7 +35,12 @@ describe("onboard.oauth.start for github-copilot", () => {
   it("answers the code and GitHub's page as a device sign-in", async () => {
     mocks.start.mockResolvedValue({ ok: true, signIn: VIEW });
     const respond = vi.fn();
-    await startCopilotDeviceSignIn({ profileId: undefined, respond, log: undefined as never, onAccountChanged: () => {} });
+    await startCopilotDeviceSignIn({
+      profileId: undefined,
+      respond,
+      log: undefined as never,
+      onAccountChanged: () => {},
+    });
     expect(respond).toHaveBeenCalledWith(true, {
       authUrl: "https://github.com/login/device",
       sessionId: "boot.1.uuid",
@@ -55,15 +60,27 @@ describe("onboard.oauth.start for github-copilot", () => {
       [42, undefined],
     ] as const) {
       mocks.start.mockClear();
-      await startCopilotDeviceSignIn({ profileId, respond: vi.fn(), log: undefined as never, onAccountChanged: () => {} });
-      expect((mocks.start.mock.calls[0]?.[0] as { originProfileId?: string } | undefined)?.originProfileId).toBe(origin);
+      await startCopilotDeviceSignIn({
+        profileId,
+        respond: vi.fn(),
+        log: undefined as never,
+        onAccountChanged: () => {},
+      });
+      expect((mocks.start.mock.calls[0]?.[0] as { originProfileId?: string } | undefined)?.originProfileId).toBe(
+        origin,
+      );
     }
   });
 
   it("answers a start the runtime refused as a failed start, in its words", async () => {
     mocks.start.mockResolvedValue({ ok: false, error: "Sign-ins with GitHub are already waiting." });
     const respond = vi.fn();
-    await startCopilotDeviceSignIn({ profileId: undefined, respond, log: undefined as never, onAccountChanged: () => {} });
+    await startCopilotDeviceSignIn({
+      profileId: undefined,
+      respond,
+      log: undefined as never,
+      onAccountChanged: () => {},
+    });
     expect(respond).toHaveBeenCalledWith(false, undefined, {
       code: "onboard_oauth_failed",
       message: "Sign-ins with GitHub are already waiting.",
@@ -86,7 +103,11 @@ describe("onboard.oauth.status", () => {
     for (const params of [{ sessionId: "someone-elses" }, {}, { sessionId: 7 }, undefined, { sessionId: "" }]) {
       const respond = vi.fn();
       readCopilotDeviceSignIn(params, respond);
-      expect(respond).toHaveBeenCalledWith(false, undefined, expect.objectContaining({ details: { reason: "session_expired" } }));
+      expect(respond).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({ details: { reason: "session_expired" } }),
+      );
     }
   });
 });

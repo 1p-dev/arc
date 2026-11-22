@@ -96,7 +96,10 @@ describe("a GitHub Copilot sign-in", () => {
     await h.tick();
     expect(h.complete).toHaveBeenCalledOnce();
     expect(h.complete.mock.calls[0]?.[0]).toMatchObject({ tokens: TOKENS });
-    expect(copilotSignInStatus(started.signIn.sessionId)).toMatchObject({ status: "done", profileId: "github-copilot:octo" });
+    expect(copilotSignInStatus(started.signIn.sessionId)).toMatchObject({
+      status: "done",
+      profileId: "github-copilot:octo",
+    });
     expect(h.scheduled).toHaveLength(0);
   });
 
@@ -228,7 +231,10 @@ describe("a GitHub Copilot sign-in", () => {
 
   it("refuses to start when GitHub gives no code, and keeps nothing", async () => {
     const h = harness([]);
-    h.deps.requestCode = vi.fn(async () => ({ ok: false as const, message: "GitHub did not start a sign-in (HTTP 503)" }));
+    h.deps.requestCode = vi.fn(async () => ({
+      ok: false as const,
+      message: "GitHub did not start a sign-in (HTTP 503)",
+    }));
     const result = await startCopilotSignIn({ deps: h.deps });
     expect(result).toEqual({
       ok: false,

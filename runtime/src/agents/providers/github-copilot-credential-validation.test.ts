@@ -55,7 +55,10 @@ describe("validateGitHubCopilotCredential", () => {
     const fetchFn = github({
       account: reply(200, account({ quota_snapshots: { chat: { overage_permitted: true } } })),
     });
-    expect((await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).metadata).toEqual({ paidExtra: "on", copilotModels: "" });
+    expect((await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).metadata).toEqual({
+      paidExtra: "on",
+      copilotModels: "",
+    });
   });
 
   // Frank's live bug, 22 Nov 2026: the account's served models are stored as it is connected, so the picker and
@@ -74,7 +77,10 @@ describe("validateGitHubCopilotCredential", () => {
       account: reply(200, account({ access_type_sku: "free_limited_copilot" })),
       models: reply(200, freeList),
     });
-    expect((await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).metadata).toEqual({ paidExtra: "off", copilotModels: "gpt-4.1,gpt-4.1-2025-04-14" });
+    expect((await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).metadata).toEqual({
+      paidExtra: "off",
+      copilotModels: "gpt-4.1,gpt-4.1-2025-04-14",
+    });
   });
 
   it("stores no models answer when the list carries no billing to apply Free's rule to, and still connects", async () => {

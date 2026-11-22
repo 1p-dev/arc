@@ -72,7 +72,9 @@ function isUserCode(value: unknown): value is string {
 }
 
 /** Asks GitHub for a device code for Arc's app. Never throws. */
-export async function requestCopilotDeviceCode(deps: { fetchFn?: typeof fetch } = {}): Promise<CopilotDeviceCodeRequest> {
+export async function requestCopilotDeviceCode(
+  deps: { fetchFn?: typeof fetch } = {},
+): Promise<CopilotDeviceCodeRequest> {
   const answer = await postForm(GITHUB_DEVICE_CODE_URL, { client_id: COPILOT_OAUTH_CLIENT_ID }, deps.fetchFn ?? fetch);
   if ("error" in answer) {
     return { ok: false, message: `GitHub could not be reached (${answer.error})` };
@@ -90,7 +92,8 @@ export async function requestCopilotDeviceCode(deps: { fetchFn?: typeof fetch } 
   if (verificationUri !== GITHUB_DEVICE_VERIFICATION_URL) {
     return { ok: false, message: "GitHub's answer named a page other than github.com/login/device" };
   }
-  const expiresIn = typeof body.expires_in === "number" && body.expires_in > 0 ? body.expires_in * 1000 : MAX_EXPIRES_MS;
+  const expiresIn =
+    typeof body.expires_in === "number" && body.expires_in > 0 ? body.expires_in * 1000 : MAX_EXPIRES_MS;
   const interval = typeof body.interval === "number" && body.interval > 0 ? body.interval * 1000 : MIN_INTERVAL_MS;
   return {
     ok: true,

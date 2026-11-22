@@ -48,7 +48,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.validate.mockResolvedValue({
     metadata: { paidExtra: "off", [COPILOT_MODELS_METADATA_KEY]: "gpt-4.1" },
-    account: { apiBaseUrl: "https://api.individual.githubcopilot.com", chatEnabled: true, paidExtra: false, sku: "free_limited_copilot", login: "octocat", userId: "583231" },
+    account: {
+      apiBaseUrl: "https://api.individual.githubcopilot.com",
+      chatEnabled: true,
+      paidExtra: false,
+      sku: "free_limited_copilot",
+      login: "octocat",
+      userId: "583231",
+    },
   });
   mocks.upsert.mockResolvedValue({ profileId: "github-copilot:octocat", created: true, store: { profiles: {} } });
 });
@@ -84,7 +91,10 @@ describe("completeCopilotSignIn", () => {
       facts: { paidExtra: "off", [COPILOT_MODELS_METADATA_KEY]: "gpt-4.1" },
     });
 
-    mocks.validate.mockResolvedValueOnce({ metadata: { paidExtra: "on" }, account: { apiBaseUrl: "x", chatEnabled: true, paidExtra: true } });
+    mocks.validate.mockResolvedValueOnce({
+      metadata: { paidExtra: "on" },
+      account: { apiBaseUrl: "x", chatEnabled: true, paidExtra: true },
+    });
     await completeCopilotSignIn({ tokens: TOKENS, stateDir: "/state" });
     const facts = mocks.recordFacts.mock.calls[1]?.[0].facts;
     expect(facts).toEqual({ paidExtra: "on", [COPILOT_MODELS_METADATA_KEY]: undefined });
@@ -108,7 +118,11 @@ describe("completeCopilotSignIn", () => {
       new ProviderCredentialValidationError("This GitHub account has no Copilot plan with chat."),
     );
     const result = await completeCopilotSignIn({ tokens: TOKENS, stateDir: "/state" });
-    expect(result).toMatchObject({ ok: false, code: "exchange_rejected", error: "This GitHub account has no Copilot plan with chat." });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "exchange_rejected",
+      error: "This GitHub account has no Copilot plan with chat.",
+    });
     expect(mocks.upsert).not.toHaveBeenCalled();
     expect(mocks.patchConfig).not.toHaveBeenCalled();
   });

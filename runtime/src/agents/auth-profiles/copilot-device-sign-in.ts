@@ -46,7 +46,11 @@ export type CopilotSignInDeps = {
   requestCode: () => Promise<CopilotDeviceCodeRequest>;
   poll: (deviceCode: string) => Promise<CopilotDeviceTokenPoll>;
   /** Proves the token with GitHub Copilot and stores the account; the sign-in's outcome. */
-  complete: (params: { tokens: CopilotUserTokens; originProfileId?: string; log?: Logger }) => Promise<OAuthConnectResult>; // secret-scan-ok: runtime value, no literal
+  complete: (params: {
+    tokens: CopilotUserTokens; // secret-scan-ok: a type, no value
+    originProfileId?: string;
+    log?: Logger;
+  }) => Promise<OAuthConnectResult>;
   now: () => number;
   schedule: (run: () => void, ms: number) => void;
 };
@@ -98,13 +102,28 @@ function finish(
   }
 }
 
+const EXPIRED_WORDS = "The code expired before it was entered on GitHub. Start the sign-in again.";
+
+/** What a person is told about a sign-in GitHub ended without tokens. */
+function endedWords(status: "denied" | "expired" | "failed", code: string): string {
+  if (status === "denied") {
+    return "The sign-in was declined on GitHub.";
+  }
+  if (status === "expired") {
+    return EXPIRED_WORDS;
+  }
+  return code === "no_refresh_token"
+    ? "GitHub gave a sign-in that Arc cannot renew, so it was not kept. Connect with a GitHub token instead."
+    : `GitHub did not finish the sign-in (${code}). Start it again.`;
+}
+
 async function step(sessionId: string, deps: CopilotSignInDeps, log?: Logger): Promise<void> {
   const session = sessions.get(sessionId);
   if (!session || session.status !== "pending" || session.polling) {
     return;
   }
   if (deps.now() >= session.expiresAt) {
-    finish(session, "expired", deps.now(), { error: "The code expired before it was entered on GitHub. Start the sign-in again." });
+    finish(session, "expired", deps.now(), { error: EXPIRED_WORDS });
     return;
   }
   session.polling = true;
@@ -117,21 +136,8 @@ async function step(sessionId: string, deps: CopilotSignInDeps, log?: Logger): P
       deps.schedule(() => void step(sessionId, deps, log), session.intervalMs);
       return;
     }
-    if (answer.status === "denied") {
-      finish(session, "denied", deps.now(), { error: "The sign-in was declined on GitHub." });
-      return;
-    }
-    if (answer.status === "expired") {
-      finish(session, "expired", deps.now(), { error: "The code expired before it was entered on GitHub. Start the sign-in again." });
-      return;
-    }
-    if (answer.status === "failed") {
-      finish(session, "failed", deps.now(), {
-        error:
-          answer.code === "no_refresh_token"
-            ? "GitHub gave a sign-in that Arc cannot renew, so it was not kept. Connect with a GitHub token instead."
-            : `GitHub did not finish the sign-in (${answer.code}). Start it again.`,
-      });
+    if (answer.status !== "done") {
+      finish(session, answer.status, deps.now(), { error: endedWords(answer.status, answer.code) });
       return;
     }
     const result = await deps.complete({
@@ -142,10 +148,15 @@ async function step(sessionId: string, deps: CopilotSignInDeps, log?: Logger): P
     if (result.ok) {
       finish(session, "done", deps.now(), { profileId: result.profileId });
     } else {
-      finish(session, "failed", deps.now(), { error: result.error, ...(result.wroteProfileId ? { profileId: result.wroteProfileId } : {}) });
+      finish(session, "failed", deps.now(), {
+        error: result.error,
+        ...(result.wroteProfileId ? { profileId: result.wroteProfileId } : {}),
+      });
     }
   } catch {
-    finish(session, "failed", deps.now(), { error: "Arc hit an internal error finishing the sign-in. Start it again." });
+    finish(session, "failed", deps.now(), {
+      error: "Arc hit an internal error finishing the sign-in. Start it again.",
+    });
   } finally {
     session.polling = false;
   }
@@ -167,7 +178,8 @@ export async function startCopilotSignIn(params: {
   if (pending + starting.size >= MAX_PENDING_COPILOT_SIGN_INS) {
     return {
       ok: false,
-      error: "Sign-ins with GitHub are already waiting for a code to be entered: finish one, or wait for them to expire.",
+      error:
+        "Sign-ins with GitHub are already waiting for a code to be entered: finish one, or wait for them to expire.",
     };
   }
   const sessionId = newOAuthSessionId(now);

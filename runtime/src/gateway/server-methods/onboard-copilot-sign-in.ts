@@ -1,9 +1,9 @@
+import { completeCopilotSignIn } from "../../agents/auth-profiles/copilot-device-sign-in-store.js";
 import {
   copilotSignInStatus,
   liveCopilotSignInDeps,
   startCopilotSignIn,
 } from "../../agents/auth-profiles/copilot-device-sign-in.js";
-import { completeCopilotSignIn } from "../../agents/auth-profiles/copilot-device-sign-in-store.js";
 import { recordOAuthConnectStart } from "../../agents/auth-profiles/oauth-connect-trail.js";
 import { GITHUB_COPILOT_PROVIDER_ID } from "../../agents/providers/github-copilot-api.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";

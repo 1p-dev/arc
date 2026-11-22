@@ -83,7 +83,9 @@ describe("requestCopilotDeviceCode", () => {
   });
 
   it("holds the interval between five seconds and a minute, and a code to fifteen minutes", async () => {
-    const fast = await requestCopilotDeviceCode({ fetchFn: answer(200, { ...goodCode, interval: 0.01, expires_in: 86_400 }) });
+    const fast = await requestCopilotDeviceCode({
+      fetchFn: answer(200, { ...goodCode, interval: 0.01, expires_in: 86_400 }),
+    });
     expect(fast.ok && fast.code).toMatchObject({ intervalMs: 5_000, expiresInMs: 900_000 });
     const slow = await requestCopilotDeviceCode({ fetchFn: answer(200, { ...goodCode, interval: 3_600 }) });
     expect(slow.ok && slow.code).toMatchObject({ intervalMs: 60_000 });

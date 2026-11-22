@@ -105,8 +105,9 @@ describe("refreshCopilotUserToken", () => {
 
 describe("refreshGitHubCopilotTokens", () => {
   it("refreshes a sign-in made with Arc's app at GitHub's token endpoint", async () => {
-    const fetchFn = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>
-      jsonResponse(200, { access_token: "ghu_new", refresh_token: "ghr_new", expires_in: 28_800 }), // secret-scan-ok: synthetic token
+    const fetchFn = vi.fn(
+      async (_input: string | URL | Request, _init?: RequestInit) =>
+        jsonResponse(200, { access_token: "ghu_new", refresh_token: "ghr_new", expires_in: 28_800 }), // secret-scan-ok: synthetic token
     );
     await refreshGitHubCopilotTokens({ credential: signIn, fetchFn: fetchFn as never });
     expect(textFromUnknown(fetchFn.mock.calls[0]?.[0])).toBe(GITHUB_OAUTH_TOKEN_URL);
@@ -114,8 +115,12 @@ describe("refreshGitHubCopilotTokens", () => {
 
   it("keeps the token exchange for a Copilot sign-in made with any other app, or with none named", async () => {
     for (const clientId of [undefined, "Iv1.b507a08c87ecfe98", `${COPILOT_OAUTH_CLIENT_ID} `]) {
-      const fetchFn = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>
-        jsonResponse(200, { token: "tid=new;proxy-ep=proxy.individual.githubcopilot.com;", expires_at: 1_800_000_000 }), // secret-scan-ok: synthetic token
+      const fetchFn = vi.fn(
+        async (_input: string | URL | Request, _init?: RequestInit) =>
+          jsonResponse(200, {
+            token: "tid=new;proxy-ep=proxy.individual.githubcopilot.com;", // secret-scan-ok: synthetic token
+            expires_at: 1_800_000_000,
+          }),
       );
       const { clientId: _arc, ...unnamed } = signIn;
       const credential: ResolvedOAuthCredential = clientId === undefined ? unnamed : { ...unnamed, clientId }; // secret-scan-ok: synthetic credential

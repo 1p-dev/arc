@@ -24,6 +24,14 @@ function context(answers: Record<string, unknown>): SignInContext & { request: R
   return { accountsPage: "/admin/accounts", withGateway: async (run) => await run(client), request };
 }
 
+/** A text field of a tool answer, or "" when it has none. */
+function textOf(result: unknown, field: "note" | "message"): string {
+  const value = (result as Record<string, unknown>)[field];
+  return typeof value === "string" ? value : "";
+}
+const noteOf = (result: unknown) => textOf(result, "note");
+const messageOf = (result: unknown) => textOf(result, "message");
+
 const STARTED = {
   authUrl: "https://github.com/login/device",
   sessionId: "boot.1.uuid",
@@ -44,7 +52,7 @@ describe("providers action=sign_in", () => {
       url: "https://github.com/login/device",
       expiresAt: new Date(STARTED.expiresAt).toISOString(),
     });
-    expect((result as { note: string }).note).toContain("Never ask for their GitHub password or a token");
+    expect(noteOf(result)).toContain("Never ask for their GitHub password or a token");
   });
 
   it("signs a Copilot account back in, and refuses an account of another provider", async () => {
@@ -64,13 +72,15 @@ describe("providers action=sign_in", () => {
       const ctx = context({ "onboard.oauth.start": STARTED });
       const result = await executeSignIn({ provider }, ctx);
       expect(result).toMatchObject({ status: "error", error: "not_supported" });
-      expect((result as { message: string }).message).toContain("/admin/accounts");
+      expect(messageOf(result)).toContain("/admin/accounts");
       expect(ctx.request).not.toHaveBeenCalled();
     }
   });
 
   it("passes on the runtime's refusal in its own words", async () => {
-    const ctx = context({ "onboard.oauth.start": new Error("Sign-ins with GitHub are already waiting for a code to be entered") });
+    const ctx = context({
+      "onboard.oauth.start": new Error("Sign-ins with GitHub are already waiting for a code to be entered"),
+    });
     expect(await executeSignIn({ provider: "github-copilot" }, ctx)).toMatchObject({
       status: "error",
       error: "sign_in_failed",
@@ -108,8 +118,8 @@ describe("providers action=sign_in_status", () => {
     const result = await executeSignInStatus({ signInId: "boot.1.uuid" }, ctx);
     expect(ctx.request).toHaveBeenCalledWith("providers.usedFor", { profileId: "github-copilot:octocat" });
     expect(result).toMatchObject({ status: "ok", signIn: "done", profileId: "github-copilot:octocat" });
-    expect((result as { note: string }).note).toContain("Describing images");
-    expect((result as { note: string }).note).toContain("providers(action=use_for)");
+    expect(noteOf(result)).toContain("Describing images");
+    expect(noteOf(result)).toContain("providers(action=use_for)");
   });
 
   it("says how a sign-in ended without an account, in the runtime's words", async () => {
@@ -118,13 +128,16 @@ describe("providers action=sign_in_status", () => {
     });
     const result = await executeSignInStatus({ signInId: "boot.1.uuid" }, ctx);
     expect(result).toMatchObject({ status: "ok", signIn: "denied" });
-    expect((result as { note: string }).note).toContain("The sign-in was declined on GitHub.");
+    expect(noteOf(result)).toContain("The sign-in was declined on GitHub.");
   });
 
   it("needs an id, and reports one the runtime does not hold", async () => {
     const ctx = context({ "onboard.oauth.status": new Error("No sign-in with that id is waiting here") });
     expect(await executeSignInStatus({}, ctx)).toMatchObject({ status: "error", error: "invalid_params" });
     expect(ctx.request).not.toHaveBeenCalled();
-    expect(await executeSignInStatus({ signInId: "made-up" }, ctx)).toMatchObject({ status: "error", error: "not_found" });
+    expect(await executeSignInStatus({ signInId: "made-up" }, ctx)).toMatchObject({
+      status: "error",
+      error: "not_found",
+    });
   });
 });
