@@ -33,6 +33,13 @@ export const COPILOT_REQUEST_HEADERS: Readonly<Record<string, string>> = Object.
  */
 export const COPILOT_MODELS_METADATA_KEY = "copilotModels";
 
+/**
+ * Arc's GitHub OAuth App ("Arc", registered under the 1p-dev organisation on 22 Nov 2026: device flow on, user access
+ * tokens that expire, no client secret), whose sign-in "Sign in with GitHub" runs (`github-copilot-device-flow.ts`).
+ * A client id is public: it names the app on GitHub's consent page and in the device flow, and proves nothing.
+ */
+export const COPILOT_OAUTH_CLIENT_ID = "Ov23liQmJkaAQb8Npr01";
+
 /** Where a person makes the token: a fine-grained token with the "Copilot Requests" permission. */
 export const COPILOT_TOKEN_PAGE_URL = "https://github.com/settings/personal-access-tokens/new";
 
@@ -49,6 +56,9 @@ export type CopilotAccount = {
   paidExtra: boolean;
   /** GitHub's name for its plan (`free_limited_copilot`, ...), for messages only. */
   sku?: string;
+  /** The GitHub account's login and numeric id, naming the account a sign-in is for. */
+  login?: string;
+  userId?: string;
 };
 
 /**
@@ -101,7 +111,16 @@ export function parseCopilotAccount(raw: unknown): CopilotAccount | undefined {
   }
   const paidExtra = drawsPaidExtra(body.quota_snapshots);
   const sku = typeof body.access_type_sku === "string" ? body.access_type_sku : undefined;
-  return { apiBaseUrl, chatEnabled: body.chat_enabled === true, paidExtra, ...(sku ? { sku } : {}) };
+  const login = typeof body.login === "string" && /^[A-Za-z0-9-]{1,39}$/u.test(body.login) ? body.login : undefined;
+  const userId = typeof body.id === "number" && Number.isSafeInteger(body.id) ? String(body.id) : undefined;
+  return {
+    apiBaseUrl,
+    chatEnabled: body.chat_enabled === true,
+    paidExtra,
+    ...(sku ? { sku } : {}),
+    ...(login ? { login } : {}),
+    ...(userId ? { userId } : {}),
+  };
 }
 
 export type CopilotAccountRead =

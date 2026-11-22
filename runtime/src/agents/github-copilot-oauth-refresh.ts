@@ -1,5 +1,6 @@
 import type { OAuthRefreshUpdate } from "./auth-profiles/profiles.js";
 import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
+import { isArcCopilotSignIn, refreshCopilotUserToken } from "./github-copilot-user-token-refresh.js";
 import {
   bufferedExpiry,
   isDeadRefreshCredential,
@@ -64,6 +65,10 @@ export async function refreshGitHubCopilotTokens(params: {
   now?: () => number;
   signal?: AbortSignal;
 }): Promise<OAuthRefreshUpdate> {
+  // A sign-in with Arc's own OAuth App refreshes at GitHub's token endpoint, rotating, with no Copilot token exchange.
+  if (isArcCopilotSignIn(params.credential)) {
+    return await refreshCopilotUserToken(params);
+  }
   // It goes in the Authorization header, so it must be header-safe first.
   const githubToken = requireHeaderSafeRefreshToken(params.credential, LABEL); // secret-scan-ok: runtime value
   const domain = copilotEnterpriseDomain(params.credential.enterpriseUrl) ?? DEFAULT_DOMAIN;
