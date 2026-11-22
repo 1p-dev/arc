@@ -174,7 +174,12 @@ describe("a harness agent on Arc's account", () => {
         served: [],
         listed: [],
         addable: [
-          { profileId: "github-copilot:default", provider: "github-copilot", bills: "Plan, can cost extra", canBill: true },
+          {
+            profileId: "github-copilot:default",
+            provider: "github-copilot",
+            bills: "Plan, can cost extra",
+            canBill: true,
+          },
         ],
       },
     });

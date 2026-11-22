@@ -198,7 +198,12 @@ describe("a harness with no sign-in of its own", () => {
       accounts: [
         {
           profileId: "google:default",
-          yes: { at: NOW, via: "card" as const, phrase: "pay_per_use" as const, ...(fingerprint ? { fingerprint } : {}) },
+          yes: {
+            at: NOW,
+            via: "card" as const,
+            phrase: "pay_per_use" as const,
+            ...(fingerprint ? { fingerprint } : {}),
+          },
         },
       ],
     };
