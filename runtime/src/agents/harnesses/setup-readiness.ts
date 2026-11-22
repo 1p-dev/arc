@@ -75,6 +75,18 @@ function cliCheck(harness: HarnessDefinition, cli: HarnessCliState): HarnessSetu
       says: `${harness.displayName}'s sessions run the copy its adapter fetches, so its CLI is not needed${cli.path ? ` (one is at ${cli.path})` : ""}.`,
     };
   }
+  if ("held" in cli && cli.held === "not-pinned") {
+    // No retry changes this, so the fix never says to run setup again (re-review of lane R, 2).
+    return {
+      id: "cli",
+      ok: false,
+      says: `${harness.install.binary} is not installed, and Arc installs it only at a version its definition pins, which ${harness.displayName}'s does not.`,
+      fix: {
+        by: "agent",
+        step: `Its version is not pinned in Arc, so Arc does not install it: the ${harness.setupSkill} skill says how to install it by hand.`,
+      },
+    };
+  }
   if ("held" in cli) {
     return {
       id: "cli",

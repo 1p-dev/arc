@@ -8,7 +8,15 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { HARNESS_IDS, HARNESSES, type HarnessDefinition } from "../../canon/harnesses/index.js";
-import { harnessNpmEnv, harnessNpmInstallArgs, npmErrorCode, runHarnessNpmInstall } from "./cli-install-npm.js";
+import {
+  HARNESS_NPM_REGISTRY,
+  harnessNpmCommand,
+  harnessNpmConfigArgs,
+  harnessNpmEnv,
+  harnessNpmInstallArgs,
+  npmErrorCode,
+  runHarnessNpmInstall,
+} from "./cli-install-npm.js";
 import {
   createHarnessCliInstaller,
   HARNESS_CLI_RETRY_AFTER_MS,
@@ -54,15 +62,22 @@ describe("which harnesses need their CLI for a session", () => {
 });
 
 describe("the install's command line and environment", () => {
-  it("installs the exact pinned version, with no scripts, from the public registry, reading no npm config file", () => {
+  it("installs the exact pinned version, with no scripts, from the public registry", () => {
     const args = harnessNpmInstallArgs("@moonshot-ai/kimi-code@2.7.2", "/state/tools/npm");
     expect(args.slice(0, 3)).toEqual(["install", "--global", "@moonshot-ai/kimi-code@2.7.2"]);
     const flag = (name: string) => args[args.indexOf(name) + 1];
     expect(args).toContain("--ignore-scripts");
     expect(flag("--registry")).toBe("https://registry.npmjs.org/");
-    expect(flag("--userconfig")).toBe("/dev/null");
-    expect(flag("--globalconfig")).toBe("/dev/null");
     expect(flag("--prefix")).toBe("/state/tools/npm");
+  });
+
+  // npm refuses one file for both ("double-loading config "/dev/null" as "global", previously loaded as "user""),
+  // seen on a bare-metal host on 22 Nov 2026, so the two config flags name two files of Arc's.
+  it("points npm's user and global config at two different files of Arc's", () => {
+    const args = harnessNpmConfigArgs("/tmp/arc-npm-config");
+    const flag = (name: string) => args[args.indexOf(name) + 1];
+    expect(flag("--userconfig")).toBe("/tmp/arc-npm-config/user-npmrc");
+    expect(flag("--globalconfig")).toBe("/tmp/arc-npm-config/global-npmrc");
   });
 
   it("carries no credential of the gateway's and no npm setting an agent could have set, only the shared cache", () => {
@@ -91,19 +106,85 @@ describe("the install's command line and environment", () => {
 });
 
 // A real process standing in for npm: what reaches it, what comes back, and what a deadline leaves behind.
+// Re-review of lane R, 1 and 4: npm is the copy beside the Node running Arc, run by that Node, never a name on the PATH.
+describe("which npm runs", () => {
+  const present = (files: string[]) => (file: string) => files.includes(file);
+
+  it("is the npm CLI beside the Node running Arc, run by that Node, on POSIX", () => {
+    const npm = harnessNpmCommand({
+      execPath: "/usr/local/bin/node",
+      platform: "linux",
+      exists: present(["/usr/local/lib/node_modules/npm/bin/npm-cli.js"]),
+    });
+    expect(npm).toEqual({ file: "/usr/local/bin/node", args: ["/usr/local/lib/node_modules/npm/bin/npm-cli.js"] });
+  });
+
+  it("is the same on Windows, by Node itself rather than a .cmd shim through a shell", () => {
+    const npm = harnessNpmCommand({
+      execPath: "C:\\Program Files\\nodejs\\node.exe",
+      platform: "win32",
+      exists: present(["C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js"]),
+    });
+    expect(npm).toEqual({
+      file: "C:\\Program Files\\nodejs\\node.exe",
+      args: ["C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js"],
+    });
+  });
+
+  it("is none when no npm ships beside Node, and then nothing runs", async () => {
+    expect(harnessNpmCommand({ execPath: "/opt/node/bin/node", platform: "linux", exists: () => false })).toBeNull();
+    expect(await runHarnessNpmInstall(["install"], 1_000, { npm: null })).toEqual({
+      code: null,
+      timedOut: false,
+      missing: true,
+    });
+  });
+
+  it.skipIf(process.platform !== "linux" || harnessNpmCommand() === null)(
+    "never runs an npm an agent put on the PATH, and the real one takes the config files it is given",
+    async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "path-npm-"));
+      try {
+        fs.writeFileSync(path.join(dir, "npm"), `#!/bin/sh\ntouch "${dir}/ran"\n`, { mode: 0o755 });
+        const env = harnessNpmEnv({ PATH: `${dir}:/usr/bin:/bin`, HOME: dir });
+        // The real npm, with the config flags the install adds: it accepts them (one file for both it refuses).
+        const run = await runHarnessNpmInstall(
+          ["config", "get", "registry", "--registry", HARNESS_NPM_REGISTRY],
+          60_000,
+          {
+            env,
+          },
+        );
+        expect(run).toMatchObject({ code: 0, timedOut: false });
+        expect(fs.existsSync(path.join(dir, "ran"))).toBe(false);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
 describe.skipIf(process.platform !== "linux")("running npm", () => {
-  function fakeNpm(script: string): { dir: string; env: Record<string, string> } {
+  function fakeNpm(script: string): {
+    dir: string;
+    env: Record<string, string>;
+    npm: { file: string; args: string[] };
+  } {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-npm-"));
     fs.writeFileSync(path.join(dir, "npm"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
-    return { dir, env: harnessNpmEnv({ PATH: `${dir}:/usr/bin:/bin`, PLAYER_ONE_GATEWAY_TOKEN: TOKEN }) };
+    return {
+      dir,
+      env: harnessNpmEnv({ PATH: "/usr/bin:/bin", PLAYER_ONE_GATEWAY_TOKEN: TOKEN }),
+      npm: { file: "/bin/sh", args: [path.join(dir, "npm")] },
+    };
   }
 
   it("gives npm no gateway token, and brings back only npm's error code from what it printed", async () => {
-    const { dir, env } = fakeNpm(
+    const { dir, env, npm } = fakeNpm(
       `env > "$(dirname "$0")/seen-env"; echo "PLAYER_ONE_GATEWAY_TOKEN=$PLAYER_ONE_GATEWAY_TOKEN" >&2; echo "npm error code E404" >&2; exit 1`,
     );
     try {
-      const run = await runHarnessNpmInstall(["install"], 10_000, env);
+      const run = await runHarnessNpmInstall(["install"], 10_000, { env, npm });
       expect(run).toEqual({ code: 1, errorCode: "E404", timedOut: false });
       expect(fs.readFileSync(path.join(dir, "seen-env"), "utf8")).not.toContain(TOKEN);
     } finally {
@@ -111,10 +192,32 @@ describe.skipIf(process.platform !== "linux")("running npm", () => {
     }
   });
 
-  it("ends npm and everything it started when the deadline passes", async () => {
-    const { dir, env } = fakeNpm(`sleep 60 & echo $! > "$(dirname "$0")/child-pid"; sleep 60`);
+  it("hands npm two empty config files of its own, which are gone once it has run", async () => {
+    const { dir, env, npm } = fakeNpm(
+      [
+        'out="$(dirname "$0")/seen-config"',
+        'while [ $# -gt 0 ]; do case "$1" in --userconfig|--globalconfig) f="$2"; [ -f "$f" ] && [ ! -s "$f" ] && echo "$1 $f" >> "$out";; esac; shift; done',
+        "exit 0",
+      ].join("\n"),
+    );
     try {
-      const run = await runHarnessNpmInstall(["install"], 500, env);
+      expect(await runHarnessNpmInstall(["install"], 10_000, { env, npm })).toMatchObject({ code: 0 });
+      const seen = fs.readFileSync(path.join(dir, "seen-config"), "utf8").trim().split("\n");
+      const files = seen.map((line) => line.split(" ")[1] ?? "");
+      expect(seen.map((line) => line.split(" ")[0])).toEqual(["--userconfig", "--globalconfig"]);
+      expect(new Set(files).size).toBe(2);
+      for (const file of files) {
+        expect(fs.existsSync(file)).toBe(false);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("ends npm and everything it started when the deadline passes", async () => {
+    const { dir, env, npm } = fakeNpm(`sleep 60 & echo $! > "$(dirname "$0")/child-pid"; sleep 60`);
+    try {
+      const run = await runHarnessNpmInstall(["install"], 500, { env, npm });
       expect(run.timedOut).toBe(true);
       const child = Number(fs.readFileSync(path.join(dir, "child-pid"), "utf8").trim());
       // Gone, or a zombie nobody has reaped yet (a container's first process may not reap): either way not running.
@@ -163,8 +266,42 @@ describe("the installer", () => {
     const unpinned: HarnessDefinition = { ...HARNESSES.kimi, install };
     const d = fake();
     const state = await createHarnessCliInstaller(d).ensure(unpinned);
-    expect("error" in state ? state.error : "").toMatch(/pins no version/u);
+    expect(state).toEqual({ needed: true, path: null, held: "not-pinned" });
     expect(d.calls).toEqual([]);
+  });
+
+  // Re-review of lane R, 3: npm writes the binary before it finishes, so a call during an install joins it rather
+  // than report the half-written CLI as installed.
+  it("joins an install that is running even when its binary has already appeared", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let written = false;
+    let calls = 0;
+    const d = fake({
+      find: () => (written ? "/state/tools/npm/bin/kimi" : null),
+      npm: async () => {
+        calls += 1;
+        written = true;
+        await gate;
+        return { code: 0, timedOut: false };
+      },
+    });
+    const installer = createHarnessCliInstaller(d);
+    const first = installer.ensure(HARNESSES.kimi);
+    await Promise.resolve();
+    const second = installer.ensure(HARNESSES.kimi);
+    let secondSettled = false;
+    void second.then(() => {
+      secondSettled = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(secondSettled).toBe(false);
+    release();
+    expect(await second).toEqual(await first);
+    expect(await second).toMatchObject({ installed: "now" });
+    expect(calls).toBe(1);
   });
 
   it("gives two overlapping calls one install", async () => {
