@@ -57,13 +57,23 @@ vi.mock("@/monitors/hooks", () => ({
           profile: { domain: "general", strengths: "Described by the runtime from its harness." },
         },
         {
+          id: "claude",
+          name: "Claude Code",
+          isDefault: false,
+          sessions: { count: 0 },
+          tags: [],
+          executionKind: "acp",
+          harness: { ...HARNESS, seeded: true, avatarTint: "#F6E7DF" },
+          profile: { domain: "general" },
+        },
+        {
           id: "dax",
           name: "Dax",
           isDefault: false,
           sessions: { count: 0 },
           tags: [],
           executionKind: "acp",
-          harness: { ...HARNESS, id: "futurecode", displayName: "FutureCode" },
+          harness: { ...HARNESS, id: "futurecode", displayName: "FutureCode", avatarTint: "#112233" },
           profile: { domain: "general", strengths: "A harness no table in the page lists, described by its roster." },
         },
         {
@@ -73,7 +83,7 @@ vi.mock("@/monitors/hooks", () => ({
           sessions: { count: 0 },
           tags: [],
           executionKind: "acp",
-          harness: { ...HARNESS, id: "codex", displayName: "Codex", machine: "runner-host" },
+          harness: { ...HARNESS, id: "codex", displayName: "Codex", machine: "runner-host", avatarTint: "#ECEDEE" },
           profile: { domain: "general" },
         },
       ],
@@ -189,5 +199,62 @@ describe("the gallery card's line under the name", () => {
   it("is built from the roster's name, so a harness no table lists reads the same", () => {
     expect(harnessCardLine({ displayName: "FutureCode", machine: null })).toBe("FutureCode");
     expect(harnessCardLine({ displayName: "FutureCode", machine: "runner-host" })).toBe("FutureCode · runner-host");
+  });
+});
+
+describe("the gallery card's picture and title (#162)", () => {
+  function renderGallery() {
+    render(
+      <GatewayContext.Provider value={gateway as never}>
+        <TooltipProvider>
+          <MemoryRouter initialEntries={["/agents"]}>
+            <Routes>
+              <Route path="/agents" element={<Agents />} />
+            </Routes>
+          </MemoryRouter>
+        </TooltipProvider>
+      </GatewayContext.Provider>,
+    );
+  }
+
+  const pictureOf = (name: string) => cardOf(name).querySelector("[data-card-picture]") as HTMLElement;
+
+  it("draws a composed picture whole on its own colour, in the room above the title, so a mark never covers the name", () => {
+    renderGallery();
+
+    const codex = pictureOf("Quinn");
+    expect(codex).toHaveAttribute("data-card-picture", "composed");
+    expect(codex.style.backgroundColor).toBe("rgb(236, 237, 238)");
+    const image = codex.querySelector("img") as HTMLImageElement;
+    expect(image.className).toContain("object-contain");
+    expect(image.className).not.toContain("object-cover");
+    // The room for the title is kept below the picture, in rem, so it holds on a phone's narrow card.
+    expect(image.className).toContain("h-[calc(100%-2.5rem)]");
+  });
+
+  it("does the same for any harness the roster gives a colour, with no table of harnesses in the page", () => {
+    renderGallery();
+
+    const made = pictureOf("Dax");
+    expect(made).toHaveAttribute("data-card-picture", "composed");
+    expect(made.style.backgroundColor).toBe("rgb(17, 34, 51)");
+  });
+
+  it("fills the top with the picture as before for every picture that is not composed from a mark", () => {
+    renderGallery();
+
+    for (const name of ["Ada", "Robin"]) {
+      const picture = pictureOf(name);
+      expect(picture, name).toHaveAttribute("data-card-picture", "filled");
+      expect(picture.style.backgroundColor, name).toBe("");
+      expect((picture.querySelector("img") as HTMLImageElement).className, name).toContain("object-cover");
+    }
+  });
+
+  it("leaves out a line that only repeats the name, and keeps one that says something", () => {
+    renderGallery();
+
+    expect(cardOf("Claude Code").querySelector("[data-card-subline]")).toBeNull();
+    expect(cardOf("Robin").querySelector("[data-card-subline]")).toHaveTextContent("Claude Code");
   });
 });
