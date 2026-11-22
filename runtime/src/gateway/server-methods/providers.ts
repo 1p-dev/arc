@@ -370,10 +370,12 @@ function providerCredentialDestination(
   providerId: string,
   params: { baseUrl?: string; defaultsToOwnEndpoint: boolean; requestedBy?: string },
 ): ProviderCredentialDestination {
-  const knownProvider = getKnownProvider(providerId) !== undefined;
+  const known = getKnownProvider(providerId);
+  const knownProvider = known !== undefined;
   const baseUrl = params.baseUrl?.trim() ? params.baseUrl : undefined;
   const storedBaseUrl = getProvider(providerId)?.baseUrl;
   return {
+    ...(known?.attributedKeysOnly ? { attributedOnly: true } : {}),
     ...(baseUrl ? { baseUrl } : {}),
     // With no endpoint named, a known provider connects at its own default;
     // anything else falls back to a default of its type or the config's.

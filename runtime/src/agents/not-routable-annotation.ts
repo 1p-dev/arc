@@ -20,7 +20,7 @@ import { isFixtureProvider } from "../canon/fixture-providers.js";
 import { type DecidingLevel, type ModelNotRoutableReason, resolveRowRoutability } from "../canon/model-routability.js";
 import { needsOkAccountOf, providerRoutability } from "./auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
-import { accountKindServingKind } from "./model-billing.js";
+import { accountKindServingKind, providerDrawsPaidExtra } from "./model-billing.js";
 import { modelKey } from "./model-key.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 import { readAllowedModelKeys, readNotRoutableModelKeys } from "./routing/store.js";
@@ -127,6 +127,7 @@ export function collectChatRowDecisions(params?: {
       phrase = billingPhraseOfRow({
         accountKind: accountKindServingKind(provider, "chat"),
         keyless: isFixtureProvider(provider),
+        chargedApart: providerDrawsPaidExtra(provider, "chat"),
       });
       billing.set(key, phrase);
     }

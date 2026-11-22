@@ -2,10 +2,9 @@ import { ensureAuthProfileStore, listProfilesForProvider } from "player-one/plug
 import { definePluginEntry, type ProviderAuthContext } from "player-one/plugin-sdk/plugin-entry";
 import { coerceSecretRef, createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
 import { githubCopilotLoginCommand } from "player-one/plugin-sdk/provider-auth-login";
-import { COPILOT_DEFAULT_API_BASE_URL } from "player-one/plugin-sdk/provider-github-copilot";
+import { COPILOT_DEFAULT_API_BASE_URL, resolveCopilotApiBase } from "player-one/plugin-sdk/provider-github-copilot";
 import { curatedDefaultModelRef, curatedModelDefinitionsForProvider } from "player-one/plugin-sdk/provider-models";
-import { resolveCopilotApiBase } from "./api-host.js";
-import { applyCopilotRequestFacts, PROVIDER_ID } from "./models.js";
+import { PROVIDER_ID } from "./models.js";
 import { fetchCopilotUsage } from "./usage.js";
 
 const COPILOT_ENV_VARS = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"];
@@ -168,13 +167,19 @@ export default definePluginEntry({
           };
         },
       },
-      normalizeResolvedModel: ({ model }) => applyCopilotRequestFacts(model),
       capabilities: {
         dropThinkingBlockModelHints: ["claude"],
       },
-      // The GitHub token is the bearer, unchanged, at the host GitHub names for the account (`api-host.ts`).
+      // The GitHub token is the bearer, unchanged, at the host GitHub names for the account, which the read also
+      // remembers for the dispatch seam and refreshes the account's paid-extra answer from (core's
+      // providers/github-copilot-host.ts). Its integration header and Chat Completions compat are the seam's, on every
+      // path (providers/provider-dispatch.ts).
       prepareRuntimeAuth: async (ctx) => {
-        const resolved = await resolveCopilotApiBase({ githubToken: ctx.apiKey });
+        const resolved = await resolveCopilotApiBase({
+          githubToken: ctx.apiKey,
+          ...(ctx.profileId ? { profileId: ctx.profileId } : {}),
+          ...(ctx.agentDir ? { agentDir: ctx.agentDir } : {}),
+        });
         return { apiKey: resolved.token, baseUrl: resolved.baseUrl }; // secret-scan-ok: runtime value, no literal
       },
       resolveUsageAuth: async (ctx) => await ctx.resolveOAuthToken(),

@@ -16,6 +16,7 @@ import {
 import { servedFromHarnessList } from "./harness-pool/translated.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
 import type { ProtocolProxyEndpoint } from "./protocol-proxy-endpoints.js";
+import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import {
   announceDropped,
@@ -135,9 +136,12 @@ function announceReasoningBudget(
  */
 export async function handleProtocolProxyAnthropicModelsRequest(
   res: ServerResponse,
-  opts: { cfg?: PlayerOneConfig; endpoint: ProtocolProxyEndpoint },
+  opts: { cfg?: PlayerOneConfig; endpoint: ProtocolProxyEndpoint; apiKey?: { id?: string } },
 ): Promise<void> {
-  const models = await listProtocolProxyModels(opts.cfg);
+  // A harness session's key is listed the providers kept to harnesses (GitHub Copilot) too; any other key is not.
+  const models = await listProtocolProxyModels(opts.cfg, {
+    harness: resolveHarnessCaller(opts.apiKey?.id)?.harness !== undefined,
+  });
   const data = anthropicModelRows(models, opts.endpoint);
   sendJson(res, 200, {
     data,
@@ -233,7 +237,9 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
   try {
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
-    resolved = await resolveRequestModel(body, opts.cfg);
+    resolved = await resolveRequestModel(body, opts.cfg, undefined, {
+      harness: resolveHarnessCaller(opts.apiKey?.id)?.harness !== undefined,
+    });
     // A harness's key is served from its harness's own list of accounts, as on every route.
     resolved = await servedFromHarnessList({ resolved, apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
     assertRequestOpen(abort.signal);

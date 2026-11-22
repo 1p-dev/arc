@@ -20,10 +20,18 @@ function copilotStore(paidExtra?: "on" | "off"): AuthProfileStore {
 }
 
 describe("a plan account's paid extra usage", () => {
-  it("is in the plan, and cannot bill, while its provider says nothing past the plan bills", () => {
-    for (const store of [copilotStore("off"), copilotStore()]) {
-      expect(billingPhraseOfStoredProfile(store, "github-copilot:default")).toBe("in_your_plan");
-      expect(storedProfileCanBill(store, "github-copilot:default")).toBe(false);
+  it("is in the plan, and cannot bill, only while its provider says nothing past the plan bills", () => {
+    const store = copilotStore("off");
+    expect(billingPhraseOfStoredProfile(store, "github-copilot:default")).toBe("in_your_plan");
+    expect(storedProfileCanBill(store, "github-copilot:default")).toBe(false);
+  });
+
+  // Security review of lane O, finding 2: an account with no answer (a device-login token, a reply with no quota
+  // snapshots) fails closed.
+  it("can cost extra when no answer is stored, or the stored one is not one Arc writes", () => {
+    for (const store of [copilotStore(), copilotStore("maybe" as "on")]) {
+      expect(billingPhraseOfStoredProfile(store, "github-copilot:default")).toBe("plan_can_cost_extra");
+      expect(storedProfileCanBill(store, "github-copilot:default")).toBe(true);
     }
   });
 

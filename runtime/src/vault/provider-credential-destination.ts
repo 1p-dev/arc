@@ -19,6 +19,12 @@ export type ProviderCredentialDestination = {
   storedBaseUrl?: string;
   /** The agent whose `providers` tool asked, when an agent did. */
   requestedBy?: string;
+  /**
+   * The provider's keys are another service's general credential (a GitHub token is GitHub Copilot's key), so an item
+   * links to it only when it names this provider or was typed for this connection, never an unattributed token stored
+   * for something else (git, the GitHub CLI, an MCP server). Its known entry says so (`attributedKeysOnly`).
+   */
+  attributedOnly?: boolean;
 };
 
 /** How long after capture an item counts as typed for the connection being made now. */
@@ -56,6 +62,12 @@ function isFreshCaptureFor(params: {
   );
 }
 
+/** The item names this provider as its own, or was typed for this connection just now. */
+function attributedTo(provider: string, item: VaultStoredItem, requestedBy: string | undefined, now: number): boolean {
+  const namedProvider = item.metadata.provenance?.provider?.trim().toLowerCase();
+  return namedProvider === provider || isFreshCaptureFor({ provider, item, requestedBy, now });
+}
+
 /**
  * Why an existing Vault item may not be sent to this destination, or
  * undefined when it may.
@@ -88,6 +100,9 @@ export function providerCredentialDestinationProblem(params: {
   now: number;
 }): string | undefined {
   const { provider, item, destination } = params;
+  if (destination.attributedOnly && !attributedTo(provider, item, destination.requestedBy, params.now)) {
+    return `credentialRef was not entered for ${provider}: a token stored for something else does not become a ${provider} account. Enter it for ${provider} (its card on Accounts, or a secret field asked for it)`;
+  }
   const target = destination.baseUrl?.trim() ? trimSlash(destination.baseUrl) : undefined;
   if (destination.ownEndpoint || (target && destination.official.map(trimSlash).includes(target))) {
     return undefined;

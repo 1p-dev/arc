@@ -1,6 +1,6 @@
 // GitHub Copilot (a Copilot plan, connected on Accounts with a GitHub fine-grained token that has the Copilot Requests
 // permission). The token is the bearer at the API host GitHub names for the account (the default is
-// https://api.individual.githubcopilot.com; extensions/github-copilot/api-host.ts).
+// https://api.individual.githubcopilot.com; agents/providers/github-copilot-request.ts).
 //
 // Revised 22 Nov 2026 from the API's own model list (GET {host}/models with a fine-grained token on a Copilot Free
 // account, Copilot-Integration-Id copilot-sdk; lane O): every row's id is in it, with its wire endpoints, its limits,

@@ -36,7 +36,10 @@ export type CopilotAccount = {
   apiBaseUrl: string;
   /** Whether its plan serves chat at all. */
   chatEnabled: boolean;
-  /** Whether usage past the plan's allowance is billed (a budget the person set, or extra usage their admins allow). */
+  /**
+   * Whether usage past the plan's allowance can be billed (a budget the person set, or extra usage their admins allow),
+   * failing closed: true unless GitHub says it cannot.
+   */
   paidExtra: boolean;
   /** GitHub's name for its plan (`free_limited_copilot`, ...), for messages only. */
   sku?: string;
@@ -73,6 +76,16 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
+/**
+ * Whether usage past the plan's allowance can bill, read failing closed: it cannot only when the reply holds quota
+ * snapshots and every one says `overage_permitted: false`. Absent, empty or malformed reads as can (security review of
+ * lane O, finding 2): a plan that might bill waits for the operator's OK rather than being used by itself.
+ */
+function drawsPaidExtra(rawQuotas: unknown): boolean {
+  const quotas = Object.values(record(rawQuotas) ?? {});
+  return quotas.length === 0 || !quotas.every((quota) => record(quota)?.overage_permitted === false);
+}
+
 /** The account read's reply, parsed; undefined when it is not one (no API host Arc would send the token to). */
 export function parseCopilotAccount(raw: unknown): CopilotAccount | undefined {
   const body = record(raw);
@@ -80,8 +93,7 @@ export function parseCopilotAccount(raw: unknown): CopilotAccount | undefined {
   if (!body || !apiBaseUrl) {
     return undefined;
   }
-  const quotas = Object.values(record(body.quota_snapshots) ?? {});
-  const paidExtra = quotas.some((quota) => record(quota)?.overage_permitted === true);
+  const paidExtra = drawsPaidExtra(body.quota_snapshots);
   const sku = typeof body.access_type_sku === "string" ? body.access_type_sku : undefined;
   return { apiBaseUrl, chatEnabled: body.chat_enabled === true, paidExtra, ...(sku ? { sku } : {}) };
 }
@@ -91,17 +103,34 @@ export type CopilotAccountRead =
   /** `refused`: GitHub answered no for this token (401, 403, 404). Otherwise it could not be asked. */
   | { ok: false; refused: boolean; status?: number; message: string };
 
-/** Reads the account a token belongs to. Never throws; never puts the token in its answer. */
+/**
+ * Whether a token can go in an HTTP header as it is: visible ASCII only, no space, line break or NUL. Checked before
+ * any request, because a runtime refusing a header quotes its whole value in its error (security review of lane O,
+ * finding 3), and a GitHub token is always such a string.
+ */
+export function isHeaderSafeToken(token: string): boolean {
+  return /^[\x21-\x7e]{1,1024}$/u.test(token);
+}
+
+/**
+ * Reads the account a token belongs to. Never throws. Its answer names only an HTTP status or an error's class, never
+ * an error's message, which a runtime may fill with the request's headers. A redirect is not followed, so the token
+ * goes to `api.github.com` alone.
+ */
 export async function readCopilotAccount(params: {
   token: string;
   fetchFn?: typeof fetch;
   timeoutMs?: number;
 }): Promise<CopilotAccountRead> {
+  if (!isHeaderSafeToken(params.token)) {
+    return { ok: false, refused: true, message: "the token holds characters an HTTP header cannot carry" };
+  }
   const fetchFn = params.fetchFn ?? fetch;
   try {
     const response = await fetchFn(COPILOT_ACCOUNT_URL, {
       method: "GET",
       headers: { Authorization: `Bearer ${params.token}`, Accept: "application/json" },
+      redirect: "error",
       signal: AbortSignal.timeout(params.timeoutMs ?? 8000),
     });
     if (!response.ok) {
@@ -113,8 +142,13 @@ export async function readCopilotAccount(params: {
       ? { ok: true, account }
       : { ok: false, refused: false, message: "the reply named no GitHub Copilot API host" };
   } catch (error) {
-    return { ok: false, refused: false, message: error instanceof Error ? error.message : String(error) };
+    return { ok: false, refused: false, message: errorClassOf(error) };
   }
+}
+
+/** An error's class, for a message that must never carry what the error's own message may quote. */
+export function errorClassOf(error: unknown): string {
+  return error instanceof Error && error.name ? error.name : "error";
 }
 
 /** A classic personal access token (`ghp_`), which Copilot does not take (docs.github.com, Copilot CLI auth). */

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { copilotApiOrigin, isClassicGitHubToken, parseCopilotAccount } from "./github-copilot-api.js";
+import {
+  copilotApiOrigin,
+  isClassicGitHubToken,
+  isHeaderSafeToken,
+  parseCopilotAccount,
+  readCopilotAccount,
+} from "./github-copilot-api.js";
 
 describe("copilotApiOrigin", () => {
   it("takes GitHub's Copilot hosts over https, and an enterprise's copilot-api host", () => {
@@ -57,6 +63,21 @@ describe("parseCopilotAccount", () => {
     ).toBe(true);
   });
 
+  it("reads paid extra failing closed: only every snapshot saying overage is not permitted reads as none", () => {
+    const api = { endpoints: { api: "https://api.individual.githubcopilot.com" } };
+    for (const quota_snapshots of [undefined, null, "nonsense", {}, { chat: "x" }, { chat: {} }, { chat: { overage_permitted: "false" } }]) {
+      expect(parseCopilotAccount({ ...api, quota_snapshots })?.paidExtra, JSON.stringify(quota_snapshots)).toBe(true);
+    }
+    expect(
+      parseCopilotAccount({ ...api, quota_snapshots: { chat: { overage_permitted: false }, other: { overage_permitted: true } } })
+        ?.paidExtra,
+    ).toBe(true);
+    expect(
+      parseCopilotAccount({ ...api, quota_snapshots: { chat: { overage_permitted: false }, other: { overage_permitted: false } } })
+        ?.paidExtra,
+    ).toBe(false);
+  });
+
   it("is no account when the reply names no host Arc would send the token to", () => {
     expect(parseCopilotAccount({ endpoints: { api: "https://evil.example" }, chat_enabled: true })).toBeUndefined();
     expect(parseCopilotAccount({ chat_enabled: true })).toBeUndefined();
@@ -70,5 +91,40 @@ describe("isClassicGitHubToken", () => {
     expect(isClassicGitHubToken("ghp_abc")).toBe(true); // secret-scan-ok: inert fixture
     expect(isClassicGitHubToken("github_pat_abc")).toBe(false); // secret-scan-ok: inert fixture
     expect(isClassicGitHubToken("gho_abc")).toBe(false); // secret-scan-ok: inert fixture
+  });
+});
+
+describe("readCopilotAccount", () => {
+  const TOKEN = "github_pat_fixture"; // secret-scan-ok: inert fixture
+
+  it("takes only a token an HTTP header can carry, and sends nothing else", async () => {
+    expect(isHeaderSafeToken(TOKEN)).toBe(true);
+    for (const bad of [`${TOKEN}\n`, `${TOKEN}\r\nX: 1`, `${TOKEN}\u0000`, ` ${TOKEN}`, "", "x".repeat(2000)]) {
+      expect(isHeaderSafeToken(bad), JSON.stringify(bad.slice(0, 30))).toBe(false);
+      const fetchFn = async () => {
+        throw new Error("must not be called");
+      };
+      const read = await readCopilotAccount({ token: bad, fetchFn: fetchFn as unknown as typeof fetch });
+      expect(read).toMatchObject({ ok: false, refused: true });
+    }
+  });
+
+  it("answers an error's class, never its message, which a runtime fills with the header's value", async () => {
+    const fetchFn = async () => {
+      throw new TypeError(`Headers.append: "Bearer ${TOKEN}" is an invalid header value`);
+    };
+    const read = await readCopilotAccount({ token: TOKEN, fetchFn: fetchFn as unknown as typeof fetch });
+    expect(read).toEqual({ ok: false, refused: false, message: "TypeError" });
+  });
+
+  it("follows no redirect from api.github.com", async () => {
+    let seen: RequestInit | undefined;
+    const fetchFn = async (_url: string, init?: RequestInit) => {
+      seen = init;
+      return { ok: false, status: 302, json: async () => ({}) } as Response;
+    };
+    const read = await readCopilotAccount({ token: TOKEN, fetchFn: fetchFn as unknown as typeof fetch });
+    expect(seen?.redirect).toBe("error");
+    expect(read).toMatchObject({ ok: false, refused: false });
   });
 });

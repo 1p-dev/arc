@@ -95,3 +95,40 @@ describe("validateGitHubCopilotCredential", () => {
     expect(fetchFn.mock.calls.map(([url]) => url)).toEqual(["https://api.github.com/copilot_internal/user"]);
   });
 });
+
+describe("validateGitHubCopilotCredential, against a hostile token", () => {
+  it("refuses a token with a line break or a NUL without sending it, and never quotes it", async () => {
+    for (const bad of [`${TOKEN}\nX-Injected: 1`, `${TOKEN}\u0000`, `${TOKEN} x`]) {
+      const fetchFn = github({});
+      const error = await validateGitHubCopilotCredential({ apiKey: bad, fetchFn }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ProviderCredentialValidationError);
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(String((error as Error).message)).not.toContain(TOKEN);
+    }
+  });
+
+  it("names a failed request by its class only, never the message a runtime fills with the header", async () => {
+    const fetchFn = vi.fn(async () => {
+      throw new TypeError(`Headers.append: "Bearer ${TOKEN}" is an invalid header value`);
+    });
+    const error = await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderCredentialValidationUnavailableError);
+    expect(String((error as Error).message)).not.toContain(TOKEN);
+  });
+
+  it("follows no redirect on either request, so the token reaches only api.github.com and the named Copilot host", async () => {
+    const fetchFn = github({});
+    await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn });
+    for (const call of fetchFn.mock.calls as unknown as Array<[string, RequestInit]>) {
+      expect(call[1].redirect, call[0]).toBe("error");
+    }
+  });
+
+  it("answers paid extra on, failing closed, when GitHub's reply carries no quota snapshots", async () => {
+    const { quota_snapshots: _drop, ...bare } = account();
+    const fetchFn = github({ account: reply(200, bare) });
+    await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
+      metadata: { paidExtra: "on" },
+    });
+  });
+});

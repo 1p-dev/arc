@@ -131,8 +131,8 @@ describe("provider discovery contract", () => {
         listProfilesForProvider: listProfilesForProviderMock,
       };
     });
-    vi.doMock("../../../extensions/github-copilot/api-host.js", async () => {
-      const actual = await vi.importActual<object>("../../../extensions/github-copilot/api-host.js");
+    vi.doMock("player-one/plugin-sdk/provider-github-copilot", async () => {
+      const actual = await vi.importActual<object>("player-one/plugin-sdk/provider-github-copilot");
       return {
         ...actual,
         resolveCopilotApiBase: resolveCopilotApiBaseMock,

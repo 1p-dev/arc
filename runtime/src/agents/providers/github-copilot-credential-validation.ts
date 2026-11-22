@@ -3,6 +3,7 @@ import {
   COPILOT_REQUEST_HEADERS,
   COPILOT_TOKEN_PAGE_URL,
   isClassicGitHubToken,
+  isHeaderSafeToken,
   readCopilotAccount,
 } from "./github-copilot-api.js";
 import {
@@ -20,8 +21,10 @@ const MAKE_ONE = `Create a fine-grained token on your personal GitHub account wi
  * model (lane O, 22 Nov 2026): GitHub's account read (the account has Copilot chat, and its API host), then that host's
  * model list as Arc's requests will reach it (`COPILOT_REQUEST_HEADERS`), so a kind of token Copilot's API refuses is
  * caught here rather than at the first turn. A classic `ghp_` token is refused without asking: Copilot does not take
- * one. Answers the account's own fact for the billing phrase: whether usage past the plan bills
- * (`PAID_EXTRA_METADATA_KEY`), stored on the credential.
+ * one, and so is a token an HTTP header cannot carry (a line break, a NUL), whose refusal by the runtime would quote it.
+ * No refusal names the token: each says what to do, and a failed request is named by its HTTP status or its error's
+ * class only. Redirects are not followed. Answers the account's own fact for the billing phrase: whether usage past
+ * the plan can bill (`PAID_EXTRA_METADATA_KEY`, failing closed), stored on the credential.
  */
 export async function validateGitHubCopilotCredential(params: {
   apiKey: string;
@@ -32,6 +35,11 @@ export async function validateGitHubCopilotCredential(params: {
   if (isClassicGitHubToken(token)) {
     throw new ProviderCredentialValidationError(
       `This is a classic GitHub token, which Copilot does not take. ${MAKE_ONE}`,
+    );
+  }
+  if (!isHeaderSafeToken(token)) {
+    throw new ProviderCredentialValidationError(
+      `This token holds a space, a line break or another character a GitHub token never has: paste it again, exactly as GitHub showed it. ${MAKE_ONE}`,
     );
   }
   const fetchFn = params.fetchFn ?? fetch;
@@ -74,6 +82,7 @@ async function probeModels(params: {
     const response = await params.fetchFn(`${params.baseUrl}/models`, {
       method: "GET",
       headers: { Authorization: `Bearer ${params.token}`, Accept: "application/json", ...COPILOT_REQUEST_HEADERS },
+      redirect: "error",
       signal: AbortSignal.timeout(params.timeoutMs),
     });
     if (response.ok) {

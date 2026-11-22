@@ -62,6 +62,12 @@ export interface KnownProvider {
    */
   agentConnectableAuth?: "api_key";
   /**
+   * The provider's key is another service's general credential (a GitHub token for GitHub Copilot), so a Vault item
+   * links to it only when it names this provider or was typed for the connection
+   * (`vault/provider-credential-destination.ts`).
+   */
+  attributedKeysOnly?: true;
+  /**
    * The generic connect card's copy. Set it and the Accounts page offers this
    * provider under "Add a provider" with an API-key form, built from these
    * fields and `displayName`; leave it out and no generic card is shown. A
@@ -134,7 +140,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   // 22 Nov 2026), kept in the Vault like any key and proved before it is
   // linked (connect-checks.ts). curated:true. The token is the bearer at the
   // host GitHub names for the account, found at each dispatch
-  // (extensions/github-copilot/api-host.ts); this is an individual plan's
+  // (agents/providers/github-copilot-request.ts); this is an individual plan's
   // host, the one used until then.
   "github-copilot": {
     id: "github-copilot",
@@ -144,6 +150,9 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: COPILOT_DEFAULT_API_BASE_URL,
     curated: true,
     envVars: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
+    // A GitHub token is GitHub's general credential: one stored for git or an MCP server never becomes a Copilot
+    // account (security review of lane O, finding 4).
+    attributedKeysOnly: true,
     card: {
       auth: "api_key",
       description: "Subscription, uses your Copilot plan's allowance",

@@ -143,7 +143,7 @@ export async function withUnsetCopilotTokenEnv<T>(fn: () => Promise<T>): Promise
 export const COPILOT_TEST_API_BASE_URL = "https://api.business.githubcopilot.com";
 
 /**
- * GitHub's account read answering with the account's API host (`extensions/github-copilot/api-host.ts`). The plugin
+ * GitHub's account read answering with the account's API host (`agents/providers/github-copilot-host.ts`). The plugin
  * remembers the host per token, so a test that wants to see the read uses a token no earlier test in its file used.
  */
 export function mockCopilotAccountRead(): MockFn {

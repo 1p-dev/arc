@@ -686,9 +686,12 @@ function callerStalled(error: unknown, signal: AbortSignal, res: ServerResponse)
 
 export async function handleProtocolProxyModelsRequest(
   res: ServerResponse,
-  opts: Pick<RawOpenAiOptions, "cfg">,
+  opts: Pick<RawOpenAiOptions, "cfg"> & { apiKey?: { id?: string } },
 ): Promise<void> {
-  const models = await listProtocolProxyModels(opts.cfg);
+  // A harness session's key is listed the providers kept to harnesses (GitHub Copilot) too; any other key is not.
+  const models = await listProtocolProxyModels(opts.cfg, {
+    harness: resolveHarnessCaller(opts.apiKey?.id)?.harness !== undefined,
+  });
   sendJson(res, 200, {
     object: "list",
     data: models.map((entry) => ({
@@ -728,7 +731,8 @@ export async function handleProtocolProxyChatRequest(
       caller,
       keyId: opts.apiKey?.id,
       cfg: opts.cfg,
-      resolve: async (request) => await resolveRequestModel(request, opts.cfg),
+      resolve: async (request) =>
+        await resolveRequestModel(request, opts.cfg, undefined, { harness: caller?.harness !== undefined }),
     });
     // A harness's key is served from its harness's own list of accounts, as on every route.
     resolved = await servedFromHarnessList({ resolved, apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
@@ -1009,7 +1013,8 @@ export async function handleProtocolProxyResponsesRequest(
       caller,
       keyId: opts.apiKey?.id,
       cfg: opts.cfg,
-      resolve: async (request) => await resolveRequestModel(request, opts.cfg, keeps),
+      resolve: async (request) =>
+        await resolveRequestModel(request, opts.cfg, keeps, { harness: caller?.harness !== undefined }),
     });
     assertRequestOpen(abort.signal);
     // A provider whose upstream speaks this wire itself says so, and the request goes upstream as the caller wrote it.

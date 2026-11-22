@@ -205,10 +205,12 @@ export async function handleProtocolProxyHttpRequest(
 
   if (route === "models") {
     try {
+      // The calling key: a harness session's is listed the providers kept to harnesses.
+      const apiKey = { id: authorization.apiKeyId };
       if (wire === "anthropic") {
-        await handleProtocolProxyAnthropicModelsRequest(res, { cfg: opts.cfg, endpoint });
+        await handleProtocolProxyAnthropicModelsRequest(res, { cfg: opts.cfg, endpoint, apiKey });
       } else {
-        await handleProtocolProxyModelsRequest(res, { cfg: opts.cfg });
+        await handleProtocolProxyModelsRequest(res, { cfg: opts.cfg, apiKey });
       }
     } catch {
       sendProtocolError(res, 503, "Model catalogue is temporarily unavailable.", { wire });
