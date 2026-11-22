@@ -44,7 +44,7 @@ describe("resolveCopilotApiBase", () => {
 
   it("refreshes the account's stored paid-extra answer from each read, failing closed when GitHub says nothing", async () => {
     const recorded: Array<{ profileId: string; paidExtra: boolean }> = [];
-    const recordFacts = async (params: { profileId: string; facts: Record<string, string> }) => {
+    const recordFacts = async (params: { profileId: string; facts: Record<string, string | undefined> }) => {
       recorded.push({ profileId: params.profileId, paidExtra: params.facts.paidExtra === "on" });
     };
     let now = 0;
@@ -85,7 +85,7 @@ describe("resolveCopilotApiBase", () => {
             access_type_sku: "free_limited_copilot",
           });
     });
-    const recorded: Array<Record<string, string>> = [];
+    const recorded: Array<Record<string, string | undefined>> = [];
     await resolveCopilotApiBase(
       { githubToken: TOKEN, profileId: "github-copilot:default" },
       { fetchFn: routes, now: () => 0, recordFacts: async ({ facts }) => void recorded.push(facts) },
@@ -97,6 +97,25 @@ describe("resolveCopilotApiBase", () => {
     expect(routes.mock.calls.map(([input]) => (typeof input === "string" ? input : (input as URL).href))).toEqual([
       "https://api.github.com/copilot_internal/user",
     ]);
+  });
+
+  it("clears the stored answer when the list carries no billing to apply Free's rule to, so every row is offered", async () => {
+    const bare = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      return url.endsWith("/models")
+        ? reply(200, { data: [{ id: "gpt-4.1", policy: { state: "enabled" } }] })
+        : reply(200, {
+            ...account("https://api.individual.githubcopilot.com"),
+            access_type_sku: "free_limited_copilot",
+          });
+    });
+    const recorded: Array<Record<string, string | undefined>> = [];
+    await resolveCopilotApiBase(
+      { githubToken: TOKEN, profileId: "github-copilot:default" },
+      { fetchFn: bare, now: () => 0, recordFacts: async ({ facts }) => void recorded.push(facts) },
+    );
+    expect(recorded).toEqual([{ paidExtra: "off", copilotModels: undefined }]);
+    expect(Object.hasOwn(recorded[0], "copilotModels")).toBe(true);
   });
 
   it("fails the dispatch with a sentence that names Accounts, never the token, when GitHub refuses it", async () => {

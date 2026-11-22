@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { describe, expect, it } from "vitest";
-import { zodShapeOf } from "./agent-tool-shape.js";
+import { McpToolError } from "../tool-definition.js";
+import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
 
 describe("an agent tool's arguments as the session MCP's shape", () => {
   // host.example.com, 21 Nov 2026: `workspace_list` (`parameters: {}`) was skipped with "not an object schema".
@@ -18,5 +19,33 @@ describe("an agent tool's arguments as the session MCP's shape", () => {
   it("still refuses arguments that are not an object", () => {
     expect(() => zodShapeOf({ type: "string" })).toThrow(/not an object schema/u);
     expect(() => zodShapeOf({ type: "array", items: { type: "string" } })).toThrow(/not an object schema/u);
+  });
+});
+
+describe("an agent tool's answer as the session MCP's result", () => {
+  // host.example.com, 22 Nov 2026: `memory_system_list` returns its payload as a plain object, and a harness read nothing,
+  // called directly and through `tools_call` alike. An agent's run reads it as that payload's text.
+  it("reads a payload with no content as its text, with the payload as the structured result", async () => {
+    const answer = await answerOf(
+      async () => ({ status: "ok", systems: [{ slug: "team" }], count: 1 }),
+      "memory_system_list",
+    );
+    expect(JSON.parse(answer.text)).toEqual({ status: "ok", systems: [{ slug: "team" }], count: 1 });
+    expect(answer.structured).toMatchObject({ status: "ok", count: 1 });
+  });
+
+  it("keeps a result that has its own text", async () => {
+    const answer = await answerOf(async () => ({ content: [{ type: "text", text: "listed" }], details: { n: 2 } }));
+    expect(answer).toEqual({ text: "listed", structured: { n: 2 } });
+  });
+
+  it("refuses with the sentence of a payload that says it failed", async () => {
+    const refused = await answerOf(async () => ({
+      status: "error",
+      error: "not_found",
+      message: "No such space.",
+    })).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(McpToolError);
+    expect((refused as McpToolError).message).toBe("No such space.");
   });
 });

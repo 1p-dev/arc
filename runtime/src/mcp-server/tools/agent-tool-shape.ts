@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeToolExecutionResult } from "../../agents/pi-tool-definition-adapter.js";
 import { PlatformRefusalError } from "../../agents/tools/tool-refusal.js";
 import { McpToolError, type McpToolResult } from "../tool-definition.js";
 
@@ -39,12 +40,17 @@ type AgentToolAnswer = { content?: Array<{ type: string; text?: string }>; detai
 
 /**
  * The agent tool's answer as an MCP result: its text, its details as the
- * structured result, and a refusal it returns or throws as a tool error.
+ * structured result, and a refusal it returns or throws as a tool error. A tool
+ * that returns its payload as a plain object, with no `content[]`, is read as
+ * an agent's run reads it (`normalizeToolExecutionResult`): its payload's text,
+ * with the payload as its details. Read raw, it answered a harness nothing
+ * (`memory_system_list` on host.example.com, 22 Nov 2026, called directly and through
+ * `tools_call` alike).
  */
-export async function answerOf(run: () => Promise<unknown>): Promise<McpToolResult> {
+export async function answerOf(run: () => Promise<unknown>, toolName = "tool"): Promise<McpToolResult> {
   let answer: AgentToolAnswer;
   try {
-    answer = ((await run()) ?? {}) as AgentToolAnswer;
+    answer = normalizeToolExecutionResult({ toolName, result: await run() }) as AgentToolAnswer;
   } catch (error) {
     // A deliberate refusal (an argument the tool will not take, among others) says what to do instead.
     if (error instanceof PlatformRefusalError) {

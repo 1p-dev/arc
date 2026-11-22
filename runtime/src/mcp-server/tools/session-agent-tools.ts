@@ -226,7 +226,7 @@ export function buildSessionAgentTools(
           if (!outcome.ok) {
             throw refusalError(outcome, tool.name);
           }
-          return await answerOf(async () => outcome.result);
+          return await answerOf(async () => outcome.result, tool.name);
         },
       },
     ];
