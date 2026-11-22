@@ -1,836 +1,663 @@
 {
- "object": "list",
- "data": [
-  {
-   "id": "claude-fable-5.1",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 1000,
-      "output_price": 5000
-     }
+  "object": "list",
+  "data": [
+    {
+      "id": "claude-fable-5.1",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 1000,
+            "output_price": 5000
+          }
+        }
+      }
+    },
+    {
+      "id": "claude-fable-5.2",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["business", "enterprise", "max", "pro_plus"],
+        "token_prices": {
+          "default": {
+            "input_price": 800,
+            "output_price": 4000
+          }
+        }
+      }
+    },
+    {
+      "id": "claude-fable-5",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 1000,
+            "output_price": 5000
+          }
+        }
+      }
+    },
+    {
+      "id": "claude-haiku-5.5",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro", "pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 10,
+            "output_price": 50
+          }
+        }
+      }
+    },
+    {
+      "id": "claude-opus-4.8-fast",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 1000,
+            "output_price": 5000
+          }
+        }
+      }
+    },
+    {
+      "id": "claude-opus-5.5",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 400,
+            "output_price": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "claude-opus-5",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 500,
+            "output_price": 2500
+          }
+        }
+      }
+    },
+    {
+      "id": "claude-sonnet-5.5",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro", "pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 200,
+            "output_price": 1000
+          }
+        }
+      }
+    },
+    {
+      "id": "claude-sonnet-5",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro", "pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 200,
+            "output_price": 1000
+          }
+        }
+      }
+    },
+    {
+      "id": "copilot-search-a",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "restricted_to": ["free", "edu", "pro", "pro_plus", "individual_trial", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "copilot-search-b",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "restricted_to": ["free", "edu", "pro", "pro_plus", "individual_trial", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro", "pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 75,
+            "output_price": 375
+          }
+        }
+      }
+    },
+    {
+      "id": "gemini-4-argon",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 200,
+            "output_price": 1000
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-5.4-nano",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "restricted_to": ["pro", "pro_plus", "individual_trial", "edu", "business", "enterprise", "max", "free"],
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "policy": {
+        "state": "enabled"
+      },
+      "billing": {
+        "restricted_to": ["free", "edu", "pro", "pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 20,
+            "output_price": 120
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 400,
+            "output_price": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-5.6-luna-utility",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "restricted_to": ["pro", "pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 200,
+            "output_price": 1000
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-6-astra",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 1000,
+            "output_price": 5000
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-6-luna-decisions",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "restricted_to": ["pro", "pro_plus", "individual_trial", "edu", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-6-luna",
+      "policy": {
+        "state": "enabled"
+      },
+      "billing": {
+        "restricted_to": ["free", "edu", "pro", "pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 10,
+            "output_price": 50
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-6-sol",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro_plus", "business", "enterprise", "max"],
+        "token_prices": {
+          "default": {
+            "input_price": 200,
+            "output_price": 1000
+          }
+        }
+      }
+    },
+    {
+      "id": "kimi-k3",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro", "pro_plus", "individual_trial", "edu", "max", "business", "enterprise"],
+        "token_prices": {
+          "default": {
+            "input_price": 300,
+            "output_price": 1500
+          }
+        }
+      }
+    },
+    {
+      "id": "mai-code-1.1-flash",
+      "policy": {
+        "state": "enabled"
+      },
+      "billing": {
+        "restricted_to": ["free", "edu", "individual_trial", "pro", "pro_plus", "max", "business", "enterprise"],
+        "token_prices": {
+          "default": {
+            "input_price": 20,
+            "output_price": 120
+          }
+        }
+      }
+    },
+    {
+      "id": "mai-code-2-flash",
+      "policy": {
+        "state": "enabled"
+      },
+      "billing": {
+        "restricted_to": ["free", "edu", "pro", "pro_plus", "max", "business", "enterprise"],
+        "token_prices": {
+          "default": {
+            "input_price": 10,
+            "output_price": 50
+          }
+        }
+      }
+    },
+    {
+      "id": "mai-code-2",
+      "policy": {
+        "state": "disabled"
+      },
+      "billing": {
+        "restricted_to": ["pro", "pro_plus", "max", "business", "enterprise"],
+        "token_prices": {
+          "default": {
+            "input_price": 100,
+            "output_price": 500
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-4o-mini-2024-07-18",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-4o-2024-11-20",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-4o-2024-08-06",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "text-embedding-3-small",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "text-embedding-3-small-inference",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "claude-haiku-4.5",
+      "policy": {
+        "state": "enabled"
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 100,
+            "output_price": 500
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-4.1-2025-04-14",
+      "policy": {
+        "state": "enabled"
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-5.6-luna-free-auto",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "restricted_to": ["free"],
+        "token_prices": {
+          "default": {
+            "input_price": 20,
+            "output_price": 120
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-41-copilot",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 200,
+            "output_price": 800
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-3.5-turbo-0613",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-4",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 250,
+            "output_price": 1000
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-4-0613",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 250,
+            "output_price": 1000
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-4o-2024-05-13",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-4-o-preview",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-4.1",
+      "policy": {
+        "state": "enabled"
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-3.5-turbo",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "restricted_to": ["pro", "pro_plus", "max", "business", "enterprise", "individual_trial", "edu"],
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-4o-mini",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-4o",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "text-embedding-ada-002",
+      "policy": {
+        "state": null
+      },
+      "billing": {
+        "token_prices": {
+          "default": {
+            "input_price": 0,
+            "output_price": 0
+          }
+        }
+      }
     }
-   }
-  },
-  {
-   "id": "claude-fable-5.2",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "business",
-     "enterprise",
-     "max",
-     "pro_plus"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 800,
-      "output_price": 4000
-     }
-    }
-   }
-  },
-  {
-   "id": "claude-fable-5",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 1000,
-      "output_price": 5000
-     }
-    }
-   }
-  },
-  {
-   "id": "claude-haiku-5.5",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro",
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 10,
-      "output_price": 50
-     }
-    }
-   }
-  },
-  {
-   "id": "claude-opus-4.8-fast",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 1000,
-      "output_price": 5000
-     }
-    }
-   }
-  },
-  {
-   "id": "claude-opus-5.5",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 400,
-      "output_price": 2000
-     }
-    }
-   }
-  },
-  {
-   "id": "claude-opus-5",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 500,
-      "output_price": 2500
-     }
-    }
-   }
-  },
-  {
-   "id": "claude-sonnet-5.5",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro",
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 200,
-      "output_price": 1000
-     }
-    }
-   }
-  },
-  {
-   "id": "claude-sonnet-5",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro",
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 200,
-      "output_price": 1000
-     }
-    }
-   }
-  },
-  {
-   "id": "copilot-search-a",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "restricted_to": [
-     "free",
-     "edu",
-     "pro",
-     "pro_plus",
-     "individual_trial",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "copilot-search-b",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "restricted_to": [
-     "free",
-     "edu",
-     "pro",
-     "pro_plus",
-     "individual_trial",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "gemini-3.8-flash",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro",
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 75,
-      "output_price": 375
-     }
-    }
-   }
-  },
-  {
-   "id": "gemini-4-argon",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 200,
-      "output_price": 1000
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-5.4-nano",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "restricted_to": [
-     "pro",
-     "pro_plus",
-     "individual_trial",
-     "edu",
-     "business",
-     "enterprise",
-     "max",
-     "free"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-5.6-luna",
-   "policy": {
-    "state": "enabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "free",
-     "edu",
-     "pro",
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 20,
-      "output_price": 120
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-5.6-sol",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 400,
-      "output_price": 2000
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-5.6-luna-utility",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "restricted_to": [
-     "pro",
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-6.1-sol",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 200,
-      "output_price": 1000
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-6-astra",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 1000,
-      "output_price": 5000
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-6-luna-decisions",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "restricted_to": [
-     "pro",
-     "pro_plus",
-     "individual_trial",
-     "edu",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-6-luna",
-   "policy": {
-    "state": "enabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "free",
-     "edu",
-     "pro",
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 10,
-      "output_price": 50
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-6-sol",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro_plus",
-     "business",
-     "enterprise",
-     "max"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 200,
-      "output_price": 1000
-     }
-    }
-   }
-  },
-  {
-   "id": "kimi-k3",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro",
-     "pro_plus",
-     "individual_trial",
-     "edu",
-     "max",
-     "business",
-     "enterprise"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 300,
-      "output_price": 1500
-     }
-    }
-   }
-  },
-  {
-   "id": "mai-code-1.1-flash",
-   "policy": {
-    "state": "enabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "free",
-     "edu",
-     "individual_trial",
-     "pro",
-     "pro_plus",
-     "max",
-     "business",
-     "enterprise"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 20,
-      "output_price": 120
-     }
-    }
-   }
-  },
-  {
-   "id": "mai-code-2-flash",
-   "policy": {
-    "state": "enabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "free",
-     "edu",
-     "pro",
-     "pro_plus",
-     "max",
-     "business",
-     "enterprise"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 10,
-      "output_price": 50
-     }
-    }
-   }
-  },
-  {
-   "id": "mai-code-2",
-   "policy": {
-    "state": "disabled"
-   },
-   "billing": {
-    "restricted_to": [
-     "pro",
-     "pro_plus",
-     "max",
-     "business",
-     "enterprise"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 100,
-      "output_price": 500
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-4o-mini-2024-07-18",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-4o-2024-11-20",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-4o-2024-08-06",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "text-embedding-3-small",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "text-embedding-3-small-inference",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "claude-haiku-4.5",
-   "policy": {
-    "state": "enabled"
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 100,
-      "output_price": 500
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-4.1-2025-04-14",
-   "policy": {
-    "state": "enabled"
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-5.6-luna-free-auto",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "restricted_to": [
-     "free"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 20,
-      "output_price": 120
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-41-copilot",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 200,
-      "output_price": 800
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-3.5-turbo-0613",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-4",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 250,
-      "output_price": 1000
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-4-0613",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 250,
-      "output_price": 1000
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-4o-2024-05-13",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-4-o-preview",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-4.1",
-   "policy": {
-    "state": "enabled"
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-3.5-turbo",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "restricted_to": [
-     "pro",
-     "pro_plus",
-     "max",
-     "business",
-     "enterprise",
-     "individual_trial",
-     "edu"
-    ],
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-4o-mini",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "gpt-4o",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  },
-  {
-   "id": "text-embedding-ada-002",
-   "policy": {
-    "state": null
-   },
-   "billing": {
-    "token_prices": {
-     "default": {
-      "input_price": 0,
-      "output_price": 0
-     }
-    }
-   }
-  }
- ]
+  ]
 }
