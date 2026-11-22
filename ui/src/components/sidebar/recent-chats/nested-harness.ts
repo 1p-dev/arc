@@ -31,3 +31,20 @@ export function withoutNestedHarnessRows<T extends { key: string }>(rows: T[], n
   if (nested.size === 0) return rows;
   return rows.filter((row) => !nested.has(row.key.toLowerCase()));
 }
+
+/**
+ * The newest activity among the rows a team draws nested (the flat rows `withoutNestedHarnessRows` takes out), or null
+ * when there are none: it counts for the row they hang under, so the day those chats were active keeps its heading
+ * and the chat sits under the heading of its newest nested chat (`groupByDay`, its `activity` option).
+ */
+export function latestNestedActivity<T extends { key: string; updatedAt?: number | null }>(
+  rows: readonly T[],
+  nested: ReadonlySet<string>,
+): number | null {
+  let latest: number | null = null;
+  for (const row of rows) {
+    if (!nested.has(row.key.toLowerCase()) || !row.updatedAt) continue;
+    latest = latest === null ? row.updatedAt : Math.max(latest, row.updatedAt);
+  }
+  return latest;
+}
