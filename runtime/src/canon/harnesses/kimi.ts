@@ -4,16 +4,16 @@ import type { HarnessDefinition } from "./types.js";
  * Kimi Code. Its own login is Kimi Code's membership (provider `kimi`), kept in its own home (`~/.kimi-code`). Behind
  * Arc's endpoint it speaks chat completions to the OpenAI surface from a Kimi home of Arc's (`KIMI_CODE_HOME`), which
  * lists only the models the endpoint serves from the session model's provider, by their qualified ids. Arc's MCP
- * reaches a session on this installation through the stdio bridge Codex has, which answers its `initialize` and first
- * `tools/list` at once from a catalogue the gateway prepared before the session opened; on a paired computer it has
- * none.
+ * reaches a session through Arc's stdio bridge, on this installation and on a paired computer alike, which answers its
+ * `initialize` and first `tools/list` at once from a catalogue the gateway prepared before the session opened (the
+ * greeting its relay sends first).
  *
  * Why the bridge and not an HTTP server: Kimi Code 2.7.2 fixes the tool list it gives its model as a session opens, and
  * tools that arrive later reach Kimi and never its model (live check on a test instance, 21 Nov 2026: 107 tools discovered
  * over `/mcp`, 24 given to the model). With a stand-in model, a stdio server or an HTTP one that answers at once was
  * given to the model; an HTTP one that answers in 60 ms was not, from `session/new` or from Kimi's own `mcp.json`,
  * after a pause, or with its experimental tool select (`KIMI_CODE_EXPERIMENTAL_TOOL_SELECT`). Arc's route builds the
- * agent's tools per listing, slower than that. The window is narrow: a stdio server that waits 25 ms before each answer
+ * agent's tools per listing, slower than that, and a paired computer is further away still. The window is narrow: a stdio server that waits 25 ms before each answer
  * was left out too, and the bridge first listed at 62 ms and was left out until it stopped relaying
  * `notifications/initialized` (its first `fetch` held its event loop); since then it lists at about 30 ms and Kimi's
  * model was given the tools and called one, 4 runs of 4, with real Kimi Code against a stand-in model and an MCP server

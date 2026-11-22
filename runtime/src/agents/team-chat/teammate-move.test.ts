@@ -420,7 +420,7 @@ describe("teammate action=move", () => {
   });
 
   it("mints a moved harness's credential again, for its new manager", async () => {
-    ensureHarnessSessionCredential({ sessionKey: WORKER, starterSessionKey: A, agent: "claude", url: "http://mcp" });
+    ensureHarnessSessionCredential({ sessionKey: WORKER, starterSessionKey: A, agent: "claude" });
     const before = readHarnessSessionMcpAccess(WORKER)!.token;
     await move(TOP, { sessionKey: WORKER, under: B });
     expect(resolveHarnessSessionToken(before)).toEqual({ kind: "ended" });

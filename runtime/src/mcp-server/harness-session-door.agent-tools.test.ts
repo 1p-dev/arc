@@ -3,8 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
@@ -13,18 +12,18 @@ import {
   resetHarnessSessionCredentialsForTests,
   revokeHarnessSessionCredential,
 } from "./harness-session/credential.js";
-import { mcpHttpHandler, resetMcpRateLimitsForTests } from "./http-route.js";
+import { connectHarnessSession } from "./harness-session/in-process.test-helpers.js";
+import { mcpHttpHandler } from "./http-route.js";
+import { resetMcpRateLimitsForTests } from "./request-budget.js";
 
 /**
- * A harness session's credential on `/mcp`, with its agent's own tools served
- * by policy (`tools/session-agent-tools.ts`), over real HTTP with the real MCP
- * client. The agent tool set, the session's row and the config are doubled;
- * the door, the policy pipeline, the deny lists and the route are real.
+ * A harness session's MCP inside the gateway (`harness-session/in-process.ts`), with its agent's own tools served
+ * by policy (`tools/session-agent-tools.ts`), through the real MCP client. The agent tool set, the session's row and
+ * the config are doubled; the door, the policy pipeline, the deny lists and the server are real.
  *
- * The hostile cases: a denied tool named by a harness that was never shown it,
- * the owner-only tools, and a leaked `eh_` token presented from anywhere but
- * this machine, directly, or after it was revoked. None of those ever opens
- * the door.
+ * The hostile cases: a denied tool named by a harness that was never shown it, the owner-only tools, a session whose
+ * credential was revoked, and a leaked `eh_` token presented over HTTP, where it is never taken. None of those ever
+ * opens the agent tool door.
  */
 
 const SESSION = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
@@ -146,18 +145,14 @@ afterEach(() => {
 });
 
 function sessionToken(): string {
-  ensureHarnessSessionCredential({ sessionKey: SESSION, starterSessionKey: STARTER, agent: "claude", url: origin });
+  ensureHarnessSessionCredential({ sessionKey: SESSION, starterSessionKey: STARTER, agent: "claude" });
   return readHarnessSessionMcpAccess(SESSION)?.token ?? "";
 }
 
-async function connect(token: string): Promise<Client> {
-  const client = new Client({ name: "harness-agent-tools-test", version: "1.0.0" });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
-      requestInit: { headers: { Authorization: `Bearer ${token}` } },
-    }),
-  );
-  return client;
+/** The session's MCP inside the gateway, its credential minted first. */
+async function connect(): Promise<Client> {
+  sessionToken();
+  return await connectHarnessSession(SESSION);
 }
 
 /** One raw `tools/list` POST, so a case can set any header, `Host` included. */
@@ -191,7 +186,7 @@ async function rawList(token: string, headers: Record<string, string> = {}): Pro
 
 describe("a harness session's credential with its agent's own tools", () => {
   it("lists its session tools, then the agent tools its policy allows, and never a denied or owner-only one", async () => {
-    const client = await connect(sessionToken());
+    const client = await connect();
     const names = (await client.listTools()).tools.map((tool) => tool.name);
     await client.close();
 
@@ -221,7 +216,7 @@ describe("a harness session's credential with its agent's own tools", () => {
   });
 
   it("runs an allowed agent tool as the agent tool itself", async () => {
-    const client = await connect(sessionToken());
+    const client = await connect();
     const result = await client.callTool({ name: "agents_list", arguments: { note: "who is here" } });
     await client.close();
 
@@ -231,7 +226,7 @@ describe("a harness session's credential with its agent's own tools", () => {
   });
 
   it("runs nothing for a denied tool it names without having been shown it", async () => {
-    const client = await connect(sessionToken());
+    const client = await connect();
     const result = await client
       .callTool({ name: "sessions_spawn", arguments: { note: "x" } })
       .catch((error: unknown) => ({
@@ -245,7 +240,7 @@ describe("a harness session's credential with its agent's own tools", () => {
   });
 
   it("costs no tool set for a call to one of its session tools", async () => {
-    const client = await connect(sessionToken());
+    const client = await connect();
     // initialize and the call itself: neither lists tools nor names an agent tool.
     await client.callTool({ name: "lock", arguments: { action: "status", resource: "x" } }).catch(() => undefined);
     await client.close();
@@ -255,25 +250,18 @@ describe("a harness session's credential with its agent's own tools", () => {
 
 describe("a leaked harness session token", () => {
   it.each([
+    ["from this machine, directly", {}],
     ["through a proxy that names a client", { "x-forwarded-for": "203.0.113.7" }],
-    ["through a proxy that names itself", { via: "1.1 proxy.example.com" }],
     ["to a public host name", { host: "player-one.example.com" }],
-  ])("is refused %s, and the door is never opened", async (_how, headers) => {
+  ])("is refused over HTTP %s, live as it is, and the door is never opened", async (_how, headers) => {
     expect(await rawList(sessionToken(), headers)).toBe(401);
     expect(state.built).toEqual([]);
   });
 
-  it("is refused once revoked, and the door is never opened", async () => {
-    const token = sessionToken(); // secret-scan-ok: a test credential
+  it("opens nothing once its session's credential is revoked, inside the gateway either", async () => {
+    const client = await connect();
     revokeHarnessSessionCredential(SESSION);
-    expect(await rawList(token)).toBe(401);
-    expect(state.built).toEqual([]);
-  });
-
-  it("is refused when it is one character off", async () => {
-    const token = sessionToken(); // secret-scan-ok: a test credential
-    const forged = `${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`;
-    expect(await rawList(forged)).toBe(401);
+    await expect(client.listTools()).rejects.toThrow("This session has no Player One MCP now.");
     expect(state.built).toEqual([]);
   });
 });

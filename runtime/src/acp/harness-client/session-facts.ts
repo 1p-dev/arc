@@ -9,8 +9,8 @@
  */
 
 import { createHash } from "node:crypto";
-import { isLoopbackMcpUrl } from "../../agents/harness-permissions/index.js";
-import { harnessEndpointSpawn } from "../../agents/harnesses/index.js";
+import path from "node:path";
+import { type HarnessEndpointSpawn, harnessEndpointSpawn } from "../../agents/harnesses/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
 import { PROTOCOL_PROXY_ENDPOINTS } from "../../gateway/protocol-proxy-endpoints.js";
@@ -32,6 +32,14 @@ export const HARNESS_SESSION_TAG_ENV = "PLAYER_ONE_HARNESS_SESSION";
 /** The variables of a harness session's key files, which carry a path and nothing else. */
 const KEY_FILE_ENV = /^P1_KEY_FILE_[A-Z0-9_]+$/u;
 
+/** The folder of a harness's settings homes in Arc's folder for it on a computer (`remote-folder.ts`). */
+export const REMOTE_ENDPOINT_FOLDER = "arc-endpoint";
+
+/** The harness's root of settings homes on a computer whose folder of Arc's for harnesses is `harnessesRoot`. */
+export function remoteEndpointRoot(harnessesRoot: string, harness: string): string {
+  return path.posix.join(harnessesRoot, harness, REMOTE_ENDPOINT_FOLDER);
+}
+
 /** A short tag of a session key, the same for every read. */
 export function harnessSessionTag(sessionKey: string): string {
   return createHash("sha256").update(sessionKey).digest("hex").slice(0, 24);
@@ -48,8 +56,11 @@ export type HarnessSessionRead = {
   facts: HarnessSessionFacts;
   /** The session calls its models through Arc's endpoint, whether or not it holds a key now. */
   routed: boolean;
-  /** Writes the harness's own settings for the endpoint, before its process starts (Codex's home, OpenCode's config). */
-  installEndpointSettings?: () => Promise<void>;
+  /**
+   * The harness's own settings for the endpoint, written into its settings home before its process starts (Codex's
+   * home, Kimi Code's), on whichever machine it runs: the caller writes them there.
+   */
+  endpointSettings?: NonNullable<HarnessEndpointSpawn["settings"]>;
 };
 
 export function readHarnessSessionFacts(params: {
@@ -60,22 +71,19 @@ export function readHarnessSessionFacts(params: {
   systemPrompt?: string;
   readOnly: boolean;
   mcpServers: readonly AcpRuntimeMcpServer[];
-  /** A session on a paired computer: the public endpoints it calls, and its key files' paths there. */
-  remote?: { endpoints: Record<string, string> | undefined; keyFiles: Record<string, string> };
+  /**
+   * A session on a paired computer: the public endpoints it calls, its key files' paths there, and the folder there
+   * that holds Arc's folders for harnesses (`remote-folder.ts`), its settings homes among them.
+   */
+  remote?: { endpoints: Record<string, string> | undefined; keyFiles: Record<string, string>; harnessesRoot: string };
 }): HarnessSessionRead {
   const access = readHarnessSessionEndpointAccess(params.sessionKey);
-  // A harness that reads Arc's MCP from Arc's settings home has it named there: on this installation, with a credential
-  // whose address is this machine's loopback, the only place `/mcp` takes one from.
-  const mcpUrl =
-    params.definition.mcp.arcMcp === "settings-home" && !params.remote
-      ? readHarnessSessionMcpAccess(params.sessionKey)?.url
-      : undefined;
-  const arcMcpUrl = mcpUrl && isLoopbackMcpUrl(mcpUrl) ? mcpUrl : undefined;
   const endpoint = harnessEndpointSpawn(
     params.definition.id,
     // On a computer every surface is at the public address, or there is none to call (no address: no endpoint).
     access && params.remote ? { ...access, endpoints: params.remote.endpoints ?? {} } : access,
-    arcMcpUrl,
+    // And its settings home is Arc's folder for it there.
+    params.remote ? remoteEndpointRoot(params.remote.harnessesRoot, params.definition.id) : undefined,
   );
   const keyFiles = Object.entries(params.remote?.keyFiles ?? readHarnessKeyFileEnvironment(params.sessionKey)).filter(
     ([name]) => KEY_FILE_ENV.test(name),
@@ -95,7 +103,7 @@ export function readHarnessSessionFacts(params: {
       mcpServers: params.mcpServers,
     },
     routed: endpoint !== undefined || harnessSessionGoesThroughEndpoint(params.sessionKey),
-    ...(endpoint?.install ? { installEndpointSettings: endpoint.install } : {}),
+    ...(endpoint?.settings ? { endpointSettings: endpoint.settings } : {}),
   };
 }
 

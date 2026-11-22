@@ -803,7 +803,9 @@ describe("agentCommand ACP runtime routing", () => {
       });
     });
 
-    it("still tells the manager of a turn that finished, with its answer", async () => {
+    // Every harness has Arc's MCP everywhere (lane L), so a finished turn's answer is the harness's to send, with
+    // `manager_respond` or `teammate`: nothing is brought for it, and its end is not marked cut short.
+    it("tells nothing of a turn that finished either, which the harness answers for itself", async () => {
       await withAcpSessionEnv(async () => {
         const runTurn = createRunTurnFromTextDeltas(["Slept and done."]);
         mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
@@ -813,9 +815,7 @@ describe("agentCommand ACP runtime routing", () => {
         } finally {
           ends.stop();
         }
-        expect(relayed()).toHaveLength(1);
-        expect(relayed()[0]?.input.text).toContain("codex run completed.");
-        expect(relayed()[0]?.input.text).toContain("Slept and done.");
+        expect(relayed()).toEqual([]);
         expect(ends.data).toEqual([expect.not.objectContaining({ cutShort: true })]);
       });
     });

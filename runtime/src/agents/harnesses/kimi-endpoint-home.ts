@@ -3,7 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { HARNESS_ENDPOINT_KEY_ENV, KIMI_HARNESS } from "../../canon/harnesses/index.js";
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
-import { harnessEndpointHome, installEndpointHome, providerFolder } from "./endpoint-home.js";
 import { qualifiedEndpointModels } from "./endpoint-models.js";
 
 /**
@@ -16,7 +15,8 @@ import { qualifiedEndpointModels } from "./endpoint-models.js";
  * Kimi's subagents run on the caller's model when no `[secondary_model]` pool is set, so the one default covers them,
  * and it lists no models of its own for a provider of type `openai`: nothing it names is outside this list.
  *
- * One home per provider (`<state>/kimi/arc-endpoint/<provider>`): sessions that start together write the config at
+ * One home per provider (`<state>/kimi/arc-endpoint/<provider>`, or Arc's folder for Kimi on a paired computer,
+ * `kimi.ts`): sessions that start together write the config at
  * once, and sessions on two providers' models would otherwise read each other's list. Sessions on one provider share a
  * home and differ only in the default model, which Arc's model control sets for each, as Codex's do. A session whose
  * model moves to another provider starts afresh in that provider's home.
@@ -26,10 +26,6 @@ const PROVIDER_ID = KIMI_HARNESS.endpoint.settingsProvider;
 
 /** Kimi refuses a model with no context size; one the endpoint states none for is given this conservative one. */
 const FALLBACK_CONTEXT_WINDOW = 131_072;
-
-export function kimiEndpointHome(provider: string | undefined, stateDir?: string): string {
-  return harnessEndpointHome("kimi", stateDir, providerFolder(provider));
-}
 
 /** JSON's string form is a valid TOML basic string. */
 function tomlString(value: string): string {
@@ -59,20 +55,6 @@ export function renderKimiEndpointConfig(baseUrl: string, models: HarnessEndpoin
     );
   }
   return `${lines.join("\n")}\n`;
-}
-
-/** Write the config; answers the Kimi home to start Kimi with. Throws when it cannot be written. */
-export async function installKimiEndpointHome(params: {
-  baseUrl: string;
-  models?: HarnessEndpointModels;
-  stateDir?: string;
-}): Promise<string> {
-  return await installEndpointHome({
-    harness: "kimi",
-    part: providerFolder(params.models?.provider),
-    files: { "config.toml": renderKimiEndpointConfig(params.baseUrl, params.models) },
-    ...(params.stateDir ? { stateDir: params.stateDir } : {}),
-  });
 }
 
 /**

@@ -10,7 +10,6 @@ import { CODEX_HARNESS } from "./codex.js";
 import { GEMINI_HARNESS } from "./gemini.js";
 import { KIMI_HARNESS } from "./kimi.js";
 import { OPENCODE_HARNESS } from "./opencode.js";
-import { PI_HARNESS } from "./pi.js";
 import { HARNESS_IDS, type HarnessDefinition, type HarnessId } from "./types.js";
 
 export { CLAUDE_HARNESS } from "./claude.js";
@@ -18,7 +17,6 @@ export { CODEX_ACP_EFFORT_CONFIG_ID, CODEX_ACP_VERSION, CODEX_HARNESS } from "./
 export { GEMINI_HARNESS } from "./gemini.js";
 export { KIMI_HARNESS } from "./kimi.js";
 export { OPENCODE_HARNESS } from "./opencode.js";
-export { PI_HARNESS } from "./pi.js";
 export { HARNESS_IDS, HARNESS_LOGIN_KINDS } from "./types.js";
 export type {
   HarnessArcMcpRoute,
@@ -32,7 +30,6 @@ export type {
   HarnessModelControlNaming,
   HarnessModelSlots,
   HarnessNoticeKind,
-  HarnessAcpQuirk,
   HarnessProcess,
   HarnessReach,
   HarnessSettingDelivery,
@@ -43,7 +40,6 @@ const DEFINITIONS = {
   codex: CODEX_HARNESS,
   kimi: KIMI_HARNESS,
   opencode: OPENCODE_HARNESS,
-  pi: PI_HARNESS,
   gemini: GEMINI_HARNESS,
 } as const satisfies Record<HarnessId, HarnessDefinition>;
 
@@ -65,7 +61,9 @@ export function isCanonicalLoginHarness(id: HarnessId): id is CanonicalLoginHarn
  */
 export const ENDPOINT_HARNESS_IDS: readonly HarnessId[] = HARNESS_IDS.filter((id) => HARNESSES[id].endpoint);
 
-/** Harnesses as a tool's words list them: `claude (Claude Code), codex (Codex) or pi (Pi)`, or by id alone. */
+/**
+ * Harnesses as a tool's words list them: `claude (Claude Code), codex (Codex) or opencode (OpenCode)`, or by id alone.
+ */
 export function harnessRoster(ids: readonly HarnessId[], form: "names" | "ids" = "names"): string {
   const words = ids.map((id) => (form === "names" ? `${id} (${HARNESSES[id].displayName})` : id));
   return new Intl.ListFormat("en-GB", { type: "disjunction" }).format(words);
@@ -78,10 +76,11 @@ export function harnessRoster(ids: readonly HarnessId[], form: "names" | "ids" =
 export const HARNESS_ENDPOINT_KEY_ENV = "P1_SEAT_KEY";
 
 /**
- * The variable that holds the path of a session's owner-only file with the `Authorization` header a `settings-home`
- * harness sends to Arc's MCP (Pi's `mcp.json` reads it with `!cat`), named by the settings, never holding the value.
+ * The variable that names the Unix socket Arc's MCP bridge exchanges a session's MCP lines over
+ * (`acp/harness-client/arc-mcp-bridge-script.ts`): the gateway's own on this installation, Sidekick's on a paired
+ * computer. It holds a path, never a secret; the bridge's entry and the session's process both carry it.
  */
-export const HARNESS_ARC_MCP_AUTH_FILE_ENV = "P1_ARC_MCP_AUTH_FILE";
+export const HARNESS_ARC_MCP_RELAY_ENV = "PLAYER_ONE_MCP_RELAY";
 
 /** True for a built-in harness's routing name, exactly as spelled. */
 export function isHarnessId(value: unknown): value is HarnessId {

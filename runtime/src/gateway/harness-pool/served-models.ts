@@ -50,8 +50,8 @@ function harnessModelRef(
 
 /**
  * The provider a session's model comes from: the pinned model's when it names one (`provider/model`), else the
- * harness's pool's first (its rule's, else its family's). Undefined for a harness with neither (OpenCode or Pi with no
- * model and no rule). The route reads it (`plan-account.ts`) as the models do (`harnessModelRef`), so both name one pool.
+ * harness's pool's first (its rule's, else its family's). Undefined for a harness with neither (OpenCode with no model
+ * and no rule). The route reads it (`plan-account.ts`) as the models do (`harnessModelRef`), so both name one pool.
  */
 export function harnessSessionProvider(
   harness: string,

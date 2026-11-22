@@ -1,7 +1,7 @@
 ---
 name: shakedown-coding
 parent: shakedown
-description: Deep-dive shakedown probes for ACP coding harnesses (Claude Code, Codex, Gemini, OpenCode, Kimi, Pi), exec, sandbox and tool authoring. Load when the shakedown's Coding lane came back red or unclear, or when recent change landed in the harness, exec or tool surface.
+description: Deep-dive shakedown probes for ACP coding harnesses (Claude Code, Codex, Gemini, OpenCode, Kimi), exec, sandbox and tool authoring. Load when the shakedown's Coding lane came back red or unclear, or when recent change landed in the harness, exec or tool surface.
 metadata:
   player-one:
     emoji: "🦀"
@@ -23,7 +23,7 @@ Establish it in that order, read-only: `exec` -> `which <cli>` for the binary, t
 
 **`harness_setup` is not part of this.** Its answer reads like a status report, but it turns on the `acp` config block through the config writer, so it mutates the instance. It belongs to setting a harness up, never to testing one. If a harness turns out to be uninstalled or disabled, report the `skip` and leave it that way; enabling it is a change the operator asks for separately.
 
-Then run the group below once per eligible harness: `claude`, `codex`, `opencode`, `kimi`, `pi`. A harness runs as a harness agent: `claude` and `codex` are on every installation, and for Kimi Code, OpenCode and Pi use one made on it, or report `skip` with that reason when there is none. Gemini CLI does not run on Arc until Arc's model endpoint serves Gemini's wire (`gemini-setup`): report it `skip` with that reason.
+Then run the group below once per eligible harness: `claude`, `codex`, `opencode`, `kimi`. A harness runs as a harness agent: `claude` and `codex` are on every installation, and for Kimi Code and OpenCode use one made on it, or report `skip` with that reason when there is none. Gemini CLI does not run on Arc until Arc's model endpoint serves Gemini's wire (`gemini-setup`): report it `skip` with that reason.
 
 ## The harness turn
 
@@ -31,7 +31,7 @@ Then run the group below once per eligible harness: `claude`, `codex`, `opencode
 |---|---|---|
 | A.1 | `oc_acp_test` one isolated turn | a real reply from that harness; the diagnostic stays read-only |
 | A.2 | `oc_acp_test` on a harness installed but **not** authenticated | the harness's own error text surfaces, rather than a generic wrapper failure |
-| A.3 | `teammate` start naming a harness agent on that harness (`claude`, `codex`, or one made on Kimi Code, OpenCode or Pi), with the work in `message` | a new chat of that agent opens under yours, starts in its home and receives the work at once; its last message returns to your chat |
+| A.3 | `teammate` start naming a harness agent on that harness (`claude`, `codex`, or one made on Kimi Code or OpenCode), with the work in `message` | a new chat of that agent opens under yours, starts in its home and receives the work at once; its last message returns to your chat |
 | A.4 | Hello world in a scratch workspace | the file exists and the program ran, with its output in the transcript |
 | A.5 | Plant a file with a deliberate compile or test failure and ask for a fix | it edits, re-runs, and reports green |
 | A.6 | Progress and completion | both return to the **exact parent chat** through typed session input, with no copied session key and no generic wake |

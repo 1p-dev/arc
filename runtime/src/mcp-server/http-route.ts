@@ -1,100 +1,18 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { MCP_SCOPES } from "../canon/api-key-scopes.js";
 import { loadConfig } from "../config/config.js";
-import { type AuthRateLimiter, createAuthRateLimiter, type RateLimitCheckResult } from "../gateway/auth-rate-limit.js";
 import { authorizeHttpGatewayConnect } from "../gateway/auth.js";
 import { sendGatewayAuthFailure, sendJson, sendMethodNotAllowed, sendUnauthorized } from "../gateway/http-common.js";
 import { getBearerToken } from "../gateway/http-utils.js";
-import {
-  isLoopbackAddress,
-  isLoopbackHost,
-  isPrivateOrLoopbackHost,
-  isTrustedProxyAddress,
-  resolveHostName,
-} from "../gateway/net.js";
+import { isPrivateOrLoopbackHost, isTrustedProxyAddress, resolveHostName } from "../gateway/net.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { reconstructForwardedRequestUrl } from "../infra/net/forwarded-request-url.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { MCP_BUDGET } from "./budget.js";
 import { isHarnessKey, type McpPrincipal } from "./caller.js";
-import { HARNESS_SESSION_TOKEN_PREFIX, resolveHarnessSessionToken } from "./harness-session/credential.js";
-import { calledToolNames } from "./json-rpc-body.js";
+import { mcpLimiters, spendMcpRequestBudget, spendMcpToolBudgets } from "./request-budget.js";
 
 const log = createSubsystemLogger("mcp");
-
-/**
- * Limiter scopes, named here so no caller invents one by typo. Failed
- * authentications are counted by the key check itself, on its own limiter.
- */
-const REQUEST_SCOPE = "mcp-request";
-const toolScope = (tool: string) => `mcp-tool:${tool}`;
-/** Failed harness session credentials, counted apart from failed keys so the two never lock each other out. */
-const HARNESS_SESSION_AUTH_SCOPE = "mcp-harness-session";
-/** `manager_respond` calls counted by the starter they reach, across every harness session it started. */
-const STARTER_SCOPE = "mcp-starter:manager_respond";
-
-// Built on first use, never at module scope: a limiter starts an interval.
-type Limiters = { failedAuth: AuthRateLimiter; requests: AuthRateLimiter; tools: Map<string, AuthRateLimiter> };
-let limiters: Limiters | null = null;
-
-function mcpLimiters(): Limiters {
-  limiters ??= {
-    failedAuth: createAuthRateLimiter({
-      maxAttempts: MCP_BUDGET.failedAuthPerAddress,
-      windowMs: MCP_BUDGET.failedAuthWindowMs,
-      lockoutMs: MCP_BUDGET.failedAuthLockoutMs,
-      exemptLoopback: false,
-    }),
-    requests: createAuthRateLimiter({
-      maxAttempts: MCP_BUDGET.requestsPerKey,
-      windowMs: MCP_BUDGET.requestWindowMs,
-      lockoutMs: MCP_BUDGET.requestWindowMs,
-      exemptLoopback: false,
-    }),
-    tools: new Map(),
-  };
-  return limiters;
-}
-
-function toolLimiter(tool: string, cap: number): AuthRateLimiter {
-  const { tools } = mcpLimiters();
-  let limiter = tools.get(tool);
-  if (!limiter) {
-    limiter = createAuthRateLimiter({
-      maxAttempts: cap,
-      windowMs: MCP_BUDGET.requestWindowMs,
-      lockoutMs: MCP_BUDGET.requestWindowMs,
-      exemptLoopback: false,
-    });
-    tools.set(tool, limiter);
-  }
-  return limiter;
-}
-
-/** For a test that wants the next case to start from empty counters. */
-export function resetMcpRateLimitsForTests(): void {
-  if (limiters) {
-    limiters.failedAuth.dispose();
-    limiters.requests.dispose();
-    for (const limiter of limiters.tools.values()) {
-      limiter.dispose();
-    }
-  }
-  limiters = null;
-}
-
-/**
- * Spends one unit of a key's budget, or says how long to wait. These limiters
- * count failures by design; here every request is one, so the budget is the
- * limiter's attempt count and its lockout is the wait.
- */
-function spend(limiter: AuthRateLimiter, keyId: string, scope: string): RateLimitCheckResult {
-  const verdict = limiter.check({ identity: keyId }, scope);
-  if (verdict.allowed) {
-    limiter.recordFailure({ identity: keyId }, scope);
-  }
-  return verdict;
-}
 
 function sendOverBudget(res: ServerResponse, retryAfterMs: number, message: string): void {
   res.setHeader("Retry-After", String(Math.max(1, Math.ceil(retryAfterMs / 1000))));
@@ -153,25 +71,6 @@ export function mcpRequestOrigin(req: IncomingMessage, trustedProxies: readonly 
   }
 }
 
-/**
- * What the budgets count a principal by, and how the logs name it (an id,
- * never a secret). `starterSessionKey` is the chat its `manager_respond`
- * reaches, for the per-starter cap: a harness session's starter, so every
- * harness one session started shares it.
- */
-function callerOf(principal: McpPrincipal): { budgetId: string; who: string; starterSessionKey?: string } {
-  switch (principal.kind) {
-    case "key":
-      return { budgetId: principal.key.id, who: `key=${principal.key.id}` };
-    case "harness-session":
-      return {
-        budgetId: principal.session.sessionKey,
-        who: `credential=${principal.session.credentialId}`,
-        starterSessionKey: principal.session.starterSessionKey,
-      };
-  }
-}
-
 function declaredBodyBytes(req: IncomingMessage): number | null {
   const raw = req.headers["content-length"];
   const parsed = typeof raw === "string" ? Number.parseInt(raw, 10) : Number.NaN;
@@ -184,13 +83,15 @@ function declaredBodyBytes(req: IncomingMessage): number | null {
  * own refusals, as the A2A and webhook routes do.
  *
  * In order, and each before anything costs more: POST only (405); an `ek_`
- * key with an MCP scope and a contact, or the `eh_` credential of a harness
- * session Player One started from this machine (`harness-session/`), or one
- * identical 401
- * whatever was wrong with it, failures counted per address; the caller's
- * request budget (429); the body cap (413); the per-tool caps (429). Only
- * then is the MCP half loaded (`server.runtime.ts`), on the first request
- * rather than at boot.
+ * key with an MCP scope and a contact, or one identical 401 whatever was
+ * wrong with it, failures counted per address; the caller's request budget
+ * (429); the body cap (413); the per-tool caps (429). Only then is the MCP
+ * half loaded (`server.runtime.ts`), on the first request rather than at boot.
+ *
+ * A harness session Arc runs never comes in here: its messages are answered
+ * inside the gateway (`harness-session/in-process.ts`), and its `eh_`
+ * credential never leaves the gateway's process, so one presented here is
+ * refused like any unknown key.
  */
 export async function handleMcpHttpRequest(
   req: IncomingMessage,
@@ -205,24 +106,14 @@ export async function handleMcpHttpRequest(
 
   const token = getBearerToken(req); // secret-scan-ok: request reference only
   const network = gatewayNetworkConfig();
-  const principal = token?.startsWith(HARNESS_SESSION_TOKEN_PREFIX)
-    ? authenticateHarnessSession(req, res, token)
-    : await authenticateKey(req, res, token, network);
+  const principal = await authenticateKey(req, res, token, network);
   if (!principal) {
     return true;
   }
-  // The budgets are the caller's: a key's id, or the harness session's key,
-  // which outlives each credential minted for it.
-  const { budgetId, who, starterSessionKey } = callerOf(principal);
-
-  const requestBudget = spend(mcpLimiters().requests, budgetId, REQUEST_SCOPE);
-  if (!requestBudget.allowed) {
-    log.info(`evt=mcp_request_budget_spent ${who} retryAfterMs=${requestBudget.retryAfterMs}`);
-    sendOverBudget(
-      res,
-      requestBudget.retryAfterMs,
-      `This key made more than ${MCP_BUDGET.requestsPerKey} requests in a minute. Wait before trying again.`,
-    );
+  // The budgets are the caller's: a key's id.
+  const requestBudget = spendMcpRequestBudget(principal);
+  if (!requestBudget.ok) {
+    sendOverBudget(res, requestBudget.retryAfterMs, requestBudget.message);
     return true;
   }
 
@@ -249,38 +140,10 @@ export async function handleMcpHttpRequest(
     return true;
   }
 
-  for (const tool of calledToolNames(body.value)) {
-    const cap = MCP_BUDGET.toolCallsPerKey[tool];
-    if (cap === undefined) {
-      continue;
-    }
-    const toolBudget = spend(toolLimiter(tool, cap), budgetId, toolScope(tool));
-    if (!toolBudget.allowed) {
-      log.info(`evt=mcp_tool_budget_spent ${who} tool=${tool} retryAfterMs=${toolBudget.retryAfterMs}`);
-      sendOverBudget(
-        res,
-        toolBudget.retryAfterMs,
-        `This key called ${tool} more than ${cap} times in a minute. Wait before calling it again.`,
-      );
-      return true;
-    }
-    // Each report starts a turn in the starter's chat, so every harness
-    // session one starter runs shares a budget too.
-    if (starterSessionKey !== undefined && tool === "manager_respond") {
-      const starterCap = MCP_BUDGET.managerRespondPerStarter;
-      const starterBudget = spend(toolLimiter(STARTER_SCOPE, starterCap), starterSessionKey, STARTER_SCOPE);
-      if (!starterBudget.allowed) {
-        log.info(
-          `evt=mcp_tool_budget_spent ${who} tool=${tool} per=starter retryAfterMs=${starterBudget.retryAfterMs}`,
-        );
-        sendOverBudget(
-          res,
-          starterBudget.retryAfterMs,
-          `The sessions this session's starter runs called ${tool} more than ${starterCap} times in a minute. Wait before calling it again.`,
-        );
-        return true;
-      }
-    }
+  const toolBudgets = spendMcpToolBudgets(principal, body.value);
+  if (!toolBudgets.ok) {
+    sendOverBudget(res, toolBudgets.retryAfterMs, toolBudgets.message);
+    return true;
   }
 
   const { serveMcpRequest } = await import("./server.runtime.js");
@@ -288,7 +151,7 @@ export async function handleMcpHttpRequest(
     req,
     res,
     body: body.value,
-    principal,
+    key: principal.key,
     origin: mcpRequestOrigin(req, network.trustedProxies),
   });
   return true;
@@ -307,7 +170,7 @@ async function authenticateKey(
   res: ServerResponse,
   token: string | undefined,
   network: GatewayNetwork,
-): Promise<McpPrincipal | null> {
+): Promise<Extract<McpPrincipal, { kind: "key" }> | null> {
   const auth = await authorizeHttpGatewayConnect({
     connectAuth: token ? { token, password: token } : null,
     req,
@@ -327,81 +190,6 @@ async function authenticateKey(
     return null;
   }
   return { kind: "key", key: auth.apiKey };
-}
-
-/**
- * A harness session's credential, or null once the refusal has been answered,
- * with the same 401 a key gets.
- *
- * ONLY FROM THIS MACHINE, DIRECTLY. A session's harness runs here and reaches
- * the gateway on 127.0.0.1 through its bridge, so a credential presented from
- * anywhere else, or through a proxy that names a client or itself, is refused
- * before it is looked at. A reverse proxy on this machine that forwards to the
- * loopback port and adds none of those headers cannot be told from a direct
- * call; what the credential reaches then is its agent's own policy, the
- * ceiling of every harness tool (`tools/session-agent-tools.ts`).
- *
- * A live credential is never held back by the limiter: it is 32 random bytes
- * and needs no guard against guessing, and every harness on this machine
- * shares the loopback address, so one local process sending bad tokens must
- * not lock the others out. Only a token nobody minted is gated and counted, on
- * a scope of its own so it never locks a key out; a revoked one is refused
- * without counting, since a harness Player One stopped may still present it.
- */
-function authenticateHarnessSession(req: IncomingMessage, res: ServerResponse, token: string): McpPrincipal | null {
-  const remoteAddress = req.socket?.remoteAddress;
-  if (!isDirectLoopbackRequest(req) || !remoteAddress) {
-    sendUnauthorized(res);
-    return null;
-  }
-  const verdict = resolveHarnessSessionToken(token);
-  if (verdict.kind === "live") {
-    return { kind: "harness-session", session: verdict.principal };
-  }
-  if (verdict.kind === "unknown") {
-    const limiter = mcpLimiters().failedAuth;
-    const limit = limiter.check(remoteAddress, HARNESS_SESSION_AUTH_SCOPE);
-    if (!limit.allowed) {
-      sendGatewayAuthFailure(res, {
-        ok: false,
-        reason: "rate_limited",
-        rateLimited: true,
-        retryAfterMs: limit.retryAfterMs,
-      });
-      return null;
-    }
-    limiter.recordFailure(remoteAddress, HARNESS_SESSION_AUTH_SCOPE);
-  }
-  sendUnauthorized(res);
-  return null;
-}
-
-/** Headers by which a proxy names a client, or itself, in front of the gateway. */
-const FORWARDING_HEADERS = [
-  "forwarded",
-  "via",
-  "x-forwarded-for",
-  "x-forwarded-host",
-  "x-forwarded-port",
-  "x-forwarded-proto",
-  "x-forwarded-server",
-  "x-real-ip",
-  "x-client-ip",
-  "true-client-ip",
-  "cf-connecting-ip",
-  "cdn-loop",
-];
-
-/** A request from a loopback socket, to a loopback host, naming no client beyond the socket. */
-function isDirectLoopbackRequest(req: IncomingMessage): boolean {
-  if (!isLoopbackAddress(req.socket?.remoteAddress)) {
-    return false;
-  }
-  if (FORWARDING_HEADERS.some((header) => req.headers[header] !== undefined)) {
-    return false;
-  }
-  const host = resolveHostName(typeof req.headers.host === "string" ? req.headers.host : undefined);
-  return Boolean(host) && isLoopbackHost(host);
 }
 
 /** The route's handler, as `registerCoreHttpRoute` takes it. */

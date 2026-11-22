@@ -22,7 +22,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { GatewayAgentHarness } from "../../shared/session-types.js";
 import { isSeededHarnessRow } from "./seeded.js";
 import { harnessAgentHome } from "./start-target.js";
-import { type AgentHarnessRow, getAgentHarness, listAgentHarnesses } from "./store.js";
+import { type AgentHarnessRow, getAgentHarnessOrUnavailable, listAgentHarnesses } from "./store.js";
 
 const log = createSubsystemLogger("agent-harness");
 
@@ -68,7 +68,7 @@ let readFailureLoggedAt: number | undefined;
  */
 export function readHarnessAgentState(agentId: string): "harness" | "ordinary" | "unreadable" {
   try {
-    return getAgentHarness(agentId) !== undefined ? "harness" : "ordinary";
+    return getAgentHarnessOrUnavailable(agentId) !== undefined ? "harness" : "ordinary";
   } catch (error) {
     logReadFailure(agentId, error);
     return "unreadable";
@@ -76,9 +76,12 @@ export function readHarnessAgentState(agentId: string): "harness" | "ordinary" |
 }
 
 /**
- * Whether an agent is a harness agent. A row that cannot be read answers no,
- * and is said: the agent is then held to the rules of an ordinary agent, whose
- * tools its registration already narrows to the harness profile's.
+ * Whether an agent is a harness agent. One whose row names a harness this
+ * image no longer runs (Pi) still is, so no chat or start runs it as an
+ * ordinary agent: each is refused with the notice of why
+ * (`start-target.ts`). A row that cannot be read answers no, and is said: the
+ * agent is then held to the rules of an ordinary agent, whose tools its
+ * registration already narrows to the harness profile's.
  */
 export function isHarnessAgent(agentId: string): boolean {
   return readHarnessAgentState(agentId) === "harness";
@@ -106,6 +109,7 @@ export function rosterHarnessOf(row: AgentHarnessRow): GatewayAgentHarness {
     id: row.harness,
     displayName: definition?.displayName ?? row.harness,
     ...(definition?.logo ? { logo: definition.logo } : {}),
+    ...(definition?.avatarTint ? { avatarTint: definition.avatarTint } : {}),
     seeded: isSeededHarnessRow(row),
     machine: row.machine,
     ...(row.machine === null ? { home: harnessAgentHome(row.agentId) } : {}),

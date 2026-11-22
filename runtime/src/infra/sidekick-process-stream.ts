@@ -28,7 +28,26 @@
  *   stream's keys when it ends and every key when the connection drops, and
  *   sweeps the folder after a crash.
  *
- * Node events: `process.stream.output { streamId, seq, stream, data }` and, last,
+ * - The relay (lane L, 22 November 2026): `process.stream.open` may take
+ *   `relay: { env, greeting, sameSession }`. Before the process starts, the
+ *   companion makes a Unix socket in an owner-only folder of its own, puts its
+ *   path in the process's environment under `env`, and answers it as
+ *   `relayPath`; whoever connects is sent `greeting` (base64, opaque) first.
+ *   That is how Arc's MCP bridge on the computer reaches the gateway, which
+ *   answers its lines as the session (`relay-connection.ts`); no credential
+ *   goes to the computer. Each connection has a number (1, 2, ... never
+ *   reused; at most 8 open), and its bytes come as node events
+ *   `process.stream.relay { streamId, seq, conn, data }`, with exactly one
+ *   `process.stream.relay { streamId, seq, conn, closed: true }` when it ends.
+ *   `process.stream.relay.write { streamId, conn, offset, data }` answers it
+ *   from the offset of that connection (the greeting does not count), as stdin
+ *   writes do, and `process.stream.relay.close { streamId, conn }` ends it.
+ *   With `sameSession`, only a process of the started process's own session
+ *   may connect; always only one of the companion's own account. The relay
+ *   goes when the stream ends; the exit implies every connection closed.
+ *
+ * Node events: `process.stream.output { streamId, seq, stream, data }`,
+ * `process.stream.relay` as above, and, last,
  * `process.stream.exit { streamId, seq, exitCode, signal, reason }`. One series
  * of `seq` per stream; an event that did not arrive comes again with the same
  * `seq`, and a seq already seen is dropped. The gateway answers an event for a
@@ -43,6 +62,9 @@ export const SIDEKICK_PROCESS_STREAM_KILL_VERB = "process.stream.kill";
 export const SIDEKICK_PROCESS_STREAM_KEY_PUT_VERB = "process.stream.key.put";
 export const SIDEKICK_PROCESS_STREAM_KEY_REMOVE_VERB = "process.stream.key.remove";
 
+export const SIDEKICK_PROCESS_STREAM_RELAY_WRITE_VERB = "process.stream.relay.write";
+export const SIDEKICK_PROCESS_STREAM_RELAY_CLOSE_VERB = "process.stream.relay.close";
+
 /** The verbs, in the companion's order. Full access alone admits them. */
 export const SIDEKICK_PROCESS_STREAM_VERBS = [
   SIDEKICK_PROCESS_STREAM_OPEN_VERB,
@@ -53,6 +75,24 @@ export const SIDEKICK_PROCESS_STREAM_VERBS = [
   SIDEKICK_PROCESS_STREAM_KEY_REMOVE_VERB,
 ] as const;
 
+/** The relay's verbs, served by a companion that sends `SIDEKICK_PROCESS_STREAM_RELAY_CAP`. Full access alone admits them. */
+export const SIDEKICK_PROCESS_STREAM_RELAY_VERBS = [
+  SIDEKICK_PROCESS_STREAM_RELAY_WRITE_VERB,
+  SIDEKICK_PROCESS_STREAM_RELAY_CLOSE_VERB,
+] as const;
+
+/** Every verb a process stream has, the relay's included. */
+export const SIDEKICK_PROCESS_STREAM_ALL_VERBS = [
+  ...SIDEKICK_PROCESS_STREAM_VERBS,
+  ...SIDEKICK_PROCESS_STREAM_RELAY_VERBS,
+] as const;
+
+/**
+ * Every process stream verb starts so, now and to come: `node.invoke` refuses any verb that does, since only the
+ * gateway's own harness client drives a stream.
+ */
+export const SIDEKICK_PROCESS_STREAM_VERB_PREFIX = "process.stream.";
+
 /**
  * `sidekick.process:stream`: this build serves the verbs above. Sent in every
  * mode, by the desktop companions and the Linux service alike, because it
@@ -62,8 +102,15 @@ export const SIDEKICK_PROCESS_STREAM_VERBS = [
  */
 export const SIDEKICK_PROCESS_STREAM_CAP = "sidekick.process:stream";
 
+/**
+ * `sidekick.process:relay`: this build makes a relay socket for a stream when asked (Unix builds; not Windows yet).
+ * Without it a harness that takes Arc's MCP through the bridge is refused that computer in plain words.
+ */
+export const SIDEKICK_PROCESS_STREAM_RELAY_CAP = "sidekick.process:relay";
+
 export const SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT = "process.stream.output";
 export const SIDEKICK_PROCESS_STREAM_EXIT_EVENT = "process.stream.exit";
+export const SIDEKICK_PROCESS_STREAM_RELAY_EVENT = "process.stream.relay";
 
 /** No such stream on this connection, or not the gateway's: the companion's code, and the gateway's answer to an event. */
 export const SIDEKICK_STREAM_UNKNOWN = "SIDEKICK_STREAM_UNKNOWN";
@@ -77,6 +124,10 @@ export const SIDEKICK_STREAM_LIMIT = "SIDEKICK_STREAM_LIMIT";
 export const SIDEKICK_STREAM_SPAWN_FAILED = "SIDEKICK_STREAM_SPAWN_FAILED";
 /** A key file could not be written, removed or kept safe, or the computer has no key folder. */
 export const SIDEKICK_STREAM_KEY_FAILED = "SIDEKICK_STREAM_KEY_FAILED";
+/** The relay socket could not be made (its folder, its path's length, a platform without one). */
+export const SIDEKICK_STREAM_RELAY_FAILED = "SIDEKICK_STREAM_RELAY_FAILED";
+/** No such relay connection: never opened, closed, or a stream with no relay. */
+export const SIDEKICK_STREAM_RELAY_CLOSED = "SIDEKICK_STREAM_RELAY_CLOSED";
 
 /** What the exit's `reason` may say. */
 export const SIDEKICK_PROCESS_STREAM_END_REASONS = [
@@ -97,6 +148,9 @@ export const SIDEKICK_PROCESS_STREAM_RENEW_MS = 20_000;
 export const SIDEKICK_PROCESS_STREAM_MAX_WRITE_BYTES = 512 * 1024;
 /** The most raw output one event carries. */
 export const SIDEKICK_PROCESS_STREAM_MAX_CHUNK_BYTES = 64 * 1024;
+/** The most a relay's greeting may hold, decoded, and how many connections one relay serves at once. */
+export const SIDEKICK_PROCESS_STREAM_MAX_RELAY_GREETING_BYTES = 2 * 1024 * 1024;
+export const SIDEKICK_PROCESS_STREAM_MAX_RELAY_CONNECTIONS = 8;
 /** The most a key file may hold, and how many one stream may hold. */
 export const SIDEKICK_PROCESS_STREAM_MAX_KEY_BYTES = 64 * 1024;
 export const SIDEKICK_PROCESS_STREAM_MAX_KEYS = 16;
@@ -121,5 +175,18 @@ export function sidekickNodeServesProcessStreams(node: {
   const commands = node.commands ?? [];
   return (
     caps.includes(SIDEKICK_PROCESS_STREAM_CAP) && SIDEKICK_PROCESS_STREAM_VERBS.every((verb) => commands.includes(verb))
+  );
+}
+
+/** Does this computer's Sidekick make a relay socket for a stream, from what it declared at connect? */
+export function sidekickNodeServesProcessStreamRelay(node: {
+  caps?: readonly string[];
+  commands?: readonly string[];
+}): boolean {
+  const commands = node.commands ?? [];
+  return (
+    sidekickNodeServesProcessStreams(node) &&
+    (node.caps ?? []).includes(SIDEKICK_PROCESS_STREAM_RELAY_CAP) &&
+    SIDEKICK_PROCESS_STREAM_RELAY_VERBS.every((verb) => commands.includes(verb))
   );
 }

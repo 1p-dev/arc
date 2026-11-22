@@ -61,6 +61,24 @@ describe("work router surface", () => {
     expect(coding).not.toContain("reached from `work-router`");
   });
 
+  // Live on host.example.com, 22 Nov 2026: asked to "get claude code to write a hello world app", main read
+  // claude-code-setup and asked to connect a Claude account, though the harness agent `claude` was there.
+  it("starts the harness agent already here before any setup when a request names a harness", () => {
+    const coding = readFileSync(join(root, "runtime/assets/skills/coding-router/SKILL.md"), "utf8");
+    const body = coding.slice(coding.indexOf("# Coding Router"));
+    expect(body.indexOf("**First, a harness agent already here.**")).toBeLessThan(body.indexOf("## Objective"));
+    expect(body).toContain("start it with `teammate` (`acp-router`)");
+    expect(body).toContain("Offer setup (`claude-code-setup` and its siblings) only when no harness agent on that harness exists");
+    for (const [file, agent] of [
+      ["claude-code-setup", "claude"],
+      ["codex-setup", "codex"],
+    ] as const) {
+      const setup = readFileSync(join(root, `runtime/assets/skills/${file}/SKILL.md`), "utf8");
+      const opening = setup.slice(setup.indexOf("\n# ")).split("\n\n")[1] ?? "";
+      expect(opening).toContain(`start the harness agent \`${agent}\` with \`teammate\` (\`acp-router\`)`);
+    }
+  });
+
   it("keeps general job creation outcome-first and adaptive", () => {
     // The job brief's rules left work-router for its child job-create on
     // 2026-11-13 (Frank): the router names the JOB route, the child says how.
@@ -233,7 +251,7 @@ describe("work router surface", () => {
     // Under the job rule nobody asks an operator who has said they are away.
     const coding = skill("skills/coding-router");
     expect(coding).toContain("**When the user has said they are away or offline**");
-    expect(coding).toContain("Pick the default yourself: a harness whose setup skill's NOTES record it as installed and verified on this instance");
+    expect(coding).toContain("Pick the default yourself: a harness agent already here, run on this machine");
     // harness_setup writes config, so it is no check to run for someone who is away.
     expect(coding).not.toContain("NOTES, or `harness_setup`)");
     expect(coding).toContain("Say which you chose and why");

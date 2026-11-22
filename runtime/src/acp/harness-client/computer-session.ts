@@ -4,11 +4,14 @@
  * reach, the agent's own folder there, Arc's MCP served inside the ACP connection, and the session's key files
  * written on that computer through its stream. `HarnessLiveSession` holds one for such a session.
  *
- * No key that opens Arc's tools goes to the computer: Arc's MCP reaches a harness there only inside its ACP connection
- * (`arc-mcp-over-acp.ts`, Claude Code's adapter); one that cannot take it so gets no Arc MCP there. The one key there
- * is the session's endpoint key, for its model calls, which ends with the session.
+ * No key that opens Arc's tools goes to the computer: Arc's MCP reaches a harness there inside its ACP connection
+ * (`arc-mcp-over-acp.ts`, Claude Code's adapter) or through its stream's relay socket, which Arc's bridge there
+ * connects to (`arc-mcp.ts`). The one key there is the session's endpoint key, for its model calls, which ends with
+ * the session. Files of Arc's a harness reads there are written into Arc's own folder on that computer
+ * (`remote-folder.ts`).
  */
 
+import path from "node:path";
 import { checkHarnessComputer, type HarnessComputerFacts } from "../../agents/harness-permissions/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -16,9 +19,10 @@ import { releaseRemoteHarnessKeyFiles } from "../../vault/harness-key-files-remo
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntimeComputer } from "../runtime/types.js";
 import type { HarnessConnection } from "./connection.js";
+import { REMOTE_HARNESSES_FOLDER, writeRemoteHarnessFolder } from "./remote-folder.js";
 import { ensureRemoteAgentHome, REMOTE_AGENTS_FOLDER } from "./remote-home.js";
 import { registerRemoteKeyFileSink, type RemoteKeyFileSink } from "./remote-key-files.js";
-import { harnessSessionTag } from "./session-facts.js";
+import { harnessSessionTag, REMOTE_ENDPOINT_FOLDER } from "./session-facts.js";
 import type { AcpChannelKeyFiles, AcpTransport } from "./transport.js";
 
 export type HarnessComputerDeps = {
@@ -29,6 +33,7 @@ export type HarnessComputerDeps = {
   /** The endpoint surfaces at this installation's public address, or none when it has none. */
   publicEndpoints(): Record<string, string> | undefined;
   ensureHome?: typeof ensureRemoteAgentHome;
+  writeFolder?: typeof writeRemoteHarnessFolder;
 };
 
 /** The session the side belongs to. */
@@ -91,6 +96,35 @@ export class HarnessComputerSide {
     // `<home>/.player-one/agents/<id>` less `agents/<id>`: `.player-one`, which every agent's folder there is under.
     const processCwd = this.home.split("/").slice(0, -REMOTE_AGENTS_FOLDER.length).join("/") || "/";
     return { cwd: this.home, processCwd, reach: verdict.reach };
+  }
+
+  /** The folder that holds Arc's folders for harnesses on the computer, beside the agents' own (`remote-folder.ts`). */
+  harnessesRoot(place: ComputerPlace): string {
+    return path.posix.join(place.processCwd, REMOTE_HARNESSES_FOLDER[REMOTE_HARNESSES_FOLDER.length - 1]);
+  }
+
+  /**
+   * Writes the harness's settings for Arc's endpoint into its settings home there, which must be where its
+   * environment names (`expected`): a home whose real path differs would leave it reading none.
+   */
+  async writeEndpointFolder(params: {
+    harness: string;
+    part: string | undefined;
+    files: Record<string, string>;
+    expected: string;
+  }): Promise<void> {
+    const written = await (this.deps.writeFolder ?? writeRemoteHarnessFolder)({
+      transport: this.transportOf,
+      harness: params.harness,
+      folder: [REMOTE_ENDPOINT_FOLDER, ...(params.part ? [params.part] : [])].join("/"),
+      files: params.files,
+    });
+    if (written !== params.expected) {
+      throw new AcpRuntimeError(
+        "ACP_SESSION_INIT_FAILED",
+        `Arc's settings for ${this.plan.definition.displayName} landed in another folder on ${this.computer.name} than the one it was told, so it was not started there.`,
+      );
+    }
   }
 
   /** The session's key files' paths on the computer, by their variables. */

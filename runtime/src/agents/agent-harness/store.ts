@@ -109,6 +109,30 @@ export function getAgentHarness(agentId: string): AgentHarnessRow | undefined {
   );
 }
 
+/**
+ * A harness agent whose row names a harness this image no longer runs (Pi, removed on 22 Nov 2026): the name it stored.
+ * Read so the agent is refused with a notice that says so, never taken for an ordinary agent or a crash.
+ */
+export type UnavailableAgentHarness = { unavailable: string };
+
+/** An agent's harness row, what it stored when its harness is no longer one this image runs, or undefined. */
+export function getAgentHarnessOrUnavailable(agentId: string): AgentHarnessRow | UnavailableAgentHarness | undefined {
+  const key = agentProfileRowKey(agentId);
+  if (!key) {
+    return undefined;
+  }
+  const row = getPlayerOneDb().prepare(`SELECT ${COLUMNS} FROM ${AGENT_HARNESS_TABLE} WHERE agent_id = ?`).get(key) as
+    | Row
+    | undefined;
+  const read = rowOf(row);
+  if (read) {
+    return read;
+  }
+  return row && typeof row.harness === "string" && row.harness && !isHarnessId(row.harness)
+    ? { unavailable: row.harness }
+    : undefined;
+}
+
 /** Every harness agent's row this image can read, by agent id. */
 export function listAgentHarnesses(): AgentHarnessRow[] {
   const rows = getPlayerOneDb()

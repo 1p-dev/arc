@@ -948,7 +948,7 @@ describe("runDiskSelfHelp", () => {
     const nowMs = Date.parse("2026-08-17T12:00:00Z");
     const stale = path.join(npxDir, "ffff");
     await fs.mkdir(stale);
-    await fs.writeFile(path.join(stale, "package.json"), '{"dependencies":{"pi-acp":"^1.0.0"}}');
+    await fs.writeFile(path.join(stale, "package.json"), '{"dependencies":{"some-acp-adapter":"^1.0.0"}}');
     const old = new Date(nowMs - 60 * 24 * 60 * 60 * 1000);
     await fs.utimes(path.join(stale, "package.json"), old, old);
     await fs.utimes(stale, old, old);

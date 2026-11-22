@@ -1,9 +1,8 @@
 /**
- * The temp folders that carry harness sessions' Arc MCP credentials (a Codex or Kimi bridge's socket,
- * `mcp-credential-socket.ts`; a Pi session's header file, `mcp-credential-file.ts`), and the sweep at gateway start of
- * those a gateway left behind when it stopped without closing them (a crash, a kill). What they hold was revoked with
- * that gateway, since credentials live in its memory only; the sweep keeps them from piling up where any process of
- * the gateway's user could read them (security review of lane G, L4).
+ * The temp folders that hold harness sessions' Arc MCP relay sockets (`arc-mcp-relay-socket.ts`), and the sweep at
+ * gateway start of those a gateway left behind when it stopped without closing them (a crash, a kill). Nothing in
+ * them is a secret, since the gateway answers each session's MCP lines itself; the sweep keeps them from piling up
+ * (security review of lane G, L4).
  *
  * Each folder is named for the process that made it: `p1mcp-<pid namespace>-<pid>-<start time>-<random>`, the start
  * time being the kernel's (`/proc/<pid>/stat`). So the sweep takes a folder only when its process has gone: no process
@@ -73,7 +72,7 @@ function processIsAlive(pid: number): boolean {
 
 const KERNEL: ProcessIdentity = { namespace: readNamespace, startOf: readStart };
 
-/** The prefix `mkdtemp` makes a credential folder with: this process's own. */
+/** The prefix `mkdtemp` makes a relay folder with: this process's own. */
 export function harnessMcpFolderPrefix(identity: ProcessIdentity = KERNEL): string {
   return `p1mcp-${identity.namespace()}-${process.pid}-${identity.startOf(process.pid) ?? "0"}-`;
 }
@@ -92,7 +91,7 @@ function stillHeld(name: string, mtimeMs: number, now: number, identity: Process
   return running !== undefined && (running === start || running === "0" || start === "0");
 }
 
-/** Removes the credential folders of gateways that have gone; answers how many. Never throws. */
+/** Removes the relay folders of gateways that have gone; answers how many. Never throws. */
 export async function sweepStaleHarnessMcpFolders(
   deps: { tmpDir?: () => string; identity?: ProcessIdentity; now?: () => number } = {},
 ): Promise<number> {

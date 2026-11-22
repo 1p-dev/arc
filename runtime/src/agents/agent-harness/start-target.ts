@@ -31,7 +31,8 @@ import { isSamePath, isWithin, playerOneWorkspaceDir, resolvePlayerOneWorkspaces
 import { readMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import { agentProfileRowKey } from "../agent-profiles/store.js";
-import { type AgentHarnessRow, getAgentHarness } from "./store.js";
+import { CREATABLE_HARNESSES } from "./creatable.js";
+import { type AgentHarnessRow, getAgentHarnessOrUnavailable, type UnavailableAgentHarness } from "./store.js";
 
 /** The computer paired through Sidekick a harness agent runs on. */
 export type HarnessAgentMachine = { name: string; nodeId: string };
@@ -51,7 +52,19 @@ export type HarnessAgentTarget = {
 export type HarnessAgentTargetResolution =
   | { kind: "none" }
   | { kind: "target"; target: HarnessAgentTarget }
-  | { kind: "refused"; error: string };
+  /** `unavailable`: its row names a harness this image no longer runs; it is still a harness agent, and nothing starts. */
+  | { kind: "refused"; error: string; unavailable?: true };
+
+/**
+ * What an agent whose harness Arc no longer runs is told it cannot do, and what to do instead: a new agent on a harness
+ * that is one.
+ */
+export function unavailableHarnessNotice(agentId: string, harness: string): string {
+  const names = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(
+    CREATABLE_HARNESSES.map((id) => harnessDefinition(id).displayName),
+  );
+  return `${agentId} runs on ${JSON.stringify(harness)}, which Arc no longer runs as a coding harness, so nothing was started. Make a new agent on ${names} for this work; this one can be deleted on its page.`;
+}
 
 /** A harness agent's home: its workspace, through the one path resolver. */
 export function harnessAgentHome(agentId: string): string {
@@ -77,12 +90,19 @@ const MAX_FOLDER_LENGTH = 512;
 export function resolveHarnessAgentTarget(params: {
   agentId: string;
   folder?: string;
-  getHarness?: (agentId: string) => AgentHarnessRow | undefined;
+  getHarness?: (agentId: string) => AgentHarnessRow | UnavailableAgentHarness | undefined;
   readMachine?: (name: string) => MachineRecord | undefined;
 }): HarnessAgentTargetResolution {
-  const row = (params.getHarness ?? getAgentHarness)(params.agentId);
+  const row = (params.getHarness ?? getAgentHarnessOrUnavailable)(params.agentId);
   if (!row) {
     return { kind: "none" };
+  }
+  if ("unavailable" in row) {
+    return {
+      kind: "refused",
+      error: unavailableHarnessNotice(params.agentId, row.unavailable),
+      unavailable: true,
+    };
   }
   const machine = row.machine === null ? null : pairedComputerOf(row, params.readMachine ?? readMachine);
   if (machine !== null && "refused" in machine) {

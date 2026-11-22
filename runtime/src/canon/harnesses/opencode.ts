@@ -4,9 +4,9 @@ import type { HarnessDefinition } from "./types.js";
  * OpenCode. It has no provider of its own: it runs on whatever accounts it is given. Behind Arc's endpoint it speaks
  * chat completions to the OpenAI surface from a config of Arc's carried inline in `OPENCODE_CONFIG_CONTENT`, the
  * source it reads last, naming one provider (`arc`) and the models the endpoint serves by `arc/<provider>/<model>`.
- * Arc's MCP reaches a session on this installation as an HTTP server in its `session/new`, at the gateway's loopback
- * `/mcp` with the session's credential in its header, held by the session's own process; on a paired computer it has
- * none.
+ * Arc's MCP reaches a session as Arc's stdio bridge in its `session/new`, which its adapter turns into a `local` MCP
+ * server (`{ type: "local", command: [command, ...args], environment }`, read in its 1.19.6 binary), on this
+ * installation and on a paired computer alike; no credential reaches it.
  *
  * Verified on a test instance on 21 Nov 2026 (lane F, OpenCode 1.19.6). One `opencode acp` process serves every session, with
  * its key, environment and settings the process's. It ignores the ACP fields for a system prompt; it reads
@@ -47,6 +47,6 @@ export const OPENCODE_HARNESS = {
     readOnly: { via: "acp-mode", mode: "plan" },
     computer: { via: "acp-mode", mode: "build" },
   },
-  mcp: { arcMcp: "http", transports: ["http", "sse"], overAcp: false, quirks: [] },
+  mcp: { arcMcp: "stdio-bridge", transports: ["http", "sse"], overAcp: false, quirks: [] },
   unverified: ["mcp", "skills"],
 } as const satisfies HarnessDefinition;

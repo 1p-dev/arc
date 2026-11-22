@@ -935,7 +935,7 @@ describe("raw proxy spend attribution", () => {
 });
 
 describe("a harness session's key on the chat-completions route", () => {
-  // Kimi Code, OpenCode and Pi speak chat completions (2026-11-18): an id the endpoint does not serve, named by a harness
+  // Kimi Code and OpenCode speak chat completions (2026-11-18): an id the endpoint does not serve, named by a harness
   // session's key on its session model's provider, is served as the session's model, as on the Responses route.
   afterEach(async () => {
     const { resetHarnessSessionKeysForTests } = await import("../seat-keys/harness-session-registry.js");

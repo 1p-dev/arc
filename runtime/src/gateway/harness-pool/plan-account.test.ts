@@ -6,8 +6,8 @@ import { harnessPoolRoutingAccount } from "./plan-account.js";
 
 // Whether Arc holds an account to route a harness through its endpoint (`acp/control-plane/harness-endpoint.ts`): an
 // account of its own list that cannot bill, resting or not. A key that can bill never routes a harness onto its own
-// family's model by itself, not even one the operator put in the list; for a model outside its family (OpenCode and Pi
-// on anything) one the operator put there with their yes does.
+// family's model by itself, not even one the operator put in the list; for a model outside its family (OpenCode on
+// anything) one the operator put there with their yes does.
 
 const HOUR = 60 * 60 * 1000;
 const NOW = 1_800_000_000_000;
@@ -136,13 +136,13 @@ describe("a harness's plan account", () => {
   });
 });
 
-// host.example.com, 21 Nov: a Pi agent with no model, and a Claude sign-in in Pi's list, was not routed (Pi has no family and
-// no rule), so it started on Pi's own login and was told to sign Pi in.
+// host.example.com, 21 Nov: an agent with no model on a harness with no family and no rule, and a Claude sign-in in its list,
+// was not routed, so it started on the harness's own login and was told to sign it in.
 describe("the provider a harness with no family routes to", () => {
   const signedIn = store({ "anthropic:work": signIn });
   const route = (pinned?: string) =>
     harnessPoolRoutingAccount({
-      harness: "pi",
+      harness: "opencode",
       store: signedIn,
       now: NOW,
       readProviders: () => [],

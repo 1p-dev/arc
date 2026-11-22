@@ -8,8 +8,7 @@ import { type AcpSpawnParentRelayHandle, startAcpSpawnParentStreamRelay } from "
  * watched for its manager, as the turn it replaces was.
  *
  * A harness started under a manager gets the spawn's relay, which brings its
- * failure to the session that started it, and its last message only when it
- * has no Arc MCP to answer with (`acp-spawn-parent-stream.ts`). The
+ * failure to the session that started it (`acp-spawn-parent-stream.ts`). The
  * relay lives in the gateway process, so a restart ended it with the turn, and
  * the resumed turn's end or failure reached nobody (roll 55 on mai: the
  * manager was never told its harness had failed). The resumed turn gets the
@@ -28,8 +27,6 @@ export function startHarnessRestartRelay(params: {
   entry: SessionEntry | undefined;
   /** The harness it runs on. */
   agentId: string;
-  /** Whether the session holds Arc's MCP, so it answers its manager itself (`harnessSessionHasArcMcp`). */
-  reportsItself: () => boolean;
   systemEntries: ReadonlyArray<Pick<InputSystemEntry, "type" | "data">>;
 }): AcpSpawnParentRelayHandle | undefined {
   const restart = params.systemEntries.find((entry) => entry.type === "gateway-restart");
@@ -47,6 +44,5 @@ export function startHarnessRestartRelay(params: {
     // A manager may run several harnesses of one kind: its label tells them apart.
     agentId: params.entry?.label?.trim() || params.agentId,
     afterGatewayRestart: restart.data?.resumedBy === undefined,
-    reportsItself: params.reportsItself,
   });
 }

@@ -1,25 +1,25 @@
 /**
  * Arc's own MCP inside the ACP connection, for a harness on a paired computer (plan `harness-agents`, decision 11):
  * the session lists it as `{ type: "acp", name, serverId }`, and its adapter sends each MCP request to the client as
- * `mcp/message` (MCP-over-ACP, ACP SDK 2.8.0; Claude Code's adapter, lane F). The client answers it from the
- * gateway's own MCP route on this machine with the session's `eh_` credential, which never leaves the gateway: no key
- * that opens Arc's tools is on that computer.
+ * `mcp/message` (MCP-over-ACP, ACP SDK 2.8.0; Claude Code's adapter, lane F). The client answers it inside the
+ * gateway with the session's `eh_` credential (`mcp-server/harness-session/in-process.ts`), which never leaves the
+ * gateway's process: no key that opens Arc's tools is on that computer.
  *
  * The adapter speaks MCP 2026-07-28 inside: `server/discover` first, then requests that each carry the protocol
- * version in `_meta`. The gateway's route speaks the 2025 revisions, so `server/discover` is answered from its
+ * version in `_meta`. The gateway's server speaks the 2025 revisions, so `server/discover` is answered from its
  * `initialize` and every other request is passed on as it came. Each answer is the inner MCP outcome, `{ result }` or
  * `{ error }`; a failure of the binding itself is an outer error with the binding's codes.
  */
 
 import { RequestError } from "@agentclientprotocol/sdk";
-import { readHarnessSessionMcpAccess } from "../../mcp-server/harness-session/credential.js";
+import { answerHarnessSessionMcp, readHarnessMcpMessage } from "../../mcp-server/harness-session/in-process.js";
 import { VERSION } from "../../version.js";
 
 export const MCP_OVER_ACP_METHOD = "mcp/message";
 export const MCP_OVER_ACP_PROTOCOL_VERSION = "2026-07-28";
 const META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion";
 const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
-/** The revision the gateway's route is asked in. */
+/** The revision the gateway's server is asked in. */
 export const ROUTE_PROTOCOL_VERSION = "2025-06-18";
 
 /** The binding's own failures (ACP SDK `McpBindingErrorCode`), never an inner MCP error. */
@@ -52,49 +52,37 @@ export function readMcpEnvelope(params: unknown): McpEnvelope {
 }
 
 export type McpRelayDeps = {
-  fetch?: typeof fetch;
-  access?: (sessionKey: string) => { url: string; token: string } | undefined;
+  /** Arc's MCP door inside the gateway (`mcp-server/harness-session/in-process.ts`); tests hand in their own. */
+  answer?: typeof answerHarnessSessionMcp;
 };
 
-/** One JSON-RPC exchange with the gateway's route: its message, from a JSON body or an event stream. */
-export async function postToArcMcpRoute(
-  access: { url: string; token: string },
+/**
+ * One JSON-RPC exchange with Arc's MCP as the session `sessionKey`, answered inside the gateway with the session's own
+ * credential: the response's fields. The binding's own failure when the session has no Arc MCP now, or when the
+ * door answers a request with nothing.
+ */
+export async function askArcMcp(
+  sessionKey: string,
   message: Fields,
-  deps: McpRelayDeps,
+  deps: McpRelayDeps = {},
   signal?: AbortSignal,
 ): Promise<Fields> {
-  const response = await (deps.fetch ?? fetch)(access.url, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      authorization: `Bearer ${access.token}`,
-    },
-    body: JSON.stringify(message),
+  const request = readHarnessMcpMessage(message);
+  if (!request) {
+    throw new RequestError(MCP_BINDING_ERROR.invalidParams, "not an MCP request");
+  }
+  const answer = await (deps.answer ?? answerHarnessSessionMcp)({
+    sessionKey,
+    message: request,
     ...(signal ? { signal } : {}),
   });
-  const text = await response.text();
-  const type = response.headers.get("content-type") ?? "";
-  const bodies = type.startsWith("text/event-stream")
-    ? text
-        .split("\n")
-        .filter((line) => line.startsWith("data:"))
-        .map((line) => line.slice(5).trim())
-    : [text];
-  for (const body of bodies) {
-    try {
-      const parsed: unknown = JSON.parse(body);
-      if (isFields(parsed) && ("result" in parsed || "error" in parsed)) {
-        return parsed;
-      }
-    } catch {
-      // Not the answer; an event stream may carry others first.
-    }
+  if (answer.kind === "none") {
+    throw new RequestError(MCP_BINDING_ERROR.serverUnavailable, "this session has no Player One MCP now");
   }
-  throw new RequestError(
-    MCP_BINDING_ERROR.backendFailed,
-    `Player One's MCP answered HTTP ${response.status} without a JSON-RPC response`,
-  );
+  if (!answer.message) {
+    throw new RequestError(MCP_BINDING_ERROR.backendFailed, "Player One's MCP gave no answer");
+  }
+  return answer.message as Fields;
 }
 
 function outcomeOf(message: Fields): McpOutcome {
@@ -111,7 +99,7 @@ function outcomeOf(message: Fields): McpOutcome {
   };
 }
 
-/** The request's params without the 2026 envelope keys, which the route's revision does not know. */
+/** The request's params without the 2026 envelope keys, which the server's revision does not know. */
 function routeParams(params: Fields | undefined): Fields | undefined {
   if (!params) {
     return undefined;
@@ -125,7 +113,7 @@ function routeParams(params: Fields | undefined): Fields | undefined {
   return Object.keys(kept).length > 0 ? { ...rest, _meta: kept } : rest;
 }
 
-/** Answers one `mcp/message` of the session `sessionKey` from the gateway's MCP route. */
+/** Answers one `mcp/message` of the session `sessionKey` from Arc's MCP, inside the gateway. */
 export async function relayArcMcpMessage(params: {
   sessionKey: string;
   envelope: McpEnvelope;
@@ -144,16 +132,12 @@ export async function relayArcMcpMessage(params: {
       },
     };
   }
-  const access = (deps.access ?? readHarnessSessionMcpAccess)(params.sessionKey);
-  if (!access) {
-    throw new RequestError(MCP_BINDING_ERROR.serverUnavailable, "this session has no Player One MCP now");
-  }
   if (envelope.method === "ping") {
     return { result: {} };
   }
   if (envelope.method === "server/discover") {
-    const answer = await postToArcMcpRoute(
-      access,
+    const answer = await askArcMcp(
+      params.sessionKey,
       {
         jsonrpc: "2.0",
         id: 1,
@@ -183,8 +167,8 @@ export async function relayArcMcpMessage(params: {
   }
   const inner = routeParams(envelope.params);
   return outcomeOf(
-    await postToArcMcpRoute(
-      access,
+    await askArcMcp(
+      params.sessionKey,
       { jsonrpc: "2.0", id: 1, method: envelope.method, ...(inner ? { params: inner } : {}) },
       deps,
       params.signal,

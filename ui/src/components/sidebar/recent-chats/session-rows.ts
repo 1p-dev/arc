@@ -24,18 +24,75 @@ export function dateLabel(ts: number): string {
   return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
-export type DayGroup = { label: string; sessions: TaggedSessionRow[] };
+export type DayGroup = {
+  label: string;
+  sessions: TaggedSessionRow[];
+  /** The open helper's parent, drawn as a row at the top of this group without being in the list (`standIn`). */
+  standIn?: boolean;
+};
 
-export function groupByDay(sessions: TaggedSessionRow[]): DayGroup[] {
+export type DayGroupOptions = {
+  /**
+   * Activity a row stands for beyond its own, by lower-cased key: the newest of the rows drawn nested under it, whose
+   * flat rows are gone from the list (`nested-harness.ts`). The row groups, and sits, by the later of the two, so the
+   * day a nested chat was active still has its heading.
+   */
+  activity?: ReadonlyMap<string, number>;
+  /**
+   * A row drawn at the top of its day's group that the list does not hold: the root of the open helper's team, when
+   * its own row is not listed. It joins the group of its own day (made if there is none), never the first group
+   * whatever its day.
+   */
+  standIn?: TaggedSessionRow | null;
+};
+
+/** When a row last had activity for grouping: its own, or the later of that and the nested activity it stands for. */
+function activityOf(row: TaggedSessionRow, activity: DayGroupOptions["activity"]): number | null {
+  const own = row.updatedAt ?? null;
+  const nested = activity?.get(row.key.toLowerCase());
+  if (nested === undefined) return own;
+  return own === null ? nested : Math.max(own, nested);
+}
+
+const labelAt = (at: number | null): string => (at ? dateLabel(at) : "Older");
+
+export function groupByDay(sessions: TaggedSessionRow[], options: DayGroupOptions = {}): DayGroup[] {
+  const { activity, standIn } = options;
+  // A row credited with nested activity moves to where that activity puts it among the rows, newest first.
+  const ordered = [...sessions];
+  if (activity && activity.size > 0) {
+    for (const row of sessions) {
+      const credited = activityOf(row, activity);
+      if (credited === null || credited === (row.updatedAt ?? null)) continue;
+      ordered.splice(ordered.indexOf(row), 1);
+      const to = ordered.findIndex((other) => (activityOf(other, activity) ?? -Infinity) <= credited);
+      ordered.splice(to === -1 ? ordered.length : to, 0, row);
+    }
+  }
   const groups: DayGroup[] = [];
   let current: DayGroup | null = null;
-  for (const s of sessions) {
-    const label = s.updatedAt ? dateLabel(s.updatedAt) : "Older";
+  for (const s of ordered) {
+    const label = labelAt(activityOf(s, activity));
     if (!current || current.label !== label) {
       current = { label, sessions: [] };
       groups.push(current);
     }
     current.sessions.push(s);
+  }
+  // With no rows at all the list says so under "Recent" and draws the stand-in there.
+  if (standIn && groups.length > 0) {
+    const at = activityOf(standIn, activity);
+    const label = labelAt(at);
+    const own = groups.find((group) => group.label === label);
+    if (own) {
+      own.standIn = true;
+    } else {
+      const before = groups.findIndex((group) => {
+        const first = group.sessions[0];
+        return first !== undefined && (activityOf(first, activity) ?? -Infinity) < (at ?? -Infinity);
+      });
+      groups.splice(before === -1 ? groups.length : before, 0, { label, sessions: [], standIn: true });
+    }
   }
   return groups;
 }

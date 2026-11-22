@@ -78,8 +78,9 @@ export type LiveSessionDeps = {
    */
   arcMcp(params: {
     plan: HarnessSessionPlan;
-    onArcSettingsHome: boolean;
     overAcp: ArcMcpOverAcp | undefined;
+    /** The session's side on a paired computer, which writes Arc's files there; absent on this instance. */
+    computerSide: HarnessComputerSide | undefined;
   }): Promise<ArcMcpForSession>;
   /** How Arc's MCP answers inside the connection (`arc-mcp-over-acp.ts`); the gateway's own route when absent. */
   relayMcp?: typeof relayArcMcpMessage;
@@ -504,10 +505,13 @@ export class HarnessLiveSession {
     await prepared.install?.();
     const connection = await this.connectFor(prepared);
     this.joinConnection(connection);
-    const sessionParams = prepared.deliverFor({
-      additionalDirectories: connection.hasSessionCapability("additionalDirectories"),
-      systemPrompt: connection.hasSessionCapability("systemPrompt"),
-    });
+    const sessionParams = prepared.deliverFor(
+      {
+        additionalDirectories: connection.hasSessionCapability("additionalDirectories"),
+        systemPrompt: connection.hasSessionCapability("systemPrompt"),
+      },
+      connection.relayPath,
+    );
     let answer: unknown;
     let unlisten = () => {};
     try {
