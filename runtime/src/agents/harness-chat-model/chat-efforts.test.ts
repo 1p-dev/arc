@@ -53,7 +53,7 @@ describe("the effort levels a harness chat offers", () => {
 
   it("on Arc's account, are none where a session through the endpoint is offered no effort option", () => {
     const levels = harnessEffortLevels({
-      definition: harnessDefinition("pi"),
+      definition: harnessDefinition("opencode"),
       account: "arc",
       refs: [A],
       current: A,

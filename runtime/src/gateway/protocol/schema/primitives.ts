@@ -91,6 +91,11 @@ export const InputProvenanceSchema = Type.Object(
     origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })),
     // The scheduled jobs it was sent on behalf of, copied as the origin is (`sessions/turn-scheduled-jobs.ts`).
     scheduledJobs: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: MAX_TURN_SCHEDULED_JOBS })),
+    // The team-chat chain a harness session's report continues, so the turn it starts counts toward the loop limit
+    // (`sessions/team-chat-turn-chain.ts`).
+    chain: Type.Optional(
+      Type.Object({ id: NonEmptyString, hop: Type.Integer({ minimum: 1 }) }, { additionalProperties: false }),
+    ),
   },
   { additionalProperties: false },
 );
