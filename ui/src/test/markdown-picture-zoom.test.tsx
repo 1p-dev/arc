@@ -132,12 +132,30 @@ describe("a picture in a chat reply, while the reply streams and where the page 
     expect(errors).not.toHaveBeenCalled();
   });
 
-  it("keeps the picture's own typography: no not-prose around it, so its margins are the reply's, as before the button", async () => {
+  it("keeps the picture where the reply put it: the same element in the same paragraph, with no wrapper to add a margin or a formatting context", async () => {
+    render(<MarkdownText text={`Here he is:\n\n${PICTURE}`} />);
+
+    const picture = await screen.findByRole("button", { name: "Open Daedalus" }, OPEN);
+    // As on main: `p > img`. A button or a not-prose box around it moved every reply picture (28 px, then 4 px).
+    expect(picture.tagName).toBe("IMG");
+    expect(picture.parentElement?.tagName).toBe("P");
+    expect(picture.closest(".not-prose")).toBeNull();
+    expect(picture.parentElement?.children).toHaveLength(1);
+  });
+
+  it("opens from the keyboard: Tab can reach the picture, and Enter or Space opens the viewer", async () => {
     render(<MarkdownText text={PICTURE} />);
 
-    const picture = (await screen.findByRole("img", { name: "Daedalus" }, OPEN)) as HTMLElement;
-    expect(picture.closest(".not-prose")).toBeNull();
-    expect(picture.closest("button")?.className).not.toMatch(/not-prose/);
+    const picture = await screen.findByRole("button", { name: "Open Daedalus" }, OPEN);
+    expect(picture).toHaveAttribute("tabindex", "0");
+    picture.focus();
+    fireEvent.keyDown(picture, { key: "Enter" });
+    await screen.findByRole("dialog", { name: "Daedalus" }, OPEN);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), OPEN);
+
+    fireEvent.keyDown(picture, { key: " " });
+    expect(await screen.findByRole("dialog", { name: "Daedalus" }, OPEN)).toBeInTheDocument();
   });
 });
 
@@ -153,6 +171,7 @@ describe("a picture in a chat reply, inside a modal dialog", () => {
 
     expect(screen.queryByRole("dialog", { name: "Daedalus" })).toBeNull();
     expect(within(screen.getByRole("dialog", { name: "Model updates" })).getByRole("img", { name: "Daedalus" })).toBe(picture);
+    expect(picture).not.toHaveAttribute("tabindex");
     expect(markSeen).not.toHaveBeenCalled();
   });
 });

@@ -718,11 +718,7 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
 
   const image = <img src={resolvedSrc} alt={alt} title={title} onError={() => setFailedSrc(resolvedSrc)} />;
   if (!onImagePreviewOpen) {
-    return (
-      <ZoomablePicture src={resolvedSrc} alt={alt} title={title}>
-        {image}
-      </ZoomablePicture>
-    );
+    return <ZoomablePicture src={resolvedSrc} alt={alt} title={title} onError={() => setFailedSrc(resolvedSrc)} />;
   }
 
   const label = alt ? `Open ${alt}` : "Open image";
