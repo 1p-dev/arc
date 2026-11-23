@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import type WebSocket from "ws";
 import { emitAgentEvent } from "../infra/agent-events.js";
+import { rawDataToString } from "../infra/ws.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { testState } from "./test-helpers.mocks.js";
 import {
@@ -53,7 +54,7 @@ async function seedStore(): Promise<string> {
 function recordWire(ws: WebSocket): WireFrame[] {
   const frames: WireFrame[] = [];
   ws.on("message", (data) => {
-    const obj = JSON.parse(String(data)) as {
+    const obj = JSON.parse(rawDataToString(data)) as {
       type?: string;
       event?: string;
       payload?: { runId?: string; stream?: string; data?: { text?: unknown }; messageId?: unknown };
