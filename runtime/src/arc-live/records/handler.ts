@@ -1,23 +1,17 @@
 /**
  * `arc.records.list`: an arc's filed tasks or decisions, for the org view's
- * Tasks and Decisions tabs (`list.ts` says what is read and how).
- *
- * READ scope, like `arc.tree`, and the operator's own connection only
- * (`isOperatorCaller`): it reads files off the host, so an agent's tool
- * connection, whatever agent it is (sandboxed, public or any other), an Arc
- * app's connection and the runtime's own backend client are refused here, in
- * the method, not left to the project check. An agent's call carries no turn
- * the gateway could check (`agents/tools/gateway.ts` connects with no session
- * or run), so it is refused outright; an agent equivalent is a tool that
- * checks its turn (`agents/tools/inside-turn.ts`) before it reads.
+ * Tasks and Decisions tabs (`list.ts` says what is read and how). READ scope,
+ * like `arc.tree`. Who it answers is `caller.ts`: the operator's own
+ * connection and an Arc app of the chat's project, and nobody else, checked
+ * here before anything is read.
  */
 
 import { ErrorCodes, errorShape } from "../../gateway/protocol/index.js";
-import { isOperatorCaller } from "../../gateway/server-methods/agent-config-writer.js";
 import { invalidRequest, readRequestParams, readSessionKeyParam } from "../../gateway/server-methods/request-params.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { ArcLiveDeps } from "../deps.js";
+import { callerMayRead, RECORDS_APP_OTHER_PROJECT, RECORDS_CALLER_REFUSED, recordsCallerOf } from "./caller.js";
 import { listRecords } from "./list.js";
 
 export const ARC_RECORDS_LIST_METHOD = "arc.records.list";
@@ -27,9 +21,6 @@ export const ARC_RECORDS_MAX_LIMIT = 1_000;
 
 const PARAMS: ReadonlySet<string> = new Set(["sessionKey", "kind", "division", "status", "limit"]);
 const KINDS = new Set(["task", "decision"]);
-
-export const OPERATOR_ONLY_RECORDS =
-  "arc.records.list answers only the operator's own connection: it reads files on the host.";
 
 type Handler = GatewayRequestHandlers[string];
 
@@ -46,8 +37,9 @@ function optionalText(value: unknown, name: string): { ok: true; value?: string 
 
 export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
   return async ({ params: raw, respond, client }) => {
-    if (!isOperatorCaller(client)) {
-      return respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_RECORDS));
+    const caller = recordsCallerOf(client);
+    if (!caller) {
+      return respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, RECORDS_CALLER_REFUSED));
     }
     const params = readRequestParams(raw, PARAMS, ARC_RECORDS_LIST_METHOD);
     if (!params.ok) {
@@ -83,6 +75,10 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
       if (live.readTree(sessionKey.value, 1).rows.length === 0) {
         return respond(true, { ok: false, code: "unknown_session", message: "No chat with that key is known here." });
       }
+      const sources = await live.records();
+      if (!callerMayRead(caller, sources.projectOf(sessionKey.value))) {
+        return respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, RECORDS_APP_OTHER_PROJECT));
+      }
       const answer = await listRecords(
         {
           sessionKey: sessionKey.value,
@@ -91,7 +87,7 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
           status: statusParam.value,
           limit: limit ?? ARC_RECORDS_DEFAULT_LIMIT,
         },
-        await live.records(),
+        sources,
       );
       respond(true, answer);
     } catch (error) {

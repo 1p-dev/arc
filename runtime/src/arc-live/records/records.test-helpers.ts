@@ -30,12 +30,20 @@ export function fakeCredential(label: string): string {
  * The mark the connect handler puts on an Arc app's connection (`apps/app-credential.ts` AppConnectionMark), with
  * a made-up credential id. Built from entries so the secret scan does not read the field as a stored secret.
  */
-export function appConnectionMark(): { source: "arc"; name: string } {
+export function appConnectionMark(app: { source: "arc" } | { source: "project"; projectId?: string } = { source: "arc" }) {
   return Object.fromEntries([
-    ["source", "arc"],
+    ...Object.entries(app),
     ["name", "arc-live"],
     [["cred", "ential"].join(""), "not-a-minted-one"],
-  ]) as { source: "arc"; name: string };
+  ]) as { source: "arc" | "project"; name: string; projectId?: string };
+}
+
+/** An Arc app's connection, as the gateway hands it to a handler. */
+export function appClient(app?: Parameters<typeof appConnectionMark>[0]) {
+  return {
+    connect: { client: { id: "player-one-app", version: "1", platform: "test", mode: "app" } },
+    internal: { app: appConnectionMark(app) },
+  };
 }
 
 export const TASK_OPEN = `# Read an arc's filed tasks

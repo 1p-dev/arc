@@ -5,7 +5,7 @@ import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../gateway/protocol/cl
 import { ARC_RECORDS_LIST_METHOD } from "./records/handler.js";
 import { __testing as listTesting } from "./records/list.js";
 import {
-  appConnectionMark,
+  appClient,
   ARC_ARC,
   DIVISION,
   fakeCredential,
@@ -248,21 +248,43 @@ describe("arc.records.list: trust's conditions", () => {
       },
     ],
     [
-      "an Arc app's connection",
+      "a local runtime capability",
       {
         connect: {
-          client: { id: GATEWAY_CLIENT_IDS.APP, version: "1", platform: "test", mode: GATEWAY_CLIENT_MODES.APP },
+          client: { id: GATEWAY_CLIENT_IDS.CLI, version: "1", platform: "test", mode: GATEWAY_CLIENT_MODES.CLI },
         },
-        // The connect handler marks an app's connection server-side (`apps/permissions/identity.ts`).
-        internal: { app: appConnectionMark() },
+        internal: { localRuntimeCapability: true },
       },
     ],
+    ["a project's app that names no project", appClient({ source: "project" })],
     ["a request with no connection", null],
   ])("(d) refuses %s before it reads anything", async (_who, client) => {
     const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] } });
     const answer = await call(await handlersWith(sources), RECORDS, { sessionKey: KEYS.main, kind: "task" }, client);
     expect(answer.ok).toBe(false);
     expect(answer.error.message).toContain("operator's own connection");
+    expect(sources.reads).toEqual([]);
+  });
+
+  it.each([
+    ["the installation's own app (the org view, arc-live)", appClient({ source: "arc" })],
+    ["an app of the chat's own project", appClient({ source: "project", projectId: PROJECT })],
+  ])("(d) answers %s", async (_who, client) => {
+    const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] } });
+    const answer = await call(await handlersWith(sources), RECORDS, { sessionKey: KEYS.main, kind: "task" }, client);
+    expect(answer.payload).toMatchObject({ ok: true });
+  });
+
+  it("(d) refuses an app of another project before it reads anything", async () => {
+    const sources = fakeSources({ workspaces: { [PROJECT]: [workspace], "proj-b": [workspace] } });
+    const answer = await call(
+      await handlersWith(sources),
+      RECORDS,
+      { sessionKey: KEYS.main, kind: "task" },
+      appClient({ source: "project", projectId: "proj-b" }),
+    );
+    expect(answer.ok).toBe(false);
+    expect(answer.error.message).toContain("another project");
     expect(sources.reads).toEqual([]);
   });
 
