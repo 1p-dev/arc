@@ -3009,6 +3009,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   sessionIdUsed,
                   reply: lastAssistant,
                   authProfileId: lastProfileId,
+                  // A placed account the run yielded from, for another of the same
+                  // provider: the session moves there for good, never back.
+                  ...(preferredSource === "auto" &&
+                  preferredProfileId &&
+                  lastProfileId &&
+                  lastProfileId !== preferredProfileId &&
+                  authStore.profiles[lastProfileId]?.provider === authStore.profiles[preferredProfileId]?.provider
+                    ? { accountMovedFrom: preferredProfileId }
+                    : {}),
                 });
 
                 const payloads = params.suppressAssistantDisplay
