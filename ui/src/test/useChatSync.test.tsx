@@ -3339,6 +3339,36 @@ describe("useChatSync", () => {
     expect(afterNext.filter((m) => JSON.stringify(m.content).includes(answer))).toHaveLength(0);
   });
 
+  // Control for the pin above: the post-end guard must not hide a run that is
+  // really under way. Its start frame is missed here, so only the activity
+  // read can adopt it, once the post-end window has closed.
+  it("still adopts a run that stays active past the post-end window (T-614c41700827)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:post-end-recheck";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "start" } });
+    });
+    await waitFor(() => expect(result.current.isRunning).toBe(true));
+    gateway.historyPayload = { ...gateway.historyPayload, status: "running", activeRunId: "run-2" };
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "end" } });
+    });
+    await waitFor(() => expect(result.current.isRunning).toBe(false));
+    // Inside the window the reading is taken for the ended run...
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+    });
+    expect(result.current.isRunning).toBe(false);
+    // ...and once it closes, the run still reported active is adopted.
+    await waitFor(() => expect(result.current.isRunning).toBe(true), { timeout: 6_000 });
+  }, 12_000);
+
   it("adopts an in-flight compaction from session activity on a fresh load", async () => {
     // A page opened MID-compaction never saw the start frame, so the server's
     // in-flight flag is its only source. Without this a freshly loaded tab

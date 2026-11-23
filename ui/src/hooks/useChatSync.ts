@@ -64,6 +64,7 @@ import {
 } from "@/lib/chat-attachment-store";
 import { hydrateMediaPathBlocks, rebuildManifestRowContent } from "@/lib/chat-attachment-row";
 import { chatDebug } from "@/lib/chat-debug";
+import { isStalePostEndActivity, STALE_POST_END_ACTIVITY_MS } from "@/lib/stale-post-end-activity";
 import { unwrapToolsLoadCall } from "@/lib/tools-loaded";
 import { toGatewayAttachment } from "@/lib/gateway-attachment";
 import type { UiResponseEnvelope } from "@/components/ui-cards/host/uiResponse";
@@ -3140,6 +3141,7 @@ export function useChatSync(
   const mutationReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scheduledMutationSyncRef = useRef<{ mode: TranscriptSyncMode; reasons: Set<string> } | null>(null);
   const activityReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reconcileSessionActivityRef = useRef<((reason: string) => Promise<void>) | null>(null);
   const [editingQueuedId, _setEditingQueuedId] = useState<string | null>(null);
   const editingQueuedIdRef = useRef<string | null>(null);
 
@@ -3982,12 +3984,11 @@ export function useChatSync(
       const historyCompletedWithAssistantText = historyEndsWithAssistantText(msgs);
       let historyRecoveredContinuation = false;
       if (activity) {
-        const suppressStaleHistoryRunning =
-          activity.active &&
-          !isRunningRef.current &&
-          recentlyClearedRun &&
-          activity.state !== "queued" &&
-          activity.state !== "tool_continuation";
+        const suppressStaleHistoryRunning = isStalePostEndActivity(activity, {
+          isRunning: isRunningRef.current,
+          runClearedAt: lastRunClearedAtRef.current,
+          now: Date.now(),
+        });
         if (suppressStaleHistoryRunning) {
           chatDebug.log("state", "history-active-suppressed", {
             sessionKey: key,
@@ -4546,6 +4547,31 @@ export function useChatSync(
         data: { reason, state: activity.state, active: activity.active },
       }, `${activity.state} via ${reason}`);
 
+      // The run-end probe can read the run it follows as still active. Applying
+      // that revived the ended run and stopped its re-fetch from clearing the
+      // streamed reply (T-614c41700827); the history path has the same guard.
+      if (isStalePostEndActivity(activity, {
+        isRunning: isRunningRef.current,
+        runClearedAt: lastRunClearedAtRef.current,
+        now: Date.now(),
+      })) {
+        chatDebug.log("state", "activity-active-suppressed", {
+          sessionKey: key,
+          runId: activity.activeRunId,
+          data: { reason, state: activity.state },
+        }, "Ignoring stale post-end activity");
+        // Read once more when the window closes, so a run that really did
+        // start meanwhile (its start frame missed) is still adopted.
+        if (!activityReconcileTimerRef.current) {
+          const recheckInMs = Math.max(0, lastRunClearedAtRef.current + STALE_POST_END_ACTIVITY_MS - Date.now()) + 250;
+          activityReconcileTimerRef.current = setTimeout(() => {
+            activityReconcileTimerRef.current = null;
+            void reconcileSessionActivityRef.current?.(`${reason}-post-end-recheck`);
+          }, recheckInMs);
+        }
+        return;
+      }
+
       applySessionActivitySnapshot(
         activity,
         reason,
@@ -4569,6 +4595,7 @@ export function useChatSync(
       }
     }
   }, [applySessionActivitySnapshot, gateway, syncTranscriptDelta]);
+  reconcileSessionActivityRef.current = reconcileSessionActivity;
 
   const scheduleActivityReconcile = useCallback((delayMs: number, reason: string) => {
     if (activityReconcileTimerRef.current) clearTimeout(activityReconcileTimerRef.current);
