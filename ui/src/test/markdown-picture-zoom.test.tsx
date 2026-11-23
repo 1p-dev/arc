@@ -3,11 +3,16 @@
 // full screen in one viewer; operator, 2026-11-23: "i cant zoom them here"). The web chat sets no
 // `onImagePreviewOpen`, so its pictures were plain `<img>`s and a click did nothing; only the Sidekick side panel
 // set it, and it keeps its own window for them.
+//
+// Review of #184 (all reproduced in Chrome): the viewer closed on the next streamed token (the `img` override was a
+// new component type on every render), the button's `not-prose` dropped the picture's prose margins so every reply
+// picture moved 28 px, and inside a modal dialog the viewer got no clicks and a click on it dismissed the dialog.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
 import { MessageCallbacksContext } from "@/components/assistant-ui/thread/contexts";
+import ModelNewsDialog from "@/components/ModelNewsDialog";
 
 const gateway = vi.hoisted(() => ({
   httpBaseUrl: "https://gateway.example.test",
@@ -18,6 +23,17 @@ const gateway = vi.hoisted(() => ({
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => gateway,
 }));
+
+// The news dialog's footer button reads the site assistant; the picture is what is under test.
+vi.mock("@/components/settings/UpdateRoutingButton", () => ({
+  UpdateRoutingButton: () => <button type="button">Update routing</button>,
+}));
+
+/**
+ * Generous waits: the first open loads a chunk, and a runner under load must not turn that into a timeout. The
+ * `beforeAll` below compiles it before the first test; these are the second line.
+ */
+const OPEN = { timeout: 10_000 };
 
 const WS = "82b15f74-0491-4c60-b2b7-d8593d3bc6f9";
 const PICTURE = `![Daedalus](workspace://${WS}/media/generated/daedalus.png)`;
@@ -39,11 +55,11 @@ describe("a picture in a chat reply, in the web chat", () => {
   it("opens the shared viewer on a click, on the signed picture, and Esc closes it with focus back on the picture", async () => {
     render(<MarkdownText text={`Here he is:\n\n${PICTURE}`} />);
 
-    const opener = await screen.findByRole("button", { name: "Open Daedalus" });
+    const opener = await screen.findByRole("button", { name: "Open Daedalus" }, OPEN);
     opener.focus();
     fireEvent.click(opener);
 
-    const dialog = await screen.findByRole("dialog", { name: "Daedalus" });
+    const dialog = await screen.findByRole("dialog", { name: "Daedalus" }, OPEN);
     expect(dialog).toHaveAttribute("aria-modal", "true");
     const shown = dialog.querySelector("img");
     const src = new URL(shown?.getAttribute("src") ?? "");
@@ -53,7 +69,7 @@ describe("a picture in a chat reply, in the web chat", () => {
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
 
     fireEvent.keyDown(dialog, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), OPEN);
     expect(document.activeElement).toBe(opener);
     expect(errors).not.toHaveBeenCalled();
   });
@@ -61,25 +77,25 @@ describe("a picture in a chat reply, in the web chat", () => {
   it("closes with the Close button, and the picture can be opened again", async () => {
     render(<MarkdownText text={PICTURE} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open Daedalus" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Close" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(await screen.findByRole("button", { name: "Open Daedalus" }, OPEN));
+    fireEvent.click(await screen.findByRole("button", { name: "Close" }, OPEN));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), OPEN);
 
     fireEvent.click(screen.getByRole("button", { name: "Open Daedalus" }));
-    expect(await screen.findByRole("dialog", { name: "Daedalus" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Daedalus" }, OPEN)).toBeInTheDocument();
   });
 
   it("names a picture with no alt text 'Open image'", async () => {
     render(<MarkdownText text={`![](workspace://${WS}/media/generated/daedalus.png)`} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open image" }));
-    expect(await screen.findByRole("dialog", { name: "Picture" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Open image" }, OPEN));
+    expect(await screen.findByRole("dialog", { name: "Picture" }, OPEN)).toBeInTheDocument();
   });
 
   it("leaves a picture inside a link to the link: no button in it, the link still goes where it went", async () => {
     render(<MarkdownText text={`[${PICTURE}](https://example.com/report)`} />);
 
-    const link = await screen.findByRole("link");
+    const link = await screen.findByRole("link", undefined, OPEN);
     expect(link).toHaveAttribute("href", "https://example.com/report");
     expect(link.querySelector("img")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Open Daedalus" })).toBeNull();
@@ -94,8 +110,50 @@ describe("a picture in a chat reply, in the web chat", () => {
     gateway.signedUrl.mockRejectedValueOnce(new Error("no device token"));
     render(<MarkdownText text={`![Unsigned](workspace://${WS}/media/generated/never-signed.png)`} />);
 
-    await waitFor(() => expect(screen.getByText("Image failed to load.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Image failed to load.")).toBeInTheDocument(), OPEN);
     expect(screen.queryByRole("button", { name: "Open Unsigned" })).toBeNull();
+  });
+});
+
+describe("a picture in a chat reply, while the reply streams and where the page lays it out", () => {
+  it("stays open when the next token arrives: the picture is not remounted", async () => {
+    const text = `Here he is:\n\n${PICTURE}`;
+    const { rerender } = render(<MarkdownText text={text} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open Daedalus" }, OPEN));
+    await screen.findByRole("dialog", { name: "Daedalus" }, OPEN);
+    const before = document.querySelector("p img");
+
+    rerender(<MarkdownText text={`${text} And more words.`} />);
+    rerender(<MarkdownText text={`${text} And more words, one token at a time.`} />);
+
+    expect(screen.getByRole("dialog", { name: "Daedalus" })).toBeInTheDocument();
+    expect(document.querySelector("p img")).toBe(before);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("keeps the picture's own typography: no not-prose around it, so its margins are the reply's, as before the button", async () => {
+    render(<MarkdownText text={PICTURE} />);
+
+    const picture = (await screen.findByRole("img", { name: "Daedalus" }, OPEN)) as HTMLElement;
+    expect(picture.closest(".not-prose")).toBeNull();
+    expect(picture.closest("button")?.className).not.toMatch(/not-prose/);
+  });
+});
+
+describe("a picture in a chat reply, inside a modal dialog", () => {
+  it("stays a plain picture in the model news: no button, no viewer, and a click on it does not mark the news seen", async () => {
+    const markSeen = vi.fn();
+    render(<ModelNewsDialog news={{ revision: 2, items: [{ revision: 2, text: `A new model.\n\n${PICTURE}` }] }} markSeen={markSeen} />);
+
+    const picture = await screen.findByRole("img", { name: "Daedalus" }, OPEN);
+    // The layout effect has run by the time the picture is on screen: it is not drawn as a button first and then swapped.
+    expect(screen.queryByRole("button", { name: "Open Daedalus" })).toBeNull();
+    fireEvent.click(picture);
+
+    expect(screen.queryByRole("dialog", { name: "Daedalus" })).toBeNull();
+    expect(within(screen.getByRole("dialog", { name: "Model updates" })).getByRole("img", { name: "Daedalus" })).toBe(picture);
+    expect(markSeen).not.toHaveBeenCalled();
   });
 });
 
@@ -108,7 +166,7 @@ describe("a picture in a chat reply, in the Sidekick side panel", () => {
       </MessageCallbacksContext.Provider>,
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open Daedalus" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open Daedalus" }, OPEN));
 
     expect(onImagePreviewOpen).toHaveBeenCalledTimes(1);
     const [target] = onImagePreviewOpen.mock.calls[0];

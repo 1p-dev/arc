@@ -767,6 +767,22 @@ function isThisSitePicture(src: string): boolean {
 }
 
 /**
+ * The `img` override for one trust setting. Its identity is the element type react-markdown draws, so it must hold
+ * while a reply streams: a new function on every render is a new type, and each token would remount every picture
+ * and close a viewer open on one (T-d5f3dab43345).
+ */
+function pictureOverride(untrustedMedia: boolean) {
+  return function MarkdownPicture({ node: _node, src, alt, title }: ComponentPropsWithoutRef<"img"> & { node?: unknown }) {
+    const source = typeof src === "string" ? src : undefined;
+    const words = typeof alt === "string" ? alt : undefined;
+    if (untrustedMedia && source && !isThisSitePicture(source)) {
+      return <ForeignPictureLink src={source} alt={words} />;
+    }
+    return <InlineImage src={source} alt={words} title={typeof title === "string" ? title : undefined} />;
+  };
+}
+
+/**
  * A picture in words another instance wrote, drawn as a link chip that names
  * it, so nothing is fetched until the reader opens it (sharing security review
  * item 6). Drawn as an image it would load the moment the chat renders and
@@ -962,6 +978,7 @@ const MarkdownTextInner = ({
   const siteOrigins = [typeof window === "undefined" ? "" : window.location.origin, originOf(gateway?.httpBaseUrl)].filter(Boolean);
   const hasChatLocationMarkers =
     cleanText.includes('"fromEntryId"') && cleanText.includes('"toEntryId"');
+  const MarkdownPicture = useMemo(() => pictureOverride(untrustedMedia), [untrustedMedia]);
   return (
   <div className="prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-foreground prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-li:text-foreground prose-strong:text-foreground prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:text-sm prose-code:bg-muted prose-code:rounded prose-code:px-1.5 prose-code:py-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 leading-relaxed">
     <ReactMarkdown
@@ -1086,14 +1103,7 @@ const MarkdownTextInner = ({
           return <InlineWorkspaceMedia src={mediaSrc} mediaType="video" />;
         },
         audio: MarkdownAudio,
-        img: ({ node: _node, src, alt, title }: ComponentPropsWithoutRef<"img"> & { node?: unknown }) => {
-          const source = typeof src === "string" ? src : undefined;
-          const words = typeof alt === "string" ? alt : undefined;
-          if (untrustedMedia && source && !isThisSitePicture(source)) {
-            return <ForeignPictureLink src={source} alt={words} />;
-          }
-          return <InlineImage src={source} alt={words} title={typeof title === "string" ? title : undefined} />;
-        },
+        img: MarkdownPicture,
         iframe: ({ node: _node, style, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
           <iframe
             {...props}
