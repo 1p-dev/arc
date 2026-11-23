@@ -1060,9 +1060,7 @@ describe("AcpSessionManager", () => {
     expect(retryInput?.resumeSessionId).toBeUndefined();
     // Lane W's live check: the fresh session says it lost the earlier one (`acp/harness-client/fresh-session.ts`).
     expect(retryInput?.previousSessionLost).toBe(true);
-    expect(
-      (runtimeState.ensureSession.mock.calls[0]?.[0] as { previousSessionLost?: boolean }).previousSessionLost,
-    ).toBeUndefined();
+    expect(runtimeState.ensureSession.mock.calls[0]?.[0]).not.toHaveProperty("previousSessionLost");
     expect(currentMeta.identity?.acpxSessionId).toBe("acpx-sid-fresh");
   });
 
