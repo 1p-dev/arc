@@ -55,6 +55,7 @@ import {
   resolveAgentWorkspaceDir,
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { ensureSessionAccount } from "../agents/auth-profiles/place-session-account.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
 import { askAutoBeforeTurn } from "../agents/auto-model/ask.js";
 import { autoMayAsk } from "../agents/auto-model/due.js";
@@ -2265,6 +2266,30 @@ async function agentCommandInternalAdmitted(
             });
           }
         }
+      }
+    }
+
+    // A session started on the agent path (a teammate, a spawned helper, a job
+    // worker) is placed once, at its first run, and keeps that account: the
+    // placer's choice is written on the row as `auto`, so the run's selector
+    // holds it while it is healthy and yields from it at a limit. Without it
+    // every turn took the first free account. An account named on purpose, or
+    // one already placed, is left alone; a temporary voice route places nothing.
+    if (sessionEntry && sessionEntryForRun === sessionEntry && sessionStore && sessionKey) {
+      const placed = ensureSessionAccount({
+        entry: sessionEntry,
+        cfg,
+        store: ensureAuthProfileStore(),
+        provider: authProfileProvider,
+      });
+      if (placed) {
+        await persistSessionEntry({
+          entry: sessionEntry,
+          sessionStore,
+          sessionKey,
+          storePath,
+          generationGuard: sessionGenerationWriteGuard,
+        });
       }
     }
 
