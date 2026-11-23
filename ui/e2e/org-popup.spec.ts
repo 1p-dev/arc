@@ -194,7 +194,7 @@ test("search: the results hold still while a live update arrives, and Escape end
   await open(page);
   const search = page.getByLabel("Search the organisation");
   await search.click();
-  await search.fill("ada");
+  await search.fill("building");
   const row = page.getByTestId("org-search-row");
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("Building the org pop-up");

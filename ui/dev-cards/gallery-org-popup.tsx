@@ -177,7 +177,7 @@ function Page() {
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <GatewayContext.Provider value={gateway}>
-      <MemoryRouter>
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Page />
       </MemoryRouter>
     </GatewayContext.Provider>

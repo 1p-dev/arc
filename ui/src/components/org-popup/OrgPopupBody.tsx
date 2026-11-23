@@ -103,7 +103,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
 
       <div
         data-testid="org-popup-body"
-        className="grid min-h-0 flex-1 content-start gap-2.5 overflow-y-auto px-2 pb-1"
+        className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-2.5 overflow-x-hidden overflow-y-auto px-2 pb-1"
         onPointerEnter={() => setOver(true)}
         onPointerLeave={() => setOver(false)}
       >
@@ -118,7 +118,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
             {needs.length > 0 ? (
               <section aria-label="Needs you">
                 <h3 className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Needs you · {needs.length}</h3>
-                <OrgRows className="grid gap-2">
+                <OrgRows className="grid grid-cols-[minmax(0,1fr)] gap-2">
                   {needs.map((need) => (
                     <OrgRow key={need.id} id={`need:${need.id}`}>
                       <NeedCard need={need} now={now} actions={actions} />
