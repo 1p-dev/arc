@@ -113,6 +113,13 @@ describe("arc.records.list, from the RPC to the items", () => {
     expect(answer.payload).toMatchObject({ ok: false, code: "no_record_repo" });
   });
 
+  it("looks past a workspace whose folder is gone", async () => {
+    const gone = path.join(workspace, "no-such-folder");
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [gone, workspace] } }));
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "decision" });
+    expect(answer.payload).toMatchObject({ ok: true });
+  });
+
   it("answers unknown_session for a chat the catalogue does not hold, reading nothing", async () => {
     const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] } });
     const handlers = await handlersWith(sources);

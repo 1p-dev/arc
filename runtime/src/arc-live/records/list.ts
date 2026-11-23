@@ -107,7 +107,13 @@ async function readWorkspace(
   repos: readonly RepositoryFacts[],
   sources: RecordsSources,
 ): Promise<Located | null> {
-  const pin = pinContainedDirectorySync(workspaceReal, workspaceReal);
+  let pin: ReturnType<typeof pinContainedDirectorySync>;
+  try {
+    pin = pinContainedDirectorySync(workspaceReal, workspaceReal);
+  } catch {
+    // A workspace whose folder is gone or is not a folder holds no checkout; the others are still looked in.
+    return null;
+  }
   try {
     const root = await holdPinnedFolder(pin);
     const found = await findCheckout(root, repos, workspaceReal);
