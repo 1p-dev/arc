@@ -655,8 +655,14 @@ describe("/acp command", () => {
     });
     hoisted.readAcpSessionEntryMock.mockReturnValue(createAcpSessionEntry());
     const during: Array<string | undefined> = [];
-    hoisted.runTurnMock.mockImplementation(async function* () {
+    // The stand-in manager calls no turn hooks, so the turn runs the ones the steer gave it, as the manager does.
+    hoisted.runTurnMock.mockImplementation(async function* (input: {
+      onTurnStart?: () => Promise<void>;
+      onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean }) => Promise<void>;
+    }) {
+      await input.onTurnStart?.();
       during.push(readHarnessReportTurn(defaultAcpSessionKey).origin ?? "outside");
+      await input.onTurnSettled?.({ failed: false, cancelled: false });
       yield { type: "done" };
     });
 
