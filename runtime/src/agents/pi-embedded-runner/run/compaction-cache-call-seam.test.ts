@@ -5,6 +5,7 @@ import type { AgentCompactionConfig } from "../../../config/types.agent-defaults
 import type { CompactionCacheCallTransport } from "../../compaction-cache-call-transport.js";
 import type { CacheCallAgent } from "../../compaction-cache-call.js";
 import { OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT } from "../../openai-ws-stream.js";
+import { setSystemUsageSink, type SystemUsageReport } from "../../usage-sink.js";
 import {
   attemptEndedRefusedForSize,
   findEntryIdForMessage,
@@ -121,6 +122,7 @@ describe("runAttemptCompactionCacheCall", () => {
       turnTransport?: CompactionCacheCallTransport;
       answer?: () => AssistantMessage;
       entries?: (messages: AgentMessage[]) => unknown[];
+      sessionKey?: string;
     } = {},
   ) {
     const messages = [
@@ -180,6 +182,7 @@ describe("runAttemptCompactionCacheCall", () => {
         turnTransport: options.turnTransport,
         signal: new AbortController().signal,
         runId: "run-1",
+        ...(options.sessionKey ? { sessionKey: options.sessionKey } : {}),
         setCallInFlight: (inFlight) => flag.push(inFlight),
       });
     return { call, flag, streamFunction, inFlightDuringCall: () => inFlightDuringCall };
@@ -194,6 +197,23 @@ describe("runAttemptCompactionCacheCall", () => {
     expect(checkpoint?.summary.startsWith(SUMMARY)).toBe(true);
     expect(checkpoint?.summary).toContain("`context_search`");
     expect(checkpoint?.summary).not.toContain("`sessions_history`");
+  });
+
+  it("reports the call's usage under the session's key and keeps the summary call's figures on the checkpoint", async () => {
+    const reports: SystemUsageReport[] = [];
+    setSystemUsageSink((report) => reports.push(report));
+    try {
+      const { call } = setup({ sessionKey: "agent:main:aa:chat" });
+
+      const checkpoint = await call();
+
+      expect(reports).toMatchObject([
+        { purpose: "compaction", sessionKey: "agent:main:aa:chat", cacheReadTokens: 69_000 },
+      ]);
+      expect(checkpoint?.usage).toEqual({ input: 100, output: 50, cacheRead: 69_000, cacheWrite: 0 });
+    } finally {
+      setSystemUsageSink(null);
+    }
   });
 
   it("holds the in-flight flag for the length of the call and drops it afterwards", async () => {

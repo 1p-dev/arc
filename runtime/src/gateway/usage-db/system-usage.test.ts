@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { reportSystemUsage, setSystemUsageSink } from "../../agents/usage-sink.js";
 import { closeUsageDb, setUsageDbPathForTests } from "./database.js";
-import { listUsageRollups, meteringChangedAt } from "./store.js";
+import { listUsageEvents, listUsageRollups, meteringChangedAt } from "./store.js";
 import { installSystemUsageRecording } from "./system-usage.js";
 
 // Compaction bills a provider and writes no transcript message, so before this
@@ -50,6 +50,30 @@ describe("system model call recording", () => {
         costUsd: 0.09,
       },
     ]);
+  });
+
+  it("ties a call made for a session to that session's key, and leaves one made for none without", () => {
+    installSystemUsageRecording();
+
+    reportSystemUsage({
+      purpose: "compaction",
+      model: "fixture-flagship",
+      inputTokens: 1_844,
+      outputTokens: 12_373,
+      cacheReadTokens: 697_766,
+      cacheWriteTokens: 0,
+      sessionKey: "agent:main:aa:chat",
+    });
+    reportSystemUsage({ purpose: "compaction", model: "fixture-flagship", inputTokens: 1, outputTokens: 1 });
+
+    const { events } = listUsageEvents({ source: "system-call" });
+    expect(events.map((event) => event.sessionKey).toSorted()).toEqual(["agent:main:aa:chat", null]);
+    expect(events.find((event) => event.sessionKey !== null)).toMatchObject({
+      subjectId: "compaction",
+      inputTokens: 1_844,
+      outputTokens: 12_373,
+      cacheReadTokens: 697_766,
+    });
   });
 
   it("is a no-op when no sink is installed, never an error", () => {
