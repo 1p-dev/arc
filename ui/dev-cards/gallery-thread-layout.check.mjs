@@ -84,6 +84,27 @@ async function check(thread, mode, view, open) {
       names: [...new Set(names)],
       nameButtons: [...document.querySelectorAll("button[title$=\"'s page\"]")].map((el) => ({ title: el.getAttribute("title"), text: (el.textContent ?? "").trim(), visible: visible(el) })),
       scrollWidth: document.documentElement.scrollWidth,
+      chip: (() => {
+        const chip = document.querySelector("[data-team-chat-chip]");
+        const footer = document.querySelector("[data-progress-slot]");
+        if (!chip || !footer) return null;
+        const box = (el) => {
+          const r = el.getBoundingClientRect();
+          return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+        };
+        // The message the chip stands beside, as tall with it as without it (it is out of the flow).
+        const slot = chip.closest("[data-team-chat-chip-slot]");
+        const host = footer.parentElement;
+        let heights = null;
+        if (slot && host) {
+          const withChip = host.getBoundingClientRect().height;
+          slot.style.display = "none";
+          const without = host.getBoundingClientRect().height;
+          slot.style.display = "";
+          heights = { withChip, without };
+        }
+        return { placement: chip.getAttribute("data-team-chat-chip"), chip: box(chip), footer: box(footer), heights };
+      })(),
     };
   });
   const checks = [];
@@ -101,6 +122,18 @@ async function check(thread, mode, view, open) {
     if (thread === "steps") expect("one footer for the turn", facts.footers === 1);
     if (thread === "steps") expect(pr === 2 ? "one chip, no line in the flow" : "one line or marker, no chip", pr === 2 ? facts.chips === 1 && facts.lines === 0 : facts.lines === 1 && facts.chips === 0);
     if (thread === "solo") expect("no control for messages between agents", facts.chips + facts.lines === 0);
+  }
+  if (pr === 2 && mode !== "show" && thread === "steps") {
+    const { placement, chip, footer, heights } = facts.chip ?? {};
+    expect(`the chip is ${view === "page" ? "in the avatar gutter" : "inline in the footer row"}`, placement === (view === "page" ? "gutter" : "inline"));
+    expect("the chip is size B: 28 px tall, about 40 px wide", chip && Math.abs(chip.h - 28) <= 1 && chip.w >= 30 && chip.w <= 46);
+    expect("the chip is level with the footer", chip && footer && chip.y + chip.h / 2 >= footer.y && chip.y + chip.h / 2 <= footer.y + footer.h);
+    if (view === "page") {
+      expect("the chip is left of the footer, in the gutter column", chip && footer && chip.x + chip.w <= footer.x + 2);
+      expect("the chip adds no height", heights && Math.abs(heights.withChip - heights.without) < 0.5);
+    } else {
+      expect("the chip is inside the footer row", chip && footer && chip.x >= footer.x && chip.x + chip.w <= footer.x + footer.w);
+    }
   }
   const operatorShown = facts.names.includes("Sam");
   // PR 2: the operator's name is left out in compact and hide while nobody else takes part. PR 1 draws it as always.
