@@ -63,7 +63,8 @@ const meta = (id: string, turnNo: number, extra: Record<string, unknown> = {}) =
   return { custom: { transcriptSeqs: [seq], entryLocators: [{ entryId: `entry-${id}`, turnNo }], ...extra } };
 };
 const at = (i: number) => new Date(t0 + i * 4000);
-const reply = (cost: ReturnType<typeof usage>) => ({ model: MODEL, provider: "anthropic", usage: cost, usageAccounting: ACCOUNTING });
+// The agent that wrote it: the gallery's composer has no agent of its own, so a reply names it, as a transcript row does.
+const reply = (cost: ReturnType<typeof usage>) => ({ model: MODEL, provider: "anthropic", usage: cost, usageAccounting: ACCOUNTING, agentId: "main" });
 const loadStep = (id: string) => [
   { type: "reasoning" as const, text: "Load the teammate tool first." },
   { type: "tool-call" as const, toolCallId: `${id}-tl`, toolName: "tools_load", args: { name: "teammate" }, argsText: "{}", result: "ok" },
