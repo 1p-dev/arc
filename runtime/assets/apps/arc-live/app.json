@@ -2,6 +2,6 @@
   "name": "arc-live",
   "title": "Live arc",
   "description": "An arc as it runs: its divisions as lanes with time flowing through them, what waits on you, what runs, and the journal as it is written.",
-  "places": ["page"],
+  "places": ["page", "panel", "window"],
   "version": "2.0.0"
 }

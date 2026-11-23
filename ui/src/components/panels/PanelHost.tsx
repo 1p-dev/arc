@@ -18,6 +18,7 @@ import { ScrollMemory } from "./scroll-memory";
 import { MessageCallbacksContext, type MessageCallbacks } from "@/components/assistant-ui/thread/contexts";
 import { CardTabBody } from "./CardTabBody";
 import { TeamTabBody } from "@/components/team-view/TeamTabBody";
+import { AppTabBody } from "./AppTabBody";
 import type { WorkspaceOpenTarget } from "@/lib/workspace-link";
 import { hostedPageLocationOf, hostedSiteOf } from "@/lib/hosted-page-location";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
@@ -499,6 +500,9 @@ function PanelTabContent({
       // A team drawn live as its managers and workers (the runtime opens it for `team_list` with `show: "tab"`): read
       // only, it redraws on every change to the team, with a link to the team's page.
       return tab.source.teamId ? <TeamTabBody teamId={tab.source.teamId} /> : <Unsupported tab={tab} />;
+    case "app":
+      // One of Arc's own apps, live beside the chat in its sandboxed frame, with a pop-out to a window of its own.
+      return tab.source.appName ? <AppTabBody tab={tab} panels={panels} sessionKey={sessionKey} /> : <Unsupported tab={tab} />;
     default:
       return <Unsupported tab={tab} />;
   }

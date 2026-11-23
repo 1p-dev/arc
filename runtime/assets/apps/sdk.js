@@ -7,6 +7,11 @@
  *   const off = gw.on("arc.changed", (payload) => { ... });     // returns an unsubscribe
  *   gw.onStatus((status) => { ... });                            // "connecting" | "connected" | "disconnected"
  *   gw.openChat(sessionKey);                                     // asks the page to open that chat; no answer
+ *   gw.open("agent", "arc-coder");                               // a chat, session, agent or job; no answer
+ *   gw.open("chat", sessionKey, { draft: "Answer to ..." });     // a chat with its composer prefilled, never sent
+ *   gw.setView("tab=organization");                              // what the app shows now, kept by its place
+ *   gw.popout();                                                 // from a side panel tab: move to a window of its own
+ *   gw.onTheme((mode) => { ... });                               // "light" | "dark", Arc's own; also on <html data-theme>
  *
  * The app runs in a sandboxed frame with an opaque origin and no network of its own. The page that frames it holds
  * the app's own gateway connection, made with a short-lived credential minted for this app; the frame never sees
@@ -16,9 +21,14 @@
  * runs this file against them):
  * - to the parent, once: { type: "player-one-app:ready", instanceId }
  * - from the parent, with one MessagePort: { type: "player-one-app:connected", instanceId }
- * - over the port, out: { t: "req", id, method, params } | { t: "open", chat } (the page opens the chat only when it is
- *   one the person may open, and answers nothing either way)
+ * - over the port, out: { t: "req", id, method, params } | { t: "open", kind, ref, draft? } (the page opens it only
+ *   when it is one the person may open in this app's project, and answers nothing either way) | { t: "view", query }
+ *   | { t: "popout" }
  * - over the port, in:  { t: "res", id, ok, payload, error } | { t: "evt", event, payload, seq } | { t: "status", status }
+ *   | { t: "theme", mode }
+ *
+ * The theme: until the page says otherwise the document follows the browser's (`prefers-color-scheme`), and from the
+ * page's first word on it follows Arc's. Either way it is on `<html data-theme="light|dark">` for an app's CSS.
  */
 (function () {
   "use strict";
@@ -35,6 +45,17 @@
 
   var gateway = null;
   var waiting = [];
+  var OPEN_KINDS = ["chat", "session", "agent", "job"];
+
+  function applyTheme(mode) {
+    var root = document.documentElement;
+    if (root && (mode === "light" || mode === "dark")) root.setAttribute("data-theme", mode);
+  }
+  try {
+    applyTheme(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  } catch (error) {
+    /* no media queries: the app's own default */
+  }
 
   function settle() {
     var list = waiting;
@@ -47,7 +68,9 @@
     var pending = {};
     var events = {};
     var statusListeners = [];
+    var themeListeners = [];
     var status = "connecting";
+    var theme = null;
 
     function call(list, value) {
       for (var i = 0; i < list.length; i++) {
@@ -75,6 +98,10 @@
       } else if (msg.t === "status" && typeof msg.status === "string") {
         status = msg.status;
         call(statusListeners.slice(), status);
+      } else if (msg.t === "theme" && (msg.mode === "light" || msg.mode === "dark")) {
+        theme = msg.mode;
+        applyTheme(theme);
+        call(themeListeners.slice(), theme);
       }
     };
 
@@ -117,10 +144,41 @@
           remove(statusListeners, fn);
         };
       },
-      /** Ask the page to open a chat by its session key. Leaving for it closes this app. */
+      /** Arc's look as the page last said it, or null before it has. */
+      get theme() {
+        return theme;
+      },
+      onTheme: function (fn) {
+        if (typeof fn !== "function") return function () {};
+        themeListeners.push(fn);
+        return function () {
+          remove(themeListeners, fn);
+        };
+      },
+      /**
+       * Ask the page to open a chat, session, agent or job. `options.draft` (a chat only, plain text up to 500
+       * characters) prefills its composer and is never sent. In a page or a tab Arc goes there; in a window, the Arc
+       * window that opened it does.
+       */
+      open: function (kind, ref, options) {
+        if (OPEN_KINDS.indexOf(kind) < 0 || typeof ref !== "string" || !ref) return;
+        var message = { t: "open", kind: kind, ref: ref };
+        if (options && typeof options.draft === "string" && options.draft) message.draft = options.draft;
+        port.postMessage(message);
+      },
+      /** Ask the page to open a chat by its session key. */
       openChat: function (sessionKey) {
         if (typeof sessionKey !== "string" || !sessionKey) return;
-        port.postMessage({ t: "open", chat: sessionKey });
+        port.postMessage({ t: "open", kind: "chat", ref: sessionKey });
+      },
+      /** Say what the app shows now, as a query its address would carry ("tab=org&chat=..."), kept by its place. */
+      setView: function (query) {
+        if (typeof query !== "string") return;
+        port.postMessage({ t: "view", query: query });
+      },
+      /** From a side panel tab, move this app to a window of its own, at its view. Elsewhere nothing happens. */
+      popout: function () {
+        port.postMessage({ t: "popout" });
       },
     });
   }

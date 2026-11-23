@@ -103,10 +103,19 @@
       });
     }
 
+    /** Shows the tab with this id, as a click on it would; an unknown id changes nothing. */
+    function show(id) {
+      var index = TABS.findIndex(function (tab) {
+        return tab.id === id;
+      });
+      if (index >= 0) select(index, false);
+    }
+
     return {
       el: row,
       soonPanels: panels.slice(1),
       counts: counts,
+      show: show,
       current: function () {
         return current;
       },

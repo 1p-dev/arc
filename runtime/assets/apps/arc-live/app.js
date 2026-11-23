@@ -41,11 +41,21 @@
   var tabs = window.ArcLiveTabs.mount(byId("panel-now"), function (id) {
     if (id === "now") lanes.measure(Date.now());
     checkJump();
+    saveView();
   });
   document.querySelector(".c-top").after(tabs.el);
   byId("panel-now").after.apply(byId("panel-now"), tabs.soonPanels);
   var jump = dom.h("button", { type: "button", class: "jump", hidden: true }, dom.icon("arrow", 14), "Needs you", dom.h("span", { class: "count tnum" }));
   document.body.appendChild(jump);
+
+  /** The view this app shows, as its address would carry it: the arc's chat and the tab. Its place keeps it. */
+  function saveView() {
+    if (!gw) return;
+    var query = new URLSearchParams();
+    if (chat) query.set("chat", chat);
+    if (tabs.current() !== "now") query.set("tab", tabs.current());
+    gw.setView(query.toString());
+  }
 
   var chat = null;
   var rootKey = null;
@@ -216,7 +226,9 @@
   window.PlayerOne.connect().then(
     function (gateway) {
       gw = gateway;
-      chat = new URLSearchParams(window.location.search).get("chat") || null;
+      var opened = new URLSearchParams(window.location.search);
+      chat = opened.get("chat") || null;
+      if (opened.get("tab")) tabs.show(opened.get("tab"));
       gw.on("arc.changed", onChanged);
       gw.onStatus(onStatus);
       onStatus(gw.status);

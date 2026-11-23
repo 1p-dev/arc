@@ -1,6 +1,7 @@
 import { GatewayRequestError } from "@/gateway/requestError";
 import { openAppSocket, type AppSocket, type AppSocketOptions } from "./app-socket";
-import { relayAppPort, type AppRelay, type PortLike } from "./app-relay";
+import type { AppThemeMode } from "./app-frame-protocol";
+import { relayAppPort, type AppRelay, type AppRelayOptions, type PortLike } from "./app-relay";
 import { renewAppSession, renewDelayMs, type AppSession, type UiRequest } from "./app-session";
 
 /**
@@ -15,6 +16,8 @@ import { renewAppSession, renewDelayMs, type AppSession, type UiRequest } from "
 
 export type AppConnectionHost = {
   attachPort: (port: PortLike) => void;
+  /** Arc's look: told to the frame now, and on connect when it has not connected yet. */
+  setTheme: (mode: AppThemeMode) => void;
   dispose: () => void;
 };
 
@@ -25,8 +28,10 @@ export type AppHostOptions = {
   /** The page's own connection, for `apps.session.renew` and nothing else. */
   uiRequest: UiRequest;
   onEnded: (reason: string) => void;
-  /** The app asked to open a chat (`app-open-chat.ts`): the page checks it and navigates, or does nothing. */
-  onOpenChat?: (sessionKey: string) => void;
+  /** What the app's port asks of the page (`app-relay.ts`): the page checks each and acts, or does nothing. */
+  relay?: AppRelayOptions;
+  /** Arc's look when the app opens. */
+  theme?: AppThemeMode;
   openSocket?: (options: AppSocketOptions) => AppSocket;
   now?: () => number;
 };
@@ -43,6 +48,7 @@ export function createAppConnectionHost(options: AppHostOptions): AppConnectionH
   let portTaken = false;
   let relay: AppRelay | null = null;
   let renewTimer: ReturnType<typeof setTimeout> | null = null;
+  let theme: AppThemeMode | undefined = options.theme;
 
   const close = () => {
     closed = true;
@@ -101,8 +107,14 @@ export function createAppConnectionHost(options: AppHostOptions): AppConnectionH
         return;
       }
       portTaken = true;
-      relay = relayAppPort(port, socket, { onOpenChat: options.onOpenChat });
+      relay = relayAppPort(port, socket, options.relay);
+      if (theme) relay.send({ t: "theme", mode: theme });
       relay.send({ t: "status", status: socket.status });
+    },
+    setTheme(mode) {
+      if (mode === theme) return;
+      theme = mode;
+      relay?.send({ t: "theme", mode });
     },
     dispose() {
       if (!closed) close();

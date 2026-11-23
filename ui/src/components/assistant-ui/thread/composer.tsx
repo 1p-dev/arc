@@ -55,6 +55,7 @@ import {
   type ComposerDraftScheduler,
 } from "@/lib/composer-drafts";
 import { takePendingChatPrompt } from "@/lib/pendingChatPrompt";
+import { CHAT_DRAFT_OFFERED_EVENT, joinedDraft, type ChatDraftOffered } from "@/lib/chat-draft-handoff";
 import { ChatAudioPlaybackEventsContext } from "@/lib/chat-audio-autoplay";
 import {
   getAutoSubmitSilenceMs,
@@ -776,6 +777,18 @@ const ComposerDraftPersister = ({
       if (discardRef.current === discard) discardRef.current = null;
     };
   }, [discard, discardRef]);
+
+  // Text offered to this chat from elsewhere in Arc (an app's "Answer in the chat", lib/chat-draft-handoff.ts) joins
+  // what the person has typed, and is never sent by itself.
+  useEffect(() => {
+    const onOffered = (event: Event) => {
+      const offered = (event as CustomEvent<ChatDraftOffered>).detail;
+      if (!offered || offered.sessionKey !== draftId) return;
+      aui.composer().setText(joinedDraft(aui.composer().getState().text, offered.text));
+    };
+    window.addEventListener(CHAT_DRAFT_OFFERED_EVENT, onOffered);
+    return () => window.removeEventListener(CHAT_DRAFT_OFFERED_EVENT, onOffered);
+  }, [aui, draftId]);
 
   // Flush on unmount so navigating away doesn't lose an in-flight draft.
   useEffect(() => {

@@ -36,7 +36,9 @@ const app = read("../runtime/assets/apps/arc-live/tokens.css");
 const figmaTokens = read("src/styles/figma-tokens.css");
 const uiTokens = read("src/index.css");
 const appLight = block(app, ROOT);
-const appDark = block(app.slice(app.search(/prefers-color-scheme:\s*dark/)), ROOT);
+/** The app's dark rule: on `data-theme`, which the SDK sets from Arc's own theme (`sdk.js`). */
+const APP_DARK = /:root\[data-theme="dark"\]\s*\{/;
+const appDark = block(app, APP_DARK);
 const uiLight = new Map([...block(figmaTokens, ROOT), ...block(uiTokens, ROOT)]);
 const uiDark = block(uiTokens, DARK);
 
