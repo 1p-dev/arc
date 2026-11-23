@@ -63,8 +63,11 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
     }
     const divisionParam = optionalText(division, "division");
     const statusParam = optionalText(status, "status");
-    if (!divisionParam.ok || !statusParam.ok) {
-      return invalidRequest(respond, (!divisionParam.ok ? divisionParam : statusParam).message as string);
+    if (!divisionParam.ok) {
+      return invalidRequest(respond, divisionParam.message);
+    }
+    if (!statusParam.ok) {
+      return invalidRequest(respond, statusParam.message);
     }
     if (
       limit !== undefined &&
