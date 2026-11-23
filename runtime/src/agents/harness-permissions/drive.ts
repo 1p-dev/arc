@@ -48,8 +48,6 @@ import { isAcpSessionKey } from "../../routing/session-key.js";
 import {
   isInsideOrigin,
   type MessageOrigin,
-  moreOutsideOrigin,
-  originStamp,
   type TurnOrigin,
   turnProvenanceStamp,
 } from "../../sessions/message-origin.js";
@@ -133,15 +131,14 @@ export async function harnessTargetRefusal(
   if (denial) {
     return `This session may not message a coding harness, because ${describeOperatorDeviceDenial(denial)}. Nothing was sent.`;
   }
-  // The turn the delivering door will read (`agents/turn-origin.ts`): the message's stamp, under the harness
-  // session's own origin when that is not the operator's, with the jobs the sending turn carries.
+  // The turn the delivering door will read (`agents/turn-origin.ts`, `resolveTurnOrigin`): the harness session's own
+  // recorded origin when it is not the operator's, else the message's stamp, with the jobs the sending turn carries.
   const stamp = turnProvenanceStamp(sender.origin);
-  const deliveredTurn: TurnOrigin = {
-    ...originStamp(moreOutsideOrigin(sender.origin.origin, deps.readTargetOrigin(params.targetSessionKey))),
-    passedOn: true,
-    ...(stamp.scheduledJobs ? { scheduledJobs: stamp.scheduledJobs } : {}),
-    ...(stamp.scheduledJobMakers ? { scheduledJobMakers: stamp.scheduledJobMakers } : {}),
-  };
+  const targetOrigin = deps.readTargetOrigin(params.targetSessionKey);
+  const deliveredTurn: TurnOrigin =
+    targetOrigin !== undefined && targetOrigin !== "operator"
+      ? { origin: targetOrigin, passedOn: true }
+      : { ...stamp, passedOn: true };
   const outside = harnessTurnOutsideRefusal(params.targetSessionKey, deliveredTurn);
   if (outside) {
     return outside + NOTHING_SENT;
