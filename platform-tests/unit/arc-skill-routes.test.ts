@@ -376,7 +376,10 @@ describe("arc skill routes", () => {
         "It puts each decision of the operator's, in the same turn, where its readers meet it: a word file if it binds a role, else the manager of the division it binds, to file. A list of decisions it keeps only says where each went.",
         '- [ ] Your model and pins against the model plan and the "Pinned" line above, a difference told to the session above',
       );
-      pins("skill-data/arc-review", "- [ ] Each live manager's model and pins, against the model plan and `arc-manager`'s start checklist");
+      pins(
+        "skill-data/arc-review",
+        "- [ ] Each live manager's model and pins, against the model plan and `arc-manager`'s start checklist",
+      );
       pins("skill-data/arc-record", "each repo's one clone, which every pin points into");
       pins(HARNESS, "each file it links read in full, and again when your manager says one changed");
     });
