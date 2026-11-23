@@ -138,7 +138,7 @@ export function TeamChatRunsProvider({
       views: viewsOf(layout.plans, new Map(messages.map((message) => [message.id, message]))),
       namesNeeded: layout.namesNeeded,
     };
-  }, [mode, messages, threadIsRunning, currentReplyId, latestTodoCallKey, agentId, open, chatKey]);
+  }, [mode, messages, threadIsRunning, currentReplyId, latestTodoCallKey, agentId, open]);
   const { views } = laid;
   // Before paint, so a row never draws a frame of what the layout has just changed.
   useLayoutEffect(() => store.replace(views), [store, views]);
