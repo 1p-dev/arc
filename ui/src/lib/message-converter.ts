@@ -3113,6 +3113,14 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
       continue;
     }
 
+    // A message between agents is its own row, whatever role the runtime stored it with: the thread draws it as a
+    // card, and the thread layout (lib/thread-layout) tells it from the agent's own reply by its record. Folded in,
+    // an outgoing record kept the reply's record (none) and lost its own, and its words drew as a paragraph of the reply.
+    if (msg.teamChat || prev.teamChat) {
+      result.push(msg);
+      continue;
+    }
+
     // A system entry the runtime stored with the assistant role (a Stop's
     // "[Response interrupted ...]" notice is one) is a notice, not another
     // message of the reply. Merged in, it lost its marker and its own time: the
