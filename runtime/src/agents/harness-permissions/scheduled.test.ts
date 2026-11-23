@@ -479,6 +479,23 @@ describe("a scheduled job is judged by the maker stamp its id carries, after the
     expect(deps.mayStartHarness).toHaveBeenCalledWith(MAINS_CHAT, cfg);
   });
 
+  // Case 4 of 23 Nov 2026: the operator's authority carries through a chain of the operator's own sessions. The
+  // callback's turn messages a manager, whose turn the message starts sends on to the harness; the timer is gone.
+  it("lets a send two hops on from a fired one-shot timer drive a harness, by the stamp each hop carries", async () => {
+    const deps = depsFor(undefined);
+    const toManager = teammateFromCallback(oneShot({ makerSessionKey: MAINS_CHAT }));
+    const managersTurn: TurnOrigin = { origin: toManager.origin, passedOn: true, ...mergeScheduledJobsCarriers(toManager) };
+    const toHarnessFromManager: InputProvenance = {
+      kind: "inter_session",
+      sourceSessionKey: "agent:arc-manager:main",
+      sourceTool: "teammate",
+      ...turnProvenanceStamp(managersTurn),
+    };
+    expect(await toHarness(toHarnessFromManager, deps, managersTurn)).toBeUndefined();
+    expect(deps.readJob).not.toHaveBeenCalled();
+    expect(deps.mayStartHarness).toHaveBeenCalledWith(MAINS_CHAT, cfg);
+  });
+
   // #160: the operator's own timer, set on the dashboard, into a harness chat. It records no maker session, only that
   // the operator wrote it, so with the job gone nothing could say whose it was.
   it("lets the operator's one-shot timer into a harness chat drive it after it fired", async () => {
