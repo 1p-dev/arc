@@ -28,7 +28,12 @@ import { normalizeTeamChatMessageDescriptor, type TeamChatMessageDescriptor } fr
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { clearAcceptPending, peekAcceptPending, setAcceptPendingAnnouncer } from "./accept-pending.js";
 import { markRunActive, markRunEnded, noteGatewayInterruptedRun } from "./active-runs.js";
-import { AGENT_TEXT_WINDOW_MS, createAgentTextCoalescer, isAgentTextStream } from "./agent-text-coalescer.js";
+import {
+  AGENT_TEXT_WINDOW_MS,
+  type AgentTextCoalescer,
+  createAgentTextCoalescer,
+  isAgentTextStream,
+} from "./agent-text-coalescer.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
 import { scheduleAutoTitle } from "./auto-title/titler.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
@@ -616,6 +621,12 @@ export type AgentEventHandlerOptions = {
   clearAgentRunContext: (runId: string) => void;
   toolEventRecipients: ToolEventRecipientRegistry;
   sessionEventSubscribers: SessionEventSubscriberRegistry;
+  /**
+   * The gateway's text coalescer, shared with the transcript listener so a
+   * session.message row can flush the session's held text ahead of itself.
+   * A handler made without one keeps its own.
+   */
+  agentTextCoalescer?: AgentTextCoalescer;
   onTeamChatTerminalFailure?: (failure: {
     runId: string;
     outcome: "error" | "aborted" | "timeout";
@@ -639,14 +650,14 @@ export function createAgentEventHandler({
   clearAgentRunContext,
   toolEventRecipients,
   sessionEventSubscribers,
+  agentTextCoalescer = createAgentTextCoalescer(),
   onTeamChatTerminalFailure,
   onMalformedToolCallFailure,
 }: AgentEventHandlerOptions) {
   const lifecycleSnapshots = new Map<string, ReturnType<typeof deriveGatewaySessionLifecycleSnapshot>>();
-  // One coalescer per handler (one per gateway). Its state is per run and is
-  // dropped at the run's terminal frame, or one idle window after the last
-  // chunk of a run that never sends one.
-  const agentTextCoalescer = createAgentTextCoalescer();
+  // One coalescer per gateway (agentTextCoalescer above). Its state is per run
+  // and is dropped at the run's terminal frame, or one idle window after the
+  // last chunk of a run that never sends one.
 
   // A turn waits for this session: behind its own running turn on the session
   // lane, or on a busy global lane (a run records that itself, queued-runs.ts),
