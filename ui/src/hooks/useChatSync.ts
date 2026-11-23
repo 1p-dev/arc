@@ -3043,6 +3043,11 @@ export function useChatSync(
     ((key: string, options?: SessionSettingsRefreshOptions) => Promise<void>) | null
   >(null);
   const settingsReReadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A pending settings re-read belongs to its chat: a switch or unmount drops it.
+  useEffect(() => () => {
+    if (settingsReReadTimerRef.current) clearTimeout(settingsReReadTimerRef.current);
+    settingsReReadTimerRef.current = null;
+  }, [sessionKey]);
   // An end-of-run read asked to replace the notice and no fallback frame has
   // come since; a newer read that supersedes it inherits the request.
   const replaceFallbackOnReadRef = useRef(false);
@@ -3721,7 +3726,6 @@ export function useChatSync(
       if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
       if (autoContinuationTimerRef.current) clearTimeout(autoContinuationTimerRef.current);
       if (mutationReconcileTimerRef.current) clearTimeout(mutationReconcileTimerRef.current);
-      if (settingsReReadTimerRef.current) clearTimeout(settingsReReadTimerRef.current);
       scheduledMutationSyncRef.current = null;
       if (activityReconcileTimerRef.current) clearTimeout(activityReconcileTimerRef.current);
     };
