@@ -451,12 +451,16 @@ describe("names", () => {
     }
   });
 
-  it("all show once a teammate takes part, and in show", async () => {
+  it("all show once a teammate takes part, folded or opened, and in show", async () => {
     h.mode = "compact";
     await act(async () => {
       renderChat();
     });
     await screen.findByRole("button", { name: /team messages/ });
+    expect(names()).toMatchObject({ u1: "shown", a1: "shown", a2: "shown" });
+    // Opened, the same: a teammate exchange counts as someone else in the chat (Frank, 23 Nov 21:27).
+    fireEvent.click(screen.getByRole("button", { name: /team messages/ }));
+    expect(shown()).toContain("t1");
     expect(names()).toMatchObject({ u1: "shown", a1: "shown", a2: "shown" });
     cleanup();
     h.mode = undefined;

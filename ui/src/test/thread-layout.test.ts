@@ -418,6 +418,19 @@ describe.each(["compact", "hide"] as const)("names in %s", (mode) => {
     expect(named([...SOLO, card("t1", "incoming")])).toEqual({ u1: true, a1: true, a2: true, u2: true, a3: true, t1: true });
   });
 
+  // Frank, 23 Nov 21:27 (relayed through mc): a teammate exchange counts as someone else in the chat. The names are for
+  // chats with only the operator and the primary agent; they do not go from a turn with a teammate exchange, folded or open.
+  it("keeps every name beside a folded teammate exchange, and beside the same exchange opened", () => {
+    const rows = [operator("u1", "ask the reviewer"), reply("a1"), card("t1", "outgoing"), card("t2", "incoming"), reply("a2")];
+    for (const open of [new Set<string>(), new Set(["a1"])]) {
+      const layout = buildThreadLayout(rows, ctx(mode, { open }));
+      // The turn's messages are folded behind the chip, or drawn in place, and either way no name is left out.
+      expect(planOf(layout, "t1").draw).toBe(open.size === 0 ? "none" : "row");
+      for (const row of rows) expect(planOf(layout, row.id).showName, row.id).not.toBe(false);
+      for (const block of layout.blocks) if (block.kind === "user" || block.kind === "turn") expect(block.showName).toBe(true);
+    }
+  });
+
   it("counts a teammate, an agent from outside, a guest, a caller, another agent's reply, an imported or scheduled reply and a voice line", () => {
     const person: LayoutRow = { id: "p", role: "user", content: text("hello"), metadata: { custom: { remotePeer: { author: { kind: "human", displayName: "Robin", peerId: "peer-1" } } } } };
     const caller: LayoutRow = { id: "c", role: "user", content: text("hello"), metadata: { custom: { caller: { label: "Caller" } } } };
