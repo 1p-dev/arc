@@ -198,9 +198,10 @@ async function jobRefusal(
     const timer = stamp.timer === true || carried.timers.has(jobId);
     return await makerRefusal(turn, deps, scheduledJobMaker(stamp), jobId, timer);
   }
-  // Only a job an older build carried has no stamp (every hop of this build carries the one taken as the job
-  // fired), so only it is looked up. Gone, nothing can say who made it, and it is refused: kept for such provenance
-  // still in a queue, a transcript or a row, never reached by a job this build fired.
+  // Only a job an older build carried has no stamp (every hop of this build carries the one taken as the job fired),
+  // or one whose carriers disagree on it, so only those are looked up. Gone, nothing can say who made it, and it is
+  // refused: kept for such provenance still in a queue, a transcript or a row, never reached by a job this build
+  // fired and stamped.
   const job = await deps.readJob(jobId, turn.cfg);
   if (!job) {
     return refuse("gone", turn, jobId);

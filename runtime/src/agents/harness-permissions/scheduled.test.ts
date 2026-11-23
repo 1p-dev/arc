@@ -448,7 +448,12 @@ describe("a scheduled job is judged by the maker stamp its id carries, after the
   /** The callback's entry, stamped as the scheduler stamps it when the timer fires (`cron/service/timer.ts`). */
   const firedEntry = (fired: CronJob) => ({
     type: "timer-callback",
-    data: { source: "timer", timerId: fired.id, scheduledJobMakers: scheduledJobsOfRun(fired).scheduledJobMakers },
+    data: {
+      source: "timer",
+      timerId: fired.id,
+      ...(fired.parentJobs?.length ? { parentJobs: [...fired.parentJobs] } : {}),
+      scheduledJobMakers: scheduledJobsOfRun(fired).scheduledJobMakers,
+    },
   });
   /** Main's turn the callback starts (`agents/turn-origin.ts`), and its `teammate` message to the harness. */
   const teammateFromCallback = (fired: CronJob, origin: TurnOrigin["origin"] = "operator"): InputProvenance => {
