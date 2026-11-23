@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { build } from "vite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 /**
  * The org chart bundle apps load (`runtime/assets/apps/org-chart.js` and `.css`, built by `vite.apps-ui.config.ts`) is
@@ -58,11 +58,19 @@ describe("the org chart bundle for apps", () => {
   });
 
   it("is the build of the sources as they are: rebuild with `npm run build:apps-ui` after changing the chart", async () => {
-    const result = await build({
-      configFile: path.join(process.cwd(), "vite.apps-ui.config.ts"),
-      logLevel: "silent",
-      build: { write: false },
-    });
+    // Vitest runs with NODE_ENV=test, and a build under it takes React's development build (274 KB, not 258 KB, with the
+    // dev warnings in), so it would never match what `npm run build:apps-ui` writes. Build as the command does.
+    vi.stubEnv("NODE_ENV", "production");
+    let result: Awaited<ReturnType<typeof build>>;
+    try {
+      result = await build({
+        configFile: path.join(process.cwd(), "vite.apps-ui.config.ts"),
+        logLevel: "silent",
+        build: { write: false },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
     const outputs = (Array.isArray(result) ? result : [result as { output: Array<{ fileName: string; type: string; code?: string; source?: string | Uint8Array }> }]).flatMap((r) => ("output" in r ? r.output : []));
     const built = (name: string) => {
       const out = outputs.find((o) => o.fileName === name);
