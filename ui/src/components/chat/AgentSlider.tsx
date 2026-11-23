@@ -22,7 +22,6 @@ import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { SESSION_PILL_CLASS, SessionRoleBadge, SessionTeamRows, sessionPlace } from "@/components/chat/SessionPlace";
 import { ShowHelpersButton } from "@/components/chat/ShowHelpersButton";
-import { TeamTreeModal } from "@/components/chat/TeamTreeModal";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -556,7 +555,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   const inSidekick = isSidekickPresentation(usePresentation());
   const rowBottom = -OVERHANG_PX - 4 - (isMobile || inSidekick ? 5 : 0);
   const hoverDelayMs = useFreshHoverDelay(300);
-  // The tree modal the map icon opens; the icon sits on the strip itself.
+  // The organisation pop-up the map icon opens; the icon sits on the strip itself.
   const [treeOpen, setTreeOpen] = useState(false);
   // The "+N" list, closed by any tooltip opening on the strip so the two
   // never stack (operator, 2026-09-15).
@@ -725,7 +724,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
                   the "+N" fold, in its own space (operator, 2026-09-15). */}
               <ShowHelpersButton
                 team={team}
-                onOpen={() => setTreeOpen(true)}
+                popup={sessionKey ? { open: treeOpen, onOpenChange: setTreeOpen, sessionKey } : undefined}
                 onTooltipOpen={closeOverflow}
                 className={rowClassAt(visible.length + (overflow.length > 0 ? 1 : 0), true)}
               />
@@ -737,9 +736,6 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
           </div>
         </TooltipProvider>
       )}
-      {sessionKey ? (
-        <TeamTreeModal team={team} currentKey={sessionKey} open={treeOpen} onOpenChange={setTreeOpen} />
-      ) : null}
     </div>
   );
 }

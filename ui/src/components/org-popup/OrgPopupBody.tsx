@@ -1,0 +1,154 @@
+import { useCallback, useContext, useMemo, useState, type KeyboardEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { Layers, Search, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useGatewayStatus } from "@/gateway/hooks";
+import { useAgentList } from "@/monitors/hooks";
+import type { AgentEntry } from "@/monitors/agents";
+import { cn } from "@/lib/utils";
+import { NeedCard } from "./NeedCard";
+import { OrgRow, OrgRows } from "./OrgMotion";
+import { OrgSearchResults } from "./OrgSearchResults";
+import { OrgTreeRows, flattenOpen, initiallyOpen } from "./OrgTreeRows";
+import { RecentRows } from "./RecentRows";
+import { buildTree, needsOf, searchSnapshot, totalsLine } from "./org-model";
+import { useHeldValue } from "./useHeldValue";
+import { useOrgActions } from "./useOrgActions";
+import { useOrgSnapshot } from "./useOrgSnapshot";
+
+const isField = (target: EventTarget | null): boolean => target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+
+/** Where Full map goes until the map is a panel tab (part 1): the app as a page, on this arc. */
+export const fullMapPath = (sessionKey: string): string => `/apps/arc/arc-live?chat=${encodeURIComponent(sessionKey)}#org`;
+
+/**
+ * The organisation pop-up: what needs you (with answer buttons), the chats that
+ * spoke last, and the organisation as an outline whose rows show the latest and
+ * open down. It opens from the last snapshot with no spinner and refreshes behind it.
+ *
+ * The screen never moves under input (Frank, 21:51): while a text field has focus
+ * or the pointer is over the rows, a live update waits and applies when the
+ * person is done. Rows that are added, removed or reordered are animated (`OrgMotion`).
+ */
+export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { sessionKey: string; onClose: () => void; sheet?: boolean }) {
+  const { snapshot, failed } = useOrgSnapshot(sessionKey, true);
+  const { status } = useGatewayStatus();
+  const navigate = useNavigate();
+  const agents = useAgentList();
+  const actions = useOrgActions(onClose);
+  const [query, setQuery] = useState("");
+  const [typing, setTyping] = useState(false);
+  const [over, setOver] = useState(false);
+  const [openKeys, setOpenKeys] = useState<Set<string> | null>(null);
+  const { value: shown, pending } = useHeldValue(snapshot, typing || over);
+
+  const agentOf = useCallback(
+    (agentId: string): AgentEntry => agents.find((agent) => agent.id === agentId) ?? ({ id: agentId, isDefault: false } as AgentEntry),
+    [agents],
+  );
+  const tree = useMemo(() => buildTree(shown?.sessions ?? []), [shown]);
+  const needs = useMemo(() => (shown ? needsOf(shown) : []), [shown]);
+  const open = openKeys ?? initiallyOpen(tree, sessionKey);
+  const rows = useMemo(() => flattenOpen(tree, open), [tree, open]);
+  const q = query.trim();
+  const results = useMemo(() => (shown && q ? searchSnapshot(shown, q) : null), [shown, q]);
+  const now = Date.now();
+
+  const toggle = (key: string) => {
+    const next = new Set(open);
+    if (!next.delete(key)) next.add(key);
+    setOpenKeys(next);
+  };
+  const onSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape" && query) {
+      // The first Escape ends the search; the pop-up closes on the next.
+      event.stopPropagation();
+      event.preventDefault();
+      setQuery("");
+    }
+  };
+  const fullMap = () => {
+    onClose();
+    navigate(fullMapPath(sessionKey));
+  };
+
+  return (
+    <div
+      data-testid="org-popup"
+      className={cn("flex min-h-0 flex-col", sheet ? "max-h-[78dvh]" : "max-h-[min(640px,calc(100dvh-9rem))]")}
+      onFocusCapture={(event) => isField(event.target) && setTyping(true)}
+      onBlurCapture={(event) => isField(event.target) && !isField(event.relatedTarget) && setTyping(false)}
+    >
+      <div className="flex items-center gap-2 px-4 pb-1.5 pt-3">
+        <h2 className="mr-auto text-[15px] font-semibold">Organisation</h2>
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <i aria-hidden className={cn("h-1.5 w-1.5 rounded-full", status === "connected" ? "bg-[hsl(var(--status-done))]" : "bg-muted-foreground/50")} />
+          {status === "connected" ? "Live" : "Offline"}
+        </span>
+        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Close" onClick={onClose}>
+          <X className="h-4 w-4" aria-hidden />
+        </Button>
+      </div>
+      <label className="mx-3 mb-2 flex h-10 items-center gap-2 rounded-full bg-muted px-3.5 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
+        <Search className="h-4 w-4 shrink-0" aria-hidden />
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={onSearchKey}
+          placeholder="Search agents, sessions, chats"
+          aria-label="Search the organisation"
+          className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+        />
+      </label>
+
+      <div
+        data-testid="org-popup-body"
+        className="grid min-h-0 flex-1 content-start gap-2.5 overflow-y-auto px-2 pb-1"
+        onPointerEnter={() => setOver(true)}
+        onPointerLeave={() => setOver(false)}
+      >
+        {!shown ? (
+          <p role="status" className="px-2 py-8 text-center text-[13px] text-muted-foreground">
+            {failed ? "The organisation could not be read. Close this and try again." : "Reading the organisation…"}
+          </p>
+        ) : results ? (
+          <OrgSearchResults query={q} result={results} now={now} agentOf={agentOf} onOpen={actions.open} />
+        ) : (
+          <>
+            {needs.length > 0 ? (
+              <section aria-label="Needs you">
+                <h3 className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Needs you · {needs.length}</h3>
+                <OrgRows className="grid gap-2">
+                  {needs.map((need) => (
+                    <OrgRow key={need.id} id={`need:${need.id}`}>
+                      <NeedCard need={need} now={now} actions={actions} />
+                    </OrgRow>
+                  ))}
+                </OrgRows>
+              </section>
+            ) : null}
+            <RecentRows recent={shown.recent} now={now} agentOf={agentOf} onOpen={actions.open} />
+            <section aria-label={shown.inArc ? "Organisation" : "This chat's team"}>
+              <h3 className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {shown.inArc ? "Organisation" : "This chat's team"}
+              </h3>
+              <div role="tree">
+                <OrgTreeRows rows={rows} currentKey={sessionKey} now={now} agentOf={agentOf} onToggle={toggle} onOpen={actions.open} />
+              </div>
+            </section>
+          </>
+        )}
+      </div>
+
+      <div className="flex items-center gap-2.5 border-t border-[hsl(var(--divider))] px-3 py-2.5">
+        <span data-testid="org-popup-summary" className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground">
+          {pending ? "New activity, shown when you finish" : shown ? totalsLine(shown.sessions) : ""}
+        </span>
+        <Button type="button" size="sm" className="h-8 shrink-0 px-3 text-[13px]" onClick={fullMap}>
+          <Layers aria-hidden /> Open full map
+        </Button>
+      </div>
+    </div>
+  );
+}
