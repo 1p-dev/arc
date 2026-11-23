@@ -41,12 +41,13 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
   const [openKeys, setOpenKeys] = useState<Set<string> | null>(null);
   const { value: shown, pending } = useHeldValue(snapshot, typing || over);
   const rootRef = useRef<HTMLDivElement>(null);
-  // A focused box that leaves the page (its card says Answered) sends no blur: ask where focus is after every render, so a hold never outlives its box.
+  // A focused box that leaves the page (its card says Answered) sends no blur. A hold is only ever tested against a
+  // live change, so ask where focus is when one arrives: a hold never outlives its box.
   useEffect(() => {
     if (!typing) return;
     const active = document.activeElement;
     if (!(active instanceof HTMLElement) || !rootRef.current?.contains(active) || !isField(active)) setTyping(false);
-  });
+  }, [typing, snapshot]);
 
   const agentOf = useCallback(
     (agentId: string): AgentEntry => agents.find((agent) => agent.id === agentId) ?? ({ id: agentId, isDefault: false } as AgentEntry),

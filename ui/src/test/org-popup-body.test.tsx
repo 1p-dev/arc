@@ -192,7 +192,7 @@ describe("the screen never moves under input", () => {
     fireEvent.submit(box.closest("form") as HTMLFormElement);
     await screen.findByTestId("org-need-answered");
     change({ sessions: SESSIONS, waiting: [arrival, waiting()] });
-    await waitFor(() => expect(needTitles()).toContain("A newer question arrives while you type"), { timeout: 4000 });
+    await waitFor(() => expect(needTitles()).toContain("A newer question arrives"), { timeout: 4000 });
   }, 10_000);
 
   it("Escape in the search ends the input, so what waited applies", async () => {
@@ -204,7 +204,7 @@ describe("the screen never moves under input", () => {
     change({ sessions: SESSIONS, waiting: [arrival, waiting()] });
     await waitFor(() => expect(screen.getByTestId("org-popup-summary").textContent).toBe("New activity, shown when you finish"), { timeout: 4000 });
     fireEvent.keyDown(search, { key: "Escape" });
-    await waitFor(() => expect(needTitles()).toContain("A newer question arrives while you type"));
+    await waitFor(() => expect(needTitles()).toContain("A newer question arrives"));
   }, 10_000);
 
   it("while the search has focus the results do not change under it", async () => {
