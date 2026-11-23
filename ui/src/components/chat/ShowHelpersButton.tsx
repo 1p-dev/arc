@@ -1,6 +1,7 @@
 import { Network } from "lucide-react";
 import { useContext, type ReactElement } from "react";
-import { OrgPopupLazy, preloadOrgPopup } from "@/components/org-popup/OrgPopupLazy";
+import { OrgPopupLazy } from "@/components/org-popup/OrgPopupLazy";
+import { preloadOrgPopup } from "@/components/org-popup/org-preload";
 import { prefetchOrgSnapshot } from "@/components/org-popup/useOrgSnapshot";
 import { ResponsivePopover } from "@/components/ui/responsive-popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";

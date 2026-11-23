@@ -8,8 +8,6 @@ import { Suspense, lazy } from "react";
  */
 const Body = lazy(() => import("./OrgPopupBody"));
 
-export const preloadOrgPopup = (): Promise<unknown> => import("./OrgPopupBody");
-
 /** Holds the pop-up's place while the chunk loads: its heading, at the height the body will take. */
 function Skeleton() {
   return (

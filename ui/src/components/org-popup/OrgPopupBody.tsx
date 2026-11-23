@@ -9,17 +9,16 @@ import { cn } from "@/lib/utils";
 import { NeedCard } from "./NeedCard";
 import { OrgRow, OrgRows } from "./OrgMotion";
 import { OrgSearchResults } from "./OrgSearchResults";
-import { OrgTreeRows, flattenOpen, initiallyOpen } from "./OrgTreeRows";
+import { OrgTreeRows } from "./OrgTreeRows";
 import { RecentRows } from "./RecentRows";
+import { fullMapPath } from "./org-links";
 import { buildTree, needsOf, searchSnapshot, totalsLine } from "./org-model";
+import { flattenOpen, initiallyOpen } from "./org-tree";
 import { useHeldValue } from "./useHeldValue";
 import { useOrgActions } from "./useOrgActions";
 import { useOrgSnapshot } from "./useOrgSnapshot";
 
 const isField = (target: EventTarget | null): boolean => target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
-
-/** Where Full map goes until the map is a panel tab (part 1): the app as a page, on this arc. */
-export const fullMapPath = (sessionKey: string): string => `/apps/arc/arc-live?chat=${encodeURIComponent(sessionKey)}#org`;
 
 /**
  * The organisation pop-up: what needs you (with answer buttons), the chats that
