@@ -31,6 +31,8 @@ const world = vi.hoisted(() => ({
   onLimit: "fallover" as "fallover" | "wait",
   waiting: [] as Array<{ sessionKey: string; until: number }>,
   cleared: [] as string[],
+  /** The session row's account pin, as the pool wrote it (`session-pin.ts`). */
+  pinned: [] as Array<{ sessionKey: string; provider: string; profileId: string | undefined }>,
   /** The harness's stored list (`list.ts`); absent: its defaults, the family's plan accounts. */
   list: undefined as unknown,
 }));
@@ -68,6 +70,14 @@ vi.mock("./waiting.js", () => ({
   },
   clearSessionWaiting: async (params: { sessionKey: string; until: number }) => {
     world.cleared.push(params.sessionKey);
+  },
+}));
+vi.mock("./session-pin.js", () => ({
+  recordSessionAccount: async (params: { sessionKey: string; provider: string; profileId: string }) => {
+    world.pinned.push({ sessionKey: params.sessionKey, provider: params.provider, profileId: params.profileId });
+  },
+  clearSessionAccount: async (params: { sessionKey: string; provider: string }) => {
+    world.pinned.push({ sessionKey: params.sessionKey, provider: params.provider, profileId: undefined });
   },
 }));
 vi.mock("../../plugins/provider-runtime.js", async (importOriginal) => ({
@@ -255,6 +265,7 @@ beforeEach(() => {
   world.onLimit = "fallover";
   world.waiting = [];
   world.cleared = [];
+  world.pinned = [];
   world.list = undefined;
 });
 
@@ -689,5 +700,56 @@ describe("a harness's pool on the strict endpoint", () => {
     await call();
 
     expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+  });
+});
+
+describe("a harness session's account, on its session row", () => {
+  // Account placement part 3: the endpoint's memory of a session's account is lost on a restart and on a key renewal,
+  // so the account goes on the session's row, keyed by the session, and the memory is only a cache of it.
+  const SESSION = "agent:main:acp:claude-1";
+
+  it("records the account that served on the session row, once while it stays", async () => {
+    stubUpstream({});
+    world.store = makeStore({ order: { anthropic: ["anthropic-b", "anthropic-a"] } });
+    await call();
+    world.caller = { ...world.caller, accounts: { anthropic: "anthropic-b" } };
+    await call();
+    expect(world.pinned).toEqual([{ sessionKey: SESSION, provider: "anthropic", profileId: "anthropic-b" }]);
+  });
+
+  it("keeps the session on its account after a restart, though the order puts another first", async () => {
+    const upstream = stubUpstream({});
+    world.store = makeStore({ order: { anthropic: ["anthropic-a", "anthropic-b"] } });
+    // A restart: the in-memory sticky is empty (beforeEach), and only the row remembers.
+    world.caller = { ...world.caller, accounts: { anthropic: "anthropic-b" } };
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
+  });
+
+  it("keeps the session on its account after its key is renewed", async () => {
+    const upstream = stubUpstream({});
+    world.store = makeStore({ order: { anthropic: ["anthropic-b", "anthropic-a"] } });
+    await call();
+    const written = world.pinned.at(-1);
+    expect(written?.profileId).toBe("anthropic-b");
+    // A renewal: a new key for the same session, and the order has moved since.
+    world.store.order = { anthropic: ["anthropic-a", "anthropic-b"] };
+    world.caller = { ...world.caller, keyId: "ak_renewed", accounts: { anthropic: written?.profileId } };
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-b", "anthropic-b"]);
+  });
+
+  it("moves the row's account at a limit to the one that served, and drops one that left the pool", async () => {
+    const upstream = stubUpstream({ "anthropic-a": planLimit(3 * HOUR), "anthropic-b": OK });
+    world.caller = { ...world.caller, accounts: { anthropic: "anthropic-a" } };
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+    expect(world.pinned).toEqual([{ sessionKey: SESSION, provider: "anthropic", profileId: "anthropic-b" }]);
+
+    world.pinned = [];
+    world.caller = { ...world.caller, accounts: { anthropic: "anthropic-gone" } };
+    const pool = openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic" });
+    expect(pool.walkOptions.preferredProfile).toBeUndefined();
+    expect(world.pinned).toEqual([{ sessionKey: SESSION, provider: "anthropic", profileId: undefined }]);
   });
 });

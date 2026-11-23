@@ -20,6 +20,9 @@ vi.mock("../session-utils.js", async (importOriginal) => ({
   loadSessionEntry,
 }));
 
+const compactEmbeddedPiSession = vi.hoisted(() => vi.fn());
+vi.mock("../../agents/pi-embedded.js", () => ({ compactEmbeddedPiSession }));
+
 const { chatCompactHandlers } = await import("./chat-compact.js");
 
 const SESSION_KEY = "agent:main:aa:chat";
@@ -122,5 +125,35 @@ describe("chat.compact", () => {
       by: "cache_call",
       tokensAfter: 9_000,
     });
+  });
+
+  it("runs the separate compactor on the session's own account: its override, else the last request's", async () => {
+    compactEmbeddedPiSession.mockResolvedValue({ ok: true, compacted: true });
+    requestSessionCompaction.mockResolvedValue({ status: "not_compacted", reason: "x" });
+    const lastTurn = {
+      sessionId: "session-1",
+      turn: {},
+      request: { startedAt: 1, provider: "anthropic", model: "claude-x", authProfileId: "anthropic:d2", promptTokens: 5 },
+    };
+    const fallbackAccount = async (entry: Record<string, unknown>) => {
+      loadSessionEntry.mockReturnValue({
+        cfg: {},
+        storePath: "/tmp/player-one-chat-compact/sessions.json",
+        store: {},
+        entry: { sessionId: "session-1", updatedAt: 1, ...entry },
+        canonicalKey: SESSION_KEY,
+        legacyKey: undefined,
+      });
+      compactEmbeddedPiSession.mockClear();
+      await call({ sessionKey: SESSION_KEY });
+      const deps = requestSessionCompaction.mock.calls.at(-1)?.[1] as { fallback: (id: string) => Promise<unknown> };
+      await deps.fallback("cmp-2");
+      return (compactEmbeddedPiSession.mock.calls[0]?.[0] as { authProfileId?: string }).authProfileId;
+    };
+
+    // A spawned session has no override: before, the compactor took the first free account.
+    expect(await fallbackAccount({ lastTurn })).toBe("anthropic:d2");
+    expect(await fallbackAccount({ lastTurn, authProfileOverride: "anthropic:d4" })).toBe("anthropic:d4");
+    expect(await fallbackAccount({})).toBeUndefined();
   });
 });
