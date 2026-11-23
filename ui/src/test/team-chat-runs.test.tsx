@@ -92,7 +92,7 @@ vi.mock("@/components/chat/hosted-chat-context", () => ({ useHostedChat: () => n
 vi.mock("@/gateway/useOrchestrationEvents", () => ({ useOrchestrationEvents: () => {} }));
 
 import { OperatorIdentityProvider, useOperatorTeamChatDisplay } from "@/contexts/OperatorIdentityContext";
-import { TeamChatFold, TeamChatRunsProvider } from "@/components/chat/TeamChatRuns";
+import { TeamChatFold, TeamChatRunsProvider, useThreadRowView } from "@/components/chat/TeamChatRuns";
 import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
 import { useChatTeamChatDisplay } from "@/hooks/useChatTeamChatDisplay";
 
@@ -179,6 +179,16 @@ function ChatModeChoice({ sessionKey }: { sessionKey: string }) {
   );
 }
 
+/** A row's stand-in: what the thread's layout told it about its footer. */
+function RowProbe({ row }: { row: Row }) {
+  const view = useThreadRowView(row.id);
+  return (
+    <div data-testid={`row-${row.id}`} data-footer={view.footer}>
+      {row.label}
+    </div>
+  );
+}
+
 function Thread({ rows, sessionKey = "agent:main:main" }: { rows: Row[]; sessionKey?: string }) {
   const Provider = h.MessageContext.Provider;
   return (
@@ -189,7 +199,7 @@ function Thread({ rows, sessionKey = "agent:main:main" }: { rows: Row[]; session
         {rows.map((row) => (
           <Provider key={row.id} value={row}>
             <TeamChatFold>
-              <div data-testid={`row-${row.id}`}>{row.label}</div>
+              <RowProbe row={row} />
             </TeamChatFold>
           </Provider>
         ))}
@@ -320,6 +330,17 @@ describe("a turn with replies that only load tools between its messages", () => 
     expect(shown()).toEqual(["u1", "a2"]);
     fireEvent.click(line);
     expect(shown()).toEqual(["u1", "t1", "t2", "t3", "a2"]);
+  });
+
+  it("gives the turn's one footer to its last reply with something to read", async () => {
+    h.mode = "compact";
+    const footers = () => Object.fromEntries(screen.queryAllByTestId(/^row-/).map((el) => [el.getAttribute("data-testid")!.slice(4), el.getAttribute("data-footer")]));
+    await act(async () => {
+      renderChat([...TURN.slice(0, 7), answer("a1", "On it."), card("t4", "outgoing", "one more"), answer("a2", "Done.")]);
+    });
+    await screen.findByRole("button", { name: /team messages/ });
+    // The first answer's footer is in the second's.
+    expect(footers()).toMatchObject({ u1: "own", a1: "none", a2: "turn" });
   });
 
   it("is one marker in hide", async () => {
