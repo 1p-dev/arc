@@ -43,7 +43,7 @@ function session(key: string, over: Partial<OrgSession>): OrgSession {
 
 const SESSIONS: OrgSession[] = [
   session(MAI, { title: "Mai", role: "main", state: "running", statusLine: "Briefing the UI manager on the org tree" }),
-  session(ARCM, { title: "Arc manager", role: "manager", parentKey: MAI, depth: 1, state: "running", statusLine: "Collecting what waits on Frank: 1 merge", lastActiveAt: new Date(NOW - 4 * 60_000).toISOString() }),
+  session(ARCM, { title: "Arc manager", role: "manager", parentKey: MAI, depth: 1, state: "running", statusLine: "Collecting what waits on Sam: 1 merge", lastActiveAt: new Date(NOW - 4 * 60_000).toISOString() }),
   session(RECORDS, { title: "Arc records", role: "records", parentKey: ARCM, depth: 2, statusLine: "Filed the 11.23 decisions", lastActiveAt: new Date(NOW - 3_600_000).toISOString() }),
   session(UIM, { title: "UI manager", role: "manager", parentKey: ARCM, depth: 2, divisionId: "ui", divisionName: "Arc UI", state: "running", statusLine: "Directing Ada on the chat layout", lastActiveAt: new Date(NOW - 2 * 60_000).toISOString() }),
   session(ADA, { title: "Ada", role: "worker", parentKey: UIM, depth: 3, divisionId: "ui", divisionName: "Arc UI", state: "running", statusLine: "Building the org pop-up", lastActiveAt: new Date(NOW - 30_000).toISOString() }),
@@ -59,11 +59,11 @@ function waiting(id: number, over: Partial<OrgWaitingItem>): OrgWaitingItem {
 
 const WAITS: OrgWaitingItem[] = [
   waiting(1, {
-    headline: "Waits on Frank: merge #178", since: NOW - 4 * 60_000,
+    headline: "Waits on Sam: merge #178", since: NOW - 4 * 60_000,
     note: "Compaction cache reuse is green and checked by Hawk. The merge is not undoable once the tenants roll.\nTests ran on afl, 41 files.",
     options: ["Merge", "Hold"], recommendation: "Merge", default: "Hold", defaultBy: new Date(NOW + 3_600_000).toISOString(),
   }),
-  waiting(2, { headline: "Release v0.4.12 to tenants?", urgency: "major", since: NOW - 12 * 60_000, note: "Going live is hard to undo.", options: ["Release now", "Wait for Frank's go"], recommendation: "Wait for Frank's go" }),
+  waiting(2, { headline: "Release v0.4.12 to tenants?", urgency: "major", since: NOW - 12 * 60_000, note: "Going live is hard to undo.", options: ["Release now", "Wait for Sam's go"], recommendation: "Wait for Sam's go" }),
 ];
 
 type World = { sessions: OrgSession[]; waiting: OrgWaitingItem[] };

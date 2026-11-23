@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 /**
- * The screen never moves under input (Frank, 21:51). While `hold` is true the
+ * The screen never moves under input (operator, 21:51). While `hold` is true the
  * value stays what it was when the hold began, so a live update cannot shift,
  * reflow or re-sort anything the person is typing in or about to tap. When the
  * hold ends the latest value applies in the same render, and the rows' own

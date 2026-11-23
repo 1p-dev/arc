@@ -3,7 +3,7 @@ import { forwardRef, type ReactNode } from "react";
 import { SPRING_QUICK } from "@/components/ui-cards/components/motion";
 
 /**
- * Rows that move are followed (Frank, 21:52): one that is added fades and
+ * Rows that move are followed (operator, 21:52): one that is added fades and
  * rises in, one that is removed fades out while the rows below close up, and
  * one that is reordered slides to its place (FLIP, by Motion's `layout`).
  * Transform and opacity only. Under `prefers-reduced-motion` every row simply

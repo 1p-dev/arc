@@ -36,7 +36,7 @@ function watchConsole(page: Page): string[] {
 async function open(page: Page, query = ""): Promise<void> {
   await page.goto(`${GALLERY}${query}`);
   await expect(page.getByTestId("org-popup")).toBeVisible();
-  await expect(page.getByText("Waits on Frank: merge #178")).toBeVisible();
+  await expect(page.getByText("Waits on Sam: merge #178")).toBeVisible();
 }
 
 const box = async (page: Page, selector: string) => {
@@ -137,7 +137,7 @@ test("one tap on a choice lands in the asking chat as a message and the card say
   await expect(page.getByTestId("org-need-answered")).toHaveText(/Answered: Hold/);
   const delivered = page.getByTestId("asking-chat").getByRole("listitem");
   await expect(delivered).toHaveCount(1);
-  await expect(delivered.first()).toHaveText('Answer to "Waits on Frank: merge #178": Hold [task T-1]');
+  await expect(delivered.first()).toHaveText('Answer to "Waits on Sam: merge #178": Hold [task T-1]');
   await shoot(page, "02-answer-lands-in-the-asking-chat");
   expect(problems).toEqual([]);
 });
@@ -155,7 +155,7 @@ test("a hard-to-undo question has no one-tap button: it answers in the chat", as
 test("typing an answer: the box holds still while a live update arrives, and the update applies when the person is done", async ({ page }) => {
   const problems = watchConsole(page);
   await open(page);
-  const input = page.getByLabel(/Your answer to Waits on Frank/);
+  const input = page.getByLabel(/Your answer to Waits on Sam/);
   await input.click();
   await input.fill("Merge after the standup");
   const selector = '[data-testid="org-need"] input';
@@ -194,12 +194,12 @@ test("a question that is answered elsewhere leaves with a fade while the cards b
   await open(page);
   await page.mouse.move(5, 5);
   const leaving = sampleRow(page, "need:agent:manager:chat:arc-manager|T-1", SAMPLE_MS);
-  await page.evaluate(() => window.orgGallery.removeQuestion("Waits on Frank: merge #178"));
+  await page.evaluate(() => window.orgGallery.removeQuestion("Waits on Sam: merge #178"));
   const frames = await leaving;
   const seen = frames.filter(Boolean) as Array<{ opacity: number }>;
   expect(seen.some((frame) => frame.opacity > 0 && frame.opacity < 1)).toBe(true);
   expect(frames[frames.length - 1]).toBeNull();
-  await expect(page.getByText("Waits on Frank: merge #178")).toHaveCount(0);
+  await expect(page.getByText("Waits on Sam: merge #178")).toHaveCount(0);
   await shoot(page, "05-question-left");
 });
 

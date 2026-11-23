@@ -30,7 +30,7 @@ export function session(key: string, over: Partial<OrgSession> = {}): OrgSession
 /** Mai above the arc manager above the UI manager above Ada: four levels, in an arc. */
 export const SESSIONS: OrgSession[] = [
   session(MAI, { title: "Mai", role: "main", state: "running", statusLine: "Briefing the UI manager" }),
-  session(ARCM, { title: "Arc manager", role: "manager", parentKey: MAI, depth: 1, state: "running", statusLine: "Collecting what waits on Frank" }),
+  session(ARCM, { title: "Arc manager", role: "manager", parentKey: MAI, depth: 1, state: "running", statusLine: "Collecting what waits on Sam" }),
   session(UIM, { title: "UI manager", role: "manager", parentKey: ARCM, depth: 2, divisionId: "ui", divisionName: "Arc UI", statusLine: "Directing Ada" }),
   session(ADA, { title: "Ada", role: "worker", parentKey: UIM, depth: 3, divisionId: "ui", divisionName: "Arc UI", state: "failed", statusLine: "Lint failed" }),
 ];
@@ -49,7 +49,7 @@ export function waiting(over: Partial<OrgWaitingItem> = {}): OrgWaitingItem {
     urgency: "routine",
     note: "Compaction cache reuse is green and checked. Merge #178?",
     since: NOW - 4 * 60_000,
-    headline: "Waits on Frank: merge #178",
+    headline: "Waits on Sam: merge #178",
     options: ["Merge", "Hold"],
     recommendation: "Merge",
     default: "Hold",

@@ -74,7 +74,7 @@ afterEach(cleanup);
 describe("the organisation pop-up", () => {
   it("shows what needs you with its choices, the recent chats, the tree, and the totals", async () => {
     mount();
-    expect(await screen.findByText("Waits on Frank: merge #178")).toBeTruthy();
+    expect(await screen.findByText("Waits on Sam: merge #178")).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Merge/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Hold" })).toBeTruthy();
     expect(screen.getByText(/Default: Hold by/)).toBeTruthy();
@@ -90,7 +90,7 @@ describe("the organisation pop-up", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Hold" }));
     await screen.findByTestId("org-need-answered");
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ sessionKey: ARCM, message: 'Answer to "Waits on Frank: merge #178": Hold [task T-1]' });
+    expect(sent[0]).toMatchObject({ sessionKey: ARCM, message: 'Answer to "Waits on Sam: merge #178": Hold [task T-1]' });
     expect(screen.getByTestId("org-need-answered").textContent).toContain("Answered: Hold");
     expect(screen.queryByRole("button", { name: "Hold" })).toBeNull();
   });
@@ -101,7 +101,7 @@ describe("the organisation pop-up", () => {
     expect(screen.queryByRole("button", { name: "Merge" })).toBeNull();
     const [first] = screen.getAllByRole("button", { name: "Answer in the chat" });
     fireEvent.click(first);
-    expect(mocks.prefill).toHaveBeenCalledWith(ARCM, 'Answer to "Waits on Frank: merge #178": Merge');
+    expect(mocks.prefill).toHaveBeenCalledWith(ARCM, 'Answer to "Waits on Sam: merge #178": Merge');
     expect(mocks.openChat).toHaveBeenCalledWith(ARCM);
     expect(onClose).toHaveBeenCalled();
     expect(sent).toHaveLength(0);
@@ -163,12 +163,12 @@ describe("the screen never moves under input", () => {
   it("a first read that arrives under the pointer shows at once: nothing is held until there is something to hold", async () => {
     mount();
     fireEvent.pointerEnter(screen.getByTestId("org-popup-body"));
-    expect(await screen.findByText("Waits on Frank: merge #178")).toBeTruthy();
+    expect(await screen.findByText("Waits on Sam: merge #178")).toBeTruthy();
   });
 
   it("while a text box has focus a live update waits, and the typed answer and the order stay put; on blur it applies", async () => {
     const { change } = mount();
-    await screen.findByText("Waits on Frank: merge #178");
+    await screen.findByText("Waits on Sam: merge #178");
     const box = screen.getByLabelText(/Your answer to/) as HTMLInputElement;
     act(() => box.focus());
     fireEvent.change(box, { target: { value: "Merge after the" } });
@@ -180,7 +180,7 @@ describe("the screen never moves under input", () => {
     expect((screen.getByLabelText(/Your answer to Waits/) as HTMLInputElement).value).toBe("Merge after the");
 
     act(() => box.blur());
-    await waitFor(() => expect(needTitles()).toEqual(["A newer question arrives", "Waits on Frank: merge #178"]));
+    await waitFor(() => expect(needTitles()).toEqual(["A newer question arrives", "Waits on Sam: merge #178"]));
     expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 1 failed");
   }, 10_000);
 
@@ -230,7 +230,7 @@ describe("the screen never moves under input", () => {
     fireEvent.pointerEnter(body);
     change({ sessions: SESSIONS, waiting: [] });
     await waitFor(() => expect(screen.getByTestId("org-popup-summary").textContent).toBe("New activity, shown when you finish"), { timeout: 4000 });
-    expect(needTitles()).toEqual(["Waits on Frank: merge #178"]);
+    expect(needTitles()).toEqual(["Waits on Sam: merge #178"]);
     fireEvent.pointerLeave(body);
     await waitFor(() => expect(needTitles()).toEqual([]));
   }, 10_000);

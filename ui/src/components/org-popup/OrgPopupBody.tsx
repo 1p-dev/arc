@@ -25,7 +25,7 @@ const isField = (target: EventTarget | null): boolean => target instanceof HTMLI
  * spoke last, and the organisation as an outline whose rows show the latest and
  * open down. It opens from the last snapshot with no spinner and refreshes behind it.
  *
- * The screen never moves under input (Frank, 21:51): while a text field has focus
+ * The screen never moves under input (operator, 21:51): while a text field has focus
  * or the pointer is over the rows, a live update waits and applies when the
  * person is done. Rows that are added, removed or reordered are animated (`OrgMotion`).
  */

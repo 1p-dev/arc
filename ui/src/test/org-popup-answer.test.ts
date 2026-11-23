@@ -21,7 +21,7 @@ describe("answerQuestion", () => {
     expect(result).toEqual({ ok: true, answeredAt: 1234, answer: "Merge" });
     expect(request).toHaveBeenLastCalledWith("chat.send", {
       sessionKey: ARCM,
-      message: 'Answer to "Waits on Frank: merge #178": Merge [task T-1]',
+      message: 'Answer to "Waits on Sam: merge #178": Merge [task T-1]',
       idempotencyKey: "key-1",
     });
   });
@@ -62,11 +62,11 @@ describe("answerQuestion", () => {
   it("answers in the person's own words to a question that still waits, and ignores an empty answer", async () => {
     const { request, value } = deps([waiting({ options: undefined })]);
     expect(await answerWithText({ taskId: "T-1", sessionKey: ARCM, text: "  Merge after lunch " }, value)).toMatchObject({ ok: true, answer: "Merge after lunch" });
-    expect(request).toHaveBeenLastCalledWith("chat.send", expect.objectContaining({ message: 'Answer to "Waits on Frank: merge #178": Merge after lunch [task T-1]' }));
+    expect(request).toHaveBeenLastCalledWith("chat.send", expect.objectContaining({ message: 'Answer to "Waits on Sam: merge #178": Merge after lunch [task T-1]' }));
     expect(await answerWithText({ taskId: "T-1", sessionKey: ARCM, text: "   " }, value)).toMatchObject({ ok: false });
   });
 
   it("words the prefill for 'Answer in the chat' exactly as the one-tap answer, without the task id", () => {
-    expect(answerText("Waits on Frank: merge #178", "Merge")).toBe('Answer to "Waits on Frank: merge #178": Merge');
+    expect(answerText("Waits on Sam: merge #178", "Merge")).toBe('Answer to "Waits on Sam: merge #178": Merge');
   });
 });
