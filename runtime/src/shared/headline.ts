@@ -29,11 +29,7 @@ export type NormalizedHeadline = {
 
 /** Code points in `text`. */
 export function headlineLength(text: string): number {
-  let count = 0;
-  for (const _ of text) {
-    count += 1;
-  }
-  return count;
+  return Array.from(text).length;
 }
 
 /** One line: trimmed, with every run of line breaks, tabs and spaces folded to a single space. */
