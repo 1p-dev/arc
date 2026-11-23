@@ -340,13 +340,25 @@ const DATA_ONLY = [
     'json.dump(steps, open("plan.json", "w"), indent=2)',
     "PY",
   ].join("\n"),
+  ["python3 <<'PY'", "with open('notes.md', 'a') as fh: fh.write('rm -rf build is done by make clean\\n')", "PY"].join(
+    "\n",
+  ),
+];
+
+/**
+ * Bodies that only carry the text but are not read as data, on purpose (the
+ * review of #180, 23 Nov): a python body that reads a file or does anything
+ * beyond binding and writing literals, and every language but python. A
+ * missed clear is safe; a missed hold is not.
+ */
+const DATA_STILL_HELD = [
   [
     "node - <<'JS'",
     "const fs = require('fs');",
     "fs.writeFileSync('a.json', JSON.stringify({ cmd: 'rm -rf dist' }));",
     "JS",
   ].join("\n"),
-  // A comparison over a runbook's text (main, 23 Nov).
+  // A comparison over a runbook's text (main, 23 Nov): it reads a file.
   ["python3 <<'PY'", 'a = "rm -rf /tmp/build\\nmake"', 'print(a == open("runbook.txt").read())', "PY"].join("\n"),
 ];
 
@@ -404,6 +416,13 @@ const DATA_THAT_RUNS = [
   "grep -h 'rm -rf build' notes \\>| sh",
   "grep -h 'rm -rf build' notes $'\\'' | sh #'",
   "python3 - <<'PY'\r\nprint(1)\r\nPY\r\nrm -rf build <(:)\r\n",
+  // Standard-library routes to a command that the old body check, a list of
+  // ways to run one, did not name (the review of #180, 23 Nov).
+  "python3 - <<'PY'\nimport code\ncode.InteractiveInterpreter().runsource(\"import os; os.sy\" \"stem('rm -rf build')\")\nPY",
+  "python3 - <<'PY'\nimport pdb\npdb.run(\"import os; os.sy\" \"stem('rm -rf build')\")\nPY",
+  // bash joins `P\` and `Y` into the delimiter of an unquoted body, so the
+  // last two lines run (checked in bash with rm swapped for a printer).
+  "python3 - <<PY\nprint('x')\nP\\\nY\nrm -rf build\nPY",
 ];
 
 /**
@@ -447,6 +466,10 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
 
   it.each(DATA_ONLY)("does not flag %j, which only carries the text of a delete", (command) => {
     expect(judged(command)).toEqual({ parsed: false, refused: false });
+  });
+
+  it.each(DATA_STILL_HELD)("still flags %j, which is not read as data", (command) => {
+    expect(judged(command).refused).toBe(true);
   });
 
   it.each(DATA_THAT_RUNS)("flags %j, where the text runs", (command) => {

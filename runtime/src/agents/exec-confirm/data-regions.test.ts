@@ -66,8 +66,8 @@ describe("the data in a line, for the recursive-delete scans", () => {
   });
 
   it("blanks a body only when the interpreter runs it as its own program", () => {
-    const body = "rm -rf build";
-    expect(blankShellData(`python3 - <<'PY' > out.txt\n${body}\nPY`)).not.toContain(body);
+    const body = "print('rm -rf build')";
+    expect(blankShellData(`python3 - <<'PY' > out.txt\n${body}\nPY`)).not.toContain("rm -rf");
     for (const line of [
       `python3 -c "import os, sys; os.system(sys.stdin.read())" <<'PY'\n${body}\nPY`,
       `python3 run_stdin.py <<'PY'\n${body}\nPY`,
@@ -97,8 +97,20 @@ describe("the data in a line, for the recursive-delete scans", () => {
     expect(blankShellData("grep x > 'rm -rf build'")).toBe("grep x > 'rm -rf build'");
   });
 
-  it("keeps a body's own `main()` from counting as a function definition", () => {
-    const line = "python3 <<'PY'\ndef main():\n    print('rm -rf build')\nmain()\nPY";
-    expect(blankShellData(line)).not.toBe(line);
+  it("reads only python bodies as data, and only those that bind and write literals", () => {
+    for (const line of [
+      "python3 <<'PY'\ndef main():\n    print('rm -rf build')\nmain()\nPY",
+      "python3 <<'PY'\nimport os\nprint('rm -rf build')\nPY",
+      "node - <<'JS'\nconsole.log('rm -rf dist');\nJS",
+      "perl <<'PL'\nprint 'rm -rf build';\nPL",
+      "ruby <<'R'\nputs 'rm -rf build'\nR",
+    ]) {
+      expect(blankShellData(line)).toBe(line);
+    }
+  });
+
+  it("keeps an unquoted body with a backslash-newline, which bash joins before it finds the delimiter", () => {
+    const line = "python3 - <<PY\nprint('x')\nP\\\nY\nrm -rf build\nPY";
+    expect(blankShellData(line)).toBe(line);
   });
 });
