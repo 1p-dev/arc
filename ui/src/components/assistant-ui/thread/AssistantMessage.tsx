@@ -50,6 +50,7 @@ import { CliConsole, UserPromptCardWrapper } from "./activity";
 import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
 import { useStableToggle } from "./disclosure";
 import { useThreadRowView } from "@/components/chat/TeamChatRuns";
+import { TeamChatChip } from "@/components/chat/TeamChatChip";
 import { joinTurnLog } from "./turn-log";
 import { TurnLogRule } from "./TurnLogRule";
 import {
@@ -162,6 +163,8 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // one footer for all: their time, steps, models and usage summed, and every reply's steps in its log.
   const view = useThreadRowView(message.id);
   const turnFooter = view.footer === "turn" ? view.turn : undefined;
+  // The name over the reply is left out where it is plain who speaks (lib/thread-layout/names.ts).
+  const showName = view.showName !== false;
   const turnLog = useMemo(
     () => (turnFooter ? joinTurnLog(view.logs ?? [], message.id, logEntries) : null),
     [turnFooter, view.logs, message.id, logEntries],
@@ -543,6 +546,8 @@ export const AssistantMessage = memo(function AssistantMessage() {
         // Pulled up under a body's text; a line with no body above it keeps its place.
         className={cn("relative mb-1", !stepsOnly && "-mt-2", lineActive && logOpen ? "h-0 overflow-hidden" : "h-[30px]")}
       >
+        {/* The turn's messages between agents, in the avatar gutter beside this footer; out of the flow, so no height. */}
+        {view.chip && !squeezed && outboard ? <TeamChatChip tally={view.chip} placement="gutter" /> : null}
         <span
           className={`absolute inset-0 flex items-center gap-2 transition-opacity duration-150 ${
             footerSettled ? "opacity-100" : "opacity-0 pointer-events-none"
@@ -573,6 +578,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
                   usage={footerUsage}
                   usageAccounting={footerUsageAccounting}
                 />
+                {view.chip && (squeezed || !outboard) ? <TeamChatChip tally={view.chip} placement="inline" /> : null}
                 {!isRunning && <MessageOverflowMenu />}
               </span>
             </Fragment>
@@ -640,7 +646,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
       {!squeezed && outboard && (
         // Keep the avatar outside the desktop reading column, mirroring the
         // operator avatar, so message text stays centred over the composer.
-        renderSenderAvatar("hidden md:block mt-3 -ml-11")
+        renderSenderAvatar(showName ? "hidden md:block mt-3 -ml-11" : "hidden md:block mt-0 -ml-11")
       )}
       <MessagePrimitive.Root className="group group/message-copy relative flex-1 min-w-0">
         {!isRunning && (
@@ -652,43 +658,51 @@ export const AssistantMessage = memo(function AssistantMessage() {
         {/* pb-2 / mb-1.5: a little air between the name and the text under it
             (operator, 2026-09-06: "a little cramped"); the same in every card
             that puts a name over text. */}
-        <div className={cn("flex items-center gap-2 pt-3 pb-2", outboard && "md:hidden")}>
-          {!squeezed && renderSenderAvatar("")}
-          {senderIsNotAgent ? (
-            <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">
-              <bdi>{senderDisplayName}</bdi>
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => navigate(`/agents/${senderAgent.id}`)}
-              className="text-xs font-semibold text-foreground leading-tight tracking-tight cursor-pointer hover:underline"
-              title={`Open ${senderDisplayName}'s page`}
-            >
-              {senderDisplayName}
-            </button>
-          )}
-          {senderIsRemoteAgent && !senderIsNotAgent ? <RemoteAgentBadge /> : null}
-          {importedFrom ? <ImportedTag /> : null}
-          {scheduledTask ? <ScheduledTaskTag task={scheduledTask} /> : null}
-        </div>
-        <div className={cn("hidden items-center gap-2 text-xs font-semibold text-foreground leading-tight pt-3 mb-1.5 tracking-tight", outboard && "md:flex")}>
-          {senderIsNotAgent ? (
-            <span><bdi>{senderDisplayName}</bdi></span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => navigate(`/agents/${senderAgent.id}`)}
-              className="cursor-pointer hover:underline"
-              title={`Open ${senderDisplayName}'s page`}
-            >
-              {senderDisplayName}
-            </button>
-          )}
-          {senderIsRemoteAgent && !senderIsNotAgent ? <RemoteAgentBadge /> : null}
-          {importedFrom ? <ImportedTag /> : null}
-          {scheduledTask ? <ScheduledTaskTag task={scheduledTask} /> : null}
-        </div>
+        {showName || !squeezed ? (
+          <div className={cn("flex items-center gap-2 pt-3 pb-2", outboard && "md:hidden")}>
+            {!squeezed && renderSenderAvatar("")}
+            {showName ? (
+              <>
+                {senderIsNotAgent ? (
+                  <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">
+                    <bdi>{senderDisplayName}</bdi>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/agents/${senderAgent.id}`)}
+                    className="text-xs font-semibold text-foreground leading-tight tracking-tight cursor-pointer hover:underline"
+                    title={`Open ${senderDisplayName}'s page`}
+                  >
+                    {senderDisplayName}
+                  </button>
+                )}
+                {senderIsRemoteAgent && !senderIsNotAgent ? <RemoteAgentBadge /> : null}
+                {importedFrom ? <ImportedTag /> : null}
+                {scheduledTask ? <ScheduledTaskTag task={scheduledTask} /> : null}
+              </>
+            ) : null}
+          </div>
+        ) : null}
+        {showName ? (
+          <div className={cn("hidden items-center gap-2 text-xs font-semibold text-foreground leading-tight pt-3 mb-1.5 tracking-tight", outboard && "md:flex")}>
+            {senderIsNotAgent ? (
+              <span><bdi>{senderDisplayName}</bdi></span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate(`/agents/${senderAgent.id}`)}
+                className="cursor-pointer hover:underline"
+                title={`Open ${senderDisplayName}'s page`}
+              >
+                {senderDisplayName}
+              </button>
+            )}
+            {senderIsRemoteAgent && !senderIsNotAgent ? <RemoteAgentBadge /> : null}
+            {importedFrom ? <ImportedTag /> : null}
+            {scheduledTask ? <ScheduledTaskTag task={scheduledTask} /> : null}
+          </div>
+        ) : null}
         {failedAttempt && (
           // Above the body, never in the footer: the footer is a fixed-height
           // box the thread's bottom-pinning depends on, and this line has to

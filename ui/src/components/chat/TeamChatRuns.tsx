@@ -28,10 +28,10 @@ import { layoutRowOf, settledLog } from "@/components/assistant-ui/thread/thread
 import { useHostedChat } from "@/components/chat/hosted-chat-context";
 import { useChatTeamChatDisplay } from "@/hooks/useChatTeamChatDisplay";
 import { cn } from "@/lib/utils";
-import { useAgentList } from "@/monitors/hooks";
 import type { AssistantUsageBuckets } from "@/lib/message-converter";
 import { teamChatDisplayApplies, threadHasTeamChat, type TeamChatDisplayMode } from "@/lib/team-chat-display";
 import { buildThreadLayout, MODE_RULES, type RowPlan, type TeamTally } from "@/lib/thread-layout";
+import { messagesLabel, namesLabel, useRunNames } from "./team-chat-labels";
 import { RowViewStore, useRowView, type RowView, type TurnPieceLog } from "./thread-layout-store";
 
 type TeamChatRunsValue = {
@@ -148,7 +148,7 @@ export function TeamChatFold({ children }: { children: ReactNode }) {
   return (
     <>
       <MessagePrimitive.Root className="flex">
-        {MODE_RULES[mode].tally === "marker" ? (
+        {MODE_RULES[mode].quietTally ? (
           <TeamChatRunMarker tally={tally} open={tally.open} onToggle={onToggle} />
         ) : (
           <TeamChatRunLine tally={tally} open={tally.open} onToggle={onToggle} />
@@ -157,28 +157,6 @@ export function TeamChatFold({ children }: { children: ReactNode }) {
       {tally.open ? <div className="animate-in fade-in-0 duration-200 motion-reduce:animate-none">{body}</div> : null}
     </>
   );
-}
-
-function useRunNames(tally: TeamTally): string[] {
-  const agents = useAgentList();
-  return useMemo(() => {
-    const byId = new Map(agents.map((agent) => [agent.id, agent]));
-    const own = tally.agentIds.map((id) => {
-      const agent = byId.get(id);
-      return agent?.name ?? id;
-    });
-    return [...own, ...tally.names];
-  }, [agents, tally.agentIds, tally.names]);
-}
-
-function messagesLabel(count: number): string {
-  return `${count} ${count === 1 ? "message" : "messages"}`;
-}
-
-function namesLabel(names: string[]): string {
-  if (names.length === 0) return "Team messages";
-  if (names.length === 1) return names[0];
-  return `${names[0]} ↔ ${names.slice(1).join(", ")}`;
 }
 
 /** `compact`: one quiet line, "main ↔ researcher · 6 messages", that opens the turn's messages. */
