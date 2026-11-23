@@ -38,7 +38,7 @@ import { ATTACHED_REDIRECT, BARE_REDIRECT, programPlaces } from "./program-place
 
 const GREP_PROGRAMS = new Set(["grep", "egrep", "fgrep", "rg"]);
 /** Interpreters whose statements are commands: their here-document is code to the end. */
-const COMMAND_INTERPRETERS = new Set(["tclsh", "pwsh", "powershell"]);
+const COMMAND_INTERPRETERS = new Set(["tclsh", "pwsh", "powershell", "osascript"]);
 /**
  * The only programs another command on the line may run for its data to be
  * blanked: they read, filter or print, and run nothing they are handed. An
@@ -69,8 +69,8 @@ const INERT_PROGRAMS = new Set([
   "cd",
   "ls",
 ]);
-/** The inert programs' options that run a program: sort's compressor, ripgrep's preprocessor. */
-const OPTION_RUNS_A_PROGRAM: Readonly<Record<string, RegExp>> = { sort: /^--compress-program/u, rg: /^--pre/u };
+/** The inert programs' options that run a program: sort's compressor (any abbreviation getopt takes), ripgrep's preprocessor. */
+const OPTION_RUNS_A_PROGRAM: Readonly<Record<string, RegExp>> = { sort: /^--co/u, rg: /^--pre/u };
 /**
  * The ways the interpreters run a command or call a function by a built name,
  * pooled over the languages; any of them in a body keeps it code. This is a
@@ -78,9 +78,9 @@ const OPTION_RUNS_A_PROGRAM: Readonly<Record<string, RegExp>> = { sort: /^--comp
  * `filesystem`).
  */
 const RUNS_A_COMMAND =
-  /system|exec|popen|pipe|spawn|subprocess|child_process|shell|passthru|proc_open|getoutput|eval|getattr|getter|caller|import_module|importlib|loadstring|dofile|assert|readpipe|qx|%x|open3|\bpty\b|\bvm\b|deno|bun\b|kernel|send|call_user_func|function\s*\(|__\w+__|`|\$\(|\]\s*\(|\$\w+\s*\(|&\s*[{$]/iu;
-/** A function or alias definition, or a `PATH` change, anywhere in the line's text. */
-const REDEFINES = /\b(?:alias|function|enable|hash)\b|\w\s*\(\s*\)|\bPATH\+?=/u;
+  /system|exec|popen|pipe|spawn|subprocess|child_process|shell|passthru|proc_open|getoutput|eval|getattr|getter|caller|import_module|importlib|loadstring|dofile|assert|readpipe|qx|%x|open3|\bpty\b|\bvm\b|deno|bun\b|kernel|send|call|array_map|array_walk|vars\s*\(|globals|locals|chr\s*\(|fromcharcode|decode|unhexlify|reverse|\[::-1\]|do\s+script|['"]\s*(?:\+|\.\.?)\s*['"]|\[\s*['"]|function\s*\(|__\w+__|`|\$\(|\]\s*\(|\$\w+\s*\(|&\s*[{$]/iu;
+/** A function or alias definition, or any mention of `PATH` (`PATH=`, `printf -v PATH`), anywhere in the line's text. */
+const REDEFINES = /\b(?:alias|function|enable|hash)\b|\w\s*\(\s*\)|\bPATH\b/u;
 /** A quoted grep argument, with an option glued in front (`--regexp='rm -rf'`). */
 const QUOTED_ARGUMENT = /^(-[\w-]*=)?('[^']*'|"[^"$`\\]*")$/u;
 
@@ -94,11 +94,25 @@ function programsOf(piece: Piece): { name: string; dynamic: boolean; index: numb
   }));
 }
 
-/** A simple command that may run code: any program outside the inert list, or one built at run time. */
+/** A word that only sets a name (`p=notes.md`). */
+const ASSIGNMENT = /^[A-Za-z_]\w*=/u;
+
+/**
+ * A simple command that may run code: one whose first word is not its program
+ * (a launcher such as `watch`, `env -S` or `xargs env` runs its words or its
+ * input, and a prefix assignment may change how the program runs), a program
+ * outside the inert list, or one built at run time. A command of assignments
+ * alone runs nothing.
+ */
 function runsOtherCode(piece: Piece): boolean {
-  return programsOf(piece).some(
+  const programs = programsOf(piece);
+  if (programs.length === 0) {
+    return !piece.words.every((word) => ASSIGNMENT.test(word.text));
+  }
+  return programs.some(
     ({ name, dynamic, index }) =>
       dynamic ||
+      index !== 0 ||
       !INERT_PROGRAMS.has(name) ||
       piece.words.slice(index + 1).some((word) => OPTION_RUNS_A_PROGRAM[name]?.test(bare(word.text)) === true),
   );
@@ -130,7 +144,7 @@ function isDataInterpreter(name: string): boolean {
 /** Where a grep's quoted pattern words sit, as `[start, end)` ranges of their text inside the quotes. */
 function grepDataRanges(piece: Piece): [number, number][] {
   const program = programsOf(piece)[0];
-  if (!program || program.dynamic || !GREP_PROGRAMS.has(program.name)) {
+  if (!program || program.dynamic || program.index !== 0 || !GREP_PROGRAMS.has(program.name)) {
     return [];
   }
   const words = piece.words.slice(program.index + 1);
@@ -164,6 +178,7 @@ function heredocDataRanges(text: string, piece: Piece): [number, number][] {
   if (
     !program ||
     program.dynamic ||
+    program.index !== 0 ||
     !isDataInterpreter(program.name) ||
     piece.pipedTo ||
     piece.pipedFrom ||

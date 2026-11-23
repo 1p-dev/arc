@@ -15,8 +15,11 @@ describe("the data in a line, for the recursive-delete scans", () => {
     expect(blanked).toHaveLength(line.length);
   });
 
-  it("blanks a pattern glued to its option, past a launcher", () => {
-    expect(blankShellData("sudo grep --regexp='rm -rf' f")).toBe("sudo grep --regexp='      ' f");
+  it("blanks a pattern glued to its option, but not past a launcher", () => {
+    expect(blankShellData("grep --regexp='rm -rf' f")).toBe("grep --regexp='      ' f");
+    for (const line of ["sudo grep --regexp='rm -rf' f", "watch grep 'x; rm -rf build' f", "X=1 grep 'rm -rf' f"]) {
+      expect(blankShellData(line)).toBe(line);
+    }
   });
 
   it("blanks a python here-document's body and keeps its newlines and delimiter", () => {
