@@ -4097,6 +4097,150 @@ describe("useChatSync", () => {
     expect(JSON.stringify(messages.at(-1)?.content)).not.toContain("pre-interruption reasoning");
   });
 
+  // T-7c1e4a9d2b53: Frank types while the agent is still replying. The run
+  // ends before its next seam, so the runtime requeues his message as the next
+  // turn, which waits in its lane: sessions.changed says the session is queued.
+  // Adopting that kept the ended reply's overlay and bumped the stream
+  // generation, so the end's own clear was skipped. When his message's row
+  // landed, the overlay drew the finished reply again below it, still on
+  // "Mulling it over", until the queued turn started. D-9066fcf92eac: when the
+  // run ends, the server's history replaces the streamed message.
+  it("shows an interrupted reply once when the interruption becomes the queued next turn (T-7c1e4a9d2b53)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:interrupt-queued-next-turn";
+    const answer = "The reply Frank interrupted.";
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      messages: [{ role: "user", content: "first question", __playerOne: { id: "u-1", seq: 1 } }],
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "start" } });
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "assistant", data: { text: answer, delta: answer } });
+    });
+    await waitFor(() => expect(JSON.stringify(result.current.messages)).toContain(answer));
+
+    // He types while it is still replying: the web chat steers it into the run.
+    await act(async () => {
+      await result.current.sendMessage("actually, change of plan");
+    });
+    const steerCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const idempotencyKey = (steerCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+
+    const assistantRow = {
+      role: "assistant",
+      content: [{ type: "text", text: answer }],
+      __playerOne: { id: "a-1", seq: 2 },
+    };
+    const interruption = {
+      role: "user",
+      content: "actually, change of plan",
+      __playerOne: { id: "u-2", seq: 3, clientMessageId: idempotencyKey },
+    };
+    // The run ends before its next seam; its end sync is slower than the
+    // queued frame for the requeued message.
+    const historyReady = deferred();
+    gateway.historyPageGate = historyReady.promise;
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      queuedRunPending: true,
+      messages: [gateway.historyPayload.messages[0], assistantRow],
+    };
+    act(() => {
+      gateway.emit("session.message", { sessionKey, messageId: "a-1", messageSeq: 2, message: assistantRow });
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "end" } });
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        sessionActivity: { state: "queued", active: true, activeRunId: null },
+      });
+    });
+    await act(async () => {
+      historyReady.resolve();
+      await historyReady.promise;
+    });
+    gateway.historyPageGate = null;
+    await waitFor(() => expect(gateway.historyPageRequestsInFlight).toBe(0));
+
+    // His message's row lands; the queued turn has not started yet.
+    act(() => {
+      gateway.emit("session.message", { sessionKey, messageId: "u-2", messageSeq: 3, message: interruption });
+    });
+    await waitFor(() => expect(JSON.stringify(result.current.messages)).toContain("actually, change of plan"));
+
+    const copies = result.current.messages.filter(
+      (m) => m.role === "assistant" && JSON.stringify(m.content).includes(answer),
+    );
+    expect(copies).toHaveLength(1);
+    expect(copies[0].messageId).toBe("a-1");
+    const lastUser = result.current.messages.map((m) => m.role).lastIndexOf("user");
+    expect(
+      result.current.messages.slice(lastUser + 1).filter((m) => JSON.stringify(m.content).includes(answer)),
+    ).toHaveLength(0);
+  });
+
+  // Hawk's review of #173: the fresh overlay must not drop a reply whose
+  // durable row this tab has not seen. The row was never pushed (a push can be
+  // dropped), so only the end's cursor repair brings it, and the queued frame's
+  // new generation discards that repair. A second viewer has no send of its
+  // own, so nothing else asks again while the queued turn waits.
+  it("still lands an unpushed finished reply when the next turn is queued (T-7c1e4a9d2b53)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:interrupt-queued-unpushed";
+    const answer = "A reply this tab never had pushed.";
+    const opening = { role: "user", content: "first question", __playerOne: { id: "u-1", seq: 1 } };
+    gateway.historyPayload = { ...gateway.historyPayload, messages: [opening] };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "start" } });
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "assistant", data: { text: answer, delta: answer } });
+    });
+    await waitFor(() => expect(JSON.stringify(result.current.messages)).toContain(answer));
+
+    const historyReady = deferred();
+    gateway.historyPageGate = historyReady.promise;
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      queuedRunPending: true,
+      messages: [
+        opening,
+        { role: "assistant", content: [{ type: "text", text: answer }], __playerOne: { id: "a-1", seq: 2 } },
+      ],
+    };
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "end" } });
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        sessionActivity: { state: "queued", active: true, activeRunId: null },
+      });
+    });
+    await act(async () => {
+      historyReady.resolve();
+      await historyReady.promise;
+    });
+    gateway.historyPageGate = null;
+    await waitFor(() => expect(gateway.historyPageRequestsInFlight).toBe(0));
+
+    // The queued turn has not started; the finished reply is there, once.
+    await waitFor(() => {
+      const copies = result.current.messages.filter(
+        (m) => m.role === "assistant" && JSON.stringify(m.content).includes(answer),
+      );
+      expect(copies).toHaveLength(1);
+      expect(copies[0].messageId).toBe("a-1");
+    }, { timeout: 2_000 });
+  });
+
   it("keeps a completed live tool result when the durable call arrives first", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:durable-tool-call-before-result";
