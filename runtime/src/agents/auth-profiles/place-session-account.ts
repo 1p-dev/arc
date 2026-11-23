@@ -90,6 +90,11 @@ export function placeSessionAccount(params: {
   provider: string;
   /** Reserve only: the session may take the reserved account (a manager's session, an operator's chat). */
   mayUseReserved?: boolean;
+  /**
+   * A coding harness's own pool, in its order: the only accounts to choose among, as the endpoint's walk reads it
+   * (`protocol-proxy-account-walk.ts`). Without it, the accounts routable for chat.
+   */
+  listed?: readonly string[];
   now?: number;
   deps?: SessionPlacementDeps;
 }): string | undefined {
@@ -97,7 +102,12 @@ export function placeSessionAccount(params: {
   const now = params.now ?? Date.now();
   const deps = params.deps ?? liveDeps(cfg);
   // The same eligibility every selection uses: parked accounts, routability, the operator's yes for a billing account.
-  const order = resolveAuthProfileOrder({ cfg, store, provider, routableFor: "chat" });
+  const order = resolveAuthProfileOrder({
+    cfg,
+    store,
+    provider,
+    ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
+  });
   if (order.length === 0) {
     return undefined;
   }
@@ -142,7 +152,10 @@ export function ensureSessionAccount(params: {
     return undefined;
   }
   const placed = placeSessionAccount({ ...params, mayUseReserved: params.mayUseReserved ?? entry.role === "manager" });
-  if (!placed) {
+  // Only an account stored under the provider's own id: the agent path clears a row's account whose stored provider
+  // differs (an auth alias such as `volcengine-plan` for `volcengine`), so writing one would be cleared and placed
+  // again on every turn.
+  if (!placed || params.store.profiles[placed]?.provider !== params.provider) {
     return undefined;
   }
   entry.authProfileOverride = placed;
@@ -150,4 +163,28 @@ export function ensureSessionAccount(params: {
   entry.authProfileOverrideCompactionCount = entry.compactionCount ?? 0;
   entry.updatedAt = params.now ?? Date.now();
   return placed;
+}
+
+/**
+ * The account a run started on, when it was the placer's own (`auto`) and the run moved off it at a limit (it is cooled
+ * now) to serve on `servedOn`, another account of the same provider. The session then keeps `servedOn`
+ * (`persistSessionLastTurn`). Undefined for a rotation off a healthy account (one model's refusal, a transient error),
+ * a move to another provider, or an account the user named.
+ */
+export function placedAccountMovedAtLimit(params: {
+  store: AuthProfileStore;
+  startedOn?: string;
+  startedOnSource?: "auto" | "user";
+  servedOn?: string;
+  now?: number;
+}): string | undefined {
+  const { store, startedOn, servedOn } = params;
+  if (params.startedOnSource !== "auto" || !startedOn || !servedOn || startedOn === servedOn) {
+    return undefined;
+  }
+  if (!isProfileInCooldown(store, startedOn, params.now)) {
+    return undefined;
+  }
+  const provider = store.profiles[startedOn]?.provider;
+  return provider && store.profiles[servedOn]?.provider === provider ? startedOn : undefined;
 }

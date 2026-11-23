@@ -135,8 +135,8 @@ function storePathFor(config: PlayerOneConfig | undefined, sessionKey: string, a
 
 /**
  * Pure. The row's account after a turn that moved off it at a limit: the account that served, as the placer's own
- * choice. Nothing when the row's account is not the placer's own (`auto`): one the user named, or an older row with no
- * source, which the chat path reads as named (a pin yields at a limit and recovers when it clears), or when the row's account is no longer the one the run started on (changed during the turn).
+ * choice. Nothing when the row's account is not marked as the placer's own (`auto`): one the user named (a pin yields
+ * at a limit and recovers when it clears), or an older row with no source, left as it was; or when the row's account is no longer the one the run started on (changed during the turn).
  */
 function movedAccountFields(
   existing: SessionEntry,

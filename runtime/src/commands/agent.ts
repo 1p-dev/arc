@@ -2275,7 +2275,7 @@ async function agentCommandInternalAdmitted(
     // holds it while it is healthy and yields from it at a limit. Without it
     // every turn took the first free account. An account named on purpose, or
     // one already placed, is left alone; a temporary voice route places nothing.
-    if (sessionEntry && sessionEntryForRun === sessionEntry && sessionStore && sessionKey) {
+    if (sessionEntry && !voiceRouteOverridesSessionModel && sessionStore && sessionKey) {
       const placed = ensureSessionAccount({
         entry: sessionEntry,
         cfg,

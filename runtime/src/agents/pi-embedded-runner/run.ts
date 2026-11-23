@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
 import fs from "node:fs/promises";
 import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/status.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
@@ -3009,15 +3010,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   sessionIdUsed,
                   reply: lastAssistant,
                   authProfileId: lastProfileId,
-                  // A placed account the run yielded from, for another of the same
-                  // provider: the session moves there for good, never back.
-                  ...(preferredSource === "auto" &&
-                  preferredProfileId &&
-                  lastProfileId &&
-                  lastProfileId !== preferredProfileId &&
-                  authStore.profiles[lastProfileId]?.provider === authStore.profiles[preferredProfileId]?.provider
-                    ? { accountMovedFrom: preferredProfileId }
-                    : {}),
+                  // The placed account, when the run moved off it at a limit: the
+                  // session keeps the account it moved to, and never goes back.
+                  accountMovedFrom: placedAccountMovedAtLimit({
+                    store: authStore,
+                    startedOn: preferredProfileId,
+                    startedOnSource: preferredSource,
+                    servedOn: lastProfileId,
+                  }),
                 });
 
                 const payloads = params.suppressAssistantDisplay

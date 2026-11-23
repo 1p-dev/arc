@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { UsageWindow } from "../../infra/provider-usage.types.js";
-import { ensureSessionAccount, placeSessionAccount, type SessionPlacementDeps } from "./place-session-account.js";
+import {
+  ensureSessionAccount,
+  placedAccountMovedAtLimit,
+  placeSessionAccount,
+  type SessionPlacementDeps,
+} from "./place-session-account.js";
 import { RecentPlacements } from "./placement-recent.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -75,6 +80,16 @@ describe("placeSessionAccount", () => {
     expect(placed).toBe("anthropic:d4");
   });
 
+  it("chooses only among a harness's own pool when one is listed, and counts each placement", () => {
+    const shared = deps();
+    const listed = ["anthropic:d1", "anthropic:d4"];
+    const placed = [1, 2, 3].map(() =>
+      placeSessionAccount({ store: store(), provider: "anthropic", listed, now: NOW, deps: shared }),
+    );
+    expect(placed).toEqual(["anthropic:d1", "anthropic:d4", "anthropic:d1"]);
+    expect(shared.recent.count("anthropic:d2", NOW)).toBe(0);
+  });
+
   it("places nothing for a provider with no account", () => {
     expect(placeSessionAccount({ store: store(), provider: "openai", now: NOW, deps: deps() })).toBeUndefined();
   });
@@ -141,4 +156,53 @@ describe("RecentPlacements", () => {
     expect(recent.count("anthropic:d2", NOW + 11 * 60_000)).toBe(1);
     expect(recent.count("anthropic:d4", NOW)).toBe(0);
   });
+});
+
+describe("placedAccountMovedAtLimit", () => {
+  const cooled = () => store({ usageStats: { "anthropic:d2": { usageCooldownUntil: NOW + HOUR } } });
+
+  it("is the placed account when the run moved off it at a limit to another of the same provider", () => {
+    expect(
+      placedAccountMovedAtLimit({
+        store: cooled(),
+        startedOn: "anthropic:d2",
+        startedOnSource: "auto",
+        servedOn: "anthropic:d4",
+        now: NOW,
+      }),
+    ).toBe("anthropic:d2");
+  });
+
+  it("is nothing for a rotation off a healthy account, a user's pin, or no move", () => {
+    const base = { startedOn: "anthropic:d2", servedOn: "anthropic:d4", now: NOW };
+    expect(placedAccountMovedAtLimit({ ...base, store: store(), startedOnSource: "auto" })).toBeUndefined();
+    expect(placedAccountMovedAtLimit({ ...base, store: cooled(), startedOnSource: "user" })).toBeUndefined();
+    expect(
+      placedAccountMovedAtLimit({ ...base, store: cooled(), startedOnSource: "auto", servedOn: "anthropic:d2" }),
+    ).toBeUndefined();
+  });
+
+  it("is nothing for a move to another provider's account", () => {
+    const mixed = cooled();
+    mixed.profiles["openai:work"] = { type: "api_key", provider: "openai", key: "sk-o" } as never;
+    expect(
+      placedAccountMovedAtLimit({
+        store: mixed,
+        startedOn: "anthropic:d2",
+        startedOnSource: "auto",
+        servedOn: "openai:work",
+        now: NOW,
+      }),
+    ).toBeUndefined();
+  });
+});
+
+it("writes no account stored under another spelling of the provider, which the agent path would clear every turn", () => {
+  const aliased = store();
+  for (const id of IDS) {
+    (aliased.profiles[id] as { provider: string }).provider = "Anthropic";
+  }
+  const row = entry();
+  expect(ensureSessionAccount({ entry: row, store: aliased, provider: "anthropic", now: NOW, deps: deps() })).toBeUndefined();
+  expect(row.authProfileOverride).toBeUndefined();
 });

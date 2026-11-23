@@ -16,7 +16,7 @@ import {
   resolveModelPinRefusal,
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
-import { normalizeProviderId } from "../agents/provider-id.js";
+import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { isKnownRole } from "../agents/routing/roles.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
 import {
@@ -708,7 +708,10 @@ export async function applySessionsPatchToStore(params: {
       const namedAccount = splitTrailingAuthProfile(trimmed).profile;
       if (namedAccount) {
         const namedProvider = ensureAuthProfileStore().profiles[namedAccount]?.provider;
-        if (!namedProvider || normalizeProviderId(namedProvider) !== normalizeProviderId(resolved.ref.provider)) {
+        if (
+          !namedProvider ||
+          normalizeProviderIdForAuth(namedProvider) !== normalizeProviderIdForAuth(resolved.ref.provider)
+        ) {
           return invalid(`unknown account: ${namedAccount}`);
         }
       }
