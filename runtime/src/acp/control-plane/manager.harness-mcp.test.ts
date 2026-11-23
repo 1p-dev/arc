@@ -631,7 +631,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     ).toBe(true);
     expect(sent[0]).toContain(`<arc-harness skill>\n${skill}\n</arc-harness skill>`);
     // On a paired computer the gateway's disk is not there (T-7b503022539d): nothing is sent to be read from one.
-    expect(sent[0]).not.toContain("SKILL.md");
+    expect(sent[0]).not.toContain("skill-data/arc-harness");
     expect(sent[0]).not.toMatch(/Read `[^`]+` first/);
     // The operator, 2026-11-19: a harness that read the skill still wrote no journal entry, so the line that gives
     // it asks for its start outright.
