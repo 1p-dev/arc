@@ -378,10 +378,11 @@ function createInternalSteerParams(options?: {
   senderIsOwner?: boolean;
   inputProvenance?: MsgContext["InputProvenance"];
   instruction?: string;
+  cfg?: PlayerOneConfig;
 }) {
   const params = buildCommandTestParams(
     `/acp steer --session ${defaultAcpSessionKey} ${options?.instruction ?? "tighten logging"}`,
-    baseCfg,
+    options?.cfg ?? baseCfg,
     {
       Provider: INTERNAL_MESSAGE_CHANNEL,
       Surface: INTERNAL_MESSAGE_CHANNEL,
@@ -671,7 +672,7 @@ describe("/acp command", () => {
       yield { type: "done" };
     });
 
-    const result = await runDiscordAcpCommand(`/acp steer --session ${defaultAcpSessionKey} tighten logging`);
+    const result = await handleAcpCommand(createInternalSteerParams(), true);
 
     expect(hoisted.runTurnMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -713,14 +714,15 @@ describe("/acp command", () => {
       yield { type: "done" };
     });
 
-    await runDiscordAcpCommand(`/acp steer --session ${defaultAcpSessionKey} tighten logging`);
+    await handleAcpCommand(createInternalSteerParams(), true);
 
     expect(during).toEqual(["outside"]);
     expect(readHarnessReportTurn(defaultAcpSessionKey).origin).toBeUndefined();
     resetHarnessTurnOriginsForTests();
   });
 
-  it("resolves bound Telegram topic ACP sessions for /acp steer without explicit target", async () => {
+  // A Telegram topic's steer is a messaging channel's: refused before its bound session is driven (Frank, 23 Nov 2026).
+  it("refuses /acp steer from a bound Telegram topic, though it names its session", async () => {
     hoisted.sessionBindingResolveByConversationMock.mockImplementation(
       (ref: { channel?: string; accountId?: string; conversationId?: string }) =>
         ref.channel === "telegram" && ref.accountId === "default" && ref.conversationId === "-1003841603622:topic:498"
@@ -742,15 +744,8 @@ describe("/acp command", () => {
 
     const result = await runTelegramAcpCommand("/acp steer use npm to view package diver");
 
-    expect(hoisted.runTurnMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        cfg: baseCfg,
-        mode: "steer",
-        sessionKey: defaultAcpSessionKey,
-        text: "use npm to view package diver",
-      }),
-    );
-    expect(result?.reply?.text).toContain("Viewed diver package.");
+    expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+    expect(result?.reply?.text).toContain("operator.admin");
   });
 
   it("blocks /acp steer when ACP dispatch is disabled by policy", async () => {
@@ -761,7 +756,7 @@ describe("/acp command", () => {
         dispatch: { enabled: false },
       },
     } satisfies PlayerOneConfig;
-    const result = await runDiscordAcpCommand("/acp steer tighten logging", cfg);
+    const result = await handleAcpCommand(createInternalSteerParams({ cfg }), true);
     expect(result?.reply?.text).toContain("ACP dispatch is disabled by policy");
     expect(hoisted.runTurnMock).not.toHaveBeenCalled();
   });
