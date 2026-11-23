@@ -83,10 +83,10 @@ function claudeSummary(): UsageSummary {
 }
 
 async function run(tool: { execute: unknown }): Promise<Record<string, unknown>> {
-  return (await (tool.execute as (id: string, params: Record<string, unknown>) => Promise<unknown>)("call", {})) as Record<
-    string,
-    unknown
-  >;
+  return (await (tool.execute as (id: string, params: Record<string, unknown>) => Promise<unknown>)(
+    "call",
+    {},
+  )) as Record<string, unknown>;
 }
 
 beforeEach(() => {

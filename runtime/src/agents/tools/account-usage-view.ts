@@ -15,15 +15,12 @@
 
 import { formatDurationCompact } from "../../infra/format-time/format-duration.js";
 import { formatTimeAgo } from "../../infra/format-time/format-relative.js";
-import type {
-  ProviderUsageExtraUsage,
-  ProviderUsageSnapshot,
-  UsageWindow,
-} from "../../infra/provider-usage.types.js";
+import type { ProviderUsageExtraUsage, ProviderUsageSnapshot, UsageWindow } from "../../infra/provider-usage.types.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 
 export const NOT_REPORTED = "not reported";
 
+/** A value the provider does not give. A text field (a reset, a plan) reads NOT_REPORTED the same way. */
 type NotReported = typeof NOT_REPORTED;
 
 export type AccountCooldown = { until: number; reason?: string };
@@ -35,8 +32,8 @@ export type AccountUsageWindowView = {
   usedAmount: NotReported;
   /** Absolute allowance: likewise not reported by any provider today. */
   limit: NotReported;
-  resetAt: string | NotReported;
-  resetsIn: string | NotReported;
+  resetAt: string;
+  resetsIn: string;
   /** False for a model or feature meter that does not block the whole account. */
   accountWide: boolean;
   full: boolean;
@@ -49,13 +46,13 @@ export type AccountUsageView = {
   freshness: string;
   refreshing: boolean;
   nextRefreshAt: string | null;
-  plan: string | NotReported;
+  plan: string;
   windows: AccountUsageWindowView[];
-  limitsReached: Array<{ label: string; resetAt: string | NotReported; resetsIn: string | NotReported }>;
+  limitsReached: Array<{ label: string; resetAt: string; resetsIn: string }>;
   extraUsage: Record<string, unknown> | NotReported;
   balance: { label: string; amount: string; currency: string } | NotReported;
   error: string | null;
-  refreshIssue: { message: string; observedAt: string; retryAt: string | NotReported } | null;
+  refreshIssue: { message: string; observedAt: string; retryAt: string } | null;
   cooldown: { until: string; untilIn: string; reason: string } | null;
 };
 
@@ -131,7 +128,9 @@ export function accountUsageView(
   return {
     readAt: iso(snapshot.lastSuccessAt),
     age,
-    stale: snapshot.stale === true || (snapshot.lastSuccessAt !== undefined && now - snapshot.lastSuccessAt >= USAGE_AGE_CALLOUT_MS),
+    stale:
+      snapshot.stale === true ||
+      (snapshot.lastSuccessAt !== undefined && now - snapshot.lastSuccessAt >= USAGE_AGE_CALLOUT_MS),
     freshness: freshnessWords(snapshot, now),
     refreshing: snapshot.refreshing === true,
     nextRefreshAt: iso(snapshot.nextRefreshAt),
@@ -158,7 +157,11 @@ export function accountUsageView(
         }
       : null,
     cooldown: cooldown
-      ? { until: iso(cooldown.until) as string, untilIn: inWords(cooldown.until, now), reason: cooldown.reason ?? "rate-limit" }
+      ? {
+          until: iso(cooldown.until) as string,
+          untilIn: inWords(cooldown.until, now),
+          reason: cooldown.reason ?? "rate-limit",
+        }
       : null,
   };
 }

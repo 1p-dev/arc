@@ -94,7 +94,8 @@ export async function loadAccountUsage(
     if (!snapshot) {
       return { reported: false, reason: "Arc holds no usage reading for this account." };
     }
-    const cooldown = (snapshot.profileId ?? profileId) ? cooldowns.get((snapshot.profileId ?? profileId) as string) : undefined;
+    const cooldown =
+      (snapshot.profileId ?? profileId) ? cooldowns.get((snapshot.profileId ?? profileId) as string) : undefined;
     return { reported: true, ...accountUsageView(snapshot, { now: at, cooldown }) };
   };
 }
