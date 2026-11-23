@@ -1366,6 +1366,9 @@ async function fetchOpenedHistory(
     return {
       messages: [],
       sessionPending: true,
+      // A pinned chat whose transcript is briefly unreadable while work runs
+      // opens this way too, so its null settings are not known to be none.
+      settingsUnknown: true,
       cursor: null,
       status: null,
       activeRunId: null,
@@ -3043,6 +3046,12 @@ export function useChatSync(
     ((key: string, options?: SessionSettingsRefreshOptions) => Promise<void>) | null
   >(null);
   const settingsReReadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // One generation for every read that applies the chat's settings: a history
+  // read that applies them overtakes a settings refresh still in flight.
+  const sessionSettingsReadSeqRef = useRef(0);
+  // The chat whose settings are on screen, so a read that cannot say what they
+  // are keeps only this chat's, never another's.
+  const settingsKeyRef = useRef<string | null>(null);
   // A pending settings re-read belongs to its chat: a switch or unmount drops it.
   useEffect(() => () => {
     if (settingsReReadTimerRef.current) clearTimeout(settingsReReadTimerRef.current);
@@ -3997,8 +4006,13 @@ export function useChatSync(
       }
 
       // Update session-level model override from server, unless this read
-      // could not say what the settings are (see `settingsUnknown`).
-      if (!result.settingsUnknown) {
+      // could not say what the settings are (see `settingsUnknown`) and the
+      // settings on screen are this chat's own.
+      if (!result.settingsUnknown || settingsKeyRef.current !== key) {
+        sessionSettingsReadSeqRef.current += 1;
+        if (settingsReReadTimerRef.current) clearTimeout(settingsReReadTimerRef.current);
+        settingsReReadTimerRef.current = null;
+        settingsKeyRef.current = result.settingsUnknown ? null : key;
         setModelOverride(result.modelOverride);
         setModelInitiatedBy(result.modelInitiatedBy);
         setModelChosenBy(result.modelChosenBy);
@@ -4009,10 +4023,12 @@ export function useChatSync(
         setSessionFastMode(result.fastMode);
         setA2aRepliesAllowedUntil(result.a2aRepliesAllowedUntil);
         setSessionModelFallback(result.modelFallback);
-      } else {
+      }
+      if (result.settingsUnknown) {
         // Read them once more shortly, so the picker shows the server's value
         // (an un-pin made meanwhile included). One re-read, not a loop: the
-        // settings refresh never schedules another.
+        // settings refresh never schedules another, and a read that applies
+        // the settings first cancels it.
         if (settingsReReadTimerRef.current) clearTimeout(settingsReReadTimerRef.current);
         settingsReReadTimerRef.current = setTimeout(() => {
           settingsReReadTimerRef.current = null;
@@ -5825,7 +5841,6 @@ export function useChatSync(
   // a promotion, a `fallback_cleared` frame and a manual switch clear it on
   // their own. Before, a config edit or a cooldown ending hid the amber
   // trigger while runs were still landing on the fallback.
-  const sessionSettingsReadSeqRef = useRef(0);
   const refreshSessionSettings = useCallback(async (
     key: string,
     options: SessionSettingsRefreshOptions = {},
@@ -5840,7 +5855,11 @@ export function useChatSync(
         seq !== sessionSettingsReadSeqRef.current ||
         sessionKeyRef.current !== key
       ) return;
+      // An answer with no snapshot says nothing about the settings; explicit
+      // null fields in a snapshot do clear them.
+      if (!res.payload || typeof res.payload !== "object" || Array.isArray(res.payload)) return;
       const settings = sessionSettingsFromActivity(res.payload);
+      settingsKeyRef.current = key;
       setModelOverride(settings.modelOverride);
       setModelInitiatedBy(settings.modelInitiatedBy);
       setModelChosenBy(settings.modelChosenBy);

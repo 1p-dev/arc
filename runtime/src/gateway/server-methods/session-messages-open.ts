@@ -1,4 +1,3 @@
-import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { prioritizeSessionLocator } from "../chat-history-index.js";
 import {
@@ -30,6 +29,13 @@ type SessionsMessagesOpenParams = {
 export const CHAT_OPEN_MAX_HISTORY_BYTES = 100 * 1024;
 
 const log = createSubsystemLogger("gateway/chat-open");
+
+/** A failure's code or class name, never its message, which can carry anything the failed read held. */
+function errorKind(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  const kind = typeof code === "string" ? code : error instanceof Error ? error.name : typeof error;
+  return /^[A-Za-z0-9_.-]{1,64}$/.test(kind) ? kind : "unknown";
+}
 
 export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
   "sessions.messages.open": async ({ params, client, context, respond }) => {
@@ -120,7 +126,7 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
     } catch (error) {
       // History and the live subscription are sufficient to open the chat, but
       // the page then has no pin, effort or run state from this open, so say so.
-      log.warn(`evt=chat-open-activity-unavailable session=${canonicalKey} error=${formatErrorMessage(error)}`);
+      log.warn(`evt=chat-open-activity-unavailable session=${canonicalKey} error=${errorKind(error)}`);
     }
 
     const history = historyResult.payload;
