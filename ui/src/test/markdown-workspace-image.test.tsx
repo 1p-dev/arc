@@ -29,7 +29,7 @@ describe("a workspace image in a chat reply", () => {
   it("shows the image from its signed workspace-file address, never the raw workspace:// link", async () => {
     render(<MarkdownText text={`Here he is:\n\n![Daedalus](workspace://${WS}/media/generated/avatar%20daedalus.png)`} />);
 
-    const image = await waitFor(() => screen.getByRole("img", { name: "Daedalus" }));
+    const image = await waitFor(() => screen.getByAltText("Daedalus"));
     const src = new URL(image.getAttribute("src") ?? "");
     expect(src.origin + src.pathname).toBe("https://gateway.example.test/__jobs__/workspace-file");
     expect(src.searchParams.get("workspaceId")).toBe(WS);
@@ -47,7 +47,7 @@ describe("a workspace image in a chat reply", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading image");
     expect(document.querySelector("img")).toBeNull();
     release("");
-    await waitFor(() => expect(screen.getByRole("img", { name: "chart" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByAltText("chart")).toBeInTheDocument());
   });
 
   it("says the image failed when signing fails", async () => {
