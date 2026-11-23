@@ -60,7 +60,11 @@ export async function storeCompactOnlyCheckpoint(params: {
       runtimeContext,
     });
     const tokensAfter = result.result?.tokensAfter; // secret-scan-ok -- token count
-    return { compacted: true, ...(tokensAfter !== undefined ? { tokensAfter } : {}) };
+    return {
+      compacted: true,
+      ...(tokensAfter !== undefined ? { tokensAfter } : {}),
+      ...(params.checkpoint.usage ? { usage: params.checkpoint.usage } : {}),
+    };
   } catch (error) {
     log.warn(
       `evt=compact_only_not_stored runId=${params.runId} error=${error instanceof Error ? error.name : typeof error}`,

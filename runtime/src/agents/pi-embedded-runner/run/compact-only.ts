@@ -1,3 +1,4 @@
+import type { CompactionCallUsage } from "../../compaction-cache-call.js";
 import type { CompactionAutoCause, CompactionRequestSource } from "../../compaction-status.js";
 
 /**
@@ -57,7 +58,7 @@ export type CompactOnlySkipReason =
   | "last_turn_refused";
 
 export type CompactOnlyOutcome =
-  | { compacted: true; tokensAfter?: number }
+  | { compacted: true; tokensAfter?: number; usage?: CompactionCallUsage }
   | { compacted: false; reason: CompactOnlySkipReason; detail?: string };
 
 /**

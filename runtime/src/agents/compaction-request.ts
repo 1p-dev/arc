@@ -2,6 +2,7 @@ import { loadConfig } from "../config/config.js";
 import { clearAgentRunContext, registerAgentRunContext } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { type CompactionActivityOutcome, compactionBroadcastKey } from "./compaction-activity.js";
+import type { CompactionCallUsage } from "./compaction-cache-call.js";
 import { COMPACT_ONLY_TIMEOUT_MS } from "./compaction-deadlines.js";
 import { latchCompactionRequest, releaseCompactionRequest } from "./compaction-service.js";
 import {
@@ -75,7 +76,14 @@ export type SessionCompactionOutcome =
   | { status: "joined_turn" }
   /** Joined the compaction already under way. */
   | { status: "joined"; episodeId: string }
-  | { status: "compacted"; episodeId: string; by: "cache_call" | "compactor"; tokensAfter?: number }
+  | {
+      status: "compacted";
+      episodeId: string;
+      by: "cache_call" | "compactor";
+      tokensAfter?: number;
+      /** With `cache_call`: the summary call's token figures, when the run reported them. */
+      usage?: CompactionCallUsage;
+    }
   /**
    * `declined`: the compactor ran and compacted nothing, history intact, and its own
    * status entry tells the chat why. `benign`: of those, the ones where nothing needed
@@ -256,8 +264,19 @@ async function compactLatched(params: {
   }
   if (outcome.compacted) {
     await deps.onCompacted?.(outcome.tokensAfter);
-    log.info(`evt=compaction_request outcome=compacted by=cache_call episode=${episodeId}`);
-    return { status: "compacted", episodeId, by: "cache_call", tokensAfter: outcome.tokensAfter };
+    // The cache figures say whether the summary call read the conversation from the cache.
+    const usage = outcome.usage;
+    const figures = usage
+      ? ` cacheRead=${usage.cacheRead} cacheWrite=${usage.cacheWrite} input=${usage.input} output=${usage.output}`
+      : "";
+    log.info(`evt=compaction_request outcome=compacted by=cache_call${figures} episode=${episodeId}`);
+    return {
+      status: "compacted",
+      episodeId,
+      by: "cache_call",
+      tokensAfter: outcome.tokensAfter,
+      ...(usage ? { usage } : {}),
+    };
   }
   return await compactWithFallback({ deps, episodeId, skipReason: outcome.reason });
 }

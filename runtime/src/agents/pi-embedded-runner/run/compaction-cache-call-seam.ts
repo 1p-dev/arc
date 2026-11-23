@@ -9,7 +9,7 @@ import {
   resolveCompactionCacheCallTransport,
   type CompactionCacheCallTransport,
 } from "../../compaction-cache-call-transport.js";
-import { runCompactionCacheCall, type CacheCallAgent } from "../../compaction-cache-call.js";
+import { runCompactionCacheCall, type CacheCallAgent, type CompactionCallUsage } from "../../compaction-cache-call.js";
 import type { CompactionSummarySize } from "../../compaction-summary-size.js";
 import { isCompactionFailureError, isLikelyContextOverflowError } from "../../pi-embedded-helpers.js";
 import { log } from "../logger.js";
@@ -25,6 +25,8 @@ import { describeUnknownError } from "../utils.js";
 export type CompactionCacheCallCheckpoint = {
   summary: string;
   firstKeptEntryId: string;
+  /** The summary call's token figures, for the line that says the compaction was made. */
+  usage?: CompactionCallUsage;
 };
 
 function readRecord(value: unknown): Record<string, unknown> | undefined {
@@ -114,6 +116,8 @@ export async function runAttemptCompactionCacheCall(params: {
   turnTransport?: CompactionCacheCallTransport;
   signal: AbortSignal;
   runId: string;
+  /** The session being compacted: the call's usage is recorded under it. */
+  sessionKey?: string;
   /** Told true for the length of the call, so the attempt's own observers leave the one-off request alone. */
   setCallInFlight: (inFlight: boolean) => void;
 }): Promise<CompactionCacheCallCheckpoint | undefined> {
@@ -141,6 +145,7 @@ export async function runAttemptCompactionCacheCall(params: {
       cacheLifetime: params.cacheLifetime,
       wholeRequestOptions: transport.wholeRequestOptions,
       signal: params.signal,
+      ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
     });
     log.info(
       `evt=compaction_cache_call_transport transport=${transport.name} outcome=${result.ok ? "summary" : result.reason} ` +
@@ -154,7 +159,11 @@ export async function runAttemptCompactionCacheCall(params: {
       log.warn(`evt=compaction_cache_call_no_entry runId=${params.runId} attempts=${result.attempts}`);
       return undefined;
     }
-    return { summary: appendCompactionHistoryReachLine(result.summary, params.reachableTool), firstKeptEntryId };
+    return {
+      summary: appendCompactionHistoryReachLine(result.summary, params.reachableTool),
+      firstKeptEntryId,
+      usage: result.usage,
+    };
   } catch (error) {
     log.warn(
       `evt=compaction_cache_call_seam_failed runId=${params.runId} ` +
