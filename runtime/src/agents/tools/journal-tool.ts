@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { JOURNAL_CHOICE_FIELDS, JOURNAL_CHOICE_LIMITS } from "../../journal/choices.js";
 import { encodeJournalCursor } from "../../journal/cursor.js";
 import { JournalUnavailableError } from "../../journal/database.js";
 import {
@@ -13,6 +14,7 @@ import {
 import type { JournalEntryView } from "../../journal/read-page.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "../../journal/service.js";
 import { ARC_ROLES } from "../../sessions/session-role.js";
+import { HEADLINE_MAX_CHARS } from "../../shared/headline.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { jsonResult, ToolInputError } from "./common.js";
 import { readOldParameterNames } from "./old-parameter-names.js";
@@ -42,6 +44,9 @@ export const JOURNAL_TOOL_DESCRIPTION =
   "kind is status (where your work stands) or event (something happened: a task in or out, blocked, handed off, escalated, a decision; one short plain line). " +
   "scale says what it is about: step (a micro-task inside a task), task (one agent's task), milestone (a team's or division's deliverable) or goal (the arc's or project's direction). " +
   "urgency is routine, notable, major or emergency. " +
+  "Give every write a headline too: a few plain words a person reads in a list, no ids, hashes or paths, e.g. Delete guard fix ready for review. " +
+  "A waiting entry may give its choices (options), a recommendation and a default. " +
+  "Set urgency major on a question about a merge, deploy or production go: it is answered in a chat message, never one tap. " +
   "Put the detail of your work here rather than in messages up the tree. " +
   "action=read returns entries newest first, from your own branch (you and every session below you) unless scope says tree or all; filter by since, until or withinMinutes, status, kind, minScale (that scale and everything above it: goal is the board view, step shows all), minUrgency (that urgency and above), file (a file name or the tail of a path), taskId, who (a label or session key), division, arc, role and text. " +
   "Read at the resolution you need: minScale milestone for a summary, minUrgency major for what needs attention. " +
@@ -92,6 +97,31 @@ export const JournalInput = Type.Object(
         maxLength: JOURNAL_LIMITS.noteInputChars,
         description: `write (required): what you are doing or have done, in a line or two: at most ${JOURNAL_LIMITS.eventNoteChars} characters for an event, ${JOURNAL_LIMITS.noteChars} for a status. A longer note is written cut to fit, with a warning.`,
       }),
+    ),
+    headline: Type.Optional(
+      Type.String({
+        maxLength: JOURNAL_LIMITS.noteInputChars,
+        description: `write: a short human line for this entry, at most ${HEADLINE_MAX_CHARS} characters (longer is cut, with a warning).`,
+      }),
+    ),
+    options: Type.Optional(
+      Type.Array(Type.String({ maxLength: JOURNAL_CHOICE_LIMITS.optionChars }), {
+        minItems: 1,
+        maxItems: JOURNAL_CHOICE_LIMITS.options,
+        description: `write, status waiting only: 1 to ${JOURNAL_CHOICE_LIMITS.options} answer labels, one line and at most ${JOURNAL_CHOICE_LIMITS.optionChars} characters each.`,
+      }),
+    ),
+    recommendation: Type.Optional(
+      Type.String({ maxLength: JOURNAL_CHOICE_LIMITS.optionChars, description: "write, waiting: the option you recommend." }),
+    ),
+    default: Type.Optional(
+      Type.String({
+        maxLength: JOURNAL_CHOICE_LIMITS.optionChars,
+        description: "write, waiting: the option taken if nobody answers by defaultBy.",
+      }),
+    ),
+    defaultBy: Type.Optional(
+      Type.String({ maxLength: 40, description: "write, with default: when, as ISO 8601 with an offset." }),
     ),
     taskId: Type.Optional(
       Type.String({
@@ -158,7 +188,7 @@ export const JournalInput = Type.Object(
   { additionalProperties: false },
 );
 
-const WRITE_ONLY: readonly string[] = ["note", "files", "scale", "urgency"];
+const WRITE_ONLY: readonly string[] = ["note", "files", "scale", "urgency", "headline", ...JOURNAL_CHOICE_FIELDS];
 const READ_ONLY: readonly string[] = [
   "minScale",
   "minUrgency",
@@ -219,7 +249,12 @@ function entryForModel(entry: JournalEntryView, show: { root: boolean; project: 
     ...(entry.runtime ? { runtime: true } : {}),
     ...(entry.taskId ? { taskId: entry.taskId } : {}),
     ...(entry.files.length > 0 ? { files: entry.files } : {}),
+    ...(entry.headline ? { headline: entry.headline } : {}),
     note: entry.note,
+    ...(entry.options ? { options: entry.options } : {}),
+    ...(entry.recommendation ? { recommendation: entry.recommendation } : {}),
+    ...(entry.default ? { default: entry.default } : {}),
+    ...(entry.defaultBy ? { defaultBy: entry.defaultBy } : {}),
   };
 }
 

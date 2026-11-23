@@ -47,6 +47,10 @@ export type JournalRow = {
   project: string | null;
   /** 1 on the runtime's own task rows, else 0. */
   runtime: number;
+  /** The entry's headline; null when it has none, as on every entry written before headlines. */
+  headline: string | null;
+  /** A waiting entry's answer choices as stored, a JSON object; null when it has none. */
+  choices: string | null;
   /** The file-name walk only: the path of the file row that matched. */
   matched_path?: string;
 };
@@ -61,9 +65,9 @@ export type JournalScanPlan = {
 };
 
 const COLUMNS =
-  "id, at, who, session_key, manager_key, root_key, status, task_id, note, role, teams, kind, scale, urgency, arc, project, runtime";
+  "id, at, who, session_key, manager_key, root_key, status, task_id, note, role, teams, kind, scale, urgency, arc, project, runtime, headline, choices";
 const E_COLUMNS =
-  "e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.status, e.task_id, e.note, e.role, e.teams, e.kind, e.scale, e.urgency, e.arc, e.project, e.runtime";
+  "e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.status, e.task_id, e.note, e.role, e.teams, e.kind, e.scale, e.urgency, e.arc, e.project, e.runtime, e.headline, e.choices";
 
 /** The walks that go through a side table, joined back to the entry: a file name, or a team. */
 const SIDE_WALKS = {

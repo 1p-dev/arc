@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ArcRole } from "../sessions/session-role.js";
 import { getJournalDb, runJournalDbWrite } from "./database.js";
+import type { JournalChoices } from "./choices.js";
 import type { JournalCursor, JournalKind, JournalScale, JournalStatus, JournalUrgency } from "./fields.js";
 import { deleteJournalBatch, type JournalPruneBatchParams, type JournalPruneBatchResult } from "./prune-batch.js";
 import { readJournalPage, type JournalPage, type JournalReadParams } from "./read-page.js";
@@ -40,6 +41,10 @@ export type NewJournalEntry = {
   project: string;
   /** The runtime's own task row (`lifecycle-events.ts`), which reads leave out unless asked; false for every writer else. */
   runtime: boolean;
+  /** The entry's short human line; absent or null when it has none. */
+  headline?: string | null;
+  /** A waiting entry's answer choices; absent or null when it has none. */
+  choices?: JournalChoices | null;
 };
 
 export type JournalStoreDeps = {

@@ -1,6 +1,8 @@
 import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
 import { callGateway } from "../../gateway/call.js";
+import { JOURNAL_LIMITS } from "../../journal/fields.js";
+import { parseHeadlineField } from "../../journal/headline-field.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
@@ -512,6 +514,11 @@ export function createAgentChatRuntime(
     }
     const jobId = typeof args.jobId === "string" ? args.jobId.trim() || undefined : undefined;
     const taskId = typeof args.taskId === "string" ? args.taskId.trim() || undefined : undefined;
+    // The org view's line for this message, held as a journal entry's is (`journal/headline-field.ts`).
+    const headline = parseHeadlineField(args.headline, JOURNAL_LIMITS.noteInputChars);
+    if (!headline.ok) {
+      return jsonResult({ status: "error", error: headline.message });
+    }
     if (action !== "start") {
       for (const key of [
         "model",
@@ -578,6 +585,7 @@ export function createAgentChatRuntime(
             : undefined,
       jobId,
       taskId,
+      ...(headline.value.headline ? { headline: headline.value.headline } : {}),
       pin,
       ...(compaction ? { compaction } : {}),
     });
@@ -618,6 +626,7 @@ export function createAgentChatRuntime(
         // The core team it works in, and what placement did when it chose the agent.
         ...(exchange.coreTeam ? { team: exchange.coreTeam } : {}),
         ...(startTeam?.placement ? { placement: startTeam.placement } : {}),
+        ...(headline.value.warning ? { warning: headline.value.warning } : {}),
       },
       [outgoingDescriptor],
     );

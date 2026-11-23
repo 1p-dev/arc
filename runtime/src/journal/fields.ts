@@ -20,6 +20,11 @@
 
 import { redactSensitiveText } from "../logging/redact.js";
 import type { ArcRole } from "../sessions/session-role.js";
+import { parseJournalChoices, type JournalChoices } from "./choices.js";
+import { hasJournalControlCharacter } from "./control-characters.js";
+import { parseHeadlineField } from "./headline-field.js";
+
+export { hasJournalControlCharacter };
 
 /**
  * Where the writer's work stands. `stopped` is a task that was stopped or
@@ -81,8 +86,12 @@ export type JournalWriteFields = {
   wholeNote: string;
   taskId: string | null;
   files: string[];
-  /** What the writer is told when its note was trimmed to fit; null when it fitted. */
+  /** What the writer is told when its note or headline was trimmed to fit; null when both fitted. */
   warning: string | null;
+  /** The entry's short human line (`shared/headline.ts`); absent when none was given. */
+  headline?: string;
+  /** A waiting entry's answer choices (`choices.ts`); absent when none were given. */
+  choices?: JournalChoices;
 };
 
 export type JournalCursor = { at: number; id: number };
@@ -132,21 +141,6 @@ const refuse = (field: string, message: string): JournalFieldRefusal => ({ ok: f
 const TAB = 0x09;
 const LINE_FEED = 0x0a;
 const NOTE_KEEPS: ReadonlySet<number> = new Set([TAB, LINE_FEED]);
-
-/**
- * A C0 control, DEL or C1 control in `text`, other than those `keeps` allows.
- * Wider than `hasControlCharacter` in search/ (which stops at DEL) because a C1
- * control such as U+009B is a terminal escape too.
- */
-export function hasJournalControlCharacter(text: string, keeps: ReadonlySet<number> = new Set()): boolean {
-  for (const character of text) {
-    const code = character.codePointAt(0) ?? 0;
-    if ((code < 0x20 || (code >= 0x7f && code <= 0x9f)) && !keeps.has(code)) {
-      return true;
-    }
-  }
-  return false;
-}
 
 /** A bounded single-line string, trimmed; null when absent or blank. */
 function optionalText(raw: unknown, field: string, max: number): Parsed<string | null> {
@@ -264,6 +258,15 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
   if (!parsedFiles.ok) {
     return parsedFiles;
   }
+  const parsedHeadline = parseHeadlineField(raw.headline, JOURNAL_LIMITS.noteInputChars);
+  if (!parsedHeadline.ok) {
+    return parsedHeadline;
+  }
+  const choices = parseJournalChoices(raw, parsedStatus.value);
+  if (!choices.ok) {
+    return choices;
+  }
+  const warnings = [fitted.warning, parsedHeadline.value.warning].filter((line): line is string => line !== null);
   return {
     ok: true,
     value: {
@@ -275,31 +278,9 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
       wholeNote,
       taskId: taskId.value,
       files: parsedFiles.value,
-      warning: fitted.warning,
+      warning: warnings.length > 0 ? warnings.join(" ") : null,
+      ...(parsedHeadline.value.headline ? { headline: parsedHeadline.value.headline } : {}),
+      ...(choices.value ? { choices: choices.value } : {}),
     },
-  };
-}
-
-/**
- * A note past its limit is kept, cut to the limit with "…" at its end, and
- * its writer told: a refusal lost the only record of a decision (protocol
- * test 5, 2026-11-16: a manager's 300-plus-character event about a split was
- * refused, and nothing recorded the split). Entries have no field for the
- * rest, so the warning says where detail belongs.
- */
-function fitNote(note: string, kind: JournalKind): { note: string; warning: string | null } {
-  const max = kind === "event" ? JOURNAL_LIMITS.eventNoteChars : JOURNAL_LIMITS.noteChars;
-  if (note.length <= max) {
-    return { note, warning: null };
-  }
-  let cut = note.slice(0, max - 1);
-  // Never half of a character a surrogate pair spells.
-  const last = cut.charCodeAt(cut.length - 1);
-  if (last >= 0xd800 && last <= 0xdbff) {
-    cut = cut.slice(0, -1);
-  }
-  return {
-    note: `${cut.trimEnd()}…`,
-    warning: `The note was longer than ${max} characters${kind === "event" ? " for an event" : ""}, so it was written cut to fit, ending with "…". Keep a note to a line or two, and put the detail in a file whose path you name in files.`,
   };
 }

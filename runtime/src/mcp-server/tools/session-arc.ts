@@ -53,7 +53,7 @@ export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
     actor.requireStanding(STANDING_REFUSAL);
     // No call id: an MCP call is not replayed, so each write is written. Its note is read by other sessions and their
     // models, so it is masked of the stored secrets the harness may have read (security re-read of lane J, G3).
-    const masked = await scrubHarnessArgsFor(actor.sessionKey, args, ["note", "arc"]);
+    const masked = await scrubHarnessArgsFor(actor.sessionKey, args, ["note", "headline", "arc"]);
     return await answerOf(() => createJournalTool({ sessionKey: actor.sessionKey }).execute("", masked));
   },
 };

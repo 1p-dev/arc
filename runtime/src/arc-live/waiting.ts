@@ -1,4 +1,5 @@
 import type { SessionTeamRow } from "../chat-catalog/session-team.js";
+import { pickEntryExtras, type JournalEntryExtras } from "../journal/choices.js";
 import type { JournalKind, JournalScale, JournalStatus, JournalUrgency } from "../journal/fields.js";
 import { humaniseDivisionId, placeRows } from "./divisions.js";
 import type { ArcWaitingEntry } from "./journal-reads.js";
@@ -13,7 +14,8 @@ import { divisionRowOf } from "./tree.js";
  * Pure: the reads are the caller's.
  */
 
-export type ArcWaitingItem = {
+/** What waits; the entry's headline and answer choices are absent when it has none. */
+export type ArcWaitingItem = JournalEntryExtras & {
   /** The entry's id: the latest entry of its task. */
   id: number;
   taskId: string | null;
@@ -53,6 +55,7 @@ export function buildWaitingItems(params: {
       urgency: entry.urgency,
       note: entry.note,
       since: entry.at,
+      ...pickEntryExtras(entry),
     };
   });
 }

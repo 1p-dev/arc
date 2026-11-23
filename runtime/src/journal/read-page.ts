@@ -8,6 +8,7 @@ import type {
   JournalStatus,
   JournalUrgency,
 } from "./fields.js";
+import { entryExtras, readStoredChoices, type JournalEntryExtras } from "./choices.js";
 import { parseJournalTeams, planJournalScan, type JournalRow, type JournalScopeResolved } from "./query-plan.js";
 import { createTaskLatestReader } from "./task-status.js";
 
@@ -22,7 +23,8 @@ import { createTaskLatestReader } from "./task-status.js";
 /** Rows one read may walk before it stops and hands back a cursor. */
 export const JOURNAL_SCAN_ROWS = 2_000;
 
-export type JournalEntryView = {
+/** One entry as a read returns it; its headline and answer choices are absent when it has none (`choices.ts`). */
+export type JournalEntryView = JournalEntryExtras & {
   id: number;
   at: number;
   who: string;
@@ -89,6 +91,7 @@ function view(row: JournalRow, files: string[], currentStatus: JournalStatus | n
     project: row.project,
     currentStatus,
     runtime: row.runtime === 1,
+    ...entryExtras(row.headline, readStoredChoices(row.choices)),
   };
 }
 

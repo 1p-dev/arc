@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { JournalKind, JournalScale, JournalStatus, JournalUrgency } from "../journal/fields.js";
+import { entryExtras, readStoredChoices, type JournalEntryExtras } from "../journal/choices.js";
 import { createTaskLatestReader } from "../journal/task-status.js";
 
 /**
@@ -11,7 +12,8 @@ import { createTaskLatestReader } from "../journal/task-status.js";
  * the project of the session it names.
  */
 
-export type ArcLatestEntry = {
+/** A session's latest entry; its headline and a waiting entry's answer choices are absent when it has none. */
+export type ArcLatestEntry = JournalEntryExtras & {
   id: number;
   at: number;
   kind: JournalKind;
@@ -31,9 +33,11 @@ type Row = {
   task_id: string | null;
   note: string;
   project: string | null;
+  headline: string | null;
+  choices: string | null;
 };
 
-const COLUMNS = "id, at, session_key, kind, scale, urgency, status, task_id, note, project";
+const COLUMNS = "id, at, session_key, kind, scale, urgency, status, task_id, note, project, headline, choices";
 
 function latestOf(row: Row): ArcLatestEntry {
   return {
@@ -44,6 +48,7 @@ function latestOf(row: Row): ArcLatestEntry {
     status: row.status as JournalStatus,
     taskId: row.task_id,
     note: row.note,
+    ...entryExtras(row.headline, readStoredChoices(row.choices)),
   };
 }
 

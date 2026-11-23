@@ -84,6 +84,8 @@ export type TeamChatRecord = {
   runId?: string;
   jobId?: string;
   taskId?: string;
+  /** The message's short human line, as the sender gave it, normalized (`shared/headline.ts`); absent when none. */
+  headline?: string;
   chain?: TeamChatCausalChain;
   /**
    * Present only when the sender is on another instance.
@@ -310,6 +312,7 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
     runId: readOptionalString(record.runId),
     jobId: readOptionalString(record.jobId),
     taskId: readOptionalString(record.taskId),
+    headline: readOptionalString(record.headline),
     chain: normalizeTeamChatCausalChain(record.chain),
     remoteAuthor,
     remoteRecipient: normalizeTeamChatRemoteAuthor(record.remoteRecipient),

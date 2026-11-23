@@ -139,6 +139,8 @@ export const TeamChatRecordSchema = Type.Object(
     runId: Type.Optional(NonEmptyString),
     jobId: Type.Optional(NonEmptyString),
     taskId: Type.Optional(NonEmptyString),
+    // The message's short human line (`shared/headline.ts`), at most 60 characters.
+    headline: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
     chain: Type.Optional(
       Type.Object(
         {

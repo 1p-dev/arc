@@ -18,7 +18,7 @@
 export const HEADLINE_MAX_CHARS = 60;
 
 /** Line breaks and tabs, and any run of them with spaces: each folds to one space. */
-const FOLD = /[ \t\r\n\u000b\u000c\u0085  ]+/g;
+const FOLD = /[ \t\r\n\u000b\u000c\u0085\u2028\u2029]+/g;
 
 export type NormalizedHeadline = {
   /** The headline as it is kept; null when nothing was given or only whitespace. */
@@ -94,7 +94,7 @@ const SENTENCE_END = /[.!?。！？](?=\s)/u;
  * the text holds nothing to show.
  */
 export function fallbackHeadline(text: string): string | null {
-  const firstLine = text.split(/\r\n|\r|\n| | /).find((line) => line.trim()) ?? "";
+  const firstLine = text.split(/\r\n|\r|\n|\u2028|\u2029/).find((line) => line.trim()) ?? "";
   let line = oneLine(firstLine);
   const end = SENTENCE_END.exec(line);
   if (end) {
