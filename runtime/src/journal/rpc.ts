@@ -21,6 +21,7 @@ import {
   readSessionKeyParam,
 } from "../gateway/server-methods/request-params.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
+import { JOURNAL_CHOICE_FIELDS } from "./choices.js";
 import { encodeJournalCursor } from "./cursor.js";
 import { hasJournalControlCharacter } from "./fields.js";
 import { appendJournalEntry, queryJournal, type JournalRefusal, type JournalServiceDeps } from "./service.js";
@@ -41,6 +42,9 @@ const APPEND_PARAMS = new Set([
   "taskId",
   "files",
   "idempotencyKey",
+  // Checked with the rest by the one validator (`fields.ts`), as the `journal` tool's are.
+  "headline",
+  ...JOURNAL_CHOICE_FIELDS,
 ]);
 const QUERY_PARAMS = new Set([
   "sessionKey",
