@@ -645,6 +645,12 @@ interface FetchHistoryResult {
   autoContinuationPending: AutoContinuationPendingInfo | null;
   /** Runtime-owned summary of the current user-visible session state. */
   sessionActivity: SessionActivityInfo | null;
+  /** The read carried no settings: its activity snapshot was missing (the
+   *  activity read failed, or the open's snapshot threw) or the read itself
+   *  failed. Its null pin, effort and fast mode mean "not known", not "none",
+   *  so the caller keeps the ones it has; applied, they cleared the pin and
+   *  the picker showed the routed default while the pin held (T-32f9b1376129). */
+  settingsUnknown?: true;
 }
 
 interface TranscriptCursor {
@@ -1290,6 +1296,7 @@ function historyResultFromPage(
     modelFallback,
     autoContinuationPending,
     sessionActivity,
+    ...(act ? {} : { settingsUnknown: true as const }),
   };
 }
 
@@ -1428,6 +1435,7 @@ async function fetchHistoryLegacy(
     chatDebug.log("perf", "chat.history:fail", { sessionKey, data: { roundTripMs } },
       `${roundTripMs}ms · request failed`);
     return {
+      settingsUnknown: true,
       messages: [],
       cursor: null,
       status: null,
@@ -3979,17 +3987,20 @@ export function useChatSync(
         return msgs;
       }
 
-      // Update session-level model override from server
-      setModelOverride(result.modelOverride);
-      setModelInitiatedBy(result.modelInitiatedBy);
-      setModelChosenBy(result.modelChosenBy);
-      setSessionThinkingLevel(result.thinkingLevel);
-      setSessionThinkingLevelIsOverride(result.thinkingLevelIsOverride);
-      setSessionThinkingLevelSource(result.thinkingLevelSource);
-      setSessionRouteThinking(result.routeThinking);
-      setSessionFastMode(result.fastMode);
-      setA2aRepliesAllowedUntil(result.a2aRepliesAllowedUntil);
-      setSessionModelFallback(result.modelFallback);
+      // Update session-level model override from server, unless this read
+      // could not say what the settings are (see `settingsUnknown`).
+      if (!result.settingsUnknown) {
+        setModelOverride(result.modelOverride);
+        setModelInitiatedBy(result.modelInitiatedBy);
+        setModelChosenBy(result.modelChosenBy);
+        setSessionThinkingLevel(result.thinkingLevel);
+        setSessionThinkingLevelIsOverride(result.thinkingLevelIsOverride);
+        setSessionThinkingLevelSource(result.thinkingLevelSource);
+        setSessionRouteThinking(result.routeThinking);
+        setSessionFastMode(result.fastMode);
+        setA2aRepliesAllowedUntil(result.a2aRepliesAllowedUntil);
+        setSessionModelFallback(result.modelFallback);
+      }
 
       // --- Server-authoritative activity detection ---
       // New runtimes return `sessionActivity`, a single resolved state for the
