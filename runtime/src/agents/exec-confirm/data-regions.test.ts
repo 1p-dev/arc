@@ -62,6 +62,33 @@ describe("the data in a line, for the recursive-delete scans", () => {
     }
   });
 
+  it("blanks a body only when the interpreter runs it as its own program", () => {
+    const body = "rm -rf build";
+    expect(blankShellData(`python3 - <<'PY' > out.txt\n${body}\nPY`)).not.toContain(body);
+    for (const line of [
+      `python3 -c "import os, sys; os.system(sys.stdin.read())" <<'PY'\n${body}\nPY`,
+      `python3 run_stdin.py <<'PY'\n${body}\nPY`,
+      `python3 -m runner <<'PY'\n${body}\nPY`,
+      `node -e "x" <<'JS'\n${body}\nJS`,
+    ]) {
+      expect(blankShellData(line)).toBe(line);
+    }
+  });
+
+  it("blanks only when every other program on the line is an inert reader", () => {
+    expect(blankShellData("grep -rn 'rm -rf' src | sort | uniq -c | head")).not.toContain("rm -rf");
+    for (const line of [
+      "grep 'rm -rf build' notes > run.sh; ./run.sh",
+      "grep 'rm -rf build' notes | awk '{ system($0) }'",
+      "grep 'rm -rf build' notes | sed -n 'e'",
+      "grep 'rm -rf build' notes > Makefile; make",
+      "grep 'rm -rf build' notes | sort --compress-program=sh",
+      "grep 'rm -rf build' notes | rg --pre ./x y",
+    ]) {
+      expect(blankShellData(line)).toBe(line);
+    }
+  });
+
   it("does not blank a here-string or a redirection target", () => {
     expect(blankShellData("grep -c x <<< 'rm -rf build'")).toBe("grep -c x <<< 'rm -rf build'");
     expect(blankShellData("grep x > 'rm -rf build'")).toBe("grep x > 'rm -rf build'");

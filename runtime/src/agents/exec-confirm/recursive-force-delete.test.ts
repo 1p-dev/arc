@@ -311,7 +311,6 @@ const OLDER_GAPS = [
   "shopt -s expand_aliases\nalias rm='rm -r'\nrm -f old.log zz",
 ];
 
-
 /**
  * Lines that only carry the text of a delete as data (T-8048b4f2041e, 20 to
  * 23 Nov 2026): a grep pattern, and a here-document fed to an interpreter
@@ -341,7 +340,12 @@ const DATA_ONLY = [
     'json.dump(steps, open("plan.json", "w"), indent=2)',
     "PY",
   ].join("\n"),
-  ["node - <<'JS'", "const fs = require('fs');", "fs.writeFileSync('a.json', JSON.stringify({ cmd: 'rm -rf dist' }));", "JS"].join("\n"),
+  [
+    "node - <<'JS'",
+    "const fs = require('fs');",
+    "fs.writeFileSync('a.json', JSON.stringify({ cmd: 'rm -rf dist' }));",
+    "JS",
+  ].join("\n"),
   // A comparison over a runbook's text (main, 23 Nov).
   ["python3 <<'PY'", 'a = "rm -rf /tmp/build\\nmake"', 'print(a == open("runbook.txt").read())', "PY"].join("\n"),
 ];
@@ -351,8 +355,8 @@ const DATA_ONLY = [
  * the interpreter. These must stay recursive forced deletes.
  */
 const DATA_THAT_RUNS = [
-  'python3 - <<\'PY\'\nimport os\nos.system("rm -rf build")\nPY',
-  'python3 - <<\'PY\'\nimport subprocess\nsubprocess.run("rm -rf build", shell=True)\nPY',
+  "python3 - <<'PY'\nimport os\nos.system(\"rm -rf build\")\nPY",
+  "python3 - <<'PY'\nimport subprocess\nsubprocess.run(\"rm -rf build\", shell=True)\nPY",
   "python3 - <<'PY'\nimport os\ngetattr(os, 'sys' + 'tem')('rm -rf build')\nPY",
   "python3 - <<'PY' | sh\nprint('rm -rf build')\nPY",
   "python3 - <<'PY' > run.sh && bash run.sh\nprint('rm -rf build')\nPY",
