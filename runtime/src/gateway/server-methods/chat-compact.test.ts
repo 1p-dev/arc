@@ -140,7 +140,7 @@ describe("chat.compact", () => {
         cfg: {},
         storePath: "/tmp/player-one-chat-compact/sessions.json",
         store: {},
-        entry: { sessionId: "session-1", updatedAt: 1, ...entry },
+        entry: { sessionId: "session-1", updatedAt: 1, modelProvider: "anthropic", model: "claude-x", ...entry },
         canonicalKey: SESSION_KEY,
         legacyKey: undefined,
       });

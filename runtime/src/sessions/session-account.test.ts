@@ -60,8 +60,12 @@ describe("the session's account", () => {
     });
     // No provider named: the pin written last.
     expect(resolveSessionAccount(entry)).toEqual({ profileId: "openai-codex:a", source: "harness-pin" });
-    // A provider the harness has no pin for falls to the last request.
-    expect(resolveSessionAccount(entry, "google")).toEqual({ profileId: "anthropic:d2", source: "last-turn" });
+    // A provider the harness has no pin for falls to the last request, when that request went to it.
+    expect(resolveSessionAccount({ lastTurn: entry.lastTurn }, "anthropic")).toEqual({
+      profileId: "anthropic:d2",
+      source: "last-turn",
+    });
+    expect(resolveSessionAccount(entry, "google")).toBeUndefined();
   });
 
   it("is nothing when the row records none, and ignores malformed values", () => {
