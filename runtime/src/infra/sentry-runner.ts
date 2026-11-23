@@ -79,6 +79,7 @@ export {
   resolveSentrySummaryForAgent,
   type SentrySummary,
 } from "./sentry-summary.js";
+import { cutTranscriptBackTo } from "../sessions/transcript-file.js";
 
 type SentryConfig = AgentDefaultsConfig["sentry"];
 type SentryAgent = {
@@ -202,11 +203,9 @@ async function pruneSentryTranscript(params: { transcriptPath?: string; preSentr
     return;
   }
   try {
-    const stat = await fs.stat(transcriptPath);
-    // Only truncate if the file has grown during the sentry run
-    if (stat.size > preSentrySize) {
-      await fs.truncate(transcriptPath, preSentrySize);
-    }
+    // Only if the file grew during the sentry run, and never through a link in its place (#169): a link to
+    // `1p.json` was truncated by path.
+    await cutTranscriptBackTo(transcriptPath, preSentrySize);
   } catch {
     // File may not exist or may have been removed - ignore errors
   }

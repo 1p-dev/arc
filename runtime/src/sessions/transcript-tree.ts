@@ -31,7 +31,7 @@ import * as readline from "node:readline";
 import { estimateTokens } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
 import { sessionEntryToContextMessages, type SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { deriveLastCallOutputTokens, deriveSessionTotalTokens, normalizeUsage } from "../agents/usage.js";
-import { createTranscriptReadStream } from "./transcript-file.js";
+import { createTranscriptReadStream, openTranscript } from "./transcript-file.js";
 import { invalidateSessionTranscriptMutation } from "./transcript-mutations.js";
 import {
   classifyTranscriptSeqEntry,
@@ -491,8 +491,9 @@ export async function writeRangesFromSource(params: {
 }): Promise<void> {
   const { sourceFile, destination, headerLine, ranges, inPlace } = params;
   const writeTarget = inPlace ? `${destination}.tmp.${randomUUID()}` : destination;
-  const src = await fs.open(sourceFile, "r");
-  const out = createWriteStream(writeTarget, { encoding: "utf-8" });
+  const src = await openTranscript(sourceFile);
+  // A new file (a fork, or the temp file of a rewrite): never written through, or over, anything at the path (#169).
+  const out = createWriteStream(writeTarget, { encoding: "utf-8", flags: "wx" });
   const outErr = once(out, "error").then(([e]) => {
     throw e;
   });
@@ -748,7 +749,7 @@ export async function applyDeletePlan(file: string, plan: DeletePlan): Promise<v
   const writeTarget = `${file}.tmp.${randomUUID()}`;
   const input = createTranscriptReadStream(file, { encoding: "utf-8" });
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
-  const out = createWriteStream(writeTarget, { encoding: "utf-8" });
+  const out = createWriteStream(writeTarget, { encoding: "utf-8", flags: "wx" });
   const outErr = once(out, "error").then(([e]) => {
     throw e;
   });

@@ -19,7 +19,7 @@ import { isAssistantMessageHidden } from "../sessions/message-display.js";
 import { type ModelInitiatedBy, modelSwitchActorSuffix, readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
-import { openTranscriptSync, readTranscript, readTranscriptSync } from "../sessions/transcript-file.js";
+import { openTranscriptSync, readTranscriptFile, readTranscriptFileSync } from "../sessions/transcript-file.js";
 import { invalidateSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
 import {
   readDisplayedMidTurnText,
@@ -439,7 +439,7 @@ export function readSessionMessages(sessionId: string, storePath: string | undef
     return [];
   }
 
-  const lines = readTranscriptSync(filePath).split(/\r?\n/);
+  const lines = readTranscriptFileSync(filePath).split(/\r?\n/);
   const st = newTranscriptParseState();
   for (const line of lines) {
     if (!line.trim()) {
@@ -471,7 +471,7 @@ export async function readSessionMessagesAsync(
     return [];
   }
 
-  const content = await readTranscript(filePath);
+  const content = await readTranscriptFile(filePath);
   const lines = content.split(/\r?\n/);
   const st = newTranscriptParseState();
   let sinceYield = 0;

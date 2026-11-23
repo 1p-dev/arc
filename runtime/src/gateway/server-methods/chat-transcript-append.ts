@@ -111,6 +111,7 @@ export function ensureTranscriptFile(params: {
       sessionId: params.sessionId,
       playerOneSessionVersion: params.playerOneSessionVersion,
     });
+    // Another writer that made it first is carried on from, not written over (#169).
     writeTranscriptHeaderSync(params.transcriptPath, `${JSON.stringify(header)}\n`);
     return { ok: true };
   } catch (err) {

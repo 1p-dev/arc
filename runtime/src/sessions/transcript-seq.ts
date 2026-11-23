@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, fstatSync, readFileSync, readSync, statSync } from "node:fs";
 import { open as openTranscriptHandle } from "node:fs/promises";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
@@ -196,7 +196,7 @@ function verifyAppendedBytes(params: {
 }): string | undefined {
   let fd: number | undefined;
   try {
-    fd = openSync(params.path, "r");
+    fd = openTranscriptSync(params.path);
     const openedSnapshot = snapshotTranscriptFd(fd);
     if (!openedSnapshot || !snapshotsEqual(openedSnapshot, params.to)) {
       return undefined;

@@ -16,6 +16,7 @@ const NO_FOLLOW = process.platform !== "win32" ? (fs.constants.O_NOFOLLOW ?? 0) 
 const READ = fs.constants.O_RDONLY | NO_FOLLOW;
 const APPEND = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | NO_FOLLOW;
 const CREATE = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NO_FOLLOW;
+const APPEND_EXISTING = fs.constants.O_WRONLY | fs.constants.O_APPEND | NO_FOLLOW;
 const WRITE_EXISTING = fs.constants.O_WRONLY | NO_FOLLOW;
 
 /** The error a link in a transcript's place answers where the platform cannot refuse it at the open. */
@@ -65,7 +66,7 @@ export function createTranscriptReadStream(
 }
 
 /** A whole transcript as text. */
-export function readTranscriptSync(transcriptPath: string): string {
+export function readTranscriptFileSync(transcriptPath: string): string {
   const fd = openTranscriptSync(transcriptPath);
   try {
     return fs.readFileSync(fd, "utf-8");
@@ -75,7 +76,7 @@ export function readTranscriptSync(transcriptPath: string): string {
 }
 
 /** A whole transcript as text, asynchronously. */
-export async function readTranscript(transcriptPath: string): Promise<string> {
+export async function readTranscriptFile(transcriptPath: string): Promise<string> {
   const handle = await openTranscript(transcriptPath);
   try {
     return await handle.readFile("utf-8");
@@ -98,51 +99,113 @@ export function appendTranscriptSync(transcriptPath: string, text: string): void
 }
 
 /**
- * Writes a new transcript's first line. Fails with `EEXIST` when anything, a link included, is already at the path;
- * with `intoEmpty`, an empty file there takes the line instead and a file with anything in it is left as it is, still
- * never through a link.
+ * Writes a new transcript's first line, and answers whether it did.
+ *
+ * Made with `O_CREAT|O_EXCL`, so of two writers racing to make the transcript one makes it with its header and the
+ * other finds it there (`EEXIST`) and carries on: that one re-opens it for append without following its name (a link
+ * there answers `ELOOP`) and leaves it as it is. Before #169 the second wrote over the first. With `intoEmpty`, an
+ * empty file there takes the header, by append under that handle and only while it is still empty, so a header is
+ * never laid over another; two writers both finding the same file empty at once can each append one, which readers
+ * already take as a duplicated header line.
  */
 export async function writeTranscriptHeader(
   transcriptPath: string,
   text: string,
   options: { intoEmpty?: boolean } = {},
-): Promise<void> {
+): Promise<boolean> {
   if (!NO_FOLLOW) {
     refuseTranscriptLink(transcriptPath);
   }
-  let handle: fs.promises.FileHandle;
+  let created: fs.promises.FileHandle | undefined;
   try {
-    handle = await fs.promises.open(transcriptPath, CREATE, 0o600);
+    created = await fs.promises.open(transcriptPath, CREATE, 0o600);
   } catch (error) {
-    if (!options.intoEmpty || (error as NodeJS.ErrnoException).code !== "EEXIST") {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
       throw error;
     }
-    handle = await fs.promises.open(transcriptPath, WRITE_EXISTING);
-    const stat = await handle.stat();
-    if (!stat.isFile() || stat.size > 0) {
-      await handle.close();
-      if (!stat.isFile()) {
-        throw linkRefused(transcriptPath);
-      }
-      return;
-    }
   }
+  if (created) {
+    try {
+      await created.writeFile(text, "utf-8");
+    } finally {
+      await created.close();
+    }
+    return true;
+  }
+  const existing = await fs.promises.open(transcriptPath, APPEND_EXISTING);
   try {
-    await handle.writeFile(text, "utf-8");
+    const stat = await existing.stat();
+    if (!stat.isFile()) {
+      throw linkRefused(transcriptPath);
+    }
+    if (!options.intoEmpty || stat.size > 0) {
+      return false;
+    }
+    await existing.writeFile(text, "utf-8");
+    return true;
   } finally {
-    await handle.close();
+    await existing.close();
   }
 }
 
-/** `writeTranscriptHeader`, synchronously, without `intoEmpty`. */
-export function writeTranscriptHeaderSync(transcriptPath: string, text: string): void {
+/** `writeTranscriptHeader`, synchronously. */
+export function writeTranscriptHeaderSync(
+  transcriptPath: string,
+  text: string,
+  options: { intoEmpty?: boolean } = {},
+): boolean {
   if (!NO_FOLLOW) {
     refuseTranscriptLink(transcriptPath);
   }
-  const fd = fs.openSync(transcriptPath, CREATE, 0o600);
+  let fd: number | undefined;
   try {
-    fs.writeFileSync(fd, text, "utf-8");
+    fd = fs.openSync(transcriptPath, CREATE, 0o600);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      throw error;
+    }
+  }
+  if (fd !== undefined) {
+    try {
+      fs.writeFileSync(fd, text, "utf-8");
+    } finally {
+      fs.closeSync(fd);
+    }
+    return true;
+  }
+  const existing = fs.openSync(transcriptPath, APPEND_EXISTING);
+  try {
+    const stat = fs.fstatSync(existing);
+    if (!stat.isFile()) {
+      throw linkRefused(transcriptPath);
+    }
+    if (!options.intoEmpty || stat.size > 0) {
+      return false;
+    }
+    fs.writeFileSync(existing, text, "utf-8");
+    return true;
   } finally {
-    fs.closeSync(fd);
+    fs.closeSync(existing);
+  }
+}
+
+/**
+ * Cuts a transcript back to `length` bytes when it has grown past them, checked and cut through one descriptor, never
+ * through a link in its place. Answers whether it cut.
+ */
+export async function cutTranscriptBackTo(transcriptPath: string, length: number): Promise<boolean> {
+  if (!NO_FOLLOW) {
+    refuseTranscriptLink(transcriptPath);
+  }
+  const handle = await fs.promises.open(transcriptPath, WRITE_EXISTING);
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size <= length) {
+      return false;
+    }
+    await handle.truncate(length);
+    return true;
+  } finally {
+    await handle.close();
   }
 }

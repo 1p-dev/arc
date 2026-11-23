@@ -57,6 +57,7 @@ export type {
   SessionUsageTimePoint,
   SessionUsageTimeSeries,
 } from "./session-cost-usage.types.js";
+import { createTranscriptReadStream } from "../sessions/transcript-file.js";
 
 const emptyTotals = (): CostUsageTotals => ({
   input: 0,
@@ -219,7 +220,7 @@ const applyCostTotal = (totals: CostUsageTotals, costTotal: number | undefined) 
 
 /** Streams one transcript's JSONL records. Exported for the usage backfill, which must not hold a whole transcript in memory. */
 export async function* readJsonlRecords(filePath: string): AsyncGenerator<Record<string, unknown>> {
-  const fileStream = fs.createReadStream(filePath, { encoding: "utf-8" });
+  const fileStream = createTranscriptReadStream(filePath, { encoding: "utf-8" });
   const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
   try {
     for await (const line of rl) {

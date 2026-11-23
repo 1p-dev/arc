@@ -17,7 +17,7 @@ import { enqueueCommandInLane } from "../process/command-queue.js";
 import { isAcpSessionKey } from "../routing/session-key.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
-import { readTranscriptSync } from "../sessions/transcript-file.js";
+import { readTranscriptFileSync } from "../sessions/transcript-file.js";
 import { readMidTurnClientMessageId } from "../sessions/transcript-records.js";
 import { buildRestartResumeFailedEntry, isFailedRestartResume } from "./gateway-restart-resume-failed.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
@@ -60,7 +60,7 @@ function scanChatRequestFailureTranscript(
   const result = { userTurn: false, systemError: false };
   const systemErrorKey = `${idempotencyKey}:system-error`;
   try {
-    const content = readTranscriptSync(transcriptPath);
+    const content = readTranscriptFileSync(transcriptPath);
     for (const line of content.split(/\r?\n/)) {
       const trimmed = line.trim();
       if (!trimmed) {

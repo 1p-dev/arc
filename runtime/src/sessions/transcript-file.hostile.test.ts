@@ -10,8 +10,8 @@ import {
   createTranscriptReadStream,
   openTranscript,
   openTranscriptSync,
-  readTranscript,
-  readTranscriptSync,
+  readTranscriptFile,
+  readTranscriptFileSync,
   refuseTranscriptLink,
   writeTranscriptHeader,
   writeTranscriptHeaderSync,
@@ -55,13 +55,13 @@ describe.skipIf(process.platform === "win32")("a link in a transcript's place", 
     fs.symlinkSync(config, transcript);
 
     expect(() => appendTranscriptSync(transcript, '{"type":"message"}\n')).toThrow(/ELOOP/u);
-    expect(() => readTranscriptSync(transcript)).toThrow(/ELOOP/u);
+    expect(() => readTranscriptFileSync(transcript)).toThrow(/ELOOP/u);
     expect(() => openTranscriptSync(transcript)).toThrow(/ELOOP/u);
     expect(() => refuseTranscriptLink(transcript)).toThrow(/ELOOP/u);
-    await expect(readTranscript(transcript)).rejects.toSatisfy(isLoop);
+    await expect(readTranscriptFile(transcript)).rejects.toSatisfy(isLoop);
     await expect(openTranscript(transcript)).rejects.toSatisfy(isLoop);
     await expect(writeTranscriptHeader(transcript, header("s-config"), { intoEmpty: true })).rejects.toBeTruthy();
-    expect(() => writeTranscriptHeaderSync(transcript, header("s-config"))).toThrow(/EEXIST/u);
+    expect(() => writeTranscriptHeaderSync(transcript, header("s-config"))).toThrow(/ELOOP/u);
     expect(() => createTranscriptReadStream(transcript, { encoding: "utf-8" })).toThrow(/ELOOP/u);
 
     expect(fs.readFileSync(config, "utf-8")).toBe(CONFIG_TEXT);
@@ -75,7 +75,7 @@ describe.skipIf(process.platform === "win32")("a link in a transcript's place", 
     const transcript = transcriptAt("s-mine");
     fs.symlinkSync(other, transcript);
 
-    expect(() => readTranscriptSync(transcript)).toThrow(/ELOOP/u);
+    expect(() => readTranscriptFileSync(transcript)).toThrow(/ELOOP/u);
     expect(() => readSessionMessages("s-mine", path.join(sessions, "sessions.json"))).toThrow(/ELOOP/u);
     expect(() => appendTranscriptSync(transcript, '{"type":"message"}\n')).toThrow(/ELOOP/u);
     expect(fs.readFileSync(other, "utf-8")).toBe(before);
@@ -87,7 +87,7 @@ describe.skipIf(process.platform === "win32")("a link in a transcript's place", 
     fs.symlinkSync(nowhere, transcript);
 
     expect(() => appendTranscriptSync(transcript, '{"type":"message"}\n')).toThrow(/ELOOP/u);
-    expect(() => writeTranscriptHeaderSync(transcript, header("s-dangling"))).toThrow(/EEXIST/u);
+    expect(() => writeTranscriptHeaderSync(transcript, header("s-dangling"))).toThrow(/ELOOP/u);
     await expect(writeTranscriptHeader(transcript, header("s-dangling"), { intoEmpty: true })).rejects.toBeTruthy();
     expect(fs.existsSync(nowhere)).toBe(false);
   });
@@ -117,8 +117,8 @@ describe("a real transcript, and a linked folder above it", () => {
     const transcript = transcriptAt("s-plain");
     writeTranscriptHeaderSync(transcript, header("s-plain"));
     appendTranscriptSync(transcript, '{"type":"message","id":"a"}\n');
-    expect(readTranscriptSync(transcript)).toBe(`${header("s-plain")}{"type":"message","id":"a"}\n`);
-    expect(await readTranscript(transcript)).toContain('"id":"a"');
+    expect(readTranscriptFileSync(transcript)).toBe(`${header("s-plain")}{"type":"message","id":"a"}\n`);
+    expect(await readTranscriptFile(transcript)).toContain('"id":"a"');
     expect(() => refuseTranscriptLink(transcript)).not.toThrow();
     expect(() => refuseTranscriptLink(transcriptAt("s-missing"))).not.toThrow();
     expect(() => openTranscriptSync(transcriptAt("s-missing"))).toThrow(/ENOENT/u);
@@ -143,7 +143,7 @@ describe("a real transcript, and a linked folder above it", () => {
     writeTranscriptHeaderSync(transcript, header("s-linked-folder"));
     appendTranscriptSync(transcript, '{"type":"message","id":"b"}\n');
 
-    expect(readTranscriptSync(transcript)).toContain('"id":"b"');
+    expect(readTranscriptFileSync(transcript)).toContain('"id":"b"');
     expect(fs.readFileSync(path.join(real, "s-linked-folder.jsonl"), "utf-8")).toContain('"id":"b"');
     expect(readSessionMessages("s-linked-folder", path.join(linkedFolder, "sessions.json"))).toBeInstanceOf(Array);
   });

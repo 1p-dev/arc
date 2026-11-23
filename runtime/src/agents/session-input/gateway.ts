@@ -31,7 +31,7 @@ import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
 import { turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
-import { openTranscriptSync, readTranscriptSync } from "../../sessions/transcript-file.js";
+import { openTranscriptSync, readTranscriptFileSync } from "../../sessions/transcript-file.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { onHaltFenceLifted } from "../halt-fence.js";
@@ -102,7 +102,7 @@ function assertSessionInputAgentAvailable(params: {
 function readTranscriptTail(file: string): string {
   const size = fs.statSync(file).size;
   if (size <= TRANSCRIPT_IDENTITY_TAIL_BYTES) {
-    return readTranscriptSync(file);
+    return readTranscriptFileSync(file);
   }
   const fd = openTranscriptSync(file);
   try {

@@ -25,8 +25,8 @@
 
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { createWriteStream, existsSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { existsSync, lstatSync } from "node:fs";
+import { mkdir, open, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { sessionIndexSetProjectIdsAsync } from "../chat-catalog/session-index.js";
@@ -131,8 +131,18 @@ export async function copyTranscriptWithHeader(params: {
   transformLine?: (line: string) => string;
 }): Promise<number> {
   await mkdir(dirname(params.targetPath), { recursive: true });
-  const input = createTranscriptReadStream(params.sourcePath, { encoding: "utf-8" });
-  const output = createWriteStream(params.targetPath, { encoding: "utf-8" });
+  // A new transcript: never written through, or over, anything already at the path (#169). Opened before the
+  // stream, so a refusal rejects here instead of reaching the stream as an error event nobody listens for yet.
+  const outputHandle = await open(params.targetPath, "wx", 0o600);
+  let input: ReturnType<typeof createTranscriptReadStream>;
+  try {
+    input = createTranscriptReadStream(params.sourcePath, { encoding: "utf-8" });
+  } catch (error) {
+    await outputHandle.close();
+    await rm(params.targetPath, { force: true });
+    throw error;
+  }
+  const output = outputHandle.createWriteStream({ encoding: "utf-8" });
   const reader = createInterface({ input, crlfDelay: Infinity });
 
   let headerSeen = false;
@@ -275,7 +285,8 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
   let sessionId = input.sessionId.trim();
   let transcriptPath = resolveSessionTranscriptPath(sessionId, agentId);
   let mintedNewSessionId = false;
-  if (existsSync(transcriptPath)) {
+  // Anything at the path takes the slot, a link included: it is never written through (#169).
+  if (lstatSync(transcriptPath, { throwIfNoEntry: false })) {
     sessionId = randomUUID();
     transcriptPath = resolveSessionTranscriptPath(sessionId, agentId);
     mintedNewSessionId = true;

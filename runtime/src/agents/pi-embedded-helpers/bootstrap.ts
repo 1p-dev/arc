@@ -185,6 +185,7 @@ export async function ensureSessionHeader(params: {
     cwd: params.cwd,
     playerOneSessionVersion: params.playerOneSessionVersion,
   });
+  // Another writer that made it first is carried on from, not written over (#169).
   await writeTranscriptHeader(file, `${JSON.stringify(entry)}\n`);
 }
 

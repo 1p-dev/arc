@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import { readClientMessageId } from "./client-message-id.js";
-import { openTranscriptSync, readTranscriptSync } from "./transcript-file.js";
+import { openTranscriptSync, readTranscriptFileSync } from "./transcript-file.js";
 import { readMidTurnClientMessageId } from "./transcript-records.js";
 
 /**
@@ -107,7 +107,7 @@ export function findIdempotentEntryInTranscriptTailSync(
       // turn-path: whole-read allowed because the branch is taken only when the
       // whole file is smaller than the tail window, so the read is bounded by
       // IDEMPOTENCY_TAIL_BYTES and not by the transcript.
-      return scanWindow(readTranscriptSync(transcriptPath), carriesIdempotencyKey(idempotencyKey));
+      return scanWindow(readTranscriptFileSync(transcriptPath), carriesIdempotencyKey(idempotencyKey));
     }
     const fd = openTranscriptSync(transcriptPath);
     try {
