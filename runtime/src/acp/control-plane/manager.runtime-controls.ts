@@ -10,6 +10,7 @@ import { HARNESS_EFFORT_CATEGORY, harnessDefinitionOf } from "../../canon/harnes
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
 import { AcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import type { AcpRuntime, AcpRuntimeCapabilities, AcpRuntimeHandle } from "../runtime/types.js";
 import type { SessionAcpMeta } from "./manager.types.js";
@@ -61,20 +62,32 @@ export async function resolveManagerRuntimeCapabilities(params: {
 }
 
 /**
- * The model a session's harness is asked for. The session's own model and an
- * operator route on scope `harness:<agent>` are pins; otherwise the catalogue's
- * recommended coding model for the harness's provider, never a hardcoded id.
- * Nothing for a per-token harness (gemini) without an operator route, so it
- * keeps its baked default rather than silently spending. The level written on
- * a rule's chain entry (`provider/model[level]`) comes with it.
+ * The model a session's harness is asked for. The session's own model is a pin. A session through Arc's endpoint is
+ * asked for none: its harness's own settings already name the model its start chose, the one its key is served on
+ * (`HarnessEndpointModels.main`: its routing profile's first that an account of its list can serve, kept for its life;
+ * Claude Code's `ANTHROPIC_MODEL`, Codex's `config.toml`, the others' settings), by the name that harness takes behind
+ * the endpoint. Asking it for its harness's rule's model overrode that: on host.example.com (23 Nov 2026) Codex on a GPT-6
+ * Luna profile ran its turns on GPT-6.2 Sol. Otherwise an operator route on scope `harness:<agent>` is a pin, else the
+ * catalogue's recommended coding model for the harness's provider, never a hardcoded id. Nothing for a per-token
+ * harness (gemini) without an operator route, so it keeps its baked default rather than silently spending. The level
+ * written on a rule's chain entry (`provider/model[level]`) comes with it.
  */
-function resolveHarnessModelRequest(params: { cfg: PlayerOneConfig; meta: SessionAcpMeta }): {
+function resolveHarnessModelRequest(params: { cfg: PlayerOneConfig; meta: SessionAcpMeta; sessionKey?: string }): {
   request?: HarnessModelRequest;
   thinking?: HarnessRoute["thinking"];
+  /** The model `thinking` is for, when no model is asked for (a session through the endpoint runs its served one). */
+  thinkingFor?: string;
 } {
   const explicit = resolveRuntimeOptionsFromMeta(params.meta).model;
   if (explicit) {
     return { request: { ref: explicit, source: "pin" } };
+  }
+  const served = params.sessionKey ? readHarnessSessionEndpointAccess(params.sessionKey)?.models : undefined;
+  if (served?.main) {
+    // Its model is its settings' own; the level the operator wrote on that model's entry in its rule still applies.
+    const ref = served.provider ? `${served.provider}/${served.main}` : served.main;
+    const rule = resolveHarnessRoute(params.meta.agent, { cfg: params.cfg });
+    return rule?.thinking && rule.model === ref ? { thinking: rule.thinking, thinkingFor: ref } : {};
   }
   const routed = resolveHarnessRoute(params.meta.agent, { cfg: params.cfg });
   if (!routed) {
@@ -168,7 +181,7 @@ export async function chooseSessionHarnessModel(params: {
   if (!params.runtime.getStatus) {
     return undefined;
   }
-  const { request } = resolveHarnessModelRequest(params);
+  const { request } = resolveHarnessModelRequest({ ...params, sessionKey: params.handle.sessionKey });
   if (!request) {
     return undefined;
   }
@@ -196,16 +209,19 @@ export async function applyManagerRuntimeControls(params: {
   // The effort the harness runs at is the level on the rule's entry, clamped to
   // what the model can express, the same clamp every attempt applies. Absent,
   // the per-harness default below.
-  const { request: modelRequest, thinking } = resolveHarnessModelRequest(params);
+  const { request: modelRequest, thinking, thinkingFor } = resolveHarnessModelRequest(params);
   let routedThinking: string | undefined;
-  if (!options.model && modelRequest) {
-    options = { ...options, model: modelRequest.ref };
-    if (thinking) {
-      const slash = modelRequest.ref.indexOf("/");
+  if (!options.model) {
+    if (modelRequest) {
+      options = { ...options, model: modelRequest.ref };
+    }
+    const levelFor = modelRequest?.ref ?? thinkingFor;
+    if (thinking && levelFor) {
+      const slash = levelFor.indexOf("/");
       routedThinking = reconcileThinkLevel({
         level: thinking,
-        provider: slash > 0 ? modelRequest.ref.slice(0, slash) : undefined,
-        model: slash > 0 ? modelRequest.ref.slice(slash + 1) : modelRequest.ref,
+        provider: slash > 0 ? levelFor.slice(0, slash) : undefined,
+        model: slash > 0 ? levelFor.slice(slash + 1) : levelFor,
       }).level;
     }
   }

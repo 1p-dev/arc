@@ -111,6 +111,19 @@ export function harnessModelRefOf(params: {
   if (served && servedProvider) {
     return { provider: servedProvider, model: served.id };
   }
+  // On another family's surface (Claude Code on a GPT model, `served.surface`), every name of the harness's own that no
+  // served model carries is an alias its settings point at the session's model (`claudeCodeModelEnvironment`), and the
+  // endpoint serves any other id it sends as that model too: so it names the session's model, never the harness's own
+  // family's model of that alias, which it is not served (host.example.com, 23 Nov 2026: a reply on GPT-6.2 Sol footed as
+  // Claude Opus 5.5).
+  const main = params.served?.surface ? params.served.main : undefined;
+  if (main) {
+    const mainRow = params.served?.served.find((candidate) => candidate.id === main);
+    const mainProvider = (mainRow && providerOf(mainRow)) ?? sessionProvider;
+    if (mainProvider) {
+      return { provider: mainProvider, model: main };
+    }
+  }
   const ref = catalogueRef(name);
   if (ref) {
     return ref;

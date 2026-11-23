@@ -171,6 +171,72 @@ describe("applyManagerRuntimeControls codex effort from the harness rule's entry
   });
 });
 
+// Live check of lane W on host.example.com, 23 Nov 2026: Codex on a routing profile whose first model is GPT-6 Luna ran its
+// turns on GPT-6.2 Sol, its rule's model, which the manager set over the model its settings named. A session through
+// Arc's endpoint runs the model its start chose (its settings name it); it is asked for no other, and the level the
+// operator wrote on that model's entry in its rule still applies.
+describe("applyManagerRuntimeControls for a session through Arc's endpoint", () => {
+  afterEach(async () => {
+    const { resetHarnessSessionKeysForTests } = await import("../../seat-keys/harness-session-registry.js");
+    resetHarnessSessionKeysForTests();
+    setRoutingDbPathForTests(null);
+    setProvidersDbPathForTests(null);
+    flushRouterCaches();
+  });
+
+  async function controlsFor(main: string, chain: string[], meta: Partial<SessionAcpMeta> = {}) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harness-routed-"));
+    setRoutingDbPathForTests(path.join(dir, "routing.db"));
+    setProvidersDbPathForTests(path.join(dir, "providers.db"));
+    flushRouterCaches();
+    writeRoutingTable({
+      rules: [{ id: "harness-codex", when: [{ provider: "scope", value: "harness:codex" }], use: { models: chain } }],
+    });
+    const { holdHarnessSessionKey } = await import("../../seat-keys/harness-session-registry.js");
+    holdHarnessSessionKey({
+      keyId: "ak_routed",
+      sessionKey: handle.sessionKey,
+      harness: "codex",
+      access: {
+        token: "ek_routed", // secret-scan-ok: a test fixture
+        endpoints: {},
+        models: { main, provider: "openai-codex", profile: "w-luna", served: [{ id: main, names: {} }] },
+      },
+    });
+    const { runtime, setConfigOption } = createControlRuntime();
+    await applyManagerRuntimeControls({
+      cfg,
+      sessionKey: handle.sessionKey,
+      runtime,
+      handle,
+      meta: codexMeta(meta),
+      getCachedRuntimeState: () => null,
+      platform: "linux",
+    });
+    return (setConfigOption.mock.calls as unknown as Array<[{ key: string; value: unknown }]>).map((args) => args[0]);
+  }
+
+  it("asks for no model of its rule's, so it runs the one its settings name", async () => {
+    const sent = await controlsFor("fake-luna", ["openai-codex/fake-sol[low]"]);
+    expect(sent.find((entry) => entry.key === "model")).toBeUndefined();
+    // The rule's level is for the rule's model, not this one: the platform's own default stands.
+    expect(sent.find((entry) => entry.key === "thought_level")?.value).toBe("high");
+  });
+
+  it("keeps the level the rule names for the model it runs", async () => {
+    const sent = await controlsFor("fake-luna", ["openai-codex/fake-luna[low]"]);
+    expect(sent.find((entry) => entry.key === "model")).toBeUndefined();
+    expect(sent.find((entry) => entry.key === "thought_level")?.value).toBe("low");
+  });
+
+  it("still sends a model the chat picked itself", async () => {
+    const sent = await controlsFor("fake-luna", ["openai-codex/fake-sol"], {
+      runtimeOptions: { model: "openai-codex/fake-sol" },
+    });
+    expect(sent.find((entry) => entry.key === "model")?.value).toBe("fake-sol");
+  });
+});
+
 describe("applyManagerRuntimeControls when the harness refuses a control", () => {
   // The acpx backend types an agent's refusal (JSON-RPC -32601/-32602) as
   // ACP_BACKEND_UNSUPPORTED_CONTROL. The harness then keeps its own setting

@@ -96,3 +96,48 @@ describe("a harness's model name, as a catalogue ref", () => {
     expect(harnessModelRefOf({ definition: claude, name: "mystery", providers: [] })).toBeUndefined();
   });
 });
+
+// Live check of lane W on host.example.com, 23 Nov 2026: Claude Code on a GPT profile reported its own alias, which read as
+// Claude Opus on the catalogue's Anthropic rows, so a reply served on GPT-6.2 Sol was footed as Claude Opus 5.5. On
+// another family's surface every alias of its own runs the session's model.
+describe("a harness's model name on another family's surface", () => {
+  const foreign = {
+    main: "gpt-6.2-sol",
+    provider: "openai-codex",
+    surface: "anthropic-any" as const,
+    served: [
+      { id: "gpt-6.2-sol", names: {} },
+      { id: "gpt-6-luna", names: {} },
+    ],
+  };
+
+  it("reads an alias of the harness's own as the session's model, never its own family's model of that alias", () => {
+    for (const name of ["opus", "default", "sonnet", "haiku", "opus[1m]", "anthropic/claude-opus-5-5"]) {
+      expect(harnessModelRefOf({ definition: claude, name, served: foreign, providers: ["anthropic"] }), name).toEqual({
+        provider: "openai-codex",
+        model: "gpt-6.2-sol",
+      });
+    }
+  });
+
+  it("reads a served model it names as that model", () => {
+    expect(
+      harnessModelRefOf({
+        definition: claude,
+        name: "openai-codex/gpt-6-luna",
+        served: foreign,
+        providers: ["anthropic"],
+      }),
+    ).toEqual({ provider: "openai-codex", model: "gpt-6-luna" });
+  });
+
+  it("leaves a session on its own family's surface reading its aliases on the catalogue, as before", () => {
+    const model = named();
+    const alias = model.row.harnessNames?.["claude-cli"] ?? "";
+    const own = { ...foreign, surface: undefined, provider: "openai-codex" };
+    expect(harnessModelRefOf({ definition: claude, name: alias, served: own, providers: [model.provider] })).toEqual({
+      provider: model.provider,
+      model: model.id,
+    });
+  });
+});
