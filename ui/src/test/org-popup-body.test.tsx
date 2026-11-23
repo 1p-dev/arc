@@ -42,7 +42,7 @@ function world(initial: World) {
     gw,
     sent,
     /** The arc changes and the gateway says so. */
-    change(next: World) {
+    change: (next: World) => {
       current = next;
       for (const listener of listeners) listener({ what: "journal", rootKey: MAI, sessionKey: ARCM });
     },
