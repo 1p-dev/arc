@@ -289,6 +289,13 @@ test.describe("phone", () => {
     expect(sheet.x + sheet.width).toBeLessThanOrEqual(390 + 1);
     expect(sheet.y + sheet.height).toBeGreaterThan(800);
     await expect(page.getByRole("button", { name: "Hold", exact: true })).toBeVisible();
+    // A hard-to-undo choice is read whole before it is answered: its label and its "Recommended" tag wrap, they are never cut.
+    const clipped = await page.evaluate(() =>
+      [...document.querySelectorAll('[aria-label="Choices, answered in the chat"] li > span')]
+        .filter((el) => el.scrollWidth > el.clientWidth)
+        .map((el) => el.textContent),
+    );
+    expect(clipped).toEqual([]);
     await shoot(page, "07-phone-sheet");
     expect(problems).toEqual([]);
   });
