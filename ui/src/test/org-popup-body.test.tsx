@@ -160,6 +160,12 @@ describe("the organisation pop-up", () => {
 describe("the screen never moves under input", () => {
   const arrival = waiting({ id: 9, taskId: "T-9", since: 1, headline: "A newer question arrives", options: ["Yes", "No"] });
 
+  it("a first read that arrives under the pointer shows at once: nothing is held until there is something to hold", async () => {
+    mount();
+    fireEvent.pointerEnter(screen.getByTestId("org-popup-body"));
+    expect(await screen.findByText("Waits on Frank: merge #178")).toBeTruthy();
+  });
+
   it("while a text box has focus a live update waits, and the typed answer and the order stay put; on blur it applies", async () => {
     const { change } = mount();
     await screen.findByText("Waits on Frank: merge #178");

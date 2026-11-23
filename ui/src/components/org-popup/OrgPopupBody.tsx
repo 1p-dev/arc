@@ -1,4 +1,4 @@
-import { useCallback, useContext, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Layers, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -48,7 +48,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
   );
   const tree = useMemo(() => buildTree(shown?.sessions ?? []), [shown]);
   const needs = useMemo(() => (shown ? needsOf(shown) : []), [shown]);
-  const open = openKeys ?? initiallyOpen(tree, sessionKey);
+  const open = useMemo(() => openKeys ?? initiallyOpen(tree, sessionKey), [openKeys, tree, sessionKey]);
   const rows = useMemo(() => flattenOpen(tree, open), [tree, open]);
   const q = query.trim();
   const results = useMemo(() => (shown && q ? searchSnapshot(shown, q) : null), [shown, q]);
