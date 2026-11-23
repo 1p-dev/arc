@@ -427,6 +427,13 @@ export type SessionEntry = {
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   authProfileOverrideCompactionCount?: number;
+  /**
+   * A harness session's account on the model endpoint, per provider (lowercased): the account its key was last served
+   * on, written by the harness pool (`gateway/harness-pool/session-pin.ts`). On the row, keyed by the session, so it
+   * outlives a gateway restart and a renewal of the session's key; the pool's in-memory map is only a cache of it.
+   * `sessions/session-account.ts` is its one reader.
+   */
+  harnessAccounts?: Record<string, SessionHarnessAccount>;
   groupActivation?: "mention" | "always";
   groupActivationNeedsSystemIntro?: boolean;
   sendPolicy?: "allow" | "deny";
@@ -1095,6 +1102,9 @@ export type SessionLastRequest = {
  * (run/session-last-turn.ts), plain data; its skills snapshot is left out when
  * it is the row's own, and read back from the row.
  */
+/** The account a harness session's key is on, for one provider, and when the pool last wrote it (epoch ms). */
+export type SessionHarnessAccount = { profileId: string; at: number };
+
 export type StoredSessionLastTurn = {
   /** The transcript it was recorded for. */
   sessionId: string;
