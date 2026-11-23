@@ -1,0 +1,65 @@
+/**
+ * A mid-turn message that lands just after a reply's text (T-50c00f0f7f3d; Frank on mai, 23 Nov 2026 22:00: the reply
+ * "Yes. Our plans and decisions are all in the arc repos now…" showed twice for about five seconds).
+ *
+ * It runs the real chat page's pieces (AgentRuntimeProvider, Thread and the composer) over a stand-in for the runtime
+ * that sends the events in mai's order (ui/dev-cards/gallery-late-frame-runtime.ts): the reply's durable row and the
+ * message's sequenced row are pushed before the reply's last text frame, which the gateway's coalescer held. The
+ * person types into the real composer while the turn runs. The page must show the reply once, the whole time.
+ *
+ * From ui/, with the dev server up on a free port:
+ *
+ *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:3431 PLAYWRIGHT_NO_WEB_SERVER=1 npx playwright test --project=chromium late-frame-duplicate.spec.ts
+ *
+ * With LATE_FRAME_SHOTS set to a folder, a shot is taken while the copy would show and one after the turn ends.
+ */
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+
+const SHOTS = process.env.LATE_FRAME_SHOTS ? path.resolve(process.env.LATE_FRAME_SHOTS) : null;
+const REPLY = "Our plans and decisions are all in the arc repos now";
+const SECOND = "Platform's stop is lifted for passing messages";
+
+const copies = (page: Page) =>
+  page.evaluate((snippet) => document.body.innerText.split(snippet).length - 1, REPLY);
+const shoot = async (page: Page, name: string) => {
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.jpg`), type: "jpeg", quality: 55 });
+};
+
+test("a reply shows once when a mid-turn message lands just after its text (T-50c00f0f7f3d)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(`pageerror: ${String(error)}`));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(`console: ${message.text()}`);
+  });
+
+  await page.goto("/dev-cards/gallery-late-frame.html");
+  const composer = page.getByPlaceholder("Write to Mai...");
+  await expect(composer).toBeVisible();
+
+  await page.evaluate(() => (window as unknown as { __lateFrame: { turn(): void } }).__lateFrame.turn());
+  await expect.poll(() => copies(page)).toBe(1);
+
+  await composer.fill("can you collect any stuff in private-repo we missed");
+  await composer.press("Enter");
+
+  const seen: number[] = [];
+  for (let i = 0; i < 20; i += 1) {
+    seen.push(await copies(page));
+    if (i === 4) await shoot(page, "during");
+    await page.waitForTimeout(100);
+  }
+  await expect(page.getByText(SECOND).first()).toBeVisible({ timeout: 10_000 });
+  seen.push(await copies(page));
+  await shoot(page, "after");
+
+  const log = await page.evaluate(
+    () => (window as unknown as { __lateFrame: { log: unknown[] } }).__lateFrame.log,
+  );
+  console.log(`copies seen: ${JSON.stringify(seen)}`);
+  console.log(`runtime log: ${JSON.stringify(log)}`);
+  console.log(`errors: ${JSON.stringify(errors)}`);
+
+  expect(Math.max(...seen)).toBe(1);
+  expect(errors).toEqual([]);
+});
