@@ -5982,7 +5982,12 @@ export function useChatSync(
         queuedSendGraceUntilRef.current = 0;
         streamGenRef.current += 1;
         setIsRunning(true);
-        setStreamingMessage((prev) => prev ?? {
+        // No run is tracked, so any overlay still up is an ended run's,
+        // waiting for its end-of-run clear. The queued turn starts from a
+        // fresh one: carried over, the finished reply drew again below the
+        // message that was requeued (T-7c1e4a9d2b53).
+        resetStreamState();
+        setStreamingMessage({
           role: "assistant",
           content: [],
           createdAt: new Date(),
