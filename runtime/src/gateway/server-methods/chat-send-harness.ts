@@ -257,8 +257,9 @@ export async function sendHarnessChatMessage(
  * was. A harness the operator's turn started reports as the operator's, so
  * the starter may answer it with `teammate` (Frank, 22 Nov 2026: "that
  * follow-up should be allowed"); one a job or an outside turn drove reports as
- * that, and is refused as before. A report between turns carries nothing and
- * is judged at the door: `remote`, outside.
+ * that, and is refused as before. A report between turns
+ * speaks from its last settled turn (`readHarnessReportTurn`), and a harness no
+ * turn of this process settled reports as outside.
  *
  * AND ITS TURN'S TEAM-CHAT CHAIN, one hop on. With an origin that lets the
  * starter answer, the two can answer each other with nobody there, so the

@@ -1399,6 +1399,7 @@ export async function executeJobCore(
       return { status: "skipped", error: "session callback has no target chat" };
     }
     const occurrence = (job.state.completedRuns ?? 0) + 1;
+    const lineage = scheduledJobsOfRun(job);
     const delivery = await deliver({
       sessionKey,
       idempotencyKey: `timer:${job.id}:${occurrence}`,
@@ -1410,10 +1411,14 @@ export async function executeJobCore(
         source: "timer",
         timerId: job.id,
         // The session that made it, by the runtime's stamp: the callback's turn may drive a coding harness only on
-        // its maker's standing, and the job may be gone by then (`agents/harness-permissions/scheduled.ts`).
+        // its maker's standing, and the job may be gone by then (`agents/harness-permissions/scheduled.ts`). Kept
+        // beside the stamps below for a build that reads only this one (a rollback candidate).
         ...(job.makerSessionKey ? { makerSessionKey: job.makerSessionKey } : {}),
         // And the jobs the turn that set it descends from, which the callback's turn carries too.
         ...(job.parentJobs?.length ? { parentJobs: [...job.parentJobs] } : {}),
+        // And each one's maker, the timer's own taken here from the job while it is still known: a one-shot timer
+        // is deleted once it fires, so the turn its callback starts carries who made it (`cron/scheduled-lineage.ts`).
+        scheduledJobMakers: lineage.scheduledJobMakers,
         uiMessage: job.payload.uiMessage,
         occurrence,
         repeatCount: job.payload.maxRuns,

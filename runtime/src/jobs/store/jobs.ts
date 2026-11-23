@@ -310,8 +310,8 @@ export function persistJobRecord(job: Job): void {
   // narrow appendJobRunId/deleteRun operations, so a full save from an older
   // Job snapshot cannot erase a run appended in the meantime.
   db.prepare(
-    `INSERT INTO jobs (id, slug, title, shortDescription, description, status, createdAt, updatedAt, workspaces, team, orchestrator, runs, createdByAgent, createdBySession, operatorSession, plan, planUpdatedAt, operatorDeviceDenial, origin, scheduledJobs)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO jobs (id, slug, title, shortDescription, description, status, createdAt, updatedAt, workspaces, team, orchestrator, runs, createdByAgent, createdBySession, operatorSession, plan, planUpdatedAt, operatorDeviceDenial, origin, scheduledJobs, scheduledJobMakers)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        slug = excluded.slug,
        title = excluded.title,
@@ -331,7 +331,9 @@ export function persistJobRecord(job: Job): void {
        -- Written once: a save from a snapshot that does not carry them never clears them.
        operatorDeviceDenial = COALESCE(jobs.operatorDeviceDenial, excluded.operatorDeviceDenial),
        origin = COALESCE(jobs.origin, excluded.origin),
-       scheduledJobs = COALESCE(jobs.scheduledJobs, excluded.scheduledJobs)`,
+       scheduledJobs = COALESCE(jobs.scheduledJobs, excluded.scheduledJobs),
+       -- And their maker stamps, written with them: a row whose jobs an older build wrote keeps none.
+       scheduledJobMakers = CASE WHEN jobs.scheduledJobs IS NULL THEN excluded.scheduledJobMakers ELSE jobs.scheduledJobMakers END`,
   ).run(
     sql(job.id),
     sql(job.slug),
@@ -353,6 +355,7 @@ export function persistJobRecord(job: Job): void {
     sql(job.operatorDeviceDenial),
     sql(job.origin),
     job.scheduledJobs?.length ? JSON.stringify(job.scheduledJobs) : null,
+    job.scheduledJobs?.length && job.scheduledJobMakers ? JSON.stringify(job.scheduledJobMakers) : null,
   );
 }
 

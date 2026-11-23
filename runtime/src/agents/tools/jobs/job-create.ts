@@ -728,7 +728,7 @@ export function createJobCreateTool(
         createdBySession: createdBySessionKey || callerSessionKey || undefined,
         origin: originToRecord(creatingTurnOrigin),
         // And the scheduled jobs it descends from: every later turn of the job carries them (`jobs/store/job-origin.ts`).
-        ...scheduledJobsStamp(creatingTurnOrigin.scheduledJobs),
+        ...scheduledJobsStamp(creatingTurnOrigin),
         plan: undefined,
         planUpdatedAt: undefined,
       };

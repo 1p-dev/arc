@@ -36,6 +36,7 @@ import { createServiceLogger, type ServiceLogger } from "../logging.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { normalizeAgentId, toAgentStoreSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
+import { scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
 import { postCronResultToChat } from "./cron-chat-delivery.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
@@ -281,7 +282,7 @@ export function buildGatewayCronService(params: {
         runAuthority: "owner",
         // The origin of the turn that set the job: the heartbeat it wakes carries it, and the jobs it descends from.
         ...(opts?.origin ? { origin: opts.origin } : {}),
-        ...(opts?.scheduledJobs?.length ? { scheduledJobs: opts.scheduledJobs } : {}),
+        ...scheduledJobsStamp(opts),
       });
     },
     requestSentryNow: (opts) => {

@@ -1,4 +1,5 @@
 import type { MessageOrigin } from "../sessions/message-origin.js";
+import type { ScheduledJobMakers } from "../sessions/turn-scheduled-jobs.js";
 
 export type WorkspaceRef = {
   provider: string;
@@ -588,6 +589,8 @@ export type Job = {
    * maker (`jobs/store/job-origin.ts`; the review of lane G, eddd3a0a5b).
    */
   scheduledJobs?: string[];
+  /** And by id, the maker the runtime stamped on each as it fired, written with them. */
+  scheduledJobMakers?: ScheduledJobMakers;
   /**
    * Written by an older build when the turn that created this job could not
    * reach the operator's paired devices, with that turn's reason. No longer

@@ -13,11 +13,12 @@ import {
   normalizeHostedChatLocalAuthor,
   normalizeHttpApiApp,
   isAcpHarnessSessionPeerId,
+  MCP_HARNESS_CHANNEL,
   normalizeTeamChatRemoteAuthor,
   type TeamChatRemoteAuthor,
 } from "./remote-author.js";
 import { normalizeTeamChatCausalChain, type TeamChatCausalChain } from "./team-chat-causal-chain.js";
-import { normalizeScheduledJobs, scheduledJobsStamp } from "./turn-scheduled-jobs.js";
+import { normalizeScheduledJobsCarrier, type ScheduledJobMakers } from "./turn-scheduled-jobs.js";
 
 /**
  * Where a turn's input came from, as the one vocabulary every reader compares
@@ -106,6 +107,13 @@ export type InputProvenance = {
    */
   scheduledJobs?: string[];
   /**
+   * And by id, the maker the runtime stamped on each job as it fired
+   * (`sessions/turn-scheduled-jobs.ts`), copied with the ids. A stamp lets a
+   * turn through, so unlike an id it is the runtime's alone: the `agent`
+   * method refuses it from any connection that may not state an origin.
+   */
+  scheduledJobMakers?: ScheduledJobMakers;
+  /**
    * The team-chat chain a harness session's report to its starter continues
    * (`sessions/team-chat-turn-chain.ts`): the harness turn's own, one hop on.
    * The turn the report starts, or the running turn it joins, counts its sends
@@ -126,9 +134,20 @@ export type InputProvenance = {
  * carries none and is judged at its door, as before.
  */
 export function isHarnessSessionReport(provenance: InputProvenance | undefined): boolean {
+  return provenance?.origin !== undefined && isHarnessSessionInput(provenance);
+}
+
+/**
+ * A message from a harness session this installation runs (`agent:<id>:acp:<uuid>`, here or on a paired computer),
+ * through the harness door: `remote_peer` on the MCP channel, its peer id naming the session
+ * (`buildHarnessSessionRemoteAuthor`). Only that door writes such a peer id: the A2A door refuses the `mcp:`
+ * namespace (`gateway/session-input-runtime.ts`), the `agent` method takes a remote author only from the durable
+ * queue's own dispatch, and the speaker is the session the credential was bound to, never a parameter.
+ */
+function isHarnessSessionInput(provenance: InputProvenance | undefined): boolean {
   return (
     provenance?.kind === "remote_peer" &&
-    provenance.origin !== undefined &&
+    provenance.sourceChannel === MCP_HARNESS_CHANNEL &&
     isAcpHarnessSessionPeerId(provenance.remoteAuthor?.peerId)
   );
 }
@@ -187,7 +206,7 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
         ? normalizeHttpApiApp(record.app)
         : undefined,
     ...(isMessageOrigin(record.origin) ? { origin: record.origin } : {}),
-    ...scheduledJobsStamp(normalizeScheduledJobs(record.scheduledJobs)),
+    ...normalizeScheduledJobsCarrier(record),
     ...chainStamp(record.kind === "remote_peer" ? normalizeTeamChatCausalChain(record.chain) : undefined),
   };
 }
@@ -257,15 +276,29 @@ export function isInterSessionInputProvenance(value: unknown): boolean {
 }
 
 /**
- * True when this input came from an authenticated A2A peer.
+ * True when this input came from a peer outside this installation: an
+ * authenticated A2A peer on another instance, a share member, or a coding
+ * harness calling in with an API key.
  *
- * The one question a consumer asks about the fourth kind. It never confers
- * local authority: `senderIsExternalUser` is minted only from a declared
- * `external_user`, so a remote peer can neither claim nor inherit the session's
- * owner authority, and that is asserted rather than assumed.
+ * NOT A HARNESS SESSION OF THIS INSTALLATION. A harness agent's session Player
+ * One runs, here or on a paired computer, reports to the session that started
+ * it through the same attributed door, so its message carries the same kind
+ * (`isHarnessSessionInput`). It is one of this installation's own sessions, as
+ * a teammate is, and its report carries the origin of the turn it was sent in
+ * (Frank, 22 Nov 2026: a harness's turn messages keep the operator's
+ * standing). Read as a remote peer, the turn it started lost the `machines`
+ * tool and the subagent tree's reach on mai (23 Nov 2026, `evt=machines-refused
+ * reason=remote-peer` on a reply from a Codex harness agent). Its words are
+ * still never commands (`inputProvenanceAllowsCommands`), and never the
+ * operator's.
+ *
+ * It never confers local authority: `senderIsExternalUser` is minted only from
+ * a declared `external_user`, so a remote peer can neither claim nor inherit
+ * the session's owner authority, and that is asserted rather than assumed.
  */
 export function isRemotePeerInputProvenance(value: unknown): boolean {
-  return normalizeInputProvenance(value)?.kind === "remote_peer";
+  const provenance = normalizeInputProvenance(value);
+  return provenance?.kind === "remote_peer" && !isHarnessSessionInput(provenance);
 }
 
 /**
@@ -280,7 +313,8 @@ export function isRemotePeerInputProvenance(value: unknown): boolean {
  * exactly as they sent it, so `/model x hello` from either is three words and
  * switches nothing:
  * - a `remote_peer` turn: a paired instance, a public link's visitor, a file
- *   transfer's notice, or a coding harness over MCP;
+ *   transfer's notice, or a coding harness over MCP, a harness session of this
+ *   installation reporting to its starter included;
  * - an app's turn on the OpenAI-compatible endpoints (`/v1/chat/completions`,
  *   `/v1/responses`), which is an app's words like any other app's (ruling of
  *   2026-09-24). The operator's live voice call through those endpoints carries
@@ -294,7 +328,7 @@ export function isRemotePeerInputProvenance(value: unknown): boolean {
  * surface, so their commands stand, as the operator's own chat's do.
  */
 export function inputProvenanceAllowsCommands(value: unknown): boolean {
-  return !isRemotePeerInputProvenance(value) && !readHttpApiSourceChannel(value);
+  return normalizeInputProvenance(value)?.kind !== "remote_peer" && !readHttpApiSourceChannel(value);
 }
 
 /** The author of a remote peer's message, for a reader that renders it. */

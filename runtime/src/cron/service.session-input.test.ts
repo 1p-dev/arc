@@ -89,6 +89,29 @@ describe("cron session callbacks", () => {
     expect(data[1]).not.toHaveProperty("parentJobs");
   });
 
+  // Frank, 23 Nov 2026: "the timer ofc should carry the owner mark right?". A one-shot timer is deleted once it fires,
+  // so who made it, and who made each job it descends from, is stamped on the callback here, from the job.
+  it("stamps who made the timer, and each job it descends from, on the callback as it fires", async () => {
+    const deliver = vi.fn<DeliverSessionInput>().mockResolvedValue("accepted");
+    const state = createState(deliver);
+    await executeJobCore(state, {
+      ...createJob(1),
+      makerSessionKey: "agent:main:aa:project-chat",
+      parentJobs: ["job-w"],
+      parentJobMakers: { "job-w": { writtenBy: "operator" } },
+    });
+    await executeJobCore(state, { ...createJob(1), writtenBy: "operator" });
+    await executeJobCore(state, createJob(1));
+    const data = deliver.mock.calls.map(([request]) => request.data);
+    expect(data[0]?.scheduledJobMakers).toEqual({
+      "timer-1": { makerSessionKey: "agent:main:aa:project-chat", timer: true },
+      "job-w": { writtenBy: "operator" },
+    });
+    expect(data[1]?.scheduledJobMakers).toEqual({ "timer-1": { writtenBy: "operator", timer: true } });
+    // A timer that records no maker is stamped as one, so the rule refuses it without looking it up.
+    expect(data[2]?.scheduledJobMakers).toEqual({ "timer-1": { timer: true } });
+  });
+
   it("uses a stable occurrence key until the durable run count advances", async () => {
     const deliver = vi.fn<DeliverSessionInput>().mockResolvedValue("accepted");
     const state = createState(deliver);

@@ -8,7 +8,7 @@ import {
   CRON_NEXT_RUN_HORIZON_MS,
   isWallClockSchedule,
 } from "../schedule.js";
-import { normalizeParentJobs } from "../scheduled-lineage.js";
+import { normalizeParentLineage } from "../scheduled-lineage.js";
 import { normalizeCronStaggerMs, resolveCronStaggerMs, resolveDefaultCronStaggerMs } from "../stagger.js";
 import { normalizeCronTimesSchedule } from "../times.js";
 import type {
@@ -665,7 +665,8 @@ export function createJob(state: CronServiceState, input: CronJobCreate): CronJo
       ? { makerSessionKey: input.makerSessionKey.trim() }
       : {}),
     // The jobs the turn that made it descends from: the runtime's stamp, as the maker is (`cron/scheduled-lineage.ts`).
-    ...(normalizeParentJobs(input.parentJobs) ? { parentJobs: normalizeParentJobs(input.parentJobs) } : {}),
+    // And their maker stamps, which the runtime states with them.
+    ...normalizeParentLineage(input.parentJobs, input.parentJobMakers),
     // Who wrote its words: the gateway's stamp from the caller, never params (`cron/written-by.ts`).
     ...(input.writtenBy === CRON_JOB_WRITTEN_BY_OPERATOR ? { writtenBy: CRON_JOB_WRITTEN_BY_OPERATOR } : {}),
     name: normalizeRequiredName(input.name),
@@ -736,13 +737,12 @@ export function applyJobPatch(
     }
   }
   // The gateway states it on an edit that reshapes the job (`cron/scheduled-lineage.ts`): set, or present and empty to clear.
+  // Their maker stamps go with them: set together, cleared together.
   if ("parentJobs" in patch) {
-    const parents = normalizeParentJobs(patch.parentJobs);
-    if (parents) {
-      job.parentJobs = parents;
-    } else {
-      delete job.parentJobs;
-    }
+    const lineage = normalizeParentLineage(patch.parentJobs, patch.parentJobMakers);
+    delete job.parentJobs;
+    delete job.parentJobMakers;
+    Object.assign(job, lineage);
   }
   if ("name" in patch) {
     job.name = normalizeRequiredName(patch.name);

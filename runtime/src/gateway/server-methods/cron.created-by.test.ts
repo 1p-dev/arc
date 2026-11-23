@@ -373,18 +373,39 @@ describe("cron.add and the session that made the job", () => {
   // The review of lane G (eddd3a0a5b), G2: the jobs the making turn descends from are the runtime's stamp too.
   it("keeps the parentJobs the runtime's own connection states, and refuses them from any other", async () => {
     const respond = await callAdd(
-      addParams({ makerSessionKey: "agent:helper:main", parentJobs: ["job-t"] }),
+      addParams({
+        makerSessionKey: "agent:helper:main",
+        parentJobs: ["job-t"],
+        parentJobMakers: { "job-t": { makerSessionKey: "agent:main:main", timer: true } },
+      }),
       runtimeBackendClient(),
     );
     expect(respond.mock.calls[0]?.[0]).toBe(true);
-    expect(storedCreate()).toMatchObject({ parentJobs: ["job-t"] });
+    expect(storedCreate()).toMatchObject({
+      parentJobs: ["job-t"],
+      parentJobMakers: { "job-t": { makerSessionKey: "agent:main:main", timer: true } },
+    });
 
     for (const client of [chatUiClient(), backendClient()]) {
       addMock.mockClear();
       const refused = await callAdd(addParams({ parentJobs: ["job-t"] }), client);
       expect(refused.mock.calls[0]?.[0]).toBe(false);
       expect(String((refused.mock.calls[0]?.[2] as { message?: string })?.message)).toContain(
-        "parentJobs is stamped by the runtime",
+        "parentJobMakers are stamped by the runtime",
+      );
+      expect(addMock).not.toHaveBeenCalled();
+    }
+  });
+
+  // Hostile: a maker stamp lets a harness take a job's work, so a connection that is not the runtime's cannot state
+  // the operator as the maker of a parent job, even with no parentJobs beside it.
+  it("refuses parentJobMakers from any connection but the runtime's own, and stores nothing", async () => {
+    for (const client of [chatUiClient(), backendClient()]) {
+      addMock.mockClear();
+      const refused = await callAdd(addParams({ parentJobMakers: { "job-t": { writtenBy: "operator" } } }), client);
+      expect(refused.mock.calls[0]?.[0]).toBe(false);
+      expect(String((refused.mock.calls[0]?.[2] as { message?: string })?.message)).toContain(
+        "parentJobMakers are stamped by the runtime",
       );
       expect(addMock).not.toHaveBeenCalled();
     }
@@ -521,13 +542,42 @@ describe("cron.update and the session that reshapes the job", () => {
       expect(patchOf()).not.toHaveProperty("parentJobs");
     });
 
-    it("refuses parentJobs from a connection that cannot vouch for them, and changes nothing", async () => {
+    // A one-shot parent is gone once it fires, so each parent keeps the stamp it carried, and the editor's add theirs.
+    it("keeps each parent's maker stamp beside it, the current ones and the editing turn's", async () => {
+      current = {
+        ...current,
+        parentJobs: ["job-t"],
+        parentJobMakers: { "job-t": { writtenBy: "operator", timer: true } },
+      };
+      await callUpdate(
+        {
+          id: "job-abc",
+          makerSessionKey: "agent:helper:main",
+          parentJobs: ["job-w"],
+          parentJobMakers: { "job-w": { makerSessionKey: "agent:main:main" } },
+          patch: { payload: { kind: "agentTurn", message: "x" } },
+        },
+        runtimeBackendClient(),
+      );
+      expect(patchOf()).toMatchObject({
+        parentJobs: ["job-t", "job-w"],
+        parentJobMakers: {
+          "job-t": { writtenBy: "operator", timer: true },
+          "job-w": { makerSessionKey: "agent:main:main" },
+        },
+      });
+    });
+
+    it.each([
+      ["parentJobs", { parentJobs: [] }],
+      ["a parent's maker stamp", { parentJobMakers: { "job-t": { writtenBy: "operator" } } }],
+    ])("refuses %s from a connection that cannot vouch for them, and changes nothing", async (_name, stated) => {
       for (const client of [chatUiClient(), backendClient()]) {
         updateMock.mockClear();
-        const respond = await callUpdate({ id: "job-abc", parentJobs: [], patch: { name: "renamed" } }, client);
+        const respond = await callUpdate({ id: "job-abc", ...stated, patch: { name: "renamed" } }, client);
         expect(respond.mock.calls[0]?.[0]).toBe(false);
         expect(String((respond.mock.calls[0]?.[2] as { message?: string })?.message)).toContain(
-          "parentJobs are stamped by the runtime",
+          "parentJobMakers are stamped by the runtime",
         );
         expect(updateMock).not.toHaveBeenCalled();
       }

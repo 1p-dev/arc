@@ -31,7 +31,11 @@
  */
 
 import type { CronJob, CronJobPatch } from "../../cron/types.js";
-import { mergeScheduledJobs } from "../../sessions/turn-scheduled-jobs.js";
+import {
+  mergeScheduledJobsCarriers,
+  type ScheduledJobMakers,
+  type ScheduledJobsCarrier,
+} from "../../sessions/turn-scheduled-jobs.js";
 import { scheduledJobMaker } from "./scheduled.js";
 
 /** Pure. Whether a patch changes what the job does or where it does it, so whoever made the change shaped it. */
@@ -65,19 +69,29 @@ export function makerStampAfterEdit(params: {
 export function parentJobsAfterEdit(params: {
   operatorCaller: boolean;
   operatorSavedWords: boolean;
-  editorJobs: readonly string[] | undefined;
-  currentParents: readonly string[] | undefined;
+  /** The jobs the editing turn descends from, with the maker stamps it carries for them. */
+  editorJobs: ScheduledJobsCarrier | undefined;
+  /** The job's lineage as stored: its parents (`scheduledJobs`) and their stamps. */
+  currentParents: ScheduledJobsCarrier | undefined;
   patch: CronJobPatch;
-}): { set: string[] } | "clear" | "keep" {
+}): { set: { parentJobs: string[]; parentJobMakers?: ScheduledJobMakers } } | "clear" | "keep" {
   if (params.operatorCaller) {
     return params.operatorSavedWords ? "clear" : "keep";
   }
   // An edit that reshapes nothing, or from a turn that descends from no job, adds nothing to the lineage.
-  if (!patchReshapesJob(params.patch) || !params.editorJobs?.length) {
+  if (!patchReshapesJob(params.patch) || !params.editorJobs?.scheduledJobs?.length) {
     return "keep";
   }
-  const merged = mergeScheduledJobs(params.currentParents, params.editorJobs);
-  return merged ? { set: merged } : "keep";
+  // Each parent keeps its stamp, so a parent that has since gone is still judged by who made it.
+  const merged = mergeScheduledJobsCarriers(params.currentParents, params.editorJobs);
+  return merged.scheduledJobs
+    ? {
+        set: {
+          parentJobs: merged.scheduledJobs,
+          ...(merged.scheduledJobMakers ? { parentJobMakers: merged.scheduledJobMakers } : {}),
+        },
+      }
+    : "keep";
 }
 
 /**

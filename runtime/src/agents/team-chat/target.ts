@@ -172,7 +172,7 @@ export async function checkAgentChatTargetAccess(params: {
     };
   }
   // A coding harness meets the guards its start meets (`harness-permissions/drive.ts`).
-  const harnessRefusal = harnessTargetRefusal({
+  const harnessRefusal = await harnessTargetRefusal({
     cfg: params.context.cfg,
     targetSessionKey: params.targetSessionKey,
     sender: {

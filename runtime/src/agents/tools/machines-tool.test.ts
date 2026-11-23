@@ -50,6 +50,24 @@ type Turn = {
   provenance?: InputProvenance;
 };
 
+/**
+ * A harness agent's session reporting to the chat that started it (`chat-send-harness.ts`): `remote_peer` on the
+ * MCP channel, named by its own session key, carrying its turn's origin. Here, and on a paired computer, where the
+ * same report reached main on 23 Nov 2026 and its `machines` update was refused as a remote peer's.
+ */
+const harnessReply = (sessionKey: string): Turn => ({
+  senderIsOwner: false,
+  provenance: {
+    kind: "remote_peer",
+    sourceChannel: "mcp",
+    sourceTool: "player-one-mcp",
+    remoteAuthor: { kind: "agent", displayName: "Harness", peerId: `mcp:${sessionKey}` },
+    origin: "operator",
+  },
+});
+const WREN_REPLY = harnessReply("agent:wren:acp:3f0e9a52-5b7c-4d0e-9a51-1c2d3e4f5a6b");
+const HAWK_REPLY_FROM_A_PAIRED_COMPUTER = harnessReply("agent:hawk:acp:8c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f");
+
 /** The operator typing in the chat, unless a case says otherwise. */
 const OPERATOR: Turn = { senderIsOwner: true };
 const TIMER: Turn = { senderIsOwner: false, provenance: { kind: "internal_system" } };
@@ -112,6 +130,8 @@ describe("anyone but a sandboxed session may read and change the list", () => {
       { senderIsOwner: false, provenance: { kind: "internal_system", sourceChannel: "flow" } as InputProvenance },
     ],
     ["a channel contact", CONTACT],
+    ["a harness agent's reply to the chat that started it", WREN_REPLY],
+    ["a harness agent's reply from a paired computer", HAWK_REPLY_FROM_A_PAIRED_COMPUTER],
     ["a hook or a cron run", { senderIsOwner: true }],
     [
       "an app on the API",
@@ -213,6 +233,33 @@ describe("who is refused everything", () => {
     ["a sandboxed session", { ...OPERATOR, sandboxed: true, sessionKey: "agent:support:x" }],
     ["the passthrough agent", { ...OPERATOR, sessionKey: "agent:passthrough:main" }],
     ["a turn a remote peer started", { senderIsOwner: false, provenance: { kind: "remote_peer" } as InputProvenance }],
+    [
+      "a turn an instance started over A2A",
+      {
+        senderIsOwner: false,
+        provenance: {
+          kind: "remote_peer",
+          sourceChannel: "a2a",
+          remoteAuthor: { kind: "agent", displayName: "Ada", peerId: "peer-ada" },
+        },
+      },
+    ],
+    [
+      "a turn a harness started with an API key",
+      {
+        senderIsOwner: false,
+        provenance: {
+          kind: "remote_peer",
+          sourceChannel: "mcp",
+          remoteAuthor: { kind: "agent", displayName: "Claude Code", peerId: "mcp:ak_12345" },
+        },
+      },
+    ],
+    // Hostile: a harness session's name on the A2A door is nobody of this installation.
+    [
+      "a turn naming a harness session from the A2A channel",
+      { ...WREN_REPLY, provenance: { ...WREN_REPLY.provenance, kind: "remote_peer", sourceChannel: "a2a" } },
+    ],
     ["an agent-to-agent session", { ...OPERATOR, sessionKey: "agent:main:a2a:peer:1" }],
   ] satisfies Array<[string, Turn]>)("%s is refused every action, and nothing is written", async (_label, turn) => {
     for (const args of actions) {

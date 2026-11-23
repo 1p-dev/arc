@@ -1,7 +1,11 @@
 import { type QueueDropPolicy, type QueueMode } from "../auto-reply/reply/queue.js";
 import { defaultRuntime } from "../runtime.js";
 import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
-import { mergeScheduledJobs } from "../sessions/turn-scheduled-jobs.js";
+import {
+  mergeScheduledJobsCarriers,
+  type ScheduledJobMakers,
+  type ScheduledJobsStamp,
+} from "../sessions/turn-scheduled-jobs.js";
 import { type DeliveryContext, deliveryContextKey, normalizeDeliveryContext } from "../utils/delivery-context.js";
 import {
   applyQueueRuntimeSettings,
@@ -35,7 +39,16 @@ export type AnnounceQueueItem = {
   sourceOrigin?: MessageOrigin | null;
   /** The scheduled jobs the announce carries beside its origin (`sessions/turn-scheduled-jobs.ts`); absent for none. */
   sourceScheduledJobs?: string[];
+  /** And their maker stamps (`sessions/turn-scheduled-jobs.ts`). */
+  sourceScheduledJobMakers?: ScheduledJobMakers;
 };
+
+/** The jobs a merged announce carries, under the item's own names. */
+function sourceScheduledJobsOf(
+  jobs: ScheduledJobsStamp,
+): Pick<AnnounceQueueItem, "sourceScheduledJobs" | "sourceScheduledJobMakers"> {
+  return { sourceScheduledJobs: jobs.scheduledJobs, sourceScheduledJobMakers: jobs.scheduledJobMakers };
+}
 
 /**
  * Pure. The origin one message made of several queued announces carries: the
@@ -184,7 +197,14 @@ function scheduleAnnounceDrain(key: string) {
             internalEvents: internalEvents.length > 0 ? internalEvents : last.internalEvents,
             // One message carrying every report: the most outside of their origins, and all their jobs.
             sourceOrigin: mostOutsideSourceOrigin(items),
-            sourceScheduledJobs: mergeScheduledJobs(...items.map((item) => item.sourceScheduledJobs)),
+            ...sourceScheduledJobsOf(
+              mergeScheduledJobsCarriers(
+                ...items.map((item) => ({
+                  scheduledJobs: item.sourceScheduledJobs,
+                  scheduledJobMakers: item.sourceScheduledJobMakers,
+                })),
+              ),
+            ),
           });
           queue.items.splice(0, items.length);
           if (summary) {

@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
+import { parentLineageOf } from "../../cron/scheduled-lineage.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
@@ -296,9 +297,9 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
           sessionKey,
           // The chat setting it made it: the runtime's stamp (`agents/harness-permissions/job-maker.ts`).
           makerSessionKey: sessionKey,
-          // And the jobs the turn setting it descends from: a timer a scheduled turn sets is that turn's work too, and
-          // each callback carries them (`cron/scheduled-lineage.ts`).
-          ...(settingTurn.scheduledJobs?.length ? { parentJobs: [...settingTurn.scheduledJobs] } : {}),
+          // And the jobs the turn setting it descends from, with their maker stamps: a timer a scheduled turn sets is
+          // that turn's work too, and each callback carries them (`cron/scheduled-lineage.ts`).
+          ...parentLineageOf(settingTurn),
           enabled: true,
           deleteAfterRun: repeatCountValue === 1 ? true : undefined,
           schedule,

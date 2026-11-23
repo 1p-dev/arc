@@ -1,4 +1,4 @@
-import { readHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
+import { readHarnessReportTurn, readHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
 import type { TurnOrigin } from "../sessions/message-origin.js";
 import type { HarnessSessionPrincipal } from "./harness-session/credential.js";
 import { requireHarnessSessionStanding } from "./tools/session-standing.js";
@@ -45,6 +45,12 @@ export type McpSessionActor = {
    * turn's run, and an unstamped one (outside) between turns.
    */
   turn(): { runId?: string; origin: TurnOrigin };
+  /**
+   * The turn a report to its starter speaks from (`manager_respond`): a
+   * harness session's current turn, else its last settled one
+   * (`readHarnessReportTurn`). Absent: `turn()`.
+   */
+  reportTurn?(): TurnOrigin;
 };
 
 /** The actor for a harness session: its own agent, in its own session, reporting to its starter when it has one. */
@@ -58,5 +64,6 @@ export function harnessSessionActor(session: HarnessSessionPrincipal): McpSessio
     speakerKey: session.sessionKey,
     requireStanding: (refusal) => requireHarnessSessionStanding(session, refusal),
     turn: () => readHarnessTurnOrigin(session.sessionKey),
+    reportTurn: () => readHarnessReportTurn(session.sessionKey),
   };
 }

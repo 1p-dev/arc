@@ -59,6 +59,7 @@ import { leadKeyOf, leadLinkOf } from "../../sessions/session-lineage.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import { openTranscriptSync } from "../../sessions/transcript-file.js";
+import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
 import { endSharesForDeletedChat } from "../../sharing/lifecycle.js";
 import { removeNeverRunChat } from "../../trash/never-run-chat.js";
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
@@ -1643,6 +1644,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         respond,
       })
     ) {
+      return;
+    }
+
+    // Who made the scheduled jobs a helper chat descends from is stamped by the runtime as each job fires, and a stamp
+    // lets a harness take the chat's work, so only the runtime's own connection states one
+    // (`sessions/turn-scheduled-jobs.ts`).
+    if (p.scheduledJobMakers !== undefined && client?.internal?.allowMessageOrigin !== true) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, SCHEDULED_JOB_MAKERS_NOT_STATED));
       return;
     }
 

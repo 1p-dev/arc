@@ -9,7 +9,7 @@ import { TEAM_CHAT_DISPLAY_MODES } from "../../../infra/team-chat-display.js";
 import { MESSAGE_ORIGINS } from "../../../sessions/message-origin.js";
 import { MAX_KEPT_TURN_SCHEDULED_JOBS } from "../../../sessions/turn-scheduled-jobs.js";
 import { SESSIONS_LIST_MAX_KEYS } from "../../sessions-list-paging.js";
-import { NonEmptyString, SessionLabelString } from "./primitives.js";
+import { NonEmptyString, ScheduledJobMakersSchema, SessionLabelString } from "./primitives.js";
 
 export const SessionsListParamsSchema = Type.Object(
   {
@@ -268,6 +268,8 @@ export const SessionsPatchParamsSchema = Type.Object(
      * (`sessions/turn-scheduled-jobs.ts`). Set with its parentage; immutable.
      */
     scheduledJobs: Type.Optional(Type.Array(NonEmptyString, { maxItems: MAX_KEPT_TURN_SCHEDULED_JOBS })),
+    /** And their maker stamps, set with them; only the runtime's own connection states them. */
+    scheduledJobMakers: Type.Optional(ScheduledJobMakersSchema),
     spawnDepth: Type.Optional(Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])),
     rootSessionKey: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     subagentRole: Type.Optional(Type.Union([Type.Literal("orchestrator"), Type.Literal("leaf"), Type.Null()])),

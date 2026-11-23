@@ -1,3 +1,5 @@
+import type { ScheduledJobMakers } from "../sessions/turn-scheduled-jobs.js";
+
 /**
  * The channel identity that asked for this task, stamped once at creation from
  * the turn that created it and never patched afterwards. It is provenance, and
@@ -35,6 +37,13 @@ export type CronJobBase<TSchedule, TSessionTarget, TWakeMode, TPayload, TDeliver
    * jobs too (the review of lane G, eddd3a0a5b, G2).
    */
   parentJobs?: string[];
+  /**
+   * And by id, the maker stamp each carried in that turn
+   * (`sessions/turn-scheduled-jobs.ts`), so a parent that has since fired its
+   * last and gone is still judged by who made it. The runtime's stamp, as
+   * `parentJobs` is; none on a job an older build made.
+   */
+  parentJobMakers?: ScheduledJobMakers;
   /**
    * The operator wrote this job's words: set by the gateway when the operator's
    * own connection makes the job or saves its message, cleared by anyone

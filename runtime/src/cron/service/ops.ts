@@ -392,6 +392,7 @@ export async function restorePortable(state: CronServiceState, input: CronJob, o
     delete createFields.writtenBy;
     delete createFields.makerSessionKey;
     delete createFields.parentJobs;
+    delete createFields.parentJobMakers;
     const normalizedInput = normalizeCronCreateDeliveryInput(createFields as CronJobCreate);
     const job = createJob(state, normalizedInput);
     job.id = id;

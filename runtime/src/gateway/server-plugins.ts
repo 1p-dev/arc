@@ -263,12 +263,15 @@ function narrowPluginStatedProvenance(provenance: InputProvenance, sessionKey: s
   if (provenance.origin === undefined) {
     return provenance;
   }
-  const { origin: stated, scheduledJobs: named, ...rest } = provenance;
+  const { origin: stated, scheduledJobs: named, scheduledJobMakers: namedMakers, ...rest } = provenance;
   // Narrowed by the target session's report, whose scheduled jobs it carries beside any it names.
   return {
     ...rest,
     ...turnProvenanceStamp(
-      narrowStatedOrigin({ origin: stated, passedOn: true, scheduledJobs: named }, reportTurnFor({ sessionKey })),
+      narrowStatedOrigin(
+        { origin: stated, passedOn: true, scheduledJobs: named, scheduledJobMakers: namedMakers },
+        reportTurnFor({ sessionKey }),
+      ),
     ),
   };
 }

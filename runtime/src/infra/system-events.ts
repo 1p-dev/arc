@@ -3,6 +3,7 @@
 // events ephemeral. Events are session-scoped and require an explicit key.
 
 import type { MessageOrigin } from "../sessions/message-origin.js";
+import { type ScheduledJobMakers, scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 
 export type SystemEventRunAuthority = "owner";
@@ -17,6 +18,8 @@ export type SystemEvent = {
   origin?: MessageOrigin;
   /** The jobs a scheduled job's event carries, its own and its parents (`cron/scheduled-lineage.ts`). */
   scheduledJobs?: string[];
+  /** And their maker stamps, the job's own taken as it fired. */
+  scheduledJobMakers?: ScheduledJobMakers;
 };
 
 const MAX_EVENTS = 20;
@@ -38,6 +41,7 @@ type SystemEventOptions = {
   runAuthority?: SystemEventRunAuthority;
   origin?: MessageOrigin;
   scheduledJobs?: string[];
+  scheduledJobMakers?: ScheduledJobMakers;
 };
 
 function requireSessionKey(key?: string | null): string {
@@ -110,7 +114,7 @@ export function enqueueSystemEvent(text: string, options: SystemEventOptions) {
     contextKey: normalizedContextKey,
     ...(options.runAuthority ? { runAuthority: options.runAuthority } : {}),
     ...(options.origin ? { origin: options.origin } : {}),
-    ...(options.scheduledJobs?.length ? { scheduledJobs: [...options.scheduledJobs] } : {}),
+    ...scheduledJobsStamp(options),
   });
   if (entry.queue.length > MAX_EVENTS) {
     entry.queue.shift();

@@ -635,6 +635,44 @@ describe("/acp command", () => {
     expect(result?.reply?.text).toContain("Applied steering.");
   });
 
+  // Review of PR #176, F2: a steer is a turn nothing stamped. A report the harness sends in it, or after it, must not
+  // borrow the operator's turn that settled before it.
+  it("holds a steer's turn as outside, so a report in it or after it is outside", async () => {
+    const { holdHarnessTurnOrigin, readHarnessReportTurn, resetHarnessTurnOriginsForTests } =
+      await import("../../acp/control-plane/harness-turn-origin.js");
+    resetHarnessTurnOriginsForTests();
+    holdHarnessTurnOrigin({
+      sessionKey: defaultAcpSessionKey,
+      runId: "operator-run",
+      origin: { origin: "operator", passedOn: false },
+    })();
+    expect(readHarnessReportTurn(defaultAcpSessionKey).origin).toBe("operator");
+    hoisted.callGatewayMock.mockImplementation(async (request: { method?: string }) => {
+      if (request.method === "sessions.resolve") {
+        return { key: defaultAcpSessionKey };
+      }
+      return { ok: true };
+    });
+    hoisted.readAcpSessionEntryMock.mockReturnValue(createAcpSessionEntry());
+    const during: Array<string | undefined> = [];
+    // The stand-in manager calls no turn hooks, so the turn runs the ones the steer gave it, as the manager does.
+    hoisted.runTurnMock.mockImplementation(async function* (input: {
+      onTurnStart?: () => Promise<void>;
+      onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean }) => Promise<void>;
+    }) {
+      await input.onTurnStart?.();
+      during.push(readHarnessReportTurn(defaultAcpSessionKey).origin ?? "outside");
+      await input.onTurnSettled?.({ failed: false, cancelled: false });
+      yield { type: "done" };
+    });
+
+    await runDiscordAcpCommand(`/acp steer --session ${defaultAcpSessionKey} tighten logging`);
+
+    expect(during).toEqual(["outside"]);
+    expect(readHarnessReportTurn(defaultAcpSessionKey).origin).toBeUndefined();
+    resetHarnessTurnOriginsForTests();
+  });
+
   it("resolves bound Telegram topic ACP sessions for /acp steer without explicit target", async () => {
     hoisted.sessionBindingResolveByConversationMock.mockImplementation(
       (ref: { channel?: string; accountId?: string; conversationId?: string }) =>

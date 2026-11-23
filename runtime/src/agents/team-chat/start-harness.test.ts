@@ -313,7 +313,7 @@ describe("a harness start on the teammate chain (security review of lane J, M2)"
     expect(fresh.spawned[0]?.ctx.teamChatChain).toMatchObject({ hop: 1 });
   });
 
-  it("leaves a turn a harness's manager_respond woke unable to message that harness back, which bounds that loop", () => {
+  it("leaves a turn a harness's manager_respond woke unable to message that harness back, which bounds that loop", async () => {
     // `manager_respond` reaches its starter as a peer's input with no stamp of its own (`chat-send-harness.ts`), so the
     // turn it wakes is outside, and an outside turn messages no harness: that origin rule, not the chain, ends it.
     for (const fromAnotherSession of [false, true]) {
@@ -323,7 +323,7 @@ describe("a harness start on the teammate chain (security review of lane J, M2)"
         entry: { provenanceKind: "remote_peer" },
       });
       expect(
-        harnessTargetRefusal({
+        await harnessTargetRefusal({
           cfg: {},
           targetSessionKey: HARNESS_KEY,
           sender: { sessionKey: MANAGER, sandboxed: false, origin },
@@ -513,5 +513,57 @@ describe("teammate start naming a harness agent", () => {
       error: expect.stringContaining("runs on no coding harness"),
     });
     expect(spawned).toEqual([]);
+  });
+});
+
+// A start's first task carries the starting turn's scheduled jobs and its delivery judges them, so a start that
+// delivery would refuse is refused at the start (23 Nov 2026: a start of Hawk from a timer's turn).
+describe("a teammate start from a scheduled job's turn", () => {
+  const scheduled = (mayStart: boolean) => ({
+    readJob: vi.fn(async () => undefined),
+    mayStartHarness: vi.fn(async () => mayStart),
+    isSessionSandboxed: vi.fn(async () => false),
+  });
+  const fromTimer = (makers?: Record<string, { makerSessionKey: string; timer: true }>) => ({
+    agentSessionKey: MANAGER,
+    config: {},
+    operatorDeviceTurn: {
+      sessionKey: MANAGER,
+      origin: {
+        origin: "operator" as const,
+        passedOn: false,
+        scheduledJobs: ["timer-1"],
+        ...(makers ? { scheduledJobMakers: makers } : {}),
+      },
+    },
+  });
+
+  it("is refused, and nothing is spawned, when the timer is gone and carries no maker stamp", async () => {
+    const { deps } = setup({ scheduled: scheduled(true) });
+    const answer = await startHarnessTeammate(START, fromTimer(), deps);
+    expect(answer).toMatchObject({ status: "forbidden" });
+    expect(answer.error).toContain("could not be found to say who made it");
+    expect(deps.spawn).not.toHaveBeenCalled();
+  });
+
+  it("is refused when the timer's maker could not start a harness", async () => {
+    const { deps } = setup({ scheduled: scheduled(false) });
+    const answer = await startHarnessTeammate(
+      START,
+      fromTimer({ "timer-1": { makerSessionKey: "agent:helper:main", timer: true } }),
+      deps,
+    );
+    expect(answer.error).toContain("do not include coding harnesses");
+    expect(deps.spawn).not.toHaveBeenCalled();
+  });
+
+  it("goes ahead when a timer set in the operator's turn was made by a session that may start one", async () => {
+    const { deps } = setup({ scheduled: scheduled(true) });
+    const answer = await startHarnessTeammate(
+      START,
+      fromTimer({ "timer-1": { makerSessionKey: MANAGER, timer: true } }),
+      deps,
+    );
+    expect(answer).toMatchObject({ status: "accepted" });
   });
 });

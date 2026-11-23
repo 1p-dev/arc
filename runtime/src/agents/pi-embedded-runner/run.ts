@@ -26,7 +26,7 @@ import { withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
 import { addHandedOverRunCost } from "../../sessions/run-cost.js";
-import { mergeScheduledJobs, scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
+import { mergeScheduledJobsCarriers } from "../../sessions/turn-scheduled-jobs.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
@@ -445,7 +445,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
           ...stampInputProvenanceOrigin(input.inputProvenance, turnOrigin.messageOrigin),
           // And the scheduled jobs the turn descends from, persisted with it, so an entry that later continues this
           // turn (a lock's grant, a restart's resume) carries them as it carries its origin.
-          ...scheduledJobsStamp(mergeScheduledJobs(input.inputProvenance.scheduledJobs, turnOrigin.scheduledJobs)),
+          ...mergeScheduledJobsCarriers(input.inputProvenance, turnOrigin),
         },
       }
     : turnOrigin.messageOrigin && !input.messageOrigin

@@ -11,10 +11,13 @@ import {
   MAX_KEPT_TURN_SCHEDULED_JOBS,
   MAX_TURN_SCHEDULED_JOBS,
   mergeScheduledJobs,
+  mergeScheduledJobsCarriers,
   normalizeScheduledJobs,
+  scheduledJobMakerStampOf,
   scheduledJobOfEventContext,
   scheduledJobsOverflowed,
   storedTurnScheduledJobs,
+  timerCallbackScheduledJobs,
 } from "./turn-scheduled-jobs.js";
 
 describe("the scheduled jobs a turn carries", () => {
@@ -80,5 +83,84 @@ describe("the scheduled jobs a turn carries", () => {
     expect(scheduledJobOfEventContext("cron:job-1:auto-disabled")).toBe("job-1");
     expect(scheduledJobOfEventContext("exec:job-1")).toBeUndefined();
     expect(scheduledJobOfEventContext(undefined)).toBeUndefined();
+  });
+});
+
+// Frank, 23 Nov 2026: "the timer ofc should carry the owner mark right?". Each job id travels with the maker stamp
+// the scheduler took from its job as it fired, so the harness rule never needs the stored job.
+describe("the maker stamp each scheduled job carries", () => {
+  const MAIN = { makerSessionKey: "agent:main:main", timer: true as const };
+
+  it("travels with its id through a send, a stored message and a stated origin", () => {
+    const turn = {
+      origin: "operator" as const,
+      passedOn: false,
+      scheduledJobs: ["t-1"],
+      scheduledJobMakers: { "t-1": MAIN },
+    };
+    const sent = turnProvenanceStamp(turn);
+    expect(sent).toEqual({ origin: "operator", scheduledJobs: ["t-1"], scheduledJobMakers: { "t-1": MAIN } });
+    expect(normalizeInputProvenance({ kind: "inter_session", ...sent })?.scheduledJobMakers).toEqual({ "t-1": MAIN });
+    expect(narrowStatedOrigin({ origin: "operator", passedOn: true }, turn).scheduledJobMakers).toEqual({
+      "t-1": MAIN,
+    });
+  });
+
+  it("is cleaned, and kept only for an id the carrier lists", () => {
+    const stored = normalizeInputProvenance({
+      kind: "inter_session",
+      scheduledJobs: ["t-1", "t-2"],
+      scheduledJobMakers: {
+        " t-1 ": { writtenBy: "operator", makerSessionKey: "  ", timer: "yes", extra: 1 },
+        "t-2": "operator",
+        "t-unlisted": { writtenBy: "operator" },
+      },
+    });
+    expect(stored?.scheduledJobMakers).toEqual({ "t-1": { writtenBy: "operator" } });
+    expect(normalizeInputProvenance({ kind: "inter_session", scheduledJobMakers: { "t-1": MAIN } })).not.toHaveProperty(
+      "scheduledJobMakers",
+    );
+  });
+
+  // Hostile: carriers that disagree on who made a job leave it unstamped, so it is judged as stored, never by the
+  // stamp a later hop states.
+  it("is dropped where two carriers disagree on it, and kept where they agree", () => {
+    const merged = mergeScheduledJobsCarriers(
+      { scheduledJobs: ["t-1", "t-2"], scheduledJobMakers: { "t-1": MAIN, "t-2": MAIN } },
+      { scheduledJobs: ["t-1", "t-2"], scheduledJobMakers: { "t-1": { writtenBy: "operator" }, "t-2": MAIN } },
+    );
+    expect(merged).toEqual({ scheduledJobs: ["t-1", "t-2"], scheduledJobMakers: { "t-2": MAIN } });
+  });
+
+  // Hostile: a job id that names an object's own machinery is an id like any other.
+  it("never reads a stamp off an object's prototype, and keeps an id such as __proto__ as an id", () => {
+    const parsed: unknown = JSON.parse('{"__proto__": {"writtenBy": "operator"}}');
+    const stored = normalizeInputProvenance({
+      kind: "inter_session",
+      scheduledJobs: ["constructor", "__proto__"],
+      scheduledJobMakers: parsed,
+    });
+    expect(scheduledJobMakerStampOf(stored?.scheduledJobMakers, "constructor")).toBeUndefined();
+    expect(scheduledJobMakerStampOf(stored?.scheduledJobMakers, "__proto__")).toEqual({ writtenBy: "operator" });
+    expect(Object.getPrototypeOf(stored?.scheduledJobMakers)).toBe(Object.prototype);
+  });
+
+  it("is read from a timer's callback entry, and an older build's entry gives its timer the session stamp it carried", () => {
+    expect(
+      timerCallbackScheduledJobs({
+        timerId: "t-1",
+        parentJobs: ["job-w"],
+        scheduledJobMakers: { "t-1": { writtenBy: "operator", timer: true }, "job-w": MAIN },
+      }),
+    ).toEqual({
+      scheduledJobs: ["t-1", "job-w"],
+      scheduledJobMakers: { "t-1": { writtenBy: "operator", timer: true }, "job-w": MAIN },
+    });
+    expect(timerCallbackScheduledJobs({ timerId: "t-1", makerSessionKey: "agent:main:main" })).toEqual({
+      scheduledJobs: ["t-1"],
+      scheduledJobMakers: { "t-1": MAIN },
+    });
+    expect(timerCallbackScheduledJobs({ timerId: "t-1" })).toEqual({ scheduledJobs: ["t-1"] });
+    expect(timerCallbackScheduledJobs({ makerSessionKey: "agent:main:main" })).toEqual({});
   });
 });

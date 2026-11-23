@@ -62,6 +62,7 @@ import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js"
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { openTranscriptSync, refuseTranscriptLink } from "../../sessions/transcript-file.js";
+import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
 import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 import { stripInlineDirectiveTagsFromMessageForDisplay } from "../../utils/directive-tags.js";
 import {
@@ -1240,6 +1241,11 @@ export const chatHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(ErrorCodes.INVALID_REQUEST, "message origin is stamped by the runtime, not by this caller."),
       );
+      return;
+    }
+    // And so is who made the scheduled jobs it carries (`sessions/turn-scheduled-jobs.ts`).
+    if (p.systemInputProvenance?.scheduledJobMakers !== undefined) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, SCHEDULED_JOB_MAKERS_NOT_STATED));
       return;
     }
     // A CODING HARNESS, calling through `/mcp` with its API key. Its words are

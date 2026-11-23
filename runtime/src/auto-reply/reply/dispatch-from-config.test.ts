@@ -164,6 +164,16 @@ vi.mock("../../acp/runtime/session-meta.js", () => ({
 vi.mock("../../acp/runtime/registry.js", () => ({
   requireAcpRuntimeBackend: acpMocks.requireAcpRuntimeBackend,
 }));
+// Every harness session runs only through Arc's endpoint, or does not start (`acp/control-plane/harness-endpoint.ts`,
+// 720423ab96): here the endpoint's reads answer that the session routes, as the manager's own tests do, so these
+// cases keep to how an ACP turn is dispatched. The backend says it can route (`routesThroughEndpoint`, below).
+vi.mock("../../acp/control-plane/harness-endpoint.runtime.js", () => ({
+  harnessPoolRoutingAccount: async () => "routes",
+  harnessSessionWasRouted: async () => true,
+  readHarnessEndpointModels: async () => ({ main: "gpt-6", served: [] }),
+  ensureHarnessSessionKey: async () => ({ keyId: "ak_test" }),
+  endTakenHarnessSessionKey: async () => {},
+}));
 vi.mock("../../infra/outbound/session-binding-service.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../infra/outbound/session-binding-service.js")>();
   return {
@@ -250,9 +260,13 @@ function createAcpRuntimeControls() {
   };
 }
 
+/** A backend that can point a harness at Arc's endpoint, as the harness client does (`acp/harness-client/runtime.ts`). */
+const ROUTES_THROUGH_ARC = { routesThroughEndpoint: () => true } as const;
+
 function createAcpRuntime(events: Array<Record<string, unknown>>) {
   return {
     ...createAcpRuntimeControls(),
+    ...ROUTES_THROUGH_ARC,
     ensureSession: vi.fn(
       async (input: { sessionKey: string; mode: string; agent: string }) =>
         ({
@@ -1161,6 +1175,7 @@ describe("dispatchReplyFromConfig", () => {
     });
     const runtime = {
       ...createAcpRuntimeControls(),
+      ...ROUTES_THROUGH_ARC,
       ensureSession: vi.fn(
         async (input: { sessionKey: string; mode: string; agent: string }) =>
           ({

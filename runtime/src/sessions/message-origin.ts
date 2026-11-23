@@ -23,7 +23,12 @@
  * outside.
  */
 
-import { mergeScheduledJobs, scheduledJobsStamp } from "./turn-scheduled-jobs.js";
+import {
+  mergeScheduledJobsCarriers,
+  type ScheduledJobMakers,
+  type ScheduledJobsStamp,
+  scheduledJobsStamp,
+} from "./turn-scheduled-jobs.js";
 
 export const MESSAGE_ORIGINS = ["operator", "contact", "hook", "cron", "api", "remote"] as const;
 
@@ -143,19 +148,18 @@ export type TurnOrigin = {
   passedOn: boolean;
   /** The scheduled jobs the turn descends from, by id (`sessions/turn-scheduled-jobs.ts`); absent for none. */
   scheduledJobs?: readonly string[];
+  /** And by id, the maker the runtime stamped on each as it fired; absent for a job an older build carried. */
+  scheduledJobMakers?: ScheduledJobMakers;
 };
 
 /**
  * Pure. What a message one session sends another carries of the sending
- * turn: its origin and the scheduled jobs it descends from, copied, never
- * recomputed. Every send that stamps a message from its sending turn spreads
- * this, so neither is dropped on the way.
+ * turn: its origin and the scheduled jobs it descends from with their maker
+ * stamps, copied, never recomputed. Every send that stamps a message from its
+ * sending turn spreads this, so none is dropped on the way.
  */
-export function turnProvenanceStamp(turn: TurnOrigin | undefined): {
-  origin?: MessageOrigin;
-  scheduledJobs?: string[];
-} {
-  return { ...originStamp(turn?.origin), ...scheduledJobsStamp(turn?.scheduledJobs) };
+export function turnProvenanceStamp(turn: TurnOrigin | undefined): { origin?: MessageOrigin } & ScheduledJobsStamp {
+  return { ...originStamp(turn?.origin), ...scheduledJobsStamp(turn) };
 }
 
 /**
@@ -225,8 +229,8 @@ export function narrowStatedOrigin(stated: TurnOrigin, held: TurnOrigin): TurnOr
   return {
     ...originStamp(moreOutsideOrigin(stated.origin, held.origin)),
     passedOn: stated.passedOn || held.passedOn,
-    // Both lists: a job either names is one whose maker is judged.
-    ...scheduledJobsStamp(mergeScheduledJobs(stated.scheduledJobs, held.scheduledJobs)),
+    // Both lists: a job either names is one whose maker is judged, by a stamp only where both agree on it.
+    ...mergeScheduledJobsCarriers(stated, held),
   };
 }
 
