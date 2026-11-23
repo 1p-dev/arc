@@ -93,6 +93,11 @@ export async function refreshCopilotUserToken(params: {
   return {
     access,
     refresh, // secret-scan-ok: the rotated refresh token GitHub returned
-    expires: bufferedExpiry({ expiresAtMs: now + data.expires_in * 1000, now, bufferMs: COPILOT_TOKEN_EXPIRY_BUFFER_MS, failure }),
+    expires: bufferedExpiry({
+      expiresAtMs: now + data.expires_in * 1000,
+      now,
+      bufferMs: COPILOT_TOKEN_EXPIRY_BUFFER_MS,
+      failure,
+    }),
   };
 }
