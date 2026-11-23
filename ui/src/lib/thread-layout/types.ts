@@ -28,6 +28,11 @@ export type LayoutContext = {
   ownAgentId?: string | null;
   /** The turns the operator has opened, by `ThreadBlock` `turn.id`. */
   open?: ReadonlySet<string>;
+  /**
+   * Names have shown in this chat before (the caller remembers): they stay. The rows are only what the chat has loaded,
+   * and the runtime does not say who else takes part, so a name that came with an older page must not go again.
+   */
+  namesSticky?: boolean;
 };
 
 /** One row of a turn, by what it is to the turn. */
@@ -109,6 +114,8 @@ export type RowPlan = {
 export type ThreadLayout = {
   /** The mode the rows were laid out in: `show` for an exempt chat. */
   mode: TeamChatDisplayMode;
+  /** Whether names show over the operator's words and the chat's own agent's: someone else takes part, or they showed before. */
+  namesNeeded: boolean;
   blocks: ThreadBlock[];
   /** Every row that does not draw as it always did, by row id; empty in `show`. */
   plans: ReadonlyMap<string, RowPlan>;

@@ -17,6 +17,7 @@ import {
   useContext,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -118,19 +119,32 @@ export function TeamChatRunsProvider({
   }, []);
 
   // Worked out again for every change to the thread, and handed to the rows that it changes something for.
-  const views = useMemo(() => {
-    if (!MODE_RULES[mode].aggregate) return NO_VIEWS;
+  // Names that have shown over the operator's words and the agent's stay for as long as this chat is open: the thread
+  // holds only what has loaded and the runtime does not say who takes part, so they would otherwise go when the window
+  // slides past the page that showed them, and come back with it.
+  const chatKey = sessionKey ?? "";
+  const names = useRef({ chatKey, seen: false });
+  if (names.current.chatKey !== chatKey) names.current = { chatKey, seen: false };
+  const laid = useMemo(() => {
+    if (!MODE_RULES[mode].aggregate) return { views: NO_VIEWS, namesNeeded: false };
     const rows = messages.map((message, index) =>
       layoutRowOf(message, {
         latestTodoCallKey,
         isRunning: isRunningReply(message, index, messages.length, threadIsRunning, currentReplyId),
       }),
     );
-    const layout = buildThreadLayout(rows, { mode, exempt: false, ownAgentId: agentId, open });
-    return viewsOf(layout.plans, new Map(messages.map((message) => [message.id, message])));
-  }, [mode, messages, threadIsRunning, currentReplyId, latestTodoCallKey, agentId, open]);
+    const layout = buildThreadLayout(rows, { mode, exempt: false, ownAgentId: agentId, open, namesSticky: names.current.seen });
+    return {
+      views: viewsOf(layout.plans, new Map(messages.map((message) => [message.id, message]))),
+      namesNeeded: layout.namesNeeded,
+    };
+  }, [mode, messages, threadIsRunning, currentReplyId, latestTodoCallKey, agentId, open, chatKey]);
+  const { views } = laid;
   // Before paint, so a row never draws a frame of what the layout has just changed.
   useLayoutEffect(() => store.replace(views), [store, views]);
+  useLayoutEffect(() => {
+    if (laid.namesNeeded) names.current.seen = true;
+  }, [laid.namesNeeded]);
 
   const value = useMemo(() => ({ mode, offered, open, toggle, views: store }), [mode, offered, open, toggle, store]);
   return <TeamChatRunsContext.Provider value={value}>{children}</TeamChatRunsContext.Provider>;

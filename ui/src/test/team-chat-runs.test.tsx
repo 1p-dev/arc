@@ -451,6 +451,24 @@ describe("names", () => {
     }
   });
 
+  it("stay once they have shown in a chat, though the teammate's page is no longer loaded, and are decided afresh in another chat", async () => {
+    h.mode = "compact";
+    let view!: ReturnType<typeof renderChat>;
+    await act(async () => {
+      view = renderChat();
+    });
+    await screen.findByRole("button", { name: /team messages/ });
+    expect(names()).toMatchObject({ u1: "shown", a1: "shown" });
+    // The window slides past the page that held the teammate: the chat is as it was, and so are its names.
+    const later = [operator("u9", "and now?"), answer("a9", "Fine.")];
+    h.messages = later;
+    view.rerender(<Thread rows={later} />);
+    expect(names()).toEqual({ u9: "shown", a9: "shown" });
+    // Another chat starts from what it holds.
+    view.rerender(<Thread rows={later} sessionKey="agent:main:other" />);
+    await waitFor(() => expect(names()).toEqual({ u9: "left-out", a9: "left-out" }));
+  });
+
   it("all show once a teammate takes part, folded or opened, and in show", async () => {
     h.mode = "compact";
     await act(async () => {

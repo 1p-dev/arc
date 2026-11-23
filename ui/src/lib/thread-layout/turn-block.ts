@@ -70,6 +70,11 @@ export function drawTurn(
   const footer: TurnFooter | null = bearer ? sumTurnFooter(replies, bearer.id) : null;
   const team = tallyOf(id, draft, ownAgentId, open);
   const merged = replies.length > 1;
+  // The chip stands beside the footer's row, which has no footer to stand beside while the reply is only starting (its
+  // progress line is all there is, `AssistantMessage`'s `starting` branch): the line in the flow stands for the
+  // messages until it has words, and the chip, then, with its footer.
+  const starting = bearer !== undefined && bearer.isRunning === true && kindOf(bearer.id) === "steps";
+  const chipRowId = bearer && !starting ? bearer.id : undefined;
   // The chat's own agent is plain; a failed attempt is its too.
   const plain = authorId === `agent:${ownAgentId ?? ""}` || authorId.startsWith("failed:");
   const showName = namesNeeded || !plain;
@@ -85,13 +90,13 @@ export function drawTurn(
         draw: drawn ? "row" : "none",
         footer: footerKind,
         ...(bears && merged && footer ? { turn: footer } : {}),
-        ...(bears && team ? { chip: team } : {}),
+        ...(row.id === chipRowId && team ? { chip: team } : {}),
         ...(showName ? {} : { showName: false as const }),
       };
     } else {
       // A message between agents, or a row drawn as nothing, sits behind the tally while the turn is closed.
       plan = { draw: team && !open ? "none" : "row", footer: "none" };
-      if (team && !footer && row.id === team.lineRowId) plan = { ...plan, line: team };
+      if (team && !chipRowId && row.id === team.lineRowId) plan = { ...plan, line: team };
     }
     plans.set(row.id, plan);
   }

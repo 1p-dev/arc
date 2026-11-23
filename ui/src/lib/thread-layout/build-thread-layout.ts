@@ -61,13 +61,14 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
   const mode = ctx.exempt ? "show" : ctx.mode;
   const classes = rows.map((row) => classifyRow(row, ctx.ownAgentId));
   if (!MODE_RULES[mode].aggregate) {
-    return { mode, blocks: rows.map((row, index) => showBlock(row, classes[index])), plans: NO_PLANS };
+    return { mode, namesNeeded: true, blocks: rows.map((row, index) => showBlock(row, classes[index])), plans: NO_PLANS };
   }
 
   const blocks: ThreadBlock[] = [];
   const plans = new Map<string, RowPlan>();
-  // Names: counted over the whole thread, so they do not come and go as it scrolls.
-  const namesNeeded = !MODE_RULES[mode].hideObviousNames || threadHasOtherParticipant(rows, classes, ctx.ownAgentId);
+  // Names: counted over every row, so they do not come and go as the thread scrolls, and kept once they have shown.
+  const namesNeeded =
+    !MODE_RULES[mode].hideObviousNames || ctx.namesSticky === true || threadHasOtherParticipant(rows, classes, ctx.ownAgentId);
   let draft: Draft | null = null;
   const close = () => {
     if (!draft) return;
@@ -100,7 +101,7 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
     draft.exchange = nextExchange(draft.exchange, cls);
   });
   close();
-  return { mode, blocks, plans };
+  return { mode, namesNeeded, blocks, plans };
 }
 
 export function planOf(layout: ThreadLayout, rowId: string): RowPlan {

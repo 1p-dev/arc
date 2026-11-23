@@ -11,10 +11,15 @@ function custom(row: LayoutRow): Record<string, unknown> {
   return row.metadata?.custom ?? {};
 }
 
-/** A user row from someone other than the operator: a person or agent from outside this installation, a caller, a local source. */
+/**
+ * A user row from someone other than the operator: a person or agent from outside this installation, a caller, a local
+ * source, or another session of this one (a harness peer's post, a `sessions_send` with no record of its own). The
+ * older inter-session provenance also carries task completions and restarts: counting those too only shows a name where
+ * one could have been left out.
+ */
 function isOutsider(row: LayoutRow): boolean {
   const meta = custom(row);
-  return Boolean(meta.remotePeer || meta.caller || meta.localSource);
+  return Boolean(meta.remotePeer || meta.caller || meta.localSource || meta.interSession);
 }
 
 /**

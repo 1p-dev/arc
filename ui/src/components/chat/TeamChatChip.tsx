@@ -26,7 +26,7 @@ export function TeamChatChip({ tally, placement }: { tally: TeamTally; placement
       data-team-chat-run={quiet ? "hide" : "compact"}
       data-team-chat-chip={placement}
       className={cn(
-        "inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs tabular-nums transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary aria-expanded:text-foreground",
+        "inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-1.5 text-xs tabular-nums transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary aria-expanded:text-foreground",
         quiet ? "text-muted-foreground/70" : "text-muted-foreground",
       )}
     >

@@ -410,6 +410,28 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
   });
 });
 
+describe.each(["compact", "hide"] as const)("what stands for the messages while the reply that draws the footer is starting, in %s", (mode) => {
+  it("is the line in the flow, until that reply has words, and then the chip", () => {
+    const starting = [operator("u"), stepsOnly("s1"), card("t1", "incoming"), stepsOnly("r", {}, { isRunning: true })];
+    const plans = buildThreadLayout(starting, ctx(mode)).plans;
+    // The running reply draws only its progress line: no chip beside it. The line stands where the first message is.
+    expect(plans.get("r")?.chip).toBeUndefined();
+    expect(plans.get("t1")?.line).toMatchObject({ count: 1 });
+
+    const words = [...starting.slice(0, 3), reply("r", {}, { isRunning: true })];
+    const talking = buildThreadLayout(words, ctx(mode)).plans;
+    expect(talking.get("r")?.chip).toMatchObject({ count: 1 });
+    expect(talking.get("t1")?.line).toBeUndefined();
+  });
+
+  it("is the chip beside an earlier reply's footer, where one has words and a later one is starting", () => {
+    const rows = [operator("u"), reply("a1"), card("t1", "outgoing"), stepsOnly("r", {}, { isRunning: true })];
+    const plans = buildThreadLayout(rows, ctx(mode)).plans;
+    expect(plans.get("a1")?.chip).toMatchObject({ count: 1 });
+    expect(plans.get("t1")?.line).toBeUndefined();
+  });
+});
+
 describe("the modes are rows of one table", () => {
   it("says what each draws for the messages between agents and for names", () => {
     expect(MODE_RULES.show).toEqual({ aggregate: false, teamPieces: "card", tally: "none", quietTally: false, hideObviousNames: false });
@@ -465,12 +487,15 @@ describe.each(["compact", "hide"] as const)("names in %s", (mode) => {
     const person: LayoutRow = { id: "p", role: "user", content: text("hello"), metadata: { custom: { remotePeer: { author: { kind: "human", displayName: "Robin", peerId: "peer-1" } } } } };
     const caller: LayoutRow = { id: "c", role: "user", content: text("hello"), metadata: { custom: { caller: { label: "Caller" } } } };
     const source: LayoutRow = { id: "l", role: "user", content: text("hello"), metadata: { custom: { localSource: { kind: "email" } } } };
+    // Another session of this installation (a harness peer's post, a `sessions_send` with no record of its own).
+    const peer: LayoutRow = { id: "x", role: "user", content: text("from a peer"), metadata: { custom: { interSession: { sourceSessionKey: "agent:other:main" } } } };
     const others = [
       card("t1", "outgoing"),
       harnessReport("h1"),
       person,
       caller,
       source,
+      peer,
       reply("w", { agentId: "writer" }),
       reply("i", { importedFrom: { source: "chatgpt" } }),
       reply("s", { scheduledTask: { jobId: "j", jobName: "n", status: "ok" } }),
@@ -483,6 +508,14 @@ describe.each(["compact", "hide"] as const)("names in %s", (mode) => {
     const notice: LayoutRow = { id: "n", role: "user", content: text("joined"), metadata: { custom: { remotePeer: { author: { kind: "notice" } } } } };
     const rows = [operator("u"), reply("a1", { agentId: "main" }), reply("f", { failedAttempt: { reason: "error" } }), notice];
     expect(named(rows)).toMatchObject({ u: false, a1: false, f: false });
+  });
+
+  it("keeps names once they have shown in the chat (the rows are only what has loaded)", () => {
+    expect(buildThreadLayout(SOLO, ctx(mode)).namesNeeded).toBe(false);
+    const sticky = buildThreadLayout(SOLO, ctx(mode, { namesSticky: true }));
+    expect(sticky.namesNeeded).toBe(true);
+    expect(Object.values(Object.fromEntries(SOLO.map((row) => [row.id, planOf(sticky, row.id).showName !== false])))).toEqual([true, true, true, true, true]);
+    expect(buildThreadLayout([...SOLO, card("t1", "incoming")], ctx(mode)).namesNeeded).toBe(true);
   });
 
   it("keeps the name of a reply by someone other than the chat's own agent even where no one else is counted", () => {
