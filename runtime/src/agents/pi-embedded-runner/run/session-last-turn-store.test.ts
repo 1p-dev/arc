@@ -238,7 +238,13 @@ describe("the account a session moved to", () => {
     const target = store(row({ authProfileOverride: "anthropic:d2", authProfileOverrideSource: "auto" }));
 
     await persistSessionLastTurn(
-      { run: run(), sessionIdUsed: "s-1", reply: moved, authProfileId: "anthropic:d4", accountMovedFrom: "anthropic:d2" },
+      {
+        run: run(),
+        sessionIdUsed: "s-1",
+        reply: moved,
+        authProfileId: "anthropic:d4",
+        accountMovedFrom: "anthropic:d2",
+      },
       target,
     );
 
@@ -250,7 +256,13 @@ describe("the account a session moved to", () => {
     const target = store(row({ authProfileOverride: "anthropic:d2", authProfileOverrideSource: "user" }));
 
     await persistSessionLastTurn(
-      { run: run(), sessionIdUsed: "s-1", reply: moved, authProfileId: "anthropic:d4", accountMovedFrom: "anthropic:d2" },
+      {
+        run: run(),
+        sessionIdUsed: "s-1",
+        reply: moved,
+        authProfileId: "anthropic:d4",
+        accountMovedFrom: "anthropic:d2",
+      },
       target,
     );
 
@@ -261,7 +273,13 @@ describe("the account a session moved to", () => {
     const target = store(row({ authProfileOverride: "anthropic:d1", authProfileOverrideSource: "auto" }));
 
     await persistSessionLastTurn(
-      { run: run(), sessionIdUsed: "s-1", reply: moved, authProfileId: "anthropic:d4", accountMovedFrom: "anthropic:d2" },
+      {
+        run: run(),
+        sessionIdUsed: "s-1",
+        reply: moved,
+        authProfileId: "anthropic:d4",
+        accountMovedFrom: "anthropic:d2",
+      },
       target,
     );
 

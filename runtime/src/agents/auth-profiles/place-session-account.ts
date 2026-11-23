@@ -18,6 +18,7 @@ import type { UsageWindow } from "../../infra/provider-usage.types.js";
 import { readProviderPlacementProfileWithPlugin } from "../../plugins/provider-runtime.js";
 import { readStoredAccounts } from "./accounts.js";
 import { resolveAuthProfileOrder } from "./order.js";
+import { type RecentPlacements, sessionPlacements } from "./placement-recent.js";
 import {
   DEFAULT_PLACEMENT_PROFILE,
   DEFAULT_PLACEMENT_STRATEGY,
@@ -25,7 +26,6 @@ import {
   type PlacementProfile,
   type PlacementStrategy,
 } from "./placer.js";
-import { type RecentPlacements, sessionPlacements } from "./placement-recent.js";
 import type { AuthProfileStore } from "./types.js";
 import { isProfileInCooldown } from "./usage.js";
 

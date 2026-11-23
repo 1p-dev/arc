@@ -16,7 +16,12 @@ const IDS = ["anthropic:d2", "anthropic:d4", "anthropic:d1"];
 function store(over: Partial<AuthProfileStore> = {}): AuthProfileStore {
   return {
     version: 1,
-    profiles: Object.fromEntries(IDS.map((id) => [id, { type: "oauth", provider: "anthropic", access: `at-${id}`, refresh: `rt-${id}`, expires: NOW + HOUR }])),
+    profiles: Object.fromEntries(
+      IDS.map((id) => [
+        id,
+        { type: "oauth", provider: "anthropic", access: `at-${id}`, refresh: `rt-${id}`, expires: NOW + HOUR },
+      ]),
+    ),
     order: { anthropic: [...IDS] },
     ...over,
   } as AuthProfileStore;
@@ -41,7 +46,8 @@ describe("placeSessionAccount", () => {
     const placed = Array.from({ length: 6 }, () =>
       placeSessionAccount({ store: store(), provider: "anthropic", now: NOW, deps: shared }),
     );
-    expect(placed.toSorted()).toEqual([...IDS, ...IDS].toSorted());
+    const byId = (a?: string, b?: string) => (a ?? "").localeCompare(b ?? "");
+    expect(placed.toSorted(byId)).toEqual([...IDS, ...IDS].toSorted(byId));
     expect(new Set(placed.slice(0, 3)).size).toBe(3);
   });
 

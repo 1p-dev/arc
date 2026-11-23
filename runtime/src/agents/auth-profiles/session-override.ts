@@ -3,8 +3,8 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { isProfileInCooldown } from "../auth-profiles/usage.js";
-import { placeSessionAccount } from "./place-session-account.js";
 import { normalizeProviderId } from "../model-selection.js";
+import { placeSessionAccount } from "./place-session-account.js";
 
 let sessionStoreRuntimePromise: Promise<typeof import("../../config/sessions/store.runtime.js")> | undefined;
 

@@ -85,7 +85,10 @@ describe("spread", () => {
   it("lets any counted window veto: a weekly window past the stop point keeps the account out", () => {
     const chosen = placeAccount({
       strategy: "spread",
-      candidates: [candidate("a:weekly-full", { windows: windows(0, 95) }), candidate("a:ok", { windows: windows(50) })],
+      candidates: [
+        candidate("a:weekly-full", { windows: windows(0, 95) }),
+        candidate("a:ok", { windows: windows(50) }),
+      ],
     });
     expect(chosen.profileId).toBe("a:ok");
   });

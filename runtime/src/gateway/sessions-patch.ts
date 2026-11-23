@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
-import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
-import { normalizeProviderId } from "../agents/provider-id.js";
 import { autoModelUnavailable } from "../agents/auto-model/available.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
@@ -10,6 +8,7 @@ import {
   resolveAgentNotRoutablePinRefusal,
   spendAgentNotRoutablePinGrant,
 } from "../agents/model-pin-approval.js";
+import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
 import {
   type ModelPinRefusal,
   resolveAllowedModelRef,
@@ -17,6 +16,7 @@ import {
   resolveModelPinRefusal,
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
+import { normalizeProviderId } from "../agents/provider-id.js";
 import { isKnownRole } from "../agents/routing/roles.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
 import {

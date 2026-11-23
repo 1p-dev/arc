@@ -72,7 +72,10 @@ describe("a new chat's account comes from the placer", () => {
         JSON.stringify({
           version: 1,
           profiles: Object.fromEntries(
-            ids.map((id) => [id, { type: "oauth", provider: "anthropic", access: `at-${id}`, refresh: `rt-${id}`, expires }]),
+            ids.map((id) => [
+              id,
+              { type: "oauth", provider: "anthropic", access: `at-${id}`, refresh: `rt-${id}`, expires },
+            ]),
           ),
           order: { anthropic: ids },
         }),

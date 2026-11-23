@@ -752,7 +752,7 @@ export const FIELD_HELP: Record<string, string> = {
   "auth.placement.strategy":
     'Placement strategy: "spread" (default) takes the account with the most room left in its 5-hour window, weighted by its plan; "fill" takes the first account in the order; "reserve" is spread, keeping the account named in auth.placement.reserve for managers and the operator\'s chats while the others have room.',
   "auth.placement.reserve":
-    'Auth profile ID kept back under the "reserve" strategy for managers\' sessions and the operator\'s chats, while the other accounts have room.',
+    "Auth profile ID kept back under the \"reserve\" strategy for managers' sessions and the operator's chats, while the other accounts have room.",
   "auth.cooldowns":
     "Cooldown/backoff controls for temporary profile suppression after billing-related failures and retry windows. Use these to prevent rapid re-selection of profiles that are still blocked.",
   "auth.cooldowns.billingBackoffHours":

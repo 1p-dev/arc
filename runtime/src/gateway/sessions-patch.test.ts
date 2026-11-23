@@ -1043,7 +1043,13 @@ describe("an account named with the model (model@account)", () => {
   const accounts = () => ({
     version: 1,
     profiles: {
-      "anthropic:d1": { type: "oauth", provider: "anthropic", access: "at", refresh: "rt", expires: Date.now() + 3_600_000 },
+      "anthropic:d1": {
+        type: "oauth",
+        provider: "anthropic",
+        access: "at",
+        refresh: "rt",
+        expires: Date.now() + 3_600_000,
+      },
       "openai:work": { type: "api_key", provider: "openai", key: "sk-x" },
     },
   });
