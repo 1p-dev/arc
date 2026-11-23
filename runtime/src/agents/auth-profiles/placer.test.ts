@@ -1,0 +1,169 @@
+import { describe, expect, it } from "vitest";
+import type { UsageWindow } from "../../infra/provider-usage.types.js";
+import { DEFAULT_PLACEMENT_PROFILE, placeAccount, type PlacementCandidate } from "./placer.js";
+
+// The placer (account placement, part 4): one pure choice of the account a
+// session starts on. These pin its rules; the wiring is in
+// place-session-account.test.ts.
+
+const MAX = { weight: 1, stopNewAt: 90, windows: ["5h", "Week"] } as const;
+const PRO = { weight: 0.05, stopNewAt: 75, windows: ["5h", "Week"] } as const;
+
+function windows(fiveHour: number, week = 0): UsageWindow[] {
+  return [
+    { label: "5h", usedPercent: fiveHour, accountWide: true },
+    { label: "Week", usedPercent: week, accountWide: true },
+  ];
+}
+
+function candidate(profileId: string, over: Partial<PlacementCandidate> = {}): PlacementCandidate {
+  return { profileId, profile: MAX, windows: windows(0), recentPlacements: 0, ...over };
+}
+
+/** Places `count` sessions one after another, counting each placement as the live placer does. */
+function placeMany(strategy: "spread" | "fill", accounts: PlacementCandidate[], count: number): string[] {
+  const recent = new Map(accounts.map((a) => [a.profileId, a.recentPlacements]));
+  const placed: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const chosen = placeAccount({
+      strategy,
+      candidates: accounts.map((a) => ({ ...a, recentPlacements: recent.get(a.profileId) ?? 0 })),
+    }).profileId;
+    if (!chosen) {
+      throw new Error("nothing placed");
+    }
+    placed.push(chosen);
+    recent.set(chosen, (recent.get(chosen) ?? 0) + 1);
+  }
+  return placed;
+}
+
+describe("spread", () => {
+  it("lands six new sessions across three accounts, two on each", () => {
+    const placed = placeMany("spread", [candidate("a:d2"), candidate("a:d4"), candidate("a:d1")], 6);
+    expect(placed).toEqual(["a:d2", "a:d4", "a:d1", "a:d2", "a:d4", "a:d1"]);
+  });
+
+  it("picks the account with the most room left in its primary window", () => {
+    const chosen = placeAccount({
+      strategy: "spread",
+      candidates: [candidate("a:d2", { windows: windows(60) }), candidate("a:d4", { windows: windows(20) })],
+    });
+    expect(chosen.profileId).toBe("a:d4");
+  });
+
+  it("breaks a tie by the operator's order", () => {
+    const chosen = placeAccount({
+      strategy: "spread",
+      candidates: [candidate("a:second", { windows: windows(30) }), candidate("a:first", { windows: windows(30) })],
+    });
+    expect(chosen.profileId).toBe("a:second");
+  });
+
+  it("weights room by what the plan is worth: a Pro at 10% is fuller than a Max at 40%", () => {
+    const chosen = placeAccount({
+      strategy: "spread",
+      candidates: [
+        candidate("a:pro", { profile: PRO, windows: windows(10) }),
+        candidate("a:max", { profile: MAX, windows: windows(40) }),
+      ],
+    });
+    expect(chosen.profileId).toBe("a:max");
+  });
+
+  it("stops placing on a smaller plan before a larger one: at 80% the Pro is out and the Max still takes sessions", () => {
+    const pro = candidate("a:pro", { profile: { ...PRO, weight: 1 }, windows: windows(80) });
+    const max = candidate("a:max", { profile: MAX, windows: windows(85) });
+    // Same weight, so only the stop point tells them apart: the Pro is past its 75%.
+    expect(placeAccount({ strategy: "spread", candidates: [pro, max] }).profileId).toBe("a:max");
+    // Past 90% the Max stops as well.
+    const fullMax = { ...max, windows: windows(91) };
+    const fullPro = { ...pro, windows: windows(70) };
+    expect(placeAccount({ strategy: "spread", candidates: [fullMax, fullPro] }).profileId).toBe("a:pro");
+  });
+
+  it("lets any counted window veto: a weekly window past the stop point keeps the account out", () => {
+    const chosen = placeAccount({
+      strategy: "spread",
+      candidates: [candidate("a:weekly-full", { windows: windows(0, 95) }), candidate("a:ok", { windows: windows(50) })],
+    });
+    expect(chosen.profileId).toBe("a:ok");
+  });
+
+  it("still places when every account is past its stop point, on the one with the most room", () => {
+    const chosen = placeAccount({
+      strategy: "spread",
+      candidates: [candidate("a:x", { windows: windows(97) }), candidate("a:y", { windows: windows(92) })],
+    });
+    expect(chosen).toEqual({ profileId: "a:y", allPastStop: true });
+  });
+
+  it("counts recent placements the meter has not seen yet, so a burst does not pile onto one account", () => {
+    const chosen = placeAccount({
+      strategy: "spread",
+      candidates: [
+        candidate("a:emptiest", { windows: windows(10), recentPlacements: 3 }),
+        candidate("a:next", { windows: windows(20) }),
+      ],
+    });
+    expect(chosen.profileId).toBe("a:next");
+  });
+
+  it("reads an account with no snapshot as unused, and a provider with no profile on its primary window only", () => {
+    const unread = candidate("a:unread", { windows: undefined });
+    const read = candidate("a:read", { windows: windows(5) });
+    expect(placeAccount({ strategy: "spread", candidates: [read, unread] }).profileId).toBe("a:unread");
+    const noProfile = placeAccount({
+      strategy: "spread",
+      candidates: [
+        candidate("x:model-meter-full", {
+          profile: DEFAULT_PLACEMENT_PROFILE,
+          windows: [
+            { label: "5h", usedPercent: 10, accountWide: true },
+            { label: "Opus", usedPercent: 100, accountWide: false },
+          ],
+        }),
+        candidate("x:other", { profile: DEFAULT_PLACEMENT_PROFILE, windows: windows(40) }),
+      ],
+    });
+    expect(noProfile.profileId).toBe("x:model-meter-full");
+  });
+});
+
+describe("fill", () => {
+  it("keeps today's order: the first account takes every session", () => {
+    const placed = placeMany("fill", [candidate("a:d2", { windows: windows(80) }), candidate("a:d4")], 3);
+    expect(placed).toEqual(["a:d2", "a:d2", "a:d2"]);
+  });
+});
+
+describe("reserve", () => {
+  const accounts = [candidate("a:kept", { windows: windows(0) }), candidate("a:shared", { windows: windows(50) })];
+
+  it("keeps the reserved account for sessions that may use it while the others have room", () => {
+    expect(
+      placeAccount({ strategy: "reserve", candidates: accounts, reserve: { profileId: "a:kept", mayUse: false } })
+        .profileId,
+    ).toBe("a:shared");
+    expect(
+      placeAccount({ strategy: "reserve", candidates: accounts, reserve: { profileId: "a:kept", mayUse: true } })
+        .profileId,
+    ).toBe("a:kept");
+  });
+
+  it("opens the reserved account to everyone once the others are past their stop point", () => {
+    const full = [accounts[0], { ...accounts[1], windows: windows(95) }];
+    expect(
+      placeAccount({ strategy: "reserve", candidates: full, reserve: { profileId: "a:kept", mayUse: false } })
+        .profileId,
+    ).toBe("a:kept");
+  });
+
+  it("is spread when no account is reserved", () => {
+    expect(placeAccount({ strategy: "reserve", candidates: accounts }).profileId).toBe("a:kept");
+  });
+});
+
+it("places nothing when there is no account", () => {
+  expect(placeAccount({ strategy: "spread", candidates: [] })).toEqual({ profileId: undefined, allPastStop: false });
+});

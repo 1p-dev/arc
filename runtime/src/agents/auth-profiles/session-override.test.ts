@@ -59,3 +59,46 @@ describe("resolveSessionAuthProfileOverride", () => {
     });
   });
 });
+
+describe("a new chat's account comes from the placer", () => {
+  it("spreads new sessions across the accounts instead of piling them on the first", async () => {
+    await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
+      const agentDir = path.join(stateDir, "agent");
+      await fs.mkdir(agentDir, { recursive: true });
+      const ids = ["anthropic:d2", "anthropic:d4", "anthropic:d1"];
+      const expires = Date.now() + 60 * 60 * 1000;
+      await fs.writeFile(
+        path.join(agentDir, "auth-profiles.json"),
+        JSON.stringify({
+          version: 1,
+          profiles: Object.fromEntries(
+            ids.map((id) => [id, { type: "oauth", provider: "anthropic", access: `at-${id}`, refresh: `rt-${id}`, expires }]),
+          ),
+          order: { anthropic: ids },
+        }),
+        "utf-8",
+      );
+
+      const placed: Array<string | undefined> = [];
+      for (const n of [1, 2, 3]) {
+        const sessionKey = `agent:main:chat:${n}`;
+        const sessionEntry: SessionEntry = { sessionId: `s${n}`, updatedAt: Date.now() };
+        placed.push(
+          await resolveSessionAuthProfileOverride({
+            cfg: {} as PlayerOneConfig,
+            provider: "anthropic",
+            agentDir,
+            sessionEntry,
+            sessionStore: { [sessionKey]: sessionEntry },
+            sessionKey,
+            storePath: undefined,
+            isNewSession: true,
+          }),
+        );
+        expect(sessionEntry.authProfileOverrideSource).toBe("auto");
+      }
+
+      expect(new Set(placed)).toEqual(new Set(ids));
+    });
+  });
+});
