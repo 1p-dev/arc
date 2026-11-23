@@ -1037,3 +1037,47 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
     );
   });
 });
+
+describe("an account named with the model (model@account)", () => {
+  const catalogue = async () => [{ provider: "anthropic", id: "claude-sonnet-4-6", name: "sonnet" }];
+  const accounts = () => ({
+    version: 1,
+    profiles: {
+      "anthropic:d1": { type: "oauth", provider: "anthropic", access: "at", refresh: "rt", expires: Date.now() + 3_600_000 },
+      "openai:work": { type: "api_key", provider: "openai", key: "sk-x" },
+    },
+  });
+
+  test("is the session's account, named on purpose, so the placer never replaces it", async () => {
+    authStoreMock.store = accounts();
+    const entry = expectPatchOk(
+      await runPatch({
+        cfg: createAllowlistedAnthropicModelCfg(),
+        store: liveMainSession(),
+        patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-sonnet-4-6@anthropic:d1" },
+        loadGatewayModelCatalog: catalogue,
+      }),
+    );
+    expect(entry).toMatchObject({
+      providerOverride: "anthropic",
+      modelOverride: "claude-sonnet-4-6",
+      authProfileOverride: "anthropic:d1",
+      authProfileOverrideSource: "user",
+    });
+  });
+
+  test("is refused when no account of the model's provider has that id", async () => {
+    authStoreMock.store = accounts();
+    for (const named of ["anthropic:missing", "openai:work"]) {
+      expectPatchError(
+        await runPatch({
+          cfg: createAllowlistedAnthropicModelCfg(),
+          store: liveMainSession(),
+          patch: { key: MAIN_SESSION_KEY, model: `anthropic/claude-sonnet-4-6@${named}` },
+          loadGatewayModelCatalog: catalogue,
+        }),
+        `unknown account: ${named}`,
+      );
+    }
+  });
+});
