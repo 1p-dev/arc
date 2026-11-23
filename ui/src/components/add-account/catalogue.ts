@@ -57,6 +57,8 @@ export function providerChoices(rows: readonly ConnectableProvider[]): ProviderC
       description: def.description,
       logo: { providerId: def.id, ...(def.logoSrc ? { src: def.logoSrc } : {}), colorClass: def.color },
       method,
+      // A card that leads with a sign-in says so, though its key is the fallback (GitHub Copilot).
+      ...(def.deviceSignIn ? { connectLabel: CONNECT_METHOD_LABELS["sign-in"] } : {}),
       serves,
       ...(preview?.phrase ? { phrase: preview.phrase } : {}),
       groups: groupsServing(serves),

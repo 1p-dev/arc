@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { providerChoices, connectedByChoice, type ProviderChoice } from "@/components/add-account/catalogue";
+import { connectedByChoice, connectLabelOf, providerChoices, type ProviderChoice } from "@/components/add-account/catalogue";
 import { arrangeChoices, groupCounts, matchesQuery, offeredGroups } from "@/components/add-account/choose";
 import type { ListedKind } from "@/gateway/kindLists";
 import {
@@ -175,5 +175,27 @@ describe("the cards, from the connectable list", () => {
     expect(counts.get("claude-code")).toBe(1);
     expect(counts.get("anthropic-api")).toBe(1);
     expect(counts.get("openai-api")).toBe(2);
+  });
+  // Operator, 2026-11-23: GitHub Copilot's card leads with Sign in with GitHub, so its card says Sign in, though its
+  // key (a GitHub token) still connects it and its kinds are read from the key's answer.
+  it("say Sign in on GitHub Copilot's card, which leads with its GitHub sign-in", () => {
+    const card = {
+      auth: "api_key",
+      description: "Copilot through your GitHub account",
+      keyPlaceholder: "github_pat_...",
+      keyHelp: { url: "https://github.com/settings/personal-access-tokens/new", linkText: "Make a token" },
+    };
+    const rows = parseConnectableProviders({
+      providers: [
+        { id: "github-copilot", label: "GitHub Copilot", card, newAccount: { key: { serves: ["chat"], phrase: "in_your_plan" } } },
+        { id: "acme", label: "Acme", card, newAccount: { key: { serves: ["chat"], phrase: "pay_per_use" } } },
+      ],
+    });
+    const byId = new Map(providerChoices(rows).map((entry) => [entry.id, entry]));
+    const copilot = byId.get("github-copilot");
+    expect(copilot).toMatchObject({ method: "key", serves: ["chat"], groups: ["chat"] });
+    expect(copilot && connectLabelOf(copilot)).toBe("Sign in");
+    const acme = byId.get("acme");
+    expect(acme && connectLabelOf(acme)).toBe("API key");
   });
 });

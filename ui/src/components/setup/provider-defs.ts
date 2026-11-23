@@ -1,3 +1,4 @@
+import { GITHUB_SIGN_IN_PROVIDER } from "@/lib/github-device-sign-in";
 import { providerDataTermsId } from "@/lib/provider-data-terms";
 import type { ProviderPageLinks } from "@/lib/provider-links";
 import {
@@ -66,6 +67,9 @@ export interface ProviderDef {
   /** A generic card (C3): built from the provider's `providers.available` row,
    *  not written in this file. See genericProviderDefs. */
   generic?: true;
+  /** The provider signs in with GitHub's device flow (GitHub Copilot): its
+   *  connect step leads with Sign in with GitHub, and its key is the fallback. */
+  deviceSignIn?: true;
   /** The catalogue's account notes. A generic card carries its own; a
    *  hand-written card reads them by the id it connects as. */
   account?: ProviderAccountNotes;
@@ -340,6 +344,7 @@ export function genericProviderDefs(rows: readonly ConnectableProvider[]): Provi
         // nothing from; like the agent's providers tool, tag it with the id.
         connect: { type: row.id },
         generic: true,
+        ...(row.id === GITHUB_SIGN_IN_PROVIDER ? { deviceSignIn: true as const } : {}),
         ...(row.account ? { account: row.account } : {}),
         ...(row.links ? { links: row.links } : {}),
         ...(card.docsUrl ? { docsUrl: card.docsUrl } : {}),

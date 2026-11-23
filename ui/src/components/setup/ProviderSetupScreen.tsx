@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ExternalLink, Eye, EyeOff, Loader2, X, Zap } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, Eye, EyeOff, Loader2, X, Zap } from "lucide-react";
 import { ConnectAside } from "@/components/add-account/ConnectAside";
 import { CUSTOM_CHOICE_ID } from "@/components/add-account/catalogue";
 import { STEP_COLUMNS } from "@/components/add-account/frame";
@@ -267,6 +267,9 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const [oauthFlowType, setOauthFlowType] = useState<"redirect" | "code">("redirect");
   // GitHub Copilot's "Sign in with GitHub" (GitHub's device flow), while its code waits to be entered.
   const [deviceSignIn, setDeviceSignIn] = useState<DeviceSignIn | null>(null);
+  // A sign-in card's token form, folded under "Use a token instead" until asked for.
+  const [tokenFormOpen, setTokenFormOpen] = useState(false);
+  const tokenFormId = useId();
   const [callbackUrl, setCallbackUrl] = useState("");
   const [showRedirectWarning, setShowRedirectWarning] = useState(false);
   const [redirectWarningPhase, setRedirectWarningPhase] = useState<"words" | "buttons" | "explain" | null>(null);
@@ -400,6 +403,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     setOauthAuthUrl(null);
     setOauthSessionId(null);
     setDeviceSignIn(null);
+    setTokenFormOpen(false);
     if (provider.auth === "cli-only") {
       setPhase("cli-instructions");
     } else if (provider.auth === "paste-token") {
@@ -1111,7 +1115,9 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       </>
     );
   } else if (phase === "enter-key" && selected) {
-    form = (
+    // The key's field, its help and its questions: the whole form for a key card, and the fallback under a sign-in.
+    const keyLabel = selected.deviceSignIn ? "GitHub token" : "API key";
+    const keyFields = (
       <>
         {selected.apiKeyWarning && (
           <Notice tone="warning" accent>
@@ -1158,7 +1164,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
           </fieldset>
         )}
 
-        <Field label="API key" hint="Sent directly to the encrypted vault. Provider setup receives only a reference.">
+        <Field label={keyLabel} hint="Sent directly to the encrypted vault. Provider setup receives only a reference.">
           <div className="relative">
             <input
               type={showKey ? "text" : "password"}
@@ -1166,8 +1172,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
               disabled={projectGuard.disabled}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder={selected.placeholder || "Paste your API key"}
-              autoFocus
-              aria-label="API key"
+              autoFocus={!selected.deviceSignIn}
+              aria-label={keyLabel}
               className={inputCls + " pr-10 font-mono"}
               onKeyDown={(e) => { if (e.key === "Enter" && canSaveKey) void handleSaveKey(); }}
             />
@@ -1188,28 +1194,60 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
             <Switch id={planSwitchId} checked={onPlan} disabled={projectGuard.disabled} onCheckedChange={setOnPlan} />
           </div>
         )}
-
+      </>
+    );
+    form = selected.deviceSignIn ? (
+      // GitHub Copilot leads with its sign-in, as VS Code, JetBrains and GitHub's own CLI do: a primary Sign in with
+      // GitHub, and a token behind "Use a token instead" (operator, 2026-11-23: the sign-in was hard to find).
+      <>
+        {notice && (
+          <Notice role="status" tone="danger" accent>
+            <NoticeText>{notice}</NoticeText>
+          </Notice>
+        )}
+        <p className="text-sm leading-relaxed text-muted-foreground" data-github-sign-in-lead>
+          Sign in with the GitHub account whose Copilot you want to use. Arc shows a code; you enter it on GitHub and
+          approve Arc.
+        </p>
+        {dataTerms(selected.name, selected.judgement)}
+        {primaryAction("Sign in with GitHub", () => void startGitHubSignIn(), dataTermsConfirmed)}
+        <div className="space-y-4 border-t border-border pt-4" data-github-token-fallback>
+          <button
+            type="button"
+            aria-expanded={tokenFormOpen}
+            aria-controls={tokenFormId}
+            onClick={() => setTokenFormOpen((open) => !open)}
+            className="inline-flex items-center gap-1 rounded-md text-sm font-medium text-foreground underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
+          >
+            Use a token instead
+            <ChevronDown
+              aria-hidden="true"
+              className={cn("h-4 w-4 transition-transform motion-reduce:transition-none", tokenFormOpen && "rotate-180")}
+            />
+          </button>
+          {tokenFormOpen && (
+            <div id={tokenFormId} className="space-y-4">
+              {keyFields}
+              <ProjectActionGuardTooltip reason={projectGuard.reason} className="block w-full sm:w-auto">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handleSaveKey()}
+                  disabled={projectGuard.disabled || !canSaveKey}
+                  className="w-full sm:w-auto [@media(pointer:coarse)]:min-h-11"
+                >
+                  Save token
+                </Button>
+              </ProjectActionGuardTooltip>
+            </div>
+          )}
+        </div>
+      </>
+    ) : (
+      <>
+        {keyFields}
         {dataTerms(selected.name, selected.judgement)}
         {primaryAction("Save provider", () => void handleSaveKey(), canSaveKey)}
-        {catalogueIdOf(selected) === GITHUB_SIGN_IN_PROVIDER && (
-          <div className="space-y-2 border-t border-border pt-4" data-github-sign-in-choice>
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              Or sign in with GitHub instead of making a token: Arc shows a code, you enter it on GitHub and approve
-              Arc.
-            </p>
-            <ProjectActionGuardTooltip reason={projectGuard.reason} className="block w-full sm:w-auto">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void startGitHubSignIn()}
-                disabled={projectGuard.disabled || !dataTermsConfirmed}
-                className="w-full sm:w-auto [@media(pointer:coarse)]:min-h-11"
-              >
-                Sign in with GitHub
-              </Button>
-            </ProjectActionGuardTooltip>
-          </div>
-        )}
       </>
     );
   } else if (phase === "device-flow" && selected && deviceSignIn) {

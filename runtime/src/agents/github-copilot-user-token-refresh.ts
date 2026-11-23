@@ -11,7 +11,7 @@ import {
   requireHeaderSafeRefreshToken,
 } from "./oauth-refresh-exchange.js";
 import { COPILOT_OAUTH_CLIENT_ID, isHeaderSafeToken } from "./providers/github-copilot-api.js";
-import { GITHUB_OAUTH_TOKEN_URL } from "./providers/github-copilot-device-flow.js";
+import { COPILOT_TOKEN_EXPIRY_BUFFER_MS, GITHUB_OAUTH_TOKEN_URL } from "./providers/github-copilot-device-flow.js";
 
 /**
  * Refresh a GitHub Copilot sign-in made with Arc's OAuth App ("Sign in with GitHub",
@@ -24,7 +24,6 @@ import { GITHUB_OAUTH_TOKEN_URL } from "./providers/github-copilot-device-flow.j
  */
 
 const LABEL = "GitHub Copilot";
-const EXPIRES_BUFFER_MS = 5 * 60 * 1000;
 /** GitHub's code for a refresh token it will not take, read as OAuth's own. */
 const GITHUB_DEAD_REFRESH_CODES: ReadonlySet<string> = new Set(["bad_refresh_token", "invalid_grant"]);
 
@@ -94,6 +93,11 @@ export async function refreshCopilotUserToken(params: {
   return {
     access,
     refresh, // secret-scan-ok: the rotated refresh token GitHub returned
-    expires: bufferedExpiry({ expiresAtMs: now + data.expires_in * 1000, now, bufferMs: EXPIRES_BUFFER_MS, failure }),
+    expires: bufferedExpiry({
+      expiresAtMs: now + data.expires_in * 1000,
+      now,
+      bufferMs: COPILOT_TOKEN_EXPIRY_BUFFER_MS,
+      failure,
+    }),
   };
 }
