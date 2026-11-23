@@ -35,6 +35,7 @@ import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { hasToolCall } from "../utils/transcript-tools.js";
 import { readAudioSaySpokenText } from "../voice/audio-say-spoken.js";
 import { stripEnvelope } from "./chat-sanitize.js";
+import { transcriptCandidateOnDisk } from "./session-archive.fs.js";
 import type { SessionPreviewItem } from "./session-utils.types.js";
 
 type SessionTitleFields = {
@@ -623,7 +624,7 @@ export function archiveSessionTranscripts(opts: {
     opts.sessionFile,
     opts.agentId,
   )) {
-    const candidatePath = canonicalizePathForComparison(candidate);
+    const candidatePath = transcriptCandidateOnDisk(candidate);
     if (storeDir) {
       // `storeDir` is the configured store's directory; the candidates include
       // resolver-derived ones (`<configHome>/sessions`, the agent transcripts
@@ -662,7 +663,7 @@ export function restoreDeletedSessionTranscript(opts: {
     opts.sessionFile,
     opts.agentId,
   )) {
-    const candidatePath = canonicalizePathForComparison(candidate);
+    const candidatePath = transcriptCandidateOnDisk(candidate);
     if (fs.existsSync(candidatePath)) {
       return undefined;
     }
@@ -763,7 +764,7 @@ export function listSessionTranscriptVariants(opts: {
     opts.sessionFile,
     opts.agentId,
   )) {
-    const candidatePath = canonicalizePathForComparison(candidate);
+    const candidatePath = transcriptCandidateOnDisk(candidate);
     const directory = path.dirname(candidatePath);
     const baseName = path.basename(candidatePath);
     let entries: fs.Dirent[];
@@ -780,7 +781,9 @@ export function listSessionTranscriptVariants(opts: {
         entry.name === baseName ||
         entry.name.startsWith(`${baseName}.deleted.`) ||
         entry.name.startsWith(`${baseName}.reset.`);
-      if (!isMatch || !entry.isFile()) {
+      // A link in a variant's place is the variant's entry: it goes as a link (`unlinkSync` never follows), and the
+      // Trash proof, which counts links, then finds nothing left.
+      if (!isMatch || !(entry.isFile() || entry.isSymbolicLink())) {
         continue;
       }
       const filePath = path.resolve(directory, entry.name);

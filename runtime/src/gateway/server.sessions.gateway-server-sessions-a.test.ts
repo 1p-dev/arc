@@ -10,6 +10,7 @@ import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
+import { sessionIndexOnMessage } from "../chat-catalog/session-index.js";
 import {
   deleteChats,
   getChat,
@@ -17,7 +18,12 @@ import {
   recordExternalUserActivity,
   transitionChatSessionIdentity,
 } from "../chat-catalog/store.js";
-import { createSessionTranscriptHeader, loadSessionStore, SessionStore } from "../config/sessions.js";
+import {
+  createSessionTranscriptHeader,
+  loadSessionStore,
+  SessionStore,
+  type SessionEntry,
+} from "../config/sessions.js";
 import { SPAWN_TITLE_SOURCE } from "../sessions/spawn-chat-identity.js";
 import { deleteTrashItems, getTrashItem, putTrashItem } from "../trash/store.js";
 import { captureChatTrashProof } from "./chat-trash-proof.js";
@@ -2405,6 +2411,200 @@ describe("gateway server sessions", () => {
       deleteTrashItems("chat", [sessionKey, orphanKey]);
       deleteChats([sessionKey, orphanKey]);
     }
+  });
+
+  // #167: harness chats moved to Trash on a test instance (a Codex and a Gemini CLI chat) were refused by trash.purge
+  // with "Some captured transcript data could not be proven absent". The purge was called without the step before it:
+  // the Trash page deletes each chat's transcripts with sessions.delete first, and trash.purge then proves them gone.
+  // These chats are shaped as harness chats are there: the store entry carries the `acp` record, and the catalogue
+  // row counts the messages but names no generation.
+  describe("a harness chat in Trash, deleted for good (#167)", () => {
+    const HARNESS_ACP = {
+      backend: "acpx",
+      agent: "codex",
+      runtimeSessionName: "codex-167",
+      mode: "persistent",
+      state: "idle",
+    } as const;
+
+    function transcriptLines(sessionId: string, reply: string): string {
+      return [
+        JSON.stringify({ type: "session", version: 1, id: sessionId, timestamp: "2026-11-22T14:00:00.000Z" }),
+        JSON.stringify({ role: "user", content: "Reply with the word ready." }),
+        JSON.stringify({ role: "assistant", content: reply }),
+        "",
+      ].join("\n");
+    }
+
+    /** Harness chats of the Codex agent, each with its transcript, store entry and catalogue row. */
+    async function seedHarnessChats(chats: Array<{ key: string; sessionId: string }>) {
+      const { dir } = await createSessionStoreDir();
+      registerSessionCreateAgent("codex");
+      const transcripts: Record<string, string> = {};
+      const entries: Record<string, Partial<SessionEntry>> = {};
+      for (const chat of chats) {
+        transcripts[chat.key] = path.join(dir, `${chat.sessionId}.jsonl`);
+        await fs.writeFile(transcripts[chat.key], transcriptLines(chat.sessionId, "ready"), "utf-8");
+        entries[chat.key] = {
+          sessionId: chat.sessionId,
+          updatedAt: Date.now(),
+          acp: { ...HARNESS_ACP, lastActivityAt: Date.now() },
+        };
+      }
+      await writeSessionStore({ agentId: "codex", entries });
+      for (const chat of chats) {
+        sessionIndexOnMessage({
+          sessionKey: chat.key,
+          text: "Reply with the word ready.",
+          role: "user",
+          agentId: "codex",
+        });
+        sessionIndexOnMessage({ sessionKey: chat.key, text: "ready", role: "assistant", agentId: "codex" });
+      }
+      return { dir, transcripts };
+    }
+
+    const exists = async (file: string) =>
+      await fs.lstat(file).then(
+        () => true,
+        () => false,
+      );
+
+    const A = {
+      key: "agent:codex:acp:167a0000-0000-4000-8000-000000000167",
+      sessionId: "167b0000-0000-4000-8000-000000000167",
+    };
+    const B = {
+      key: "agent:codex:acp:167c0000-0000-4000-8000-000000000167",
+      sessionId: "167d0000-0000-4000-8000-000000000167",
+    };
+
+    async function deleteTranscripts(ws: WebSocket, chat: { key: string; sessionId: string }) {
+      return await rpcReq<{ purgeOutcome?: string; purgeVerified?: boolean }>(ws, "sessions.delete", {
+        key: chat.key,
+        sessionId: chat.sessionId,
+        purgeTranscript: true,
+        trashEntityType: "chat",
+      });
+    }
+
+    async function purge(ws: WebSocket, key: string) {
+      return await rpcReq<{ purged?: boolean }>(ws, "trash.purge", { type: "chat", key, verifiedSessionKeys: [key] });
+    }
+
+    test("goes the way the Trash page does it, and nothing of another harness chat goes with it", async () => {
+      const { transcripts } = await seedHarnessChats([A, B]);
+      const { ws } = await openClient();
+      try {
+        const moved = await rpcReq(ws, "trash.move", { type: "chat", key: A.key, sessionId: A.sessionId });
+        expect(moved.ok, JSON.stringify(moved.error ?? moved.payload)).toBe(true);
+
+        const deleted = await deleteTranscripts(ws, A);
+        expect(deleted.ok, JSON.stringify(deleted.error ?? deleted.payload)).toBe(true);
+        expect(deleted.payload).toMatchObject({ purgeOutcome: "deleted", purgeVerified: true });
+        expect(await exists(transcripts[A.key])).toBe(false);
+
+        const purged = await purge(ws, A.key);
+        expect(purged.ok, JSON.stringify(purged.error ?? purged.payload)).toBe(true);
+        expect(purged.payload).toMatchObject({ purged: true });
+        expect(getTrashItem("chat", A.key)).toBeNull();
+        expect(getChat(A.key)).toBeNull();
+
+        // The other harness chat of the same agent: its transcript, store entry and row stay.
+        expect(await fs.readFile(transcripts[B.key], "utf-8")).toContain(B.sessionId);
+        expect(SessionStore.get(testState.sessionStorePath ?? "", B.key)?.sessionId).toBe(B.sessionId);
+        expect(getChat(B.key)).not.toBeNull();
+      } finally {
+        ws.close();
+        deleteTrashItems("chat", [A.key, B.key]);
+        deleteChats([A.key, B.key]);
+      }
+    });
+
+    test("refused before its transcripts are deleted, the purge names the chat and the step, and keeps everything", async () => {
+      const { transcripts } = await seedHarnessChats([A]);
+      const { ws } = await openClient();
+      try {
+        expect((await rpcReq(ws, "trash.move", { type: "chat", key: A.key, sessionId: A.sessionId })).ok).toBe(true);
+
+        const refused = await purge(ws, A.key);
+        expect(refused.ok).toBe(false);
+        // trash.* answers a refusal as its payload: the code and the sentence.
+        const said = (refused.payload ?? {}) as { error?: string; message?: string };
+        expect(said.error).toBe("trash_chat_purge_unverified");
+        expect(said.message).toContain("could not be proven absent");
+        expect(said.message).toContain(`The transcript of ${A.key} is still there`);
+        expect(said.message).toContain("purgeTranscript: true");
+        expect(getTrashItem("chat", A.key)).not.toBeNull();
+        expect(await exists(transcripts[A.key])).toBe(true);
+
+        // The step it names, then the purge again: gone.
+        expect((await deleteTranscripts(ws, A)).ok).toBe(true);
+        expect((await purge(ws, A.key)).ok).toBe(true);
+      } finally {
+        ws.close();
+        deleteTrashItems("chat", [A.key]);
+        deleteChats([A.key]);
+      }
+    });
+
+    test("removes a link swapped in for its transcript as a link, never the file it points to", async () => {
+      const { dir, transcripts } = await seedHarnessChats([A]);
+      const outside = await fs.mkdtemp(path.join(os.tmpdir(), "harness-167-outside-"));
+      const precious = path.join(outside, `${A.sessionId}.jsonl`);
+      // Another file that reads as the same generation, out of the sessions folder.
+      await fs.writeFile(precious, transcriptLines(A.sessionId, "keep me"), "utf-8");
+      const { ws } = await openClient();
+      try {
+        expect((await rpcReq(ws, "trash.move", { type: "chat", key: A.key, sessionId: A.sessionId })).ok).toBe(true);
+        await fs.rm(transcripts[A.key]);
+        await fs.symlink(precious, transcripts[A.key]);
+
+        const deleted = await deleteTranscripts(ws, A);
+        expect(deleted.ok, JSON.stringify(deleted.error ?? deleted.payload)).toBe(true);
+        // The link went, as a link; the file it pointed to, out of the sessions folder, stays.
+        expect(await fs.readFile(precious, "utf-8")).toContain("keep me");
+        expect((await fs.readdir(dir)).filter((name) => name.startsWith(A.sessionId))).toEqual([]);
+        // And the Trash record goes: nothing of the chat is left in its folder.
+        expect((await purge(ws, A.key)).ok).toBe(true);
+        expect(await fs.readFile(precious, "utf-8")).toContain("keep me");
+      } finally {
+        ws.close();
+        deleteTrashItems("chat", [A.key]);
+        deleteChats([A.key]);
+        await fs.rm(outside, { recursive: true, force: true });
+      }
+    });
+
+    test("is refused while the chat is still running into the same generation, and the Trash record stays", async () => {
+      const { transcripts } = await seedHarnessChats([A]);
+      const { ws } = await openClient();
+      try {
+        expect((await rpcReq(ws, "trash.move", { type: "chat", key: A.key, sessionId: A.sessionId })).ok).toBe(true);
+        expect((await deleteTranscripts(ws, A)).ok).toBe(true);
+        // A turn still running writes its session back: its store entry and transcript, the same generation.
+        await writeSessionStore({
+          agentId: "codex",
+          entries: {
+            [A.key]: {
+              sessionId: A.sessionId,
+              updatedAt: Date.now(),
+              acp: { ...HARNESS_ACP, lastActivityAt: Date.now() },
+            },
+          },
+        });
+        await fs.writeFile(transcripts[A.key], transcriptLines(A.sessionId, "still going"), "utf-8");
+
+        const refused = await purge(ws, A.key);
+        expect(refused.ok).toBe(false);
+        expect(getTrashItem("chat", A.key)).not.toBeNull();
+        expect(await fs.readFile(transcripts[A.key], "utf-8")).toContain("still going");
+      } finally {
+        ws.close();
+        deleteTrashItems("chat", [A.key]);
+        deleteChats([A.key]);
+      }
+    });
   });
 
   test("sessions.delete force-purges an old Trash generation without deleting a newer chat", async () => {
