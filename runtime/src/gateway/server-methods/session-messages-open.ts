@@ -120,9 +120,7 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
     } catch (error) {
       // History and the live subscription are sufficient to open the chat, but
       // the page then has no pin, effort or run state from this open, so say so.
-      log.warn(
-        `evt=chat-open-activity-unavailable session=${canonicalKey} error=${formatErrorMessage(error)}`,
-      );
+      log.warn(`evt=chat-open-activity-unavailable session=${canonicalKey} error=${formatErrorMessage(error)}`);
     }
 
     const history = historyResult.payload;

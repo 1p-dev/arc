@@ -116,7 +116,10 @@ describe("an agent's compaction settings write keeps the operator's model pin", 
 
     // The page learns of the write from this broadcast and re-reads the pin.
     expect(broadcasts).toEqual([
-      expect.objectContaining({ event: "sessions.changed", payload: expect.objectContaining({ sessionKey: KEY, reason: "patch" }) }),
+      expect.objectContaining({
+        event: "sessions.changed",
+        payload: expect.objectContaining({ sessionKey: KEY, reason: "patch" }),
+      }),
     ]);
 
     const activity = await resolveChatActivitySnapshot(KEY, ctx);
