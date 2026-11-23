@@ -57,7 +57,10 @@ const t0 = Date.now() - 5 * 60_000;
 let seq = 0;
 /** The reply's usage: what one model call of it cost, so a turn's sum is the sum of its replies'. */
 const usage = (input: number, output: number, cacheRead: number) => ({ input, output, cacheRead, cacheWrite: 120, calls: 1, last: { input, cacheRead } });
-/** The transcript's own coordinates; the reply to a message between agents is a turn of its own, as the runtime numbers it. */
+/**
+ * The transcript's own coordinates. The reply to a message that came back from a teammate is a turn of its own, as the
+ * runtime may number it: a reply before the message is in the turn of what the agent sent.
+ */
 const meta = (id: string, turnNo: number, extra: Record<string, unknown> = {}) => {
   seq += 1;
   return { custom: { transcriptSeqs: [seq], entryLocators: [{ entryId: `entry-${id}`, turnNo }], ...extra } };
@@ -92,7 +95,7 @@ const received = (i: number, turnNo: number, id: string, text: string): ThreadMe
 
 const ASK = { id: "u1", role: "user" as const, content: [{ type: "text" as const, text: "Ask the reviewer to check the branch, then summarise." }], createdAt: at(0), metadata: meta("u1", 1) };
 const TEAMMATE = assistant(2, 1, "a2", [{ type: "tool-call", toolCallId: "a2-tm", toolName: "teammate", args: { to: "reviewer", message: "Please review branch X" }, argsText: "{}", result: "sent" }], usage(300, 40, 9_000));
-const ANSWER = assistant(8, 4, "a5", [{ type: "text", text: "Reviewer approved with two nits; summary: the branch is sound, the two nits are a missing null check in the loader and a stale comment, and it merges once they are fixed." }], usage(500, 130, 21_000));
+const ANSWER = assistant(8, 2, "a5", [{ type: "text", text: "Reviewer approved with two nits; summary: the branch is sound, the two nits are a missing null check in the loader and a stale comment, and it merges once they are fixed." }], usage(500, 130, 21_000));
 const thread = params.get("thread") ?? "steps";
 const MESSAGES: ThreadMessageLike[] =
   thread === "solo"
@@ -115,10 +118,10 @@ const MESSAGES: ThreadMessageLike[] =
         assistant(1, 1, "a1", loadStep("a1"), usage(380, 45, 11_000)),
         TEAMMATE,
         sent(3, 1, "c1", "Please review branch X"),
-        assistant(4, 2, "a3", loadStep("a3"), usage(350, 40, 14_000)),
+        assistant(4, 1, "a3", loadStep("a3"), usage(350, 40, 14_000)),
         received(5, 2, "c2", "Looks good, two nits."),
-        assistant(6, 3, "a4", loadStep("a4"), usage(360, 42, 17_000)),
-        sent(7, 3, "c3", "Thanks, merging after nits."),
+        assistant(6, 2, "a4", loadStep("a4"), usage(360, 42, 17_000)),
+        sent(7, 2, "c3", "Thanks, merging after nits."),
         ANSWER,
       ];
 
