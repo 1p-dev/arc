@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
+import { PanZoomControls } from "@/components/PanZoomControls";
+import { usePanZoom } from "@/components/usePanZoom";
 import { cn } from "@/lib/utils";
 
 /** A scroll range smaller than this is not worth moving: the content barely
@@ -44,6 +46,16 @@ export type PanViewportProps = {
    * that scrolls, where a grab would trap the page under the finger.
    */
   nativeTouch?: boolean;
+  /**
+   * Makes it a map that zooms: the wheel zooms at the cursor (and the page does not scroll under it), two fingers pinch,
+   * and +, − and fit controls sit in its corner. The zoom is `pan-zoom.ts`'s, the flow canvas's bounds and arithmetic.
+   * Off, the wheel scrolls it, as the helpers map and the team tree have it. On, a finger pans it rather than scrolling
+   * the page past it, since two fingers are the pinch (`nativeTouch` is ignored). Its content is laid out at its own
+   * natural size, unwrapped by the viewport's width, and drawn scaled.
+   */
+  zoom?: boolean;
+  /** With `zoom`: false leaves the corner controls to the caller. */
+  zoomControls?: boolean;
 } & { [data: `data-${string}`]: string | undefined };
 
 /**
@@ -101,10 +113,14 @@ export function PanViewport({
   focus,
   focusKey,
   frozen = false,
-  nativeTouch = false,
+  nativeTouch: nativeTouchProp = false,
+  zoom = false,
+  zoomControls = true,
   ...data
 }: PanViewportProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const nativeTouch = nativeTouchProp && !zoom;
+  const panZoom = usePanZoom(viewportRef, zoom);
   // The latest finder, read when a centring is due: a new function each
   // render is not a reason to centre again.
   const focusRef = useRef(focus);
@@ -127,6 +143,11 @@ export function PanViewport({
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     if (nativeTouch && event.pointerType === "touch") return;
+    // The second finger is a pinch: the first one's pan lets go.
+    if (panZoom.pointerDown(event)) {
+      endGrab();
+      return;
+    }
     if ((event.target as Element).closest("button, a")) return;
     window.getSelection()?.removeAllRanges();
     const viewport = event.currentTarget;
@@ -141,6 +162,7 @@ export function PanViewport({
     setGrabbing(true);
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (panZoom.pointerMove(event)) return;
     const grab = grabRef.current;
     if (!grab || grab.pointerId !== event.pointerId) return;
     // A move with no button down is a release this window never saw: past
@@ -155,6 +177,7 @@ export function PanViewport({
     event.currentTarget.scrollTop = grab.top - (event.clientY - grab.startY);
   };
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    panZoom.pointerUp(event);
     const grab = grabRef.current;
     if (!grab || grab.pointerId !== event.pointerId) return;
     endGrab();
@@ -195,15 +218,35 @@ export function PanViewport({
           "scrollbar-none relative select-none",
           nativeTouch ? "touch-manipulation" : "touch-none",
           frozen ? "overflow-hidden" : "overflow-auto",
+          // The zoom sizer centres itself by auto margins while it is smaller than the box, which needs a flex box.
+          zoom && "flex",
           grabbing ? "cursor-grabbing" : "cursor-grab",
           viewportClassName,
         )}
         style={viewportStyle}
       >
-        {children}
+        {zoom ? (
+          <div ref={panZoom.sizerRef} className="relative m-auto shrink-0">
+            <div ref={panZoom.layerRef} className="absolute left-0 top-0 w-max origin-top-left">
+              {children}
+            </div>
+          </div>
+        ) : (
+          children
+        )}
       </div>
       <OverlayScrollbar scrollRef={viewportRef} axis="y" />
       <OverlayScrollbar scrollRef={viewportRef} axis="x" />
+      {zoom && zoomControls ? (
+        <PanZoomControls
+          level={panZoom.level}
+          min={panZoom.min}
+          max={panZoom.max}
+          onZoomIn={panZoom.zoomIn}
+          onZoomOut={panZoom.zoomOut}
+          onFit={panZoom.fit}
+        />
+      ) : null}
     </div>
   );
 }

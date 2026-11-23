@@ -1,0 +1,146 @@
+/** @vitest-environment jsdom */
+
+/**
+ * The zoom of a `PanViewport` that opts in (Frank, 23 November: "dragged and wheel-zoomed like our other maps"): the wheel
+ * zooms at the cursor and the page does not scroll under it, the corner buttons zoom and fit, and the bounds are the flow
+ * canvas's. jsdom has no layout, so the boxes are stubbed here; the real thing, with a pinch, a drag and Full page, is
+ * driven in a browser: `ui/e2e/org-chart-zoom.spec.ts`.
+ */
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { PanViewport } from "@/components/PanViewport";
+
+afterEach(() => vi.restoreAllMocks());
+
+/** The viewport's box and the picture's natural size, which jsdom reports as zero. */
+function stubBoxes({ view = [1000, 500], picture = [2000, 400] }: { view?: [number, number]; picture?: [number, number] } = {}) {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(view[0]);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(view[1]);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(picture[0]);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(picture[1]);
+}
+
+function board(zoom: boolean, extra: { scrollLeft?: number; scrollTop?: number; nativeTouch?: boolean } = {}) {
+  const view = render(
+    <PanViewport data-testid="board" zoom={zoom} nativeTouch={extra.nativeTouch}>
+      <div>the picture</div>
+    </PanViewport>,
+  );
+  const el = view.getByTestId("board");
+  // jsdom keeps no scroll position: give the element one that holds what is written to it.
+  Object.defineProperty(el, "scrollLeft", { value: extra.scrollLeft ?? 0, writable: true });
+  Object.defineProperty(el, "scrollTop", { value: extra.scrollTop ?? 0, writable: true });
+  return { ...view, el };
+}
+
+const level = (el: HTMLElement) => el.getAttribute("data-pan-zoom");
+
+describe("a PanViewport with zoom", () => {
+  it("draws its picture in a scaled layer at life size, and shows the corner controls", () => {
+    stubBoxes();
+    const { el } = board(true);
+    expect(level(el)).toBe("1.00");
+    expect((el.firstElementChild!.firstElementChild as HTMLElement).style.transform).toBe("scale(1)");
+    expect(screen.getByRole("group", { name: "Zoom" })).toBeInTheDocument();
+    for (const name of ["Zoom in", "Zoom out", "Fit to the view"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    expect(screen.getByText("100%")).toBeInTheDocument();
+  });
+
+  it("sizes the scroll range to the scaled picture, so the overlay bars follow the zoom", () => {
+    stubBoxes();
+    const { el } = board(true);
+    const sizer = el.firstElementChild as HTMLElement;
+    expect([sizer.style.width, sizer.style.height]).toEqual(["2000px", "400px"]);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect([sizer.style.width, sizer.style.height]).toEqual(["2300px", "460px"]);
+  });
+
+  it("zooms at the cursor on the wheel: the picture point under it stays under it, and the page does not scroll", () => {
+    stubBoxes();
+    const { el } = board(true, { scrollLeft: 100, scrollTop: 40 });
+    const notCancelled = fireEvent.wheel(el, { deltaY: -100, clientX: 50, clientY: 30 });
+    expect(notCancelled, "the wheel was taken").toBe(false);
+    expect(level(el)).toBe("1.08");
+    // The picture point under (50, 30) was ((100 + 50) / 1, (40 + 30) / 1); after the zoom it is under the same place.
+    expect(el.scrollLeft).toBeCloseTo(150 * 1.08 - 50, 6);
+    expect(el.scrollTop).toBeCloseTo(70 * 1.08 - 30, 6);
+    fireEvent.wheel(el, { deltaY: 100, clientX: 50, clientY: 30 });
+    expect(level(el)).toBe("1.00");
+    expect(el.scrollLeft).toBeCloseTo(100, 6);
+    expect(el.scrollTop).toBeCloseTo(40, 6);
+  });
+
+  it("stops at the flow canvas's floor and ceiling, and its buttons say so", () => {
+    stubBoxes();
+    const { el } = board(true);
+    for (let i = 0; i < 40; i += 1) fireEvent.wheel(el, { deltaY: -100, clientX: 0, clientY: 0 });
+    expect(level(el)).toBe("2.00");
+    for (let i = 0; i < 80; i += 1) fireEvent.wheel(el, { deltaY: 100, clientX: 0, clientY: 0 });
+    expect(level(el)).toBe("0.20");
+  });
+
+  it("leaves a sideways wheel to scroll it, and does not take a wheel it did not use", () => {
+    stubBoxes();
+    const { el } = board(true);
+    const notCancelled = fireEvent.wheel(el, { deltaX: 120, deltaY: 0 });
+    expect(notCancelled, "a horizontal wheel is the browser's").toBe(true);
+    expect(level(el)).toBe("1.00");
+  });
+
+  it("zooms by a step from the buttons, and fits the whole picture in the box without enlarging past life size", async () => {
+    stubBoxes({ view: [1000, 500], picture: [2000, 400] });
+    const { el } = board(true);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(level(el)).toBe("1.15");
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(level(el)).toBe("0.85");
+    fireEvent.click(screen.getByRole("button", { name: "Fit to the view" }));
+    // 2000 wide in 1000 with 24px each side: 952 / 2000.
+    expect(level(el)).toBe("0.48");
+    expect(el.scrollLeft).toBe(0);
+  });
+
+  it("fits a picture that already fits at life size, and not larger", () => {
+    stubBoxes({ view: [1000, 500], picture: [300, 200] });
+    const { el } = board(true);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(level(el)).toBe("1.30");
+    fireEvent.click(screen.getByRole("button", { name: "Fit to the view" }));
+    expect(level(el)).toBe("1.00");
+  });
+
+  it("reads the level after the move, and disables a button at its bound", async () => {
+    stubBoxes();
+    const { el } = board(true);
+    for (let i = 0; i < 40; i += 1) fireEvent.wheel(el, { deltaY: -100, clientX: 0, clientY: 0 });
+    await vi.waitFor(() => expect(screen.getByText("200%")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Zoom out" })).toBeEnabled();
+  });
+
+  it("is the finger's to pan, not the page's, since two fingers pinch (nativeTouch is ignored)", () => {
+    stubBoxes();
+    expect(board(true, { nativeTouch: true }).el.className).toMatch(/touch-none/);
+  });
+});
+
+describe("a PanViewport without zoom", () => {
+  it("is as it always was: its wheel scrolls it, no layer, no controls, no level", () => {
+    stubBoxes();
+    const { el } = board(false);
+    const notCancelled = fireEvent.wheel(el, { deltaY: -100, clientX: 50, clientY: 30 });
+    expect(notCancelled, "the wheel is the browser's").toBe(true);
+    expect(el.hasAttribute("data-pan-zoom")).toBe(false);
+    expect(el.textContent).toBe("the picture");
+    expect(el.firstElementChild!.textContent).toBe("the picture");
+    expect(screen.queryByRole("group", { name: "Zoom" })).not.toBeInTheDocument();
+    expect(el.className).not.toMatch(/\bflex\b/);
+  });
+
+  it("keeps a finger scrolling natively where asked", () => {
+    expect(board(false, { nativeTouch: true }).el.className).toMatch(/touch-manipulation/);
+  });
+});
