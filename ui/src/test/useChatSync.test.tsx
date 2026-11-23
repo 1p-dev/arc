@@ -9726,6 +9726,44 @@ describe("useChatSync keeps the chat's model settings live", () => {
     expect(result.current.modelOverride).toBe(PIN);
   });
 
+  it("lets a settings read sent after a history read win over it", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:history-read-then-patch";
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED };
+    const { result } = await openChat(sessionKey, gateway);
+    expect(result.current.modelOverride).toBe(PIN);
+    const activityRequests = () => gateway.request.mock.calls.filter(([method]) => method === "chat.activity").length;
+
+    // A history read goes out and reads the pin as it is now; its answer is held back.
+    let releaseHistory!: () => void;
+    gateway.activityGateOnce = new Promise<void>((resolve) => { releaseHistory = resolve; });
+    const beforeHistory = activityRequests();
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "reset" });
+    });
+    await waitFor(() => expect(activityRequests()).toBe(beforeHistory + 1));
+
+    // Another tab pins another model; the settings read that follows is held back too.
+    gateway.historyPayload = { ...gateway.historyPayload, providerOverride: "player-one-fixture-plan", modelOverride: "plan-default" };
+    let releaseSettings!: () => void;
+    gateway.activityGateOnce = new Promise<void>((resolve) => { releaseSettings = resolve; });
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "patch" });
+    });
+    await waitFor(() => expect(activityRequests()).toBe(beforeHistory + 2));
+
+    // The older history read lands first, then the newer settings read: the newer pin wins.
+    await act(async () => {
+      releaseHistory();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await act(async () => {
+      releaseSettings();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(result.current.modelOverride).toBe("player-one-fixture-plan/plan-default");
+  });
+
   it("re-reads an inherited level when a route or an effort default changes (model-choice revision)", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:effort-default-moved";
