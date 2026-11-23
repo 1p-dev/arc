@@ -103,7 +103,7 @@ export function RoutingProfilesSection() {
         <SectionHeader
           headingId="profiles-builtin-heading"
           title="Each harness's own"
-          count={<SectionCount value={builtIn.length} label="profiles" />}
+          count={<SectionCount value={builtIn.length} label={builtIn.length === 1 ? "profile" : "profiles"} />}
           description="What each harness runs on unless an agent names another profile. Edit one on its harness's tab."
         />
         <ul className={SECTION_LIST_CLASS}>
@@ -130,7 +130,7 @@ export function RoutingProfilesSection() {
         <SectionHeader
           headingId="profiles-custom-heading"
           title="Your profiles"
-          count={<SectionCount value={custom.length} label="profiles" />}
+          count={<SectionCount value={custom.length} label={custom.length === 1 ? "profile" : "profiles"} />}
           description="Any models your accounts serve, from any provider, in the order a harness tries them. Give an agent one on its page."
         />
         <div className="flex flex-wrap items-center gap-2">

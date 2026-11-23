@@ -640,6 +640,10 @@ describe("the Profiles tab", () => {
     expect((screen.getByRole("button", { name: "Delete GPT for code" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Delete Spare" }) as HTMLButtonElement).disabled).toBe(false);
     expect(poolCalls()).toHaveLength(0);
+    // Live check of lane W on host.example.com: one profile read "1 profiles".
+    expect(screen.getByRole("region", { name: "Each harness's own" }).textContent).toContain("1 profile");
+    expect(screen.getByRole("region", { name: "Each harness's own" }).textContent).not.toContain("1 profiles");
+    expect(screen.getByRole("region", { name: "Your profiles" }).textContent).toContain("2 profiles");
   });
 
   it("makes a new profile from its name, with the models chosen, through routing.profiles.set", async () => {
