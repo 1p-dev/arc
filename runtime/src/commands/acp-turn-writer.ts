@@ -23,9 +23,11 @@ import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
 import { harnessSubagentSessionKey } from "../sessions/harness-subagent.js";
+import type { HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { applyUiResponseStampToUserMessage } from "../ui-cards/stamp.js";
+import { harnessTurnEndpointUsage } from "./acp-turn-endpoint-usage.js";
 import { harnessTurnSnapshots, type TurnSnapshot } from "./acp-turn-snapshots.js";
 import { createAcpTurnTranscript } from "./acp-turn-transcript.js";
 import type { AgentCommandOpts } from "./agent/types.js";
@@ -64,6 +66,16 @@ export function createAcpTurnTranscriptWriter(
     turnModel?: () => Promise<{ provider: string; model: string; effort?: string } | undefined>;
     /** The values its steps are masked of (`agents/tool-result-mask/harness-secrets.ts`); a test gives its own. */
     secretValues?: (sessionKey: string) => Promise<readonly string[]>;
+    /**
+     * When the turn began, for a turn written after it ended (a turn the harness started on its own); a turn written as
+     * it runs began when it took the session. The calls the endpoint recorded for the session from then on are the turn's.
+     */
+    startedAt?: number;
+    /**
+     * What the turn spent, read when it ends (`acp-turn-endpoint-usage.ts`) and written on the last reply row it writes;
+     * none for a session with no endpoint calls. A test gives its own.
+     */
+    turnUsage?: (since: { sessionKey: string; sinceMs: number }) => HarnessTurnUsage | undefined;
   },
 ) {
   type Opened = Awaited<ReturnType<typeof openExternalTurnSessionManager>>;
@@ -77,6 +89,8 @@ export function createAcpTurnTranscriptWriter(
   let chain: Promise<void> = Promise.resolve();
   // Read when the turn starts and again before each row is written, so a key stored mid-turn is masked from then on.
   const readSecretValues = params.secretValues ?? harnessSecretValues;
+  const readTurnUsage = params.turnUsage ?? harnessTurnEndpointUsage;
+  let turnStartedAt = params.startedAt ?? Date.now();
   let secretValues: readonly string[] = [];
   const refreshSecretValues = async () => {
     secretValues = await readSecretValues(params.sessionKey).catch(() => secretValues);
@@ -168,6 +182,7 @@ export function createAcpTurnTranscriptWriter(
     },
     /** The turn took the session: open the transcript and write its input, a user message or system rows. */
     async start(): Promise<void> {
+      turnStartedAt = params.startedAt ?? Date.now();
       await refreshSecretValues();
       try {
         opened = await openExternalTurnSessionManager({ ...params, allowSyntheticToolResults: false });
@@ -230,7 +245,10 @@ export function createAcpTurnTranscriptWriter(
       if (!settleParams.failed) {
         writeSystemRows();
       }
-      writer.finish(settleParams);
+      writer.finish({
+        ...settleParams,
+        usage: readTurnUsage({ sessionKey: params.sessionKey, sinceMs: turnStartedAt }),
+      });
       await chain;
       if (opened && wroteAny && !params.teamChat) {
         announceExternalTurnTranscript(opened.sessionFile, params.sessionKey);

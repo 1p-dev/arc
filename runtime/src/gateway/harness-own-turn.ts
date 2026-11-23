@@ -103,6 +103,8 @@ export function recordHarnessOwnTurn(
   }
   const harnessName = harnessDefinitionOf(params.harness)?.displayName ?? params.harness;
   const runId = deps.newRunId();
+  // The turn began with its first update, and the endpoint's calls for it are the ones recorded from now on.
+  const startedAt = Date.now();
   // Written whole at the end, behind what started it, which only the end names.
   const events: AcpRuntimeEvent[] = [];
   let ended = false;
@@ -112,6 +114,7 @@ export function recordHarnessOwnTurn(
     const writer = createAcpTurnTranscriptWriter({
       runId,
       live: false,
+      startedAt,
       sessionId,
       sessionKey,
       sessionEntry: entry,
