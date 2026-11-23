@@ -50,6 +50,8 @@ class MockGatewayClient {
   messagesOpenBeforeResponse: (() => void) | null = null;
   messagesOpenFails = false;
   messagesOpenSessionPending = false;
+  /** Answer the open with `activity: null`, as the runtime does when its activity snapshot throws. */
+  messagesOpenActivityUnavailable = false;
   agentResponse: { ok: boolean; payload?: Record<string, unknown>; error?: Record<string, unknown> } | null = null;
   agentGate: Promise<void> | null = null;
   chatSendGate: Promise<void> | null = null;
@@ -197,7 +199,7 @@ class MockGatewayClient {
           sessionKey: params.key,
           limit: params.limit,
         });
-        const activity = this.activityPayload();
+        const activity = this.messagesOpenActivityUnavailable ? null : this.activityPayload();
         this.messagesOpenBeforeResponse?.();
         if (this.messagesOpenGate) await this.messagesOpenGate;
         return {
@@ -9485,6 +9487,29 @@ describe("useChatSync keeps the chat's model settings live", () => {
       gateway.emit("sessions.changed", { sessionKey, reason: "patch" });
     });
     await waitFor(() => expect(result.current.modelOverride).toBeNull());
+  });
+
+  it("keeps the pin when a reload's open comes back without its activity snapshot (T-32f9b1376129)", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    const sessionKey = "agent:test:aa:open-without-activity";
+    gateway.historyPayload = { ...gateway.historyPayload, providerOverride: "player-one-fixture-api", modelOverride: "api-flagship" };
+    const { result } = await openChat(sessionKey, gateway);
+    expect(result.current.modelOverride).toBe("player-one-fixture-api/api-flagship");
+
+    // The runtime's activity read threw, so the open answers history with
+    // `activity: null`: it says nothing about the pin, which still holds.
+    gateway.messagesOpenActivityUnavailable = true;
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      messages: [{ role: "assistant", content: [{ type: "text", text: "After the reload." }], timestamp: 1 }],
+    };
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "reset" });
+    });
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    expect(gateway.request.mock.calls.some(([method]) => method === "sessions.messages.open")).toBe(true);
+    expect(result.current.modelOverride).toBe("player-one-fixture-api/api-flagship");
   });
 
   it("re-reads an inherited level when a route or an effort default changes (model-choice revision)", async () => {
