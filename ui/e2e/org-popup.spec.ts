@@ -218,8 +218,8 @@ test("a reordered row slides to its place instead of jumping", async ({ page }) 
 });
 
 test.describe("reduced motion", () => {
-  test.use({ reducedMotion: "reduce" });
   test("rows appear and move at once", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page);
     expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
     await page.mouse.move(5, 5);
