@@ -515,3 +515,55 @@ describe("teammate start naming a harness agent", () => {
     expect(spawned).toEqual([]);
   });
 });
+
+// A start's first task carries the starting turn's scheduled jobs and its delivery judges them, so a start that
+// delivery would refuse is refused at the start (23 Nov 2026: a start of Hawk from a timer's turn).
+describe("a teammate start from a scheduled job's turn", () => {
+  const scheduled = (mayStart: boolean) => ({
+    readJob: vi.fn(async () => undefined),
+    mayStartHarness: vi.fn(async () => mayStart),
+    isSessionSandboxed: vi.fn(async () => false),
+  });
+  const fromTimer = (makers?: Record<string, { makerSessionKey: string; timer: true }>) => ({
+    agentSessionKey: MANAGER,
+    config: {},
+    operatorDeviceTurn: {
+      sessionKey: MANAGER,
+      origin: {
+        origin: "operator" as const,
+        passedOn: false,
+        scheduledJobs: ["timer-1"],
+        ...(makers ? { scheduledJobMakers: makers } : {}),
+      },
+    },
+  });
+
+  it("is refused, and nothing is spawned, when the timer is gone and carries no maker stamp", async () => {
+    const { deps } = setup({ scheduled: scheduled(true) });
+    const answer = await startHarnessTeammate(START, fromTimer(), deps);
+    expect(answer).toMatchObject({ status: "forbidden" });
+    expect(answer.error).toContain("could not be found to say who made it");
+    expect(deps.spawn).not.toHaveBeenCalled();
+  });
+
+  it("is refused when the timer's maker could not start a harness", async () => {
+    const { deps } = setup({ scheduled: scheduled(false) });
+    const answer = await startHarnessTeammate(
+      START,
+      fromTimer({ "timer-1": { makerSessionKey: "agent:helper:main", timer: true } }),
+      deps,
+    );
+    expect(answer.error).toContain("do not include coding harnesses");
+    expect(deps.spawn).not.toHaveBeenCalled();
+  });
+
+  it("goes ahead when a timer set in the operator's turn was made by a session that may start one", async () => {
+    const { deps } = setup({ scheduled: scheduled(true) });
+    const answer = await startHarnessTeammate(
+      START,
+      fromTimer({ "timer-1": { makerSessionKey: MANAGER, timer: true } }),
+      deps,
+    );
+    expect(answer).toMatchObject({ status: "accepted" });
+  });
+});

@@ -15,7 +15,13 @@ import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
 import { harnessChatModels } from "../harness-chat-model/chat-models.js";
 import type { HarnessPinGate } from "../harness-chat-model/pin-gate.js";
 import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
-import { harnessTeammateStartRefusal, sessionMayStartHarness } from "../harness-permissions/index.js";
+import { turnProvenanceStamp } from "../../sessions/message-origin.js";
+import {
+  harnessTeammateStartRefusal,
+  type ScheduledMakerDeps,
+  scheduledHarnessTurnRefusal,
+  sessionMayStartHarness,
+} from "../harness-permissions/index.js";
 import { isTurnFromInside } from "../pins/turn-from-inside.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
 import {
@@ -24,6 +30,7 @@ import {
   type HarnessKeyStartRecord,
   type HarnessStartKeys,
 } from "./start-harness-keys.js";
+import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 import type { AgentChatRuntimeOptions } from "./target.js";
 
 /**
@@ -83,6 +90,8 @@ export type StartHarnessDeps = {
   models?: typeof harnessChatModels;
   /** The operator's rules on models kept out of automatic use; the routing store's when left out. */
   pinGate?: HarnessPinGate;
+  /** What the scheduled-job rule reads of a job's maker; the cron store's and the start rule's when left out. */
+  scheduled?: ScheduledMakerDeps;
 };
 
 const DEFAULT_DEPS: StartHarnessDeps = {
@@ -183,6 +192,31 @@ export async function startHarnessTeammate(
   const startRefusal = await harnessTeammateStartRefusal({ starterKey, runId, cfg }, deps);
   if (startRefusal) {
     return refuse(startRefusal.error, startRefusal.status);
+  }
+  // The first task carries the starting turn's scheduled jobs, and its delivery asks the scheduled-job rule of them
+  // (`harness-permissions/scheduled.ts`). Asked here first, so a start that task's delivery would refuse is refused,
+  // never answered "accepted" with a harness that never gets its work (23 Nov 2026).
+  const startingTurn = resolveSenderTurnOrigin({
+    agentSessionKey: starterKey,
+    runId: options.runId,
+    operatorDeviceTurn: options.operatorDeviceTurn,
+  });
+  const scheduledRefusal = await scheduledHarnessTurnRefusal(
+    {
+      sessionKey: `agent:${subject.agentId}:acp:new`,
+      origin: { ...startingTurn, passedOn: true },
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: starterKey,
+        sourceTool: "teammate",
+        ...turnProvenanceStamp(startingTurn),
+      },
+      cfg,
+    },
+    deps.scheduled,
+  );
+  if (scheduledRefusal) {
+    return refuse(`${scheduledRefusal} Nothing was started.`, "forbidden");
   }
   // A start is a send of its first task, counted on the starting turn's chain as any send is (security review of
   // lane J, M2): a turn at the limit starts nothing, and the harness's first task answers the next hop.
