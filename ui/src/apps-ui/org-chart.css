@@ -1,0 +1,47 @@
+/*
+ * The stylesheet of the org chart bundle (`org-chart-entry.tsx`): the Tailwind utilities the chart's components use, and
+ * the part of Tailwind's reset they lean on, scoped to the chart's own root so it never reaches the app's page. The
+ * tokens (`--card`, `--muted`, `--accent` and the rest) come from the app's `tokens.css`; nothing here sets a colour.
+ * A portalled piece (the full page, a name popup) is drawn in `body`, so its root carries `pou` too.
+ */
+@tailwind components;
+@tailwind utilities;
+
+.pou,
+.pou *,
+.pou *::before,
+.pou *::after,
+.pou-portal,
+.pou-portal *,
+.pou-portal *::before,
+.pou-portal *::after {
+  box-sizing: border-box;
+  border: 0 solid hsl(var(--border));
+}
+.pou,
+.pou-portal {
+  font-family: var(--font, inherit);
+  -webkit-text-size-adjust: 100%;
+  line-height: 1.5;
+}
+.pou ul,
+.pou-portal ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pou button,
+.pou-portal button {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  text-transform: none;
+  cursor: pointer;
+}
+.pou img,
+.pou-portal img {
+  display: block;
+  max-width: 100%;
+}

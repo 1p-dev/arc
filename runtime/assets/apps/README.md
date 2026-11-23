@@ -8,6 +8,8 @@ An open app reaches the gateway as the person who opened it, through a short-liv
 
 `sdk.js` is not an app: it is the Player One SDK the runtime serves into every app's page as `__sdk.js`, after the `player-one-app-instance` meta. It is a plain script with no build step. An app calls `PlayerOne.connect()` and then `request`, `on` and `onStatus`, over a port the hosting page relays to the app's own gateway connection; the frame protocol is described at the top of the file, and the web UI's `ui/src/components/apps/app-frame-protocol.ts` holds the same names (a test runs the SDK against them).
 
+`org-chart.js` and `org-chart.css` are not an app either: they are the web UI's org chart (with its drag and wheel zoom) built for apps to load, served into an app's page as `__ui/org-chart.js` and `__ui/org-chart.css`. An app draws it with `PlayerOneUI.orgChart(element, { nodes })`. They are built output: change `ui/src/components/org-chart/` or `ui/src/apps-ui/`, then run `npm run build:apps-ui` in `ui/` (`ui/src/apps-ui/apps-ui-bundle.test.ts` fails when they are stale).
+
 Apps here:
 
 - `arc-live`: one arc as it runs (Pulse): its divisions as lanes over the last 30 minutes, a mark per journal entry and a thread per task, what waits on the operator, what runs, and the journal. It reads `arc.tree`, `arc.waiting` and `journal.query` (the whole tree, with `history` and `runtime`) and reads again on `arc.changed`. `tokens.css` copies the web UI's tokens, pinned by `ui/src/components/apps/arc-live-tokens.test.ts`; `ui/dev-cards/arc-live.shoot.mjs` shoots it over a sample arc, under the runtime's own CSP.

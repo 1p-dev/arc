@@ -1,0 +1,105 @@
+/**
+ * The org chart for apps: `OrgChart` (`src/components/org-chart/`) with its `PanViewport`, built as one classic script
+ * with React inside (`vite.apps-ui.config.ts`, `npm run build:apps-ui`) and served into an app's page as
+ * `__ui/org-chart.js` beside `__ui/org-chart.css` (`runtime/src/apps/app-serve.ts`). It sets one global:
+ *
+ *   const chart = PlayerOneUI.orgChart(element, { nodes, focusId, onOpenNode, zoom: true });
+ *   chart.update(nodes);   // a new tree; the chart holds it while the pointer is on it or a node has focus
+ *   chart.destroy();
+ *
+ * `element` needs a height: the chart fills it, as it fills any box. A node is plain data (`AppOrgNode`); `face` is an
+ * image address (`data:` or the app's own file), where the web UI's node takes any element. The tokens are the app's
+ * own `tokens.css` (the web UI's, copied), and the type is the app's: the bundle sets no colour and loads no font.
+ */
+import { createRoot, type Root } from "react-dom/client";
+
+import { OrgChart } from "@/components/org-chart/OrgChart";
+import type { OrgChartNode } from "@/components/org-chart/types";
+import "./org-chart.css";
+
+export type AppOrgNode = {
+  id: string;
+  label: string;
+  sublabel?: string;
+  detail?: string;
+  warning?: boolean;
+  /** An image address for the node's face; without one the node wears its name's first letter. */
+  face?: string;
+  children?: AppOrgNode[];
+};
+
+export type AppOrgChartOptions = {
+  nodes: AppOrgNode[];
+  /** The chart's name, for a screen reader and the full page's title. */
+  title?: string;
+  /** The node to open centred on; the first top-row node with anything under it when not given. */
+  focusId?: string | null;
+  /** A press on a node. Without it a press shows the node's popup. */
+  onOpenNode?: (node: AppOrgNode) => void;
+  /** Wheel zoom at the cursor, pinch, and the + and − and fit controls. Default true. */
+  zoom?: boolean;
+};
+
+export type AppOrgChart = {
+  /** Draws a new tree. The chart keeps the one it shows while the pointer is on it or focus is inside, then catches up. */
+  update: (nodes: AppOrgNode[]) => void;
+  destroy: () => void;
+};
+
+/** The web UI's node from an app's: the face an address becomes an image. */
+function toNode(node: AppOrgNode): OrgChartNode {
+  const { face, children, ...rest } = node;
+  return {
+    ...rest,
+    ...(face ? { face: <img alt="" src={face} draggable={false} /> } : {}),
+    ...(children ? { children: children.map(toNode) } : {}),
+  };
+}
+
+/** Finds the app's own node for a press, so `onOpenNode` hands back what the app gave. */
+function indexById(nodes: AppOrgNode[], into = new Map<string, AppOrgNode>()): Map<string, AppOrgNode> {
+  for (const node of nodes) {
+    into.set(node.id, node);
+    indexById(node.children ?? [], into);
+  }
+  return into;
+}
+
+function orgChart(element: HTMLElement, options: AppOrgChartOptions): AppOrgChart {
+  const root: Root = createRoot(element);
+  let nodes = options.nodes;
+  let byId = indexById(nodes);
+  let live = true;
+  const draw = () => {
+    if (!live) return;
+    root.render(
+      <div className="pou h-full">
+        <OrgChart
+          nodes={nodes.map(toNode)}
+          title={options.title ?? "Organisation"}
+          focusId={options.focusId}
+          zoom={options.zoom ?? true}
+          onOpenNode={options.onOpenNode ? (node) => {
+            const own = byId.get(node.id);
+            if (own) options.onOpenNode?.(own);
+          } : undefined}
+        />
+      </div>,
+    );
+  };
+  draw();
+  return {
+    update(next) {
+      nodes = next;
+      byId = indexById(next);
+      draw();
+    },
+    destroy() {
+      live = false;
+      root.unmount();
+    },
+  };
+}
+
+const target = window as unknown as { PlayerOneUI?: { orgChart?: typeof orgChart } };
+target.PlayerOneUI = Object.freeze({ ...target.PlayerOneUI, orgChart });
