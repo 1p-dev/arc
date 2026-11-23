@@ -14,6 +14,7 @@ import {
 } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveSessionAccount } from "../../sessions/session-account.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry, resolveSessionModelRef } from "../session-utils.js";
 import { resolveSessionStoreAgentId } from "../session-utils.lookup.js";
@@ -83,7 +84,9 @@ function compactWithSeparateCompactor(params: {
     skillsSnapshot: entry.skillsSnapshot,
     provider: model.provider,
     model: model.model,
-    authProfileId: entry.authProfileOverride,
+    // The session's own account (its override, else the one its last request went out on), so a spawned session,
+    // which has no override, does not compact on whichever account is first free.
+    authProfileId: resolveSessionAccount(entry, model.provider)?.profileId,
     thinkLevel: normalizeThinkLevel(entry.thinkingLevel),
     trigger: "manual",
     // The operator's own request, on a connection the method's scope admitted.
