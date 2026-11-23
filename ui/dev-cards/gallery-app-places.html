@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <!-- No favicon request: the dev server has none at the gallery's path, and a 404 would be the page's only console error. -->
+    <link rel="icon" href="data:," />
+    <title>App places gallery: arc-live in a tab and a window</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <!-- From the root, not beside this file: the shooter serves this page at the app window's own address too. -->
+    <script type="module" src="/dev-cards/gallery-app-places.tsx"></script>
+  </body>
+</html>
