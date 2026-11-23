@@ -1021,6 +1021,17 @@ export async function queueTeamChatPost(params: {
         }),
       };
     }
+    // Only an embedded run drains the post queue (`post-delivery.ts`); a harness's turns never read it, so a post to one
+    // answered "posted" and was never delivered (23 Nov 2026). It is refused, and the sender told to send.
+    if (isAcpSessionKey(oriented.recipientSessionKey)) {
+      return {
+        ok: false,
+        result: jsonResult({
+          status: "error",
+          error: "A coding harness does not take posts, so this would never reach it. Use send. Nothing was sent.",
+        }),
+      };
+    }
     if (params.postId) {
       const existing = getTeamChatPost(params.postId);
       if (existing) {
