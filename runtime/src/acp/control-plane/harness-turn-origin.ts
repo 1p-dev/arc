@@ -122,4 +122,5 @@ export function withHarnessTurnOrigin(input: AcpRunTurnInput, origin: TurnOrigin
 
 export function resetHarnessTurnOriginsForTests(): void {
   currentRunOfSession.clear();
+  lastSettledOfSession.clear();
 }

@@ -405,7 +405,18 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
     expect(refusal).toContain("only a turn from inside this installation");
   });
 
-  it("judges a report sent between turns at the door, as another instance's, and refuses the answer", async () => {
+  // Case 2 of 23 Nov 2026: a report sent after the harness's turn ended speaks from that settled turn, so the turn it
+  // wakes in the starter may answer, message and stop the harness, as it may from a report sent inside the turn.
+  it("lets the starter answer a report sent between turns, by the operator's turn that settled before it", async () => {
+    holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "harness-run-0", origin: { origin: "operator", passedOn: true } })();
+    const { run, starterTurn, refusal } = await reportThenAnswer();
+
+    expect(run.inputProvenance?.origin).toBe("operator");
+    expect(starterTurn.origin).toBe("operator");
+    expect(refusal).toBeUndefined();
+  });
+
+  it("judges a report sent between turns with no settled turn at the door, as another instance's, and refuses the answer", async () => {
     const { run, starterTurn, refusal } = await reportThenAnswer();
 
     expect(run.inputProvenance?.origin).not.toBe("operator");
