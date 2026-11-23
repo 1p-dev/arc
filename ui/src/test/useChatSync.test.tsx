@@ -9764,6 +9764,50 @@ describe("useChatSync keeps the chat's model settings live", () => {
     expect(result.current.modelOverride).toBe("player-one-fixture-plan/plan-default");
   });
 
+  it("keeps Auto's pin when a history read sent after its read-back applies nothing", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:auto-pin-then-stale-history";
+    const { result } = await openChat(sessionKey, gateway);
+    expect(result.current.modelOverride).toBeNull();
+    const activityRequests = () => gateway.request.mock.calls.filter(([method]) => method === "chat.activity").length;
+
+    // Auto pins the model; the read-back goes out and its answer is held back.
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED, modelInitiatedBy: "auto" };
+    let releaseReadBack!: () => void;
+    gateway.activityGateOnce = new Promise<void>((resolve) => { releaseReadBack = resolve; });
+    const beforeReadBack = activityRequests();
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "auto-model" });
+    });
+    await waitFor(() => expect(activityRequests()).toBe(beforeReadBack + 1));
+
+    // A history read goes out after it, and the run starts while it is out, so it applies no settings.
+    let releaseHistory!: () => void;
+    gateway.historyPageGate = new Promise<void>((resolve) => { releaseHistory = resolve; });
+    const beforeHistory = gateway.request.mock.calls.length;
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "reset" });
+    });
+    await waitFor(() =>
+      expect(gateway.request.mock.calls.slice(beforeHistory).some(([method]) => method === "chat.history.page")).toBe(true),
+    );
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "auto-run", stream: "lifecycle", data: { phase: "start" } });
+    });
+    await act(async () => {
+      gateway.historyPageGate = null;
+      releaseHistory();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    // The read-back answers last: nothing newer applied, so Auto's pin shows.
+    await act(async () => {
+      releaseReadBack();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(result.current.modelOverride).toBe(PIN);
+  });
+
   it("re-reads an inherited level when a route or an effort default changes (model-choice revision)", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:effort-default-moved";
