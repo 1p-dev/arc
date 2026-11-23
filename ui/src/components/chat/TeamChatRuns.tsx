@@ -125,6 +125,7 @@ export function TeamChatRunsProvider({
   const chatKey = sessionKey ?? "";
   const names = useRef({ chatKey, seen: false });
   if (names.current.chatKey !== chatKey) names.current = { chatKey, seen: false };
+  const namesSticky = names.current.seen;
   const laid = useMemo(() => {
     if (!MODE_RULES[mode].aggregate) return { views: NO_VIEWS, namesNeeded: false };
     const rows = messages.map((message, index) =>
@@ -133,12 +134,12 @@ export function TeamChatRunsProvider({
         isRunning: isRunningReply(message, index, messages.length, threadIsRunning, currentReplyId),
       }),
     );
-    const layout = buildThreadLayout(rows, { mode, exempt: false, ownAgentId: agentId, open, namesSticky: names.current.seen });
+    const layout = buildThreadLayout(rows, { mode, exempt: false, ownAgentId: agentId, open, namesSticky });
     return {
       views: viewsOf(layout.plans, new Map(messages.map((message) => [message.id, message]))),
       namesNeeded: layout.namesNeeded,
     };
-  }, [mode, messages, threadIsRunning, currentReplyId, latestTodoCallKey, agentId, open]);
+  }, [mode, messages, threadIsRunning, currentReplyId, latestTodoCallKey, agentId, open, namesSticky]);
   const { views } = laid;
   // Before paint, so a row never draws a frame of what the layout has just changed.
   useLayoutEffect(() => store.replace(views), [store, views]);
