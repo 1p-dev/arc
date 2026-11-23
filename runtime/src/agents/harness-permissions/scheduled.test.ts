@@ -484,7 +484,11 @@ describe("a scheduled job is judged by the maker stamp its id carries, after the
   it("lets a send two hops on from a fired one-shot timer drive a harness, by the stamp each hop carries", async () => {
     const deps = depsFor(undefined);
     const toManager = teammateFromCallback(oneShot({ makerSessionKey: MAINS_CHAT }));
-    const managersTurn: TurnOrigin = { origin: toManager.origin, passedOn: true, ...mergeScheduledJobsCarriers(toManager) };
+    const managersTurn: TurnOrigin = {
+      origin: toManager.origin,
+      passedOn: true,
+      ...mergeScheduledJobsCarriers(toManager),
+    };
     const toHarnessFromManager: InputProvenance = {
       kind: "inter_session",
       sourceSessionKey: "agent:arc-manager:main",

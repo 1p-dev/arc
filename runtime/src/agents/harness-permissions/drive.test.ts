@@ -108,7 +108,11 @@ describe("a send the delivery would refuse is refused at the send, never accepte
     mayStartHarness: vi.fn(async () => mayStart),
     isSessionSandboxed: vi.fn(async () => false),
   });
-  const send = (origin: Parameters<typeof harnessTargetRefusal>[0]["sender"]["origin"], targetOrigin?: "cron", mayStart = true) =>
+  const send = (
+    origin: Parameters<typeof harnessTargetRefusal>[0]["sender"]["origin"],
+    targetOrigin?: "cron",
+    mayStart = true,
+  ) =>
     harnessTargetRefusal(
       { cfg, targetSessionKey: HARNESS, sender: { sessionKey: SENDER, sandboxed: false, origin } },
       { readTargetOrigin: () => targetOrigin, scheduled: scheduledDeps(mayStart) },
@@ -128,7 +132,7 @@ describe("a send the delivery would refuse is refused at the send, never accepte
     const origin = {
       ...operator,
       scheduledJobs: ["timer-1"],
-      scheduledJobMakers: { "timer-1": { makerSessionKey: "agent:helper:main", timer: true } },
+      scheduledJobMakers: { "timer-1": { makerSessionKey: "agent:helper:main", timer: true as const } },
     };
     expect(await send(origin, undefined, false)).toContain("do not include coding harnesses");
   });
@@ -138,11 +142,16 @@ describe("a send the delivery would refuse is refused at the send, never accepte
     const callbackTurn = {
       ...operator,
       scheduledJobs: ["timer-1"],
-      scheduledJobMakers: { "timer-1": { makerSessionKey: SENDER, timer: true } },
+      scheduledJobMakers: { "timer-1": { makerSessionKey: SENDER, timer: true as const } },
     };
     expect(await send(callbackTurn)).toBeUndefined();
     const stamp = turnProvenanceStamp(callbackTurn);
-    const nextHop = { origin: stamp.origin, passedOn: true, scheduledJobs: stamp.scheduledJobs, scheduledJobMakers: stamp.scheduledJobMakers };
+    const nextHop = {
+      origin: stamp.origin,
+      passedOn: true,
+      scheduledJobs: stamp.scheduledJobs,
+      scheduledJobMakers: stamp.scheduledJobMakers,
+    };
     expect(await send(nextHop)).toBeUndefined();
   });
 });

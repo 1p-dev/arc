@@ -2,6 +2,7 @@ import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
 import { writeHarnessKeys } from "../../sessions/harness-keys-store.js";
+import { turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { isManagerRole } from "../../sessions/session-role.js";
 import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
 import {
@@ -15,7 +16,6 @@ import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
 import { harnessChatModels } from "../harness-chat-model/chat-models.js";
 import type { HarnessPinGate } from "../harness-chat-model/pin-gate.js";
 import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
-import { turnProvenanceStamp } from "../../sessions/message-origin.js";
 import {
   harnessTeammateStartRefusal,
   type ScheduledMakerDeps,
@@ -24,13 +24,13 @@ import {
 } from "../harness-permissions/index.js";
 import { isTurnFromInside } from "../pins/turn-from-inside.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
+import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 import {
   recordHarnessKeyStart,
   resolveHarnessStartKeys,
   type HarnessKeyStartRecord,
   type HarnessStartKeys,
 } from "./start-harness-keys.js";
-import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 import type { AgentChatRuntimeOptions } from "./target.js";
 
 /**

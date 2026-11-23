@@ -408,7 +408,11 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
   // Case 2 of 23 Nov 2026: a report sent after the harness's turn ended speaks from that settled turn, so the turn it
   // wakes in the starter may answer, message and stop the harness, as it may from a report sent inside the turn.
   it("lets the starter answer a report sent between turns, by the operator's turn that settled before it", async () => {
-    holdHarnessTurnOrigin({ sessionKey: HARNESS, runId: "harness-run-0", origin: { origin: "operator", passedOn: true } })();
+    holdHarnessTurnOrigin({
+      sessionKey: HARNESS,
+      runId: "harness-run-0",
+      origin: { origin: "operator", passedOn: true },
+    })();
     const { run, starterTurn, refusal } = await reportThenAnswer();
 
     expect(run.inputProvenance?.origin).toBe("operator");
