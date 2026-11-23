@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, readFileSync, readSync, statSync } from "node:fs";
-import { open as openTranscriptHandle } from "node:fs/promises";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { openTranscriptSync } from "./transcript-file.js";
+import { openTranscript, openTranscriptSync } from "./transcript-file.js";
 import {
   getSessionTranscriptMutationCursor,
   invalidateSessionTranscriptMutation,
@@ -722,9 +721,9 @@ export async function seedSessionTranscriptSeqAsync(transcriptPath: string): Pro
   if (planTailTranscriptAppend(resolved)) {
     return true;
   }
-  let handle: Awaited<ReturnType<typeof openTranscriptHandle>> | undefined;
+  let handle: Awaited<ReturnType<typeof openTranscript>> | undefined;
   try {
-    handle = await openTranscriptHandle(resolved, "r");
+    handle = await openTranscript(resolved);
     const before = toTranscriptFileSnapshot(await handle.stat({ bigint: true }));
     if (!before) {
       return false;

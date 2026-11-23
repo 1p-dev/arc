@@ -86,6 +86,60 @@ describe("heartbeat transcript pruning", () => {
     );
   }
 
+  // #169 (re-review): the prune stat'ed and truncated by path, so a link in the transcript's place had the file it
+  // points to cut back, `1p.json` among them. Through the runner: a transcript that grew during an OK run is cut back,
+  // and a link in its place is refused, the file it points to keeping what was added to it.
+  it("cuts back a transcript that grew during an OK run, and never a file through a link in its place", async () => {
+    await withTempTelegramHeartbeatSandbox(
+      async ({ tmpDir, storePath, replySpy }) => {
+        const sessionKey = resolveMainSessionKey(undefined);
+        const okReply = {
+          text: "HEARTBEAT_OK",
+          usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        };
+        const cfg = {
+          version: 1,
+          model: "test-model",
+          agent: { workspace: tmpDir },
+          sessionStore: storePath,
+          channels: { telegram: {} },
+        } as unknown as PlayerOneConfig;
+        const seed = async (sessionId: string) =>
+          await seedSessionStore(storePath, sessionKey, {
+            sessionId,
+            lastChannel: "telegram",
+            lastProvider: "telegram",
+            lastTo: "user123",
+          });
+
+        const grewId = "test-session-grew";
+        const grewPath = path.join(tmpDir, `${grewId}.jsonl`);
+        const original = await createTranscriptWithContent(grewPath, grewId);
+        await seed(grewId);
+        replySpy.mockImplementationOnce(async () => {
+          await fs.appendFile(grewPath, '{"role":"user","content":"ping"}\n');
+          return okReply;
+        });
+        await runSentryOnce({ agentId: undefined, reason: "test", cfg, deps: { sendTelegram: vi.fn() } });
+        expect(await fs.readFile(grewPath, "utf-8")).toBe(original);
+
+        const configPath = path.join(tmpDir, "1p.json");
+        const configText = '{"gateway":{"port":18789}}\n';
+        await fs.writeFile(configPath, configText);
+        const linkedId = "test-session-linked";
+        await fs.symlink(configPath, path.join(tmpDir, `${linkedId}.jsonl`));
+        await seed(linkedId);
+        replySpy.mockImplementationOnce(async () => {
+          await fs.appendFile(configPath, '{"added":true}\n');
+          return okReply;
+        });
+        await runSentryOnce({ agentId: undefined, reason: "test", cfg, deps: { sendTelegram: vi.fn() } });
+        expect(await fs.readFile(configPath, "utf-8")).toBe(`${configText}{"added":true}\n`);
+      },
+      { prefix: "player-one-hb-prune-link-" },
+    );
+  });
+
   it("prunes transcript when sentry returns HEARTBEAT_OK", async () => {
     await runTranscriptScenario({
       sessionId: "test-session-prune",

@@ -15,7 +15,9 @@ import fs from "node:fs";
 const NO_FOLLOW = process.platform !== "win32" ? (fs.constants.O_NOFOLLOW ?? 0) : 0;
 const READ = fs.constants.O_RDONLY | NO_FOLLOW;
 const APPEND = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | NO_FOLLOW;
-const CREATE = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NO_FOLLOW;
+// O_APPEND on the create too: between this open and its write, a writer finding the file empty (`intoEmpty`) may
+// append its header; written at offset 0, this one would land over it and leave a fragment as the second line.
+const CREATE = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_EXCL | NO_FOLLOW;
 const APPEND_EXISTING = fs.constants.O_WRONLY | fs.constants.O_APPEND | NO_FOLLOW;
 const WRITE_EXISTING = fs.constants.O_WRONLY | NO_FOLLOW;
 

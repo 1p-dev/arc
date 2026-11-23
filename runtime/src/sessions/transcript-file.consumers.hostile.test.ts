@@ -1,14 +1,16 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ensureSessionHeader } from "../agents/pi-embedded-helpers/bootstrap.js";
+import { __testing as indexRepair } from "../agents/tools/sessions/session-index-repair.js";
 import { captureChatTrashProof } from "../gateway/chat-trash-proof.js";
 import { ensureSessionTranscriptIdentityFile } from "../gateway/session-generation-identity.js";
 import { readJsonlRecords } from "../infra/session-cost-usage.js";
 import { copyTranscriptWithHeader } from "./session-restore.js";
 import { cutTranscriptBackTo, writeTranscriptHeader, writeTranscriptHeaderSync } from "./transcript-file.js";
 import { readSystemPrompt, readTranscript } from "./transcript-read.js";
+import { planTailTranscriptAppend, seedSessionTranscriptSeqAsync } from "./transcript-seq.js";
 import { writeRangesFromSource } from "./transcript-tree.js";
 
 // #169, the review of its first pass (23 Nov 2026). Two parts:
@@ -27,6 +29,15 @@ const transcriptAt = (sessionId: string) => path.join(sessions, `${sessionId}.js
 const headerOf = (sessionId: string, cwd = "/") =>
   `${JSON.stringify({ type: "session", version: 3, id: sessionId, timestamp: "2026-11-23T00:00:00.000Z", cwd })}\n`;
 const lines = (file: string) => fs.readFileSync(file, "utf-8").split("\n").filter(Boolean);
+
+/** The identity `ensureSessionTranscriptIdentityFile` takes for a chat of agent ada. */
+const identity = (sessionId: string) => ({
+  sessionKey: `agent:ada:dashboard:${sessionId}`,
+  sessionId,
+  agentId: "ada",
+  storePath: path.join(sessions, "sessions.json"),
+  transcriptPath: transcriptAt(sessionId),
+});
 
 beforeEach(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "transcript-consumers-hostile-")));
@@ -66,6 +77,35 @@ describe("two writers making the same new transcript", () => {
     expect(lines(file)).toHaveLength(1);
   });
 
+  // Re-review: the create had no O_APPEND, so a creator writing at offset 0 laid its header over one an intoEmpty writer
+  // appended between the creator's open and its write, and left a fragment as line 2. Through the two call sites that
+  // race in the gateway: the runner's ensureSessionHeader creates; the identity check fills an empty file.
+  it("a creator and an empty-file writer interleaved between the creator's open and its write: two whole headers", async () => {
+    const file = transcriptAt("s-interleaved");
+    const realOpen = fs.promises.open.bind(fs.promises);
+    let interleaved = false;
+    const open = vi.spyOn(fs.promises, "open").mockImplementation(async (...args: Parameters<typeof realOpen>) => {
+      const handle = await realOpen(...args);
+      if (!interleaved && args[0] === file) {
+        interleaved = true;
+        // The creator holds the new, empty file and has not written yet.
+        expect(ensureSessionTranscriptIdentityFile(identity("s-interleaved"))).toMatchObject({ ok: true });
+      }
+      return handle;
+    });
+    try {
+      await ensureSessionHeader({ sessionFile: file, sessionId: "s-interleaved", cwd: "/" });
+    } finally {
+      open.mockRestore();
+    }
+    expect(interleaved).toBe(true);
+    const written = lines(file);
+    expect(written).toHaveLength(2);
+    for (const line of written) {
+      expect(JSON.parse(line)).toMatchObject({ type: "session", id: "s-interleaved" });
+    }
+  });
+
   it("into an existing empty file, by append only: never one header laid over another", async () => {
     const file = transcriptAt("s-empty");
     fs.writeFileSync(file, "");
@@ -101,16 +141,21 @@ describe.skipIf(process.platform === "win32")(
     });
 
     it("the identity header: refused through a link, written into a new or empty file once", () => {
-      const identity = (sessionId: string) => ({
-        sessionKey: `agent:ada:dashboard:${sessionId}`,
-        sessionId,
-        agentId: "ada",
-        storePath: path.join(sessions, "sessions.json"),
-        transcriptPath: transcriptAt(sessionId),
-      });
       fs.symlinkSync(config, transcriptAt("s-id-link"));
       expect(ensureSessionTranscriptIdentityFile(identity("s-id-link"))).toMatchObject({ ok: false });
       expect(fs.readFileSync(config, "utf-8")).toBe(CONFIG_TEXT);
+
+      // The old bug's own two shapes: a link to an empty file was written through (its size read as 0), and a dangling
+      // link made the file it named (it read as missing).
+      const emptyTarget = path.join(root, "state", "empty-elsewhere.json");
+      fs.writeFileSync(emptyTarget, "");
+      fs.symlinkSync(emptyTarget, transcriptAt("s-id-empty-link"));
+      expect(ensureSessionTranscriptIdentityFile(identity("s-id-empty-link"))).toMatchObject({ ok: false });
+      expect(fs.readFileSync(emptyTarget, "utf-8")).toBe("");
+      const nowhere = path.join(root, "state", "made-through-the-identity-link.json");
+      fs.symlinkSync(nowhere, transcriptAt("s-id-dangling"));
+      expect(ensureSessionTranscriptIdentityFile(identity("s-id-dangling"))).toMatchObject({ ok: false });
+      expect(fs.existsSync(nowhere)).toBe(false);
 
       expect(ensureSessionTranscriptIdentityFile(identity("s-id-new"))).toEqual({ ok: true, created: true });
       expect(ensureSessionTranscriptIdentityFile(identity("s-id-new"))).toEqual({ ok: true, created: false });
@@ -135,6 +180,18 @@ describe.skipIf(process.platform === "win32")(
           }
         })(),
       ).rejects.toThrow(/ELOOP/u);
+    });
+
+    it("the sequence seed and the index repair probe: nothing is seeded or proven from the file it points to", async () => {
+      const other = transcriptAt("s-seq-other");
+      fs.writeFileSync(other, `${headerOf("s-seq")}{"type":"message","id":"a","parentId":null}\n`);
+      const linked = transcriptAt("s-seq");
+      fs.symlinkSync(other, linked);
+
+      expect(await seedSessionTranscriptSeqAsync(linked)).toBe(false);
+      expect(planTailTranscriptAppend(linked)).toBeUndefined();
+      // The repair probe read the other file's header, which names this generation, as this chat's transcript.
+      expect(indexRepair.probeTranscript(linked, "s-seq")).toMatchObject({ state: "error", code: "ELOOP" });
     });
 
     it("the Trash proof: a link in the transcript's place is a probe error, never a proven generation", () => {

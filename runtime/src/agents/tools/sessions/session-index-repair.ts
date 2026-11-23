@@ -127,6 +127,9 @@ function probeTranscript(
   }
 }
 
+/** Tests only: the transcript probe, so a link in a transcript's place can be shown refused (#169). */
+export const __testing = { probeTranscript };
+
 export function createSessionIndexRepairTool() {
   return {
     name: "oc_session_index_repair",
