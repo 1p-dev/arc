@@ -3339,10 +3339,10 @@ describe("useChatSync", () => {
     expect(afterNext.filter((m) => JSON.stringify(m.content).includes(answer))).toHaveLength(0);
   });
 
-  // Control for the pin above: the post-end guard must not hide a run that is
-  // really under way. Its start frame is missed here, so only the activity
-  // read can adopt it, once the post-end window has closed.
-  it("still adopts a run that stays active past the post-end window (T-614c41700827)", async () => {
+  // Controls for the pin above: the post-end guard holds only the ended run.
+  // A reading with no run id is held, then read again when the window closes:
+  // the run's start frame is missed here, so only that read can adopt it.
+  it("adopts an unnamed active run once the post-end window closes (T-614c41700827)", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:post-end-recheck";
     const { result } = renderHook(
@@ -3355,18 +3355,144 @@ describe("useChatSync", () => {
       gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "start" } });
     });
     await waitFor(() => expect(result.current.isRunning).toBe(true));
-    gateway.historyPayload = { ...gateway.historyPayload, status: "running", activeRunId: "run-2" };
+    gateway.historyPayload = { ...gateway.historyPayload, status: "running", activeRunId: null };
     act(() => {
       gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "end" } });
     });
     await waitFor(() => expect(result.current.isRunning).toBe(false));
-    // Inside the window the reading is taken for the ended run...
+    // Inside the window the unnamed reading may be the ended run...
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 2_000));
     });
     expect(result.current.isRunning).toBe(false);
     // ...and once it closes, the run still reported active is adopted.
     await waitFor(() => expect(result.current.isRunning).toBe(true), { timeout: 6_000 });
+  }, 12_000);
+
+  // Hawk's review of #171: a reading that names another run is a new run,
+  // adopted at the first probe, and it starts from a fresh overlay, not the
+  // ended reply's, which is still waiting for its end-of-run clear.
+  it("adopts another named run at once after an end, without the ended reply's overlay (T-614c41700827)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:post-end-other-run";
+    const answerA = "Run one's finished answer.";
+    const answerB = "Run two is under way.";
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      messages: [{ role: "user", content: "first question", __playerOne: { id: "u-1", seq: 1 } }],
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "start" } });
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "assistant", data: { text: answerA, delta: answerA } });
+    });
+    await waitFor(() => expect(JSON.stringify(result.current.messages)).toContain(answerA));
+
+    // Run one's end sync is held; another tab's run two has started and this
+    // tab missed its start frame.
+    const historyReady = deferred();
+    gateway.historyPageGate = historyReady.promise;
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      status: "running",
+      activeRunId: "run-2",
+      messages: [
+        { role: "user", content: "first question", __playerOne: { id: "u-1", seq: 1 } },
+        { role: "assistant", content: [{ type: "text", text: answerA }], __playerOne: { id: "a-1", seq: 2 } },
+        { role: "user", content: "from another tab", __playerOne: { id: "u-2", seq: 3 } },
+      ],
+    };
+    const endedAt = Date.now();
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "a-1",
+        messageSeq: 2,
+        message: { role: "assistant", content: [{ type: "text", text: answerA }], __playerOne: { id: "a-1", seq: 2 } },
+      });
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "end" } });
+    });
+    await waitFor(() => expect(result.current.isRunning).toBe(false));
+    await waitFor(() => expect(result.current.isRunning).toBe(true), { timeout: 3_000 });
+    expect(Date.now() - endedAt).toBeLessThan(5_000);
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "u-2",
+        messageSeq: 3,
+        message: { role: "user", content: "from another tab", __playerOne: { id: "u-2", seq: 3 } },
+      });
+      gateway.emit("agent", { sessionKey, runId: "run-2", stream: "assistant", data: { text: answerB, delta: answerB } });
+    });
+    await waitFor(() => expect(JSON.stringify(result.current.messages)).toContain(answerB));
+    expect(Date.now() - endedAt).toBeLessThan(5_000);
+    const copiesOfA = result.current.messages.filter(
+      (m) => m.role === "assistant" && JSON.stringify(m.content).includes(answerA),
+    );
+    expect(copiesOfA).toHaveLength(1);
+    expect(copiesOfA[0].messageId).toBe("a-1");
+
+    await act(async () => {
+      historyReady.resolve();
+      await historyReady.promise;
+    });
+    gateway.historyPageGate = null;
+  }, 12_000);
+
+  // Hawk's review of #171: a reconnect inside the window still repairs the
+  // transcript it asked for, though the stale reading itself is ignored.
+  it("repairs a missed row on reconnect inside the post-end window (T-614c41700827)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:post-end-reconnect";
+    const answer = "The finished answer.";
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      messages: [{ role: "user", content: "first question", __playerOne: { id: "u-1", seq: 1 } }],
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    const durable = [
+      { role: "user", content: "first question", __playerOne: { id: "u-1", seq: 1 } },
+      { role: "assistant", content: [{ type: "text", text: answer }], __playerOne: { id: "a-1", seq: 2 } },
+    ];
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "start" } });
+      gateway.emit("session.message", { sessionKey, messageId: "a-1", messageSeq: 2, message: durable[1] });
+    });
+    gateway.historyPayload = { ...gateway.historyPayload, status: "running", activeRunId: "run-1", messages: durable };
+    const endedAt = Date.now();
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "end" } });
+    });
+    await waitFor(() => expect(result.current.isRunning).toBe(false));
+    await waitFor(() => expect(gateway.historyPageRequestsInFlight).toBe(0));
+
+    // A row this tab never saw pushed, then a reconnect while the activity
+    // still names the ended run.
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      messages: [
+        ...durable,
+        { role: "assistant", content: [{ type: "text", text: "A row only the cursor has." }], __playerOne: { id: "a-2", seq: 3 } },
+      ],
+    };
+    act(() => gateway.emitStatus("connected"));
+    await waitFor(
+      () => expect(JSON.stringify(result.current.messages)).toContain("A row only the cursor has."),
+      { timeout: 3_000 },
+    );
+    expect(Date.now() - endedAt).toBeLessThan(5_000);
+    expect(result.current.isRunning).toBe(false);
   }, 12_000);
 
   it("adopts an in-flight compaction from session activity on a fresh load", async () => {

@@ -64,7 +64,11 @@ import {
 } from "@/lib/chat-attachment-store";
 import { hydrateMediaPathBlocks, rebuildManifestRowContent } from "@/lib/chat-attachment-row";
 import { chatDebug } from "@/lib/chat-debug";
-import { isStalePostEndActivity, STALE_POST_END_ACTIVITY_MS } from "@/lib/stale-post-end-activity";
+import {
+  classifyPostEndActivity,
+  STALE_POST_END_ACTIVITY_MS,
+  type ClearedRun,
+} from "@/lib/stale-post-end-activity";
 import { unwrapToolsLoadCall } from "@/lib/tools-loaded";
 import { toGatewayAttachment } from "@/lib/gateway-attachment";
 import type { UiResponseEnvelope } from "@/components/ui-cards/host/uiResponse";
@@ -1538,6 +1542,18 @@ async function fetchSessionActivity(
     data: { roundTripMs, state: activity?.state, active: activity?.active },
   }, `${roundTripMs}ms · ${activity?.state ?? "unknown"}`);
   return activity;
+}
+
+/** Stamps a cleared run: when, and which run in which chat when known (T-614c41700827). */
+function noteRunCleared(
+  clearedAtRef: { current: number },
+  clearedRunRef: { current: ClearedRun | null },
+  sessionKey: string | null,
+  runId: string | null | undefined,
+): void {
+  const at = Date.now();
+  clearedAtRef.current = at;
+  clearedRunRef.current = { sessionKey, runId: runId || null, at };
 }
 
 function isAuthoritativeInactiveActivity(activity: SessionActivityInfo): boolean {
@@ -3099,6 +3115,9 @@ export function useChatSync(
   const lastWsEventRef = useRef(0);  // timestamp of last WebSocket event for this session
   const lastWatchdogActivityProbeAtRef = useRef(0);
   const lastRunClearedAtRef = useRef(0);  // when we last cleared isRunning (prevents fetch bounce)
+  // Which run that clear ended, when known, and in which chat: a post-end
+  // activity reading that names another run is a new one (T-614c41700827).
+  const lastClearedRunRef = useRef<ClearedRun | null>(null);
   const runAdoptedAtRef = useRef(0);  // when the current run was adopted (for quiet-run reconciliation)
   const sessionKeyRef = useRef(sessionKey);
   sessionKeyRef.current = sessionKey;
@@ -3141,7 +3160,9 @@ export function useChatSync(
   const mutationReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scheduledMutationSyncRef = useRef<{ mode: TranscriptSyncMode; reasons: Set<string> } | null>(null);
   const activityReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reconcileSessionActivityRef = useRef<((reason: string) => Promise<void>) | null>(null);
+  const reconcileSessionActivityRef = useRef<
+    ((reason: string, syncTranscriptWhenActive?: boolean) => Promise<void>) | null
+  >(null);
   const [editingQueuedId, _setEditingQueuedId] = useState<string | null>(null);
   const editingQueuedIdRef = useRef<string | null>(null);
 
@@ -3187,7 +3208,7 @@ export function useChatSync(
     if (key) persistQueueBeforeTransport(key, next, pauseReason, editingQueuedIdRef.current);
     syncPendingSends(next);
     if (!activeRunIdRef.current) {
-      lastRunClearedAtRef.current = Date.now();
+      noteRunCleared(lastRunClearedAtRef, lastClearedRunRef, sessionKeyRef.current, null);
       setIsRunning(false);
       setStreamingMessage(null);
     }
@@ -3541,7 +3562,7 @@ export function useChatSync(
           runId: pending.sourceRunId,
           data: { source: pending.source, kind: pending.kind },
         }, "Clearing stalled auto-continuation state");
-        lastRunClearedAtRef.current = Date.now();
+        noteRunCleared(lastRunClearedAtRef, lastClearedRunRef, sessionKeyRef.current, pending.sourceRunId);
         queuedSendGraceUntilRef.current = 0;
         setIsRunning(false);
         setStreamingMessage(null);
@@ -3575,8 +3596,8 @@ export function useChatSync(
     }
     queuedSendGraceUntilRef.current = 0;
     clearAutoContinuationPending(reason, key);
+    noteRunCleared(lastRunClearedAtRef, lastClearedRunRef, sessionKeyRef.current, runId ?? activeRunIdRef.current);
     activeRunIdRef.current = null;
-    lastRunClearedAtRef.current = Date.now();
     setIsRunning(false);
     setStreamingMessage(null);
     resetStreamState();
@@ -3620,7 +3641,14 @@ export function useChatSync(
         bindUnnamedSteerTargetsToRun(activity.activeRunId);
         activeRunIdRef.current = activity.activeRunId;
       }
-      if (!isRunningRef.current) streamGenRef.current += 1;
+      // No run tracked: this is a run of its own, and any overlay still up
+      // is an ended run's, waiting for its end-of-run clear. Carrying it into
+      // the new run would draw that finished reply again (T-614c41700827).
+      const adoptingFresh = !isRunningRef.current;
+      if (adoptingFresh) {
+        streamGenRef.current += 1;
+        resetStreamState();
+      }
       setIsRunning(true);
       setReplyStuck(activity.stuck);
       // No empty reply for a compaction: its card says what is happening.
@@ -3628,7 +3656,7 @@ export function useChatSync(
         activity.compacting !== true &&
         !isOwnCompactRun(compactSendInFlightRef.current, compactRunIdRef.current, activity.activeRunId)
       ) {
-        setStreamingMessage((prev) => prev ?? {
+        setStreamingMessage((prev) => (prev && !adoptingFresh) ? prev : {
           role: "assistant",
           content: [],
           createdAt: new Date(),
@@ -3663,6 +3691,7 @@ export function useChatSync(
     clearRuntimeState,
     getActiveAutoContinuationPending,
     markAutoContinuationPending,
+    resetStreamState,
     setIsRunning,
     setReplyStuck,
   ]);
@@ -3984,11 +4013,13 @@ export function useChatSync(
       const historyCompletedWithAssistantText = historyEndsWithAssistantText(msgs);
       let historyRecoveredContinuation = false;
       if (activity) {
-        const suppressStaleHistoryRunning = isStalePostEndActivity(activity, {
+        const suppressStaleHistoryRunning = classifyPostEndActivity(activity, {
           isRunning: isRunningRef.current,
           runClearedAt: lastRunClearedAtRef.current,
+          clearedRun: lastClearedRunRef.current,
+          sessionKey: key,
           now: Date.now(),
-        });
+        }) !== "apply";
         if (suppressStaleHistoryRunning) {
           chatDebug.log("state", "history-active-suppressed", {
             sessionKey: key,
@@ -4081,8 +4112,8 @@ export function useChatSync(
         ) {
           chatDebug.log("state", "fetch-detected-idle", { sessionKey: key },
             `Server reports idle, clearing isRunning (was runId=${activeRunIdRef.current?.slice(-6) ?? "none"})`);
+          noteRunCleared(lastRunClearedAtRef, lastClearedRunRef, sessionKeyRef.current, activeRunIdRef.current);
           activeRunIdRef.current = null;
-          lastRunClearedAtRef.current = Date.now();
           setIsRunning(false);
           setStreamingMessage(null);
           resetStreamState();
@@ -4550,24 +4581,34 @@ export function useChatSync(
       // The run-end probe can read the run it follows as still active. Applying
       // that revived the ended run and stopped its re-fetch from clearing the
       // streamed reply (T-614c41700827); the history path has the same guard.
-      if (isStalePostEndActivity(activity, {
+      // A reading that names another run is applied at once.
+      const postEnd = classifyPostEndActivity(activity, {
         isRunning: isRunningRef.current,
         runClearedAt: lastRunClearedAtRef.current,
+        clearedRun: lastClearedRunRef.current,
+        sessionKey: key,
         now: Date.now(),
-      })) {
+      });
+      if (postEnd !== "apply") {
         chatDebug.log("state", "activity-active-suppressed", {
           sessionKey: key,
           runId: activity.activeRunId,
-          data: { reason, state: activity.state },
+          data: { reason, state: activity.state, postEnd },
         }, "Ignoring stale post-end activity");
-        // Read once more when the window closes, so a run that really did
-        // start meanwhile (its start frame missed) is still adopted.
-        if (!activityReconcileTimerRef.current) {
+        // With no run identity to go on, read once more when the window
+        // closes, so a run that really did start meanwhile (its start frame
+        // missed) is still adopted. The recheck keeps the caller's catch-up.
+        if (postEnd === "ambiguous" && !activityReconcileTimerRef.current) {
           const recheckInMs = Math.max(0, lastRunClearedAtRef.current + STALE_POST_END_ACTIVITY_MS - Date.now()) + 250;
           activityReconcileTimerRef.current = setTimeout(() => {
             activityReconcileTimerRef.current = null;
-            void reconcileSessionActivityRef.current?.(`${reason}-post-end-recheck`);
+            void reconcileSessionActivityRef.current?.(`${reason}-post-end-recheck`, syncTranscriptWhenActive);
           }, recheckInMs);
+        }
+        // Only the reading is ignored: a caller that asked for catch-up
+        // (a reconnect, a tab coming back) still gets its transcript repair.
+        if (syncTranscriptWhenActive) {
+          await syncTranscriptDelta(`${reason}-post-end-gap-check`);
         }
         return;
       }
@@ -5432,7 +5473,7 @@ export function useChatSync(
             queuedSendGraceUntilRef.current = 0;
           }
           activeRunIdRef.current = null;
-          lastRunClearedAtRef.current = Date.now();
+          noteRunCleared(lastRunClearedAtRef, lastClearedRunRef, sessionKeyRef.current, typeof p.runId === "string" ? p.runId : completedRunId);
           if (continuationPending) {
             setIsRunning(true);
             setStreamingMessage((prev) => prev ?? buildStreamingMessage("", streamToolsRef.current));
@@ -6002,7 +6043,7 @@ export function useChatSync(
             queuedSendGraceUntilRef.current = 0;
           }
           activeRunIdRef.current = null;
-          lastRunClearedAtRef.current = Date.now();
+          noteRunCleared(lastRunClearedAtRef, lastClearedRunRef, sessionKeyRef.current, evt.runId);
           if (continuationPending) {
             setIsRunning(true);
             setStreamingMessage((prev) => prev ?? buildStreamingMessage("", streamToolsRef.current));
@@ -6158,8 +6199,8 @@ export function useChatSync(
       }
       queuedSendGraceUntilRef.current = 0;
       clearAutoContinuationPending("chat-aborted", sessionKey);
+      noteRunCleared(lastRunClearedAtRef, lastClearedRunRef, sessionKeyRef.current, evt.runId ?? activeRunIdRef.current);
       activeRunIdRef.current = null;
-      lastRunClearedAtRef.current = Date.now();
       setIsRunning(false);
       setStreamingMessage(null);
       resetStreamState();
