@@ -85,6 +85,43 @@ test("opens with its content present, nothing empty, and no console errors", asy
   expect(problems).toEqual([]);
 });
 
+test("scrolled down, the recent chats and the organisation tree are there, and the tree is latest-only", async ({ page }) => {
+  await open(page);
+  const tree = page.getByRole("tree");
+  await tree.scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("org-recent-row").first()).toBeAttached();
+  const rows = page.getByTestId("org-tree-row");
+  await expect(rows.first()).toContainText("Mai");
+  await expect(rows.first()).toContainText("Briefing the UI manager");
+  await expect(page.getByTestId("org-tree-row").filter({ hasText: "Lint failed" })).toHaveAttribute("data-state", "failed");
+  await page.getByRole("button", { name: "Hide the team of Mai" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByTestId("org-tree-row").first()).toContainText("+5");
+  await page.getByRole("button", { name: "Show the team of Mai" }).click();
+  await expect(rows).toHaveCount(7);
+  await shoot(page, "01c-scrolled-to-the-organisation");
+});
+
+test("with nothing waiting the tree and the recent chats lead", async ({ page }) => {
+  await page.goto(`${GALLERY}?empty=1`);
+  await expect(page.getByTestId("org-popup")).toBeVisible();
+  await expect(page.getByTestId("org-need")).toHaveCount(0);
+  await expect(page.getByTestId("org-recent-row").first()).toBeVisible();
+  await shoot(page, "01d-nothing-waiting");
+});
+
+test("the search box stays where it is while the results change under it", async ({ page }) => {
+  await open(page);
+  const before = await box(page, 'input[type="search"]');
+  const search = page.getByLabel("Search the organisation");
+  await search.fill("building");
+  await expect(page.getByTestId("org-search-row")).toHaveCount(1);
+  expect(await box(page, 'input[type="search"]')).toEqual(before);
+  await search.fill("zzz");
+  await expect(page.getByText("Nothing matches")).toBeVisible();
+  expect(await box(page, 'input[type="search"]')).toEqual(before);
+});
+
 test("the dark theme reads as well", async ({ page }) => {
   const problems = watchConsole(page);
   await open(page, "?theme=dark");
@@ -189,7 +226,7 @@ test.describe("reduced motion", () => {
     await page.evaluate(() => window.orgGallery.addQuestion("Arrives at once"));
     const seen = (await arriving).filter(Boolean) as Array<{ opacity: number }>;
     expect(seen.length).toBeGreaterThan(0);
-    expect(seen.every((frame) => frame.opacity === 1)).toBe(true);
+    expect(seen.filter((frame) => frame.opacity !== 1)).toEqual([]);
   });
 });
 

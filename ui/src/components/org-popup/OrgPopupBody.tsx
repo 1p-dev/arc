@@ -85,11 +85,12 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
     <div
       ref={rootRef}
       data-testid="org-popup"
-      className={cn("flex min-h-0 flex-col", sheet ? "max-h-[78dvh]" : "max-h-[min(640px,calc(100dvh-9rem))]")}
+      // A fixed height, not a maximum: a search that finds one row must not move the box the person is typing in.
+      className={cn("flex min-h-0 flex-col", sheet ? "h-[72dvh]" : "h-[min(640px,calc(100dvh-9rem))]")}
       onFocusCapture={(event) => isField(event.target) && setTyping(true)}
       onBlurCapture={(event) => isField(event.target) && !isField(event.relatedTarget) && setTyping(false)}
     >
-      <div className="flex items-center gap-2 px-4 pb-1.5 pt-3">
+      <div className="flex shrink-0 items-center gap-2 px-4 pb-1.5 pt-3">
         <h2 className="mr-auto text-[15px] font-semibold">Organisation</h2>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <i aria-hidden className={cn("h-1.5 w-1.5 rounded-full", status === "connected" ? "bg-[hsl(var(--status-done))]" : "bg-muted-foreground/50")} />
@@ -99,7 +100,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
           <X className="h-4 w-4" aria-hidden />
         </Button>
       </div>
-      <label className="mx-3 mb-2 flex h-10 items-center gap-2 rounded-full bg-muted px-3.5 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
+      <label className="mx-3 mb-2 flex h-10 shrink-0 items-center gap-2 rounded-full bg-muted px-3.5 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
         <Search className="h-4 w-4 shrink-0" aria-hidden />
         <input
           type="search"
@@ -108,7 +109,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
           onKeyDown={onSearchKey}
           placeholder="Search agents, sessions, chats"
           aria-label="Search the organisation"
-          className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+          className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
         />
       </label>
 
@@ -151,7 +152,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
         )}
       </div>
 
-      <div className="flex items-center gap-2.5 border-t border-[hsl(var(--divider))] px-3 py-2.5">
+      <div className="flex shrink-0 items-center gap-2.5 border-t border-[hsl(var(--divider))] px-3 py-2.5">
         <span data-testid="org-popup-summary" className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground">
           {pending ? "New activity, shown when you finish" : shown ? totalsLine(shown.sessions) : ""}
         </span>
