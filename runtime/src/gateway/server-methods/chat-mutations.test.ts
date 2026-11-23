@@ -606,3 +606,64 @@ describe("native chat transcript mutations", () => {
     expect(getChat(SOURCE_KEY)!.lastTurnPromptTokens).toBeLessThanOrEqual(entry!.inputTokens!);
   });
 });
+
+describe("coding-harness chats keep their own context, so fork, rewind and delete message are refused there", () => {
+  const HARNESS_KEY = "agent:main:acp:harness-chat";
+  const HARNESS_ID = "harness-session-id";
+  const refused = {
+    "chat.fork": { sourceSessionKey: HARNESS_KEY },
+    "chat.deleteMessage": { sessionKey: HARNESS_KEY, transcriptSeqs: [1] },
+    "chat.rewind": { sessionKey: HARNESS_KEY, transcriptSeq: 0 },
+  } as const;
+  const allowed = {
+    "chat.fork": { sourceSessionKey: SOURCE_KEY },
+    "chat.deleteMessage": { sessionKey: SOURCE_KEY, transcriptSeqs: [1] },
+    "chat.rewind": { sessionKey: SOURCE_KEY, transcriptSeq: 0 },
+  } as const;
+  const methods = Object.keys(refused) as Array<keyof typeof refused>;
+
+  let harnessTranscriptPath: string;
+
+  beforeEach(async () => {
+    harnessTranscriptPath = join(sessionsDir, `${HARNESS_ID}.jsonl`);
+    writeFileSync(harnessTranscriptPath, readFileSync(transcriptPath));
+    await SessionStore.upsert(storePath, HARNESS_KEY, {
+      sessionId: HARNESS_ID,
+      sessionFile: harnessTranscriptPath,
+      playerOneSessionVersion: 1,
+      updatedAt: Date.now(),
+    });
+  });
+
+  it.each(methods)("%s refuses a harness chat with one sentence and leaves the transcript alone", async (method) => {
+    const before = readFileSync(harnessTranscriptPath, "utf8");
+    const keysBefore = Object.keys(SessionStore.loadAll(storePath, "test")).sort();
+
+    const response = await invoke(method, refused[method]);
+
+    expect(response?.ok).toBe(false);
+    expect(response?.payload).toEqual({
+      error: "unsupported_session_kind",
+      message: expect.stringMatching(/^Fork, rewind and delete message are off in coding-harness chats: [^.]+\.$/),
+    });
+    expect(readFileSync(harnessTranscriptPath, "utf8")).toBe(before);
+    // A fork would have added a chat.
+    expect(Object.keys(SessionStore.loadAll(storePath, "test")).sort()).toEqual(keysBefore);
+  });
+
+  it.each(methods)("%s still works on an ordinary chat with the same transcript", async (method) => {
+    const response = await invoke(method, allowed[method]);
+
+    expect(response?.ok).toBe(true);
+  });
+
+  it("refuses the harness key whatever its case, so a spelling cannot walk past it", async () => {
+    const before = readFileSync(harnessTranscriptPath, "utf8");
+
+    const response = await invoke("chat.deleteMessage", { sessionKey: HARNESS_KEY.toUpperCase(), transcriptSeqs: [1] });
+
+    expect(response?.ok).toBe(false);
+    expect(response?.payload).toMatchObject({ error: "unsupported_session_kind" });
+    expect(readFileSync(harnessTranscriptPath, "utf8")).toBe(before);
+  });
+});

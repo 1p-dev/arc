@@ -12,6 +12,8 @@ import { offeredTranscriptActions } from "@/components/assistant-ui/thread/conte
  * absent (`message-parts.tsx`), so withholding the callback is the whole of it.
  */
 
+const ARC_CHAT = "agent:main:aa:6f1c3a52-0f7a-4d9e-9f0a-6b1f1b1d2c33";
+
 const actions = () => ({
   onForkAtMessage: vi.fn(),
   onDeleteMessage: vi.fn(),
@@ -22,7 +24,7 @@ const actions = () => ({
 describe("transcript actions", () => {
   it("withholds rewind and try again in a chat with a remote agent, and keeps fork and delete", () => {
     const all = actions();
-    const offered = offeredTranscriptActions(all, { readOnly: false, remoteAgent: true });
+    const offered = offeredTranscriptActions(all, { readOnly: false, remoteAgent: true, sessionKey: ARC_CHAT });
     expect(offered.onRewindToMessage).toBeUndefined();
     expect(offered.onReplayMessage).toBeUndefined();
     expect(offered.onForkAtMessage).toBe(all.onForkAtMessage);
@@ -31,11 +33,11 @@ describe("transcript actions", () => {
 
   it("control: a local agent's chat offers all four", () => {
     const all = actions();
-    expect(offeredTranscriptActions(all, { readOnly: false, remoteAgent: false })).toEqual(all);
+    expect(offeredTranscriptActions(all, { readOnly: false, remoteAgent: false, sessionKey: ARC_CHAT })).toEqual(all);
   });
 
   it("offers none in a read-only transcript, remote or not", () => {
-    expect(offeredTranscriptActions(actions(), { readOnly: true, remoteAgent: false })).toEqual({});
-    expect(offeredTranscriptActions(actions(), { readOnly: true, remoteAgent: true })).toEqual({});
+    expect(offeredTranscriptActions(actions(), { readOnly: true, remoteAgent: false, sessionKey: ARC_CHAT })).toEqual({});
+    expect(offeredTranscriptActions(actions(), { readOnly: true, remoteAgent: true, sessionKey: ARC_CHAT })).toEqual({});
   });
 });

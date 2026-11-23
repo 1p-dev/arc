@@ -4,6 +4,7 @@
 // messages.
 
 import { createContext } from "react";
+import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
 import { EMPTY_TELEPHONY_CALL_INDEX, type TelephonyCallIndex } from "@/lib/telephony-calls";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 
@@ -130,17 +131,24 @@ type TranscriptActions = Pick<
  * Which of the four transcript actions a chat offers. A message hides an action
  * whose callback is absent, so this is the one place they are withheld.
  *
- * A read-only transcript offers none. A chat with an agent on another
- * installation keeps fork and delete, which are honest local operations, and
- * loses rewind, try again and edit-and-resend: they are not broken, they are
- * untrue. They change only this side while the other installation keeps its
- * memory, and the resend crosses as the same words again in a new turn.
+ * A read-only transcript offers none. So does a chat with a coding harness
+ * (operator, 2026-11-23): the harness keeps its own context, so all four would
+ * change only what Arc shows, and the runtime refuses fork, rewind and delete
+ * there too (`harness-chat-mutation-refusal.ts`). Try again and edit-and-resend
+ * go with them, because they rewind first. The chat is a harness chat by its
+ * key, the same signal the runtime reads (`isAcpHarnessSession`).
+ *
+ * A chat with an agent on another installation keeps fork and delete, which are
+ * honest local operations, and loses rewind, try again and edit-and-resend:
+ * they are not broken, they are untrue. They change only this side while the
+ * other installation keeps its memory, and the resend crosses as the same words
+ * again in a new turn.
  */
 export function offeredTranscriptActions(
   actions: TranscriptActions,
-  chat: { readOnly: boolean; remoteAgent: boolean },
+  chat: { readOnly: boolean; remoteAgent: boolean; sessionKey: string | null | undefined },
 ): TranscriptActions {
-  if (chat.readOnly) return {};
+  if (chat.readOnly || isAcpHarnessSession(chat.sessionKey)) return {};
   if (!chat.remoteAgent) return actions;
   return { onForkAtMessage: actions.onForkAtMessage, onDeleteMessage: actions.onDeleteMessage };
 }

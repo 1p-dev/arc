@@ -752,6 +752,7 @@ const Thread = ({
   // threadRevealed comes from useThreadReveal below (after its inputs exist).
 
   const agentIsRemote = useChatAgentIsRemote();
+  const { sessionKey: runtimeSessionKey, agentName: composerAgentId } = useChatComposer();
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
   // when they actually do -- avoiding message component remounts.
@@ -762,10 +763,10 @@ const Thread = ({
       onImagePreviewOpen,
       ...offeredTranscriptActions(
         { onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage },
-        { readOnly: !!readOnly, remoteAgent: agentIsRemote },
+        { readOnly: !!readOnly, remoteAgent: agentIsRemote, sessionKey: runtimeSessionKey },
       ),
     }),
-    [onWorkspaceOpen, onPreviewUrlOpen, onImagePreviewOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage, readOnly, agentIsRemote],
+    [onWorkspaceOpen, onPreviewUrlOpen, onImagePreviewOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage, readOnly, agentIsRemote, runtimeSessionKey],
   );
 
   // Track whether the thread is empty (no messages) for centered layout.
@@ -848,7 +849,6 @@ const Thread = ({
     setOutboardAvatarRoom(hasOutboardAvatarRoom(el.clientWidth));
     return () => observer.disconnect();
   }, []);
-  const { sessionKey: runtimeSessionKey, agentName: composerAgentId } = useChatComposer();
   // What a tap on Voice call found missing (VoiceOrb's onSetupNeeded): a card above the composer, gone on dismiss,
   // on its button, on the next call and on another chat.
   const [voiceSetupNeed, setVoiceSetupNeed] = useState<VoiceSetupNeed | null>(null);

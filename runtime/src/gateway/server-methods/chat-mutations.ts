@@ -18,7 +18,7 @@ import {
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
-import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { applyCredentialRedaction, planCredentialRedaction } from "../../sessions/transcript-redaction.js";
 import {
   applyDeletePlan,
@@ -30,6 +30,7 @@ import {
 } from "../../sessions/transcript-tree.js";
 import { resolveExistingSessionTranscriptPath } from "../session-utils.fs.js";
 import { loadSessionEntry } from "../session-utils.js";
+import { harnessChatMutationRefusal } from "./harness-chat-mutation-refusal.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 type MutationTarget = {
@@ -162,6 +163,11 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
 
     const cutoffSeq = typeof p.transcriptSeq === "number" && p.transcriptSeq > 0 ? p.transcriptSeq : Infinity;
     const laneKey = loadSessionEntry(sourceSessionKey).canonicalKey;
+    const harnessRefusal = harnessChatMutationRefusal(laneKey);
+    if (harnessRefusal) {
+      respond(false, harnessRefusal);
+      return;
+    }
 
     try {
       await enqueueCommandInLane(resolveSessionLane(laneKey), async () => {
@@ -170,15 +176,6 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
           respond(false, {
             error: "source_not_found",
             message: "Could not locate source transcript.",
-          });
-          return;
-        }
-        // ACP runtimes own their own identity lifecycle. A generic transcript
-        // fork would turn a harness id into an unregistered embedded agent.
-        if (isAcpSessionKey(source.sessionKey)) {
-          respond(false, {
-            error: "unsupported_session_kind",
-            message: "ACP sessions cannot be forked.",
           });
           return;
         }
@@ -319,6 +316,11 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
     }
 
     const laneKey = loadSessionEntry(sessionKey).canonicalKey;
+    const harnessRefusal = harnessChatMutationRefusal(laneKey);
+    if (harnessRefusal) {
+      respond(false, harnessRefusal);
+      return;
+    }
     try {
       await enqueueCommandInLane(resolveSessionLane(laneKey), async () => {
         const target = resolveMutationTarget(sessionKey);
@@ -445,6 +447,11 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
     }
 
     const laneKey = loadSessionEntry(sessionKey).canonicalKey;
+    const harnessRefusal = harnessChatMutationRefusal(laneKey);
+    if (harnessRefusal) {
+      respond(false, harnessRefusal);
+      return;
+    }
     try {
       await enqueueCommandInLane(resolveSessionLane(laneKey), async () => {
         const target = resolveMutationTarget(sessionKey);
