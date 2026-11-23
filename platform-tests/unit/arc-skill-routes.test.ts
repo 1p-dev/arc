@@ -763,7 +763,7 @@ describe("arc skill routes", () => {
       pins(
         "skill-data/arc-recovery",
         "The old holder's locks are released, since the replacement cannot know the state of that work, so it claims again what it needs.",
-        "- [ ] Its line in `roles.md` changed, those that report to it told, and the locks it needs claimed again",
+        "- [ ] Its line in `roles.md` and in each `management-team.md` that lists it changed, those that report to it or message it told of the new session (a halted one still takes a message), and the locks it needs claimed again",
       );
     });
   });
