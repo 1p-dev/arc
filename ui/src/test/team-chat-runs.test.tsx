@@ -430,9 +430,9 @@ describe("the chip", () => {
     await act(async () => {
       renderChat([operator("u1", "fix the bug"), harnessCard("h1", "Step 1 done"), harnessCard("h2", "All done")]);
     });
-    const line = await screen.findByRole("button", { name: /Show team messages: Claude Code · e45, 2 messages/ });
+    const line = await screen.findByRole("button", { name: /Show team messages: Mai ↔ Claude Code · e45, 2 messages/ });
     expect(line).not.toHaveAttribute("data-team-chat-chip");
-    expect(line).toHaveTextContent("Claude Code · e45");
+    expect(line).toHaveTextContent("Mai ↔ Claude Code · e45");
     expect(shown()).toEqual(["u1"]);
   });
 });

@@ -294,7 +294,7 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
     const rows = [operator("u1"), reply("a1"), reply("__optimistic__dup", { liveTail: true })];
     const layout = buildThreadLayout(rows, ctx(mode));
     expect(layout.blocks.map((block) => block.kind)).toEqual(["user", "turn"]);
-    expect([...layout.plans.values()].filter((plan) => plan.footer !== "none")).toHaveLength(1);
+    expect(["a1", "__optimistic__dup"].map((id) => layout.plans.get(id)?.footer)).toEqual(["none", "turn"]);
   });
 
   it("does not join replies of different authors", () => {
