@@ -72,14 +72,16 @@ export type TeamTally = {
 };
 
 export type ThreadBlock =
-  /** The operator's own row. */
-  | { kind: "user"; rowId: string }
+  /** The operator's own row, or any other user row that is not between agents. */
+  | { kind: "user"; rowId: string; showName: boolean }
   /** A run of rows by one author, between two rows that end it, drawn with one footer. */
   | {
       kind: "turn";
       /** The head piece's row id: it holds as pieces join, so a new piece extends the same turn. */
       id: string;
       authorId: string;
+      /** The agent's name over its replies: left out where it is plain who speaks (`names.ts`). */
+      showName: boolean;
       pieces: TurnPiece[];
       footer: TurnFooter | null;
       team: TeamTally | null;
@@ -96,8 +98,12 @@ export type RowPlan = {
   /** `own`: the row's own footer; `turn`: the turn's summed footer; `none`: no footer. */
   footer: "own" | "turn" | "none";
   turn?: TurnFooter;
-  /** The line (or marker) that stands before this row. */
+  /** The turn's messages between agents, as a chip in the gutter beside this row's footer (the row that draws it). */
+  chip?: TeamTally;
+  /** The turn's messages between agents, as a line (or marker) before this row: a turn with no footer to hold a chip. */
   line?: TeamTally;
+  /** The name over this row: left out (`false`) where it is plain who speaks. Absent: shown. */
+  showName?: false;
 };
 
 export type ThreadLayout = {

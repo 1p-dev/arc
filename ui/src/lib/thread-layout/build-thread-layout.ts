@@ -12,21 +12,26 @@
  */
 import { classifyRow, turnNumbersOf, type RowClass } from "./classify-row";
 import { MODE_RULES } from "./mode-rules";
+import { threadHasOtherParticipant } from "./names";
 import { drawTurn, type DraftPiece } from "./turn-block";
 import { sumTurnFooter } from "./turn-footer";
 import type { LayoutContext, LayoutRow, RowPlan, ThreadBlock, ThreadLayout } from "./types";
 
 const NO_PLANS: ReadonlyMap<string, RowPlan> = new Map();
 
+/** What a row draws: as it always did, unless the layout says otherwise. */
+export const SHOW_PLAN: RowPlan = { draw: "row", footer: "own" };
+
 /** Every row on its own, as the thread always drew it: each reply with its own footer, each message between agents a card. */
 function showBlock(row: LayoutRow, cls: RowClass): ThreadBlock {
-  if (cls.kind === "user") return { kind: "user", rowId: row.id };
+  if (cls.kind === "user") return { kind: "user", rowId: row.id, showName: true };
   if (cls.kind === "team") return { kind: "card", rowId: row.id };
   if (cls.kind !== "reply") return { kind: "other", rowId: row.id };
   return {
     kind: "turn",
     id: row.id,
     authorId: cls.authorKey,
+    showName: true,
     pieces: [{ kind: cls.hasBody && !cls.teammateStep ? "body" : "steps", rowId: row.id }],
     footer: sumTurnFooter([row], row.id),
     team: null,
@@ -59,11 +64,16 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
 
   const blocks: ThreadBlock[] = [];
   const plans = new Map<string, RowPlan>();
+  // Names: counted over the whole thread, so they do not come and go as it scrolls.
+  const namesNeeded = !MODE_RULES[mode].hideObviousNames || threadHasOtherParticipant(rows, classes, ctx.ownAgentId);
   let draft: Draft | null = null;
   const close = () => {
     if (!draft) return;
     const id = draft.pieces[0].row.id;
-    const done = drawTurn(draft.pieces, draft.authorKey ?? `agent:${ctx.ownAgentId ?? ""}`, ctx.ownAgentId, ctx.open?.has(id) ?? false);
+    const done = drawTurn(draft.pieces, draft.authorKey ?? `agent:${ctx.ownAgentId ?? ""}`, ctx.ownAgentId, {
+      open: ctx.open?.has(id) ?? false,
+      namesNeeded,
+    });
     blocks.push(done.block);
     for (const [rowId, plan] of done.plans) plans.set(rowId, plan);
     draft = null;
@@ -73,7 +83,12 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
     const cls = classes[index];
     if (cls.kind === "user" || cls.kind === "other" || (cls.kind === "quiet" && !draft)) {
       close();
-      blocks.push({ kind: cls.kind === "user" ? "user" : "other", rowId: row.id });
+      if (cls.kind === "user") {
+        blocks.push({ kind: "user", rowId: row.id, showName: namesNeeded });
+        if (!namesNeeded) plans.set(row.id, { ...SHOW_PLAN, showName: false });
+      } else {
+        blocks.push({ kind: "other", rowId: row.id });
+      }
       return;
     }
     if (cls.kind === "reply" && draft && !continues(draft, row, cls.authorKey)) close();
@@ -84,9 +99,6 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
   close();
   return { mode, blocks, plans };
 }
-
-/** What a row draws: as it always did, unless the layout says otherwise. */
-export const SHOW_PLAN: RowPlan = { draw: "row", footer: "own" };
 
 export function planOf(layout: ThreadLayout, rowId: string): RowPlan {
   return layout.plans.get(rowId) ?? SHOW_PLAN;
