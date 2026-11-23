@@ -9,17 +9,25 @@
  *   mark the connect handler sets (`gateway/server/ws-connection/message-handler.ts`, `appConnectionMark`).
  * - `access.ts`: the scopes an app credential carries (`APP_CREDENTIAL_SCOPES`), and `appActsAsOwner`, false in
  *   layer 1. Layer 3's full-access permission is read there and nowhere else: it will turn on the owner's turns, admin
- *   and the approvals and pairing groups together.
+ *   and the approvals and pairing groups together. `APP_ACT_METHODS` names the methods that start agent work, which
+ *   layer 3's access levels gate; in layer 1 every app holds act.
  * - `method-fence.ts`: the methods an app is refused whatever its scopes, and its credential live on every call.
  * - `param-rules.ts`: the parameters an app is refused on a method it may call, as a table (`APP_REFUSED_PARAMS`).
  * - `event-fence.ts`: the broadcast events an app hears.
+ * - `project-fence.ts`: project scope (decision D-eb4868af24c2, 23 Nov 2026). The sessions, projects and jobs an
+ *   app's request names must be in the project its credential was opened in, the reads that would cover every
+ *   project are pinned to it (`appProjectScope`), and an event about another project's session never reaches it
+ *   (`appHearsPayload`). The store lookups are a dep (`AppProjectLookup`).
  * - `sender.ts`: the fields an app's message carries so no turn it starts acts as the owner or runs a command (`appSenderFields`, `appProvenanceMayCommand`).
  *
  * Every door that asks it:
  *
  * - `gateway/server-methods.ts`, the gate every request takes: `appMethodRefusal` in `authorizeGatewayMethod`, then
- *   `appParamsRefusal` with the request's parameters in `handleGatewayRequest`, before any handler.
- * - `gateway/server-broadcast.ts`: `appHearsEvent`, before an event's scope check.
+ *   `appParamsRefusal` and `appProjectScope` with the request's parameters in `handleGatewayRequest`, before any
+ *   handler. The handler gets the parameters `appProjectScope` pinned, when it pinned any.
+ * - `gateway/server-broadcast.ts`: `appHearsEvent` and `appHearsPayload`, before an event's scope check.
+ * - `gateway/app-project-lookup.ts`: the `AppProjectLookup` the gate and the broadcaster pass, from the project and
+ *   session stores.
  * - `gateway/server-methods/chat-append.ts`: `appHostedChatRefusal`, held in the handler because a hosted chat is known
  *   only from the session store, and `appSenderFields(...).queuedInput` on the row it queues.
  * - `gateway/server-methods/chat.ts`: `appSenderFields`, for the owner resolver's connection and the message context.
@@ -49,7 +57,7 @@
  * mark, `isAppClient`, `fromApp`, `SenderIsApp`) in any file this header does not name.
  */
 
-export { APP_CREDENTIAL_SCOPES, appActsAsOwner } from "./access.js";
+export { APP_ACT_METHODS, APP_CREDENTIAL_SCOPES, appActsAsOwner } from "./access.js";
 export { appHearsEvent } from "./event-fence.js";
 export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
 export {
@@ -68,6 +76,15 @@ export {
   type AppRefusal,
   type AppRefusedParam,
 } from "./param-rules.js";
+export {
+  APP_OUTSIDE_PROJECT_CODE,
+  APP_PROJECT_PINS,
+  appHearsPayload,
+  appProjectScope,
+  appSessionInProject,
+  type AppProjectLookup,
+  type AppProjectScope,
+} from "./project-fence.js";
 export {
   ARC_APP_INPUT_PROVENANCE,
   ARC_APP_SOURCE_CHANNEL,

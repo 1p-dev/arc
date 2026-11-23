@@ -7,6 +7,9 @@
  *   (`auth.appCredential`), the app's instance id, the frame's address `src` (`/__files__/app_<instanceId>/`) and when
  *   the credential ends unless renewed (epoch milliseconds). An app the registry does not hold answers
  *   `{ ok: false, code: "not_found" }`; one whose manifest or files fail, `{ ok: false, code: "invalid_app" }`.
+ * - For an Arc app, `projectId` is the project the operator's page is in, and the app reaches that project and no
+ *   other (decision D-eb4868af24c2, 23 Nov 2026). Absent, it is the Default Project; a project the store does not
+ *   hold is a request error with `details.code: "invalid_project"`. A project's app is always scoped to its own.
  * - `apps.session.renew { credential }` answers `{ ok: true, expiresAt }` for a live credential this device minted,
  *   and `{ ok: false, code: "ended" }` otherwise; an app that has gone since ends its credential here.
  *
@@ -23,7 +26,8 @@ import { isOperatorCaller } from "../gateway/server-methods/agent-config-writer.
 import type { GatewayRequestHandlers, RespondFn } from "../gateway/server-methods/types.js";
 import { getAppCredentialStore, type AppCredentialStore } from "./app-credential.js";
 import { APP_SESSION_MINTED_EVT, APPS_METHOD_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "./apps-log.js";
-import { readAppRef } from "./placements.js";
+import { getProject } from "../projects/store.js";
+import { readAppRef, readProjectId } from "./placements.js";
 import { appRefKey, type AppEntry, type AppRef } from "./types.js";
 
 export const APPS_SESSION_MINT_METHOD = "apps.session.mint";
@@ -38,8 +42,22 @@ export function appFrameSrc(instanceId: string): string {
 export type AppSessionDeps = {
   sessions?: () => AppCredentialStore;
   getApp: (ref: AppRef) => Promise<AppEntry | null>;
+  /** Does the project store hold this project. */
+  projectExists?: (projectId: string) => boolean;
   log?: AppsLog;
 };
+
+export const APP_INVALID_PROJECT_CODE = "invalid_project";
+
+/** The project an Arc app's credential is scoped to: undefined for none named, null for one that is not there. */
+function readScopeProjectId(params: unknown, projectExists: (projectId: string) => boolean): string | null | undefined {
+  const raw = params && typeof params === "object" ? (params as { projectId?: unknown }).projectId : undefined;
+  if (raw === undefined) {
+    return undefined;
+  }
+  const projectId = readProjectId(raw);
+  return projectId && projectExists(projectId) ? projectId : null;
+}
 
 type AppRefusal = { ok: false; code: "not_found" | "invalid_app" | "ended"; message: string };
 
@@ -58,6 +76,7 @@ function operatorOnly(respond: RespondFn, method: string): void {
 export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHandlers {
   const sessions = deps.sessions ?? getAppCredentialStore;
   const log = deps.log ?? appsLog();
+  const projectExists = deps.projectExists ?? ((projectId: string) => getProject(projectId) !== null);
 
   /** The app as the registry holds it now: a refusal answer, or the entry that reads. */
   async function readableApp(ref: AppRef): Promise<AppRefusal | Extract<AppEntry, { ok: true }>> {
@@ -101,12 +120,28 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
         return;
       }
       try {
+        const scopeProjectId = readScopeProjectId(params, projectExists);
+        if (scopeProjectId === null) {
+          respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, `${APPS_SESSION_MINT_METHOD} names no project this runtime holds`, {
+              details: { code: APP_INVALID_PROJECT_CODE },
+            }),
+          );
+          return;
+        }
         const entry = await readableApp(ref);
         if (!entry.ok) {
           respond(true, entry);
           return;
         }
-        const record = sessions().mint({ ref, title: entry.manifest.title, mintedByDeviceId: deviceId });
+        const record = sessions().mint({
+          ref,
+          title: entry.manifest.title,
+          mintedByDeviceId: deviceId,
+          ...(scopeProjectId ? { scopeProjectId } : {}),
+        });
         // The app only: the instance id is the frame's address, a capability, and stays out of the log.
         log.info({ evt: APP_SESSION_MINTED_EVT, app: appRefKey(ref) });
         respond(true, {

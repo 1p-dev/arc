@@ -44,10 +44,21 @@ export const APP_REFUSED_PARAMS: Readonly<Record<string, AppParamRule>> = {
     refused: { role: ["assistant"], extraSystemPrompt: "any", sessionOverrides: "any" },
     answer: CHAT_APPEND_ANSWER,
   },
-  // The same two, as `chat.appendMessage` refuses them.
+  // The same two, as `chat.appendMessage` refuses them. And the two other ways to name where the turn runs: a session
+  // id, which is no session key the project fence can place, and a delivery target, which reaches outside the chat.
+  // The session must be named by key (`project-fence.ts`).
   agent: {
-    refused: { extraSystemPrompt: "any", sessionOverrides: "any" },
-    answer: { in: "error", message: "an app sends a message, never a system prompt or session overrides" },
+    refused: { extraSystemPrompt: "any", sessionOverrides: "any", sessionId: "any", to: "any" },
+    answer: {
+      in: "error",
+      message: "an app sends a message to a session it names by key, never a system prompt, session overrides, a session id or a delivery target",
+    },
+  },
+  // An app tab is opened by the person or their agent; an app opening another app (or itself again) would mint a
+  // session the person never asked for.
+  "panels.open": {
+    refused: { kind: ["app"] },
+    answer: { in: "error", message: "an app does not open an app; the person opens it, or their agent" },
   },
   // Making an account's memories automatic can bill, and `confirm` is the page's yes to that: the person's own (the
   // design review of 21 Nov 2026). An app may still move an account to when-picked.

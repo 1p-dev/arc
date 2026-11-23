@@ -1,0 +1,187 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
+import type { AppConnectionMark } from "../app-credential.js";
+import {
+  APP_METHOD_REFUSED_CODE,
+  APP_OUTSIDE_PROJECT_CODE,
+  appHearsPayload,
+  appParamsRefusal,
+  appProjectScope,
+  type AppProjectLookup,
+} from "./index.js";
+
+/**
+ * Project scope holds (decision D-eb4868af24c2, 23 Nov 2026): an app opened in project A reaches A's sessions, jobs
+ * and journal, and nothing of project B's, whatever it names and however it spells it. Each case is an app trying
+ * to step out of its project.
+ */
+
+const PROJECT_A = "aaaaaaaa-0000-4000-8000-00000000000a";
+const PROJECT_B = "bbbbbbbb-0000-4000-8000-00000000000b";
+const A_KEY = "agent:main:dashboard:aaaa";
+const B_KEY = "agent:main:dashboard:bbbb";
+const A_JOB = "job-a";
+
+/** The stores as the gateway reads them: exact keys only, a key with no row in the Default Project. */
+const FILED: Record<string, string> = { [A_KEY]: PROJECT_A, [B_KEY]: PROJECT_B };
+const lookup: AppProjectLookup = {
+  projectOfSession: (key) => FILED[key] ?? DEFAULT_PROJECT_ID,
+  canonicalSessionKey: (key) => key.trim().toLowerCase(),
+  jobInProject: (jobId, projectId) => jobId === A_JOB && projectId === PROJECT_A,
+};
+
+const mark = (scopeProjectId: string): AppConnectionMark => ({
+  source: "arc",
+  name: "arc-live",
+  scopeProjectId,
+  credential: `appcred_${"a".repeat(32)}`, // secret-scan-ok -- a test mark, not a value
+});
+const inA = { internal: { app: mark(PROJECT_A) } };
+const inDefault = { internal: { app: mark(DEFAULT_PROJECT_ID) } };
+
+const scope = (method: string, params: Record<string, unknown>, client: typeof inA = inA) =>
+  appProjectScope(method, params, client, lookup);
+
+function expectOutside(method: string, params: Record<string, unknown>, client: typeof inA = inA): void {
+  const answer = scope(method, params, client);
+  expect(answer.ok, `${method} ${JSON.stringify(params)}`).toBe(false);
+  if (!answer.ok) {
+    expect(answer.error.code).toBe("INVALID_REQUEST");
+    expect(answer.error.details).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+    expect(answer.error.message).toContain("own project only");
+  }
+}
+
+describe("an app's sessions stay in its project", () => {
+  it("refuses another project's tree, and reads its own", () => {
+    expectOutside("session_team.tree", { rootKey: B_KEY });
+    expectOutside("session_team.tree", { sessionKey: B_KEY });
+    expect(scope("session_team.tree", { rootKey: A_KEY })).toEqual({ ok: true });
+  });
+
+  it("refuses sending into another project's session, and passes its own", () => {
+    expectOutside("sessions.send", { key: B_KEY, message: "hi" });
+    expectOutside("sessions.steer", { key: B_KEY, message: "hi" });
+    expectOutside("chat.send", { sessionKey: B_KEY, message: "hi" });
+    expectOutside("chat.appendMessage", { sessionKey: B_KEY, message: "hi" });
+    expect(scope("sessions.send", { key: A_KEY, message: "hi" })).toEqual({ ok: true });
+    expect(scope("chat.send", { sessionKey: A_KEY, message: "hi" })).toEqual({ ok: true });
+  });
+
+  it("refuses another project's session under every name and list that carries one", () => {
+    expectOutside("chat.fork", { sourceSessionKey: B_KEY });
+    expectOutside("sessions.create", { parentSessionKey: B_KEY, projectId: PROJECT_A });
+    expectOutside("sessions.list", { spawnedBy: B_KEY });
+    expectOutside("sessions.preview", { keys: [A_KEY, B_KEY] });
+    expectOutside("session_index.archiveMany", { sessionKeys: [A_KEY, B_KEY] });
+    // `key` is `sessionKey`'s alias in the session index and Trash.
+    expectOutside("session_index.get", { key: B_KEY });
+    expectOutside("trash.move", { type: "chat", items: [{ key: A_KEY }, { key: B_KEY }] });
+  });
+
+  it("refuses a crafted key that the store would read as another session", () => {
+    // No row: the Default Project, which is not A.
+    expectOutside("chat.send", { sessionKey: "agent:main:../x" });
+    // A's key in capitals has no row as sent, so it is the Default Project's, not A's.
+    expectOutside("chat.send", { sessionKey: A_KEY.toUpperCase() });
+    // An app in the Default Project: B's key in capitals has no row as sent, but the store reads it as B's.
+    expectOutside("sessions.send", { key: `  ${B_KEY.toUpperCase()} ` }, inDefault);
+    // A brand-new key is the Default Project's, so the Default Project's app may name it.
+    expect(scope("chat.send", { sessionKey: "agent:main:dashboard:new" }, inDefault)).toEqual({ ok: true });
+  });
+});
+
+describe("an app names only its own project", () => {
+  it("refuses journal.query for every project, another project's id, or a project's name", () => {
+    expectOutside("journal.query", { project: "all" });
+    expectOutside("journal.query", { project: "ALL" });
+    expectOutside("journal.query", { project: PROJECT_B });
+    expectOutside("journal.query", { project: "Project A" });
+    expectOutside("journal.query", { project: null });
+    expect(scope("journal.query", { project: PROJECT_A })).toEqual({ ok: true });
+  });
+
+  it("pins journal.query, session_index.list, job.list and sessions.create to its project when they name none", () => {
+    expect(scope("journal.query", { limit: 10 })).toEqual({ ok: true, params: { limit: 10, project: PROJECT_A } });
+    expect(scope("session_index.list", {})).toEqual({ ok: true, params: { projectId: PROJECT_A } });
+    expect(scope("job.list", { summary: true })).toEqual({ ok: true, params: { summary: true, projectId: PROJECT_A } });
+    expect(scope("sessions.create", { message: "hi" })).toEqual({
+      ok: true,
+      params: { message: "hi", projectId: PROJECT_A },
+    });
+    expectOutside("session_index.list", { projectId: PROJECT_B });
+    expectOutside("session_index.list", { projectId: "" });
+    expectOutside("job.list", { projectId: PROJECT_B });
+  });
+
+  it("refuses a job outside its project", () => {
+    expectOutside("job.get", { jobId: "job-b" });
+    expect(scope("job.get", { jobId: A_JOB })).toEqual({ ok: true });
+  });
+});
+
+describe("a fence that cannot read the store", () => {
+  it("refuses the call rather than letting it through", () => {
+    const failing: AppProjectLookup = {
+      ...lookup,
+      projectOfSession: () => {
+        throw new Error("database is locked");
+      },
+    };
+    const answer = appProjectScope("sessions.send", { key: A_KEY, message: "hi" }, inA, failing);
+    expect(answer.ok).toBe(false);
+    if (!answer.ok) expect(answer.error.details).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+  });
+});
+
+describe("an app's agent call", () => {
+  it("names its session: an agent id alone reaches the agent's main session, wherever it is filed", () => {
+    expectOutside("agent", { message: "hi", agentId: "main" });
+    expectOutside("agent", { message: "hi", sessionKey: "" });
+    expectOutside("agent", { message: "hi", sessionKey: B_KEY });
+    expect(scope("agent", { message: "hi", sessionKey: A_KEY })).toEqual({ ok: true });
+  });
+
+  it("sends no session id and no delivery target", () => {
+    for (const params of [
+      { message: "hi", sessionKey: A_KEY, sessionId: "s-1" },
+      { message: "hi", sessionKey: A_KEY, to: "+15550100" },
+    ]) {
+      expect(appParamsRefusal("agent", params, inA)?.error?.details, JSON.stringify(params)).toEqual({
+        code: APP_METHOD_REFUSED_CODE,
+      });
+    }
+  });
+});
+
+describe("the person's own connection", () => {
+  it("is not fenced or pinned", () => {
+    for (const client of [{}, null, undefined, { internal: {} }]) {
+      expect(appProjectScope("journal.query", { project: "all" }, client, lookup)).toEqual({ ok: true });
+      expect(appProjectScope("session_index.list", {}, client, lookup)).toEqual({ ok: true });
+      expect(appProjectScope("agent", { agentId: "main", message: "hi" }, client, lookup)).toEqual({ ok: true });
+    }
+  });
+});
+
+describe("events an app hears", () => {
+  it("never one about another project's session", () => {
+    const app = mark(PROJECT_A);
+    expect(appHearsPayload(app, { sessionKey: B_KEY, phase: "message" }, lookup)).toBe(false);
+    expect(appHearsPayload(app, { what: "journal", sessionKey: B_KEY, rootKey: B_KEY }, lookup)).toBe(false);
+    expect(appHearsPayload(app, { sessionKey: A_KEY, phase: "message" }, lookup)).toBe(true);
+    // An event about no session is heard as before.
+    expect(appHearsPayload(app, { what: "journal" }, lookup)).toBe(true);
+    expect(appHearsPayload(app, undefined, lookup)).toBe(true);
+  });
+
+  it("not one whose lookup fails", () => {
+    const failing: AppProjectLookup = {
+      ...lookup,
+      projectOfSession: () => {
+        throw new Error("database is locked");
+      },
+    };
+    expect(appHearsPayload(mark(PROJECT_A), { sessionKey: A_KEY }, failing)).toBe(false);
+  });
+});

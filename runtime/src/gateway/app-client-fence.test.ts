@@ -7,11 +7,22 @@ import {
   APP_REFUSED_PARAMS,
   APP_SESSION_ENDED_CODE,
 } from "../apps/permissions/index.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { isGatewayMethodClassified } from "./method-scopes.js";
 import { createGatewayBroadcaster } from "./server-broadcast.js";
 import { handleGatewayRequest } from "./server-methods.js";
 import type { GatewayClient } from "./server-methods/types.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
+
+// Every session is the Default Project's, the project these apps are scoped to: project scope has its own suite
+// (`app-project-scope.hostile.test.ts`).
+vi.mock("./app-project-lookup.js", () => ({
+  appProjectLookup: {
+    projectOfSession: () => "00000000-0000-0000-0000-000000000000",
+    canonicalSessionKey: (key: string) => key.toLowerCase(),
+    jobInProject: () => true,
+  },
+}));
 
 /**
  * An Arc app's own connection is refused what only the person's own hand does, whatever scopes it holds, and every
@@ -180,7 +191,14 @@ describe("an Arc app's connection at the method gate", () => {
     const { client } = appClient();
     const forged: GatewayClient = {
       ...client,
-      internal: { app: { source: "arc", name: "arc-live", credential: `appcred_${"0".repeat(32)}` } },
+      internal: {
+        app: {
+          source: "arc",
+          name: "arc-live",
+          scopeProjectId: DEFAULT_PROJECT_ID,
+          credential: `appcred_${"0".repeat(32)}`,
+        },
+      },
     };
     expect((await call("arc.tree", forged)).error?.details).toEqual({ code: APP_SESSION_ENDED_CODE });
   });
@@ -194,16 +212,18 @@ describe("an Arc app's parameters at the gate", () => {
   const ANSWERS: Record<string, { payload?: unknown; error?: unknown }> = {
     "chat.appendMessage": { payload: { error: APP_METHOD_REFUSED_CODE } },
     agent: { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
+    "panels.open": { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
     "memory_accounts.set_place": { payload: { error: "operator_only" } },
   };
 
-  it("lists the agent's words, a turn's system prompt and session overrides, and a memory account's billing yes", () => {
+  it("lists the agent's words, a turn's system prompt and session overrides, where a turn runs, an app opening an app, and a memory account's billing yes", () => {
     const listed = Object.fromEntries(
       Object.entries(APP_REFUSED_PARAMS).map(([method, rule]) => [method, rule.refused]),
     );
     expect(listed).toEqual({
       "chat.appendMessage": { role: ["assistant"], extraSystemPrompt: "any", sessionOverrides: "any" },
-      agent: { extraSystemPrompt: "any", sessionOverrides: "any" },
+      agent: { extraSystemPrompt: "any", sessionOverrides: "any", sessionId: "any", to: "any" },
+      "panels.open": { kind: ["app"] },
       "memory_accounts.set_place": { confirm: [true], place: ["automatic"] },
     });
   });
@@ -234,7 +254,7 @@ describe("an Arc app's parameters at the gate", () => {
     }
     for (const [method, params] of [
       ["chat.appendMessage", { role: "user", message: "hi" }],
-      ["agent", { message: "hi" }],
+      ["agent", { message: "hi", sessionKey: "agent:main:main" }],
       ["memory_accounts.set_place", { id: "acct-1", place: "when-picked", confirm: false }],
     ] as const) {
       expect((await call(method, client, { ...params })).reached, method).toBe(true);
@@ -243,7 +263,12 @@ describe("an Arc app's parameters at the gate", () => {
 });
 
 /** The connection mark for a credential minted for the live arc app. */
-const markOf = ({ credential }: { credential: string }) => ({ source: "arc" as const, name: "arc-live", credential });
+const markOf = ({ credential }: { credential: string }) => ({
+  source: "arc" as const,
+  name: "arc-live",
+  scopeProjectId: DEFAULT_PROJECT_ID,
+  credential,
+});
 
 describe("events an Arc app's connection hears", () => {
   function socketClient(internal: GatewayWsClient["internal"], scopes: string[]) {

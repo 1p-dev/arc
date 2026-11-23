@@ -13,7 +13,7 @@ import type { GatewayClient } from "./server-methods/types.js";
  * and `app` over whatever a frame said, and these must hold on the server-side mark alone, whatever the client claims.
  */
 
-const APP_MARK = { source: "arc" as const, name: "arc-live", credential: `appcred_${"a".repeat(32)}` };
+const APP_MARK = { source: "arc" as const, name: "arc-live", scopeProjectId: "00000000-0000-0000-0000-000000000000", credential: `appcred_${"a".repeat(32)}` };
 
 function client(opts: { app?: boolean; id?: string; mode?: string; scopes?: string[] } = {}): GatewayClient {
   return {

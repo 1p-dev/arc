@@ -5,7 +5,7 @@ import { skillsRpcHandlers } from "../agents/skills/rpc.js";
 import { agentUsageHandlers } from "../agents/usage/rpc.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { createAppSessionHandlers } from "../apps/app-session-rpc.js";
-import { appConnectionOf, appMethodRefusal, appParamsRefusal } from "../apps/permissions/index.js";
+import { appConnectionOf, appMethodRefusal, appParamsRefusal, appProjectScope } from "../apps/permissions/index.js";
 import { createAppsHandlers } from "../apps/rpc.js";
 import { getAppsService } from "../apps/service.js";
 import { createArcLiveHandlers } from "../arc-live/rpc.js";
@@ -20,6 +20,7 @@ import { createSharesHandlers } from "../sharing/rpc.js";
 import { createTeamsHandlers } from "../teams/rpc.js";
 import { uiCardsHandlers } from "../ui-cards/index.js";
 import { isChatUiClient } from "../utils/message-channel.js";
+import { appProjectLookup } from "./app-project-lookup.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "./chat-request-failure.js";
 import { formatControlPlaneActor, resolveControlPlaneActor } from "./control-plane-audit.js";
 import { consumeControlPlaneWriteBudget, CONTROL_PLANE_WRITE_RATE_LIMIT } from "./control-plane-rate-limit.js";
@@ -331,19 +332,27 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
 export async function handleGatewayRequest(
   opts: GatewayRequestOptions & { extraHandlers?: GatewayRequestHandlers },
 ): Promise<void> {
-  const { req, respond, client, isWebchatConnect, context } = opts;
-  const authError = authorizeGatewayMethod(req.method, client);
+  const { respond, client, isWebchatConnect, context } = opts;
+  const authError = authorizeGatewayMethod(opts.req.method, client);
   if (authError) {
     respond(false, undefined, authError);
     return;
   }
   // What an Arc app may not send to a method it may call, by parameter, asked once here so that no handler carries
   // its own app check (`apps/permissions/`). Each method keeps the answer it gave: a payload or a request error.
-  const appRefusal = appParamsRefusal(req.method, req.params, client);
+  const appRefusal = appParamsRefusal(opts.req.method, opts.req.params, client);
   if (appRefusal) {
     respond(false, appRefusal.payload, appRefusal.error);
     return;
   }
+  // Project scope: an app reaches its own project only, and a read that would cover every project is pinned to it,
+  // so from here on the request is the one with the project put in (`apps/permissions/project-fence.ts`).
+  const appScope = appProjectScope(opts.req.method, opts.req.params, client, appProjectLookup);
+  if (!appScope.ok) {
+    respond(false, undefined, appScope.error);
+    return;
+  }
+  const req = appScope.params ? { ...opts.req, params: appScope.params } : opts.req;
   if (CONTROL_PLANE_WRITE_METHODS.has(req.method)) {
     const budget = consumeControlPlaneWriteBudget({ client });
     if (!budget.allowed) {

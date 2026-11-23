@@ -236,7 +236,7 @@ describe("an Arc app's text is never a command on the agent RPC", () => {
       scopes: ["operator.read", "operator.write"],
       client: { id: "player-one-app", mode: "app" },
     },
-    internal: { app: { source: "arc", name: "arc-live", credential: `appcred_${"a".repeat(32)}` } }, // secret-scan-ok -- a test mark, not a value
+    internal: { app: { source: "arc", name: "arc-live", scopeProjectId: "00000000-0000-0000-0000-000000000000", credential: `appcred_${"a".repeat(32)}` } }, // secret-scan-ok -- a test mark, not a value
   };
 
   it("runs an app's `/model` as words, the text exactly as sent", async () => {

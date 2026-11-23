@@ -1,6 +1,7 @@
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { APPS_CHANGED_EVENT } from "../apps/events.js";
-import { appConnectionOf, appHearsEvent } from "../apps/permissions/index.js";
+import { appConnectionOf, appHearsEvent, appHearsPayload, type AppProjectLookup } from "../apps/permissions/index.js";
+import { appProjectLookup } from "./app-project-lookup.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { MAX_BUFFERED_BYTES } from "./server-constants.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
@@ -78,15 +79,15 @@ export type GatewayBroadcastToConnIdsFn = (
   opts?: GatewayBroadcastOpts,
 ) => void;
 
-function hasEventScope(client: GatewayWsClient, event: string): boolean {
+function hasEventScope(client: GatewayWsClient, event: string, payload: unknown, projects: AppProjectLookup): boolean {
   if (client.internal?.localRuntimeCapability) {
     return false;
   }
   const required = EVENT_SCOPE_GUARDS[event];
-  // An Arc app hears nothing once its credential has ended, and never an approval or a pairing, whatever scopes it
-  // holds (`apps/permissions/`).
+  // An Arc app hears nothing once its credential has ended, never an approval or a pairing, whatever scopes it
+  // holds, and nothing about a session outside its project (`apps/permissions/`).
   const app = appConnectionOf(client);
-  if (app && !appHearsEvent(app, required, getAppCredentialStore())) {
+  if (app && (!appHearsEvent(app, required, getAppCredentialStore()) || !appHearsPayload(app, payload, projects))) {
     return false;
   }
   if (!required) {
@@ -106,7 +107,12 @@ function hasEventScope(client: GatewayWsClient, event: string): boolean {
   return required.some((scope) => scopes.includes(scope));
 }
 
-export function createGatewayBroadcaster(params: { clients: Set<GatewayWsClient> }) {
+export function createGatewayBroadcaster(params: {
+  clients: Set<GatewayWsClient>;
+  /** The project lookups an app's events are fenced with; the stores' own unless a test hands in a fake. */
+  appProjects?: AppProjectLookup;
+}) {
+  const appProjects = params.appProjects ?? appProjectLookup;
   let seq = 0;
 
   const broadcastInternal = (
@@ -146,7 +152,7 @@ export function createGatewayBroadcaster(params: { clients: Set<GatewayWsClient>
       if (targetConnIds && !targetConnIds.has(c.connId)) {
         continue;
       }
-      if (!hasEventScope(c, event)) {
+      if (!hasEventScope(c, event, payload, appProjects)) {
         continue;
       }
       const slow = c.socket.bufferedAmount > MAX_BUFFERED_BYTES;

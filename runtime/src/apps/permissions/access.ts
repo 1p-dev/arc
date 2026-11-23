@@ -5,6 +5,10 @@
  * where it is read, and three things follow from it together: the app's requests act as the owner (`appActsAsOwner`,
  * which every owner judgement derives from), it reaches the approvals and pairing groups and hears their events
  * (`method-fence.ts`, `event-fence.ts`), and its credential is minted with admin beside read and write (here).
+ *
+ * "Act" is not a gateway scope and is not made one: the methods that start agent work are named here
+ * (`APP_ACT_METHODS`), and layer 3's access levels gate an app's call to them. In layer 1 every app holds act, because
+ * an app answers as the person (operator ruling, 21 Nov 2026, 21:41).
  */
 
 import { READ_SCOPE, WRITE_SCOPE } from "../../gateway/method-scopes.js";
@@ -15,6 +19,13 @@ import type { AppConnectionMark } from "../app-credential.js";
  * admin, which passes every scope check and makes a chat message the owner's (the design review of 21 Nov 2026).
  */
 export const APP_CREDENTIAL_SCOPES = [READ_SCOPE, WRITE_SCOPE] as const;
+
+/**
+ * The methods that start agent work on a session: an app's "act", beside its read and write (the design review asked
+ * that `sessions.send` count as act, not write). `sessions.create` carrying a first message starts work too; it is
+ * left to layer 3, which reads its parameters. `access.test.ts` holds every name to a classified gateway method.
+ */
+export const APP_ACT_METHODS: ReadonlySet<string> = new Set(["sessions.send", "chat.send", "agent", "chat.appendMessage"]);
 
 /** Layer 3's full-access permission. No app holds it in layer 1. */
 export function appHoldsFullAccess(_app: AppConnectionMark): boolean {
