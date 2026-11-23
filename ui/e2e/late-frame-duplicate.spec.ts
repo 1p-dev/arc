@@ -15,6 +15,7 @@
  */
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { collectAppErrors } from "./no-runtime-noise";
 
 const SHOTS = process.env.LATE_FRAME_SHOTS ? path.resolve(process.env.LATE_FRAME_SHOTS) : null;
 const REPLY = "Our plans and decisions are all in the arc repos now";
@@ -27,11 +28,9 @@ const shoot = async (page: Page, name: string) => {
 };
 
 test("a reply shows once when a mid-turn message lands just after its text (T-50c00f0f7f3d)", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(`pageerror: ${String(error)}`));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(`console: ${message.text()}`);
-  });
+  // Every page error and console error, less a 500 on a route the dev server forwards to a runtime that is not there
+  // (here the generated avatar, /__avatars__/generated/…): the repo's one filter for a page with no runtime behind it.
+  const errors = collectAppErrors(page);
   // Which requests failed, so a console "Failed to load resource" can be named.
   const failed: string[] = [];
   page.on("response", (response) => {
