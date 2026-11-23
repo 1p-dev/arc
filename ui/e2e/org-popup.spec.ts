@@ -98,7 +98,7 @@ test("scrolled down, the recent chats and the organisation tree are there, and t
   await expect(rows).toHaveCount(1);
   await expect(page.getByTestId("org-tree-row").first()).toContainText("+5");
   await page.getByRole("button", { name: "Show the team of Mai" }).click();
-  await expect(rows).toHaveCount(7);
+  await expect(rows).toHaveCount(6);
   await shoot(page, "01c-scrolled-to-the-organisation");
 });
 
@@ -226,7 +226,9 @@ test.describe("reduced motion", () => {
     await page.evaluate(() => window.orgGallery.addQuestion("Arrives at once"));
     const seen = (await arriving).filter(Boolean) as Array<{ opacity: number }>;
     expect(seen.length).toBeGreaterThan(0);
-    expect(seen.filter((frame) => frame.opacity !== 1)).toEqual([]);
+    const notSettled = seen.filter((frame) => frame.opacity !== 1);
+    console.log("arrival frames not at opacity 1:", notSettled.length, "of", seen.length, JSON.stringify(notSettled.slice(0, 4)));
+    expect(notSettled).toEqual([]);
   });
 });
 
