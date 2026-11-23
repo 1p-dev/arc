@@ -536,7 +536,9 @@ export function createProvidersTool(ctx?: {
             // onboard.status carries the per-ACCOUNT view (auth profiles, id
             // '<provider>:<label>') + the failover order the engine uses. Surface
             // those plus router-owned account issues so the agent can explain the
-            // real cause without parsing model error strings.
+            // real cause without parsing model error strings. Usage is read beside
+            // them, through the usage coordinator (held readings at once).
+            const usage = loadAccountUsage();
             const result = await withLoopbackGateway(async (client) => {
               const [payload, onboard, health, routing] = await Promise.all([
                 client.request<{ providers?: unknown[] }>("providers.list", {}),
@@ -569,7 +571,7 @@ export function createProvidersTool(ctx?: {
                 unavailableModels: routing?.unavailable ?? [],
               };
             });
-            const usageOf = await loadAccountUsage();
+            const usageOf = await usage;
             return ok({
               ...result,
               accounts: result.accounts.map((account) => ({
