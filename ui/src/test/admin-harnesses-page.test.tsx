@@ -9,7 +9,7 @@ import {
   type HarnessPoolListEntry,
   type HarnessPoolView,
 } from "@/gateway/harnessPool";
-import type { RoutingRule, RoutingTable } from "@/gateway/routing";
+import type { RoutingRule } from "@/gateway/routing";
 
 /**
  * Admin > Harnesses: a harness's pool, its option at a limit, its model and its sessions, from `harnesses.pool.get`,
@@ -117,6 +117,7 @@ function poolView(patch: Partial<HarnessPoolView> = {}): HarnessPoolView {
   return {
     harness: "claude",
     scope: "harness:claude",
+    profile: "claude-code",
     rule: RULE,
     onLimit: "fallover",
     list: [WORK, SPARE],
@@ -174,6 +175,8 @@ function answer(
       return { ok: true, payload: shown(String(params?.harness)) };
     }
     if (method === "cooldowns.clear") return { ok: true, payload: {} };
+    if (method === "routing.profiles.set") return { ok: true, payload: { profile: { id: params?.id } } };
+    if (method === "routing.profiles.list") return { ok: true, payload: { profiles: PROFILES } };
     if (POOL_WRITES.includes(method)) {
       const refusal = refuse[method];
       if (refusal) {
@@ -200,6 +203,13 @@ function open(path = "/admin/harnesses") {
 }
 
 const poolCalls = () => state.gateway.request.mock.calls.filter(([method]) => method === "harnesses.pool.get");
+const profileWrites = () => state.gateway.request.mock.calls.filter(([method]) => method === "routing.profiles.set");
+const NO_USES = { harnessAgents: [], agents: [], rules: [], default: false };
+const PROFILES = [
+  { id: "claude-code", label: "Claude Code", harness: "claude", models: ["anthropic/claude-opus-5-5"], onLimit: "fallover", followsCatalogue: true, usedBy: { ...NO_USES, harnessAgents: ["claude"] } },
+  { id: "gpt-coding", label: "GPT for code", models: ["openai-codex/gpt-6.2-sol"], onLimit: "wait", usedBy: { ...NO_USES, harnessAgents: ["robin"] } },
+  { id: "spare", label: "Spare", models: ["openrouter/z-ai/glm-5"], onLimit: "fallover", usedBy: NO_USES },
+];
 const writes = () => state.gateway.request.mock.calls.filter(([method]) => POOL_WRITES.includes(method as string));
 const rowOf = (text: string) => screen.getByText(text).closest('[role="listitem"]') as HTMLElement;
 
@@ -511,18 +521,13 @@ describe("taking an account out and reordering", () => {
 });
 
 describe("the option at a limit", () => {
-  it("writes Wait into the harness's own rule and leaves the rest of the table alone", async () => {
-    const other: RoutingRule = { id: "agent-main", when: [{ provider: "agent", value: "main" }], use: { models: ["openai/gpt-5"] } };
-    const table: RoutingTable = { default: { models: ["openai/gpt-5"] }, rules: [other, { ...RULE, role: "coding" }] };
-    state.routing.getTable.mockResolvedValue(table);
+  it("saves Wait on the harness's built-in routing profile, by the call the routing tool makes, and nothing else", async () => {
     answer(poolView());
     open();
     fireEvent.click(await screen.findByRole("radio", { name: "Wait" }));
-    await waitFor(() => expect(state.routing.setTable).toHaveBeenCalledTimes(1));
-    expect(state.routing.setTable.mock.calls[0][0]).toEqual({
-      default: { models: ["openai/gpt-5"] },
-      rules: [other, { ...RULE, role: "coding", onLimit: "wait" }],
-    });
+    await waitFor(() => expect(profileWrites()).toHaveLength(1));
+    expect(profileWrites()[0]?.[1]).toEqual({ id: "claude-code", onLimit: "wait" });
+    expect(state.routing.setTable).not.toHaveBeenCalled();
     await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("Claude Code will wait for an account to come back"));
   });
 
@@ -533,7 +538,7 @@ describe("the option at a limit", () => {
     expect((wait as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/Choose a model for Claude Code below first/)).toBeTruthy();
     fireEvent.click(wait);
-    expect(state.routing.setTable).not.toHaveBeenCalled();
+    expect(profileWrites()).toHaveLength(0);
   });
 
   it("reads a rule set to wait as Wait", async () => {
@@ -571,16 +576,16 @@ describe("the option at a limit", () => {
 });
 
 describe("the model", () => {
-  it("saves a changed chain into the same rule and keeps its limit option", async () => {
-    state.routing.getTable.mockResolvedValue({ rules: [{ ...RULE, onLimit: "wait" }] });
+  it("saves a changed chain on the harness's built-in routing profile, whose writer keeps the rule's limit option", async () => {
     answer(poolView({ rule: { ...RULE, onLimit: "wait" }, onLimit: "wait" }));
     open();
     await screen.findByText("anthropic/claude-opus-5-5[high]");
     fireEvent.click(screen.getByRole("button", { name: "add haiku" }));
     fireEvent.click(screen.getByRole("button", { name: "apply" }));
-    await waitFor(() => expect(state.routing.setTable).toHaveBeenCalledTimes(1));
-    expect(state.routing.setTable.mock.calls[0][0]).toEqual({
-      rules: [{ ...RULE, onLimit: "wait", use: { models: ["anthropic/claude-opus-5-5[high]", "anthropic/claude-haiku-5"] } }],
+    await waitFor(() => expect(profileWrites()).toHaveLength(1));
+    expect(profileWrites()[0]?.[1]).toEqual({
+      id: "claude-code",
+      models: ["anthropic/claude-opus-5-5[high]", "anthropic/claude-haiku-5"],
     });
   });
 
@@ -619,5 +624,37 @@ describe("reading", () => {
     // Gemini CLI is always a tab now (it runs only on its list); a harness only the table names follows the standing ones.
     expect((await screen.findByRole("link", { name: "aider" })).getAttribute("href")).toBe("/admin/harnesses/aider");
     expect(screen.getByRole("link", { name: "Gemini CLI" }).getAttribute("href")).toBe("/admin/harnesses/gemini");
+  });
+});
+
+// The Profiles tab (lane W): every routing profile, each harness's own first, opening its harness's tab; the custom
+// ones edited, made and deleted here through the routing profile calls, and one in use not deleted.
+describe("the Profiles tab", () => {
+  it("lists each harness's own profile with a way to its tab, and the custom ones with who uses them", async () => {
+    answer(poolView());
+    open("/admin/harnesses/profiles");
+    expect(await screen.findByText("GPT for code")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Profiles" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Edit on its tab" }).getAttribute("href")).toBe("/admin/harnesses");
+    expect(screen.getByText(/Used by 1 agent/, { selector: "[data-profile='gpt-coding'] p" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Delete GPT for code" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Delete Spare" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(poolCalls()).toHaveLength(0);
+  });
+
+  it("makes a new profile from its name, with the models chosen, through routing.profiles.set", async () => {
+    answer(poolView());
+    open("/admin/harnesses/profiles");
+    fireEvent.change(await screen.findByLabelText("New profile's name"), { target: { value: "Cheap and fast" } });
+    fireEvent.click(screen.getByRole("button", { name: "New profile" }));
+    fireEvent.click(await screen.findByRole("button", { name: "add haiku" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(profileWrites()).toHaveLength(1));
+    expect(profileWrites()[0]?.[1]).toEqual({
+      id: "cheap-and-fast",
+      label: "Cheap and fast",
+      models: ["anthropic/claude-haiku-5"],
+      onLimit: "fallover",
+    });
   });
 });

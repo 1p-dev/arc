@@ -12,10 +12,11 @@ const written = vi.hoisted(() => ({
   logins: undefined as Record<string, string> | undefined,
 }));
 
+// Nothing is projected into a harness's own login any more (Frank, 22 Nov 2026): no harness keeps its own keys.
+const projection = vi.hoisted(() => ({ provisionCliFromCanonical: vi.fn() }));
 vi.mock("../../runtime/src/agents/claude-cli-provision.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/agents/claude-cli-provision.js")>()),
-  hasCanonicalCliCredentialFile: () => true,
-  provisionCliFromCanonical: async () => ({ provisioned: true, path: "/tmp/claude-credentials.json", profileId: "anthropic:test" }),
+  provisionCliFromCanonical: projection.provisionCliFromCanonical,
 }));
 
 vi.mock("../../runtime/src/agents/tools/site-admin.js", () => ({
@@ -62,8 +63,6 @@ function fakeReportDeps(): HarnessSetupReportDeps {
         agentId,
         harness: agentId as never,
         machine: null,
-        // A stored row may still say its own login: a harness with no sign-in of its own is read as Arc's whatever it says.
-        account: agentId === "gemini" || agentId === "copilot" ? "own" : "arc",
         reach: "folder",
         readOnly: false,
         model: null,
@@ -71,6 +70,7 @@ function fakeReportDeps(): HarnessSetupReportDeps {
         effort: null,
         mcpServers: [],
         modelSetBy: null,
+        routingProfile: null,
       }),
       agentRows: () => [],
       routingAccount: async () => reads.route,
@@ -115,12 +115,15 @@ describe("harness_setup", () => {
   // Lane O, 22 Nov 2026 (Frank: every harness talks only to Arc's endpoint): GitHub Copilot CLI and Gemini CLI have no
   // sign-in of their own in Arc, so there is no Vault token to name and their readiness is their account list's.
   describe("a harness with no sign-in of its own (GitHub Copilot CLI, Gemini CLI)", () => {
-    it("is read on Arc's account even when a stored row says its own login, and offers no other way", async () => {
+    it("is read through Arc's endpoint, and offers no way but Arc's", async () => {
       reads.route = "no-account";
       written.logins = undefined;
       const result = await run("copilot");
-      expect(result).toMatchObject({ status: "ok", authKind: "none", authConnected: null, ready: false });
-      expect(result.options.map((option: { account: string }) => option.account)).toEqual(["arc"]);
+      expect(result).toMatchObject({ status: "ok", ready: false });
+      expect(result).not.toHaveProperty("authConnected");
+      const options = result.options as Array<{ recommended: boolean; says: string }>;
+      expect(options.find((option) => option.recommended)?.says).toMatch(/^Through Arc's endpoint/u);
+      expect(options.filter((option) => /own (sign-in|login)/u.test(option.says))).toEqual([]);
       const account = result.checks.find((check: { id: string }) => check.id === "account");
       expect(account.says).toContain("list");
       expect(result.nextStep).toContain("(/admin/accounts)");
@@ -148,8 +151,7 @@ describe("harness_setup", () => {
       const result = await run("gemini");
       const account = result.checks.find((check: { id: string }) => check.id === "account");
       expect(account.ok).toBe(false);
-      expect(result.options.map((option: { account: string }) => option.account)).toEqual(["arc"]);
-      expect(JSON.stringify(result)).not.toContain('account: \\"own\\"');
+      expect(JSON.stringify(result)).not.toMatch(/own (sign-in|login)/u);
     });
   });
 
@@ -161,7 +163,9 @@ describe("harness_setup", () => {
       const result = await run("claude");
       expect(result).toMatchObject({ status: "ok", ready: true, agentId: "claude", nextStepBy: "agent" });
       expect(result.checks.map((check: { id: string }) => check.id)).toEqual(["acp", "allowed", "cli", "account", "agent"]);
-      expect(result.options.find((option: { recommended: boolean }) => option.recommended)?.account).toBe("arc");
+      expect(result.options.find((option: { recommended: boolean }) => option.recommended)?.says).toMatch(
+        /^Through Arc's endpoint/u,
+      );
       expect(result.nextStep).toMatch(/teammate/);
     });
 
@@ -215,5 +219,21 @@ describe("harness_setup", () => {
         reads.cliThere = true;
       }
     });
+  });
+});
+
+// Every harness runs only through Arc's endpoint (Frank, 22 Nov 2026): harness_setup readies no harness's own login.
+describe("harness_setup and a harness's own login", () => {
+  it("projects no sign-in into Claude Code's or Codex's own home, and answers no own-login fields", async () => {
+    reads.route = "routes";
+    for (const harness of ["claude", "codex"]) {
+      const result = await run(harness);
+      expect(result).not.toHaveProperty("provisioned");
+      expect(result).not.toHaveProperty("authKind");
+      for (const option of result.options as Array<{ says: string }>) {
+        expect(option.says).not.toMatch(/own (sign-in|login)/);
+      }
+    }
+    expect(projection.provisionCliFromCanonical).not.toHaveBeenCalled();
   });
 });

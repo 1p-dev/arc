@@ -19,15 +19,16 @@ import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import { harnessAgentSessionMcpServers } from "./harness-mcp-session.js";
 import { handOverHash, type HarnessSessionStart } from "./manager.hand-over-meta.js";
+import type { HarnessAgentRouting } from "./manager.types.js";
 
 /**
- * The account a harness agent's row names (`arc`, Arc's provider, or `own`, the harness's own login); none for a
- * session whose agent is no harness agent. A session on Arc's account never falls back to its own login
- * (`harness-endpoint.ts`).
+ * The routing profile a harness agent's row names; none for a session whose agent is no harness agent, or one on its
+ * harness's own profile (`harness-endpoint.ts`).
  */
-export async function readHarnessAgentAccount(sessionKey: string): Promise<"arc" | "own" | undefined> {
+export async function readHarnessAgentRouting(sessionKey: string): Promise<HarnessAgentRouting | undefined> {
   const agentId = parseAgentSessionKey(sessionKey)?.agentId;
-  return agentId ? getAgentHarness(agentId)?.account : undefined;
+  const row = agentId ? getAgentHarness(agentId) : undefined;
+  return row ? (row.routingProfile ? { routingProfile: row.routingProfile } : {}) : undefined;
 }
 
 export async function readHarnessSessionStart(params: {

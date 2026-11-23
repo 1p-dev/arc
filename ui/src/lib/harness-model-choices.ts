@@ -2,10 +2,9 @@ import type { HarnessSettingChoices } from "@/lib/harness-agent-features";
 import type { ModelChoice } from "@/monitors/hooks";
 import { displayModelName } from "@/components/modelProviders";
 
-/** The models an account offers a harness agent, as `provider/model` refs; none until the page has been told. */
-export function offeredRefs(account: "arc" | "own", choices: HarnessSettingChoices | null): string[] {
-  if (!choices) return [];
-  return account === "arc" ? choices.models.arc : choices.models.own;
+/** The models Arc offers a harness agent, as `provider/model` refs; none until the page has been told. */
+export function offeredRefs(choices: HarnessSettingChoices | null): string[] {
+  return choices?.models.models ?? [];
 }
 
 /**

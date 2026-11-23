@@ -32,7 +32,7 @@ A computer the operator paired through Sidekick (their PC, Mac or Linux server) 
 Check in that computer's own shell (`command -v node npx kimi pi`) and write what you found with `machines update`. Each harness's setup skill, under "On a paired computer", says what it needs there:
 
 - **Claude Code and OpenCode** come through `npx`, so Node 18 or later with `npx` on the PATH is all; Claude Code with `folder` reach also needs bubblewrap on Linux (`command -v bwrap`).
-- **Codex** comes through `npx` too, and **Kimi Code** is installed there. On Arc's account Arc writes the settings Codex and Kimi Code read Arc's endpoint from into its own folder on that computer (`~/.player-one/harnesses`) before each start; on **Its own login** the person signs the harness in there.
+- **Codex** comes through `npx` too, and **Kimi Code** is installed there. Arc writes the settings Codex and Kimi Code read Arc's endpoint from into its own folder on that computer (`~/.player-one/harnesses`) before each start; the person never signs the harness in there.
 - **Reach:** with `folder` reach a harness runs in its own sandbox there, which Claude Code and Codex have; Kimi Code and OpenCode run there only with `computer` reach, the operator's yes, which runs a harness without a sandbox.
 - **This installation needs a public address,** since the harness calls its models there.
 

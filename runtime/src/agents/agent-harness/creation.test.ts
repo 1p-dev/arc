@@ -50,7 +50,7 @@ async function plan(harness: unknown, creator: HarnessCreator = AGENT, using = d
 }
 
 describe("the harness block", () => {
-  it("takes a harness by name, with Arc's account, folder reach and writes allowed by default", async () => {
+  it("takes a harness by name, on its harness's own routing profile, folder reach and writes allowed by default", async () => {
     const made = await plan("claude");
     expect(made).toMatchObject({
       ok: true,
@@ -58,7 +58,7 @@ describe("the harness block", () => {
         row: {
           harness: "claude",
           machine: null,
-          account: "arc",
+          routingProfile: null,
           reach: "folder",
           readOnly: false,
           model: null,
@@ -74,11 +74,10 @@ describe("the harness block", () => {
   });
 
   // Claude Code has a read-only setting; Codex has none since lane F found its read-only sandbox writes under approve-all.
-  it("takes its settings: own login, read-only, its models and MCP servers from this installation", async () => {
+  it("takes its settings: read-only, its models and MCP servers from this installation", async () => {
     // Claude Code, since read-only is refused for a harness with none (Codex has none since the canon's verified facts).
     const made = await plan({
       name: "claude",
-      account: "own",
       readOnly: true,
       model: "anthropic/claude-sonnet-5-5",
       models: ["anthropic/claude-sonnet-5-5", "anthropic/claude-haiku-5-5"],
@@ -89,7 +88,6 @@ describe("the harness block", () => {
       plan: {
         row: {
           harness: "claude",
-          account: "own",
           readOnly: true,
           model: "anthropic/claude-sonnet-5-5",
           mcpServers: ["github"],
@@ -124,26 +122,32 @@ describe("the harness block", () => {
 
   // Lane F verified them through Arc's provider (decision 23); the orchestrator made them creatable on 21 Nov.
   it.each(["kimi", "opencode"])("makes a harness agent on %s", async (name) => {
-    expect(await plan({ name })).toMatchObject({ ok: true, plan: { row: { harness: name, account: "arc" } } });
+    expect(await plan({ name })).toMatchObject({ ok: true, plan: { row: { harness: name } } });
   });
 
-  // Frank, 22 Nov 2026: every harness talks only to Arc's endpoint, so no key enters its process. GitHub Copilot CLI and
-  // Gemini CLI have no sign-in of their own in Arc: they are made on Arc's account, and their own login is refused.
-  describe("a harness with no sign-in of its own (GitHub Copilot CLI, Gemini CLI)", () => {
-    it.each(["copilot", "gemini"])("makes %s on Arc's account when no account is named", async (name) => {
-      expect(await plan({ name })).toMatchObject({ ok: true, plan: { row: { harness: name, account: "arc" } } });
-    });
+  // Frank, 22 Nov 2026: "we can get rid of harnesses using their own keys method". Every harness runs only through
+  // Arc's endpoint, on its own account list, so the block takes no account: one that names any, its harness's own login
+  // above all, is refused and nothing is made.
+  describe("an account in the block", () => {
+    it.each(["claude", "codex", "kimi", "opencode", "copilot", "gemini"])(
+      "is refused for %s, own login or Arc's",
+      async (name) => {
+        for (const account of ["own", "arc"]) {
+          const refused = await plan({ name, account });
+          expect(refused, `${name} ${account}`).toMatchObject({ ok: false, error: "invalid_harness" });
+          expect(refused.ok ? "" : refused.message).toContain("routingProfile");
+        }
+      },
+    );
 
-    it.each(["copilot", "gemini"])("refuses %s its own login, saying it runs through Arc", async (name) => {
-      const refused = await plan({ name, account: "own" });
-      expect(refused).toMatchObject({ ok: false, error: "harness_account_unsupported" });
-      expect(refused.ok ? "" : refused.message).toMatch(/runs only on Arc's account/u);
+    it.each(["copilot", "gemini"])("is not needed for %s, which is made through Arc", async (name) => {
+      expect(await plan({ name })).toMatchObject({ ok: true, plan: { row: { harness: name, routingProfile: null } } });
     });
   });
 
   // host.example.com, 21 Nov: an agent made on Arc's account with no model was started on its harness's own login, and told to
   // sign it in. A harness with no family and no rule has no model to go through Arc on without one.
-  describe("a harness that brings no model of its own, on Arc's account", () => {
+  describe("a harness that brings no model of its own", () => {
     it("is made with the first model its account list can serve", async () => {
       const made = await plan({ name: "opencode" });
       expect(made).toMatchObject({
@@ -190,7 +194,7 @@ describe("the harness block", () => {
       expect(made).toMatchObject({ ok: false, error: "harness_model_needed" });
     });
 
-    it("keeps the model it is given, and needs none on its own login", async () => {
+    it("keeps the model it is given, reading no list for it", async () => {
       const arcDefaultModel = vi.fn(async () => ({ own: false as const }));
       expect(await plan({ name: "opencode", model: "openai/gpt-5.5" }, AGENT, deps({ arcDefaultModel }))).toMatchObject(
         {
@@ -198,10 +202,6 @@ describe("the harness block", () => {
           plan: { row: { model: "openai/gpt-5.5" } },
         },
       );
-      expect(await plan({ name: "opencode", account: "own" }, AGENT, deps({ arcDefaultModel }))).toMatchObject({
-        ok: true,
-        plan: { row: { model: null, account: "own" } },
-      });
       expect(arcDefaultModel).not.toHaveBeenCalled();
     });
   });
@@ -209,13 +209,13 @@ describe("the harness block", () => {
   it.each([
     ["a harness Arc does not define", { name: "cursor" }, "unknown_harness"],
     ["Pi, which Arc no longer runs as a harness", { name: "pi" }, "unknown_harness"],
-    ["no harness", { account: "arc" }, "unknown_harness"],
+    ["no harness", { readOnly: true }, "unknown_harness"],
     [
       "a paired computer to run on, which the operator sets",
       { name: "claude", machine: "runner-host" },
       "harness_machine_operator",
     ],
-    ["an account it does not know", { name: "claude", account: "borrowed" }, "invalid_harness"],
+    ["an account, which no harness takes", { name: "claude", account: "borrowed" }, "invalid_harness"],
     [
       "a model outside its list",
       { name: "claude", model: "anthropic/opus", models: ["anthropic/sonnet"] },
@@ -387,5 +387,114 @@ describe("who may make a harness agent", () => {
       message: expect.stringContaining("coding harnesses"),
     });
     expect(await plan("claude", { kind: "agent" })).toMatchObject({ error: "harness_creator_forbidden" });
+  });
+});
+
+// A harness agent's routing profile (lane W): a profile names models and an option at a limit, never an account, so
+// choosing one widens nothing; it must exist, its id is a slug an address can carry, and its harness's own built-in
+// profile is stored as none, so there is one way to say it.
+describe("the harness block's routing profile", () => {
+  const known = (id: string) => ["gpt-coding", "codex"].includes(id);
+  const using = deps({ routingProfileExists: known });
+
+  it("names a profile that exists, and its harness's own reads as none", async () => {
+    expect(await plan({ name: "claude", routingProfile: "gpt-coding" }, AGENT, using)).toMatchObject({
+      ok: true,
+      plan: { row: { routingProfile: "gpt-coding" } },
+    });
+    expect(await plan({ name: "claude", routingProfile: "codex" }, AGENT, using)).toMatchObject({
+      ok: true,
+      plan: { row: { routingProfile: "codex" } },
+    });
+    expect(await plan({ name: "claude", routingProfile: "claude-code" }, AGENT, using)).toMatchObject({
+      ok: true,
+      plan: { row: { routingProfile: null } },
+    });
+    expect(await plan("codex", AGENT, using)).toMatchObject({ ok: true, plan: { row: { routingProfile: null } } });
+  });
+
+  it("refuses one that does not exist, and an id an address or a path could read another way", async () => {
+    expect(await plan({ name: "claude", routingProfile: "ghost" }, AGENT, using)).toMatchObject({
+      ok: false,
+      error: "unknown_routing_profile",
+    });
+    for (const routingProfile of ["../codex", "Codex", "a/b", "a%2fb", "a.b", 7, { id: "codex" }]) {
+      expect(await plan({ name: "claude", routingProfile }, AGENT, using)).toMatchObject({
+        ok: false,
+        error: "invalid_harness",
+      });
+    }
+  });
+
+  it("makes an agent on a profile of its own with no model, as the profile supplies them", async () => {
+    const made = await plan({ name: "opencode", routingProfile: "gpt-coding" }, AGENT, using);
+    expect(made).toMatchObject({ ok: true, plan: { row: { model: null, routingProfile: "gpt-coding" } } });
+  });
+});
+
+// Review of lane W, finding 1: an agent's choice of a routing profile meets the operator's rules on models as a default
+// model does: its first model kept out of automatic use needs their yes, its later ones may not be kept out at all, and
+// one that puts a model that bills per use ahead of the plan's is theirs to give. The operator's own choice is not gated.
+describe("an agent's choice of a routing profile", () => {
+  const PROFILES: Record<string, string[]> = {
+    "kept-first": ["openai/kept-out[high]", "anthropic/claude-opus-5-5"],
+    "kept-later": ["anthropic/claude-opus-5-5", "openai/kept-out"],
+    bills: ["openai/per-use", "anthropic/claude-opus-5-5"],
+    fine: ["anthropic/claude-opus-5-5"],
+  };
+  const keptOut = (ref: { provider: string; model: string }) =>
+    `${ref.provider}/${ref.model}` === "openai/kept-out"
+      ? {
+          kind: "MODEL_NOT_ROUTABLE" as const,
+          candidate: "openai/kept-out",
+          message: "openai/kept-out is kept out of automatic use.",
+        }
+      : null;
+  const profileDeps = (granted = false) =>
+    deps({
+      routingProfileExists: (id) => id in PROFILES,
+      routingProfileModels: (id) => PROFILES[id],
+      profileBillingAhead: async (_before, after) => (after.includes("openai/per-use") ? ["openai/per-use"] : []),
+      pinGate: {
+        refusal: (ref) => (granted ? null : keptOut(ref)),
+        spend: () => true,
+        keptOut: (ref) => keptOut(ref) !== null,
+      },
+    });
+
+  it("refuses a first model the operator keeps out of automatic use, unless they said yes to it", async () => {
+    expect(await plan({ name: "claude", routingProfile: "kept-first" }, AGENT, profileDeps())).toMatchObject({
+      ok: false,
+      error: "model_not_routable",
+    });
+    expect(await plan({ name: "claude", routingProfile: "kept-first" }, AGENT, profileDeps(true))).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("refuses a later model kept out of automatic use, since a profile's later models run by themselves", async () => {
+    const refused = await plan({ name: "claude", routingProfile: "kept-later" }, AGENT, profileDeps());
+    expect(refused).toMatchObject({ ok: false, error: "model_not_routable" });
+    expect(!refused.ok && refused.message).toContain("after its first model");
+  });
+
+  // Re-review of lane W, C: a yes is for a model chosen on purpose; a later one runs by itself, so no yes lets it in.
+  it("refuses a later model kept out of automatic use even when the operator said yes to it", async () => {
+    const refused = await plan({ name: "claude", routingProfile: "kept-later" }, AGENT, profileDeps(true));
+    expect(refused).toMatchObject({ ok: false, error: "model_not_routable" });
+  });
+
+  it("leaves a profile that puts a model that bills per use ahead of the plan's to the operator", async () => {
+    expect(await plan({ name: "claude", routingProfile: "bills" }, AGENT, profileDeps())).toMatchObject({
+      ok: false,
+      error: "operator_only",
+    });
+  });
+
+  it("gates nothing for the operator, nor a profile whose models the rules allow", async () => {
+    for (const routingProfile of ["kept-first", "kept-later", "bills"]) {
+      expect(await plan({ name: "claude", routingProfile }, OPERATOR, profileDeps())).toMatchObject({ ok: true });
+    }
+    expect(await plan({ name: "claude", routingProfile: "fine" }, AGENT, profileDeps())).toMatchObject({ ok: true });
   });
 });

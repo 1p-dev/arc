@@ -137,3 +137,131 @@ describe("a harness's key on a translating route", () => {
     expect(out.apiKey).toBe("resolved-env");
   });
 });
+
+// A session on a routing profile (lane W) falls along it on a translating route: when no account in its list can serve
+// the asked model's provider now, the request is served on the profile's next model whose provider one can. Only along
+// its own profile's order, never to a provider outside it, and never past one step.
+describe("a harness's key on a translating route, on a routing profile", () => {
+  const gpt = (): ProtocolProxyModel => ({
+    id: "openai-codex/gpt-6.2-sol",
+    model: {
+      provider: "openai-codex",
+      id: "gpt-6.2-sol",
+      api: "openai-codex-responses",
+    } as Model<"openai-codex-responses">,
+    apiKey: "resolved-gpt", // secret-scan-ok -- a test fixture
+    stream: vi.fn() as never,
+  });
+  const hold = async (keyId: string, chain: string[]) => {
+    const { holdHarnessSessionKey } = await import("../../seat-keys/harness-session-registry.js");
+    holdHarnessSessionKey({
+      keyId,
+      sessionKey: `agent:robin:acp:${keyId}`,
+      harness: "claude",
+      access: {
+        token: "t",
+        endpoints: {},
+        models: { main: "gpt-6.2-sol", provider: "openai-codex", profile: "mixed", served: [], chain },
+      },
+    });
+  };
+  // Claude Code's list holds the Claude sign-in only: no account serves openai-codex.
+  const openPool = (provider: string) => pool(provider === "anthropic" ? ["anthropic:work"] : []);
+
+  it("moves to the profile's next model whose provider an account in the list can serve", async () => {
+    await hold("ak_fall", ["openai-codex/gpt-6.2-sol", "anthropic/claude-sonnet-5-5"]);
+    const resolveModel = vi.fn(async (ref: string) => ({ ...resolved("anthropic:work"), id: ref }));
+    const out = await servedFromHarnessList({ resolved: gpt(), apiKeyId: "ak_fall", openPool, resolveModel });
+    expect(resolveModel).toHaveBeenCalledWith("anthropic/claude-sonnet-5-5");
+    expect(out).toMatchObject({ id: "anthropic/claude-sonnet-5-5", profileId: "anthropic:work" });
+  });
+
+  it("is refused as before when no later model of its profile can be served, or there is none", async () => {
+    await hold("ak_none", ["openai-codex/gpt-6.2-sol", "openai-codex/gpt-6-luna"]);
+    const resolveModel = vi.fn(async (ref: string) => ({ ...gpt(), id: ref }));
+    await expect(
+      servedFromHarnessList({ resolved: gpt(), apiKeyId: "ak_none", openPool, resolveModel }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(resolveModel).not.toHaveBeenCalled();
+  });
+
+  it("does not move a key with no profile, nor without a resolver", async () => {
+    const resolveModel = vi.fn(async (ref: string) => ({ ...resolved("anthropic:work"), id: ref }));
+    await expect(
+      servedFromHarnessList({ resolved: gpt(), apiKeyId: "ak_no_profile", openPool, resolveModel }),
+    ).rejects.toMatchObject({ status: 503 });
+    await hold("ak_no_resolver", ["openai-codex/gpt-6.2-sol", "anthropic/claude-sonnet-5-5"]);
+    await expect(
+      servedFromHarnessList({ resolved: gpt(), apiKeyId: "ak_no_resolver", openPool }),
+    ).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(resolveModel).not.toHaveBeenCalled();
+  });
+});
+
+// Review of lane W, finding 3: with `wait` the session stays on its own account until its reset, so it never moves
+// along its profile; and an account awaiting the operator's OK is in no pool, so the move passes over its provider.
+describe("a harness's key on a routing profile, at a limit, by its option", () => {
+  const gptModel = (): ProtocolProxyModel => ({
+    id: "openai-codex/gpt-6.2-sol",
+    model: {
+      provider: "openai-codex",
+      id: "gpt-6.2-sol",
+      api: "openai-codex-responses",
+    } as Model<"openai-codex-responses">,
+    apiKey: "resolved-gpt", // secret-scan-ok -- a test fixture
+    stream: vi.fn() as never,
+  });
+  const bind = async (keyId: string, chain: string[]) => {
+    const { holdHarnessSessionKey } = await import("../../seat-keys/harness-session-registry.js");
+    holdHarnessSessionKey({
+      keyId,
+      sessionKey: `agent:robin:acp:${keyId}`,
+      harness: "claude",
+      access: {
+        token: "t",
+        endpoints: {},
+        models: { main: "gpt-6.2-sol", provider: "openai-codex", profile: "mixed", served: [], chain },
+      },
+    });
+  };
+
+  it("does not move in wait mode, and answers as the list does", async () => {
+    await bind("ak_wait", ["openai-codex/gpt-6.2-sol", "anthropic/claude-sonnet-5-5"]);
+    const waiting = (provider: string): HarnessPool => ({
+      ...pool(provider === "anthropic" ? ["anthropic:work"] : []),
+      onLimit: "wait",
+    });
+    const resolveModel = vi.fn(async (ref: string) => ({ ...resolved("anthropic:work"), id: ref }));
+    await expect(
+      servedFromHarnessList({ resolved: gptModel(), apiKeyId: "ak_wait", openPool: waiting, resolveModel }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(resolveModel).not.toHaveBeenCalled();
+  });
+
+  it("passes over a provider whose only account awaits the operator's OK, to the next that can serve", async () => {
+    await bind("ak_needs_ok", ["openai-codex/gpt-6.2-sol", "openrouter/z-ai/glm-5", "anthropic/claude-sonnet-5-5"]);
+    // OpenRouter's key is listed but needs the operator's OK, so its pool offers no account (`usableListedAccounts`).
+    const openPool = (provider: string) => pool(provider === "anthropic" ? ["anthropic:work"] : []);
+    const resolveModel = vi.fn(async (ref: string) =>
+      ref.startsWith("anthropic/")
+        ? { ...resolved("anthropic:work"), id: ref }
+        : {
+            ...gptModel(),
+            id: ref,
+            model: {
+              provider: "openrouter",
+              id: "z-ai/glm-5",
+              api: "openai-completions",
+            } as Model<"openai-completions">,
+          },
+    );
+    const out = await servedFromHarnessList({ resolved: gptModel(), apiKeyId: "ak_needs_ok", openPool, resolveModel });
+    expect(resolveModel.mock.calls.map(([ref]) => ref)).toEqual([
+      "openrouter/z-ai/glm-5",
+      "anthropic/claude-sonnet-5-5",
+    ]);
+    expect(out).toMatchObject({ id: "anthropic/claude-sonnet-5-5", profileId: "anthropic:work" });
+  });
+});

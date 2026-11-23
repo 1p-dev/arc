@@ -19,6 +19,8 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 export type HarnessEndpointModel = {
   /** As the endpoint serves it, without its provider: what the harness sends. */
   id: string;
+  /** The provider it is served from, when the session's profile spans several (`HarnessEndpointModels.provider` else). */
+  provider?: string;
   /** The model's name in a harness's own vocabulary, by harness (the catalogue's `harnessNames`: `claude-cli`, ...). */
   names: Partial<Record<string, string>>;
   /** Its context window and output limit in tokens, as the endpoint serves it: a harness that is told its models' sizes. */
@@ -33,15 +35,32 @@ export type HarnessEndpointModel = {
 
 /** The models a harness behind the endpoint may name (`gateway/harness-pool/served-models.ts`). */
 export type HarnessEndpointModels = {
-  /** The harness's own model (its routing rule's first, else the catalogue's), when the endpoint serves it. */
+  /**
+   * The session's model: its pin, else the first of its routing profile's that the endpoint serves and its harness's
+   * list can serve now, when there is one.
+   */
   main?: string;
   /**
-   * The provider every model here is served from (`main`'s, when there is one), so nothing has to guess it: a harness
-   * that names models by their qualified ids qualifies them with it.
+   * `main`'s provider (or, with no `main`, the provider its models would come from), so nothing has to guess it: a
+   * harness that names models by their qualified ids qualifies a model with no provider of its own with it.
    */
   provider?: string;
-  /** Every model the endpoint serves from that provider. */
+  /** Every model the endpoint serves from the providers of the session's profile, each with its provider. */
   served: HarnessEndpointModel[];
+  /** The routing profile the session reads (`agents/routing/profiles.ts`), bound to its key and named in its address. */
+  profile?: string;
+  /**
+   * The endpoint surface the session is pointed at, when it is not its harness's own: the translating surface of the
+   * same wire for a model outside the own surface's family (Claude Code on a GPT model: `anthropic-any`).
+   */
+  surface?: ProtocolProxyId;
+  /** Set when the session's model is one its harness's wire cannot reach through any surface (Gemini CLI on a GPT model). */
+  offWire?: string;
+  /**
+   * The profile's models the session may move along at a limit, qualified, in its order, when there are more than one
+   * (`gateway/harness-pool/translated.ts`).
+   */
+  chain?: string[];
 };
 
 /** What a harness session's processes are handed: the key, and the base URL of each endpoint surface on this machine. */
@@ -73,7 +92,7 @@ const registry = resolveGlobalSingleton<Map<string, HeldHarnessSessionKey>>(
  * The sessions whose route the manager last decided goes through the endpoint (`routeHarnessSession`), kept apart from
  * their keys. A key can end before the last process spawned for its session: a Trashed chat's cut turn sends acpx's
  * cancel and asks its status after its key went, and the next turn probes a kept handle before it makes a new key.
- * Such a process is still a routed session's, so its harness's own login is not projected for it (roll 126 on mai).
+ * Such a process is still a routed session's, and is spawned as one (roll 126 on mai).
  * Memory only: a restart forgets it with the keys, and a session's next start decides its route again before it spawns.
  */
 const routedSessions = resolveGlobalSingleton<Set<string>>(
@@ -147,14 +166,27 @@ export function harnessSessionModelOfKey(keyId: string): { provider?: string; id
 }
 
 /**
- * Where and with what the session's harness reaches the model endpoint, or undefined when the session goes through
- * no endpoint key (its harness keeps its own login).
+ * The models the session holding key `keyId` was given at its start and last turn, with its routing profile: what the
+ * endpoint serves that key (`gateway/harness-pool/session-serving.ts`). Undefined when this gateway holds no such key.
+ */
+export function harnessSessionModelsOfKey(keyId: string): HarnessEndpointModels | undefined {
+  for (const held of registry.values()) {
+    if (held.keyId === keyId) {
+      return held.access?.models;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Where and with what the session's harness reaches the model endpoint, or undefined when the session holds no endpoint
+ * key now (its key is made at its first turn, or was let go).
  */
 export function readHarnessSessionEndpointAccess(sessionKey: string): HarnessSessionEndpointAccess | undefined {
   return registry.get(slot(sessionKey))?.access;
 }
 
-/** The manager's route for the session, as it last decided it: through the endpoint, or on the harness's own login. */
+/** The manager's route for the session, as it last decided it: through the endpoint, or none (its start was refused). */
 export function recordHarnessSessionRoute(sessionKey: string, routed: boolean): void {
   if (routed) {
     routedSessions.add(slot(sessionKey));
@@ -165,7 +197,7 @@ export function recordHarnessSessionRoute(sessionKey: string, routed: boolean): 
 
 /**
  * Whether the session goes through the endpoint, whether or not it holds a key at this moment: a process spawned for it
- * is never given its harness's own login.
+ * is spawned as a routed session's.
  */
 export function harnessSessionGoesThroughEndpoint(sessionKey: string): boolean {
   return routedSessions.has(slot(sessionKey));

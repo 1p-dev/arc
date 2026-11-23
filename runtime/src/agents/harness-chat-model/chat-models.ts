@@ -4,12 +4,10 @@
  *
  * The list, in order of precedence (plan `harness-agents`, decision 21, and the lane I brief):
  * - the agent's own `harness.models`, when it names any;
- * - on Arc's own provider, the models Arc's endpoint serves the harness: those of the session's key while it holds one
- *   (its route is fixed for the session's life, so its provider is too), else those it would be served from the
- *   agent's default model's provider, or its harness's;
- * - on its own login, the models the harness reports for the open session, else the catalogue's rows of the
- *   harness's provider that it has names for (Claude Code's `opus`, `default`, `haiku`), or every row of it when it
- *   names models by their ids.
+ * - the models Arc's endpoint serves the harness: those of the session's key while it holds one (its route is fixed
+ *   for the session's life, so its providers are too), else those it would be served from its agent's default model,
+ *   or its agent's routing profile (`gateway/harness-pool/served-models.ts`). Every harness runs through Arc's
+ *   endpoint: its own login is gone (Frank, 22 Nov 2026).
  *
  * Every model is a catalogue ref (`provider/model`), the spelling the picker, `sessions.patch` and the reply footer
  * share; `model-ref.ts` reads a harness's own names into it. The efforts each model takes are `chat-efforts.ts`'s, and
@@ -18,7 +16,7 @@
 
 import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
-import { curatedEffortSpec, curatedRowsForProvider } from "../../catalog/curated-models.js";
+import { curatedEffortSpec } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -35,11 +33,10 @@ import { formatHarnessModelRef, type HarnessModelRef, harnessModelRefOf } from "
 const log = createSubsystemLogger("harness-chat-model");
 
 /**
- * Where the list came from. `none`: nothing names one (an endpoint that serves nothing for the provider, a harness on
- * its own login that reports nothing and has no catalogue rows). `unreadable`: a read failed (the agent's row, the
+ * Where the list came from. `none`: nothing names one (an endpoint that serves nothing for the session's profile). `unreadable`: a read failed (the agent's row, the
  * endpoint's list), so the list is not known now. With either, no change is taken (`harnessChatModelRefusal`).
  */
-export type HarnessChatModelsSource = "agent" | "arc" | "harness" | "catalogue" | "none" | "unreadable";
+export type HarnessChatModelsSource = "agent" | "arc" | "none" | "unreadable";
 
 export type HarnessChatModels = {
   agentId: string;
@@ -50,7 +47,7 @@ export type HarnessChatModels = {
   source: HarnessChatModelsSource;
   /** The model the session runs now, as its harness reports it, else the one it was last set to. */
   running?: string;
-  /** What a chat with no model of its own runs: the agent's default model, else its harness's route. */
+  /** What a chat with no model of its own runs: the agent's default model, else its routing profile's. */
   agentDefault?: string;
   /**
    * The open chat's harness runs one model for the session's life (its definition's `models.switchMidSession`), so
@@ -73,8 +70,13 @@ export type HarnessChatModels = {
 export type HarnessChatModelsDeps = {
   row: (agentId: string) => AgentHarnessRow | undefined;
   endpointAccess: (sessionKey: string) => HarnessSessionEndpointAccess | undefined;
-  /** What Arc's endpoint serves the harness, from `pinned`'s provider or its pool's (`readHarnessEndpointModels`). */
-  arcModels: (params: { harness: string; cfg: PlayerOneConfig; pinned?: string }) => Promise<HarnessEndpointModels>;
+  /** What Arc's endpoint serves the harness, for `pinned`, else its agent's profile (`readHarnessEndpointModels`). */
+  arcModels: (params: {
+    harness: string;
+    cfg: PlayerOneConfig;
+    pinned?: string;
+    profile?: string;
+  }) => Promise<HarnessEndpointModels>;
   /** The providers the harness's pool serves it from (`readHarnessPoolProviders`). */
   poolProviders: (harness: string, cfg: PlayerOneConfig) => Promise<string[]>;
   /** Its routing rule's model, else the catalogue's (`resolveHarnessRoute`). */
@@ -97,28 +99,12 @@ export const DEFAULT_HARNESS_CHAT_MODELS_DEPS: HarnessChatModelsDeps = {
   catalogueEfforts: (provider, model) => curatedEffortSpec(provider, model)?.levels,
 };
 
+/** The served models as `provider/model`, each by its own provider (a profile may span several). */
 function servedRefs(served: HarnessEndpointModels): string[] {
-  const provider = served.provider;
-  return provider ? served.served.map((model) => `${provider}/${model.id}`) : [];
-}
-
-/**
- * The catalogue's rows of the harness's provider (the first of its providers the catalogue has rows for) that it has
- * names for, or every row of it when it names models by their ids.
- */
-function catalogueRefs(harness: string, providers: readonly string[]): string[] {
-  const control = harnessDefinitionOf(harness)?.models.control;
-  const key = control?.kind === "catalogue-name" ? control.key : undefined;
-  for (const provider of providers) {
-    const rows = curatedRowsForProvider(provider);
-    const named = key
-      ? rows.filter((row) => Object.entries(row.harnessNames ?? {}).some(([name, value]) => name === key && value))
-      : rows;
-    if (named.length > 0) {
-      return named.map((row) => `${provider}/${row.id}`);
-    }
-  }
-  return [];
+  return served.served.flatMap((model) => {
+    const provider = model.provider ?? served.provider;
+    return provider ? [`${provider}/${model.id}`] : [];
+  });
 }
 
 function unique(refs: readonly string[]): string[] {
@@ -191,38 +177,47 @@ export async function harnessChatModels(
     // The operator's own list may be on the row: nothing wider stands in for it.
     return { agentId, harness, models: [], source: "unreadable" };
   }
-  const { refOf, providers, served, reported } = await readSessionModels({ cfg, sessionKey, definition }, deps);
+  const { refOf, served, reported } = await readSessionModels({ cfg, sessionKey, definition }, deps);
   const pinned = refOf(entry?.acp?.runtimeOptions?.model);
   const running = refOf(reported?.current) ?? refOf(entry?.acp?.currentModel) ?? pinned;
+
+  // The session's own model, else the agent's default, else its routing profile, picks what a new session is served.
+  // The endpoint is asked only when the answer needs it: an agent that names its models and its default needs nothing
+  // of it, so a page or a picker reading it costs no read of the accounts.
+  const own = pinned ?? row?.model ?? undefined;
+  const listed = row !== undefined && row.models.length > 0;
+  const needsEndpoint = !listed || !row?.model;
+  const endpoint =
+    served ??
+    (!needsEndpoint
+      ? undefined
+      : await attempt<HarnessEndpointModels | undefined>(
+          "endpoint",
+          harness,
+          () =>
+            deps.arcModels({
+              harness,
+              cfg,
+              ...(own ? { pinned: own } : {}),
+              ...(row?.routingProfile ? { profile: row.routingProfile } : {}),
+            }),
+          undefined,
+        ));
+  const profileMain = endpoint?.main && endpoint.provider ? `${endpoint.provider}/${endpoint.main}` : undefined;
   const agentDefault =
     refOf(row?.model ?? undefined) ??
-    refOf(await attempt("route", harness, () => deps.routeModel(harness, cfg), undefined));
+    (row?.routingProfile && profileMain ? profileMain : undefined) ??
+    refOf(await attempt("route", harness, () => deps.routeModel(harness, cfg), undefined)) ??
+    profileMain;
 
   let models: string[] = [];
   let source: HarnessChatModelsSource = "none";
-  const account = row?.account === "arc" || (!row && served) ? "arc" : "own";
-  let endpoint = served;
   if (row && row.models.length > 0) {
     models = unique(row.models);
     source = "agent";
-  } else if (account === "arc") {
-    // The session's own model's provider, else the agent's default's, picks the pool a new session would route to.
-    const own = pinned ?? row?.model ?? undefined;
-    const fromEndpoint =
-      served ??
-      (await attempt<HarnessEndpointModels | undefined>(
-        "endpoint",
-        harness,
-        () => deps.arcModels({ harness, cfg, ...(own ? { pinned: own } : {}) }),
-        undefined,
-      ));
-    models = fromEndpoint ? unique(servedRefs(fromEndpoint)) : [];
-    source = !fromEndpoint ? "unreadable" : models.length > 0 ? "arc" : "none";
-    endpoint = fromEndpoint;
   } else {
-    const fromHarness = unique((reported?.available ?? []).map((name) => refOf(name) ?? ""));
-    models = fromHarness.length > 0 ? fromHarness : catalogueRefs(harness, providers);
-    source = fromHarness.length > 0 ? "harness" : models.length > 0 ? "catalogue" : "none";
+    models = endpoint ? unique(servedRefs(endpoint)) : [];
+    source = !endpoint ? "unreadable" : models.length > 0 ? "arc" : "none";
   }
   // A harness that keeps its model for a session offers an open chat only the model it runs (lane M, 22 Nov: GitHub
   // Copilot CLI on Arc's accounts, whose pick fell back cleanly and did nothing); a new chat keeps the whole list.
@@ -233,7 +228,6 @@ export async function harnessChatModels(
   }
   const levels = harnessEffortLevels({
     definition,
-    account,
     refs: models,
     // The chat's own model first: the one its next turn sends, which a level is checked against (review L-1).
     current: pinned ?? running ?? agentDefault,

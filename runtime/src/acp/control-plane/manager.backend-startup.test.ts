@@ -37,6 +37,16 @@ vi.mock("../runtime/session-meta.js", async (importOriginal) => ({
   upsertAcpSessionMeta: async () => null,
 }));
 
+// Every harness session runs only through Arc's endpoint, or does not start (`harness-endpoint.ts`): here the endpoint's
+// reads answer that the session routes, so these tests keep to what they are about.
+vi.mock("./harness-endpoint.runtime.js", () => ({
+  harnessPoolRoutingAccount: async () => "routes",
+  harnessSessionWasRouted: async () => true,
+  readHarnessEndpointModels: async () => ({ main: "claude-opus-5-5", served: [] }),
+  ensureHarnessSessionKey: async () => ({ keyId: "ak_test" }),
+  endTakenHarnessSessionKey: async () => {},
+}));
+
 vi.mock("../runtime/registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../runtime/registry.js")>()),
   requireAcpRuntimeBackend: (backendId?: string) => hoisted.requireAcpRuntimeBackendMock(backendId),
@@ -64,6 +74,7 @@ function createRuntime() {
     setConfigOption: vi.fn(async () => {}),
     cancel: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
+    routesThroughEndpoint: () => true,
   };
   return { runtime, runTurn };
 }

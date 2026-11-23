@@ -1,6 +1,6 @@
 ---
 name: opencode-setup
-description: "What is particular to OpenCode as a coding harness: it has no provider of its own, so its list on Admin, Harnesses starts empty and it runs on any account put there with a model of that account's provider; a Claude sign-in does not serve it (Anthropic bills a third-party app from extra usage), so it runs on a Kimi Code or ChatGPT account; its own login is opencode auth login; and what it needs on one of the operator's own computers paired through Sidekick (Linux or macOS). Setting it up for someone until it answers is acp-router's journey with harness_setup; starting a harness agent on a working harness is acp-router. The same for Claude Code is claude-code-setup, for Codex codex-setup, for Kimi Code kimi-setup."
+description: "What is particular to OpenCode as a coding harness: it has no provider of its own, so its list on Admin, Harnesses starts empty and it runs on any account put there with a model of that account's provider; a Claude sign-in does not serve it (Anthropic bills a third-party app from extra usage), so it runs on a Kimi Code or ChatGPT account; it runs only through Arc's endpoint, never on its own opencode auth login; and what it needs on one of the operator's own computers paired through Sidekick (Linux or macOS). Setting it up for someone until it answers is acp-router's journey with harness_setup; starting a harness agent on a working harness is acp-router. The same for Claude Code is claude-code-setup, for Codex codex-setup, for Kimi Code kimi-setup."
 metadata:
   player-one:
     emoji: "⌥"
@@ -17,7 +17,7 @@ What is particular to OpenCode:
 
 - **It has no provider of its own.** Its list on Admin › Harnesses starts empty, and nothing joins by itself: put in an account the person already has (`harness_pools` `add`; a sign-in or a key on a plan goes in at once, a key that bills goes in once the operator approves it on a card), then make the agent. With more than one that fits, put in the one you recommend and say the other is there; changing it later is one `harness_pools` edit, so the person is not stopped to choose.
 - **Run it on a Kimi Code or ChatGPT account, never a Claude sign-in.** A Claude sign-in serves Claude Code alone: Anthropic bills any other app on it, a harness through Arc included, from the extra usage the person buys on claude.ai, and refuses it without ("Third-party apps now draw from your extra usage, not your plan limits", 22 Nov 2026). Its turns then fail with "Upstream inference failed" while its titles still work. Through Arc on a Kimi Code key or a ChatGPT sign-in it runs (checked 22 Nov 2026); a Claude sign-in already in its list is the first thing to take out.
-- **Its own login** is `opencode auth login` in a terminal, for the provider the person picks, kept in its own `auth.json`. Arc cannot see it or complete it; `oc_acp_test({ agent: "opencode" })` checks it.
+- **It runs only through Arc's endpoint,** on the accounts in its list: its own `opencode auth login` is not used, so never ask the person to sign it in (Frank, 22 Nov 2026: no harness keeps its own keys). A one-line `teammate` start is the test that it works.
 - Through Arc, Arc hands it an inline config (`OPENCODE_CONFIG_CONTENT`, which outranks a project's own `opencode.json` for what it sets) with one provider and the models the endpoint serves from it, the session's model as its model and its small model, every other provider off, so its `task` subagents run on those models too. The person's own OpenCode settings and logins are left alone.
 - **It has the Player One MCP** through Arc's bridge, so it reports with `manager_respond`, journals, searches with `context_search` and messages other agents with `teammate`, as its agent's tool policy allows (`acp-router`).
 - Headless, outside a harness agent: `opencode run`. A shell install, where the CLI is wanted (`toolbox`):
@@ -39,7 +39,7 @@ OpenCode runs on one of the operator's own computers paired through Sidekick as 
 ## Do not
 
 - **Don't hand-edit `1p.json`**: use `harness_setup`.
-- **Don't copy credentials between harnesses** or from the platform's provider slots into OpenCode's own login.
+- **Don't copy credentials between harnesses** or from the platform's provider slots into OpenCode's own `auth.json`.
 
 ## Linked skills
 

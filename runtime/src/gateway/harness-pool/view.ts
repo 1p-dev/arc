@@ -16,14 +16,15 @@ import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { harnessRoutingScope } from "../../agents/harness-scope.js";
 import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import { findHarnessRule } from "../../agents/routing/harness-rule.js";
 import { listRefModels } from "../../agents/routing/list-ref.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
+import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionAcpWaiting, SessionEntry } from "../../config/sessions/types.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { findHarnessRule } from "./limit-option.js";
 import { readHarnessPoolList } from "./list-store.js";
 import { type HarnessListedAccount, usableListedAccounts } from "./list.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
@@ -59,6 +60,11 @@ export type HarnessPoolView = {
   harness: string;
   /** The routing scope the harness's rule names: `harness:<name>`. */
   scope: string;
+  /**
+   * The harness's built-in routing profile (`agents/routing/profiles.ts`), which its rule is: the page saves its model
+   * and option at a limit through `routing.profiles.set` on it. Absent for a harness Arc does not define.
+   */
+  profile?: string;
   /** The rule the pool reads, as stored (`use`, `onLimit`, `enabled`, ...); null when the harness has none. */
   rule: RoutingRule | null;
   /** What the harness does at a limit: the rule's `onLimit`, or the default. */
@@ -197,6 +203,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
   return {
     harness,
     scope: harnessRoutingScope(harness),
+    ...(harnessDefinitionOf(harness) ? { profile: harnessDefinitionOf(harness)?.routingProfile } : {}),
     rule: rule ?? null,
     onLimit: rule?.onLimit ?? DEFAULT_ON_LIMIT,
     list,

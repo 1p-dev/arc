@@ -42,6 +42,21 @@ describe("a routing table that lists a model kept out of automatic use", () => {
     expect(codes(diagnoseRoutingTable(table, kept))).toHaveLength(1);
   });
 
+  // Review of lane W, finding 1: a named list is a routing profile a harness agent may run on with no rule naming it,
+  // and its later models are fallbacks it moves to by itself; its first is a choice on purpose. Said once, either way.
+  it("refuses it as a routing profile's later model, allows it first, and says it once for a list a rule uses", () => {
+    const profile = (models: string[]) => ({ lists: { coding: { models, label: "Coding" } } });
+    const later = codes(diagnoseRoutingTable(profile(["anthropic/opus", "openai/gpt-6"]), kept));
+    expect(later).toHaveLength(1);
+    expect(later[0]?.message).toContain('Routing profile "Coding"');
+    expect(codes(diagnoseRoutingTable(profile(["openai/gpt-6", "anthropic/opus"]), kept))).toHaveLength(0);
+    const used = {
+      ...profile(["anthropic/opus", "openai/gpt-6"]),
+      rules: [{ id: "r1", when: [{ provider: "agent", value: "nova" }], use: { list: "coding" } }],
+    };
+    expect(codes(diagnoseRoutingTable(used, kept))).toHaveLength(1);
+  });
+
   it("finds nothing when the list is empty", () => {
     expect(codes(diagnoseRoutingTable({ default: { models: ["openai/gpt-6"] } }))).toHaveLength(0);
   });

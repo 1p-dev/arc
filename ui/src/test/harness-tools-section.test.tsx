@@ -24,7 +24,6 @@ const HARNESS: AgentHarness = {
   displayName: "Claude Code",
   seeded: false,
   machine: null,
-  account: "arc",
   mayChange: "folder",
   reach: "folder",
   readOnly: false,
@@ -37,7 +36,7 @@ const CHOICES = {
   harnesses: ["claude"],
   readOnly: { claude: true },
   machines: [],
-  models: { arc: [], own: [] },
+  models: { models: [] },
   mcpServers: [
     { name: "docs", operatorOnly: false },
     { name: "postgres", operatorOnly: true },

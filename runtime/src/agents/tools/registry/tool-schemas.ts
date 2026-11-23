@@ -836,10 +836,10 @@ const NEW_AGENT_TOOLS_PARAM = {
 const NEW_AGENT_HARNESS_PARAM = {
   type: "object",
   description:
-    "Makes the new agent a harness agent: its chats run on a coding harness, in its own home, with its AGENTS.md as its instructions. name is claude (Claude Code) or codex (Codex). account is arc (Arc's own provider, the default) or own (the harness's own login). mayChange is folder (its own folder, the default), nothing (read-only, where the harness has that) or anything (install tools and change any file, its sandbox off; on this installation the container is the limit). model is its default model and models the ones it may use, as provider/model; effort its default effort, one of the levels its harness takes; mcpServers names MCP servers from this installation's list to give it. Not with profile, tools, skills, preloadSkills or sandbox. Another machine is the operator's to set. Only an agent whose tools include coding harnesses, in a turn from inside this installation, makes one.",
+    "Makes the new agent a harness agent: its chats run on a coding harness, in its own home, with its AGENTS.md as its instructions. name is the harness (claude for Claude Code, codex for Codex, kimi, opencode, gemini, copilot). It always runs through Arc's endpoint, on the accounts of its harness's list (Admin, Harnesses). routingProfile is the routing profile its sessions take their models from (routing action=profiles lists them; default its harness's own). mayChange is folder (its own folder, the default), nothing (read-only, where the harness has that) or anything (install tools and change any file, its sandbox off; on this installation the container is the limit). model is its default model and models the ones it may use, as provider/model; effort its default effort, one of the levels its harness takes; mcpServers names MCP servers from this installation's list to give it. Not with profile, tools, skills, preloadSkills or sandbox. Another machine is the operator's to set. Only an agent whose tools include coding harnesses, in a turn from inside this installation, makes one.",
   properties: {
     name: { type: "string", enum: [...CREATABLE_HARNESSES] },
-    account: { type: "string", enum: ["arc", "own"] },
+    routingProfile: { type: "string" },
     mayChange: { type: "string", enum: [...HARNESS_CHANGE_SCOPES] },
     model: { type: "string" },
     models: { type: "array", items: { type: "string" } },

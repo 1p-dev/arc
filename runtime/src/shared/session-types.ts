@@ -58,7 +58,6 @@ export type GatewayAgentHarness = {
    * sessions there start in a folder of its own on that computer.
    */
   home?: string;
-  account: "arc" | "own";
   /**
    * What it may change (`agents/agent-harness/scope.ts`): nothing (read-only), its folder, or anything (install
    * tools and change any file, with its harness's sandbox off). `reach` and `readOnly` are the same fact as stored.
@@ -71,6 +70,13 @@ export type GatewayAgentHarness = {
   mcpServers: string[];
   /** Its default reasoning effort, in its harness's own words, or null for its harness's own. */
   effort: string | null;
+  /**
+   * The routing profile its sessions take their models from (`agents/routing/profiles.ts`), or null for its harness's
+   * built-in one (`builtInRoutingProfile`).
+   */
+  routingProfile: string | null;
+  /** Its harness's built-in routing profile, which `routingProfile: null` reads as. */
+  builtInRoutingProfile: string;
 };
 
 export type SessionsListResultBase<TDefaults, TRow> = {

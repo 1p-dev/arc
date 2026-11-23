@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ENDPOINT_HARNESS_IDS, HARNESS_IDS, harnessHasOwnLogin, HARNESSES, isHarnessId } from "./index.js";
+import { ENDPOINT_HARNESS_IDS, HARNESS_IDS, HARNESSES, isHarnessId } from "./index.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "ui", "src");
 const read = (...parts: string[]) => fs.readFileSync(path.join(ui, ...parts), "utf8");
@@ -41,13 +41,6 @@ describe("Admin > Harnesses always has a tab for every harness routed through Ar
     const listed = /export const ALWAYS_HARNESSES = \[([^\]]*)\]/u.exec(copy)?.[1] ?? "";
     const names = [...listed.matchAll(/"([^"]+)"/gu)].map((match) => match[1]);
     expect(names).toEqual([...ENDPOINT_HARNESS_IDS]);
-  });
-
-  it("knows which harnesses have no sign-in of their own, so an empty list says they cannot run", () => {
-    const copy = read("pages", "admin", "harnesses", "model.ts");
-    const listed = /export const NO_OWN_LOGIN_HARNESSES: readonly string\[\] = \[([^\]]*)\]/u.exec(copy)?.[1] ?? "";
-    const names = [...listed.matchAll(/"([^"]+)"/gu)].map((match) => match[1]);
-    expect(names).toEqual(HARNESS_IDS.filter((id) => !harnessHasOwnLogin(id)));
   });
 });
 

@@ -1,6 +1,9 @@
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CLAUDE_HARNESS } from "../../canon/harnesses/index.js";
 import { HARNESS_NAME_KEYS } from "../../catalog/catalogue-format.js";
+import { harnessEndpointHome } from "./endpoint-home.js";
 import { harnessEndpointArcModelName, harnessEndpointModelValue, harnessEndpointSpawn } from "./endpoint.js";
 
 // What a routed Claude Code is told about models (roll 120 on mai, and a runner probe with Claude Code 2.1 behind a
@@ -26,6 +29,7 @@ const ACCESS = {
 describe("a routed Claude Code's models", () => {
   it("points the session's model and every alias Claude Code picks by itself at ids the endpoint serves", () => {
     expect(harnessEndpointSpawn("claude", ACCESS)?.environment).toEqual({
+      CLAUDE_CONFIG_DIR: harnessEndpointHome("claude"),
       ANTHROPIC_BASE_URL: ACCESS.endpoints.anthropic,
       ANTHROPIC_AUTH_TOKEN: ACCESS.token, // secret-scan-ok: the fixture token
       ANTHROPIC_MODEL: "claude-opus-5-5",
@@ -36,6 +40,19 @@ describe("a routed Claude Code's models", () => {
     });
     const fable = { ...ACCESS, models: { ...MODELS, main: "claude-fable-5-1" } };
     expect(harnessEndpointSpawn("claude", fable)?.environment).toMatchObject({ ANTHROPIC_MODEL: "claude-fable-5-1" });
+  });
+
+  // Re-review of lane W, A: a routed Claude Code ran in `~/.claude`, where the toolbox projection keeps the operator's own
+  // Claude sign-in. It runs in a config folder of Arc's, here and on a paired computer, which Arc makes before it starts.
+  it("runs in a config folder of Arc's, never the gateway user's own, made before it starts", async () => {
+    const here = harnessEndpointSpawn("claude", ACCESS);
+    expect(here?.environment.CLAUDE_CONFIG_DIR).toBe(harnessEndpointHome("claude"));
+    expect(here?.environment.CLAUDE_CONFIG_DIR).not.toBe(path.join(os.homedir(), ".claude"));
+    expect(here?.environment.CLAUDE_CONFIG_DIR?.startsWith(path.join(os.homedir(), ".claude") + path.sep)).toBe(false);
+    expect(here?.settings?.home.dir).toBe(harnessEndpointHome("claude"));
+    expect(await here?.settings?.files()).toEqual({});
+    const there = harnessEndpointSpawn("claude", ACCESS, "/home/sam/.player-one/harnesses/claude/arc-endpoint");
+    expect(there?.environment.CLAUDE_CONFIG_DIR).toBe("/home/sam/.player-one/harnesses/claude/arc-endpoint");
   });
 
   it("names no model when it was handed none, so its aliases are all it is told", () => {
@@ -75,7 +92,7 @@ describe("a routed Claude Code's models", () => {
     expect(HARNESS_NAME_KEYS).toContain(CLAUDE_HARNESS.endpoint.models.key);
   });
 
-  it("leaves a session on its own login, and another harness, exactly as they are", () => {
+  it("leaves a session that holds no key yet, and another harness, exactly as they are", () => {
     expect(harnessEndpointModelValue("claude", undefined, "default")).toBe("default");
     expect(harnessEndpointArcModelName("claude", undefined, "sonnet")).toBe("sonnet");
     expect(harnessEndpointModelValue("codex", ACCESS, "gpt-6-luna")).toBe("gpt-6-luna");
@@ -139,5 +156,72 @@ describe("a routed Kimi Code and OpenCode's models", () => {
 
   it("go through no endpoint for a session the gateway handed no OpenAI surface", () => {
     expect(harnessEndpointSpawn("kimi", { ...QUALIFIED, endpoints: {} })).toBeUndefined();
+  });
+});
+
+// Claude Code on a model it does not describe (lane W, 22 Nov 2026): a session whose routing profile starts on a GPT
+// model is pointed at the translating surface, with its profile in the address, its ids qualified, the model's real
+// window, and model picker settings that tell Claude Code which of its own models such an id behaves as.
+describe("a routed Claude Code on a model outside its own family", () => {
+  const GPT = {
+    token: "ek_test", // secret-scan-ok: a test fixture
+    endpoints: {
+      anthropic: "http://127.0.0.1:1/proxy/anthropic",
+      "anthropic-any": "http://127.0.0.1:1/proxy/anthropic-any",
+    },
+    models: {
+      main: "gpt-6.2-sol",
+      provider: "openai-codex",
+      profile: "gpt-coding",
+      surface: "anthropic-any" as const,
+      served: [
+        { id: "gpt-6.2-sol", provider: "openai-codex", names: {}, contextWindow: 400_000 },
+        { id: "gpt-6-luna", provider: "openai-codex", names: {} },
+        { id: "claude-haiku-5-5", provider: "anthropic", names: { claude: "haiku", "claude-cli": "haiku" } },
+      ],
+    },
+  };
+
+  it("calls the translating surface with its profile in the address, and names every model qualified", () => {
+    const spawn = harnessEndpointSpawn("claude", GPT);
+    expect(spawn?.environment).toMatchObject({
+      ANTHROPIC_BASE_URL: "http://127.0.0.1:1/proxy/anthropic-any/p/gpt-coding",
+      ANTHROPIC_MODEL: "openai-codex/gpt-6.2-sol",
+      ANTHROPIC_DEFAULT_OPUS_MODEL: "openai-codex/gpt-6.2-sol",
+      ANTHROPIC_DEFAULT_SONNET_MODEL: "openai-codex/gpt-6.2-sol",
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: "anthropic/claude-haiku-5-5",
+      CLAUDE_CODE_MAX_CONTEXT_TOKENS: "400000",
+    });
+  });
+
+  it("describes each model it does not know in its model picker settings, the session's own first", () => {
+    const settings = harnessEndpointSpawn("claude", GPT)?.sessionSettings as {
+      modelPicker: { options: Array<{ model: string; behavesAs: string }> };
+    };
+    expect(settings.modelPicker.options.map((option) => option.model)).toEqual([
+      "openai-codex/gpt-6.2-sol",
+      "openai-codex/gpt-6-luna",
+    ]);
+    // A model of its own family it knows behind a gateway: the catalogue's row it calls `sonnet`.
+    expect(settings.modelPicker.options[0]?.behavesAs).toMatch(/^claude-sonnet-/u);
+  });
+
+  it("tells a session on its own strict surface nothing new: no window, no picker settings, its profile in the address", () => {
+    const own = { ...ACCESS, models: { ...MODELS, provider: "anthropic", profile: "claude-code" } };
+    const spawn = harnessEndpointSpawn("claude", own);
+    expect(spawn?.environment).not.toHaveProperty("CLAUDE_CODE_MAX_CONTEXT_TOKENS");
+    expect(spawn?.environment.ANTHROPIC_BASE_URL).toBe("http://127.0.0.1:1/proxy/anthropic/p/claude-code");
+    expect(spawn?.sessionSettings).toBeUndefined();
+  });
+
+  it("puts no profile in the address that is no profile id, nor any for a session with none", () => {
+    expect(harnessEndpointSpawn("claude", ACCESS)?.environment.ANTHROPIC_BASE_URL).toBe(ACCESS.endpoints.anthropic);
+    const hostile = { ...ACCESS, models: { ...MODELS, profile: "../openai/v1" } };
+    expect(harnessEndpointSpawn("claude", hostile)?.environment.ANTHROPIC_BASE_URL).toBe(ACCESS.endpoints.anthropic);
+  });
+
+  it("takes the model Arc sets as the qualified id the translating surface serves", () => {
+    expect(harnessEndpointModelValue("claude", GPT, "gpt-6-luna")).toBe("openai-codex/gpt-6-luna");
+    expect(harnessEndpointModelValue("claude", GPT, "haiku")).toBe("haiku");
   });
 });

@@ -54,53 +54,54 @@ export function harnessAgentControlPolicy(
 export type HarnessSettingChoices = {
   harnesses: string[];
   readOnly: Record<string, boolean>;
-  /** The accounts each harness can run on: Arc's only where Arc's endpoint serves its wire (Gemini CLI has its own only). */
-  accounts?: Record<string, Array<"arc" | "own">>;
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
   /** The computers paired through Sidekick it may run on, by their names in the machines list. */
   machines: string[];
   /** The values of what it may change that the runtime offers; "nothing" is offered only where `readOnly` says so. */
   mayChange: HarnessAccess[];
   /**
-   * The models each account offers this agent as `provider/model` (the chat picker's own list, asked about the agent),
-   * and what a chat with no default runs on now.
+   * The models Arc offers this agent as `provider/model` (the chat picker's own list, asked about the agent), and what a
+   * chat with no default runs on now.
    */
   models: HarnessOfferedModels;
+  /** Every routing profile it may be pointed at: a built-in one names the harness whose rule it is. */
+  routingProfiles?: Array<{ id: string; label: string; models: string[]; harness?: string }>;
 };
 
 export type HarnessOfferedModels = {
-  /** What Arc's accounts serve it. */
-  arc: string[];
-  /** What its own sign-in offers. */
-  own: string[];
+  /** What Arc's endpoint serves it, as `provider/model`. */
+  models: string[];
+  /** What a chat with no default runs on now. */
   automatic?: string;
   /**
-   * The effort levels each model takes on each account, in its harness's own words; absent for a harness that takes
-   * no effort, and an empty list for a model that takes none.
+   * The effort levels each model takes, in its harness's own words; absent for a harness that takes none, and an empty
+   * list for a model that takes none.
    */
-  efforts?: { arc: Record<string, string[]>; own: Record<string, string[]> };
-  /** The levels Automatic takes on each account: those of the model a chat with no default runs on. */
-  automaticEfforts?: { arc: string[]; own: string[] };
+  efforts?: Record<string, string[]>;
+  /** The levels Automatic takes: those of the model a chat with no default runs on. */
+  automaticEfforts?: string[];
 };
 
 /** The settings a person edits on the page: the harness block less the harness, which is fixed. */
 export type HarnessSettingsDraft = Pick<
   AgentHarness,
-  "machine" | "account" | "mayChange" | "model" | "models" | "mcpServers"
+  "machine" | "mayChange" | "model" | "models" | "mcpServers"
 > & {
   /** Its default effort, or null for its harness's own; left out where a caller names none. */
   effort?: string | null;
+  /** Its routing profile, or null for its harness's own; left out where a caller names none. */
+  routingProfile?: string | null;
 };
 
 export function harnessSettingsDraft(harness: AgentHarness): HarnessSettingsDraft {
   return {
     machine: harness.machine,
-    account: harness.account,
     mayChange: harness.mayChange,
     model: harness.model,
     models: [...harness.models],
     effort: harness.effort ?? null,
     mcpServers: [...harness.mcpServers],
+    routingProfile: harness.routingProfile ?? null,
   };
 }
 

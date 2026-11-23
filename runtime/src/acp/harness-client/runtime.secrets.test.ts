@@ -107,7 +107,6 @@ describe("a harness session's key and MCP credential", () => {
   it("never reach a command line, a log line or the shared adapter's own environment, through a turn, a reopen and a stop", async () => {
     runtime = new ArcHarnessRuntime({
       definitionOf: () => definitionWith({}),
-      prepareOwnLogin: async () => {},
       sharedProcessCwd: () => dir,
       cancelGraceMs: 200,
     });
@@ -153,7 +152,6 @@ describe("a harness session's key and MCP credential", () => {
   it("puts a per-session harness's key in its own process's environment and never in its command line", async () => {
     runtime = new ArcHarnessRuntime({
       definitionOf: () => definitionWith({ process: "per-session", sessionEnv: undefined }),
-      prepareOwnLogin: async () => {},
       sharedProcessCwd: () => dir,
     });
     const sessionKey = "agent:claude:acp:own";

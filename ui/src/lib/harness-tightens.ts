@@ -13,7 +13,7 @@ type TightenableSettings = {
   readOnly: boolean;
   reach: "folder" | "computer";
   machine: string | null;
-  account: "arc" | "own";
+  routingProfile?: string | null;
   models: readonly string[];
   mcpServers: readonly string[];
 };
@@ -28,7 +28,7 @@ export function harnessChangeTightens(before: TightenableSettings, after: Tighte
     (!before.readOnly && after.readOnly) ||
     (before.reach === "computer" && after.reach !== "computer") ||
     before.machine !== after.machine ||
-    before.account !== after.account ||
+    (before.routingProfile ?? null) !== (after.routingProfile ?? null) ||
     narrowsModels(before.models, after.models) ||
     before.mcpServers.some((name) => !after.mcpServers.includes(name))
   );

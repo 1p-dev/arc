@@ -24,6 +24,7 @@ import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { harnessSessionModelsOfKey } from "../../seat-keys/harness-session-registry.js";
 import type { PoolLimit } from "./answer.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
 import { readHarnessOnLimit } from "./limit-option.js";
@@ -136,7 +137,7 @@ export function openHarnessPool(params: {
         return undefined;
       }
     };
-    const onLimit = readHarnessOnLimit(caller.harness, cfg);
+    const onLimit = readHarnessOnLimit(caller.harness, cfg, harnessSessionModelsOfKey(caller.keyId)?.profile);
     const waits = onLimit === "wait";
     // A non-limit refusal takes an account out of this walk. Only its standing says whether it is resting.
     const refusedHere = new Set<string>();

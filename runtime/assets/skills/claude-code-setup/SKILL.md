@@ -19,7 +19,7 @@ This skill holds what is particular to Claude Code: running it headless, and run
 
 ## Installing the CLI, for headless use
 
-The `claude` binary is for `claude --print` and the person's own use, never for a harness agent's sessions. Persistent and sudo-free, in the configured tools directory (`toolbox`):
+The `claude` binary is for `claude --print` and the person's own use, never for a harness agent's sessions, which run in a config folder of Arc's (`CLAUDE_CONFIG_DIR`), never the gateway user's `~/.claude` where the person's own Claude sign-in sits. Persistent and sudo-free, in the configured tools directory (`toolbox`):
 
 ```bash
 command -v claude || npm i -g @anthropic-ai/claude-code
@@ -67,7 +67,7 @@ Claude Code runs on one of the operator's own computers paired through Sidekick 
 
 - **The computer runs Linux or macOS,** its Sidekick connection is in Full access, and it has Node 18 or later with `npx` on its PATH: the adapter is fetched through `npx` and brings its own Claude Code, so nothing else needs installing. Windows is refused for now.
 - **Its reach decides its sandbox.** With `folder` reach it runs in Claude Code's own sandbox, which on Linux needs bubblewrap (`command -v bwrap`); with `computer` reach, the operator's yes, it runs without one.
-- **It reads only the project's settings there,** so an `env` block in the person's own `~/.claude/settings.json` cannot send its requests to their own endpoint and account.
+- **It runs in Arc's own folder for it there** (`~/.player-one/harnesses/claude/arc-endpoint`, as `CLAUDE_CONFIG_DIR`), never the person's own `~/.claude`, and reads only the project's settings, so neither their Claude sign-in nor an `env` block in their own settings can send its requests to their own endpoint and account.
 - **Hooks, `apiKeyHelper` and scripts a hook runs see its model key,** so it works only in the operator's own repositories there.
 
 ## After setup
@@ -79,7 +79,7 @@ Claude Code runs on one of the operator's own computers paired through Sidekick 
 ## Do not
 
 - **Don't hand-edit `1p.json`**: use `harness_setup` (a bad write crash-loops the instance).
-- **Don't sign the harness in yourself:** a Claude sign-in is the operator's, on Accounts, and Arc projects it.
+- **Don't sign the harness in:** it runs only through Arc's endpoint, and a Claude sign-in is the operator's, on Accounts, which puts it in Claude Code's list.
 - **Don't claim it works on faith:** a session that answers is the proof.
 
 ## Linked skills

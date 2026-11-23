@@ -7,9 +7,11 @@
 
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
+import { PROTOCOL_PROXY_ENDPOINTS, protocolProxyEndpointById } from "../../gateway/protocol-proxy-endpoints.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
 
-export type HarnessSetupOption = { account: "arc" | "own"; recommended: boolean; says: string };
+/** One way the harness runs: through Arc's endpoint always, on which accounts and models. */
+export type HarnessSetupOption = { recommended: boolean; says: string };
 
 const LIST = "the accounts in its list (Admin, Harnesses), moving between them at a limit";
 
@@ -27,36 +29,37 @@ function familyLine(harness: HarnessDefinition, provider: string): string {
   }
 }
 
-function arcOption(harness: HarnessDefinition): string {
-  if (!harness.provider) {
-    return `On Arc's account: it runs through Arc's endpoint on ${LIST}. It has no provider of its own, so its list starts empty: it runs on any account put there, with a model of that account's provider chosen for it; one that bills goes in once the operator approves it on a card.`;
+/** Whether the harness's wire reaches other families' models: its surface translates, or has a translating sibling. */
+function reachesOtherFamilies(harness: HarnessDefinition): boolean {
+  const own = harness.endpoint?.surface;
+  if (!own) {
+    return false;
   }
-  // The strict Anthropic surface serves Anthropic's models alone; the OpenAI surface serves any provider's.
-  const others =
-    harness.endpoint?.surface === "openai"
-      ? ` Another provider's account serves it for that provider's models once it is in the list and one of its models is chosen; one that bills goes in once the operator approves it on a card.`
-      : "";
-  return `On Arc's account: it runs through Arc's endpoint on ${LIST}. ${familyLine(harness, harness.provider)}${others}`;
+  const endpoint = protocolProxyEndpointById(own);
+  return (
+    endpoint.translate || PROTOCOL_PROXY_ENDPOINTS.some((entry) => entry.wire === endpoint.wire && entry.translate)
+  );
 }
 
-function ownOption(harness: HarnessDefinition): string {
-  const name = providerDisplayName(harness.provider ?? harness.displayName);
-  switch (harness.login.kind) {
-    case "canonical-oauth":
-      return `On its own sign-in: the ${name} sign-in on Accounts, projected into its own login, so it talks to ${name} directly, outside Arc's list and its limits.`;
-    case "native-login":
-      return `On its own login: ${harness.displayName}'s own sign-in in its home, which the person completes in a terminal (${harness.install.binary}); Arc cannot see it or sign it in.`;
-    case "none":
-      return `${harness.displayName} has no sign-in of its own in Arc: it runs only through Arc's endpoint.`;
-  }
-}
+const OTHER_MODELS =
+  "Any other provider's models: give its agent a routing profile with them (the routing tool's set_profile, then assign_profile) and put an account of that provider in its list; one that bills goes in once the operator approves it on a card.";
 
+/**
+ * The ways it runs, every one through Arc's endpoint (Frank, 22 Nov 2026: no harness keeps its own keys): on its own
+ * family's accounts, recommended, and, where its wire reaches other families, on any other provider's models through a
+ * routing profile.
+ */
 export function harnessSetupOptions(harness: HarnessDefinition): HarnessSetupOption[] {
-  // A harness with no sign-in of its own (GitHub Copilot CLI, Gemini CLI) has the one way, through Arc's endpoint.
-  const ownLogin = harness.login.kind !== "none";
-  const viaArc = harness.endpoint !== undefined || !ownLogin;
+  if (!harness.provider) {
+    return [
+      {
+        recommended: true,
+        says: `Through Arc's endpoint on ${LIST}. It has no provider of its own, so its list starts empty: it runs on any account put there, with a model of that account's provider chosen for it or a routing profile; one that bills goes in once the operator approves it on a card.`,
+      },
+    ];
+  }
   return [
-    ...(viaArc ? [{ account: "arc" as const, recommended: true, says: arcOption(harness) }] : []),
-    ...(ownLogin ? [{ account: "own" as const, recommended: !viaArc, says: ownOption(harness) }] : []),
+    { recommended: true, says: `Through Arc's endpoint on ${LIST}. ${familyLine(harness, harness.provider)}` },
+    ...(reachesOtherFamilies(harness) ? [{ recommended: false, says: OTHER_MODELS }] : []),
   ];
 }

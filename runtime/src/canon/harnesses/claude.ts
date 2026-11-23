@@ -62,6 +62,7 @@ export const CLAUDE_HARNESS = {
   home: ".claude",
   login: { kind: "canonical-oauth", stateFolder: "claude", credentialFile: ".credentials.json" },
   provider: "anthropic",
+  routingProfile: "claude-code",
   endpoint: {
     surface: "anthropic",
     wire: "anthropic-messages",
@@ -76,6 +77,10 @@ export const CLAUDE_HARNESS = {
       },
       smallFast: { env: "ANTHROPIC_SMALL_FAST_MODEL", alias: "haiku" },
     },
+    // A model it does not know (a GPT one through `/proxy/anthropic-any`) is described to it in its model picker
+    // settings with `behavesAs`, else it uses its unknown-model prompt profile, and its window is read from this
+    // variable, else it assumes 200k (`docs/technical/reference/llm-endpoint.md`).
+    foreignModels: { windowEnv: "CLAUDE_CODE_MAX_CONTEXT_TOKENS", behavesAsAlias: "sonnet" },
   },
   models: { control: { kind: "catalogue-name", key: "claude" } },
   // Its `effort` option, in the `thought_level` category, offers the levels the session's model supports, and

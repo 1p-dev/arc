@@ -101,7 +101,10 @@ export function harnessScopeVerdict(
 }
 
 /** The settings of a harness agent's row a tightening is read from. */
-type HarnessRowSettings = Pick<AgentHarnessRow, "readOnly" | "reach" | "machine" | "account" | "models" | "mcpServers">;
+type HarnessRowSettings = Pick<
+  AgentHarnessRow,
+  "readOnly" | "reach" | "machine" | "routingProfile" | "models" | "mcpServers"
+>;
 
 /** Pure. Whether an allowed-models list now leaves out a model the agent could use before (an empty list is any). */
 function narrowsModels(before: readonly string[], after: readonly string[]): boolean {
@@ -113,10 +116,11 @@ function narrowsModels(before: readonly string[], after: readonly string[]): boo
  * it may change narrowed (anything to its folder, or either to nothing), computer
  * reach dropped (an older row's read-only computer reach, written back as
  * nothing's columns, starts its sessions sandboxed again), its machine changed,
- * its account changed (a session holds the one it opened on), a model it may
- * use taken away, a server taken away. Such a change ends them, so they reopen
- * with it (the orchestrator's ruling on the security review of `arc/ha-int`
- * 60122f12a3, M8; the account and models by the review of lane G, L6); a
+ * its routing profile changed (a session holds the one it opened on, and the
+ * providers it reaches with it), a model it may use taken away, a server taken
+ * away. Such a change ends them, so they reopen with it (the orchestrator's
+ * ruling on the security review of `arc/ha-int` 60122f12a3, M8; the account,
+ * now the profile, and models by the review of lane G, L6); a
  * session would otherwise keep running as it was until the gateway restarts.
  */
 export function harnessChangeTightens(before: HarnessRowSettings, after: HarnessRowSettings): boolean {
@@ -124,7 +128,7 @@ export function harnessChangeTightens(before: HarnessRowSettings, after: Harness
     harnessScopeRank(scopeOf(after)) < harnessScopeRank(scopeOf(before)) ||
     (before.reach === "computer" && after.reach !== "computer") ||
     before.machine !== after.machine ||
-    before.account !== after.account ||
+    (before.routingProfile ?? null) !== (after.routingProfile ?? null) ||
     narrowsModels(before.models, after.models) ||
     before.mcpServers.some((name) => !after.mcpServers.includes(name))
   );

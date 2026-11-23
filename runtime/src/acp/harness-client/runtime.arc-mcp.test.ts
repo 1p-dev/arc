@@ -24,7 +24,11 @@ import {
   resetHarnessSessionCredentialsForTests,
 } from "../../mcp-server/harness-session/credential.js";
 import type { HarnessMcpAnswer } from "../../mcp-server/harness-session/in-process.js";
-import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
+import {
+  holdHarnessSessionKey,
+  readHarnessSessionEndpointAccess,
+  resetHarnessSessionKeysForTests,
+} from "../../seat-keys/harness-session-registry.js";
 import type { AcpRuntimeEnsureInput, AcpRuntimeHandle } from "../runtime/types.js";
 import { ARC_MCP_BRIDGE_SCRIPT } from "./arc-mcp-bridge-script.js";
 import { ArcMcpRelaySockets } from "./arc-mcp-relay-socket.js";
@@ -78,7 +82,6 @@ const relayDeps: ArcMcpRelayDeps = {
 function makeRuntime(definitions: Record<string, HarnessDefinition>): ArcHarnessRuntime {
   return new ArcHarnessRuntime({
     definitionOf: (agent) => (agent ? definitions[agent] : undefined),
-    prepareOwnLogin: async () => {},
     sharedProcessCwd: () => dir,
     sockets: new ArcMcpRelaySockets({ tmpDir: () => dir }),
     relayDeps,
@@ -124,11 +127,21 @@ function routed(sessionKey: string, harness: string): void {
     keyId: `k-${sessionKey}`,
     sessionKey,
     harness,
-    access: { token: ENDPOINT_KEY, endpoints: { openai: "http://127.0.0.1:9/proxy/openai/v1" } }, // secret-scan-ok: the fixture above
+    access: {
+      token: ENDPOINT_KEY, // secret-scan-ok: the fixture above
+      endpoints: { anthropic: "http://127.0.0.1:9/proxy/anthropic", openai: "http://127.0.0.1:9/proxy/openai/v1" },
+    },
   });
 }
 
+/**
+ * Ensures a session and opens it now, holding its endpoint key first as a turn makes one before its harness opens (a
+ * keyless open is refused, re-review of lane W, A), unless the test routed it itself.
+ */
 async function ensureOpen(input: AcpRuntimeEnsureInput): Promise<AcpRuntimeHandle> {
+  if (!readHarnessSessionEndpointAccess(input.sessionKey) && input.agent) {
+    routed(input.sessionKey, input.agent);
+  }
   return await runtime.open(await runtime.ensureSession(input));
 }
 

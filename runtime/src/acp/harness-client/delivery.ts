@@ -39,6 +39,11 @@ export type HarnessSessionFacts = {
   mcpServers: readonly AcpRuntimeMcpServer[];
   /** The agent's reach, for a session on a paired computer; absent on this instance, where reach does not apply. */
   reach?: "folder" | "computer";
+  /**
+   * Settings for this session alone from its endpoint route (Claude Code's model picker entries for the models it does
+   * not describe), for a harness that takes settings per session. Never a secret.
+   */
+  settings?: Readonly<Record<string, unknown>>;
 };
 
 /** What the adapter advertised in `initialize` that the delivery depends on. */
@@ -215,6 +220,11 @@ export function deliverHarnessSession(params: {
     }
     if (takesClaudeCodeOptions(definition)) {
       setPath(out.meta, `${CLAUDE_CODE_OPTIONS}.settingSources`, ["project"]);
+    }
+  }
+  if (facts.settings && takesClaudeCodeOptions(definition)) {
+    for (const [key, value] of Object.entries(facts.settings)) {
+      setPath(out.meta, `${CLAUDE_CODE_OPTIONS}.settings.${key}`, value);
     }
   }
   if (Object.keys(out.meta).length > 0) {

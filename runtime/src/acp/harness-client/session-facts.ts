@@ -58,6 +58,8 @@ export type HarnessSessionRead = {
   facts: HarnessSessionFacts;
   /** The session calls its models through Arc's endpoint, whether or not it holds a key now. */
   routed: boolean;
+  /** It holds its endpoint key now, and its harness is pointed at the endpoint with it. */
+  keyed: boolean;
   /**
    * The harness's own settings for the endpoint, written into its settings home before its process starts (Codex's
    * home, Kimi Code's), on whichever machine it runs: the caller writes them there.
@@ -104,8 +106,10 @@ export function readHarnessSessionFacts(params: {
       readOnly: params.readOnly,
       env,
       mcpServers: params.mcpServers,
+      ...(endpoint?.sessionSettings ? { settings: endpoint.sessionSettings } : {}),
     },
     routed: endpoint !== undefined || harnessSessionGoesThroughEndpoint(params.sessionKey),
+    keyed: endpoint !== undefined,
     ...(endpoint?.settings ? { endpointSettings: endpoint.settings } : {}),
   };
 }

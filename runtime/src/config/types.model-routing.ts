@@ -84,6 +84,11 @@ export type RoutingNeed = "fast" | "cheap";
 export type RoutingList = {
   label?: string;
   models: string[];
+  /**
+   * What a coding harness on this list does at an account's limit, when the list is its routing profile
+   * (`agents/routing/profiles.ts`). Absent reads as `fallover`.
+   */
+  onLimit?: RoutingOnLimit;
 };
 
 /**

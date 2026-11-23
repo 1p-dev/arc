@@ -377,3 +377,109 @@ describe("scoped raw inference endpoint", () => {
     expect(rawHandlers.models).not.toHaveBeenCalled();
   });
 });
+
+// A routing profile named in the address (`<base>/p/<profile>/<route>`, lane W): the name never decides what a caller
+// reaches. Only a harness session's key bound to that profile at its start may call such an address; any other key, a
+// key of another profile, and a segment that is no profile id are refused before any handler runs.
+describe("a routing profile in the endpoint's address", () => {
+  const registry = () => import("../seat-keys/harness-session-registry.js");
+
+  async function boundKey(profile: string | undefined): Promise<{ headers: Record<string, string>; keyId: string }> {
+    const { record, token } = apiKeys.createApiKey({ name: `harness-${randomUUID()}` });
+    const sessionKey = `agent:robin:acp:${randomUUID()}`;
+    (await registry()).holdHarnessSessionKey({
+      keyId: record.id,
+      sessionKey,
+      harness: "claude",
+      access: {
+        token,
+        endpoints: {},
+        models: { main: "gpt-6.2-sol", provider: "openai-codex", served: [], ...(profile ? { profile } : {}) },
+      },
+    });
+    return { headers: { authorization: `Bearer ${token}` }, keyId: record.id };
+  }
+
+  it("serves the key bound to that profile on the route after it, with the profile taken out of the path", async () => {
+    const { headers } = await boundKey("gpt-coding");
+    const { res } = await runRequest({ url: "/proxy/anthropic-any/p/gpt-coding/v1/messages", headers });
+    expect(res.statusCode).toBe(200);
+    expect(rawHandlers.anthropicMessages).toHaveBeenCalledTimes(1);
+
+    await runRequest({ url: "/proxy/openai/v1/p/gpt-coding/chat/completions", headers });
+    expect(rawHandlers.chat).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a key bound to another profile, a session key with none, and an ordinary key", async () => {
+    for (const headers of [(await boundKey("codex")).headers, (await boundKey(undefined)).headers, keyHeader()]) {
+      const { res } = await runRequest({ url: "/proxy/anthropic-any/p/gpt-coding/v1/messages", headers });
+      expect(res.statusCode).toBe(403);
+      expect(JSON.parse(res.bodyText())).toMatchObject({
+        error: { message: 'This key is not bound to the routing profile "gpt-coding".' },
+      });
+    }
+    expect(rawHandlers.anthropicMessages).not.toHaveBeenCalled();
+  });
+
+  it("refuses a profile no key is bound to, as it would one that does not exist", async () => {
+    const { headers } = await boundKey("gpt-coding");
+    const { res } = await runRequest({ url: "/proxy/anthropic-any/p/no-such-profile/v1/messages", headers });
+    expect(res.statusCode).toBe(403);
+    expect(rawHandlers.anthropicMessages).not.toHaveBeenCalled();
+  });
+
+  it("reads a segment that is no profile id as an unknown path, never decoding it into one", async () => {
+    const { headers } = await boundKey("gpt-coding");
+    for (const url of [
+      "/proxy/anthropic-any/p/gpt%2dcoding/v1/messages",
+      "/proxy/anthropic-any/p/GPT-CODING/v1/messages",
+      "/proxy/anthropic-any/p/gpt-coding%2fv1/messages",
+      "/proxy/anthropic-any/p/gpt-coding%5cv1/messages",
+      "/proxy/anthropic-any/p/gpt.coding/v1/messages",
+      "/proxy/anthropic-any/p/gpt-coding%00/v1/messages",
+      "/proxy/anthropic-any/p//v1/messages",
+      "/proxy/anthropic-any/p/gpt-coding",
+      `/proxy/anthropic-any/p/${"x".repeat(49)}/v1/messages`,
+    ]) {
+      const { res } = await runRequest({ url, headers });
+      expect(res.statusCode, url).toBe(404);
+    }
+    expect(rawHandlers.anthropicMessages).not.toHaveBeenCalled();
+    expect(rawHandlers.strictForward).not.toHaveBeenCalled();
+  });
+
+  it("reads the path the URL parser resolved: a dot segment or a backslash names no profile of its own", async () => {
+    // `..`, `%2e%2e` and `\` are resolved before the profile is read, so what is left is an ordinary address, served
+    // by the key's own binding (here the same profile), never a way to name another.
+    const { headers } = await boundKey("gpt-coding");
+    for (const url of [
+      "/proxy/anthropic-any/p/../v1/messages",
+      "/proxy/anthropic-any/p/%2e%2e/v1/messages",
+      "/proxy/anthropic-any/p/gpt-coding\\v1/messages",
+    ]) {
+      const { res } = await runRequest({ url, headers });
+      expect(res.statusCode, url).toBe(200);
+    }
+    const other = await boundKey("codex");
+    const { res } = await runRequest({
+      url: "/proxy/anthropic-any/p/codex/../gpt-coding/v1/messages",
+      headers: other.headers,
+    });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it("does not let a profile segment move a request onto another surface's routes", async () => {
+    const { headers } = await boundKey("gpt-coding");
+    // The strict surface's own route under the translating one's base, and the reverse, are no routes.
+    const { res } = await runRequest({ url: "/proxy/anthropic/p/gpt-coding/../../anthropic-any/v1/messages", headers });
+    expect(res.statusCode).toBe(404);
+    expect(rawHandlers.anthropicMessages).not.toHaveBeenCalled();
+  });
+
+  it("leaves an address with no profile exactly as it was, for every key", async () => {
+    const bound = await boundKey("gpt-coding");
+    await runRequest({ url: "/proxy/anthropic-any/v1/messages", headers: bound.headers });
+    await runRequest({ url: "/proxy/anthropic-any/v1/messages", headers: keyHeader() });
+    expect(rawHandlers.anthropicMessages).toHaveBeenCalledTimes(2);
+  });
+});

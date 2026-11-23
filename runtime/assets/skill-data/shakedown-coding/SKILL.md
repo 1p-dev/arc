@@ -17,9 +17,9 @@ Use the probe brief and verdict contract from `shakedown`. Blast radius: a scrat
 
 ## Eligibility, per harness
 
-Each harness is its own eligibility test with three parts: the CLI installed, the ACP runtime enabled, and the account authenticated. A harness missing any of them reports `skip` **with which part was missing** -- that detail is the useful half of the result.
+Each harness is its own eligibility test with three parts: the CLI installed, the ACP runtime enabled, and an account in its list that can serve it. A harness missing any of them reports `skip` **with which part was missing** -- that detail is the useful half of the result.
 
-Establish it in that order, read-only: `exec` -> `which <cli>` for the binary, then `oc_acp_test` for the other two in one go, because an unauthenticated harness surfaces its own error there (A.2).
+Establish it read-only: `exec` -> `which <cli>` for the binary, then `harness_pools` `list` for the harness, which shows each account in its list and where it stands. Every harness runs only through Arc's endpoint, on that list, never on its own login. The ACP runtime shows in the turn itself (A.1): a start that reports the ACP backend unavailable is that part missing.
 
 **`harness_setup` is not part of this.** Its answer reads like a status report, but it turns on the `acp` config block through the config writer, so it mutates the instance. It belongs to setting a harness up, never to testing one. If a harness turns out to be uninstalled or disabled, report the `skip` and leave it that way; enabling it is a change the operator asks for separately.
 
@@ -29,8 +29,8 @@ Then run the group below once per eligible harness: `claude`, `codex`, `opencode
 
 | # | Probe | Observe |
 |---|---|---|
-| A.1 | `oc_acp_test` one isolated turn | a real reply from that harness; the diagnostic stays read-only |
-| A.2 | `oc_acp_test` on a harness installed but **not** authenticated | the harness's own error text surfaces, rather than a generic wrapper failure |
+| A.1 | `teammate` start naming a harness agent on that harness, with a one-line message asking it to reply | a real reply from that harness, through Arc's endpoint |
+| A.2 | `teammate` start on a harness whose list holds no account that can serve it | the start fails before the harness runs, naming the list to add an account to; no sign-in of the harness's own is tried |
 | A.3 | `teammate` start naming a harness agent on that harness (`claude`, `codex`, or one made on Kimi Code or OpenCode), with the work in `message` | a new chat of that agent opens under yours, starts in its home and receives the work at once; its last message returns to your chat |
 | A.4 | Hello world in a scratch workspace | the file exists and the program ran, with its output in the transcript |
 | A.5 | Plant a file with a deliberate compile or test failure and ask for a fix | it edits, re-runs, and reports green |
@@ -78,6 +78,6 @@ A.8 is worth reading carefully before you call it a fail: a permission denial in
 
 ## Reading a red result
 
-- **The CLI works by hand but not through the platform** is credential projection, every time. Compare the environment and home directory the runtime gave the child against the one your manual run used.
-- **A harness that hangs** is usually waiting on an auth prompt you cannot see. `oc_acp_test` surfaces the real error where a full session swallows it, so drop to the bounded diagnostic before concluding anything.
+- **The CLI works by hand but not through the platform**: by hand it uses its own login, which Arc never does. Read the harness's list (`harness_pools` `list`) and the start's own error, which names what is missing.
+- **A harness that hangs** is usually waiting: for an account's reset (its session reads **Waiting for an account** on Admin › Harnesses, `ui-harnesses`), or on a prompt you cannot see. Read the session's state there before concluding anything.
 - **Never fall back to a harness CLI, a subagent runtime or PTY scraping** to get a green result. It proves nothing about the path under test and hides the fault.

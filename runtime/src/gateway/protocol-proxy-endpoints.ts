@@ -62,6 +62,13 @@ export type ProtocolProxyEndpoint = {
   callers?: "own-harness";
 };
 
+/**
+ * The part of an address that names a routing profile, between a surface's base path and its routes
+ * (`/proxy/anthropic-any/p/codex/v1/messages`). Only a harness session's key bound to that profile may call it
+ * (`protocol-proxy-profile-path.ts`); an address without one behaves as it always did.
+ */
+export const ROUTING_PROFILE_PATH_SEGMENT = "/p/";
+
 export const PROTOCOL_PROXY_ENDPOINTS: readonly ProtocolProxyEndpoint[] = [
   {
     id: "openai",
@@ -122,6 +129,32 @@ export function protocolProxyEndpointById(id: ProtocolProxyId): ProtocolProxyEnd
     throw new Error(`unknown protocol proxy endpoint: ${id}`);
   }
   return found;
+}
+
+/** The api a strict surface forwards to, by wire: it serves only its own wire's family. */
+const STRICT_SURFACE_API: Readonly<Record<ProtocolProxyWire, string | undefined>> = {
+  anthropic: "anthropic-messages",
+  google: "google-generative-ai",
+  openai: undefined,
+};
+
+/** Whether a surface serves a model: a translating one serves every family, a strict one only its own wire's. */
+export function surfaceServesModel(endpoint: ProtocolProxyEndpoint, model: { api?: string }): boolean {
+  return endpoint.translate || (model.api !== undefined && model.api === STRICT_SURFACE_API[endpoint.wire]);
+}
+
+/**
+ * The surface a caller speaking `own`'s wire reaches a model through: `own` when it serves the model, else the
+ * translating surface of the same wire (Claude Code on a GPT model: `anthropic-any`), else none (the Gemini wire has
+ * no translating surface).
+ */
+export function surfaceForModel(own: ProtocolProxyId, model: { api?: string }): ProtocolProxyId | undefined {
+  const endpoint = protocolProxyEndpointById(own);
+  if (surfaceServesModel(endpoint, model)) {
+    return own;
+  }
+  return PROTOCOL_PROXY_ENDPOINTS.find((entry) => entry.wire === endpoint.wire && entry.translate && !entry.callers)
+    ?.id;
 }
 
 export function parseProtocolProxyModel(value: string | undefined): { provider: string; model: string } | undefined {

@@ -14,9 +14,11 @@ import {
   type AnthropicDroppedFeature,
 } from "./anthropic-wire.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
+import { qualifyHarnessModel } from "./harness-pool/model-id.js";
+import { resolveHarnessRequestModel } from "./harness-pool/request-model.js";
 import { servedFromHarnessList } from "./harness-pool/translated.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
-import type { ProtocolProxyEndpoint } from "./protocol-proxy-endpoints.js";
+import { type ProtocolProxyEndpoint, surfaceServesModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import {
   announceDropped,
@@ -25,6 +27,7 @@ import {
   createAbortScope,
   DEFAULT_MAX_BODY_BYTES,
   forcedToolChoiceRefused,
+  isObject,
   narrowToolsForRefusedChoice,
   providerFailureMessage,
   providerFailureStatus,
@@ -157,7 +160,7 @@ export function anthropicModelRows(
   endpoint: ProtocolProxyEndpoint,
 ): Array<{ type: "model"; id: string; display_name: string }> {
   const rows = models
-    .filter((entry) => endpoint.translate || entry.model.api === "anthropic-messages")
+    .filter((entry) => surfaceServesModel(endpoint, entry.model))
     .map((entry) => ({
       type: "model" as const,
       id: endpoint.translate ? entry.id : entry.model.id,
@@ -237,11 +240,30 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
   try {
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
-    resolved = await resolveRequestModel(body, opts.cfg, undefined, {
-      harness: resolveHarnessCaller(opts.apiKey?.id)?.harness !== undefined,
+    // A harness's key names its model as on the OpenAI routes: a bare id is read in its session's models, one outside
+    // its routing profile or one the endpoint does not serve is served as its session's model
+    // (`harness-pool/model-id.ts`, `harness-pool/request-model.ts`). Claude Code on a model it does not describe still
+    // names its own release's models now and then.
+    const caller = resolveHarnessCaller(opts.apiKey?.id);
+    const harness = { harness: caller?.harness !== undefined };
+    if (isObject(body) && typeof body.model === "string") {
+      body.model = qualifyHarnessModel(body.model, caller, opts.cfg);
+    }
+    resolved = await resolveHarnessRequestModel({
+      request: body,
+      caller,
+      keyId: opts.apiKey?.id,
+      cfg: opts.cfg,
+      resolve: async (request) => await resolveRequestModel(request, opts.cfg, undefined, harness),
     });
-    // A harness's key is served from its harness's own list of accounts, as on every route.
-    resolved = await servedFromHarnessList({ resolved, apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
+    // A harness's key is served from its harness's own list of accounts, as on every route, and falls along its
+    // routing profile when no account there can serve the asked model now (`harness-pool/translated.ts`).
+    resolved = await servedFromHarnessList({
+      resolved,
+      apiKeyId: opts.apiKey?.id,
+      cfg: opts.cfg,
+      resolveModel: async (ref) => await resolveRequestModel({ model: ref }, opts.cfg, undefined, harness),
+    });
     assertRequestOpen(abort.signal);
     const parsed = parseAnthropicMessagesRequest(body, resolved.model);
     const dropped = withRowRefusals(resolved.model, parsed);

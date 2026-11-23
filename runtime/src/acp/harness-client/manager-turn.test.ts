@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLAUDE_HARNESS, type HarnessDefinition, KIMI_HARNESS } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
+import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
 import { handOverHash, type HarnessSessionStart } from "../control-plane/manager.hand-over-meta.js";
 import { AcpSessionManager } from "../control-plane/manager.js";
 import type { AcpSessionManagerDeps } from "../control-plane/manager.types.js";
@@ -59,17 +60,29 @@ function managerOn(start: HarnessSessionStart, initial?: SessionAcpMeta) {
       },
     ) as never,
     requireRuntimeBackend: vi.fn(() => ({ id: "arc", runtime })),
-    failOverHarnessLogin: vi.fn(async () => null),
     isInArc: vi.fn(async () => false),
+    // Every harness session runs only through Arc's endpoint, or does not start (`harness-endpoint.ts`): here it routes,
+    // and its key is held as the real one is, since no harness opens without one.
     harnessEndpoint: {
-      routingAccount: vi.fn(async () => "no-account" as const),
-      wasRouted: vi.fn(async () => false),
-      servedModels: vi.fn(async () => undefined),
-      ensureKey: vi.fn(async () => false),
+      routingAccount: vi.fn(async () => "routes" as const),
+      wasRouted: vi.fn(async () => true),
+      servedModels: vi.fn(async () => ({ main: "claude-opus-5-5", served: [] })),
+      ensureKey: vi.fn(async ({ sessionKey, harness }: { sessionKey: string; harness: string }) => {
+        holdHarnessSessionKey({
+          keyId: `k-${sessionKey}`,
+          sessionKey,
+          harness,
+          access: {
+            token: "ehk-manager-turn-fixture", // secret-scan-ok: a fixture, no real key
+            endpoints: { anthropic: "http://127.0.0.1:9/anthropic", openai: "http://127.0.0.1:9/openai/v1" },
+          },
+        });
+        return true;
+      }),
       endKey: vi.fn(async () => {}),
-    } as never,
+    },
     harnessSessionStart: vi.fn(async () => start),
-    harnessAgentAccount: vi.fn(async () => undefined),
+    harnessAgentRouting: vi.fn(async () => undefined),
   };
   return { manager: new AcpSessionManager(deps), meta: () => meta };
 }
@@ -87,9 +100,15 @@ async function runTurn(manager: AcpSessionManager, text: string): Promise<AcpRun
   return events;
 }
 
+let savedStateDir: string | undefined;
+
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-arc-manager-"));
   logPath = path.join(dir, "agent.jsonl");
+  // A routed session's settings home is in the state dir: this test's own, never the machine's.
+  savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = path.join(dir, "state");
+  resetHarnessSessionKeysForTests();
   const definition: HarnessDefinition = {
     ...CLAUDE_HARNESS,
     acp: { ...CLAUDE_HARNESS.acp, command: `${process.execPath} ${FAKE_AGENT} --log ${logPath}` },
@@ -100,13 +119,17 @@ beforeEach(() => {
   };
   runtime = new ArcHarnessRuntime({
     definitionOf: (agent) => (agent === "claude" ? definition : agent === "kimi" ? firstPrompt : undefined),
-    prepareOwnLogin: async () => {},
     sharedProcessCwd: () => dir,
   });
 });
 
 afterEach(async () => {
   await runtime.stop();
+  if (savedStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
+  }
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

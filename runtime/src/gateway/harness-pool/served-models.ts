@@ -1,57 +1,46 @@
 /**
  * The models a harness routed through Arc's endpoint can be told to use: the ones the endpoint serves, by the ids it
- * serves them by, and which of them is the harness's own model.
+ * serves them by, which of them is the session's model, and which surface the harness is pointed at for it.
  *
  * Roll 120 on mai (2026-11-17): a routed Claude Code was asked for its alias `opus`, which it does not offer behind a
  * gateway, so it ran its own default (`claude-opus-4-8`), which the endpoint does not serve, and every turn failed with
  * a 404. A harness behind the endpoint must be handed ids the endpoint serves, so it never names one it does not. This
- * reads them from the endpoint's own model list (`listProtocolProxyModels`, what `/models` answers), for the provider
- * the harness's model comes from, with each row's names in the harnesses' own vocabularies from the catalogue
- * (`harnessNames`). What a harness does with them is its own settings (the acpx plugin's `harness-endpoint.ts`).
+ * reads them from the endpoint's own model list (`listProtocolProxyModels`, what `/models` answers), for the providers
+ * of the session's routing profile (`session-profile.ts`), with each row's names in the harnesses' own vocabularies from
+ * the catalogue (`harnessNames`). What a harness does with them is its own settings (`agents/harnesses/<id>.ts`).
+ *
+ * The session's model is its pin, else the first of its profile's models that the endpoint serves and that an account
+ * in its harness's list can serve now, else the first the endpoint serves (its accounts are all at a limit, and the pool
+ * answers with the reset): the profile is fallen along at the session's start. A harness whose own surface does not
+ * serve that model is pointed at its wire's translating surface (Claude Code on a GPT model: `/proxy/anthropic-any`);
+ * one whose wire has none (Gemini CLI) is not routed onto it.
  */
 
-import { resolveHarnessRoute } from "../../agents/harness-model.js";
+import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { requireProtocolProxyModelSource } from "../../agents/protocol-proxy-model-source.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
+import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { curatedEffortSpec, curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { HarnessEndpointModel, HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
+import { surfaceForModel } from "../protocol-proxy-endpoints.js";
+import { pluginFamilyReader, readHarnessPoolList } from "./list-store.js";
+import { harnessListServes } from "./plan-account.js";
 import { readHarnessPoolProviders } from "./providers.js";
+import {
+  type HarnessModelCandidate,
+  type HarnessSessionCandidates,
+  readHarnessSessionCandidates,
+} from "./session-profile.js";
+
+const log = createSubsystemLogger("gateway/harness-pool");
 
 /**
- * The session's model as `provider` and the id the endpoint serves it by: the model pinned on the session when it has
- * one (a `provider/model` ref, or a name in the harness's own vocabulary the catalogue knows), else its routing rule's
- * or the catalogue's, the order the runtime controls ask in (`manager.runtime-controls.ts`).
- */
-function harnessModelRef(
-  harness: string,
-  cfg: PlayerOneConfig | undefined,
-  pinned: string | undefined,
-): { provider: string; id: string } | undefined {
-  const pin = pinned?.trim();
-  if (pin && !pin.includes("/")) {
-    // A bare pin is read in the harness's pool: a row's id, or its name in a harness's vocabulary (`opus`).
-    const provider = readHarnessPoolProviders(harness, cfg)[0];
-    const row = provider
-      ? curatedRowsForProvider(provider).find(
-          (candidate) => candidate.id === pin || Object.values(candidate.harnessNames ?? {}).includes(pin),
-        )
-      : undefined;
-    if (provider && row) {
-      return { provider, id: row.id };
-    }
-  }
-  const ref = pin?.includes("/") ? pin : resolveHarnessRoute(harness, cfg ? { cfg } : undefined)?.model;
-  const slash = ref?.indexOf("/") ?? -1;
-  return ref && slash > 0
-    ? { provider: normalizeProviderId(ref.slice(0, slash)), id: ref.slice(slash + 1) }
-    : undefined;
-}
-
-/**
- * The provider a session's model comes from: the pinned model's when it names one (`provider/model`), else the
- * harness's pool's first (its rule's, else its family's). Undefined for a harness with neither (OpenCode with no model
- * and no rule). The route reads it (`plan-account.ts`) as the models do (`harnessModelRef`), so both name one pool.
+ * Whether a harness brings a provider of its own for a session with no pin: the pinned model's when it names one
+ * (`provider/model`), else the harness's pool's first (its rule's, else its family's). Undefined for a harness with
+ * neither (OpenCode with no model and no rule), which a harness agent's making asks a model for (`default-model.ts`).
  */
 export function harnessSessionProvider(
   harness: string,
@@ -82,45 +71,124 @@ function effortOf(provider: string, id: string): { effort?: { levels: string[]; 
   return spec ? { effort: { levels: [...spec.levels], default: spec.default } } : {};
 }
 
+/** A row the endpoint lists, as its model source gives it. */
+type ListedModel = {
+  model: { provider: string; id: string; api?: string; contextWindow?: number; maxTokens?: number };
+};
+
 /**
- * The endpoint's models for the harness, and its own model when the endpoint serves it. `main` is undefined when the
- * harness has no model of Arc's choosing or the endpoint does not serve it: the caller then does not route a new
- * session, which would otherwise run on a model nobody can serve. Throws when the model list cannot be read.
+ * Whether the harness's list can serve a provider now (`ready`), so its model can be the session's. Accounts that
+ * cannot be read are no reason to move along the profile: the session starts on the first model, as before profiles.
+ */
+function readyReader(harness: string, cfg: PlayerOneConfig | undefined): (provider: string) => boolean {
+  let read: ((provider: string) => boolean) | undefined;
+  return (provider) => {
+    try {
+      if (!read) {
+        const store = ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+        const list = readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}) });
+        const familyHarnessesOf = pluginFamilyReader(cfg);
+        const now = Date.now();
+        read = (name) =>
+          harnessListServes({ harness, provider: name, list, store, cfg, now, familyHarnessesOf }) === "ready";
+      }
+      return read(provider);
+    } catch (error) {
+      log.warn(`evt=harness-profile-standing-unread harness=${harness} error=${String(error)}`);
+      return false;
+    }
+  };
+}
+
+/**
+ * The endpoint's models for the session, and its own model when the endpoint serves it. `main` is undefined when the
+ * session has no model of Arc's choosing or the endpoint does not serve any it may start on: the caller then does not
+ * route a new session, which would otherwise run on a model nobody can serve. Throws when the model list or the
+ * routing store cannot be read.
  */
 export async function readHarnessEndpointModels(params: {
   harness: string;
   cfg?: PlayerOneConfig;
-  /** The model pinned on the session itself (its runtime options' `model`), which wins over the harness's rule. */
+  /** The model pinned on the session itself (its runtime options' `model`), which wins over its profile. */
   pinned?: string;
+  /** The routing profile its agent names; none for its harness's built-in one. */
+  profile?: string | null;
   /** The endpoint's model list (`listProtocolProxyModels`); the registered source by default. */
-  listServed?: (
-    cfg?: PlayerOneConfig,
-  ) => Promise<Array<{ model: { provider: string; id: string; contextWindow?: number; maxTokens?: number } }>>;
+  listServed?: (cfg?: PlayerOneConfig) => Promise<ListedModel[]>;
+  /** The session's candidates (`session-profile.ts`); read from the routing store by default. */
+  readCandidates?: (params: {
+    harness: string;
+    cfg?: PlayerOneConfig;
+    pinned?: string;
+    profile?: string | null;
+  }) => HarnessSessionCandidates;
+  /** Whether the harness's list can serve a provider now; read from its accounts by default. */
+  ready?: (provider: string) => boolean;
 }): Promise<HarnessEndpointModels> {
-  const own = harnessModelRef(params.harness, params.cfg, params.pinned);
-  const provider = own?.provider ?? readHarnessPoolProviders(params.harness, params.cfg)[0];
-  if (!provider) {
-    return { served: [] };
+  const candidates = (params.readCandidates ?? readHarnessSessionCandidates)({
+    harness: params.harness,
+    ...(params.cfg ? { cfg: params.cfg } : {}),
+    ...(params.pinned ? { pinned: params.pinned } : {}),
+    ...(params.profile ? { profile: params.profile } : {}),
+  });
+  const profile = candidates.profile ? { profile: candidates.profile } : {};
+  if (candidates.providers.length === 0) {
+    return { served: [], ...profile };
   }
   const listed = await (params.listServed ?? requireProtocolProxyModelSource())(params.cfg);
-  const rows = curatedRowsForProvider(provider);
-  // One row per id, the first the endpoint lists (its order is the one `/models` answers in).
-  const byId = new Map<string, { contextWindow?: number; maxTokens?: number }>();
+  // One row per provider and id, the first the endpoint lists (its order is the one `/models` answers in).
+  const byKey = new Map<string, ListedModel["model"]>();
   for (const entry of listed) {
-    if (normalizeProviderId(entry.model.provider) === provider && !byId.has(entry.model.id)) {
-      byId.set(entry.model.id, entry.model);
+    const provider = normalizeProviderId(entry.model.provider);
+    const key = `${provider}/${entry.model.id}`;
+    if (candidates.providers.includes(provider) && !byKey.has(key)) {
+      byKey.set(key, { ...entry.model, provider });
     }
   }
-  const ids = [...byId.keys()];
-  const served = ids.map((id) => ({
-    id,
-    names: { ...rows.find((row) => row.id === id)?.harnessNames },
-    ...sizesOf(byId.get(id)),
-    ...effortOf(provider, id),
-  }));
+  const several = candidates.providers.length > 1;
+  const served: HarnessEndpointModel[] = candidates.providers.flatMap((provider) => {
+    const rows = curatedRowsForProvider(provider);
+    return [...byKey.values()]
+      .filter((model) => model.provider === provider)
+      .map((model) => ({
+        id: model.id,
+        ...(several ? { provider } : {}),
+        names: { ...rows.find((row) => row.id === model.id)?.harnessNames },
+        ...sizesOf(model),
+        ...effortOf(provider, model.id),
+      }));
+  });
+  const own = harnessDefinitionOf(params.harness)?.endpoint?.surface;
+  const onEndpoint = (candidate: HarnessModelCandidate) => byKey.get(`${candidate.provider}/${candidate.id}`);
+  const reachable = candidates.models.filter((candidate) => {
+    const row = onEndpoint(candidate);
+    return row !== undefined && (own === undefined || surfaceForModel(own, row) !== undefined);
+  });
+  const ready = params.ready ?? readyReader(params.harness, params.cfg);
+  // The pin is the only candidate when there is one; otherwise the profile is fallen along at the start.
+  const main = candidates.pinned
+    ? reachable[0]
+    : (reachable.find((candidate) => ready(candidate.provider)) ?? reachable[0]);
+  const offWire = candidates.models.find(
+    (candidate) => onEndpoint(candidate) !== undefined && !reachable.includes(candidate),
+  );
+  if (!main) {
+    return {
+      provider: candidates.models[0]?.provider ?? candidates.providers[0],
+      served,
+      ...profile,
+      ...(offWire ? { offWire: `${offWire.provider}/${offWire.id}` } : {}),
+    };
+  }
+  const row = onEndpoint(main);
+  const surface = own && row ? surfaceForModel(own, row) : undefined;
+  const chain = candidates.pinned ? [] : reachable.map((candidate) => `${candidate.provider}/${candidate.id}`);
   return {
-    ...(own && ids.includes(own.id) ? { main: own.id } : {}),
-    provider,
+    main: main.id,
+    provider: main.provider,
     served,
+    ...profile,
+    ...(surface && surface !== own ? { surface } : {}),
+    ...(chain.length > 1 ? { chain } : {}),
   };
 }

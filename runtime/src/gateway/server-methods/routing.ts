@@ -2,7 +2,7 @@ import { modelKey } from "../../agents/model-key.js";
 import { jobAccount, modelRefFor, parseModelRef, resolveDefaultModelForAgent } from "../../agents/model-selection.js";
 import { chatRoutingContext } from "../../agents/routing/chat-context.js";
 import { routeModelChosenBy } from "../../agents/routing/chosen-by.js";
-import { diagnoseRoutingTable, newRoutingDiagnosticErrors } from "../../agents/routing/diagnostics.js";
+import { diagnoseRoutingTable } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { describeDefaultRules } from "../../agents/routing/needs.js";
 import { ROUTING_PREDICATE_PROVIDERS, type RoutingContext } from "../../agents/routing/providers.js";
@@ -22,12 +22,12 @@ import {
   setAgentsMayAskOutsideRouting,
   setModelNotRoutable,
   setSessionRoute,
-  writeRoutingTable,
 } from "../../agents/routing/store.js";
+import { commitRoutingTable } from "../../agents/routing/table-commit.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { describeTraceReason } from "../../canon/displacement.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
-import { ModelRoutingSchema, SessionRoutingOverrideSchema } from "../../config/zod-schema.model-routing.js";
+import { SessionRoutingOverrideSchema } from "../../config/zod-schema.model-routing.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import {
   ErrorCodes,
@@ -235,54 +235,27 @@ export const routingHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const parsed = ModelRoutingSchema.safeParse((params as { table: unknown }).table);
-    if (!parsed.success) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `invalid routing table: ${parsed.error.message}`),
-      );
-      return;
-    }
-    // A fallback is an automatic choice, so the write refuses a model the operator keeps out of automatic use.
-    const notRoutableModels = readNotRoutableModelKeys();
-    const diagnostics = diagnoseRoutingTable(parsed.data, notRoutableModels);
-    // The gate is NON-REGRESSIVE: it refuses the errors this write would
-    // introduce, not every error the table happens to carry. An absolute gate
-    // deadlocks a table that is already invalid -- the offending rules cannot
-    // be repaired (fixing one still leaves the others failing the check) and
-    // unrelated edits such as the default chain become collateral. A store we
-    // cannot read yields an empty baseline, which falls back to the strict gate.
-    let existing: ReturnType<typeof readRoutingTable> | undefined;
-    let baseline: ReturnType<typeof diagnoseRoutingTable> = [];
     try {
-      existing = readRoutingTable();
-      baseline = diagnoseRoutingTable(existing, notRoutableModels);
-    } catch {
-      existing = undefined;
-      baseline = [];
-    }
-    const introduced = newRoutingDiagnosticErrors(diagnostics, baseline);
-    if (introduced.length > 0) {
-      respond(
-        false,
-        { ok: false, diagnostics, introduced },
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "routing table change introduces new semantic errors; fix the reported conditions before saving",
-          { details: { diagnostics, introduced } },
-        ),
-      );
-      return;
-    }
-    try {
-      // Preserve the migration stamp; the table replace is otherwise total.
-      writeRoutingTable({ ...parsed.data, migratedFrom: existing?.migratedFrom });
-      // Tell live UI surfaces (composer default label, catch-all summary
-      // cards) to re-resolve -- a provider re-order changes the implicit
-      // default without any config.changed signal.
-      emitRouteEvent({ type: "route.table_updated" });
-      respond(true, { ok: true, diagnostics }, undefined);
+      const committed = commitRoutingTable((params as { table: unknown }).table);
+      if (committed.ok) {
+        respond(true, { ok: true, diagnostics: committed.diagnostics }, undefined);
+      } else if (committed.reason === "invalid") {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `invalid routing table: ${committed.message}`),
+        );
+      } else {
+        respond(
+          false,
+          { ok: false, diagnostics: committed.diagnostics, introduced: committed.introduced },
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "routing table change introduces new semantic errors; fix the reported conditions before saving",
+            { details: { diagnostics: committed.diagnostics, introduced: committed.introduced } },
+          ),
+        );
+      }
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

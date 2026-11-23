@@ -87,7 +87,7 @@ async function change(
 describe("the operator changing a harness agent's settings", () => {
   it("changes what it names and keeps the rest, and the pages hear of it", async () => {
     const { result, writes, announced } = await change({
-      account: "own",
+      routingProfile: "gpt-coding",
       mayChange: "anything",
       model: "anthropic/claude-opus-4-7",
       models: ["anthropic/claude-opus-4-7", "anthropic/claude-sonnet-5"],
@@ -95,16 +95,20 @@ describe("the operator changing a harness agent's settings", () => {
     });
     expect(result).toMatchObject({
       ok: true,
-      changed: ["account", "reach", "model", "models", "mcpServers"],
-      harness: { harness: "claude", machine: null, account: "own", reach: "computer", readOnly: false },
+      changed: ["reach", "model", "models", "mcpServers", "routingProfile"],
+      harness: { harness: "claude", machine: null, routingProfile: "gpt-coding", reach: "computer", readOnly: false },
     });
     // The servers through the registry's selection, then the rest over them: the last write is the whole change.
-    expect(writes.at(-1)).toMatchObject({ account: "own", reach: "computer", mcpServers: ["github", "docs"] });
+    expect(writes.at(-1)).toMatchObject({
+      routingProfile: "gpt-coding",
+      reach: "computer",
+      mcpServers: ["github", "docs"],
+    });
     expect(announced).toEqual(["robin"]);
   });
 
   it("writes nothing for a change that changes nothing, and clears the model with null", async () => {
-    const same = await change({ account: "arc" });
+    const same = await change({ routingProfile: null });
     expect(same.result).toMatchObject({ ok: true, changed: [] });
     expect(same.writes).toEqual([]);
     expect(same.announced).toEqual([]);
@@ -210,7 +214,7 @@ describe("the operator changing a harness agent's settings", () => {
       error: "harness_fixed",
       message: expect.stringContaining("To use another harness, make a new agent."),
     });
-    expect((await change({ name: "claude", account: "own" })).result).toMatchObject({ ok: true });
+    expect((await change({ name: "claude", readOnly: true })).result).toMatchObject({ ok: true });
   });
 
   it("moves it to a computer paired through Sidekick and back to this installation", async () => {
@@ -326,17 +330,31 @@ describe("the operator changing a harness agent's settings", () => {
 });
 
 describe("an agent changing a harness agent's settings", () => {
-  it("changes its model, models, account and plain MCP servers", async () => {
+  it("changes its model, models, routing profile and plain MCP servers", async () => {
     const { result } = await change(
       {
         model: "anthropic/claude-sonnet-5",
         models: ["anthropic/claude-sonnet-5"],
-        account: "own",
+        routingProfile: "gpt-coding",
         mcpServers: ["docs"],
       },
       AGENT,
     );
-    expect(result).toMatchObject({ ok: true, changed: ["account", "model", "models", "mcpServers"] });
+    expect(result).toMatchObject({ ok: true, changed: ["model", "models", "mcpServers", "routingProfile"] });
+  });
+
+  // Frank, 22 Nov 2026: no harness keeps its own keys. A change that names an account, its harness's own login above
+  // all, is refused, whoever makes it, and nothing is written.
+  it.each([
+    ["its own login", { account: "own" }],
+    ["Arc's account", { account: "arc" }],
+  ])("refuses a change naming %s, for the operator and an agent alike", async (_what, patch) => {
+    for (const editor of [OPERATOR, AGENT]) {
+      const { result, writes } = await change(patch, editor);
+      expect(result).toMatchObject({ ok: false, error: "invalid_harness" });
+      expect(result.ok ? "" : result.message).toContain("routingProfile");
+      expect(writes).toEqual([]);
+    }
   });
 
   // Hostile: the gates a harness start and a creation have.
@@ -373,7 +391,7 @@ describe("an agent changing a harness agent's settings", () => {
       ok: true,
       harness: { reach: "folder", readOnly: true },
     });
-    expect((await change({ account: "own" }, AGENT, robin({ readOnly: true }))).result).toMatchObject({
+    expect((await change({ routingProfile: "gpt-coding" }, AGENT, robin({ readOnly: true }))).result).toMatchObject({
       ok: true,
       harness: { readOnly: true },
     });
@@ -436,6 +454,49 @@ describe("an agent changing a harness agent's settings", () => {
   });
 });
 
+// Review of lane W, finding 1: an agent's change of a routing profile meets the gates its creation does, and writes
+// nothing when refused; the operator's own change is not gated.
+describe("an agent changing a harness agent's routing profile", () => {
+  const PROFILES: Record<string, string[]> = {
+    "kept-later": ["anthropic/claude-opus-5-5", "openai/kept-out"],
+    bills: ["openai/per-use", "anthropic/claude-opus-5-5"],
+    fine: ["anthropic/claude-sonnet-5"],
+  };
+  const gated: Partial<HarnessUpdateDeps> = {
+    routingProfileExists: (id) => id in PROFILES,
+    routingProfileModels: (id) => PROFILES[id],
+    profileBillingAhead: async (_before, after) => (after.includes("openai/per-use") ? ["openai/per-use"] : []),
+    // A yes for every model kept out, which a later model must not ride on (re-review of lane W, C).
+    pinGate: {
+      refusal: () => null,
+      spend: () => true,
+      keptOut: (ref) => `${ref.provider}/${ref.model}` === "openai/kept-out",
+    },
+  };
+
+  it.each([
+    ["a later model kept out of automatic use, though the operator said yes to it", "kept-later", "model_not_routable"],
+    ["a model that bills per use ahead of the plan's", "bills", "operator_only"],
+  ])("refuses one with %s, writing nothing", async (_what, routingProfile, error) => {
+    const { result, writes, ended } = await change({ routingProfile }, AGENT, robin(), gated);
+    expect(result).toMatchObject({ ok: false, error });
+    expect(writes).toEqual([]);
+    expect(ended).toEqual([]);
+    expect((await change({ routingProfile }, OPERATOR, robin(), gated)).result).toMatchObject({ ok: true });
+  });
+
+  it("refuses a profile that does not exist, and takes one the rules allow", async () => {
+    expect((await change({ routingProfile: "ghost" }, AGENT, robin(), gated)).result).toMatchObject({
+      ok: false,
+      error: "unknown_routing_profile",
+    });
+    expect((await change({ routingProfile: "fine" }, AGENT, robin(), gated)).result).toMatchObject({
+      ok: true,
+      changed: ["routingProfile"],
+    });
+  });
+});
+
 // Security review of arc/ha-int 60122f12a3, M8: robin kept running in bypassPermissions on the laptop after the
 // operator turned read-only on, until the gateway restarted. A tightening ends its open sessions; they reopen with it.
 describe("a change that tightens a harness agent's settings", () => {
@@ -443,8 +504,13 @@ describe("a change that tightens a harness agent's settings", () => {
     ["read-only turned on", robin(), { readOnly: true }],
     ["computer reach dropped", robin({ reach: "computer" }), { reach: "folder" }],
     ["its machine changed", robin({ machine: "runner-host" }), { machine: "lab-mac" }],
-    // The review of lane G, L6: a session holds the account and the models it opened with.
-    ["its account changed", robin(), { account: "own" }],
+    // The review of lane G, L6, and of lane W, finding 4: a session holds the profile and the models it opened with.
+    ["its routing profile changed", robin(), { routingProfile: "gpt-coding" }],
+    [
+      "its routing profile back to its harness's own",
+      robin({ routingProfile: "gpt-coding" }),
+      { routingProfile: null },
+    ],
     [
       "a model it may use taken away",
       robin({ models: ["anthropic/claude-opus-4-7", "anthropic/claude-sonnet-5"] }),
@@ -580,11 +646,8 @@ describe("an agent widening a harness agent on a paired computer", () => {
   });
 });
 
-describe("a default or allowed model the account does not offer", () => {
-  const offeredModels = vi.fn(async () => ({
-    arc: ["anthropic/claude-opus-4-7", "anthropic/claude-sonnet-5"],
-    own: ["anthropic/claude-haiku-4-5"],
-  }));
+describe("a default or allowed model Arc does not offer", () => {
+  const offeredModels = vi.fn(async () => ({ models: ["anthropic/claude-opus-4-7", "anthropic/claude-sonnet-5"] }));
 
   it("is refused for the operator and an agent alike, naming what is offered, and writes nothing", async () => {
     for (const editor of [OPERATOR, AGENT]) {
@@ -600,18 +663,27 @@ describe("a default or allowed model the account does not offer", () => {
     }
   });
 
-  it("is judged on the account the row will have, so changing both at once is checked together", async () => {
-    const { result } = await change({ account: "own", model: "anthropic/claude-haiku-4-5" }, OPERATOR, robin(), {
-      offeredModels,
-    });
+  it("is judged on the routing profile the row will have, so changing both at once is checked together", async () => {
+    const byProfile = vi.fn(async (row: AgentHarnessRow) => ({
+      models: row.routingProfile === "haiku-first" ? ["anthropic/claude-haiku-4-5"] : ["anthropic/claude-opus-4-7"],
+    }));
+    const { result } = await change(
+      { routingProfile: "haiku-first", model: "anthropic/claude-haiku-4-5" },
+      OPERATOR,
+      robin(),
+      { offeredModels: byProfile },
+    );
 
-    expect(result).toMatchObject({ ok: true, harness: { account: "own", model: "anthropic/claude-haiku-4-5" } });
+    expect(result).toMatchObject({
+      ok: true,
+      harness: { routingProfile: "haiku-first", model: "anthropic/claude-haiku-4-5" },
+    });
   });
 
   it("checks only the models a change adds or sets, so a row holding one the account no longer serves can still change", async () => {
     const holding = robin({ model: "anthropic/claude-gone", models: ["anthropic/claude-gone"] });
 
-    const asked = vi.fn(async () => ({ arc: ["anthropic/claude-opus-4-7"], own: [] }));
+    const asked = vi.fn(async () => ({ models: ["anthropic/claude-opus-4-7"] }));
     const { result } = await change({ readOnly: true }, OPERATOR, holding, { offeredModels: asked });
 
     expect(result).toMatchObject({ ok: true, changed: ["readOnly"] });

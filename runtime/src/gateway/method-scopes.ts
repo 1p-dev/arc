@@ -143,6 +143,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // facts only, no credential or agent state, so a read like `models.list`.
     "voice.models",
     "routing.get",
+    // Every routing profile and who uses it (agents/routing/profiles.ts): no credential, a read like routing.get.
+    "routing.profiles.list",
     "routing.test",
     "routing.providers",
     "routing.flagships",
@@ -1052,6 +1054,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Model Router mutations gate like sessions.patch (model choice is
     // owner/admin territory).
     "routing.set",
+    // Routing profiles (agents/routing/profiles.ts): writes of the same table as routing.set, and an agent's profile
+    // as agent.harness.set sets it, so ADMIN like both. Their list is a read beside routing.get.
+    "routing.profiles.set",
+    "routing.profiles.remove",
+    "routing.profiles.assign",
     "routing.model.setIgnored",
     "routing.model.setNotRoutable",
     "routing.kind.set",

@@ -225,3 +225,40 @@ describe("a harness with no sign-in of its own", () => {
     expect(routes(s, staleYes)).toBe(false);
   });
 });
+
+// A session on a routing profile (lane W) falls along it at its start: any of its profile's models whose provider an
+// account in the harness's list can serve routes it, not only the first.
+describe("a harness's plan account, for a session on a routing profile", () => {
+  it("routes it on a later model of its profile when its list holds an account for that model's provider alone", () => {
+    const route = harnessPoolRoutingAccount({
+      harness: "claude",
+      store: store({ "anthropic:work": signIn }),
+      now: NOW,
+      readCandidates: () => ({
+        profile: "mixed",
+        models: [
+          { provider: "openai", id: "gpt-6" },
+          { provider: "anthropic", id: "claude-opus-5-5" },
+        ],
+        providers: ["openai", "anthropic"],
+      }),
+      readList: (name, st) =>
+        harnessPoolList({ harness: name, record: undefined, store: st, familyHarnessesOf: family }),
+      familyHarnessesOf: family,
+    });
+    expect(route).toBe("routes");
+  });
+
+  it("finds no account when no provider of its profile has one in its list", () => {
+    const route = harnessPoolRoutingAccount({
+      harness: "claude",
+      store: store({ "anthropic:work": signIn }),
+      now: NOW,
+      readCandidates: () => ({ profile: "gpt", models: [{ provider: "openai", id: "gpt-6" }], providers: ["openai"] }),
+      readList: (name, st) =>
+        harnessPoolList({ harness: name, record: undefined, store: st, familyHarnessesOf: family }),
+      familyHarnessesOf: family,
+    });
+    expect(route).toBe("no-account");
+  });
+});

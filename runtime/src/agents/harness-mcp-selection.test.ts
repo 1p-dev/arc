@@ -13,7 +13,6 @@ const ROBIN: AgentHarnessRow = {
   agentId: "robin",
   harness: "claude",
   machine: null,
-  account: "arc",
   reach: "folder",
   readOnly: false,
   model: null,
@@ -21,6 +20,7 @@ const ROBIN: AgentHarnessRow = {
   mcpServers: ["github"],
   effort: null,
   modelSetBy: null,
+  routingProfile: null,
 };
 
 const cfg = {

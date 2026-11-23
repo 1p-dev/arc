@@ -124,6 +124,19 @@ export function resolveAgentNotRoutablePinRefusal(params: {
 }
 
 /**
+ * Whether the operator keeps a model out of automatic use at all, whatever yes they gave for an agent's pin of it: the
+ * check for a model an agent's choice would run by itself, such as a routing profile's later models, which no grant
+ * lets through. The judge `resolveAgentNotRoutablePinRefusal` reads; a read that fails answers no, as it does there.
+ */
+export function isKeptOutOfAutomaticUse(params: { provider: string; model: string }): boolean {
+  try {
+    return !readChatRowJudge()(params).routable;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Spend the operator's yes for a pin that is now written. A model that is not
  * kept out has none to spend. False when the grant was spent between the check
  * and now (another agent's pin got there first): the caller then refuses.

@@ -286,6 +286,7 @@ function migrate(db: DatabaseSync): void {
   addColumnIfMissing(db, "routing_model_switches", "off_from", "TEXT");
   // A rule's limit option (`onLimit`, harness scopes): added after the table; the previous image ignores it.
   addColumnIfMissing(db, "routing_rules", "on_limit", "TEXT");
+  addColumnIfMissing(db, "routing_lists", "on_limit", "TEXT");
   // Any switch but "off" clears off_from, whichever build writes it: the previous image after a rollback updates the
   // switch without knowing the column, and a value kept from an earlier off must never stand for a later one.
   db.exec(`
@@ -589,11 +590,15 @@ export function readRoutingTable(): ModelRoutingConfig {
   }
   const lists: Record<string, RoutingList> = {};
   for (const row of s.db
-    .prepare(`SELECT id, label, models_json FROM routing_lists ORDER BY position, id`)
-    .all() as Array<{ id: string; label: string | null; models_json: string }>) {
+    .prepare(`SELECT id, label, models_json, on_limit FROM routing_lists ORDER BY position, id`)
+    .all() as Array<{ id: string; label: string | null; models_json: string; on_limit: string | null }>) {
     const models = parseJson<string[]>(row.models_json);
     if (models) {
-      lists[row.id] = { label: row.label ?? undefined, models };
+      lists[row.id] = {
+        label: row.label ?? undefined,
+        models,
+        ...(isRoutingOnLimit(row.on_limit) ? { onLimit: row.on_limit } : {}),
+      };
     }
   }
   const rules: RoutingRule[] = [];
@@ -652,10 +657,12 @@ export function writeRoutingTable(table: ModelRoutingConfig): void {
   tx.exec("BEGIN");
   try {
     tx.exec(`DELETE FROM routing_lists; DELETE FROM routing_rules;`);
-    const insertList = tx.prepare(`INSERT INTO routing_lists (id, label, models_json, position) VALUES (?, ?, ?, ?)`);
+    const insertList = tx.prepare(
+      `INSERT INTO routing_lists (id, label, models_json, position, on_limit) VALUES (?, ?, ?, ?, ?)`,
+    );
     let listPos = 0;
     for (const [id, list] of Object.entries(table.lists ?? {})) {
-      insertList.run(id, list.label ?? null, JSON.stringify(list.models), listPos++);
+      insertList.run(id, list.label ?? null, JSON.stringify(list.models), listPos++, list.onLimit ?? null);
     }
     const insertRule = tx.prepare(
       `INSERT INTO routing_rules (id, position, enabled, when_json, role, use_json, on_limit)

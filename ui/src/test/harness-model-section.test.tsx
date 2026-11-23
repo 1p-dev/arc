@@ -6,10 +6,10 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Settings > Model on a harness agent's page (design `agents-ui`, step 5): the
- * account, the default model and the models its chats may use. The models come
- * from `agent.harness.get`'s `choices.models`, one list for each account, so a
- * picker here lists only what the chosen account offers.
+ * Settings > Model on a harness agent's page (design `agents-ui`, step 5): its
+ * routing profile, the default model and the models its chats may use. The
+ * models come from `agent.harness.get`'s `choices.models`, what Arc offers it,
+ * so a picker here lists only that. Every harness runs through Arc (lane W).
  */
 
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -56,8 +56,8 @@ vi.mock("@/components/ModelPickerModal", () => ({
 
 // The popup select is Radix's business; a native one stands in so the levels can be driven.
 vi.mock("@/components/ui/select", () => ({
-  Select: ({ value, onValueChange, disabled, children }: { value: string; onValueChange: (value: string) => void; disabled?: boolean; children: ReactNode }) =>
-    createElement("select", { "aria-label": "Default effort", value, disabled, onChange: (event: { target: { value: string } }) => onValueChange(event.target.value) }, children),
+  Select: ({ name, value, onValueChange, disabled, children }: { name?: string; value: string; onValueChange: (value: string) => void; disabled?: boolean; children: ReactNode }) =>
+    createElement("select", { "aria-label": name === "routing-profile" ? "Routing profile" : "Default effort", value, disabled, onChange: (event: { target: { value: string } }) => onValueChange(event.target.value) }, children),
   SelectTrigger: () => null,
   SelectValue: () => null,
   SelectContent: ({ children }: { children: ReactNode }) => createElement(Fragment, null, children),
@@ -74,13 +74,14 @@ const HARNESS: AgentHarness = {
   displayName: "Claude Code",
   seeded: false,
   machine: null,
-  account: "arc",
   mayChange: "folder",
   reach: "folder",
   readOnly: false,
   model: null,
   models: [],
   mcpServers: [],
+  routingProfile: null,
+  builtInRoutingProfile: "claude-code",
 };
 
 const OPUS = "anthropic/claude-opus-5";
@@ -92,17 +93,18 @@ const CHOICES = {
   mcpServers: [],
   machines: [],
   models: {
-    arc: [OPUS, SONNET],
-    own: [SONNET, "anthropic/claude-haiku-4-5"],
+    models: [OPUS, SONNET],
     automatic: SONNET,
-    // Opus takes two levels on Arc's accounts and Sonnet none; on its own sign-in every model takes the harness's list.
-    efforts: {
-      arc: { [OPUS]: ["low", "high"], [SONNET]: [] },
-      own: { [SONNET]: ["low", "medium", "high", "xhigh", "max"], "anthropic/claude-haiku-4-5": [] },
-    },
+    // Opus takes two levels and Sonnet none.
+    efforts: { [OPUS]: ["low", "high"], [SONNET]: [] },
     // Automatic runs on Sonnet.
-    automaticEfforts: { arc: ["low", "medium"], own: ["low", "medium", "high", "xhigh", "max"] },
+    automaticEfforts: ["low", "medium"],
   },
+  routingProfiles: [
+    { id: "claude-code", label: "Claude Code", harness: "claude", models: [OPUS] },
+    { id: "codex", label: "Codex", harness: "codex", models: ["openai-codex/gpt-6.2-sol"] },
+    { id: "gpt-coding", label: "GPT for code", models: ["openai-codex/gpt-6.2-sol", SONNET] },
+  ],
 };
 
 function renderSection(options: { harness?: Partial<AgentHarness>; choices?: Record<string, unknown>; get?: unknown; set?: unknown } = {}) {
@@ -134,19 +136,19 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
 describe("Settings > Model on a harness agent", () => {
-  it("shows the account, the default as Automatic with what that means now, and any model its account offers", async () => {
+  it("shows its harness's own routing profile, the default as Automatic with what that means now, and any model Arc offers", async () => {
     renderSection();
 
     expect(screen.getByRole("region", { name: "Model" })).toBeInTheDocument();
-    const account = screen.getByRole("group", { name: "Account" });
-    expect(within(account).getByRole("radio", { name: "Arc's accounts" })).toBeChecked();
-    // The line under the control describes it, by name, with the harness's own name from the roster.
-    const hint = document.getElementById(account.getAttribute("aria-describedby") ?? "");
-    expect(hint).toHaveTextContent("Claude Code accounts");
-    expect(hint).toHaveTextContent("Manage accounts");
+    // No account to choose: every harness runs through Arc, on its harness's own list.
+    expect(screen.queryByRole("group", { name: "Account" })).toBeNull();
+    const profile = await screen.findByRole("combobox", { name: "Routing profile" });
+    expect(profile).toHaveValue("claude-code");
+    expect(within(profile).getByRole("option", { name: "Claude Code (its harness's own)" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Manage profiles" }).getAttribute("href")).toBe("/admin/harnesses/profiles");
     expect(defaultButton()).toHaveTextContent("Automatic");
     expect(await screen.findByText("Automatic now means Claude Sonnet 5")).toBeInTheDocument();
-    expect(await screen.findByText("Any model its account offers: 2 models.")).toBeInTheDocument();
+    expect(await screen.findByText("Any model Arc offers it: 2 models.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
     // None chosen means any, so the header counts what is offered and never says "0 models it may use" (seen on host.example.com).
     const count = document.querySelector("[data-section-count]");
@@ -154,46 +156,24 @@ describe("Settings > Model on a harness agent", () => {
     expect(count).not.toHaveTextContent("0 models it may use");
   });
 
-  it("offers no account switch for a harness Arc's accounts cannot serve, and says it always uses its own sign-in", async () => {
-    const gemini = {
-      ...CHOICES,
-      harnesses: ["claude", "gemini"],
-      accounts: { claude: ["arc", "own"], gemini: ["own"] },
-      models: { arc: [], own: ["google/gemini-2.5-pro"] },
-    };
-    renderSection({
-      harness: { id: "gemini", displayName: "Gemini CLI", account: "own" },
-      get: { ok: true, payload: { choices: gemini } },
-    });
-    expect(await screen.findByText(/Arc's accounts cannot serve Gemini CLI, so its sessions always use its own/u)).toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "Account" })).toBeNull();
-    expect(screen.queryByRole("radio", { name: "Arc's accounts" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Manage accounts" })).toBeNull();
+  // Lane W, 22 Nov 2026: a harness agent runs on a routing profile; its harness's own is stored as none.
+  it("sends another routing profile, says it restarts its open sessions, and its harness's own as none", async () => {
+    const request = renderSection();
+    const profile = await screen.findByRole("combobox", { name: "Routing profile" });
+    fireEvent.change(profile, { target: { value: "gpt-coding" } });
+    expect(screen.getByText(/Runs on .*then 1 more\./u)).toBeInTheDocument();
+    expect(screen.getByText("Saving restarts its open sessions at their next message.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { routingProfile: "gpt-coding" } }));
   });
 
-  // Lane O, 22 Nov 2026: GitHub Copilot CLI and Gemini CLI have no sign-in of their own in Arc.
-  it("offers no account switch for a harness with no sign-in of its own, and reads an old own row as Arc's", async () => {
-    const copilot = {
-      ...CHOICES,
-      harnesses: ["claude", "copilot"],
-      accounts: { claude: ["arc", "own"], copilot: ["arc"] },
-      models: { arc: ["github-copilot/gpt-4.1"], own: ["copilot/never-offered"] },
-    };
-    renderSection({
-      harness: { id: "copilot", displayName: "GitHub Copilot CLI", account: "own" },
-      get: { ok: true, payload: { choices: copilot } },
-    });
-    expect(
-      await screen.findByText(/GitHub Copilot CLI has no sign-in of its own here, so its sessions always go through the accounts in its list/u),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("radio", { name: "Its own sign-in" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Manage accounts" })).toBeInTheDocument();
-    expect(document.querySelector("[data-section-count]")).toHaveTextContent("1 model offered");
-  });
-
-  it("offers the switch for a harness with both accounts", async () => {
-    renderSection({ get: { ok: true, payload: { choices: { ...CHOICES, accounts: { claude: ["arc", "own"] } } } } });
-    expect(await screen.findByRole("radio", { name: "Its own sign-in" })).toBeInTheDocument();
+  it("sends none for its harness's own profile, from another", async () => {
+    const request = renderSection({ harness: { routingProfile: "gpt-coding" } });
+    const profile = await screen.findByRole("combobox", { name: "Routing profile" });
+    expect(profile).toHaveValue("gpt-coding");
+    fireEvent.change(profile, { target: { value: "claude-code" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { routingProfile: null } }));
   });
 
   it("counts the models chosen once some are", async () => {
@@ -202,26 +182,17 @@ describe("Settings > Model on a harness agent", () => {
     await waitFor(() => expect(document.querySelector("[data-section-count]")).toHaveTextContent("1 model it may use"));
   });
 
-  it("lists only the models the account offers in the default picker, and the other account's after switching", async () => {
+  it("lists only the models Arc offers in the default picker", async () => {
     renderSection();
-    await screen.findByText("Any model its account offers: 2 models.");
+    await screen.findByText("Any model Arc offers it: 2 models.");
 
     fireEvent.click(defaultButton());
     expect(pickerChoices()).toEqual(["Claude Opus 5", "Claude Sonnet 5"]);
-    fireEvent.click(screen.getByRole("button", { name: "Close picker" }));
-
-    fireEvent.click(screen.getByRole("radio", { name: "Its own sign-in" }));
-    fireEvent.click(defaultButton());
-    const own = pickerChoices();
-    expect(own).toHaveLength(2);
-    expect(own).toContain("Claude Sonnet 5");
-    expect(own.join(" ")).toMatch(/haiku/i);
-    expect(own).not.toContain("Claude Opus 5");
   });
 
   it("sends only what changed, and says nothing about restarts for a default model", async () => {
     const request = renderSection();
-    await screen.findByText("Any model its account offers: 2 models.");
+    await screen.findByText("Any model Arc offers it: 2 models.");
 
     fireEvent.click(defaultButton());
     fireEvent.click(screen.getByRole("button", { name: "Claude Opus 5" }));
@@ -235,7 +206,7 @@ describe("Settings > Model on a harness agent", () => {
 
   it("clears the default with null, which means Automatic", async () => {
     const request = renderSection({ harness: { model: OPUS } });
-    await screen.findByText("Any model its account offers: 2 models.");
+    await screen.findByText("Any model Arc offers it: 2 models.");
     expect(defaultButton()).toHaveTextContent("Claude Opus 5");
 
     fireEvent.click(defaultButton());
@@ -261,7 +232,7 @@ describe("Settings > Model on a harness agent", () => {
     await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { models: [SONNET] } }));
   });
 
-  it("says a removal or another account restarts its open sessions, beside Apply", async () => {
+  it("says a removal restarts its open sessions, beside Apply", async () => {
     renderSection({ harness: { models: [OPUS, SONNET] } });
     await screen.findByText("Claude Opus 5", { selector: "li *" });
 
@@ -271,11 +242,9 @@ describe("Settings > Model on a harness agent", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
-    fireEvent.click(screen.getByRole("radio", { name: "Its own sign-in" }));
-    expect(screen.getByText("Saving restarts its open sessions at their next message.")).toBeInTheDocument();
   });
 
-  it("greys a model the chosen account does not offer, with the reason, and does not drop it", async () => {
+  it("greys a model Arc does not offer, with the reason, and does not drop it", async () => {
     renderSection({ harness: { model: "anthropic/claude-gone", models: ["anthropic/claude-gone", SONNET] } });
     // The list is marked once the account's list has arrived.
     await waitFor(() => expect(document.querySelector('[data-not-offered="true"]')).not.toBeNull());
@@ -283,7 +252,7 @@ describe("Settings > Model on a harness agent", () => {
     const rows = await screen.findAllByRole("listitem");
     const gone = rows.find((row) => row.getAttribute("data-not-offered") === "true");
     expect(gone).toBeDefined();
-    expect(gone).toHaveTextContent("Arc's accounts do not offer it.");
+    expect(gone).toHaveTextContent("Arc does not offer it to Claude Code.");
     expect(within(gone as HTMLElement).getByRole("button", { name: /^Remove / })).toBeInTheDocument();
     // The one it still offers is not marked.
     expect(rows.filter((row) => row.getAttribute("data-not-offered") === "true")).toHaveLength(1);
@@ -303,7 +272,7 @@ describe("Settings > Model on a harness agent", () => {
     const request = renderSection({
       set: { ok: false, payload: { error: "harness_model_not_offered", message: "Claude Code is not offered that. Nothing was changed." } },
     });
-    await screen.findByText("Any model its account offers: 2 models.");
+    await screen.findByText("Any model Arc offers it: 2 models.");
     fireEvent.click(defaultButton());
     fireEvent.click(screen.getByRole("button", { name: "Claude Opus 5" }));
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
@@ -314,7 +283,7 @@ describe("Settings > Model on a harness agent", () => {
     expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
   });
 
-  it("offers no model to choose when the account's list cannot be read, and says so", async () => {
+  it("offers no model to choose when Arc's list cannot be read, and says so", async () => {
     renderSection({ get: { ok: false, payload: { message: "no" } } });
 
     expect(await screen.findByRole("status")).toHaveTextContent("could not be read");
@@ -349,17 +318,8 @@ describe("the default effort, beside the default model", () => {
     fireEvent.click(defaultButton());
     fireEvent.click(screen.getByRole("button", { name: "Claude Sonnet 5" }));
 
-    // Sonnet takes no effort on Arc's accounts, so there is no control for it.
+    // Sonnet takes no effort, so there is no control for it.
     expect(screen.queryByRole("combobox", { name: "Default effort" })).toBeNull();
-  });
-
-  it("follows the account: its own sign-in lists the harness's levels", async () => {
-    renderSection();
-    await waitFor(() => expect(optionNames()).toEqual(["Automatic", "Low", "Medium"]));
-
-    fireEvent.click(screen.getByRole("radio", { name: "Its own sign-in" }));
-
-    expect(optionNames()).toEqual(["Automatic", "Low", "Medium", "High", "Xhigh", "Max"]);
   });
 
   it("clears the default with null", async () => {
@@ -374,10 +334,10 @@ describe("the default effort, beside the default model", () => {
 
   it("shows no control where the harness takes no effort, whatever else the section holds", async () => {
     renderSection({
-      choices: { models: { arc: [OPUS, SONNET], own: [SONNET], automatic: SONNET } },
+      choices: { models: { models: [OPUS, SONNET], automatic: SONNET } },
     });
 
-    await screen.findByText("Any model its account offers: 2 models.");
+    await screen.findByText("Any model Arc offers it: 2 models.");
     expect(screen.queryByRole("combobox", { name: "Default effort" })).toBeNull();
     expect(document.querySelector("[data-harness-effort]")).toBeNull();
   });

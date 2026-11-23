@@ -64,6 +64,7 @@ export const CODEX_HARNESS = {
   home: ".codex",
   login: { kind: "canonical-oauth", stateFolder: "codex", credentialFile: "auth.json" },
   provider: "openai-codex",
+  routingProfile: "codex",
   endpoint: { surface: "openai", wire: "responses", settingsProvider: "p1", models: { kind: "served-id" } },
   models: { control: { kind: "bare-without-effort" } },
   // Lane F saw low to ultra for GPT-6 on its own login, held mid-session; a served model's are its catalogue row's

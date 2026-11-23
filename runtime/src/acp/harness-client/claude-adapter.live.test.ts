@@ -113,7 +113,7 @@ describeLive("the real Claude Code adapter on Arc's client", () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
     baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-claude-live-"));
-    runtime = new ArcHarnessRuntime({ prepareOwnLogin: async () => {}, sharedProcessCwd: () => dir });
+    runtime = new ArcHarnessRuntime({ sharedProcessCwd: () => dir });
   });
 
   afterAll(async () => {

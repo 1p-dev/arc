@@ -173,3 +173,22 @@ describe("deliverHarnessSession", () => {
     });
   });
 });
+
+// A routed session's own settings (lane W): Claude Code on a model it does not describe gets model picker entries for
+// it in the settings its adapter hands that session's CLI alone, beside its folder reach's settings on a computer; a
+// harness that takes no settings per session is given none.
+describe("a session's own settings from its endpoint route", () => {
+  const picker = { modelPicker: { options: [{ model: "openai-codex/gpt-6.2-sol", behavesAs: "claude-sonnet-5-5" }] } };
+
+  it("go into Claude Code's per-session settings, merged with its reach's", () => {
+    const params = deliver(CLAUDE_HARNESS, { ...FACTS, settings: picker, reach: "folder" }).params as {
+      _meta: { claudeCode: { options: { settings: Record<string, unknown> } } };
+    };
+    expect(params._meta.claudeCode.options.settings).toMatchObject({ ...picker, sandbox: { enabled: true } });
+  });
+
+  it("reach no harness that takes no settings per session", () => {
+    const delivery = deliver(CODEX_HARNESS, { ...FACTS, systemPrompt: undefined, settings: picker });
+    expect(JSON.stringify(delivery)).not.toContain("modelPicker");
+  });
+});

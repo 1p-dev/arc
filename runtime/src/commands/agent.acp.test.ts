@@ -39,6 +39,22 @@ vi.mock("../trash/store.js", async (importOriginal) => ({
   isChatGenerationTrashed: (sessionKey: string) => trashedChats.has(sessionKey),
 }));
 
+// Every harness runs only through Arc's endpoint (Frank, 22 Nov 2026), so a harness chat's models are what the
+// endpoint serves its harness (`harness-chat-model/chat-models.ts`): here, the catalogue's rows of Codex's provider.
+vi.mock("../gateway/harness-pool/served-models.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../gateway/harness-pool/served-models.js")>();
+  const { curatedRowsForProvider } = await import("../catalog/curated-models.js");
+  const { harnessDefinition: definitionOf } = await import("../canon/harnesses/index.js");
+  return {
+    ...actual,
+    readHarnessEndpointModels: async () => {
+      const provider = definitionOf("codex").provider ?? "openai-codex";
+      const rows = curatedRowsForProvider(provider);
+      return { provider, main: rows[0]?.id, served: rows.map((row) => ({ id: row.id, names: {} })) };
+    },
+  };
+});
+
 const loadConfigSpy = vi.spyOn(configModule, "loadConfig");
 const runEmbeddedPiAgentSpy = vi.spyOn(embeddedModule, "runEmbeddedPiAgent");
 const getAcpSessionManagerSpy = vi.spyOn(acpManagerModule, "getAcpSessionManager");

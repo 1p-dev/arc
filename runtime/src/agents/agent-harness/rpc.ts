@@ -8,8 +8,8 @@
  * offers and the one its session runs (`../harness-chat-model/chat-models.ts`).
  *
  * `agent.harness.set` takes `{ agentId, harness }`, where `harness` names the
- * settings to change: `account`, `mayChange` (nothing, folder or anything),
- * `machine`, `model`, `models`, `effort`, `mcpServers`, and still the older `reach` and
+ * settings to change: `mayChange` (nothing, folder or anything),
+ * `machine`, `model`, `models`, `effort`, `mcpServers`, `routingProfile`, and still the older `reach` and
  * `readOnly`, which must agree with `mayChange` when both are given. It
  * answers `{ agentId, harness, changed }`, `harness` as the roster gives it
  * (`mayChange` beside `reach` and `readOnly`), or `{ error, message }`.
@@ -22,13 +22,14 @@ import { normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { listMachines } from "../../machines/store.js";
 import { harnessChatModels } from "../harness-chat-model/chat-models.js";
 import { mcpServerNeedsSecret } from "../harness-permissions/index.js";
+import { readRoutingProfiles } from "../routing/profiles.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
-import { harnessAccounts, harnessHasReadOnly } from "./creation.js";
+import { harnessHasReadOnly } from "./creation.js";
 import { rosterHarnessOf } from "./execution-kind.js";
 import { type HarnessOfferedModels, harnessOfferedModels } from "./offered-models.js";
 import { HARNESS_CHANGE_SCOPES, type HarnessChangeScope } from "./scope.js";
 import { unavailableHarnessNotice } from "./start-target.js";
-import { type AgentHarnessAccount, getAgentHarnessOrUnavailable } from "./store.js";
+import { getAgentHarnessOrUnavailable } from "./store.js";
 import { defaultHarnessUpdateDeps } from "./update-deps.js";
 import { updateHarnessAgent } from "./update.js";
 
@@ -55,17 +56,20 @@ function readSessionKey(params: unknown): string {
  * three choices of what it may change, narrowest first (`nothing` only where
  * `readOnly` says the harness has a read-only setting), `operatorOnly` marks
  * a server an agent may not give, and `machines` are the computers paired
- * through Sidekick it may run on. The models each account offers an agent
+ * through Sidekick it may run on. The models Arc offers an agent
  * (`models`) are read for one agent, by `agent.harness.get`.
  */
 export type HarnessSettingChoices = {
   harnesses: string[];
   mayChange: HarnessChangeScope[];
   readOnly: Record<string, boolean>;
-  /** The accounts each harness can run on: Arc's only where Arc's endpoint serves its wire (`harnessAccounts`). */
-  accounts: Record<string, AgentHarnessAccount[]>;
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
   machines: string[];
+  /**
+   * The routing profiles an agent may be pointed at (`agents/routing/profiles.ts`): every one, a built-in one with the
+   * harness whose rule it is, and its models in order. Empty when the routing table cannot be read.
+   */
+  routingProfiles: Array<{ id: string; label: string; models: string[]; harness?: string }>;
 };
 
 export function harnessSettingChoices(): HarnessSettingChoices {
@@ -74,14 +78,27 @@ export function harnessSettingChoices(): HarnessSettingChoices {
     harnesses: [...CREATABLE_HARNESSES],
     mayChange: [...HARNESS_CHANGE_SCOPES],
     readOnly: Object.fromEntries(HARNESS_IDS.map((id) => [id, harnessHasReadOnly(id)])),
-    accounts: Object.fromEntries(HARNESS_IDS.map((id) => [id, harnessAccounts(id)])),
     mcpServers: Object.entries(servers)
       .map(([name, server]) => ({ name, operatorOnly: mcpServerNeedsSecret(server) }))
       .toSorted((a, b) => a.name.localeCompare(b.name)),
     machines: listMachines()
       .filter((machine) => machine.kind === "sidekick")
       .map((machine) => machine.name),
+    routingProfiles: readProfileChoices(),
   };
+}
+
+function readProfileChoices(): HarnessSettingChoices["routingProfiles"] {
+  try {
+    return readRoutingProfiles({ cfg: loadConfig() }).map((profile) => ({
+      id: profile.id,
+      label: profile.label,
+      models: profile.models,
+      ...(profile.harness ? { harness: profile.harness } : {}),
+    }));
+  } catch {
+    return [];
+  }
 }
 
 export function registerHarnessAgentRpcs(api: Host): void {

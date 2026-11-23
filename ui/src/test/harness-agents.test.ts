@@ -28,13 +28,13 @@ const CLAUDE_HARNESS: AgentHarness = {
   logo: "/harness-logos/claude.svg",
   seeded: false,
   machine: null,
-  account: "arc",
   mayChange: "folder",
   reach: "folder",
   readOnly: false,
   model: null,
   models: [],
   mcpServers: [],
+  routingProfile: null,
 };
 
 afterEach(() => {
@@ -55,6 +55,17 @@ describe("the roster's harness block", () => {
     expect(readAgentHarness({ ...CLAUDE_HARNESS, effort: null })?.effort).toBeUndefined();
     expect(readAgentHarness({ ...CLAUDE_HARNESS, reach: "everywhere" })).toBeUndefined();
     expect(readAgentHarness({ ...CLAUDE_HARNESS, id: "" })).toBeUndefined();
+  });
+
+  // Lane W, 22 Nov 2026: every harness runs through Arc on a routing profile; an older roster's account is not read.
+  it("carries its routing profile and its harness's own, and reads an older roster's account as nothing", () => {
+    expect(
+      readAgentHarness({ ...CLAUDE_HARNESS, routingProfile: "gpt-coding", builtInRoutingProfile: "claude-code" }),
+    ).toMatchObject({ routingProfile: "gpt-coding", builtInRoutingProfile: "claude-code" });
+    expect(readAgentHarness({ ...CLAUDE_HARNESS, routingProfile: "" })?.routingProfile).toBeNull();
+    const older = readAgentHarness({ ...CLAUDE_HARNESS, account: "own" });
+    expect(older).toBeDefined();
+    expect(older).not.toHaveProperty("account");
   });
 
   it("carries what it may change in the runtime's words, and is no harness without one the page knows", () => {

@@ -25,7 +25,8 @@ export function qualifiedEndpointModels(models: HarnessEndpointModels | undefine
     return { served: [] };
   }
   const served = models.served.map((model) => ({
-    ref: `${provider}/${model.id}`,
+    // A profile that spans providers names each model's own.
+    ref: `${model.provider ?? provider}/${model.id}`,
     id: model.id,
     ...(model.contextWindow ? { contextWindow: model.contextWindow } : {}),
     ...(model.maxTokens ? { maxTokens: model.maxTokens } : {}), // secret-scan-ok: a model's output limit

@@ -1,8 +1,8 @@
 /**
- * The model a harness agent on Arc's account is made with when it is given none and its harness brings none of its
- * own (no family and no routing rule: OpenCode). Such a harness has no provider to route to without a model, so a
- * session of it could not go through Arc (`plan-account.ts` answers `no-model`), and a session on Arc's account never
- * falls back to the harness's own login (`acp/control-plane/harness-endpoint.ts`). host.example.com, 21 Nov: an agent made
+ * The model a harness agent is made with when it is given no model and no routing profile and its harness brings none
+ * of its own (no family and no routing rule: OpenCode). Such a harness has no provider to route to without a model, so
+ * a session of it could not go through Arc (`plan-account.ts` answers `no-model`), and no session falls back to the
+ * harness's own login (`acp/control-plane/harness-endpoint.ts`). host.example.com, 21 Nov: an agent made
  * so on such a harness was started on the harness's own login and told to sign it in.
  *
  * The model is the first its account list can serve: the list's accounts in the order they are tried, each that is in

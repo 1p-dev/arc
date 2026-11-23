@@ -3,7 +3,7 @@
  * (`agent.harness.set`) and through the `harness_agent_update` tool, by the one
  * check here, so the two never disagree.
  *
- * WHAT CHANGES: the account, what it may change (`mayChange`: nothing, its
+ * WHAT CHANGES: its routing profile, what it may change (`mayChange`: nothing, its
  * folder or anything, `scope.ts`; or the old spelling, `reach` and
  * `readOnly`), the default model, the models it may use and its default
  * effort, and its MCP servers. The harness itself stays as it was made: it is
@@ -51,13 +51,13 @@ import {
 } from "./creation.js";
 import { harnessDefaultModelPinRefusal, spendHarnessDefaultModelPin } from "./default-model-gate.js";
 import { type HarnessOfferedModels, offeredModelRefusal } from "./offered-models.js";
+import { routingProfileChoice } from "./profile-gate.js";
 import type { AgentHarnessRow } from "./store.js";
 
 /** The fields a change may name. */
 const PATCH_FIELDS = [
   "name",
   "machine",
-  "account",
   "mayChange",
   "reach",
   "readOnly",
@@ -65,6 +65,7 @@ const PATCH_FIELDS = [
   "models",
   "effort",
   "mcpServers",
+  "routingProfile",
 ] as const;
 
 /** The row's fields what the agent may change is stored in (`scope.ts`). */
@@ -85,6 +86,7 @@ export function planHarnessUpdate(
     mcpServers: ConfigMcpServers;
     readOnlySupported?: Parameters<typeof parseHarnessBlock>[1]["readOnlySupported"];
     readMachine?: Parameters<typeof parseHarnessBlock>[1]["readMachine"];
+    routingProfileExists?: (id: string) => boolean;
   },
 ): { ok: true; row: AgentHarnessRow; changed: string[]; ask?: HarnessReachRequestChange } | HarnessCreationRefusal {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
@@ -113,6 +115,7 @@ export function planHarnessUpdate(
       current: before,
       ...(ctx.readOnlySupported ? { readOnlySupported: ctx.readOnlySupported } : {}),
       ...(ctx.readMachine ? { readMachine: ctx.readMachine } : {}),
+      ...(ctx.routingProfileExists ? { routingProfileExists: ctx.routingProfileExists } : {}),
     },
   );
   if (!parsed.ok) {
@@ -212,6 +215,7 @@ export async function updateHarnessAgent(
     editor: params.editor,
     mcpServers: normalizeConfiguredMcpServers(cfg.mcp?.servers),
     readMachine: deps.readMachine,
+    ...(deps.routingProfileExists ? { routingProfileExists: deps.routingProfileExists } : {}),
   });
   if (!plan.ok) {
     return plan;
@@ -238,6 +242,18 @@ export async function updateHarnessAgent(
   if (pinRefusal) {
     return pinRefusal;
   }
+  // A routing profile an agent chooses meets the same rules, for its models (`profile-gate.ts`).
+  const profileChoice = await routingProfileChoice({
+    editor: params.editor,
+    harness: current.harness,
+    before: current.routingProfile,
+    after: plan.row.routingProfile,
+    done: "changed",
+    deps,
+  });
+  if ("refusal" in profileChoice) {
+    return profileChoice.refusal;
+  }
   // The servers through the registry's selection (lane D), which checks them
   // again and writes them; a refusal there leaves the row as it was. Then the
   // rest, over the same servers.
@@ -252,7 +268,7 @@ export async function updateHarnessAgent(
   }
   // Nothing after here refuses the change (review of lane I's fixes, note 1): a refused one never spends the yes. A
   // grant spent in between by another choice still refuses the model, with the servers already chosen above.
-  const spent = spendHarnessDefaultModelPin(pin);
+  const spent = spendHarnessDefaultModelPin(pin) ?? profileChoice.spend?.();
   if (spent) {
     return spent;
   }
@@ -332,7 +348,6 @@ async function notOfferedRefusal(
   const offered = await deps.offeredModels(after).catch(() => undefined);
   const message = offered
     ? offeredModelRefusal({
-        account: after.account,
         offered,
         changed: [...new Set(changed)],
         harnessName: harnessDefinitionOf(after.harness)?.displayName ?? after.harness,

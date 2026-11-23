@@ -108,11 +108,6 @@ export function harnessDefinitionOf(value: string | undefined): HarnessDefinitio
   return id ? HARNESSES[id] : undefined;
 }
 
-/** Whether a harness has a sign-in of its own at all; one with none runs only through Arc's endpoint (`login.kind`). */
-export function harnessHasOwnLogin(id: HarnessId): boolean {
-  return HARNESSES[id].login.kind !== "none";
-}
-
 /**
  * Whether a Vault binding may authenticate the harness a routing name names: any harness but one whose login is Arc's
  * canonical OAuth account projected into it, and any agent command Arc does not define. A stale binding left for a

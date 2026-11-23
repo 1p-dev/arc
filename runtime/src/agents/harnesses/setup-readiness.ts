@@ -13,7 +13,6 @@
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import type { HarnessRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
-import { providerDisplayName } from "../providers/provider-issue.js";
 import type { HarnessCliState } from "./cli-install.js";
 import { accountCheck } from "./setup-account-check.js";
 
@@ -50,9 +49,6 @@ export type ArcAccountFacts = {
   addable: ReadinessAddable[];
 };
 
-/** The harness's own login as setup sees it: connected, not connected, or invisible (a native login). */
-export type OwnLoginFacts = { connected: boolean | null; step?: string };
-
 export type HarnessReadinessFacts = {
   harness: HarnessDefinition;
   cli: HarnessCliState;
@@ -60,12 +56,9 @@ export type HarnessReadinessFacts = {
   /** The harness agent checked, or the id asked for that is not one on this harness. */
   agent: { row: AgentHarnessRow } | { missing: string | undefined };
   arc?: ArcAccountFacts | { unreadable: string };
-  own: OwnLoginFacts;
 };
 
 export type HarnessReadiness = { ready: boolean; checks: HarnessSetupCheck[]; nextStep?: HarnessSetupFix };
-
-const ACCOUNTS = "[Accounts](/admin/accounts)";
 
 function cliCheck(harness: HarnessDefinition, cli: HarnessCliState): HarnessSetupCheck {
   if (!cli.needed) {
@@ -118,7 +111,7 @@ function agentCheck(harness: HarnessDefinition, agent: HarnessReadinessFacts["ag
     return {
       id: "agent",
       ok: true,
-      says: `${row.agentId} runs ${harness.displayName} on ${row.account === "arc" ? "Arc's account" : "its own login"}, model ${row.model ?? "automatic"}.`,
+      says: `${row.agentId} runs ${harness.displayName} through Arc on ${row.routingProfile ? `the routing profile ${row.routingProfile}` : "its harness's own routing profile"}, model ${row.model ?? "automatic"}.`,
     };
   }
   return {
@@ -132,35 +125,6 @@ function agentCheck(harness: HarnessDefinition, agent: HarnessReadinessFacts["ag
       step: `Make one: agent_create with harness: { name: "${harness.id}" } and an id of its own, such as "${harness.id}-code": the harness's own id, "${harness.id}", is reserved.`,
     },
   };
-}
-
-/** The harness's own login, by how it signs in. */
-export function ownLoginCheck(harness: HarnessDefinition, own: OwnLoginFacts): HarnessSetupCheck {
-  const provider = providerDisplayName(harness.provider ?? harness.displayName);
-  switch (harness.login.kind) {
-    case "canonical-oauth":
-      return own.connected
-        ? { id: "account", ok: true, says: `Its own login is your ${provider} sign-in, projected into it.` }
-        : {
-            id: "account",
-            ok: false,
-            says: `Its own login is the ${provider} sign-in on Accounts, and none is connected.`,
-            fix: { by: "operator", step: `Sign in to ${provider} on ${ACCOUNTS}.` },
-          };
-    case "native-login":
-      return {
-        id: "account",
-        ok: true,
-        says: `Its own login is in its own home, which Arc cannot see: the test session shows whether it works.`,
-      };
-    case "none":
-      // Never asked: such a harness is always on Arc's account (`decideHarnessReadiness`).
-      return {
-        id: "account",
-        ok: false,
-        says: `${harness.displayName} has no sign-in of its own in Arc: it runs only through Arc's endpoint, on an account of its list.`,
-      };
-  }
 }
 
 export function decideHarnessReadiness(facts: HarnessReadinessFacts): HarnessReadiness {
@@ -182,11 +146,9 @@ export function decideHarnessReadiness(facts: HarnessReadinessFacts): HarnessRea
     // The CLI after the allowed list: a harness the operator has not allowed is not installed, and its fix is theirs.
     cliCheck(harness, facts.cli),
     // The account before the agent: an account is the operator's one step, so the agent asks for it first, and a
-    // harness agent made once its list holds an account is given the first model that account serves.
-    // A harness with no sign-in of its own (GitHub Copilot CLI, Gemini CLI) is always on Arc's account.
-    harness.login.kind !== "none" && (row?.account ?? (harness.endpoint ? "arc" : "own")) === "own"
-      ? ownLoginCheck(harness, facts.own)
-      : accountCheck(harness, row, facts.arc),
+    // harness agent made once its list holds an account is given the first model that account serves. Every harness
+    // runs through Arc's endpoint, on an account of its list (Frank, 22 Nov 2026).
+    accountCheck(harness, row, facts.arc),
     agentCheck(harness, facts.agent),
   ];
   const failing = checks.find((check) => !check.ok);

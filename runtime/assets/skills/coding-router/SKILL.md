@@ -43,7 +43,7 @@ The platform's value is that everything lives in one place — your context, mem
   - **Codex** → start the harness agent `codex` (`acp-router`), or one made on Codex.
   - **Stay inline** → proceed here with `claudeish` / `codexish` craft and a coding-scoped worker (Step 3). Honour this if the user prefers to keep it in-platform.
 
-  Where a chosen harness runs is a second choice: this machine, or one of the operator's own computers paired through Sidekick, which a harness agent runs on once the operator sets that computer as its machine on the agent's page (a server they added becomes one by running Sidekick). Recommend a remote machine with memory for its heavy work (full suites, builds, browsers, big installs never run in this instance's own container: `machines`, Heavy work), and help them set one up when they have none. Load `machines` before you start one; it lists the machines, says how to take a seat, and has you ask, the first time, where to run it. On a paired computer the harness calls this installation's model endpoint with a key Arc makes for its session, never its own login or a raw provider key (`machines-sidekick`).
+  Where a chosen harness runs is a second choice: this machine, or one of the operator's own computers paired through Sidekick, which a harness agent runs on once the operator sets that computer as its machine on the agent's page (a server they added becomes one by running Sidekick). Recommend a remote machine with memory for its heavy work (full suites, builds, browsers, big installs never run in this instance's own container: `machines`, Heavy work), and help them set one up when they have none. Load `machines` before you start one; it lists the machines, says how to take a seat, and has you ask, the first time, where to run it. There, as here, the harness calls this installation's model endpoint with a key Arc makes for its session, never its own login or a raw provider key (`machines-sidekick`).
 
   Frame it as a recommendation the user can override, not a refusal. Example wording: *"This is a sizeable, multi-part change. A dedicated coding tool like Claude Code or Codex will usually do this better than me working in chat — want me to hand it to one, or shall I take it on here?"*
 
@@ -94,30 +94,27 @@ teammate({
 
 For a persisted job task, use the coordinator's atomic `task_spawn_worker` path instead. It owns task claim, worker creation and lifecycle delivery; do not replace it with a generic teammate chat.
 
-## Step 4 — A harness runs on its harness's own models, which the platform picks
+## Step 4 — A harness runs on its routing profile's models, which the platform picks
 
-This is the opposite of Step 3. A harness (Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, GitHub Copilot CLI) does **not** use Arc's model router or `taskType` for its turns: it runs models of the family its harness can call, through Arc's endpoint or its own login. You cannot make Claude Code use a GPT or Gemini model, and a harness's built-in default is often wrong for coding (the Codex adapter's default is a `gpt-*-codex` variant that ChatGPT-subscription accounts reject).
+This is the opposite of Step 3. A harness (Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, GitHub Copilot CLI) does **not** use Arc's model router or `taskType` for its turns: it runs the models of its agent's routing profile, always through Arc's endpoint. A harness's built-in default is often wrong for coding (the Codex adapter's default is a `gpt-*-codex` variant that ChatGPT-subscription accounts reject).
 
-**So do not pass a model when you start one.** The session takes the harness agent's own default model when its settings name one, else what routing picks for it (`config-routing`, "Coding-harness model selection"):
-
+**So do not pass a model when you start one.** The session takes the harness agent's own default model when its settings name one, else its routing profile's first model its harness's list can serve (`config-routing`, "Routing profiles" and "Coding-harness model selection"): the agent's own profile, else its harness's built-in one, which is
 - an **operator rule** on `scope=harness:<name>` first;
 - else the **catalogue's recommended coding model** for the harness's provider, for subscription-billed harnesses (Claude Code, Codex), translated to the harness's own id (a bare Codex model id plus a separate high-reasoning option, or Claude `opus`);
 - if the harness rejects the id, it falls back to its own default.
 
-To change a running session's model or effort, use the chat's model picker, or `/model` and `/think` typed in its chat, which Arc sends to the adapter as ACP config options at its next turn. A harness can only use models its account has, and only the effort levels its harness takes for the model; one that takes none (Gemini CLI) shows no effort. Do not encode Codex reasoning effort in the model id; current adapters take it as a separate session option.
+To run a harness on another family's models (Claude Code on a GPT or OpenRouter model), give its agent a routing profile with them and put an account of that provider in the harness's list (`acp-router`, "Its model"). Gemini CLI reaches Google's models only.
+
+To change a running session's model or effort, use the chat's model picker, or `/model` and `/think` typed in its chat, which Arc sends to the adapter as ACP config options at its next turn. A harness can only use models its list's accounts serve, and only the effort levels its harness takes for the model; one that takes none (Gemini CLI) shows no effort. Do not encode Codex reasoning effort in the model id; current adapters take it as a separate session option.
 
 ## Harness setup is one-time — record it ready, don't re-run it
 
-A harness's setup **persists per instance**: the CLI (in the tools directory shown in the system prompt), the `acp` config, and the projected/injected credential all survive restarts and image rolls. So once a harness is installed and verified, do NOT re-run the whole install + smoke test every session:
+A harness's setup **persists per instance**: the CLI (in the tools directory shown in the system prompt), the `acp` config and its list of accounts all survive restarts and image rolls. So once a harness is installed and verified, do NOT re-run the whole install + smoke test every session:
 
 - **Check first.** When you load a `<harness>-setup` skill, read its **NOTES** — if it
   records the harness as set up + verified on this instance, use the harness directly.
-- **Cheap re-confirm only if unsure.** `harness_setup({agent})` reports `cliInstalled / authConnected / provisioned` with **no model call**: trust that. `authConnected` is null for a harness on its own login, which setup cannot see. Run the billed `oc_acp_test` only if that's inconclusive or a live run actually failed.
-- **Record it once.** After a green `oc_acp_test`, append a dated note to that
-  `<harness>-setup` skill's NOTES (via `save_memory`), e.g. *"✅ installed + verified on this
-  instance <date> — use directly; only re-run setup if a run fails auth."* Future sessions
-  then skip straight to using it. The same "verify once, note it ready, re-verify only on
-  failure" pattern applies to other on-demand tools — see `toolbox`.
+- **Cheap re-confirm only if unsure.** `harness_setup({agent})` reports `ready` and its `checks` with **no model call**: trust that. Send a one-line `teammate` start only if that's inconclusive or a live run actually failed.
+- **Record it once.** After a harness agent answers that line, append a dated note to that `<harness>-setup` skill's NOTES (via `save_memory`), e.g. *"✅ installed + verified on this instance <date> — use directly; only re-run setup if a run fails auth."* Future sessions then skip straight to using it. The same "verify once, note it ready, re-verify only on failure" pattern applies to other on-demand tools — see `toolbox`.
 
 ## Linked skills
 

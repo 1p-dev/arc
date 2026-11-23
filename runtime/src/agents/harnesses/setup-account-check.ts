@@ -110,17 +110,12 @@ export function accountCheck(
   row: AgentHarnessRow | undefined,
   arc: ArcAccountFacts | { unreadable: string } | undefined,
 ): HarnessSetupCheck {
-  // Every harness with no sign-in of its own has a route through the endpoint (`canon/harnesses/harnesses.test.ts`), so
-  // one without a route has its own sign-in.
+  // Every harness runs only through the endpoint (`canon/harnesses/harnesses.test.ts` pins that each has a route).
   if (!harness.endpoint) {
     return {
       id: "account",
       ok: false,
-      says: `Arc's endpoint does not serve ${harness.displayName}'s wire, so it runs on its own sign-in only.`,
-      fix: {
-        by: "agent",
-        step: `harness_agent_update({ agentId: "${row?.agentId ?? harness.id}", harness: { account: "own" } }).`,
-      },
+      says: `Arc's endpoint does not serve ${harness.displayName}'s wire, so it cannot run here.`,
     };
   }
   if (!arc || "unreadable" in arc) {

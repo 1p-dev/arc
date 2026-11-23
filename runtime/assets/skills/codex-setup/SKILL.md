@@ -50,7 +50,7 @@ Or start a harness agent on Codex (`acp-router`: `teammate` start with `agentId:
 
 Codex runs on one of the operator's own computers paired through Sidekick as a harness agent whose machine is that computer, which only the operator sets, on the agent's page (`ui-agents`). Arc starts Codex's adapter there over Sidekick and speaks to it as to one on this machine. `machines-sidekick` has the flow; this is Codex's part of it. A server reached over ssh runs it the same way once Sidekick runs there, paired as a computer.
 
-- **Its account works there as here.** On Arc's own provider Arc writes Codex's settings home for it (`CODEX_HOME`) in Arc's own folder on that computer, `~/.player-one/harnesses/codex`, before each start, and Codex calls its models at this installation's public address with the session's own key. On **Its own login** the person signs Codex in on that computer (`codex login`).
+- **It runs through Arc there as here.** Arc writes Codex's settings home for it (`CODEX_HOME`) in Arc's own folder on that computer, `~/.player-one/harnesses/codex`, before each start, and Codex calls its models at this installation's public address with the session's own key.
 - **The computer runs Linux or macOS,** its Sidekick connection is in Full access, and it has Node 18 or later with `npx` on its PATH: the adapter is fetched through `npx` and brings its own Codex. Windows is refused for now.
 - **It has the Player One MCP there too,** through the same bridge: Sidekick carries the bridge's lines to Arc over its connection, and no key that opens Arc's tools goes to the computer. A Sidekick too old to carry them refuses the start with a sentence to update it.
 - **Codex's sandbox** needs unprivileged user namespaces, which Ubuntu 24.04 refuses by default (`kernel.apparmor_restrict_unprivileged_userns = 1`); then every command Codex runs fails ("the shell wrapper failed"). The operator's `computer` reach runs it without the sandbox.
@@ -64,7 +64,7 @@ Codex runs on one of the operator's own computers paired through Sidekick as a h
 ## Do not
 
 - **Don't hand-edit `1p.json`**: use `harness_setup`.
-- **Don't sign the harness in yourself** (`codex login`): a ChatGPT sign-in is the operator's, on Accounts, and Arc projects it.
+- **Don't sign the harness in** (`codex login`): it runs only through Arc's endpoint, and a ChatGPT sign-in is the operator's, on Accounts, which puts it in Codex's list.
 
 ## Linked skills
 
