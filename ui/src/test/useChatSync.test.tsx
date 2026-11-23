@@ -4257,6 +4257,67 @@ describe("useChatSync", () => {
     }, { timeout: 2_000 });
   });
 
+  // T-dup-midturn (repro only): the reply's last text frame is held by the
+  // gateway's 150 ms text coalescer, which flushes ahead of agent frames but
+  // not ahead of session.message pushes. Pi drains a mid-turn message right
+  // at the end of a text-only reply, so the reply's durable row and the
+  // message's sequenced row can reach the browser before that held frame.
+  // The split at the delivered interruption clears the overlay; the late
+  // frame then rebuilds it with the ended reply's text, below the message.
+  it("does not redraw a finished reply below a mid-turn message from a late text frame (T-dup-midturn)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:dup-midturn-late-frame";
+    const reply = "Yes. Our plans and decisions are all in the arc repos now.";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "active-run", stream: "lifecycle", data: { phase: "start" } });
+      gateway.emit("agent", { sessionKey, runId: "active-run", stream: "assistant", data: { text: "Yes. Our plans", delta: "Yes. Our plans" } });
+    });
+    await act(async () => {
+      await result.current.sendMessage("can you collect any stuff");
+    });
+    const steerCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const idempotencyKey = (steerCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+
+    // The durable rows, 3 ms apart on mai (seq 10039, 10040), go out first.
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "reply",
+        messageSeq: 1,
+        message: { role: "assistant", content: [{ type: "text", text: reply }], __playerOne: { id: "reply", seq: 1 } },
+      });
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "interruption",
+        messageSeq: 2,
+        message: {
+          role: "user",
+          content: "can you collect any stuff",
+          __playerOne: { id: "interruption", seq: 2, clientMessageId: idempotencyKey },
+        },
+      });
+    });
+    expect(result.current.messages.map((m) => m.role)).toEqual(["assistant", "user"]);
+
+    // The coalescer's held frame for the ended reply arrives last.
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "active-run", stream: "assistant", data: { text: reply, delta: reply.slice("Yes. Our plans".length) } });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    const lastUser = result.current.messages.map((m) => m.role).lastIndexOf("user");
+    const redrawn = result.current.messages.slice(lastUser + 1).filter((m) => JSON.stringify(m.content).includes(reply));
+    expect(redrawn).toHaveLength(0);
+  });
+
   it("keeps a completed live tool result when the durable call arrives first", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:durable-tool-call-before-result";
