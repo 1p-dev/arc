@@ -46,15 +46,15 @@ const box = async (page: Page, selector: string) => {
 };
 
 /** Sample a row's opacity and vertical place on every frame until `ms` have passed. */
-async function sampleRow(page: Page, rowId: string, ms: number): Promise<Array<{ t: number; opacity: number; top: number } | null>> {
+async function sampleRow(page: Page, rowId: string, ms: number): Promise<Array<{ t: number; opacity: number; top: number; style: string } | null>> {
   return page.evaluate(
     ({ id, duration }) =>
       new Promise((resolve) => {
-        const out: Array<{ t: number; opacity: number; top: number } | null> = [];
+        const out: Array<{ t: number; opacity: number; top: number; style: string } | null> = [];
         const start = performance.now();
         const tick = () => {
           const el = document.querySelector(`[data-org-row="${id}"]`);
-          out.push(el ? { t: Math.round(performance.now() - start), opacity: Number(getComputedStyle(el).opacity), top: Math.round(el.getBoundingClientRect().top * 10) / 10 } : null);
+          out.push(el ? { t: Math.round(performance.now() - start), opacity: Number(getComputedStyle(el).opacity), top: Math.round(el.getBoundingClientRect().top * 10) / 10, style: el.getAttribute("style") ?? "" } : null);
           if (performance.now() - start < duration) requestAnimationFrame(tick);
           else resolve(out);
         };
@@ -221,13 +221,14 @@ test.describe("reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
   test("rows appear and move at once", async ({ page }) => {
     await open(page);
+    expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
     await page.mouse.move(5, 5);
     const arriving = sampleRow(page, "need:agent:manager:chat:arc-manager|T-9", SAMPLE_MS);
     await page.evaluate(() => window.orgGallery.addQuestion("Arrives at once"));
     const seen = (await arriving).filter(Boolean) as Array<{ opacity: number }>;
     expect(seen.length).toBeGreaterThan(0);
     const notSettled = seen.filter((frame) => frame.opacity !== 1);
-    console.log("arrival frames not at opacity 1:", notSettled.length, "of", seen.length, JSON.stringify(notSettled.slice(0, 4)));
+    console.log("arrival frames not at opacity 1:", notSettled.length, "of", seen.length, JSON.stringify(notSettled.slice(0, 2)));
     expect(notSettled).toEqual([]);
   });
 });
