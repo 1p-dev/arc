@@ -1,8 +1,8 @@
 /**
  * A harness in an arc is given the arc's basics (`arc-harness`) in its hand-over, with the skill's notes, and is
- * never sent to read a file for them. Live on Frank's PC (23 Nov 2026): the hand-over said "Read
- * `/home/operator/.1p/skill-data/arc-harness/SKILL.md` first", a path under the gateway's config home that does
- * not exist on a paired computer, so every harness's first instruction failed (T-7b503022539d).
+ * never sent to read a file for them. Live on a paired computer (23 Nov 2026): the hand-over said "Read
+ * `~/.1p/skill-data/arc-harness/SKILL.md` first", a path under the gateway's config home that does not exist
+ * there, so every harness's first instruction failed (T-7b503022539d).
  */
 
 import fs from "node:fs";
@@ -51,13 +51,13 @@ describe("the arc's basics in a harness's hand-over", () => {
   });
 
   it("carries the arc-harness skill and its notes, and names no file to read", async () => {
-    skillResolves("Websites paths are read with workspace_read_file.");
+    skillResolves("A note the installation keeps on the skill.");
     const brief = (await harnessSessionBrief({ sessionKey: SESSION, starterSessionKey: STARTER, connected: true })) ?? "";
 
     // The skill itself, without its frontmatter, and the notes attached to it.
     expect(brief).toContain("Only a few of your Arc tools are in your tool list");
     expect(brief).not.toContain("description: \"Experimental");
-    expect(brief).toContain("Websites paths are read with workspace_read_file.");
+    expect(brief).toContain("A note the installation keeps on the skill.");
     // Nothing to read from a disk: neither the gateway's path nor an instruction to read one.
     expect(brief).not.toContain("skill-data/arc-harness");
     expect(brief).not.toContain(GATEWAY_SKILL_FILE);
@@ -65,6 +65,16 @@ describe("the arc's basics in a harness's hand-over", () => {
     // Who its manager is, and the start it writes in the journal, as before.
     expect(brief).toContain('[From your manager "Test manager"');
     expect(brief).toContain("write your start in the journal (the journal tool, status active)");
+  });
+
+  // The cause behind the same task: a harness on a paired computer had `workspace_read_file` and never used it, and
+  // ran `cat` on the gateway's paths a search gave it. The skill it now receives says how a workspace file is read.
+  it("tells the harness a workspace file is read with workspace_read_file, never from disk", async () => {
+    skillResolves(null);
+    const brief = (await harnessSessionBrief({ sessionKey: SESSION, starterSessionKey: STARTER, connected: true })) ?? "";
+
+    expect(brief).toMatch(/\*\*A workspace file\*\*[^\n]*`workspace_read_file`[^\n]*never from disk/);
+    expect(brief).toContain("a disk path in a search result is the gateway's");
   });
 
   it("says what a harness outside an arc is told when the skill does not resolve, rather than point at nothing", async () => {
