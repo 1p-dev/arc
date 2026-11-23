@@ -79,7 +79,7 @@ Building
 Handing over
 - [ ] A notification prepared that opens the management chat (`operator_open_chat`)
 - [ ] Its prompt tells it to pin `arc-common`, `arc-manager`, its directive and `ARC.md` to itself, since nobody pins for a chat no session started
-- [ ] Its prompt tells it to set its own idle compaction at 40% (`compaction` set, `idleEnabled: true`, `idlePercent: 40`), as every session in an arc has
+- [ ] Its prompt tells it to set its own idle compaction at 40% (`compaction` set, `idleEnabled: true`, `idlePercent: 40`)
 - [ ] Its prompt says the arc's folder is in the project's workspace, its agents are members and the chat is filed there, since the notification names no project
 - [ ] The operator told that they approve the arc once, from the management chat, and its agents then act on the briefs and directives pinned to them
 - [ ] Then you end
