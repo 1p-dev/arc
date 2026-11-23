@@ -1,3 +1,4 @@
+import { withHarnessTurnOrigin } from "../../../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../../../acp/control-plane/manager.js";
 import { resolveAcpSessionResolutionError } from "../../../acp/control-plane/manager.utils.js";
 import { resolveAcpDispatchPolicyError } from "../../../agents/harness-permissions/index.js";
@@ -112,27 +113,35 @@ async function runAcpSteer(params: {
   const acpManager = getAcpSessionManager();
   let output = "";
 
-  await acpManager.runTurn({
-    cfg: params.cfg,
-    sessionKey: params.sessionKey,
-    text: params.instruction,
-    mode: "steer",
-    requestId: params.requestId,
-    onEvent: (event) => {
-      if (event.type !== "text_delta") {
-        return;
-      }
-      if (event.stream && event.stream !== "output") {
-        return;
-      }
-      if (event.text) {
-        output += event.text;
-        if (output.length > ACP_STEER_OUTPUT_LIMIT) {
-          output = `${output.slice(0, ACP_STEER_OUTPUT_LIMIT)}…`;
-        }
-      }
-    },
-  });
+  // A steer's turn is held as one nothing stamped, outside, as the other doors hold theirs
+  // (`acp/control-plane/harness-turn-origin.ts`): a report the harness sends in it is outside, and the turn, once
+  // settled, is the one a later report speaks from, never an earlier operator turn (review of PR #176, F2).
+  await acpManager.runTurn(
+    withHarnessTurnOrigin(
+      {
+        cfg: params.cfg,
+        sessionKey: params.sessionKey,
+        text: params.instruction,
+        mode: "steer",
+        requestId: params.requestId,
+        onEvent: (event) => {
+          if (event.type !== "text_delta") {
+            return;
+          }
+          if (event.stream && event.stream !== "output") {
+            return;
+          }
+          if (event.text) {
+            output += event.text;
+            if (output.length > ACP_STEER_OUTPUT_LIMIT) {
+              output = `${output.slice(0, ACP_STEER_OUTPUT_LIMIT)}…`;
+            }
+          }
+        },
+      },
+      { passedOn: true },
+    ),
+  );
   return output.trim();
 }
 
