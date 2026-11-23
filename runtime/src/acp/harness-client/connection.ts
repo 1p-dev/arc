@@ -64,6 +64,14 @@ function toolLocations(value: unknown): string[] {
   });
 }
 
+/** ACP's JSON-RPC code for a resource the agent does not hold: a session it no longer has (`RequestError.resourceNotFound`). */
+export const ACP_RESOURCE_NOT_FOUND = -32002;
+
+/** Whether the adapter answered that it holds no such session, by the answer's code. */
+export function isSessionGoneError(error: unknown): boolean {
+  return error instanceof HarnessRequestError && error.rpcCode === ACP_RESOURCE_NOT_FOUND;
+}
+
 /** A request the adapter refused or never answered: its JSON-RPC code and data, and the stderr tail when it ended. */
 export class HarnessRequestError extends Error {
   readonly stderr?: string;

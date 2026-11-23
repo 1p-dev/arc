@@ -1970,7 +1970,7 @@ export class AcpSessionManager {
       mode === "persistent" ? resolveRuntimeResumeSessionId(previousIdentity) : undefined;
     const start = await this.harnessSessionStart({ cfg: params.cfg, sessionKey: params.sessionKey, cwd });
     const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
-    const ensureSession = async (resumeSessionId?: string) =>
+    const ensureSession = async (resumeSessionId?: string, previousSessionLost?: boolean) =>
       await withAcpRuntimeErrorBoundary({
         run: async () =>
           await runtime.ensureSession({
@@ -1978,6 +1978,7 @@ export class AcpSessionManager {
             agent,
             mode,
             ...(resumeSessionId ? { resumeSessionId } : {}),
+            ...(previousSessionLost ? { previousSessionLost } : {}),
             ...harnessEnsureInputs({ start, cwd, delivered }),
           }),
         fallbackCode: "ACP_SESSION_INIT_FAILED",
@@ -2003,7 +2004,8 @@ export class AcpSessionManager {
         log.warn(
           `evt=acp-resume-failed session=${params.sessionKey} fallback=fresh-session error=${JSON.stringify(acpError.message.slice(0, 300))}`,
         );
-        ensured = await ensureSession();
+        // Its first turn says the harness starts fresh, in the chat and to the harness (`fresh-session.ts`).
+        ensured = await ensureSession(undefined, true);
         failedResumeSessionId = persistedResumeSessionId;
       }
     } else {

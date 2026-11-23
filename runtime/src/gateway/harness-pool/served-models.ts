@@ -166,9 +166,25 @@ export async function readHarnessEndpointModels(params: {
   });
   const ready = params.ready ?? readyReader(params.harness, params.cfg);
   // The pin is the only candidate when there is one; otherwise the profile is fallen along at the start.
-  const main = candidates.pinned
+  let main = candidates.pinned
     ? reachable[0]
     : (reachable.find((candidate) => ready(candidate.provider)) ?? reachable[0]);
+  if (!main && !candidates.pinned && candidates.builtIn) {
+    // A harness's own built-in profile follows Arc's catalogue, which may list no model its accounts are served: a
+    // GitHub Copilot Free account is served GPT-4.1 alone (lane W's live check, 23 Nov 2026). It falls to the first
+    // model the endpoint serves its harness, which lists only what each account may use (a model that bills past an
+    // allowance only where the account allows it, `agents/providers/github-copilot-models.ts`), so the default works
+    // with no pin. A profile someone named holds to its own models.
+    const servedCandidates = served
+      .map(
+        (model): HarnessModelCandidate => ({ provider: model.provider ?? candidates.providers[0] ?? "", id: model.id }),
+      )
+      .filter((candidate) => {
+        const row = onEndpoint(candidate);
+        return row !== undefined && (own === undefined || surfaceForModel(own, row) !== undefined);
+      });
+    main = servedCandidates.find((candidate) => ready(candidate.provider)) ?? servedCandidates[0];
+  }
   const offWire = candidates.models.find(
     (candidate) => onEndpoint(candidate) !== undefined && !reachable.includes(candidate),
   );
@@ -182,7 +198,10 @@ export async function readHarnessEndpointModels(params: {
   }
   const row = onEndpoint(main);
   const surface = own && row ? surfaceForModel(own, row) : undefined;
-  const chain = candidates.pinned ? [] : reachable.map((candidate) => `${candidate.provider}/${candidate.id}`);
+  const chain =
+    candidates.pinned || !reachable.includes(main)
+      ? []
+      : reachable.map((candidate) => `${candidate.provider}/${candidate.id}`);
   return {
     main: main.id,
     provider: main.provider,

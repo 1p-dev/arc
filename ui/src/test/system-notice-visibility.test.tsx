@@ -100,6 +100,15 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     expect(screen.getByText(text).closest("[data-notice]")).not.toBeNull();
   });
 
+  // Lane W's live check, 23 Nov 2026: a harness chat that could not resume its session carried on fresh, unsaid.
+  it("renders a harness chat's fresh-session notice as a status strip", () => {
+    const text = "Claude Code could not resume this chat's earlier session, so it started a new one, which has none of the earlier turns.";
+
+    render(<SystemNoticeCard system={{ type: "harness-session-fresh", severity: "warn" }} text={text} />);
+
+    expect(screen.getByText(text).closest("[data-notice]")).not.toBeNull();
+  });
+
   it("renders the explicit resource-pressure notice widget", () => {
     const text = "Memory pressure is high; reduce concurrent work.";
 

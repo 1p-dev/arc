@@ -60,6 +60,8 @@ Every harness runs only through Arc's endpoint: it calls this installation's mod
 
 An expired, revoked or invalid provider token is account state, not an isolation failure. Report the provider's exact error and ask for reconnection.
 
+When a session cannot be resumed (after a restart, or when its adapter no longer holds it), Arc opens it again once and, failing that, carries the chat on in a new session with none of the earlier turns: a line in the chat says so, and the harness is told to tell the person. Give it again what it needs from earlier; do not resend the whole history.
+
 When an account a harness runs on reaches its usage limit, Arc's endpoint moves the request to the next account in its list, then to its profile's next model where the harness's wire can take it, as its profile's option at a limit says (Switch account, the default; Wait waits for that account's reset). If every account it may use is resting, the turn ends with a message naming the provider and the earliest reset: wait for it or tell the operator, and do not retry before then.
 
 ## Setup, diagnostics and recovery

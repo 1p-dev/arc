@@ -25,6 +25,13 @@ const reportEnv = process.argv.includes("--report-env")
   ? (process.argv[process.argv.indexOf("--report-env") + 1] ?? "").split(",").filter(Boolean)
   : [];
 const promptedPath = `${logPath}.prompted`;
+// A session `#gone` dropped (as an adapter does when its session's CLI died), once per test, so the retry is answered;
+// `#gone-lost` drops it for good, so it cannot be resumed either.
+const gonePath = `${logPath}.gone`;
+const lostPath = `${logPath}.lost`;
+function wasLost(sessionId) {
+  return fs.existsSync(lostPath) && fs.readFileSync(lostPath, "utf8").split("\n").includes(sessionId);
+}
 function wasPrompted(sessionId) {
   return fs.existsSync(promptedPath) && fs.readFileSync(promptedPath, "utf8").split("\n").includes(sessionId);
 }
@@ -95,6 +102,15 @@ async function prompt(id, params) {
   }
   if (text.includes("#crash")) {
     process.exit(3);
+  }
+  if (text.includes("#gone") && !fs.existsSync(gonePath)) {
+    fs.writeFileSync(gonePath, params.sessionId);
+    sessions.delete(params.sessionId);
+    if (text.includes("#gone-lost")) {
+      fs.appendFileSync(lostPath, `${params.sessionId}\n`);
+    }
+    send({ id, error: { code: -32002, message: "Resource not found" } });
+    return;
   }
   if (text.includes("#limit-hit")) {
     // As claude-agent-acp 0.109.0 fails a prompt when the account is out: its kind, and the account's rate-limit record.
@@ -340,7 +356,11 @@ function handle(message) {
       return;
     case "session/resume":
     case "session/load":
-      if (String(params.sessionId).startsWith("missing") || (strictResume && !wasPrompted(params.sessionId))) {
+      if (
+        String(params.sessionId).startsWith("missing") ||
+        wasLost(params.sessionId) ||
+        (strictResume && !wasPrompted(params.sessionId))
+      ) {
         send({ id, error: { code: -32002, message: "Resource not found" } });
         return;
       }

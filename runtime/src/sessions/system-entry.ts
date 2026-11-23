@@ -47,6 +47,9 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "api-error", // generic provider/API failure not covered by a sharper type
   "rate-limit", // 429 / rate limited
   "usage-limit", // periodic usage / quota exhausted
+  // A coding harness's chat carries on in a new session that took the place of one that could not be resumed, with
+  // none of the earlier turns (`acp/harness-client/fresh-session.ts`); its harness is told to say so too.
+  "harness-session-fresh",
   "overloaded", // provider temporarily overloaded (retryable)
   "billing", // out of credit / insufficient balance
   "auth", // auth / permission failure
@@ -651,6 +654,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "api-error": "omit",
   "rate-limit": "omit",
   "usage-limit": "omit",
+  "harness-session-fresh": "omit",
   overloaded: "omit",
   billing: "omit",
   auth: "omit",

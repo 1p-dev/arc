@@ -140,6 +140,14 @@ export class HarnessLiveSession {
   /** The key files a turn was last told of, for a harness on a computer that cannot take them in its environment. */
   private toldKeyFiles = "";
   /**
+   * It is a new session that took the place of one it could not resume (a resume that failed, here or at the
+   * manager's ensure): its next turn tells the harness and the chat that it keeps none of the earlier turns
+   * (`fresh-session.ts`). Lane W's live check, 23 Nov 2026: such a chat lost its context with nothing said.
+   */
+  private startedFresh = false;
+  /** Its adapter answered that it holds no such session (ACP's `Resource not found`): it is opened again once. */
+  private gone = false;
+  /**
    * The password of the HTTP server the session's own adapter serves on loopback, for a harness that serves one
    * (`acp.serverPasswordEnv`): random, the same for the session's whole life here, never logged.
    */
@@ -205,6 +213,39 @@ export class HarnessLiveSession {
   /** A turn is about to prompt it: from now on it is resumed, never opened fresh. */
   markPrompted(): void {
     this.prompted = true;
+  }
+
+  /** It took the place of a session that could not be resumed; its next turn says so. */
+  noteStartedFresh(): void {
+    this.startedFresh = true;
+  }
+
+  /** Whether its next turn is its first since it took the place of a lost session; read once. */
+  takeStartedFresh(): boolean {
+    const fresh = this.startedFresh;
+    this.startedFresh = false;
+    return fresh;
+  }
+
+  /** Its adapter no longer holds it (a prompt answered `Resource not found`): `reopenGone` opens it again. */
+  markGone(): void {
+    this.gone = true;
+  }
+
+  /** Whether its adapter was found not to hold it since this was last asked; read once. */
+  takeGone(): boolean {
+    const gone = this.gone;
+    this.gone = false;
+    return gone;
+  }
+
+  /**
+   * Opens it again after its adapter answered that it holds no such session (its CLI died while the adapter lived on):
+   * resumed when its stored session can be, else a new one that says it starts fresh. Never a turn that fails the same
+   * way every time until the adapter restarts (lane W's live check, 23 Nov 2026).
+   */
+  async reopenGone(): Promise<void> {
+    await this.reopen("session-gone");
   }
 
   get acpSessionId(): string {
@@ -556,6 +597,7 @@ export class HarnessLiveSession {
         this.sessionId = "";
         this.prompted = false;
         await this.openOnConnection({ resume: false, freshOnFailure: false });
+        this.startedFresh = true;
         return;
       }
       const failure = scrub(describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error }));

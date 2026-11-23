@@ -24,6 +24,12 @@ export type HarnessSessionCandidates = {
   /** The profile the session reads, when its harness has one (every harness Arc knows does). */
   profile?: string;
   /**
+   * The profile is its harness's own built-in one, which follows Arc's catalogue or its rule: when none of its models
+   * is served, the session falls to the first model its harness's accounts are served (`served-models.ts`). A profile
+   * someone named holds to its own models.
+   */
+  builtIn?: true;
+  /**
    * The model pinned on the session, when it names one the session can read: it is the only candidate then, and its
    * provider leads `providers`, followed by its profile's, so the session is still served its profile's models.
    */
@@ -95,6 +101,8 @@ export function readHarnessSessionCandidates(
 ): HarnessSessionCandidates {
   const { harness, cfg } = params;
   const profile = sessionRoutingProfileId(harness, params.profile ?? null);
+  const builtIn =
+    profile !== undefined && profile === sessionRoutingProfileId(harness, null) ? { builtIn: true as const } : {};
   const chain = profile ? (reads.profileModels(profile, cfg) ?? []) : [];
   let models = chain.flatMap((entry) => chainEntryCandidate(entry) ?? []);
   if (models.length === 0) {
@@ -112,6 +120,7 @@ export function readHarnessSessionCandidates(
     if (pinned) {
       return {
         ...(profile ? { profile } : {}),
+        ...builtIn,
         pinned,
         models: [pinned],
         providers: [...new Set([pinned.provider, ...uniqueProviders(models)])],
@@ -120,6 +129,7 @@ export function readHarnessSessionCandidates(
   }
   return {
     ...(profile ? { profile } : {}),
+    ...builtIn,
     models,
     providers: models.length > 0 ? uniqueProviders(models) : fallbackProviders(),
   };

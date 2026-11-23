@@ -38,6 +38,7 @@ import type { ArcMcpRelayDeps } from "./arc-mcp-relay.js";
 import { type ArcMcpHolders, arcMcpFor, closeArcMcpRelay } from "./arc-mcp.js";
 import type { HarnessComputerDeps } from "./computer-session.js";
 import { deliverHarnessSession } from "./delivery.js";
+import { freshSessionEvent, freshSessionPromptNotice } from "./fresh-session.js";
 import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { HarnessConnectionPool } from "./pool.js";
@@ -186,6 +187,10 @@ export class ArcHarnessRuntime implements AcpRuntime {
       deps: this.sessionDeps,
       ...(resumeSessionId ? { resumeSessionId } : {}),
     });
+    if (input.previousSessionLost) {
+      // The manager's ensure could not resume the stored session and asked for this one in its place.
+      session.noteStartedFresh();
+    }
     this.sessions.set(sessionKey, session);
     return this.handleOf(session);
   }
@@ -215,13 +220,35 @@ export class ArcHarnessRuntime implements AcpRuntime {
     if (keyFiles) {
       prompt.unshift({ type: "text", text: keyFiles });
     }
-    session.markPrompted();
-    yield* runHarnessTurn({
-      session,
-      prompt,
-      ...(input.signal ? { signal: input.signal } : {}),
-      ...(this.deps.cancelGraceMs !== undefined ? { cancelGraceMs: this.deps.cancelGraceMs } : {}),
-    });
+    // A session its adapter no longer holds is opened again once, and the turn sent again: resumed when it can be,
+    // else a new session that says it starts fresh (`fresh-session.ts`), never a turn failing until the adapter ends.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const fresh = session.takeStartedFresh();
+      if (fresh) {
+        yield freshSessionEvent(session.plan.definition.displayName);
+      }
+      session.markPrompted();
+      let gone = false;
+      for await (const event of runHarnessTurn({
+        session,
+        prompt: fresh ? [{ type: "text", text: freshSessionPromptNotice() }, ...prompt] : prompt,
+        ...(input.signal ? { signal: input.signal } : {}),
+        ...(this.deps.cancelGraceMs !== undefined ? { cancelGraceMs: this.deps.cancelGraceMs } : {}),
+      })) {
+        if (attempt === 0 && event.type === "error" && session.takeGone()) {
+          gone = true;
+          break;
+        }
+        yield event;
+      }
+      if (!gone) {
+        return;
+      }
+      log.warn(
+        `evt=harness-session-gone session=${session.plan.sessionKey} harness=${session.plan.definition.id} action=reopen`,
+      );
+      await session.reopenGone();
+    }
   }
 
   getCapabilities(): AcpRuntimeCapabilities {

@@ -9,6 +9,7 @@
  */
 
 import type { AcpRuntimeEvent } from "../runtime/types.js";
+import { isSessionGoneError } from "./connection.js";
 import { harnessUpdateEvent } from "./events.js";
 import type { HarnessLiveSession } from "./live-session.js";
 import { harnessNoticeText, readHarnessFailureNotice, readHarnessUpdateNotice } from "./notices.js";
@@ -117,6 +118,11 @@ export async function* runHarnessTurn(params: {
       events.finish({ type: "done", ...(stopReason ? { stopReason } : {}) });
     })
     .catch((error: unknown) => {
+      // The adapter holds no such session any more (its CLI died while it lived on): the runtime opens it again once
+      // and sends the turn again, by the answer's code, never its words.
+      if (!stopped && isSessionGoneError(error)) {
+        session.markGone();
+      }
       // A failure the harness named as a limit is that limit's entry, read from its record, not its words.
       const notice = stopped ? undefined : readHarnessFailureNotice(error, definition.acp.notices);
       if (notice) {

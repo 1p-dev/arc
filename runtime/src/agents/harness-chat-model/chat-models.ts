@@ -204,9 +204,11 @@ export async function harnessChatModels(
           undefined,
         ));
   const profileMain = endpoint?.main && endpoint.provider ? `${endpoint.provider}/${endpoint.main}` : undefined;
+  // With no model of the chat's own, what the endpoint chose is what a chat runs: its harness is set to nothing else
+  // (`manager.runtime-controls.ts`), and a built-in profile may fall past its rule's model to one its accounts serve.
   const agentDefault =
     refOf(row?.model ?? undefined) ??
-    (row?.routingProfile && profileMain ? profileMain : undefined) ??
+    (!pinned || row?.routingProfile ? profileMain : undefined) ??
     refOf(await attempt("route", harness, () => deps.routeModel(harness, cfg), undefined)) ??
     profileMain;
 

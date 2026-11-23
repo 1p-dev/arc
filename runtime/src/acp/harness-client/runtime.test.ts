@@ -537,6 +537,99 @@ describe("Arc's ACP client as the arc backend", () => {
     expect((await runtime.getStatus({ handle })).backendSessionId).not.toBe(handle.backendSessionId);
   });
 
+  // Lane W's live check on host.example.com, 23 Nov 2026: a chat whose session could not be resumed carried on in a new one
+  // with nothing said, and its harness answered "I do not know" about the chat's first message. The new session's
+  // first turn tells the harness, under Arc's tag, and writes the chat's own typed entry.
+  it("tells the harness and the chat when a resume that failed left it a fresh session", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--strict-resume") });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:told",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    expect((await turn(handle, "#crash")).at(-1)).toMatchObject({ type: "error" });
+    fs.rmSync(`${logPath}.prompted`, { force: true });
+    const events = await turn(handle, "hello");
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "status", notice: { kind: "harness-session-fresh", reached: false } }),
+    );
+    expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    const sent = logged("session/prompt").at(-1)?.params.prompt as Array<{ text?: string }>;
+    expect(sent[0]?.text).toContain("[System notice from Arc (harness-session-fresh).");
+    expect(sent[1]?.text).toBe("hello");
+    // Said once: the next turn is an ordinary one.
+    expect((await turn(handle, "again")).some((event) => event.type === "status" && event.notice)).toBe(false);
+  });
+
+  // Lane W's live check: a session whose CLI died while its adapter lived on failed every turn with "Resource not
+  // found" until the adapter restarted. It is opened again once, resumed when it can be, and the turn sent again.
+  it("opens a session its adapter no longer holds again once, resumed, and sends the turn again", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--strict-resume") });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:gone",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    await turn(handle, "hello");
+    const events = await turn(handle, "#gone then answer");
+    expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(events.some((event) => event.type === "error")).toBe(false);
+    expect(events.some((event) => event.type === "status" && event.notice)).toBe(false);
+    expect(logged("session/resume").map((entry) => entry.params.sessionId)).toEqual([handle.backendSessionId]);
+    expect(logged("session/new")).toHaveLength(1);
+  });
+
+  it("starts fresh, saying so, when the session its adapter no longer holds cannot be resumed either", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--strict-resume") });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:lost",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    await turn(handle, "hello");
+    const events = await turn(handle, "#gone-lost then answer");
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "status", notice: { kind: "harness-session-fresh", reached: false } }),
+    );
+    expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(logged("session/new")).toHaveLength(2);
+    const sent = logged("session/prompt").at(-1)?.params.prompt as Array<{ text?: string }>;
+    expect(sent[0]?.text).toContain("harness-session-fresh");
+  });
+
+  it("sends any other failure on as the turn's, opening nothing again", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--strict-resume") });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:other",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    await turn(handle, "hello");
+    const events = await turn(handle, "#auth");
+    expect(events.at(-1)).toMatchObject({ type: "error", code: "ACP_TURN_FAILED" });
+    expect(logged("session/resume")).toEqual([]);
+  });
+
+  it("tells the harness and the chat when the manager's ensure could not resume the stored session", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    keyFor("agent:claude:acp:ensured", "claude");
+    const handle = await runtime.ensureSession({
+      sessionKey: "agent:claude:acp:ensured",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+      previousSessionLost: true,
+    });
+    const events = await turn(handle, "hello");
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "status", notice: expect.objectContaining({ kind: "harness-session-fresh" }) }),
+    );
+  });
+
   it("says a harness that is not signed in plainly", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
     const handle = await ensureOpen({

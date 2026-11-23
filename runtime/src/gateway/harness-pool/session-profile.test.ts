@@ -54,6 +54,7 @@ describe("a harness session's candidate models", () => {
     ]);
     expect(readHarnessSessionCandidates({ harness: "opencode" }, reads({}, undefined, []))).toEqual({
       profile: "opencode",
+      builtIn: true,
       models: [],
       providers: [],
     });
@@ -61,6 +62,26 @@ describe("a harness session's candidate models", () => {
       readHarnessSessionCandidates({ harness: "claude", profile: "ghost" }, reads({}, undefined, ["anthropic"]))
         .providers,
     ).toEqual(["anthropic"]);
+  });
+
+  // Lane W's live check: a harness's own built-in profile, and only it, falls past its models to one the endpoint
+  // serves (`served-models.ts`); naming the built-in one by its id is the same profile.
+  it("mark the harness's own built-in profile, by name or by none, and no profile someone named", () => {
+    expect(readHarnessSessionCandidates({ harness: "claude" }, reads({}, "anthropic/claude-opus-5-5")).builtIn).toBe(
+      true,
+    );
+    expect(
+      readHarnessSessionCandidates(
+        { harness: "claude", profile: "claude-code" },
+        reads({}, "anthropic/claude-opus-5-5"),
+      ).builtIn,
+    ).toBe(true);
+    expect(
+      readHarnessSessionCandidates(
+        { harness: "claude", profile: "gpt-coding" },
+        reads({ "gpt-coding": ["openai/gpt-6"] }),
+      ).builtIn,
+    ).toBeUndefined();
   });
 
   it("read a chain entry with no provider as no candidate", () => {

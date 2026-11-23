@@ -46,26 +46,70 @@ describe("the models a routed harness may name", () => {
     );
   });
 
-  it("have no main model when the endpoint does not serve the harness's own", async () => {
+  // Lane W's live check on host.example.com, 23 Nov 2026: a GitHub Copilot Free account is served GPT-4.1 alone, which the
+  // catalogue's Copilot rows do not name, so an agent with no model of its own was refused. A harness's own built-in
+  // profile falls to the first model the endpoint serves it; what the endpoint lists is only what each account may use.
+  it("fall, on a harness's own built-in profile, to the first model the endpoint serves it when it serves none of the profile's", async () => {
     route.model = "anthropic/claude-opus-5-5";
     const models = await readHarnessEndpointModels({
       harness: "claude",
-      listServed: listed("anthropic/claude-sonnet-5-5"),
+      listServed: listed("anthropic/claude-sonnet-5-5", "anthropic/claude-haiku-5-5"),
+      ready: () => true,
     });
 
-    expect(models.main).toBeUndefined();
-    expect(models.served.map((model) => model.id)).toEqual(["claude-sonnet-5-5"]);
+    expect(models.main).toBe("claude-sonnet-5-5");
+    expect(models.chain).toBeUndefined();
+    expect(models.served.map((model) => model.id)).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5"]);
   });
 
-  it("have no main model for a harness Arc picks no model for, read in its pool's provider", async () => {
+  it("fall so for a built-in profile with no model at all, read in its pool's provider", async () => {
     route.model = undefined;
     const models = await readHarnessEndpointModels({
       harness: "claude",
       listServed: listed("anthropic/claude-opus-5-5"),
+      ready: () => true,
+    });
+
+    expect(models.main).toBe("claude-opus-5-5");
+  });
+
+  it("hold a profile someone named to its own models: no main model when the endpoint serves none of them", async () => {
+    const models = await readHarnessEndpointModels({
+      harness: "claude",
+      profile: "mine",
+      listServed: listed("anthropic/claude-sonnet-5-5"),
+      readCandidates: () => ({
+        profile: "mine",
+        models: [{ provider: "anthropic", id: "claude-opus-5-5" }],
+        providers: ["anthropic"],
+      }),
+      ready: () => true,
     });
 
     expect(models.main).toBeUndefined();
-    expect(models.served.map((model) => model.id)).toEqual(["claude-opus-5-5"]);
+    expect(models.profile).toBe("mine");
+  });
+
+  it("fall only to a model the endpoint lists, never a catalogue row it does not serve the account", async () => {
+    // The endpoint lists only what each account may use (`agents/providers/github-copilot-models.ts`); a model that
+    // bills past an allowance the account does not allow is not listed, so it is never fallen to.
+    const models = await readHarnessEndpointModels({
+      harness: "copilot",
+      listServed: listed("github-copilot/gpt-4.1"),
+      readCandidates: () => ({
+        profile: "copilot-cli",
+        builtIn: true,
+        models: [
+          { provider: "github-copilot", id: "claude-sonnet-5.5" },
+          { provider: "github-copilot", id: "gpt-6-sol" },
+        ],
+        providers: ["github-copilot"],
+      }),
+      ready: () => true,
+    });
+
+    expect(models.main).toBe("gpt-4.1");
+    expect(models.served.map((model) => model.id)).toEqual(["gpt-4.1"]);
   });
 
   it("carry each model's context and output sizes as the endpoint serves it, for a harness that must be told them", async () => {

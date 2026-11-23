@@ -2455,6 +2455,11 @@ export function SystemNoticeCard(
   if (system.type === "harness-model") {
     return <SystemNoticeStrip severity={system.severity} text={text} role="status" />;
   }
+  // A coding harness's chat carried on in a new session with none of its earlier turns
+  // (runtime/src/acp/harness-client/fresh-session.ts).
+  if (system.type === "harness-session-fresh") {
+    return <SystemNoticeStrip severity={system.severity} text={text} role="status" />;
+  }
   if (system.type === "model-refused") {
     // Carries `why` but never `trace`: nothing was tried, so there is no walk
     // to show. The explainer renders the sentence alone.
