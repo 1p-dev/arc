@@ -5,8 +5,8 @@
  * An app reaches the gateway as the person who opened it, with its own credential, read and write, and never as the
  * person's own hand on a consent (the design review of 21 Nov 2026). The parts:
  *
- * - `identity.ts`: is this connection an app's (`isAppClient`, `appConnectionOf`), from the server-side mark the
- *   connect handler sets (`gateway/server/ws-connection/message-handler.ts`, `appConnectionMark`).
+ * - `identity.ts`: is this connection an app's (`isAppClient`, `appConnectionOf`, `appCallerKey`), from the server-side
+ *   mark the connect handler sets (`gateway/server/ws-connection/message-handler.ts`, `appConnectionMark`).
  * - `access.ts`: the scopes an app credential carries (`APP_CREDENTIAL_SCOPES`), and `appActsAsOwner`, false in
  *   layer 1. Layer 3's full-access permission is read there and nowhere else: it will turn on the owner's turns, admin
  *   and the approvals and pairing groups together.
@@ -26,9 +26,9 @@
  * - `gateway/server-methods/agent.ts`: `appSenderFields(...).ownerConnection`, for the owner resolver, and `textMayCommand` with `appProvenanceMayCommand`, so an app's text, sent now or queued, is never a command.
  * - `apps/app-credential.ts`: mints every credential with `APP_CREDENTIAL_SCOPES`.
  * - `gateway/app-connections.ts`: `appConnectionOf`, to close an ended credential's sockets.
- * - `gateway/server-methods/onboard-copilot-sign-in.ts`: `appConnectionOf`, so an app's "Sign in with GitHub" is
- *   its own starter: it holds its own cap of pending sign-ins and reads only its own, never the operator's or an
- *   agent's (security review of lane O3, finding 3).
+ * - `gateway/server-methods/onboard-copilot-sign-in.ts`: `appCallerKey`, so an app's "Sign in with GitHub" is its
+ *   own starter: it holds its own cap of pending sign-ins and reads only its own, never the operator's or an agent's
+ *   (security review of lane O3, finding 3).
  *
  * The operator-only judgements, each the existing central answer for its kind of consent, ask `isAppClient` first:
  *
@@ -51,7 +51,7 @@
 
 export { APP_CREDENTIAL_SCOPES, appActsAsOwner } from "./access.js";
 export { appHearsEvent } from "./event-fence.js";
-export { appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
+export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
 export {
   APP_METHOD_REFUSED_CODE,
   APP_REFUSED_METHODS,

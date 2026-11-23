@@ -8,7 +8,7 @@ import {
 } from "../../agents/auth-profiles/copilot-device-sign-in.js";
 import { recordOAuthConnectStart } from "../../agents/auth-profiles/oauth-connect-trail.js";
 import { GITHUB_COPILOT_PROVIDER_ID } from "../../agents/providers/github-copilot-api.js";
-import { appConnectionOf } from "../../apps/permissions/index.js";
+import { appCallerKey } from "../../apps/permissions/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import type { GatewayClient, GatewayRequestHandlerOptions, RespondFn } from "./types.js";
@@ -40,11 +40,7 @@ export function copilotSignInStarter(client: GatewayClient | null | undefined, p
     return sessionKey ? `agent:${sessionKey}` : "runtime";
   }
   // An app is the person, but not the operator's own hand: it starts and reads only its own sign-ins.
-  const app = appConnectionOf(client);
-  if (app) {
-    return `app:${app.source}:${app.name}`;
-  }
-  return OPERATOR_SIGN_IN_STARTER;
+  return appCallerKey(client) ?? OPERATOR_SIGN_IN_STARTER;
 }
 
 /** The agent chat a starter names, for its card. */

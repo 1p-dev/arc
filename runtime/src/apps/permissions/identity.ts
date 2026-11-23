@@ -15,3 +15,13 @@ export function appConnectionOf(client: AppMarkedClient): AppConnectionMark | un
 export function isAppClient(client: AppMarkedClient): boolean {
   return appConnectionOf(client) !== undefined;
 }
+
+/**
+ * The app a connection is, as a key naming it among other callers (`app:<source>:<name>`), or undefined for any other
+ * connection: for a resource an app holds as its own, apart from the person's and their agents' (GitHub Copilot's
+ * "Sign in with GitHub": its own cap of pending sign-ins, and only its own to read).
+ */
+export function appCallerKey(client: AppMarkedClient): string | undefined {
+  const app = appConnectionOf(client);
+  return app ? `app:${app.source}:${app.name}` : undefined;
+}
