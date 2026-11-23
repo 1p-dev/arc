@@ -74,6 +74,8 @@ describe("the arc's basics in a harness's hand-over", () => {
     const brief = (await harnessSessionBrief({ sessionKey: SESSION, starterSessionKey: STARTER, connected: true })) ?? "";
 
     expect(brief).toMatch(/\*\*A workspace file\*\*[^\n]*`workspace_read_file`[^\n]*never from disk/);
+    // A bare `ws:<id>` also tags flow and provider rows: the line names the file rows it means.
+    expect(brief).toContain("`ws:<id> <path>` row");
     expect(brief).toContain("a disk path in a search result is the gateway's");
   });
 
