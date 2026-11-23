@@ -36,7 +36,10 @@ export const ACP_SESSION_ACTIONS: ReadonlySet<AcpAction> = new Set<AcpAction>([
 ]);
 
 /** The refusal for a sender without operator.admin, or null when the action may go on to resolve its session. */
-export function acpSessionActionScopeBlock(params: HandleCommandsParams, action: AcpAction): CommandHandlerResult | null {
+export function acpSessionActionScopeBlock(
+  params: HandleCommandsParams,
+  action: AcpAction,
+): CommandHandlerResult | null {
   return requireGatewayClientScope(params, {
     label: `/acp ${action}`,
     allowedScopes: ["operator.admin"],
