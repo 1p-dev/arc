@@ -83,6 +83,27 @@ afterEach(() => {
 });
 
 describe("Sign in with GitHub on the GitHub Copilot card", () => {
+  // Operator, 2026-11-23: the sign-in was tucked under the token form and hard to find. It leads now, as in VS Code,
+  // JetBrains and GitHub's CLI, and the token waits behind "Use a token instead".
+  it("leads with Sign in with GitHub and folds the token form under Use a token instead", async () => {
+    gatewayAnswers([{ ok: true, payload: { status: "pending" } }]);
+    renderCopilot();
+
+    const signIn = await screen.findByRole("button", { name: "Sign in with GitHub" });
+    const fallback = screen.getByRole("button", { name: "Use a token instead" });
+    // The sign-in comes first in reading order, and no token field shows until asked for.
+    expect(signIn.compareDocumentPosition(fallback) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(fallback).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("GitHub token")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save token" })).toBeNull();
+
+    fireEvent.click(fallback);
+    expect(fallback).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(fallback.getAttribute("aria-controls") ?? "")).not.toBeNull();
+    expect(screen.getByLabelText("GitHub token")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save token" })).toBeDisabled();
+  });
+
   it("starts nothing before the press, and the press waits for the data terms", async () => {
     gatewayAnswers([{ ok: true, payload: { status: "pending" } }]);
     renderCopilot();
