@@ -131,6 +131,20 @@ describe("teammate's headline", () => {
     expect(deliverSessionInput).not.toHaveBeenCalled();
   });
 
+  it("a hostile headline on start is refused before anything is opened or delivered", async () => {
+    const { gateway, execute, deliverSessionInput } = harness();
+    const result = await execute({
+      action: "start",
+      agentId: "researcher",
+      title: "Working on UI",
+      message: "hi",
+      headline: "a\u0007b",
+    });
+    expect(result.details).toMatchObject({ status: "error", error: expect.stringMatching(/^headline /) });
+    expect(gateway).not.toHaveBeenCalled();
+    expect(deliverSessionInput).not.toHaveBeenCalled();
+  });
+
   it("send still refuses a title", async () => {
     const { execute } = harness();
     const result = await execute({

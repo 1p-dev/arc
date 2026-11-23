@@ -208,6 +208,12 @@ function namesHarnessAgent(agentId: unknown): HarnessAgentReading {
   return typeof agentId === "string" && agentId.trim() !== "" ? readHarnessAgentForRefusal(agentId.trim()) : "ordinary";
 }
 
+/** The answer's warnings as one, or nothing when there are none. */
+function warningOf(...warnings: unknown[]): { warning?: string } {
+  const lines = warnings.filter((line): line is string => typeof line === "string" && line !== "");
+  return lines.length > 0 ? { warning: lines.join(" ") } : {};
+}
+
 export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentTool {
   const executeAction = createAgentChatRuntime(options);
   return {
@@ -382,8 +388,9 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         ...(details.timersPassed !== undefined ? { timersPassed: details.timersPassed } : {}),
         // action=start: the 64 KB warning on what it pinned, and a toolset's tools left out.
         ...(details.pins !== undefined ? { pins: details.pins } : {}),
-        // action=start on a model outside routing the manager's brief names: it may bill per use.
-        ...(warning && details.status === "accepted" ? { warning } : {}),
+        // action=start on a model outside routing the manager's brief names: it may bill per use; and a headline
+        // cut to fit (`team-chat/runtime.ts`).
+        ...warningOf(warning && details.status === "accepted" ? warning : undefined, details.warning),
       };
       const teamChatMessages = Array.isArray(details.teamChatMessages) ? details.teamChatMessages : [];
       return textResult(JSON.stringify(payload, null, 2), {

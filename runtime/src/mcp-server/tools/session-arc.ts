@@ -7,6 +7,7 @@ import {
   JournalInput,
 } from "../../agents/tools/journal-tool.js";
 import { createLockTool, LOCK_TOOL_NAME, LockInput } from "../../agents/tools/lock-tool.js";
+import { JOURNAL_CHOICE_LIMITS } from "../../journal/choices.js";
 import type { McpSessionToolDefinition } from "../tool-definition.js";
 import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
 
@@ -44,6 +45,27 @@ const LOCK_DESCRIPTION =
   "Give a reason and the shortest ttl_minutes that covers the job, and release the moment the work is done. " +
   "When a lock you wait for is yours, when your claim times out, or when your wait_minutes run out, Player One tells you in a prompt tagged as its system notice, after your current turn ends, so do not poll: end your turn, or carry on with other work, and act on the notice when it comes.";
 
+/** A waiting entry's options, one string field each while they are masked: the mask reads strings only. */
+const OPTION_KEYS = Array.from({ length: JOURNAL_CHOICE_LIMITS.options }, (_, index) => `__option${index}`);
+
+function withOptionsFlat(args: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(args.options) || args.options.length > OPTION_KEYS.length) {
+    // Absent, or refused by the tool as it stands.
+    return args;
+  }
+  const { options, ...rest } = args;
+  return { ...rest, ...Object.fromEntries(options.map((option, index) => [OPTION_KEYS[index], option])) };
+}
+
+function withOptionsListed(args: Record<string, unknown>): Record<string, unknown> {
+  const present = OPTION_KEYS.filter((key) => key in args);
+  if (present.length === 0) {
+    return args;
+  }
+  const rest = Object.fromEntries(Object.entries(args).filter(([key]) => !OPTION_KEYS.includes(key)));
+  return { ...rest, options: present.map((key) => args[key]) };
+}
+
 export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
   name: JOURNAL_TOOL_NAME,
   description: JOURNAL_TOOL_DESCRIPTION,
@@ -53,8 +75,15 @@ export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
     actor.requireStanding(STANDING_REFUSAL);
     // No call id: an MCP call is not replayed, so each write is written. Its note is read by other sessions and their
     // models, so it is masked of the stored secrets the harness may have read (security re-read of lane J, G3).
-    const masked = await scrubHarnessArgsFor(actor.sessionKey, args, ["note", "headline", "arc"]);
-    return await answerOf(() => createJournalTool({ sessionKey: actor.sessionKey }).execute("", masked));
+    const masked = await scrubHarnessArgsFor(actor.sessionKey, withOptionsFlat(args), [
+      "note",
+      "headline",
+      "arc",
+      "recommendation",
+      "default",
+      ...OPTION_KEYS,
+    ]);
+    return await answerOf(() => createJournalTool({ sessionKey: actor.sessionKey }).execute("", withOptionsListed(masked)));
   },
 };
 

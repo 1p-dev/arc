@@ -112,6 +112,28 @@ async function call(tool: typeof SESSION_JOURNAL_TOOL, args: Record<string, unkn
 }
 
 describe("a harness session's journal on the MCP", () => {
+  it("writes a headline and a waiting entry's choices, which come back in the order given", async () => {
+    const written = await call(SESSION_JOURNAL_TOOL, {
+      action: "write",
+      kind: "status",
+      scale: "task",
+      urgency: "major",
+      status: "waiting",
+      note: "Ready to merge",
+      headline: "Waits on the operator: merge",
+      options: ["Merge", "Hold", "Close"],
+      recommendation: "Hold",
+    });
+    expect(written.isError, JSON.stringify(written)).toBeFalsy();
+    const read = await call(SESSION_JOURNAL_TOOL, { action: "read", scope: "tree" });
+    const entries = (read.structuredContent as { entries: Array<Record<string, unknown>> }).entries;
+    expect(entries[0]).toMatchObject({
+      headline: "Waits on the operator: merge",
+      options: ["Merge", "Hold", "Close"],
+      recommendation: "Hold",
+    });
+  });
+
   it("writes as the harness's own session, stamped with its manager and its division, and reads it back", async () => {
     const written = await call(SESSION_JOURNAL_TOOL, {
       action: "write",

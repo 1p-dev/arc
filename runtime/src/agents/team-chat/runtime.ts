@@ -221,6 +221,16 @@ export function createAgentChatRuntime(
     if (!TEAM_CHAT_ACTIONS.has(action)) {
       return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
     }
+    // The org view's line for a message, held as a journal entry's is (`journal/headline-field.ts`), and
+    // checked before any thread is opened, so a refused one leaves nothing behind. Carried on a local start
+    // or send; a post, or a send to another instance, checks it and does not carry it yet.
+    const headline = parseHeadlineField(
+      action === "start" || action === "send" || action === "post" ? args.headline : undefined,
+      JOURNAL_LIMITS.noteInputChars,
+    );
+    if (!headline.ok) {
+      return jsonResult({ status: "error", error: headline.message });
+    }
     // The turn's own chain, or further when a teammate message reached the turn since it started (a steer into a
     // busy agent, a harness's turn): the loop limit counts the exchange, not the turn (`team-chat-turn-chain.ts`).
     const parentChain = teamChatTurnChain(
@@ -514,11 +524,6 @@ export function createAgentChatRuntime(
     }
     const jobId = typeof args.jobId === "string" ? args.jobId.trim() || undefined : undefined;
     const taskId = typeof args.taskId === "string" ? args.taskId.trim() || undefined : undefined;
-    // The org view's line for this message, held as a journal entry's is (`journal/headline-field.ts`).
-    const headline = parseHeadlineField(args.headline, JOURNAL_LIMITS.noteInputChars);
-    if (!headline.ok) {
-      return jsonResult({ status: "error", error: headline.message });
-    }
     if (action !== "start") {
       for (const key of [
         "model",

@@ -77,7 +77,8 @@ export function normalizeHeadline(raw: string): NormalizedHeadline {
   if (headlineLength(line) <= HEADLINE_MAX_CHARS) {
     return { headline: line, cut: false };
   }
-  return { headline: cutToFit(line, HEADLINE_MAX_CHARS).trimEnd(), cut: true };
+  // A first grapheme longer than the limit on its own (a letter under dozens of marks) leaves nothing.
+  return { headline: cutToFit(line, HEADLINE_MAX_CHARS).trimEnd() || null, cut: true };
 }
 
 /** Where the first sentence of `line` ends: after a full stop, question or exclamation mark followed by a space. */

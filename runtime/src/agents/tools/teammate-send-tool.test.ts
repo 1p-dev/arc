@@ -148,6 +148,17 @@ describe("a send through teammate_send", () => {
     expect(withoutIds(viaSendOnly.result)).toEqual(withoutIds(viaTeammate.result));
   });
 
+  it("carries a headline as teammate does, and says when it was cut", async () => {
+    const args = { sessionKey: TARGET, message: "Done.", headline: "h".repeat(70) };
+    const viaTeammate = await sendThrough(createTeammateTool(options), { action: "send", ...args });
+    const viaSendOnly = await sendThrough(createTeammateSendTool(options), args);
+    for (const sent of [viaTeammate, viaSendOnly]) {
+      const record = sent.delivery.input.kind === "user" ? sent.delivery.input.teamChat?.record : undefined;
+      expect(record?.headline).toBe("h".repeat(60));
+      expect(sent.result).toMatchObject({ warning: expect.stringMatching(/headline/) });
+    }
+  });
+
   it("spends the causal chain as teammate does: the limit refuses it with no hop left", async () => {
     const atLimit = { ...options, teamChatChain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS } };
     const args = { sessionKey: TARGET, message: "One more" };

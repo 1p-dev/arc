@@ -57,6 +57,8 @@ describe("a journal write's headline", () => {
     ["headline", { headline: `ok\u001b[31m${MARKER}` }],
     ["headline", { headline: `ok\u009b${MARKER}` }],
     ["headline", { headline: `${MARKER}${"x".repeat(JOURNAL_LIMITS.noteInputChars)}` }],
+    // Past the cut: refused all the same, not cut away.
+    ["headline", { headline: `${"a".repeat(65)}\u0007${MARKER}` }],
   ])("a hostile %s is refused by name without repeating the value", (field, overrides) => {
     const parsed = write(overrides);
     expect(parsed).toMatchObject({ ok: false, field });

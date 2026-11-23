@@ -12,6 +12,9 @@ type Parsed<T> = { ok: true; value: T } | Refusal;
 
 const refuse = (field: string, message: string): Refusal => ({ ok: false, field, message });
 
+/** Tab, line feed, vertical tab, form feed, carriage return and NEL: folded to a space (`shared/headline.ts`). */
+const FOLDED: ReadonlySet<number> = new Set([0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x85]);
+
 /**
  * A headline is free text another agent or the operator reads, so it is held
  * as a note is: bounded before anything copies it, masked whole before it is
@@ -32,10 +35,11 @@ export function parseHeadlineField(
   if (raw.length > maxInputChars) {
     return refuse("headline", `headline is longer than ${maxInputChars} characters: a headline is a few words.`);
   }
-  const normalized = normalizeHeadline(redactSensitiveText(raw));
-  if (normalized.headline !== null && hasJournalControlCharacter(normalized.headline)) {
+  // Checked on the whole of it, before the cut, so one past the limit is refused too; whitespace is folded, not refused.
+  if (hasJournalControlCharacter(raw, FOLDED)) {
     return refuse("headline", "headline contains a control character.");
   }
+  const normalized = normalizeHeadline(redactSensitiveText(raw));
   return {
     ok: true,
     value: {
