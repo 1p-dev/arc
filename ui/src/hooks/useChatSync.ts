@@ -5992,6 +5992,10 @@ export function useChatSync(
           content: [],
           createdAt: new Date(),
         });
+        // The new generation discards the ended run's own repair, which may be
+        // what brings its durable reply (a push can be dropped). Ask again
+        // under this generation, so the reply the overlay stood for still lands.
+        void syncTranscriptDelta("session-queued-after-end");
         chatDebug.log("state", "session-event-queued", { sessionKey, runId: evt.runId },
           `gen=${streamGenRef.current}`);
       }
