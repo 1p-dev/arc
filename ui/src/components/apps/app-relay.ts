@@ -1,5 +1,6 @@
 import type { ResponseFrame } from "@/gateway/types";
-import { APP_HOST_ERRORS, type AppPortMessage, type AppPortRequest } from "./app-frame-protocol";
+import { APP_HOST_ERRORS, APP_PORT_KINDS, type AppPortMessage, type AppPortRequest } from "./app-frame-protocol";
+import { readAppOpenChat } from "./app-open-chat";
 
 /**
  * The relay between an app's port and the app's own gateway connection, the one way the frame reaches the gateway.
@@ -11,7 +12,8 @@ import { APP_HOST_ERRORS, type AppPortMessage, type AppPortRequest } from "./app
  * the app's own credential and scopes.
  *
  * Whatever arrives on the port is the app's, so it is read here once: a malformed request is answered, or dropped
- * when it has no id to answer.
+ * when it has no id to answer. An ask to open a chat (`{ t: "open", chat }`) never reaches the gateway: it goes to
+ * `onOpenChat` when `app-open-chat.ts` reads it as one, and is dropped otherwise, unanswered either way.
  */
 
 export type PortLike = {
@@ -61,7 +63,12 @@ export function readPortRequest(data: unknown): Read | null {
 
 export type AppRelay = { send: (message: AppPortMessage) => void; close: () => void };
 
-export function relayAppPort(port: PortLike, transport: AppTransport): AppRelay {
+export type AppRelayOptions = {
+  /** The page's answer to an app asking it to open a chat: the key is already read, and the page still decides. */
+  onOpenChat?: (sessionKey: string) => void;
+};
+
+export function relayAppPort(port: PortLike, transport: AppTransport, options: AppRelayOptions = {}): AppRelay {
   let closed = false;
   let inFlight = 0;
 
@@ -104,6 +111,11 @@ export function relayAppPort(port: PortLike, transport: AppTransport): AppRelay 
 
   port.onmessage = (event: MessageEvent) => {
     if (closed) return;
+    if ((event.data as { t?: unknown } | null)?.t === APP_PORT_KINDS.open) {
+      const sessionKey = readAppOpenChat(event.data);
+      if (sessionKey !== null) options.onOpenChat?.(sessionKey);
+      return;
+    }
     const read = readPortRequest(event.data);
     if (!read) return;
     if ("refuse" in read) {

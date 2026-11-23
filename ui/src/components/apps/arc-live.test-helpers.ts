@@ -37,6 +37,7 @@ export const ARC_LIVE_GLOBALS = [
   "ArcLiveLanes",
   "ArcLiveLists",
   "ArcLiveLayout",
+  "ArcLiveTabs",
   "PlayerOne",
 ] as const;
 

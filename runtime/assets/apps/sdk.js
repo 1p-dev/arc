@@ -6,6 +6,7 @@
  *   const res = await gw.request("arc.tree", { sessionKey });   // { ok, payload, error }, as the web UI's client
  *   const off = gw.on("arc.changed", (payload) => { ... });     // returns an unsubscribe
  *   gw.onStatus((status) => { ... });                            // "connecting" | "connected" | "disconnected"
+ *   gw.openChat(sessionKey);                                     // asks the page to open that chat; no answer
  *
  * The app runs in a sandboxed frame with an opaque origin and no network of its own. The page that frames it holds
  * the app's own gateway connection, made with a short-lived credential minted for this app; the frame never sees
@@ -15,7 +16,8 @@
  * runs this file against them):
  * - to the parent, once: { type: "player-one-app:ready", instanceId }
  * - from the parent, with one MessagePort: { type: "player-one-app:connected", instanceId }
- * - over the port, out: { t: "req", id, method, params }
+ * - over the port, out: { t: "req", id, method, params } | { t: "open", chat } (the page opens the chat only when it is
+ *   one the person may open, and answers nothing either way)
  * - over the port, in:  { t: "res", id, ok, payload, error } | { t: "evt", event, payload, seq } | { t: "status", status }
  */
 (function () {
@@ -114,6 +116,11 @@
         return function () {
           remove(statusListeners, fn);
         };
+      },
+      /** Ask the page to open a chat by its session key. Leaving for it closes this app. */
+      openChat: function (sessionKey) {
+        if (typeof sessionKey !== "string" || !sessionKey) return;
+        port.postMessage({ t: "open", chat: sessionKey });
       },
     });
   }

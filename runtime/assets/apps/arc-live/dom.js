@@ -41,6 +41,7 @@
     pause: "M10 15V9M14 15V9",
     chat: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
     arrow: "M12 19V5M5 12l7-7 7 7",
+    clock: "M12 7v5l3 2M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20",
   };
 
   function icon(name, size, stroke) {

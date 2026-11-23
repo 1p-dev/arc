@@ -3,6 +3,20 @@
  * document and cannot read the UI's stylesheet. `ui/src/components/apps/arc-live-tokens.test.ts` fails when a value here
  * drifts from the UI's. The frame follows the browser's color scheme; the frame protocol carries no theme yet.
  */
+
+/*
+ * Inter, the web UI's face, shipped with the app: the latin subset, every weight (100 to 900) in one variable file.
+ * The UI loads its Inter from Google Fonts, which this frame cannot reach (`font-src 'self' data:`), so the app carries
+ * its own copy, licensed under the SIL Open Font License (`inter-OFL.txt`, beside it).
+ */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("inter-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 :root {
   color-scheme: light;
   --background: 60 25% 98%;

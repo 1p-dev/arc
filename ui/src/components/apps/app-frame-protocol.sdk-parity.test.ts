@@ -40,6 +40,7 @@ type Gateway = {
   request: (method: string, params?: unknown) => Promise<{ ok: boolean; payload?: unknown; error?: unknown }>;
   on: (event: string, fn: (payload: unknown) => void) => () => void;
   onStatus: (fn: (status: string) => void) => () => void;
+  openChat: (sessionKey: unknown) => void;
   status: string;
 };
 
@@ -99,5 +100,15 @@ describe("the frame SDK speaks the page's frame protocol", () => {
       expect(sdk.parent.postMessage).not.toHaveBeenCalled();
       await expect(sdk.playerOne.connect()).rejects.toThrow(/not open as an app/);
     }
+  });
+
+  it("asks the page to open a chat in the page's own kind, and asks nothing for what is not a key", async () => {
+    const sdk = runSdk();
+    sdk.message({ source: sdk.parent, data: { type: APP_CONNECTED, instanceId: ID }, ports: [sdk.port] });
+    const gw = await sdk.playerOne.connect();
+    gw.openChat("agent:main:main");
+    gw.openChat("");
+    gw.openChat(42);
+    expect(sdk.port.postMessage.mock.calls).toEqual([[{ t: APP_PORT_KINDS.open, chat: "agent:main:main" }]]);
   });
 });

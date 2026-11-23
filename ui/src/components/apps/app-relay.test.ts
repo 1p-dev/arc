@@ -118,4 +118,37 @@ describe("the relay between an app's port and the app's own connection", () => {
     expect(request).not.toHaveBeenCalled();
     expect(port.sent).toEqual([]);
   });
+
+  it("hands an ask to open a chat to the page, never to the gateway, and answers it nothing", async () => {
+    const port = fakePort();
+    const request = vi.fn(async () => ok({}));
+    const onOpenChat = vi.fn();
+    relayAppPort(port, { request }, { onOpenChat });
+    port.deliver({ t: "open", chat: "agent:main:main" });
+    await flush();
+    expect(onOpenChat.mock.calls).toEqual([["agent:main:main"]]);
+    expect(request).not.toHaveBeenCalled();
+    expect(port.sent).toEqual([]);
+  });
+
+  it("drops a forged or hostile ask to open, unanswered, and keeps relaying requests after it", async () => {
+    const port = fakePort();
+    const request = vi.fn(async () => ok({ ok: true }));
+    const onOpenChat = vi.fn();
+    relayAppPort(port, { request }, { onOpenChat });
+    for (const data of [
+      { t: "open", chat: "/admin" },
+      { t: "open", chat: "agent:main:../../admin" },
+      { t: "open", chat: "agent:main" },
+      { t: "open", chat: "agent:main:main", method: "sessions.delete" },
+      { t: "open", id: "1", method: "chat.send" },
+    ]) {
+      port.deliver(data);
+    }
+    port.deliver({ t: "req", id: "2", method: "arc.tree", params: {} });
+    await flush();
+    expect(onOpenChat).not.toHaveBeenCalled();
+    expect(request.mock.calls).toEqual([["arc.tree", {}]]);
+    expect(port.sent).toEqual([{ t: "res", id: "2", ok: true, payload: { ok: true } }]);
+  });
 });

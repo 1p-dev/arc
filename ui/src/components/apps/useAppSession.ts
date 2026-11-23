@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { isAppName } from "@/lib/app-routes";
 import { createAppConnectionHost, type AppConnectionHost } from "./app-connection-host";
+import { catalogueChatLookup, createAppChatOpener } from "./app-open-chat";
 import { mintAppSession, type AppSession, type UiRequest } from "./app-session";
 import { getArcApp, type ArcAppView } from "./apps-registry-api";
 
@@ -18,7 +20,8 @@ export type AppSessionState =
  *
  * It starts once the page's own connection first comes up and is kept through a blip of it: the app's connection has
  * its own reconnect, and a session the runtime no longer knows ends the app with a reason. `reopen` mints a new
- * session and a new frame; leaving the page closes the app.
+ * session and a new frame; leaving the page closes the app. When the app asks to open a chat, the page opens it if the
+ * person's own chat catalogue has it (`app-open-chat.ts`), which leaves the page and so closes the app.
  */
 export function useAppSession(name: string): { state: AppSessionState; reopen: () => void } {
   const gateway = useGateway();
@@ -27,6 +30,12 @@ export function useAppSession(name: string): { state: AppSessionState; reopen: (
   if (status === "connected" && !everConnected) setEverConnected(true);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<AppSessionState>({ status: "loading" });
+  const navigate = useNavigate();
+  // The app's opener outlives renders: it reads the router's latest navigate, set after each render.
+  const navigateRef = useRef(navigate);
+  useEffect(() => {
+    navigateRef.current = navigate;
+  });
 
   useEffect(() => {
     if (!isAppName(name)) {
@@ -51,6 +60,12 @@ export function useAppSession(name: string): { state: AppSessionState; reopen: (
           onEnded: (message) => {
             if (!cancelled) setState({ status: "ended", app, message });
           },
+          onOpenChat: createAppChatOpener({
+            lookup: catalogueChatLookup(uiRequest),
+            navigate: (path) => {
+              if (!cancelled) navigateRef.current(path);
+            },
+          }),
         });
         setState({ status: "ready", app, session, host });
       } catch (error) {

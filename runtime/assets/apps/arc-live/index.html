@@ -18,8 +18,10 @@
         </div>
         <p id="notice" class="notice" role="status"></p>
       </header>
-      <div id="stage" class="cstage"></div>
-      <p id="truncated" class="quiet" hidden>The arc is larger than this page shows.</p>
+      <div id="panel-now">
+        <div id="stage" class="cstage"></div>
+        <p id="truncated" class="quiet" hidden>The arc is larger than this page shows.</p>
+      </div>
     </main>
     <!-- After the SDK the runtime puts in the head: deferred scripts run in document order, once parsing ends. -->
     <script src="dom.js" defer></script>
@@ -31,6 +33,7 @@
     <script src="lanes.js" defer></script>
     <script src="lists.js" defer></script>
     <script src="layout.js" defer></script>
+    <script src="tabs.js" defer></script>
     <script src="app.js" defer></script>
   </body>
 </html>

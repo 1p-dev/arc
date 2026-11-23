@@ -10,8 +10,9 @@
  * - The host accepts it only from its own frame's window, from origin `"null"`, naming the instance it minted, and
  *   only the first one for the load (`app-bridge-handshake.ts`). It answers `{ type: CONNECTED, instanceId }` and
  *   transfers one `MessagePort`.
- * - Over the port, frame to host: `{ t: "req", id, method, params }`. Host to frame: `{ t: "res", id, ok, payload,
- *   error }`, `{ t: "evt", event, payload, seq }` and `{ t: "status", status }`.
+ * - Over the port, frame to host: `{ t: "req", id, method, params }`, and `{ t: "open", chat }` to ask the page to open
+ *   a chat (`app-open-chat.ts` decides whether it does; nothing is answered). Host to frame: `{ t: "res", id, ok,
+ *   payload, error }`, `{ t: "evt", event, payload, seq }` and `{ t: "status", status }`.
  */
 
 export const APP_INSTANCE_META = "player-one-app-instance";
@@ -19,7 +20,7 @@ export const APP_SDK_FILE = "__sdk.js";
 export const APP_READY = "player-one-app:ready";
 export const APP_CONNECTED = "player-one-app:connected";
 
-export const APP_PORT_KINDS = { req: "req", res: "res", evt: "evt", status: "status" } as const;
+export const APP_PORT_KINDS = { req: "req", res: "res", evt: "evt", status: "status", open: "open" } as const;
 
 /** What the frame is told about the app's own connection. */
 export const APP_STATUSES = ["connecting", "connected", "disconnected"] as const;

@@ -90,6 +90,7 @@ function fakeGateway(opts: { waiting?: unknown[]; pages?: number; pageMinutes?: 
   return {
     request,
     journal,
+    openChat: vi.fn(),
     status: "connected",
     on: (event: string, fn: (payload: unknown) => void) => {
       (events[event] ??= []).push(fn);
@@ -235,6 +236,74 @@ describe("the live arc app", () => {
   });
 });
 
+describe("the way into a chat", () => {
+  it("opens the chat that waits from Needs you, and the chat that wrote a mark, through the SDK's ask to the page", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    const open = document.querySelector(".nd-card .ans button") as HTMLButtonElement;
+    expect(open.textContent).toBe("Open the chat");
+    // Its name says what it does; the note it belongs to describes it.
+    expect(document.getElementById(open.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Which logo?");
+    open.click();
+    (document.querySelector('.lane[data-lane="brand-4c2f9a1b"] .mk') as HTMLButtonElement).click();
+    (document.querySelector('.lane[data-lane=""] .mk') as HTMLButtonElement).click();
+    expect(gw.openChat.mock.calls).toEqual([[WORKER], [WORKER], [LEAD]]);
+  });
+});
+
+describe("the tab row", () => {
+  const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  const selected = () => tabs().find((tab) => tab.getAttribute("aria-selected") === "true");
+  const press = (key: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  const panelOf = (tab: HTMLElement) => document.getElementById(tab.getAttribute("aria-controls") ?? "") as HTMLElement;
+
+  it("opens on Now, with the pages to come beside it as one tab stop", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    expect(document.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe("Arc pages");
+    expect(tabs().map((tab) => tab.firstChild?.textContent)).toEqual(["Now", "Organization", "Activity", "Tasks", "Decisions", "Chats"]);
+    expect(selected()?.id).toBe("tab-now");
+    expect(tabs().map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
+    expect(panelOf(tabs()[0]).hidden).toBe(false);
+    expect(panelOf(tabs()[0]).contains(document.getElementById("stage"))).toBe(true);
+    expect(tabs().slice(1).every((tab) => panelOf(tab).hidden && panelOf(tab).getAttribute("aria-labelledby") === tab.id)).toBe(true);
+  });
+
+  it("shows each page to come as a calm Coming soon in its own tab, by arrow, Home and End as by pointer", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    tabs()[0].focus();
+    press("ArrowRight");
+    expect(document.activeElement?.id).toBe("tab-organization");
+    expect(selected()?.id).toBe("tab-organization");
+    const panel = panelOf(selected() as HTMLElement);
+    expect(panel.hidden).toBe(false);
+    expect(panel.querySelector("h2")?.textContent).toBe("Coming soon");
+    expect(panel.querySelector("p")?.textContent).toContain("every division and position");
+    expect((document.getElementById("panel-now") as HTMLElement).hidden).toBe(true);
+    press("End");
+    expect(selected()?.id).toBe("tab-chats");
+    press("ArrowRight");
+    expect(selected()?.id).toBe("tab-now");
+    press("ArrowLeft");
+    expect(selected()?.id).toBe("tab-chats");
+    press("Home");
+    expect(selected()?.id).toBe("tab-now");
+    tabs()[4].click();
+    expect(selected()?.id).toBe("tab-decisions");
+    expect(tabs().map((tab) => tab.tabIndex)).toEqual([-1, -1, -1, -1, 0, -1]);
+  });
+
+  it("counts what runs, what waits on the operator (in red while anything does) and the arc's chats", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    const count = (id: string) => document.querySelector(`#${id} .count`) as HTMLElement;
+    expect([count("tab-tasks").textContent, count("tab-decisions").textContent, count("tab-chats").textContent]).toEqual(["2", "1", "2"]);
+    expect(count("tab-decisions").classList.contains("quiet")).toBe(false);
+    expect(count("tab-tasks").classList.contains("quiet")).toBe(true);
+  });
+});
+
 describe("the lanes on their own", () => {
   type LanesView = { el: HTMLElement; update: (view: unknown) => void; step: (now: number, snap: boolean) => void; measure: (now: number) => void };
 
@@ -246,7 +315,7 @@ describe("the lanes on their own", () => {
 
   it("keep a mark at its own time when the picture's origin moves on, hours later", () => {
     runArcLiveScripts(["dom.js", "model.js", "timeline.js", "popover.js", "lanes.js"]);
-    const lanes = (window as unknown as { ArcLiveLanes: { mount: () => LanesView } }).ArcLiveLanes.mount();
+    const lanes = (window as unknown as { ArcLiveLanes: { mount: (openChat: () => void) => LanesView } }).ArcLiveLanes.mount(() => {});
     document.body.appendChild(lanes.el);
     lanes.measure(NOW);
     const lane = { id: "", name: "Management chat", depth: 0, gap: false, running: [], waits: 0 };

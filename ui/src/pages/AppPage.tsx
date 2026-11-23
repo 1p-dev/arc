@@ -27,7 +27,8 @@ const APP_PAGE_ASSIST_DEF = defineAssist({
   summary:
     "An Arc app opened as a page from the menu: a small web app shown in a sandboxed frame. Arc's own apps reach " +
     "Arc as the operator through a short-lived session of their own, never the browser's sign-in, and close when " +
-    "the page is left. The live arc app shows an arc's tree of chats and what waits in it, updating as the arc runs.",
+    "the page is left. The live arc app shows an arc as it runs: what waits on the operator, its divisions as lanes " +
+    "over the last half hour, what runs and the journal, and opens the chat behind an item when asked.",
   skills: ["ui-apps"],
   panel: { title: "Apps", placeholder: "Ask about this app…" },
   prompts: [{ id: "what-is-this-app", label: "What does this app show?", prompt: "What does this app show, and where does it get it from?" }],

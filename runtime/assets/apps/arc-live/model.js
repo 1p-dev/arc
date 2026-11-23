@@ -109,6 +109,7 @@
         var lane = laneOf(index, item.sessionKey, item.divisionId);
         return {
           id: item.id,
+          sessionKey: item.sessionKey,
           kind: item.status === "blocked" ? "block" : "question",
           note: item.note,
           who: nameOf(index.sessions.get(item.sessionKey), { who: item.label }),

@@ -1,9 +1,12 @@
 /*
  * The live arc, Pulse: one arc's divisions as lanes with time flowing through them, what waits on the operator, what
- * runs, and the journal as it is written. It reads `arc.tree`, `arc.waiting` and `journal.query` (the arc's whole tree,
- * superseded entries and the runtime's own start and finish rows included), and reads again when the arc changes
- * (`arc.changed`). The arc is the one the page was opened with (`?chat=<sessionKey>`, any chat in it), else the one that
- * wrote to the journal last; the others that wrote recently are offered as a choice (`reads.js`).
+ * runs, and the journal as it is written, as the Now tab of a row of the arc's pages (`tabs.js`). Needs you and the
+ * marks open their chat through the SDK's `openChat`, which the page checks before it leaves for it.
+ *
+ * It reads `arc.tree`, `arc.waiting` and `journal.query` (the arc's whole tree, superseded entries and the runtime's own
+ * start and finish rows included), and reads again when the arc changes (`arc.changed`). The arc is the one the page
+ * was opened with (`?chat=<sessionKey>`, any chat in it), else the one that wrote to the journal last; the others that
+ * wrote recently are offered as a choice (`reads.js`).
  *
  * It reaches Arc only through the SDK (`PlayerOne.connect()`), as the operator, on the app's own connection.
  */
@@ -22,18 +25,28 @@
   var byId = function (id) {
     return document.getElementById(id);
   };
-  var needs = window.ArcLiveNeeds.mount();
-  var lanes = window.ArcLiveLanes.mount();
+  var gw = null;
+  /** Ask the page to open a chat; the page opens it only when it is one the person may open. */
+  var openChat = function (sessionKey) {
+    if (gw && sessionKey) gw.openChat(sessionKey);
+  };
+  var needs = window.ArcLiveNeeds.mount(openChat);
+  var lanes = window.ArcLiveLanes.mount(openChat);
   var running = window.ArcLiveLists.mountRunning();
   var feed = window.ArcLiveLists.mountFeed();
   var latest = window.ArcLiveLists.mountLatest();
   var stage = byId("stage");
   var layout = window.ArcLiveLayout.mount(stage, { needs: needs.el, lanes: lanes.el, running: running.el, feed: feed.el, latest: latest.el });
   layout.apply(stage.clientWidth);
+  var tabs = window.ArcLiveTabs.mount(byId("panel-now"), function (id) {
+    if (id === "now") lanes.measure(Date.now());
+    checkJump();
+  });
+  document.querySelector(".c-top").after(tabs.el);
+  byId("panel-now").after.apply(byId("panel-now"), tabs.soonPanels);
   var jump = dom.h("button", { type: "button", class: "jump", hidden: true }, dom.icon("arrow", 14), "Needs you", dom.h("span", { class: "count tnum" }));
   document.body.appendChild(jump);
 
-  var gw = null;
   var chat = null;
   var rootKey = null;
   var choiceList = [];
@@ -76,10 +89,13 @@
     }));
     var top = tree.sessions[0];
     byId("arc-title").textContent = model.nameOf(top);
-    needs.update(model.needsOf(tree, items), read.waiting.truncated, now, now);
+    var waits = model.needsOf(tree, items);
+    needs.update(waits, read.waiting.truncated, now, now);
     var picture = timeline.timelineOf({ tree: tree, waitingItems: items, entries: read.entries, from: now - (timeline.WINDOW_MIN + 5) * MINUTE, now: now });
     lanes.update({ lanes: model.lanesOf(tree, items), marks: picture.marks, threads: picture.threads, fresh: fresh, now: now });
-    running.update(model.runningOf(tree, read.entries), RUNNING_LENGTH);
+    var inFlight = model.runningOf(tree, read.entries);
+    running.update(inFlight, RUNNING_LENGTH);
+    tabs.counts({ tasks: inFlight.length, decisions: waits.length, chats: tree.sessions.length });
     feed.update(model.feedOf(tree, read.entries, FEED_LENGTH));
     latest.update(model.latestChatsOf(tree, 4));
     byId("truncated").hidden = !tree.truncated;
@@ -174,7 +190,7 @@
     jump.querySelector(".count").textContent = String(open);
     jump.setAttribute("aria-label", "Back to Needs you, " + open + " waiting");
     var away = needs.el.getBoundingClientRect().bottom < 0;
-    jump.hidden = layout.mode() !== "one" || !open || !away;
+    jump.hidden = tabs.current() !== "now" || layout.mode() !== "one" || !open || !away;
   }
 
   jump.addEventListener("click", function () {

@@ -25,6 +25,8 @@ export type AppHostOptions = {
   /** The page's own connection, for `apps.session.renew` and nothing else. */
   uiRequest: UiRequest;
   onEnded: (reason: string) => void;
+  /** The app asked to open a chat (`app-open-chat.ts`): the page checks it and navigates, or does nothing. */
+  onOpenChat?: (sessionKey: string) => void;
   openSocket?: (options: AppSocketOptions) => AppSocket;
   now?: () => number;
 };
@@ -99,7 +101,7 @@ export function createAppConnectionHost(options: AppHostOptions): AppConnectionH
         return;
       }
       portTaken = true;
-      relay = relayAppPort(port, socket);
+      relay = relayAppPort(port, socket, { onOpenChat: options.onOpenChat });
       relay.send({ t: "status", status: socket.status });
     },
     dispose() {
