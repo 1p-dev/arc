@@ -269,7 +269,7 @@ describe("arc skill routes", () => {
       pins(
         "skill-data/arc-common",
         "Journal it as a notable `waiting` event with its id as the task id, and close it with a `completed` one.",
-        "**A change from above says only what changed.** Hold your own work against it.",
+        "when it or the operator's word changes you are told what changed: hold your work against that at once, since your pinned copy catches up only at your next compaction.",
       );
     });
 
@@ -361,9 +361,24 @@ describe("arc skill routes", () => {
         "skill-data/arc-manager",
         "**A blurb you cannot settle goes up as it is:** it arrived finished, so add at most your own view and its urgency in a line, never a rewrite and no decision in passing.",
         "**What still waits below you is one journal read** for `waiting`: each task's latest entry.",
-        "Send down only what it changes, by message, to those it touches.",
+        "Send down only what it changes, by message in the same turn, to the live sessions it touches.",
         "**A decision is filed at the level it was made, and sent only to the divisions it touches.**",
       );
+    });
+
+    // Review of 23 Nov 2026: the operator's rules reached no session, since a changed word file was told to nobody
+    // and a pinned copy refreshes only at compaction; decisions sat in one list nobody read; pins and models drifted.
+    it("sends a changed word file down at once, puts each decision where its readers are, and checks pins and model", () => {
+      pins(
+        "skill-data/arc-manager",
+        "A changed word file of the operator's goes the same way, with the time, from the management chat to every live manager.",
+        "After the start you add or remove none of a session's pins, but swap one you set for its replacement when the file moves or the session asks.",
+        "It puts each decision of the operator's, in the same turn, where its readers meet it: a word file if it binds a role, else the manager of the division it binds, to file. A list of decisions it keeps only says where each went.",
+        '- [ ] Your model and pins against the model plan and the "Pinned" line above, a difference told to the session above',
+      );
+      pins("skill-data/arc-review", "- [ ] Each live manager's model and pins, against the model plan and `arc-manager`'s start checklist");
+      pins("skill-data/arc-record", "each repo's one clone, which every pin points into");
+      pins(HARNESS, "each file it links read in full, and again when your manager says one changed");
     });
 
     // Protocol tests: a worker was stood down before the start that was to replace its manager had failed.
@@ -462,7 +477,7 @@ describe("arc skill routes", () => {
         "skill-data/arc-record-keeper",
         "This skill stands alone: you do not carry `arc-common`,",
         "**You answer to the division's manager,** the session that started you.",
-        "**Never in an arc-repo:** local paths, secrets, the journal, the operator's word files and anything from `work/` (`arc-record`).",
+        "**Never in an arc-repo:** local paths, secrets, the journal, the operator's word files and anything from `work/` (`arc-record`), such as a session's note, which you report to your manager to move and never file.",
         "**Secrets stay in the Vault:** write the reference, never the value, since the record keeps its history.",
         "**A halt stands until your manager, or the operator, messages you.**",
       );
