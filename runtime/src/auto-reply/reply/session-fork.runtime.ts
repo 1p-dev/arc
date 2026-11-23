@@ -5,6 +5,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { resolveSessionFilePath } from "../../config/sessions/paths.js";
 import { createSessionTranscriptHeader } from "../../config/sessions/transcript-header.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { refuseTranscriptLink } from "../../sessions/transcript-file.js";
 
 export function forkSessionFromParentRuntime(params: {
   parentEntry: SessionEntry;
@@ -19,6 +20,7 @@ export function forkSessionFromParentRuntime(params: {
     return null;
   }
   try {
+    refuseTranscriptLink(parentSessionFile);
     const manager = SessionManager.open(parentSessionFile);
     const leafId = manager.getLeafId();
     if (leafId) {

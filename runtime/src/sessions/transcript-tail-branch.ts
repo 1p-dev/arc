@@ -1,6 +1,7 @@
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, fstatSync, readSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { openTranscriptSync } from "./transcript-file.js";
 
 /**
  * The last N entries of a session transcript's active branch, read from the end
@@ -259,7 +260,7 @@ export function readTranscriptTailBranch(params: {
   const transcriptPath = resolvePath(params.transcriptPath);
   let fd: number | undefined;
   try {
-    fd = openSync(transcriptPath, "r");
+    fd = openTranscriptSync(transcriptPath);
     const size = Number(fstatSync(fd, { bigint: true }).size);
     if (size === 0) {
       return { refused: "empty_transcript_file" };

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseSessionArchiveTimestamp, parseUsageCountedSessionIdFromFileName } from "../config/sessions/artifacts.js";
+import { openTranscriptSync } from "../sessions/transcript-file.js";
 import { dropIndex } from "./chat-history-index.js";
 import { resolveSessionTranscriptCandidates, restoreExactDeletedSessionTranscript } from "./session-utils.fs.js";
 
@@ -357,7 +358,7 @@ function readTranscriptHeader(
 ): HeaderReadResult {
   let descriptor: number | undefined;
   try {
-    descriptor = fs.openSync(filePath, "r");
+    descriptor = openTranscriptSync(filePath);
     const buffer = Buffer.alloc(MAX_HEADER_BYTES);
     const bytesRead = fs.readSync(descriptor, buffer, 0, buffer.length, 0);
     const text = buffer.toString("utf8", 0, bytesRead);

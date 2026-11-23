@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { readTranscriptFile } from "../sessions/transcript-file.js";
 import { readTranscriptLinesOffLoop } from "../sessions/transcript-line-stream.js";
 
 type RepairReport = {
@@ -96,7 +97,7 @@ export async function repairSessionFileIfNeeded(params: {
     // scan: it is reached only after the streamed scan above found a malformed
     // line, it rewrites the file, and its output is byte for byte what it has
     // always been (93d0935e9).
-    content = await fs.readFile(sessionFile, "utf-8");
+    content = await readTranscriptFile(sessionFile);
   } catch (err) {
     const reason = `failed to read session file: ${err instanceof Error ? err.message : "unknown error"}`;
     params.warn?.(`session file repair skipped: ${reason} (${path.basename(sessionFile)})`);

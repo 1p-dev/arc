@@ -11,6 +11,7 @@ import type { GetReplyOptions, ReplyPayload } from "../auto-reply/types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions, type SessionEntry } from "../config/sessions.js";
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
+import { refuseTranscriptLink } from "../sessions/transcript-file.js";
 import { resolveSessionAuthProfileOverride } from "./auth-profiles/session-override.js";
 import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "./model-auth.js";
 import { ensurePlayerOneModelsJson } from "./models-config.js";
@@ -197,6 +198,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     throw new Error("No active session transcript.");
   }
 
+  refuseTranscriptLink(sessionFile);
   const sessionManager = SessionManager.open(sessionFile) as SessionManagerLike;
   const activeRunSnapshot = getActiveEmbeddedRunSnapshot(sessionId);
   let messages: Message[] = [];

@@ -58,6 +58,7 @@ import { projectSessionLineage } from "../../sessions/session-lineage-stamp.js";
 import { leadKeyOf, leadLinkOf } from "../../sessions/session-lineage.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
+import { openTranscriptSync } from "../../sessions/transcript-file.js";
 import { endSharesForDeletedChat } from "../../sharing/lifecycle.js";
 import { removeNeverRunChat } from "../../trash/never-run-chat.js";
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
@@ -470,7 +471,7 @@ function readTranscriptPlayerOneSessionVersion(transcriptPath: string | undefine
   }
   let fd: number | undefined;
   try {
-    fd = fs.openSync(transcriptPath, "r");
+    fd = openTranscriptSync(transcriptPath);
     const buffer = Buffer.alloc(16 * 1024);
     const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, 0);
     const text = buffer.toString("utf-8", 0, bytesRead);

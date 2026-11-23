@@ -1,6 +1,7 @@
 import { dirname, resolve as resolvePath } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { recordLoopHolder } from "../infra/loop-holders.js";
+import { refuseTranscriptLink } from "./transcript-file.js";
 import { readTranscriptLinesOffLoop } from "./transcript-line-stream.js";
 
 /**
@@ -179,6 +180,8 @@ export async function openSessionManagerOffLoop(
   const header = loaded.entries[0];
   const cwd = typeof header?.cwd === "string" ? header.cwd : process.cwd();
   const resolved = resolvePath(transcriptPath);
+  // pi keeps the path and appends to it; a link put there since the read is refused too (#169).
+  refuseTranscriptLink(resolved);
   const startedAt = Date.now();
   const manager = new (SessionManager as unknown as PiSessionManagerConstructor)(
     cwd,
@@ -199,6 +202,7 @@ function openSynchronously(
   reason: SessionManagerOpenFallbackReason,
 ): SessionManagerOpenResult {
   const startedAt = Date.now();
+  refuseTranscriptLink(transcriptPath);
   // turn-path: whole-read allowed because this IS the named fallback: every
   // uncertainty in the off-loop loader lands here, where the open is always
   // correct and only slow, and the reason it fell back is charged to a loop

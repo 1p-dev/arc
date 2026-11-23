@@ -48,8 +48,9 @@
  *                       map. The point-query helpers are
  *                       `resolveSessionEntryByKey` / `updateSessionStoreEntry`.
  *   whole-transcript    `readFile` / `readFileSync` (bare or through `fs.` /
- *                       `fs.promises.`) on an argument that names a transcript
- *                       or a session store.
+ *                       `fs.promises.`), or `readTranscriptFile` /
+ *                       `readTranscriptFileSync`, on an argument that names a
+ *                       transcript or a session store.
  *   sessions-readdir    `readdir` / `readdirSync` of a sessions directory.
  *   pi-whole-open       `SessionManager.open(...)`, which reads and parses the
  *                       whole transcript in its constructor. Incident 1.
@@ -261,7 +262,9 @@ const WHOLE_STORE_CALLS = new Set([
   "dbReadAllEntries",
 ]);
 
-const READ_FILE_CALLS = new Set(["readFile", "readFileSync"]);
+// `readTranscriptFile` / `readTranscriptFileSync` (sessions/transcript-file.ts) are the same whole read with the
+// transcript's own name not followed (#169): they stay in sight here.
+const READ_FILE_CALLS = new Set(["readFile", "readFileSync", "readTranscriptFile", "readTranscriptFileSync"]);
 const READ_DIR_CALLS = new Set(["readdir", "readdirSync"]);
 
 /**

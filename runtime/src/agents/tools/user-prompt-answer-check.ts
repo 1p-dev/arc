@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
+import { openTranscriptSync } from "../../sessions/transcript-file.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import {
   buildUserPromptUnverifiedNoteText,
@@ -71,7 +72,7 @@ export function readUserPromptStateFromTranscriptFile(
   const maxBytes = limits.maxBytes ?? USER_PROMPT_SCAN_MAX_BYTES;
   const chunkBytes = limits.chunkBytes ?? USER_PROMPT_SCAN_CHUNK_BYTES;
   const scan = createUserPromptStateScan(promptId);
-  const fd = fs.openSync(transcriptPath, "r");
+  const fd = openTranscriptSync(transcriptPath);
   try {
     let position = fs.fstatSync(fd).size;
     let consumed = 0;

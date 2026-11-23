@@ -12,7 +12,7 @@
  * the transcript rows have always shown.
  */
 
-import fs from "node:fs/promises";
+import { readTranscriptFile } from "./transcript-file.js";
 
 export type TranscriptMessage = {
   role: string;
@@ -53,7 +53,7 @@ export async function readTranscript(
 
   let content: string;
   try {
-    content = await fs.readFile(filePath, "utf-8");
+    content = await readTranscriptFile(filePath);
   } catch {
     return { entries: [], total: 0, fileBytes: 0 };
   }
@@ -202,7 +202,7 @@ export function mapTranscriptEntryForDebug(entry: TranscriptEntry, index: number
 export async function readSystemPrompt(filePath: string): Promise<string | null> {
   let content: string;
   try {
-    content = await fs.readFile(filePath, "utf-8");
+    content = await readTranscriptFile(filePath);
   } catch {
     return null;
   }

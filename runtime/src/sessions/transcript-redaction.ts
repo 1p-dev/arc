@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createWriteStream } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as readline from "node:readline";
 import { type KnownCredential, knownCredentials, redactionMarker } from "../infra/exec-output-redaction.js";
+import { createTranscriptReadStream } from "./transcript-file.js";
 import { invalidateSessionTranscriptMutation } from "./transcript-mutations.js";
 
 /**
@@ -120,7 +121,7 @@ async function scan(
     countsByName: {},
     searched: forms.map((form) => form.name),
   };
-  const input = createReadStream(file, { encoding: "utf-8" });
+  const input = createTranscriptReadStream(file, { encoding: "utf-8" });
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
   try {
     for await (const rawLine of rl) {

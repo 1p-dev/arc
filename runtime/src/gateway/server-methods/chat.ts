@@ -61,6 +61,7 @@ import { upgradeLegacySessionVersion } from "../../sessions/legacy-session-versi
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
+import { openTranscriptSync, refuseTranscriptLink } from "../../sessions/transcript-file.js";
 import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 import { stripInlineDirectiveTagsFromMessageForDisplay } from "../../utils/directive-tags.js";
 import {
@@ -358,6 +359,7 @@ async function rewriteChatSendUserTurnMediaPaths(params: {
   if (!("MediaPath" in mediaFields)) {
     return;
   }
+  refuseTranscriptLink(params.transcriptPath);
   const sessionManager = SessionManager.open(params.transcriptPath);
   const branch = sessionManager.getBranch();
   const target = [...branch].toReversed().find((entry) => {
@@ -704,7 +706,7 @@ function readSessionActivityTailMessages(
     }
     const start = Math.max(0, stat.size - SESSION_ACTIVITY_TAIL_BYTES);
     const length = stat.size - start;
-    const fd = fs.openSync(transcriptPath, "r");
+    const fd = openTranscriptSync(transcriptPath);
     try {
       const buffer = Buffer.alloc(length);
       fs.readSync(fd, buffer, 0, length, start);

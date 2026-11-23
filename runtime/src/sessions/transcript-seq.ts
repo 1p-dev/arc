@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
-import { open as openTranscriptHandle } from "node:fs/promises";
+import { closeSync, fstatSync, readFileSync, readSync, statSync } from "node:fs";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { openTranscript, openTranscriptSync } from "./transcript-file.js";
 import {
   getSessionTranscriptMutationCursor,
   invalidateSessionTranscriptMutation,
@@ -195,7 +195,7 @@ function verifyAppendedBytes(params: {
 }): string | undefined {
   let fd: number | undefined;
   try {
-    fd = openSync(params.path, "r");
+    fd = openTranscriptSync(params.path);
     const openedSnapshot = snapshotTranscriptFd(fd);
     if (!openedSnapshot || !snapshotsEqual(openedSnapshot, params.to)) {
       return undefined;
@@ -346,7 +346,7 @@ function readStableTranscriptSeed(
 ): { rawSeq: number; lastEntrySeq?: number; snapshot: TranscriptFileSnapshot } | undefined {
   let fd: number | undefined;
   try {
-    fd = openSync(transcriptPath, "r");
+    fd = openTranscriptSync(transcriptPath);
     persistedSeedFullScans += 1;
     const before = snapshotTranscriptFd(fd);
     if (!before) {
@@ -721,9 +721,9 @@ export async function seedSessionTranscriptSeqAsync(transcriptPath: string): Pro
   if (planTailTranscriptAppend(resolved)) {
     return true;
   }
-  let handle: Awaited<ReturnType<typeof openTranscriptHandle>> | undefined;
+  let handle: Awaited<ReturnType<typeof openTranscript>> | undefined;
   try {
-    handle = await openTranscriptHandle(resolved, "r");
+    handle = await openTranscript(resolved);
     const before = toTranscriptFileSnapshot(await handle.stat({ bigint: true }));
     if (!before) {
       return false;

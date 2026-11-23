@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { CompactionEntry, SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { refuseTranscriptLink } from "../../sessions/transcript-file.js";
 import { invalidateSessionTranscriptMutation } from "../../sessions/transcript-mutations.js";
 import { log } from "./logger.js";
 
@@ -59,6 +60,7 @@ export async function truncateSessionAfterCompaction(params: {
 
   let sm: SessionManager;
   try {
+    refuseTranscriptLink(sessionFile);
     sm = SessionManager.open(sessionFile);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);

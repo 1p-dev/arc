@@ -26,6 +26,7 @@ import { harnessSubagentSessionKey } from "../sessions/harness-subagent.js";
 import type { HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { refuseTranscriptLink } from "../sessions/transcript-file.js";
 import { applyUiResponseStampToUserMessage } from "../ui-cards/stamp.js";
 import { harnessTurnEndpointUsage } from "./acp-turn-endpoint-usage.js";
 import { harnessTurnSnapshots, type TurnSnapshot } from "./acp-turn-snapshots.js";
@@ -293,6 +294,7 @@ export class GuardedTranscriptAppender {
     const lock = await acquireSessionWriteLock({ sessionFile: this.sessionFile });
     try {
       if (fileSize(this.sessionFile) !== this.lastSize) {
+        refuseTranscriptLink(this.sessionFile);
         this.sessionManager = guardSessionManager(SessionManager.open(this.sessionFile), this.guardOpts);
       }
       write(this.sessionManager);
@@ -376,6 +378,7 @@ export async function openExternalTurnSessionManager(params: {
     .access(sessionFile)
     .then(() => true)
     .catch(() => false);
+  refuseTranscriptLink(sessionFile);
   const rawSessionManager = SessionManager.open(sessionFile);
   // Always guard, not only for team-chat turns: the guard wrapper fires the
   // before_message_write plugin hook, which is what feeds the chat catalog

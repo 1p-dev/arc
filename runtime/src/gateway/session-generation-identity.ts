@@ -12,6 +12,7 @@ import {
   resolveSessionFilePathOptions,
   SessionStore,
 } from "../config/sessions.js";
+import { openTranscriptSync, writeTranscriptHeaderSync } from "../sessions/transcript-file.js";
 
 const MAX_TRANSCRIPT_HEADER_BYTES = 64 * 1024;
 
@@ -120,7 +121,7 @@ export function verifySessionTranscriptIdentity(params: {
 }): { ok: true } | { ok: false; error: string } {
   let descriptor: number | undefined;
   try {
-    descriptor = fs.openSync(params.transcriptPath, "r");
+    descriptor = openTranscriptSync(params.transcriptPath);
     const buffer = Buffer.alloc(MAX_TRANSCRIPT_HEADER_BYTES);
     const bytesRead = fs.readSync(descriptor, buffer, 0, buffer.length, 0);
     const text = buffer.toString("utf8", 0, bytesRead);
@@ -157,19 +158,14 @@ export function ensureSessionTranscriptIdentityFile(
 ): { ok: true; created: boolean } | { ok: false; error: string } {
   let created = false;
   try {
-    const existingSize = fs.existsSync(identity.transcriptPath) ? fs.statSync(identity.transcriptPath).size : 0;
-    if (existingSize === 0) {
-      fs.mkdirSync(path.dirname(identity.transcriptPath), { recursive: true });
-      const header = createSessionTranscriptHeader({
-        sessionId: identity.sessionId,
-        playerOneSessionVersion: identity.playerOneSessionVersion,
-      });
-      fs.writeFileSync(identity.transcriptPath, `${JSON.stringify(header)}\n`, {
-        encoding: "utf-8",
-        mode: 0o600,
-      });
-      created = true;
-    }
+    fs.mkdirSync(path.dirname(identity.transcriptPath), { recursive: true });
+    const header = createSessionTranscriptHeader({
+      sessionId: identity.sessionId,
+      playerOneSessionVersion: identity.playerOneSessionVersion,
+    });
+    // A new or empty transcript takes the header; never through a link in its place, and never over another
+    // writer's (#169).
+    created = writeTranscriptHeaderSync(identity.transcriptPath, `${JSON.stringify(header)}\n`, { intoEmpty: true });
   } catch (error) {
     return {
       ok: false,

@@ -5,6 +5,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { APPENDED_WITHOUT_RUN_FIELD } from "../../sessions/appended-without-run.js";
 import { SCHEDULED_TASK_POST_FIELD } from "../../sessions/scheduled-task-post.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
+import { refuseTranscriptLink } from "../../sessions/transcript-file.js";
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../../sessions/transcript-seq.js";
 import { appendTranscriptEntryByTail, type TailAppendFallbackReason } from "../../sessions/transcript-tail-append.js";
 import { readTranscriptTailBranch, type TailBranchFallbackReason } from "../../sessions/transcript-tail-branch.js";
@@ -189,6 +190,7 @@ export function appendInjectedAssistantMessageToTranscript(params: {
   }
 
   try {
+    refuseTranscriptLink(params.transcriptPath);
     // turn-path: whole-read allowed because this IS the named fallback for the
     // bounded writer above: a transcript it refused (an older session version
     // pi would migrate, a file mid-write, a leaf it could not read) is one only
@@ -399,6 +401,7 @@ export function appendInjectedUserMessageToTranscript(params: {
   }
 
   try {
+    refuseTranscriptLink(params.transcriptPath);
     // turn-path: whole-read allowed because this IS the named fallback: the
     // bounded stamp reader or the bounded writer above refused this transcript
     // (an older session version pi would migrate, a file mid-write, a branch

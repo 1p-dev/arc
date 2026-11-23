@@ -52,6 +52,7 @@ import {
 } from "../../../chat-catalog/session-index.js";
 import { emitSessionIndexUpdated } from "../../../infra/domain-events/publishers.js";
 import { loadSessionStore, parseAgentIdFromKey } from "../../../sessions/session-files.js";
+import { openTranscriptSync } from "../../../sessions/transcript-file.js";
 
 const DEFAULT_MAX_FIXES = 200;
 const HARD_CEILING_MAX_FIXES = 5000;
@@ -96,7 +97,7 @@ function probeTranscript(
     if (!stat.isFile()) {
       return { state: "error", code: null, message: "Transcript path is not a regular file." };
     }
-    const fd = fs.openSync(pathname, "r");
+    const fd = openTranscriptSync(pathname);
     try {
       const buffer = Buffer.alloc(4096);
       const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, 0);
@@ -125,6 +126,9 @@ function probeTranscript(
     };
   }
 }
+
+/** Tests only: the transcript probe, so a link in a transcript's place can be shown refused (#169). */
+export const __testing = { probeTranscript };
 
 export function createSessionIndexRepairTool() {
   return {

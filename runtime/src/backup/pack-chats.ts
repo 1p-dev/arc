@@ -14,19 +14,8 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import {
-  closeSync,
-  createReadStream,
-  createWriteStream,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readSync,
-  rmSync,
-  statSync,
-} from "node:fs";
-import { open, stat } from "node:fs/promises";
+import { closeSync, createWriteStream, existsSync, lstatSync, mkdirSync, readSync, rmSync, statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../agents/policy/system-agents.js";
@@ -40,6 +29,7 @@ import { chatAttachmentArchivePath, resolveChatAttachmentPath } from "../session
 import type { ChatAttachmentManifestRef } from "../sessions/chat-attachment-manifest.js";
 import { extractAttachmentManifestFromText } from "../sessions/chat-attachment-manifest.js";
 import { sessionStorePathForAgent } from "../sessions/session-restore.js";
+import { createTranscriptReadStream, openTranscript, openTranscriptSync } from "../sessions/transcript-file.js";
 import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { depId } from "./manifest.js";
 import { leftOutAsSecret } from "./pack-files.js";
@@ -196,7 +186,7 @@ type TranscriptScan = {
  * that will be appended to the archive.
  */
 async function scanTranscript(params: { sourcePath: string; redactedCopyPath?: string }): Promise<TranscriptScan> {
-  const input = createReadStream(params.sourcePath, { encoding: "utf-8" });
+  const input = createTranscriptReadStream(params.sourcePath, { encoding: "utf-8" });
   const reader = createInterface({ input, crlfDelay: Infinity });
   const output = params.redactedCopyPath ? createWriteStream(params.redactedCopyPath, { encoding: "utf-8" }) : null;
   // A listener from the start: the stream's open fails asynchronously when its directory
@@ -289,7 +279,7 @@ const sizingScans = new Map<string, SizingScan>();
 
 async function tailDigest(sourcePath: string, readTo: number): Promise<string> {
   const start = Math.max(0, readTo - SIZING_TAIL_BYTES);
-  const handle = await open(sourcePath, "r");
+  const handle = await openTranscript(sourcePath);
   try {
     const buffer = Buffer.alloc(readTo - start);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
@@ -359,7 +349,7 @@ async function scanTranscriptForSizing(sourcePath: string): Promise<TranscriptSc
   // The pieces of the line still open at the end of the last chunk, joined once it ends.
   let pending: Buffer[] = [];
   let offset = readTo;
-  for await (const chunk of createReadStream(sourcePath, { start: readTo, highWaterMark: 1024 * 1024 })) {
+  for await (const chunk of createTranscriptReadStream(sourcePath, { start: readTo, highWaterMark: 1024 * 1024 })) {
     const bytes = chunk as Buffer;
     const chunkStart = offset;
     offset += bytes.length;
@@ -620,7 +610,7 @@ export const chatPacker: EntityPacker = {
 function readTranscriptHeaderFields(transcriptPath: string): ChatBundle["header"] {
   let handle: number | undefined;
   try {
-    handle = openSync(transcriptPath, "r");
+    handle = openTranscriptSync(transcriptPath);
     const buffer = Buffer.allocUnsafe(8192);
     const read = readSync(handle, buffer, 0, buffer.length, 0);
     const firstLine = buffer.subarray(0, read).toString("utf-8").split("\n", 1)[0];
