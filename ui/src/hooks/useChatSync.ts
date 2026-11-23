@@ -5418,7 +5418,11 @@ export function useChatSync(
       // finished reply below the interruption (T-50c00f0f7f3d).
       const lateFrameLane = p.stream === "assistant" ? "text" : p.stream === "thinking" ? "reasoning" : null;
       if (lateFrameLane && typeof p.data?.text === "string" && p.data.text) {
-        if (isLateFrameOfClosedMessage(closedStreamTextRef.current, { runId: p.runId, lane: lateFrameLane, value: p.data.text })) {
+        if (isLateFrameOfClosedMessage(
+          closedStreamTextRef.current,
+          { runId: p.runId, lane: lateFrameLane, value: p.data.text },
+          serverMessagesRef.current,
+        )) {
           chatDebug.log("state", "late-frame-of-closed-message", { sessionKey, runId: p.runId },
             `${p.stream} text(${p.data.text.length}) dropped after the split`);
           return;

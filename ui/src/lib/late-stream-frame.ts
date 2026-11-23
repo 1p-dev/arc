@@ -17,11 +17,32 @@ export interface ClosedStreamText {
   reasoning: string;
 }
 
+type DurableRow = { role?: string; content?: unknown };
+
+/**
+ * Only a frame whose whole text is already in a durable assistant row is dropped: the closed message's row lands
+ * before its held frame, while a new message's live text is not durable yet. This also keeps a new message that
+ * happens to start with the recorded text (which can be an earlier message's, when the closed one had none) drawn.
+ */
 export function isLateFrameOfClosedMessage(
   closed: ClosedStreamText | null,
   frame: { runId: string | undefined; lane: "text" | "reasoning"; value: string },
+  durableRows: readonly DurableRow[],
 ): boolean {
   if (!closed || frame.runId !== closed.runId) return false;
   const closedValue = frame.lane === "text" ? closed.text : closed.reasoning;
-  return closedValue.length > 0 && frame.value.startsWith(closedValue);
+  if (closedValue.length === 0 || !frame.value.startsWith(closedValue)) return false;
+  return durableRows.some((row) => row.role === "assistant" && durableLaneText(row.content, frame.lane).includes(frame.value));
+}
+
+function durableLaneText(content: unknown, lane: "text" | "reasoning"): string {
+  if (typeof content === "string") return lane === "text" ? content : "";
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((block: { type?: string; text?: unknown; thinking?: unknown }) => {
+      if (lane === "text" && block?.type === "text" && typeof block.text === "string") return block.text;
+      if (lane === "reasoning" && block?.type === "thinking" && typeof block.thinking === "string") return block.thinking;
+      return "";
+    })
+    .join("\n");
 }
