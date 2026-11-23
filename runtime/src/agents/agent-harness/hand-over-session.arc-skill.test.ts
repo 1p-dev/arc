@@ -52,11 +52,12 @@ describe("the arc's basics in a harness's hand-over", () => {
 
   it("carries the arc-harness skill and its notes, and names no file to read", async () => {
     skillResolves("A note the installation keeps on the skill.");
-    const brief = (await harnessSessionBrief({ sessionKey: SESSION, starterSessionKey: STARTER, connected: true })) ?? "";
+    const brief =
+      (await harnessSessionBrief({ sessionKey: SESSION, starterSessionKey: STARTER, connected: true })) ?? "";
 
     // The skill itself, without its frontmatter, and the notes attached to it.
     expect(brief).toContain("Only a few of your Arc tools are in your tool list");
-    expect(brief).not.toContain("description: \"Experimental");
+    expect(brief).not.toContain('description: "Experimental');
     expect(brief).toContain("A note the installation keeps on the skill.");
     // Nothing to read from a disk: neither the gateway's path nor an instruction to read one.
     expect(brief).not.toContain("skill-data/arc-harness");
@@ -71,7 +72,8 @@ describe("the arc's basics in a harness's hand-over", () => {
   // ran `cat` on the gateway's paths a search gave it. The skill it now receives says how a workspace file is read.
   it("tells the harness a workspace file is read with workspace_read_file, never from disk", async () => {
     skillResolves(null);
-    const brief = (await harnessSessionBrief({ sessionKey: SESSION, starterSessionKey: STARTER, connected: true })) ?? "";
+    const brief =
+      (await harnessSessionBrief({ sessionKey: SESSION, starterSessionKey: STARTER, connected: true })) ?? "";
 
     expect(brief).toMatch(/\*\*A workspace file\*\*[^\n]*`workspace_read_file`[^\n]*never from disk/);
     // A bare `ws:<id>` also tags flow and provider rows: the line names the file rows it means.
@@ -81,7 +83,8 @@ describe("the arc's basics in a harness's hand-over", () => {
 
   it("says what a harness outside an arc is told when the skill does not resolve, rather than point at nothing", async () => {
     vi.mocked(resolveSkillWithContext).mockResolvedValue(null);
-    const brief = (await harnessSessionBrief({ sessionKey: SESSION, starterSessionKey: STARTER, connected: true })) ?? "";
+    const brief =
+      (await harnessSessionBrief({ sessionKey: SESSION, starterSessionKey: STARTER, connected: true })) ?? "";
 
     expect(brief).not.toContain("arc-harness");
     expect(brief).toContain("manager_respond");
