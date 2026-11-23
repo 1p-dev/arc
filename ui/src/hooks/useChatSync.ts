@@ -3844,6 +3844,9 @@ export function useChatSync(
 
     const fetchSequence = historyFetchSequenceRef.current + 1;
     historyFetchSequenceRef.current = fetchSequence;
+    // Its place among the reads of the chat's settings, taken when it is sent:
+    // a settings read sent after it is newer and wins, whichever lands first.
+    const settingsGeneration = ++sessionSettingsReadSeqRef.current;
     // Snapshot the generation counter before the async fetch so we can
     // detect if a new sendMessage() fired while we were waiting.
     const genBefore = streamGenRef.current;
@@ -4005,11 +4008,12 @@ export function useChatSync(
         return msgs;
       }
 
-      // Update session-level model override from server, unless this read
+      // Update session-level model override from server, unless a settings
+      // read sent after this one has answered or is on its way, or this read
       // could not say what the settings are (see `settingsUnknown`) and the
       // settings on screen are this chat's own.
-      if (!result.settingsUnknown || settingsKeyRef.current !== key) {
-        sessionSettingsReadSeqRef.current += 1;
+      const settingsCurrent = settingsGeneration === sessionSettingsReadSeqRef.current;
+      if (settingsCurrent && (!result.settingsUnknown || settingsKeyRef.current !== key)) {
         if (settingsReReadTimerRef.current) clearTimeout(settingsReReadTimerRef.current);
         settingsReReadTimerRef.current = null;
         settingsKeyRef.current = result.settingsUnknown ? null : key;
@@ -4024,7 +4028,7 @@ export function useChatSync(
         setA2aRepliesAllowedUntil(result.a2aRepliesAllowedUntil);
         setSessionModelFallback(result.modelFallback);
       }
-      if (result.settingsUnknown) {
+      if (settingsCurrent && result.settingsUnknown) {
         // Read them once more shortly, so the picker shows the server's value
         // (an un-pin made meanwhile included). One re-read, not a loop: the
         // settings refresh never schedules another, and a read that applies
