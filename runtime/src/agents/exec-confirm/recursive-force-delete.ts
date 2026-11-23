@@ -100,10 +100,18 @@ function matchesRecursiveForceDelete(line: ConfirmLine): boolean {
   );
 }
 
-/** A segment's raw text as it reads in the blanked line, or as it is when the line does not hold it. */
+/**
+ * A segment's raw text as it reads in the blanked line. The parse records no
+ * offset for a segment, and its raw text drops backslash-newlines, so the place
+ * is taken only when the raw text occurs exactly once in the line; otherwise
+ * the segment is read as it is, unblanked (a missed clear, never a missed hold).
+ */
 function blankedRaw(command: string, text: string, raw: string): string {
   const at = command.indexOf(raw);
-  return at < 0 ? raw : text.slice(at, at + raw.length);
+  if (at < 0 || command.indexOf(raw, at + 1) >= 0) {
+    return raw;
+  }
+  return text.slice(at, at + raw.length);
 }
 
 /** A word with its quotes and escapes taken out, for judging flags and program names. */

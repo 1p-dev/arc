@@ -1,6 +1,7 @@
-import { INTERPRETER_PROGRAMS, isDynamicProgramWord, programNameOf } from "../../canon/exec-permission-modes.js";
+import { isDynamicProgramWord, programNameOf } from "../../canon/exec-permission-modes.js";
 import { bare, lexLine, type Piece } from "./line-pieces.js";
 import { ATTACHED_REDIRECT, BARE_REDIRECT, programPlaces } from "./program-places.js";
+import { isPythonDataBody } from "./python-data-body.js";
 
 /**
  * The parts of a line that are only data to the shell, blanked so that the
@@ -15,11 +16,12 @@ import { ATTACHED_REDIRECT, BARE_REDIRECT, programPlaces } from "./program-place
  * - A quoted argument of grep, egrep, fgrep or rg (without `--pre`): the
  *   pattern is matched, never run. The whole word must be one single-quoted
  *   string, or one double-quoted string with no `$`, backquote or backslash.
- * - The body of a here-document fed to an interpreter that is not a command
- *   shell (python, node, perl, ruby, php, lua and the like; not tclsh or
- *   pwsh, whose statements run programs), when the body holds none of the ways
- *   those languages run a command or call a function by a built name
- *   (`RUNS_A_COMMAND`), and, for an unquoted delimiter, no `$` or backquote.
+ * - The body of a here-document fed to python, when every statement in it
+ *   only binds literals or writes them (`isPythonDataBody`, an allow-list;
+ *   the review of #180 found standard-library routes to a command that a list
+ *   of ways to run one missed), and, for an unquoted delimiter, no `$`,
+ *   backquote or backslash-newline. No other language: node, perl, ruby, php
+ *   and lua bodies are read as code, as before.
  *
  * The line runs no other code when every other simple command runs only
  * programs that read, filter or print (`INERT_PROGRAMS`), none of them built
@@ -37,8 +39,6 @@ import { ATTACHED_REDIRECT, BARE_REDIRECT, programPlaces } from "./program-place
  */
 
 const GREP_PROGRAMS = new Set(["grep", "egrep", "fgrep", "rg"]);
-/** Interpreters whose statements are commands: their here-document is code to the end. */
-const COMMAND_INTERPRETERS = new Set(["tclsh", "pwsh", "powershell", "osascript"]);
 /**
  * The only programs another command on the line may run for its data to be
  * blanked: they read, filter or print, and run nothing they are handed. An
@@ -71,14 +71,6 @@ const INERT_PROGRAMS = new Set([
 ]);
 /** The inert programs' options that run a program: sort's compressor (any abbreviation getopt takes), ripgrep's preprocessor. */
 const OPTION_RUNS_A_PROGRAM: Readonly<Record<string, RegExp>> = { sort: /^--co/u, rg: /^--pre/u };
-/**
- * The ways the interpreters run a command or call a function by a built name,
- * pooled over the languages; any of them in a body keeps it code. This is a
- * reading for keeping a body, so it is wide on purpose (`system` also matches
- * `filesystem`).
- */
-const RUNS_A_COMMAND =
-  /system|exec|popen|pipe|spawn|subprocess|child_process|shell|passthru|proc_open|getoutput|eval|getattr|getter|caller|import_module|importlib|loadstring|dofile|assert|readpipe|qx|%x|open3|\bpty\b|\bvm\b|deno|bun\b|kernel|send|call|array_map|array_walk|vars\s*\(|globals|locals|chr\s*\(|fromcharcode|decode|unhexlify|reverse|\[::-1\]|do\s+script|['"]\s*(?:\+|\.\.?)\s*['"]|\[\s*['"]|function\s*\(|__\w+__|`|\$\(|\]\s*\(|\$\w+\s*\(|&\s*[{$]/iu;
 /** A function or alias definition, or any mention of `PATH` (`PATH=`, `printf -v PATH`), anywhere in the line's text. */
 const REDEFINES = /\b(?:alias|function|enable|hash)\b|\w\s*\(\s*\)|\bPATH\b/u;
 /** A quoted grep argument, with an option glued in front (`--regexp='rm -rf'`). */
@@ -137,8 +129,9 @@ function readsBodyAsProgram(piece: Piece, programIndex: number): boolean {
   return true;
 }
 
+/** Python under its usual names (`python`, `python3`, `python3.12`): the one interpreter whose bodies are read as data. */
 function isDataInterpreter(name: string): boolean {
-  return (INTERPRETER_PROGRAMS.has(name) || /^python\d/u.test(name)) && !COMMAND_INTERPRETERS.has(name);
+  return /^python(?:\d+(?:\.\d+)?)?$/u.test(name);
 }
 
 /** Where a grep's quoted pattern words sit, as `[start, end)` ranges of their text inside the quotes. */
@@ -189,11 +182,7 @@ function heredocDataRanges(text: string, piece: Piece): [number, number][] {
   return piece.heredocs
     .filter(({ heredoc, body }) => {
       const content = text.slice(body[0], body[1]);
-      return (
-        !RUNS_A_COMMAND.test(content) &&
-        !(/open/iu.test(content) && content.includes("|")) &&
-        (heredoc.quoted || !/[$`]/u.test(content))
-      );
+      return isPythonDataBody(content) && (heredoc.quoted || !/[$`]|\\\n/u.test(content));
     })
     .map(({ body }) => body);
 }
