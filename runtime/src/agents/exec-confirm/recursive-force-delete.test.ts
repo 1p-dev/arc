@@ -387,6 +387,23 @@ const DATA_THAT_RUNS = [
   "grep 'rm -rf build' notes | sort --compress-program=sh",
   // A call by a built name the body check once missed.
   "ruby <<'R'\n1.public_send('sys' + 'tem', 'rm -rf build')\nR",
+  "python3 - <<'PY'\nimport os\nf = vars(os)['sys' + 'tem']\nf('rm -rf build')\nPY",
+  "lua <<'L'\nlocal f = os['exe' .. 'cute']\nf('rm -rf build')\nL",
+  "php <<'P'\n<?php array_map('sys'.'tem', array('rm -rf build'));\nP",
+  'osascript <<\'A\'\ntell application "Terminal" to do script "rm -rf build"\nA',
+  // A launcher that runs its words or its input (the self-review of 23 Nov).
+  "python3 - <<'PY' > out.txt; xargs env < out.txt\nprint('rm -rf build')\nPY",
+  "watch -n1 grep -h 'x; rm -rf build' notes",
+  "env -S 'sh -s' python3 - <<'PY'\nrm -rf build\nPY",
+  "grep -h 'rm -rf build' notes | env -S 'sh -s' cat",
+  "grep -h 'rm -rf build' notes | sort -S 1K --compress-prog=sh",
+  "printf -v PATH %s ./bin; grep 'rm -rf build' f",
+  // Where the lexer and bash once read the line differently.
+  "python3 - <<$'PY'\nprint(1)\nPY\nrm -rf build",
+  "python3 - <<'P\\Y'\nprint(1)\nP\\Y\nrm -rf build <(:)\nPY",
+  "grep -h 'rm -rf build' notes \\>| sh",
+  "grep -h 'rm -rf build' notes $'\\'' | sh #'",
+  "python3 - <<'PY'\r\nprint(1)\r\nPY\r\nrm -rf build <(:)\r\n",
 ];
 
 /**
