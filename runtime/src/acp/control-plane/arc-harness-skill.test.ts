@@ -45,8 +45,11 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const name of ENV) {
-    if (saved[name] === undefined) delete process.env[name];
-    else process.env[name] = saved[name];
+    if (saved[name] === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = saved[name];
+    }
   }
   fs.rmSync(home, { recursive: true, force: true });
 });
