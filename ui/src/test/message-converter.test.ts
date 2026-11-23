@@ -887,6 +887,73 @@ describe("message-converter assistant footer metadata", () => {
     });
   });
 
+  // A coding harness's turn writes several reply rows; the last carries what the whole turn spent and how many model
+  // calls that was, and the others carry zero usage with no calls (`sessions/harness-turn-usage.ts`).
+  it("reads the call count a harness turn's row says, and ignores one that is not a count", () => {
+    const row = (calls: unknown) => ({
+      role: "assistant",
+      content: "x",
+      usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, calls },
+      __playerOne: { seq: 1 },
+    });
+    expect(mapRawChatMessages([row(0)])[0].usage?.calls).toBe(0);
+    expect(mapRawChatMessages([row(4)])[0].usage?.calls).toBe(4);
+    expect(mapRawChatMessages([row(-1)])[0].usage).not.toHaveProperty("calls");
+    expect(mapRawChatMessages([row("4")])[0].usage).not.toHaveProperty("calls");
+    expect(mapRawChatMessages([row(undefined)])[0].usage).not.toHaveProperty("calls");
+  });
+
+  it("reads a harness turn's usage from its own field, and the row's usage when that field is not usage", () => {
+    const none = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 };
+    const turn = { calls: 4, input: 6_000, output: 900, cacheRead: 40_000, cacheWrite: 0, costUsd: 0.1 };
+    const row = { role: "assistant", content: "Done.", usage: none, harnessTurnUsage: turn, __playerOne: { seq: 1 } };
+    const shown = { input: 6_000, output: 900, cacheRead: 40_000, cacheWrite: 0, calls: 4 };
+
+    expect(mapRawChatMessages([row])[0].usage).toEqual(shown);
+    expect(extractSeedMeta(row).usage).toEqual(shown);
+    expect(mapRawChatMessages([{ ...row, harnessTurnUsage: "lots" }])[0].usage).toEqual(none);
+    expect(extractSeedMeta({ ...row, harnessTurnUsage: [turn] }).usage).toEqual(none);
+  });
+
+  it("counts a harness reply's model calls from its last row and shows no last prompt of its own", () => {
+    const none = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 };
+    const out = convertToThreadMessages([
+      { role: "assistant", content: "Looking.", messageId: "h-1", transcriptSeqs: [30], usage: none },
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "t1", name: "harness_execute", arguments: {} }],
+        messageId: "h-2",
+        transcriptSeqs: [31],
+        usage: none,
+      },
+      {
+        role: "toolResult",
+        content: [{ type: "text", text: "ok" }],
+        toolCallId: "t1",
+        toolName: "harness_execute",
+        messageId: "h-tool",
+        transcriptSeqs: [32],
+      },
+      {
+        role: "assistant",
+        content: "Done.",
+        messageId: "h-3",
+        transcriptSeqs: [33],
+        usage: { input: 6_000, output: 900, cacheRead: 40_000, cacheWrite: 0, calls: 4 },
+      },
+    ]);
+
+    expect(out).toHaveLength(1);
+    // Four calls, not the three rows' worth; and the summed prompt is not offered as the last one.
+    expect(out[0].metadata?.custom?.usage).toEqual({
+      input: 6_000,
+      output: 900,
+      cacheRead: 40_000,
+      cacheWrite: 0,
+      calls: 4,
+    });
+  });
+
   it("carries the versioned usage ledger through seeded history", () => {
     expect(
       extractSeedMeta({

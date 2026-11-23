@@ -25,6 +25,17 @@ function canonicalizePathForComparison(filePath: string): string {
   }
 }
 
+/**
+ * A transcript candidate as it sits on disk: its folder by its real path, its own name as it is, never followed.
+ * Following the name led a permanent delete to unlink, and an archive to rename, whatever file a link swapped in for
+ * a transcript pointed to, out of the sessions folder (#167's hostile test, 23 Nov 2026). Unlink and rename act on the
+ * entry itself, so with the name unresolved a link in a transcript's place is what they remove or move.
+ */
+export function transcriptCandidateOnDisk(candidate: string): string {
+  const resolved = path.resolve(candidate);
+  return path.join(canonicalizePathForComparison(path.dirname(resolved)), path.basename(resolved));
+}
+
 function resolveSessionTranscriptCandidates(
   sessionId: string,
   storePath: string | undefined,
@@ -92,7 +103,7 @@ export function archiveSessionTranscripts(opts: {
     opts.sessionFile,
     opts.agentId,
   )) {
-    const candidatePath = canonicalizePathForComparison(candidate);
+    const candidatePath = transcriptCandidateOnDisk(candidate);
     if (storeDir) {
       // `storeDir` is the configured store's directory; the candidates include
       // resolver-derived ones (`<configHome>/sessions`, the agent transcripts

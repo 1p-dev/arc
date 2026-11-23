@@ -2518,6 +2518,36 @@ describe("gateway chat history usage ledger", () => {
     ]);
   });
 
+  // A coding harness's last reply row of a turn carries the turn's usage in a field of its own, since its `usage` is none
+  // (`sessions/harness-turn-usage.ts`); the footer's ledger counts it, once, and not what a malformed field says.
+  it("counts a harness turn's usage field in the ledger, and ignores one that is not a token count", () => {
+    const harnessRow = (id: string, parentId: string, field: unknown) => {
+      const entry = assistantWithUsage(id, parentId, "done", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+      (entry.message as Record<string, unknown>).harnessTurnUsage = field;
+      return entry;
+    };
+    writeTranscript([
+      sessionHeader(1),
+      msg("u1", null, "user", "first prompt"),
+      harnessRow("a1", "u1", { calls: 3, input: 500, output: 70, cacheRead: 9000, cacheWrite: 10, costUsd: 0.2 }),
+      msg("u2", "a1", "user", "second prompt"),
+      harnessRow("a2", "u2", { calls: 1, input: "many", output: 5, cacheRead: 0, cacheWrite: 0, costUsd: 0 }),
+      msg("u3", "a2", "user", "third prompt"),
+      harnessRow("a3", "u3", { calls: 1, input: -4, output: 5, cacheRead: 0, cacheWrite: 0, costUsd: 0 }),
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    const ledgers = page.messages
+      .filter((message) => (message as { role?: string }).role === "assistant")
+      .map((message) => (message as { __playerOne?: { usageLedger?: unknown } }).__playerOne?.usageLedger);
+
+    expect(ledgers).toEqual([
+      { version: 1, epoch: 0, sinceCompaction: { input: 500, output: 70, cacheRead: 9000, cacheWrite: 10 } },
+      { version: 1, epoch: 0, sinceCompaction: { input: 500, output: 70, cacheRead: 9000, cacheWrite: 10 } },
+      { version: 1, epoch: 0, sinceCompaction: { input: 500, output: 70, cacheRead: 9000, cacheWrite: 10 } },
+    ]);
+  });
+
   it("uses first-class SessionEntry metadata when a Pi header cannot carry the marker", () => {
     writeTranscript([
       sessionHeader(),

@@ -529,6 +529,76 @@ describe("an ACP harness turn in its transcript", () => {
     expect(plain.written).toEqual([]);
   });
 
+  describe("the turn's usage", () => {
+    const spent = { calls: 4, input: 6_000, output: 900, cacheRead: 40_000, cacheWrite: 200, costUsd: 0.125 };
+    const assistantRows = (written: Array<Record<string, unknown>>) =>
+      written.filter((row) => row.role === "assistant");
+
+    it("rides on the last reply row, in a field of its own, and every other row carries none", () => {
+      const { turn, written, feed } = harnessTurn();
+      feed(text("Reading."), tool("t1", "completed"), text("Fixed."));
+      turn.finish({ usage: spent });
+      const rows = assistantRows(written);
+      expect(rows).toHaveLength(3);
+      expect(rows[2]).toMatchObject({
+        content: [{ type: "text", text: "Fixed." }],
+        harnessTurnUsage: spent,
+      });
+      for (const earlier of rows.slice(0, 2)) {
+        expect(earlier).not.toHaveProperty("harnessTurnUsage");
+      }
+    });
+
+    // `usage` is one model call's as the runtime reads it: the gateway bills a session turn from it, and a status line
+    // gives its prompt as the context. The calls are metered at the endpoint already, and a sum is no prompt's size.
+    it("leaves every row's own usage as none, so nothing that reads a row's usage counts the turn", () => {
+      const { turn, written, feed } = harnessTurn();
+      feed(text("Reading."), tool("t1", "completed"), text("Fixed."));
+      turn.finish({ usage: spent });
+      for (const row of assistantRows(written)) {
+        // No calls of their own either, so the chat adds the turn's rows up to the four calls and not to three more.
+        expect(row.usage).toEqual({
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          calls: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        });
+      }
+    });
+
+    it("rides on the last step a turn that ended on one wrote, since no text came after it", () => {
+      const { turn, written, feed } = harnessTurn();
+      feed(text("Running."), tool("t1", "pending", "Run tests"), tool("t2", "pending", "Run lint"));
+      turn.finish({ interrupted: true, usage: spent });
+      const rows = assistantRows(written);
+      expect(rows).toHaveLength(3);
+      expect(rows[0]).not.toHaveProperty("harnessTurnUsage");
+      expect(rows[1]).not.toHaveProperty("harnessTurnUsage");
+      expect(rows[2]).toMatchObject({ stopReason: "toolUse", harnessTurnUsage: spent });
+    });
+
+    it("is none for a turn with no endpoint calls", () => {
+      const { turn, written, feed } = harnessTurn();
+      feed(text("Reading."), tool("t1", "completed"), text("Fixed."));
+      turn.finish();
+      for (const row of assistantRows(written)) {
+        expect(row).not.toHaveProperty("harnessTurnUsage");
+      }
+    });
+
+    it("is written on no row when the turn's last row went out before its end", () => {
+      const { turn, written, feed } = harnessTurn();
+      feed(text("Reading."), tool("t1", "completed"));
+      turn.finish({ usage: spent });
+      for (const row of assistantRows(written)) {
+        expect(row).not.toHaveProperty("harnessTurnUsage");
+      }
+    });
+  });
+
   it("names a harness tool as a transcript identifier, from its kind", () => {
     expect(harnessToolName("read")).toBe("harness_read");
     expect(harnessToolName(" Execute ")).toBe("harness_execute");

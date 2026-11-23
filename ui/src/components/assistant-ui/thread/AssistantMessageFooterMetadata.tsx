@@ -386,7 +386,12 @@ export function AssistantMessageFooterMetadata({
   usage?: AssistantMessageUsage;
   usageAccounting?: AssistantMessageUsageAccounting;
 }) {
-  const hasUsage = usage && usageAccounting?.version === 1 &&
+  // The running total can be above zero while this reply's own usage is none (a coding harness's turn that made no
+  // model call of Arc's): the footer then names the model alone, not "0 in, 0 out".
+  const hasUsage =
+    usage &&
+    usageAccounting?.version === 1 &&
+    resolveUsage(usage).total > 0 &&
     resolveUsage(usageAccounting.sinceCompaction).total > 0;
   if (!model && !hasUsage) return null;
 

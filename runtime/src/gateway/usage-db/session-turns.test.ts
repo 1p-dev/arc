@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { harnessTurnUsageField, NO_HARNESS_ROW_USAGE } from "../../sessions/harness-turn-usage.js";
 import { closeUsageDb, setUsageDbPathForTests } from "./database.js";
 import { recordSessionTurn } from "./session-turns.js";
 import { listUsageEvents, listUsageRollups } from "./store.js";
@@ -54,6 +55,32 @@ function turnRollups() {
     source: "session-turn",
   });
 }
+
+// A coding harness's last reply row of a turn carries what the turn's calls added up to in a field of its own, and its
+// `usage` stays none (`sessions/harness-turn-usage.ts`). The endpoint metered those calls under the session's key, so
+// the agent's turn accounting must record nothing for the row: counted again they would be billed twice.
+describe("recordSessionTurn on a coding harness's reply", () => {
+  it("records nothing, whatever turn usage the row carries for the footer", () => {
+    const recorded = recordSessionTurn({
+      sessionKey: "agent:claude:acp:h1",
+      messageId: "harness-reply",
+      message: assistantMessage({
+        usage: { ...NO_HARNESS_ROW_USAGE },
+        ...harnessTurnUsageField({
+          calls: 4,
+          input: 6_000,
+          output: 900,
+          cacheRead: 40_000,
+          cacheWrite: 0,
+          costUsd: 0.1,
+        }),
+      }),
+    });
+
+    expect(recorded).toBe(false);
+    expect(listUsageEvents({ source: "session-turn" }).total).toBe(0);
+  });
+});
 
 describe("recordSessionTurn", () => {
   it("records a billable assistant turn against its agent", () => {

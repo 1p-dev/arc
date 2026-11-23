@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { harnessTurnUsageField, NO_HARNESS_ROW_USAGE } from "../sessions/harness-turn-usage.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
 
 function assistantMessage(params: {
@@ -88,5 +89,32 @@ describe("LiveSessionUsageTracker", () => {
         base: { updatedAt: 20, estimatedCostUsd: 0.012 },
       })?.estimatedCostUsd,
     ).toBeCloseTo(0.015);
+  });
+
+  // A coding harness's reply carries its turn's calls summed in a field of its own, and its `usage` is none: the live
+  // session figures, which read a message's usage as a prompt's size, see nothing for it (`sessions/harness-turn-usage.ts`).
+  it("reads nothing from a coding harness's reply, whatever turn usage it carries for the footer", () => {
+    const tracker = new LiveSessionUsageTracker();
+    const seen = tracker.observe({
+      sessionKey: "agent:claude:acp:h1",
+      messageId: "harness-reply",
+      message: {
+        role: "assistant",
+        usage: { ...NO_HARNESS_ROW_USAGE },
+        ...harnessTurnUsageField({
+          calls: 4,
+          input: 6_000,
+          output: 900,
+          cacheRead: 40_000,
+          cacheWrite: 0,
+          costUsd: 0.1,
+        }),
+      },
+      base: { updatedAt: 10 },
+    });
+
+    expect(seen).toMatchObject({ inputTokens: 0, outputTokens: 0 });
+    expect(seen?.totalTokens).toBeUndefined();
+    expect(seen?.estimatedCostUsd).toBeUndefined();
   });
 });

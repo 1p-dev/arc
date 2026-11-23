@@ -33,6 +33,7 @@ import { endWorkOfGoneChats } from "../chat-work-end.js";
 import { noticeSessionsClosed } from "../session-end-notices.js";
 import { loadSessionGroup } from "../session-utils.js";
 import { readSessionKeyParam } from "./session-key-param.js";
+import { describePurgeUnverified } from "./trash-purge-refusal.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -241,6 +242,11 @@ function trashFailure(error: unknown, fallback: string): { error: string; messag
   // and the raw detail stays for the callers that already parse it.
   const detail = raw.startsWith(`${code}:`) ? raw.slice(code.length + 1) : "";
   const edits = code === "trash_chat_tree_incomplete" ? describeTreeEdits(detail) : "";
+  if (code === "trash_chat_purge_unverified") {
+    // Which chat, what is left of it and the step that removes it (#167).
+    const what = describePurgeUnverified(detail);
+    return { error: code, message: what ? `${message} ${what}` : message };
+  }
   const withDetail =
     messages[code] && detail && (code === "trash_chat_tree_incomplete" || code === "trash_chat_tree_parent_conflict")
       ? `${message}${edits ? ` ${edits}` : ""} (${detail})`
