@@ -64,9 +64,7 @@ describe("normalizeHeadline", () => {
 
 describe("fallbackHeadline", () => {
   it("takes the first sentence of a note", () => {
-    expect(fallbackHeadline("Filed the 11.23 decisions. Next I look at the inbox.")).toBe(
-      "Filed the 11.23 decisions.",
-    );
+    expect(fallbackHeadline("Filed the 11.23 decisions. Next I look at the inbox.")).toBe("Filed the 11.23 decisions.");
   });
 
   it("takes the first line, skipping blank lines", () => {

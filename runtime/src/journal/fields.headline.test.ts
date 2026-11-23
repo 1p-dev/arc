@@ -109,7 +109,11 @@ describe("a waiting entry's answer choices", () => {
     ["a default not among the options", "default", { options: ["a", "b"], default: "c" }],
     ["a default with a bad time", "defaultBy", { options: ["a"], default: "a", defaultBy: `tomorrow ${MARKER}` }],
     ["a default time with no offset", "defaultBy", { options: ["a"], default: "a", defaultBy: "2026-11-23T23:30:00" }],
-    ["a default time that is no date", "defaultBy", { options: ["a"], default: "a", defaultBy: "2026-13-45T25:00:00Z" }],
+    [
+      "a default time that is no date",
+      "defaultBy",
+      { options: ["a"], default: "a", defaultBy: "2026-13-45T25:00:00Z" },
+    ],
     ["defaultBy without a default", "defaultBy", { options: ["a"], defaultBy: "2026-11-23T23:30:00Z" }],
   ])("%s is refused by name", (_, field, overrides) => {
     const parsed = waiting(overrides);

@@ -17,8 +17,8 @@
 /** The most a headline holds, in code points. */
 export const HEADLINE_MAX_CHARS = 60;
 
-/** Line breaks and tabs, and any run of them with spaces: each folds to one space. */
-const FOLD = /[ \t\r\n\u000b\u000c\u0085\u2028\u2029]+/g;
+/** Any run of whitespace (line breaks, tabs, spaces, NEL): each folds to one space. */
+const FOLD = /[\s\u0085]+/gu;
 
 export type NormalizedHeadline = {
   /** The headline as it is kept; null when nothing was given or only whitespace. */

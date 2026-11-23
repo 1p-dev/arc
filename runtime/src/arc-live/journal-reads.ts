@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { JournalKind, JournalScale, JournalStatus, JournalUrgency } from "../journal/fields.js";
 import { entryExtras, readStoredChoices, type JournalEntryExtras } from "../journal/choices.js";
+import type { JournalKind, JournalScale, JournalStatus, JournalUrgency } from "../journal/fields.js";
 import { createTaskLatestReader } from "../journal/task-status.js";
 
 /**

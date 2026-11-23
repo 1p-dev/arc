@@ -112,7 +112,10 @@ export const JournalInput = Type.Object(
       }),
     ),
     recommendation: Type.Optional(
-      Type.String({ maxLength: JOURNAL_CHOICE_LIMITS.optionChars, description: "write, waiting: the option you recommend." }),
+      Type.String({
+        maxLength: JOURNAL_CHOICE_LIMITS.optionChars,
+        description: "write, waiting: the option you recommend.",
+      }),
     ),
     default: Type.Optional(
       Type.String({

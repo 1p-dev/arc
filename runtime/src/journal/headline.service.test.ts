@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { readLatestEntries, readWaitingEntries } from "../arc-live/journal-reads.js";
 import { onArcChanged, type ArcChangedPayload } from "../arc-live/events.js";
+import { readLatestEntries, readWaitingEntries } from "../arc-live/journal-reads.js";
 import { JOURNAL_DB_SCHEMA_VERSION } from "../player-one-db/journal-schema.js";
 import { openJournalDb } from "./database.js";
 import { ARC, arcServiceDeps, memoryJournal } from "./journal.test-helpers.js";
@@ -113,9 +113,7 @@ describe("a journal entry's headline", () => {
     const { db, store } = memoryJournal();
     await write(arcServiceDeps(store), {});
     expect(heard[0].what === "journal" && heard[0].entry).not.toHaveProperty("headline");
-    expect(readLatestEntries(db, [ARC.worker1.sessionKey]).get(ARC.worker1.sessionKey)).not.toHaveProperty(
-      "headline",
-    );
+    expect(readLatestEntries(db, [ARC.worker1.sessionKey]).get(ARC.worker1.sessionKey)).not.toHaveProperty("headline");
   });
 });
 

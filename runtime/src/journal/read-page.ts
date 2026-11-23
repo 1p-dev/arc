@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ArcRole } from "../sessions/session-role.js";
+import { entryExtras, readStoredChoices, type JournalEntryExtras } from "./choices.js";
 import type {
   JournalCursor,
   JournalKind,
@@ -8,7 +9,6 @@ import type {
   JournalStatus,
   JournalUrgency,
 } from "./fields.js";
-import { entryExtras, readStoredChoices, type JournalEntryExtras } from "./choices.js";
 import { parseJournalTeams, planJournalScan, type JournalRow, type JournalScopeResolved } from "./query-plan.js";
 import { createTaskLatestReader } from "./task-status.js";
 
