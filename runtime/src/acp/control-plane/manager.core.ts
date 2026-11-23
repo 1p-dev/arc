@@ -45,7 +45,6 @@ import type {
 } from "../runtime/types.js";
 import { routeHarnessSession } from "./harness-endpoint.js";
 import {
-  arcHarnessSkillPath,
   connectHarnessSessionMcp,
   disconnectHarnessSessionMcp,
   withHarnessFirstPromptBrief,
@@ -2646,19 +2645,23 @@ export class AcpSessionManager {
   }
 
   /**
-   * The arc's basics for a harness, named on its first prompt: a connected harness whose tree is an arc's, the
+   * The arc's basics for a harness, carried on its first prompt: a connected harness whose tree is an arc's, the
    * management chat's own included. One outside any arc, or without the connection, is told what it was. A
-   * lookup that fails leaves the old prompt: this line is a pointer, never a reason to fail the turn.
+   * lookup or a load that fails leaves the old prompt: the skill is a help, never a reason to fail the turn.
    */
   private async harnessArcSkillOf(
     sessionKey: string,
     connected: boolean,
-  ): Promise<{ arcSkillPath: string } | Record<string, never>> {
+  ): Promise<{ arcSkill: string } | Record<string, never>> {
     if (!connected) {
       return {};
     }
     try {
-      return (await this.deps.isInArc(sessionKey)) ? { arcSkillPath: arcHarnessSkillPath() } : {};
+      if (!(await this.deps.isInArc(sessionKey))) {
+        return {};
+      }
+      const arcSkill = await this.deps.loadArcHarnessSkill(sessionKey);
+      return arcSkill ? { arcSkill } : {};
     } catch (error) {
       log.warn(
         `evt=harness_arc_check_failed session=${sessionKey} error=${error instanceof Error ? error.message : String(error)}`,

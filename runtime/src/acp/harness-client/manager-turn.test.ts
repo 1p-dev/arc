@@ -61,6 +61,7 @@ function managerOn(start: HarnessSessionStart, initial?: SessionAcpMeta) {
     ) as never,
     requireRuntimeBackend: vi.fn(() => ({ id: "arc", runtime })),
     isInArc: vi.fn(async () => false),
+    loadArcHarnessSkill: vi.fn(async () => undefined),
     // Every harness session runs only through Arc's endpoint, or does not start (`harness-endpoint.ts`): here it routes,
     // and its key is held as the real one is, since no harness opens without one.
     harnessEndpoint: {

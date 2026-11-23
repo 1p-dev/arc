@@ -2,7 +2,7 @@
  * Player One's own MCP for the harness sessions the manager runs: whether a
  * session is connected, its credential's life, and the lines its first prompt
  * carries (`mcp-server/harness-session/`): who its manager is, and how to
- * report to it, or, for a harness in an arc, where to read the arc's basics.
+ * report to it, or, for a harness in an arc, the arc's basics themselves.
  *
  * A session is connected when its backend connects that harness to Player
  * One's MCP (`AcpRuntime.connectsPlayerOneMcp`, which Arc's ACP client answers
@@ -20,7 +20,6 @@
  * gets a new one.
  */
 
-import { playerOneConfigHomePath } from "../../canon/paths.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -157,23 +156,20 @@ export function harnessManagerBrief(managerName: string): string {
 }
 
 /**
- * Where a harness in an arc reads the arc's basics: the
- * installed `arc-harness` skill, which a harness cannot load by name, so it is
- * named by its path on this machine (a harness the gateway starts runs here, as
- * the gateway's user). The path is the one the boot sync installs every child
- * skill to, so it is read from the same resolver.
+ * The lines that give a harness in an arc the arc's basics: the `arc-harness`
+ * skill, which holds how it reports, journals, messages others and stops, in
+ * full with its notes (`arc-harness-skill.ts`). It is carried, never named by
+ * a path: a harness on a paired computer cannot read the gateway's disk, and
+ * on Frank's PC (23 Nov 2026) the path it was sent to did not exist there. Its
+ * task, brief and the files its manager's directive names come after, in the
+ * task.
  */
-export function arcHarnessSkillPath(): string {
-  return playerOneConfigHomePath("skill-data", "arc-harness", "SKILL.md");
-}
-
-/**
- * The one line that sends a harness in an arc to `arc-harness`, which holds
- * how it reports, journals, messages others and stops; its task, brief and the
- * files its manager's directive names come after, in the task.
- */
-export function arcHarnessBrief(skillPath: string): string {
-  return `Read \`${skillPath}\` first: the arc's basics for a harness, covering how you report, journal, message others and stop. Then write your start in the journal (the journal tool, status active), and read what your task below names.`;
+export function arcHarnessBrief(skill: string): string {
+  return (
+    "Your arc's basics for a harness, covering how you report, journal, message others and stop, are the `arc-harness` skill, given in full below with its notes: there is no file to read for them. " +
+    "First write your start in the journal (the journal tool, status active), then read what your task below names.\n\n" +
+    `<arc-harness skill>\n${skill.trim()}\n</arc-harness skill>`
+  );
 }
 
 /**
@@ -220,11 +216,11 @@ export function withKeyFileNotice(text: string, notice: string | undefined): str
  * how to report, or, when it is not, by the one that says it reports in its
  * reply (`NO_PLAYER_ONE_MCP_BRIEF`).
  *
- * A harness in an arc (`arcSkillPath`, given when its tree is an arc's and it
- * is connected, since `arc-harness` speaks of the tools the connection
- * brings) is told who its
- * manager is and where to read the rest, in place of the lines the skill now
- * holds: how to report and that nothing wakes it after its turn.
+ * A harness in an arc (`arcSkill`, the skill's text, given when its tree is an
+ * arc's, it is connected, since `arc-harness` speaks of the tools the
+ * connection brings, and the skill resolved) is told who its manager is and
+ * given the skill, in place of the lines the skill holds: how to report and
+ * that nothing wakes it after its turn.
  */
 export function withHarnessFirstPromptBrief(
   task: string,
@@ -234,19 +230,22 @@ export function withHarnessFirstPromptBrief(
     managerName: string | undefined;
     connected: boolean;
     keys?: readonly HarnessKeyRef[];
-    arcSkillPath?: string;
+    /** The `arc-harness` skill with its notes, for a harness in an arc (`loadArcHarnessSkill`). */
+    arcSkill?: string;
   },
 ): string {
   const handOver = params.handOver?.trim() || undefined;
   const keys = params.keys && params.keys.length > 0 ? harnessKeysBrief(params.keys) : undefined;
   // Only a connected session has the tools, an arc harness's included (it may never open `arc-harness`).
   const journal = params.connected ? HARNESS_JOURNAL_SEARCH_BRIEF : undefined;
-  const lead = params.arcSkillPath
+  const arcSkill = params.arcSkill?.trim() || undefined;
+  const lead = arcSkill
     ? [
         params.managerName ? harnessManagerIdentityBrief(params.managerName) : undefined,
         keys,
-        arcHarnessBrief(params.arcSkillPath),
         journal,
+        // Last, as the longest: the lines a harness acts on first stay at the top.
+        arcHarnessBrief(arcSkill),
       ]
     : params.managerName
       ? [
