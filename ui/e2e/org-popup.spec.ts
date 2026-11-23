@@ -83,6 +83,14 @@ test("opens with its content present, nothing empty, and no console errors", asy
   expect(problems).toEqual([]);
 });
 
+test("the dark theme reads as well", async ({ page }) => {
+  const problems = watchConsole(page);
+  await open(page, "?theme=dark");
+  await expect(page.getByTestId("org-need").first()).toBeVisible();
+  await shoot(page, "01b-desktop-open-dark");
+  expect(problems).toEqual([]);
+});
+
 test("one tap on a choice lands in the asking chat as a message and the card says Answered", async ({ page }) => {
   const problems = watchConsole(page);
   await open(page);

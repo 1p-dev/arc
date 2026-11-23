@@ -9,7 +9,8 @@
  * answers the next read with it and announces `arc.changed`), `sent` is what reached the asking chat, and
  * `reads` counts the `arc.tree` reads made.
  *
- * Query parameters: `open=0` leaves the pop-up closed on load; `empty=1` starts the arc with nothing waiting.
+ * Query parameters: `open=0` leaves the pop-up closed on load; `empty=1` starts the arc with nothing waiting;
+ * `theme=dark` wears the dark theme.
  */
 /* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
 import { StrictMode, useState, useSyncExternalStore } from "react";
@@ -24,6 +25,7 @@ import { GatewayContext } from "../src/gateway/store";
 import type { SessionTeam } from "../src/hooks/useSessionTeam";
 
 const PARAMS = new URLSearchParams(window.location.search);
+if (PARAMS.get("theme") === "dark") document.documentElement.classList.add("dark");
 const NOW = Date.now();
 const MAI = "agent:main:chat:mai";
 const ARCM = "agent:manager:chat:arc-manager";
