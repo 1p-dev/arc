@@ -3372,7 +3372,7 @@ describe("useChatSync", () => {
   // Hawk's review of #171: a reading that names another run is a new run,
   // adopted at the first probe, and it starts from a fresh overlay, not the
   // ended reply's, which is still waiting for its end-of-run clear.
-  it("adopts another named run at once after an end, without the ended reply's overlay (T-614c41700827)", async () => {
+  it.each([false, true])("adopts another named run at once after an end, without the ended reply's overlay, compacting=%s (T-614c41700827)", async (compacting) => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:post-end-other-run";
     const answerA = "Run one's finished answer.";
@@ -3401,6 +3401,10 @@ describe("useChatSync", () => {
       ...gateway.historyPayload,
       status: "running",
       activeRunId: "run-2",
+      // Hawk: run two can already be compacting at the first read.
+      ...(compacting
+        ? { sessionActivity: { state: "running", active: true, activeRunId: "run-2", compacting: true } }
+        : {}),
       messages: [
         { role: "user", content: "first question", __playerOne: { id: "u-1", seq: 1 } },
         { role: "assistant", content: [{ type: "text", text: answerA }], __playerOne: { id: "a-1", seq: 2 } },
