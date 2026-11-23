@@ -39,7 +39,7 @@ describe("isLateFrameOfClosedMessage", () => {
 
   it("never touches another run, a lane the split closed empty, or no durable reply", () => {
     expect(isLateFrameOfClosedMessage(closed, frame(REPLY, "text", "run-2"), durable)).toBe(false);
-    expect(isLateFrameOfClosedMessage(closed, frame(REPLY, "text", undefined), durable)).toBe(false);
+    expect(isLateFrameOfClosedMessage(closed, { runId: undefined, lane: "text", value: REPLY }, durable)).toBe(false);
     expect(isLateFrameOfClosedMessage({ ...closed, text: "" }, frame(REPLY), durable)).toBe(false);
     expect(isLateFrameOfClosedMessage(null, frame(REPLY), durable)).toBe(false);
     expect(isLateFrameOfClosedMessage(closed, frame(REPLY), [durable[0]])).toBe(false);

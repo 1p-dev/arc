@@ -4310,11 +4310,13 @@ describe("useChatSync", () => {
     act(() => {
       gateway.emit("agent", { sessionKey, runId: "active-run", stream: "assistant", data: { text: reply, delta: reply.slice("Yes. Our plans".length) } });
     });
+    // The text animation redraws a late frame over several frames: give it time,
+    // and look for the reply's opening words, not its whole text.
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
     });
     const lastUser = result.current.messages.map((m) => m.role).lastIndexOf("user");
-    const redrawn = result.current.messages.slice(lastUser + 1).filter((m) => JSON.stringify(m.content).includes(reply));
+    const redrawn = result.current.messages.slice(lastUser + 1).filter((m) => JSON.stringify(m.content).includes("Yes. Our plans"));
     expect(redrawn).toHaveLength(0);
   });
 

@@ -32,6 +32,11 @@ test("a reply shows once when a mid-turn message lands just after its text (T-50
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(`console: ${message.text()}`);
   });
+  // Which requests failed, so a console "Failed to load resource" can be named.
+  const failed: string[] = [];
+  page.on("response", (response) => {
+    if (response.status() >= 400) failed.push(`${response.status()} ${new URL(response.url()).pathname}`);
+  });
 
   await page.goto("/dev-cards/gallery-late-frame.html");
   const composer = page.getByPlaceholder("Write to Mai...");
@@ -58,7 +63,8 @@ test("a reply shows once when a mid-turn message lands just after its text (T-50
   );
   console.log(`copies seen: ${JSON.stringify(seen)}`);
   console.log(`runtime log: ${JSON.stringify(log)}`);
-  console.log(`errors: ${JSON.stringify(errors)}`);
+  console.log(`errors: ${errors.length} ${JSON.stringify([...new Set(errors)])}`);
+  console.log(`failed requests: ${JSON.stringify([...new Set(failed)])}`);
 
   expect(Math.max(...seen)).toBe(1);
   expect(errors).toEqual([]);
