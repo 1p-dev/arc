@@ -8,7 +8,10 @@ const composer = vi.hoisted(() => ({ sessionKey: "" }));
 
 vi.mock("@assistant-ui/react", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useMessage: () => ({ role: "assistant", metadata: { custom: { transcriptSeqs: [3] } } }),
+  useMessage: () => ({
+    role: "assistant",
+    metadata: { custom: { transcriptSeqs: [3], entryLocators: [{ entryId: "entry-3", turnNo: 2 }] } },
+  }),
 }));
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatComposer: () => ({ sessionKey: composer.sessionKey }),
@@ -73,20 +76,18 @@ function messageMenu(sessionKey: string): ReactNode {
   );
 }
 
+const menuItems = () => screen.getAllByRole("listitem").map((item) => item.textContent);
+
 describe("a message's menu in a coding-harness chat", () => {
-  it.each(["Fork from here", "Rewind to here", "Delete message"])("does not offer %s", (label) => {
+  it("keeps what is harmless and offers none of Fork from here, Rewind to here or Delete message", () => {
     render(messageMenu(HARNESS_CHATS[0][1]));
 
-    expect(screen.queryByText(label)).not.toBeInTheDocument();
+    expect(menuItems()).toEqual(["Turn 2", "Copy link"]);
   });
 
-  it("control: an ordinary Arc chat's menu offers Fork from here, Rewind to here and Delete message", () => {
+  it("control: an ordinary Arc chat's menu offers Fork from here, Rewind to here and Delete message too", () => {
     render(messageMenu(ARC_CHAT));
 
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Fork from here",
-      "Rewind to here",
-      "Delete message",
-    ]);
+    expect(menuItems()).toEqual(["Turn 2", "Copy link", "Fork from here", "Rewind to here", "Delete message"]);
   });
 });
