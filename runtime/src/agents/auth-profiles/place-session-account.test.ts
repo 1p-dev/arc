@@ -203,6 +203,8 @@ it("writes no account stored under another spelling of the provider, which the a
     (aliased.profiles[id] as { provider: string }).provider = "Anthropic";
   }
   const row = entry();
-  expect(ensureSessionAccount({ entry: row, store: aliased, provider: "anthropic", now: NOW, deps: deps() })).toBeUndefined();
+  expect(
+    ensureSessionAccount({ entry: row, store: aliased, provider: "anthropic", now: NOW, deps: deps() }),
+  ).toBeUndefined();
   expect(row.authProfileOverride).toBeUndefined();
 });

@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
 import fs from "node:fs/promises";
 import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/status.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
@@ -46,6 +45,7 @@ import {
   selectAuthProfile,
 } from "../auth-profiles.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
+import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
 import {
   subscribeToAuthProfileCredentialUpdates,
   type AuthProfileCredentialUpdate,
