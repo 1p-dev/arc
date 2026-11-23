@@ -9808,6 +9808,39 @@ describe("useChatSync keeps the chat's model settings live", () => {
     expect(result.current.modelOverride).toBe(PIN);
   });
 
+  it("keeps Auto's pin when a history read that cannot say the settings lands before its read-back", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:auto-pin-then-placeholder-history";
+    // The chat's first read cannot say its settings, so none are settled yet.
+    gateway.activitySupported = false;
+    gateway.historyPayload = { ...gateway.historyPayload, messages: [] };
+    const { result } = await openChat(sessionKey, gateway);
+    expect(result.current.modelOverride).toBeNull();
+    const activityRequests = () => gateway.request.mock.calls.filter(([method]) => method === "chat.activity").length;
+
+    // Auto pins the model; the read-back goes out and its answer is held back.
+    gateway.activitySupported = true;
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED, modelInitiatedBy: "auto" };
+    let releaseReadBack!: () => void;
+    gateway.activityGateOnce = new Promise<void>((resolve) => { releaseReadBack = resolve; });
+    const beforeReadBack = activityRequests();
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "auto-model" });
+    });
+    await waitFor(() => expect(activityRequests()).toBe(beforeReadBack + 1));
+
+    // A history read goes out after it and lands first, again without settings.
+    await reloadWithoutSettings(gateway, sessionKey, result, "fails");
+    expect(result.current.modelOverride).toBeNull();
+
+    // The read-back answers last: only a placeholder applied since, so Auto's pin shows.
+    await act(async () => {
+      releaseReadBack();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(result.current.modelOverride).toBe(PIN);
+  });
+
   it("re-reads an inherited level when a route or an effort default changes (model-choice revision)", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:effort-default-moved";
