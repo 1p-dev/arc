@@ -26,6 +26,20 @@ vi.mock("../../agents/pi-embedded.js", async (importOriginal) => ({
   compactEmbeddedPiSession,
 }));
 
+const accounts = vi.hoisted(() => ({ order: ["anthropic:d2", "anthropic:d4"], cooled: [] as string[] }));
+vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
+  ensureAuthProfileStore: () => ({ version: 1, profiles: {} }),
+}));
+vi.mock("../../agents/auth-profiles/order.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/order.js")>()),
+  resolveAuthProfileOrder: () => accounts.order,
+}));
+vi.mock("../../agents/auth-profiles/usage.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/usage.js")>()),
+  isProfileInCooldown: (_store: unknown, profileId: string) => accounts.cooled.includes(profileId),
+}));
+
 const { chatCompactHandlers } = await import("./chat-compact.js");
 
 const SESSION_KEY = "agent:main:aa:chat";
@@ -157,12 +171,23 @@ describe("chat.compact", () => {
       await call({ sessionKey: SESSION_KEY });
       const deps = requestSessionCompaction.mock.calls.at(-1)?.[1] as { fallback: (id: string) => Promise<unknown> };
       await deps.fallback("cmp-2");
-      return (compactEmbeddedPiSession.mock.calls[0]?.[0] as { authProfileId?: string }).authProfileId;
+      const args = compactEmbeddedPiSession.mock.calls[0]?.[0] as { authProfileId?: string } | undefined;
+      return args?.authProfileId;
     };
 
     // A spawned session has no override: before, the compactor took the first free account.
     expect(await fallbackAccount({ lastTurn })).toBe("anthropic:d2");
     expect(await fallbackAccount({ lastTurn, authProfileOverride: "anthropic:d4" })).toBe("anthropic:d4");
     expect(await fallbackAccount({})).toBeUndefined();
+
+    // A recorded account that can no longer serve (resting, or gone from the order) is not named: the compactor picks
+    // as it did before. An override is passed as it always was.
+    accounts.cooled = ["anthropic:d2"];
+    expect(await fallbackAccount({ lastTurn })).toBeUndefined();
+    accounts.cooled = [];
+    accounts.order = ["anthropic:d4"];
+    expect(await fallbackAccount({ lastTurn })).toBeUndefined();
+    expect(await fallbackAccount({ lastTurn, authProfileOverride: "anthropic:gone" })).toBe("anthropic:gone");
+    accounts.order = ["anthropic:d2", "anthropic:d4"];
   });
 });

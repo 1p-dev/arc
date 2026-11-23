@@ -69,6 +69,14 @@ describe("the session's account", () => {
     expect(resolveSessionAccount(entry, "google")).toBeUndefined();
   });
 
+  it("ignores a last request recorded for another transcript of the session", () => {
+    expect(resolveSessionAccount({ sessionId: "new", lastTurn: lastTurn("anthropic:d2") })).toBeUndefined();
+    expect(resolveSessionAccount({ sessionId: "s", lastTurn: lastTurn("anthropic:d2") })).toEqual({
+      profileId: "anthropic:d2",
+      source: "last-turn",
+    });
+  });
+
   it("is nothing when the row records none, and ignores malformed values", () => {
     expect(resolveSessionAccount(undefined)).toBeUndefined();
     expect(resolveSessionAccount({})).toBeUndefined();

@@ -32,6 +32,7 @@ const world = vi.hoisted(() => ({
   waiting: [] as Array<{ sessionKey: string; until: number }>,
   cleared: [] as string[],
   /** The session row's account pin, as the pool wrote it (`session-pin.ts`). */
+  standingFails: false,
   pinned: [] as Array<{ sessionKey: string; provider: string; profileId: string | undefined }>,
   /** The harness's stored list (`list.ts`); absent: its defaults, the family's plan accounts. */
   list: undefined as unknown,
@@ -72,6 +73,18 @@ vi.mock("./waiting.js", () => ({
     world.cleared.push(params.sessionKey);
   },
 }));
+vi.mock("./standing.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./standing.js")>();
+  return {
+    ...actual,
+    readPoolStanding: (params: Parameters<typeof actual.readPoolStanding>[0]) => {
+      if (world.standingFails) {
+        throw new Error("standing unread");
+      }
+      return actual.readPoolStanding(params);
+    },
+  };
+});
 vi.mock("./session-pin.js", () => ({
   recordSessionAccount: async (params: { sessionKey: string; provider: string; profileId: string }) => {
     world.pinned.push({ sessionKey: params.sessionKey, provider: params.provider, profileId: params.profileId });
@@ -266,6 +279,7 @@ beforeEach(() => {
   world.waiting = [];
   world.cleared = [];
   world.pinned = [];
+  world.standingFails = false;
   world.list = undefined;
 });
 
@@ -753,5 +767,25 @@ describe("a harness session's account, on its session row", () => {
     const pool = openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic" });
     expect(pool.walkOptions.preferredProfile).toBeUndefined();
     expect(world.pinned).toEqual([{ sessionKey: SESSION, provider: "anthropic", profileId: undefined }]);
+  });
+
+  it("keeps the row's account when the pool's standing cannot be read", () => {
+    world.caller = { ...world.caller, accounts: { anthropic: "anthropic-b" } };
+    world.standingFails = true;
+    openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic" });
+    world.standingFails = false;
+    expect(world.pinned).toEqual([]);
+  });
+
+  it("clears the row of an account it recorded in the same request, once that account refuses", () => {
+    world.onLimit = "wait";
+    world.caller = { ...world.caller, accounts: { anthropic: "anthropic-a" } };
+    const pool = openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic" });
+    pool.limitMet("anthropic-b", undefined);
+    pool.accountRefused("anthropic-b");
+    expect(world.pinned).toEqual([
+      { sessionKey: SESSION, provider: "anthropic", profileId: "anthropic-b" },
+      { sessionKey: SESSION, provider: "anthropic", profileId: undefined },
+    ]);
   });
 });
