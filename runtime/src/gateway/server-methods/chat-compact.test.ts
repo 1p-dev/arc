@@ -102,4 +102,25 @@ describe("chat.compact", () => {
 
     expect(respond).toHaveBeenCalledWith(true, { ok: true, key: SESSION_KEY, status: "joined_turn" });
   });
+
+  it("answers a compaction with the fields it always had, without the summary call's usage", async () => {
+    requestSessionCompaction.mockResolvedValue({
+      status: "compacted",
+      episodeId: "cmp-1",
+      by: "cache_call",
+      tokensAfter: 9_000,
+      usage: { input: 1_844, output: 12_373, cacheRead: 697_766, cacheWrite: 0 },
+    });
+
+    const respond = await call({ sessionKey: SESSION_KEY });
+
+    expect(respond).toHaveBeenCalledWith(true, {
+      ok: true,
+      key: SESSION_KEY,
+      status: "compacted",
+      episodeId: "cmp-1",
+      by: "cache_call",
+      tokensAfter: 9_000,
+    });
+  });
 });
