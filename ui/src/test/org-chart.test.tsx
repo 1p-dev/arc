@@ -219,3 +219,108 @@ describe("it fills its box and is dragged, never resized", () => {
     expect(full.className).toMatch(/overflow-auto/);
   });
 });
+
+describe("it zooms, as the flow canvas does", () => {
+  it("draws its zoom and the corner controls, in the panel and on the full page, and leaves them off when asked", async () => {
+    const { unmount } = render(<OrgChart nodes={TREE} title="Divisions" />);
+    const board = document.querySelector<HTMLElement>('[data-org-chart-panel] [data-org-chart="tree"]')!;
+    expect(board.getAttribute("data-pan-zoom")).toBe("1.00");
+    expect(within(screen.getByRole("region", { name: "Divisions chart" })).getByRole("group", { name: "Zoom" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Full page" }));
+    const dialog = await screen.findByRole("dialog", { name: "Divisions" });
+    expect(dialog.querySelector('[data-org-chart="tree"]')!.getAttribute("data-pan-zoom")).toBe("1.00");
+    expect(within(dialog).getByRole("group", { name: "Zoom" })).toBeInTheDocument();
+    unmount();
+
+    render(<OrgChart nodes={TREE} title="Divisions" zoom={false} />);
+    const still = document.querySelector<HTMLElement>('[data-org-chart-panel] [data-org-chart="tree"]')!;
+    expect(still.hasAttribute("data-pan-zoom")).toBe(false);
+    expect(screen.queryByRole("group", { name: "Zoom" })).not.toBeInTheDocument();
+  });
+
+  it("takes the wheel in its box to zoom, so a node under the pointer is not scrolled away", () => {
+    render(<OrgChart nodes={TREE} title="Divisions" />);
+    const board = document.querySelector<HTMLElement>('[data-org-chart-panel] [data-org-chart="tree"]')!;
+    expect(fireEvent.wheel(board, { deltaY: -100, clientX: 10, clientY: 10 })).toBe(false);
+    expect(Number(board.getAttribute("data-pan-zoom"))).toBeGreaterThan(1);
+  });
+});
+
+describe("the screen never moves under input, and a change that is shown is followed", () => {
+  const section = () => screen.getByRole("region", { name: "Divisions chart" });
+  const before = [node("arc", [node("research"), node("build"), node("ship")])];
+  const after = [node("arc", [node("research"), node("build"), node("test"), node("ship")])];
+  const gone = [node("arc", [node("research"), node("ship")])];
+
+  const reduced = (on: boolean) => {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      value: (query: string) => ({ matches: on && query.includes("reduce"), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }),
+    });
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    reduced(false);
+  });
+
+  it("holds a new tree while the pointer is on the chart, and draws it when the pointer leaves", () => {
+    reduced(true);
+    const { rerender } = render(<OrgChart nodes={before} title="Divisions" />);
+    fireEvent.pointerEnter(section());
+    rerender(<OrgChart nodes={after} title="Divisions" />);
+    expect(nodeEl("test"), "not drawn under the pointer").toBeNull();
+    expect(ids(section())).toEqual(["arc", "research", "build", "ship"]);
+    fireEvent.pointerLeave(section());
+    expect(ids(section())).toEqual(["arc", "research", "build", "test", "ship"]);
+  });
+
+  it("holds it while a node has focus, until focus goes", () => {
+    reduced(true);
+    const { rerender } = render(<OrgChart nodes={before} title="Divisions" />);
+    fireEvent.focus(nodeEl("build")!);
+    rerender(<OrgChart nodes={gone} title="Divisions" />);
+    expect(nodeEl("build"), "still there under the focus").not.toBeNull();
+    fireEvent.blur(nodeEl("build")!, { relatedTarget: document.body });
+    expect(nodeEl("build")).toBeNull();
+  });
+
+  it("holds only the latest: a tree that arrived and was replaced while held is never drawn", () => {
+    reduced(true);
+    const { rerender } = render(<OrgChart nodes={before} title="Divisions" />);
+    fireEvent.pointerEnter(section());
+    rerender(<OrgChart nodes={after} title="Divisions" />);
+    rerender(<OrgChart nodes={gone} title="Divisions" />);
+    fireEvent.pointerLeave(section());
+    expect(ids(section())).toEqual(["arc", "research", "ship"]);
+  });
+
+  it("draws a change at once when nobody is on the chart, and a tree of the same shape without any fuss", () => {
+    reduced(true);
+    const { rerender } = render(<OrgChart nodes={before} title="Divisions" />);
+    rerender(<OrgChart nodes={after} title="Divisions" />);
+    expect(nodeEl("test")).not.toBeNull();
+    rerender(<OrgChart nodes={after.map((n) => ({ ...n, label: "RENAMED" }))} title="Divisions" />);
+    expect(nodeEl("arc")).toHaveTextContent("RENAMED");
+  });
+
+  it("keeps a node that went until it has faded, then drops it; one that arrived is there at once", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<OrgChart nodes={before} title="Divisions" />);
+    rerender(<OrgChart nodes={gone} title="Divisions" />);
+    expect(nodeEl("build"), "fading out").not.toBeNull();
+    act(() => vi.advanceTimersByTime(100));
+    expect(nodeEl("build"), "still fading at 100 ms").not.toBeNull();
+    act(() => vi.advanceTimersByTime(100));
+    expect(nodeEl("build")).toBeNull();
+    rerender(<OrgChart nodes={after} title="Divisions" />);
+    expect(nodeEl("test")).not.toBeNull();
+  });
+
+  it("under reduced motion a node that went is gone at once, with nothing left to fade", () => {
+    reduced(true);
+    vi.useFakeTimers();
+    const { rerender } = render(<OrgChart nodes={before} title="Divisions" />);
+    rerender(<OrgChart nodes={gone} title="Divisions" />);
+    expect(nodeEl("build")).toBeNull();
+  });
+});

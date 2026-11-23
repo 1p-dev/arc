@@ -9,6 +9,7 @@ import { OrgChartFullPage } from "./OrgChartFullPage";
 import { OrgChartLines, OrgChartTree } from "./OrgChartTree";
 import { countNodes, defaultFocusId, nodeElement } from "./org-chart-nodes";
 import type { OrgChartNode } from "./types";
+import { useLiveNodes } from "./useLiveNodes";
 
 /**
  * The box a chart sits in inline in the chat: a fixed height, about the room of a reply's card, inside which the chart
@@ -28,6 +29,8 @@ export type OrgChartProps = {
   onOpenNode?: (node: OrgChartNode) => void;
   /** What the page's assistant is told the full page is. */
   assistSurface?: string;
+  /** The chart zooms (wheel at the cursor, pinch, + and − and fit), as the flow canvas does; false leaves its wheel to scroll it. Default true. */
+  zoom?: boolean;
   className?: string;
 };
 
@@ -38,26 +41,36 @@ export type OrgChartProps = {
  * - **It fills its box.** The chart takes the height its parent gives it (`INLINE_HEIGHT_CLASS` in the chat), wherever
  *   it is drawn: a page, the chat, a tab beside it, the full page.
  * - **It is dragged to bring things into view** (Frank, 17 November: "resizable"), as the helpers map is: a drag on the
- *   space between the nodes, the wheel, a trackpad or a finger, the keyboard through the nodes; it opens centred on
- *   `focusId`. A press on a node is the node's own, so a pan never swallows a click.
+ *   space between the nodes, a trackpad or a finger, the keyboard through the nodes; it opens centred on `focusId`. A
+ *   press on a node is the node's own, so a pan never swallows a click.
+ * - **It zooms** (Frank, 23 November: "dragged and wheel-zoomed like our other maps"): the wheel zooms at the cursor, two
+ *   fingers pinch, and + and − and fit sit in the corner, from the one zoom `PanViewport` shares with the flow canvas.
+ *   The chart is drawn at its natural width then, never wrapped to the box, and the wheel no longer scrolls it.
+ * - **It holds still under a hand** (Frank, 23 November): a new tree is not drawn while the pointer is on the chart or
+ *   focus is in it, and when it is, nodes that arrive, go or move are followed by a short fade and glide
+ *   (`useLiveNodes`, `motion.ts`), which `prefers-reduced-motion` turns off.
  * - **Full page** in its top right corner opens the same tree over the whole window, with the same drag.
  * - **On a phone** the panel draws the tree as indented lines, with the tree on the full page.
  * - A node's popup says its whole name after a 200 ms rest, one at a time.
  */
-export function OrgChart({ nodes, title, focusId, onOpenNode, assistSurface = "Org chart", className }: OrgChartProps) {
+export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurface = "Org chart", zoom = true, className }: OrgChartProps) {
   const isMobile = useIsMobile();
   const linesRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const { shown: nodes, handlers } = useLiveNodes(given, sectionRef);
   const focus = focusId === undefined ? defaultFocusId(nodes) : focusId;
   const onFocus = useMemo(() => (viewport: HTMLElement) => nodeElement(viewport, focus), [focus]);
   if (countNodes(nodes) === 0) return null;
 
   return (
     <section
+      ref={sectionRef}
+      {...handlers}
       aria-label={`${title} chart`}
       data-org-chart-panel
       className={cn("relative flex h-full min-h-0 min-w-0 flex-col rounded-xl bg-card p-4 shadow-surface", className)}
     >
-      <OrgChartFullPage title={title} focus={onFocus} focusKey={focus} assistSurface={`${assistSurface}, full page`}>
+      <OrgChartFullPage title={title} focus={onFocus} focusKey={focus} zoom={zoom} assistSurface={`${assistSurface}, full page`}>
         {/* Its own popups: the same node is drawn under it too, and one id must not open two. */}
         <NamePopupGroup>
           <OrgChartTree nodes={nodes} title={title} onOpen={onOpenNode} />
@@ -75,8 +88,9 @@ export function OrgChart({ nodes, title, focusId, onOpenNode, assistSurface = "O
           </div>
         ) : (
           // A chart wider or taller than the panel moves inside it, in the helpers map's viewport without its grid:
-          // dragged by the space between nodes, scrolled by the wheel, a trackpad or a finger (natively, so the
-          // page still scrolls past it). p-1 keeps a keyboard focus ring (2px plus its 1px offset) inside the box.
+          // dragged by the space between nodes and zoomed by the wheel; without `zoom`, scrolled by the wheel, a
+          // trackpad or a finger (natively, so the page still scrolls past it). p-1 keeps a keyboard focus ring (2px
+          // plus its 1px offset) inside the box.
           <PanViewport
             data-org-chart="tree"
             className="min-h-0 flex-1"
@@ -84,6 +98,7 @@ export function OrgChart({ nodes, title, focusId, onOpenNode, assistSurface = "O
             focus={onFocus}
             focusKey={focus}
             nativeTouch
+            zoom={zoom}
           >
             <OrgChartTree nodes={nodes} title={title} onOpen={onOpenNode} />
           </PanViewport>
