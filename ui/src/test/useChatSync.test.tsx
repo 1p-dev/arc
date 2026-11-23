@@ -50,6 +50,8 @@ class MockGatewayClient {
   messagesOpenBeforeResponse: (() => void) | null = null;
   messagesOpenFails = false;
   messagesOpenSessionPending = false;
+  /** Answer the open with `activity: null`, as the runtime does when its activity snapshot throws. */
+  messagesOpenActivityUnavailable = false;
   agentResponse: { ok: boolean; payload?: Record<string, unknown>; error?: Record<string, unknown> } | null = null;
   agentGate: Promise<void> | null = null;
   chatSendGate: Promise<void> | null = null;
@@ -68,6 +70,10 @@ class MockGatewayClient {
   backwardHasMoreFromListedRows = false;
   targetedMessageSubscriptionsSupported = true;
   activitySupported = true;
+  /** chat.activity answers ok with no snapshot in it. */
+  activityAnswersEmpty = false;
+  /** Holds back the next chat.activity answer, taken at the time of the request, until it resolves. */
+  activityGateOnce: Promise<void> | null = null;
   deliveryStatusPayloads = new Map<string, Record<string, unknown>>();
   /** What `chat.deliveryCancel` answers, by idempotency key; cancelled when absent. */
   deliveryCancelPayloads = new Map<string, Record<string, unknown>>();
@@ -197,7 +203,7 @@ class MockGatewayClient {
           sessionKey: params.key,
           limit: params.limit,
         });
-        const activity = this.activityPayload();
+        const activity = this.messagesOpenActivityUnavailable ? null : this.activityPayload();
         this.messagesOpenBeforeResponse?.();
         if (this.messagesOpenGate) await this.messagesOpenGate;
         return {
@@ -248,6 +254,16 @@ class MockGatewayClient {
       case "chat.activity":
         if (!this.activitySupported) {
           return { ok: false, error: { message: "method unavailable" } };
+        }
+        if (this.activityAnswersEmpty) {
+          return { ok: true, payload: null };
+        }
+        if (this.activityGateOnce) {
+          const gate = this.activityGateOnce;
+          this.activityGateOnce = null;
+          const held = this.activityPayload();
+          await gate;
+          return { ok: true, payload: held };
         }
         return {
           ok: true,
@@ -9485,6 +9501,311 @@ describe("useChatSync keeps the chat's model settings live", () => {
       gateway.emit("sessions.changed", { sessionKey, reason: "patch" });
     });
     await waitFor(() => expect(result.current.modelOverride).toBeNull());
+  });
+
+  // A read that could not say what the chat's settings are (its activity read
+  // failed, or came back with no snapshot) is not an un-pin: the picker keeps
+  // the pin it has and one re-read a moment later corrects it (T-32f9b1376129).
+  const PINNED = { providerOverride: "player-one-fixture-api", modelOverride: "api-flagship" };
+  const PIN = "player-one-fixture-api/api-flagship";
+  const RE_READ_WAIT = { timeout: 4000 };
+
+  async function reloadWithoutSettings(
+    gateway: MockGatewayClient,
+    sessionKey: string,
+    result: { current: ReturnType<typeof useChatSync> },
+    how: "fails" | "has no snapshot",
+  ) {
+    if (how === "fails") gateway.activitySupported = false;
+    else gateway.activityAnswersEmpty = true;
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      messages: [{ role: "assistant", content: [{ type: "text", text: "After the reload." }], timestamp: 1 }],
+    };
+    const beforeReset = gateway.request.mock.calls.length;
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "reset" });
+    });
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    expect(gateway.request.mock.calls.slice(beforeReset).some(([method]) => method === "chat.history.page")).toBe(true);
+  }
+
+  it.each(["fails", "has no snapshot"] as const)(
+    "keeps the pin when a reload's activity read %s, then reads it back once",
+    async (how) => {
+      const gateway = new MockGatewayClient();
+      const sessionKey = `agent:test:aa:reload-activity-${how.replace(/ /g, "-")}`;
+      gateway.historyPayload = { ...gateway.historyPayload, ...PINNED };
+      const { result } = await openChat(sessionKey, gateway);
+      expect(result.current.modelOverride).toBe(PIN);
+
+      await reloadWithoutSettings(gateway, sessionKey, result, how);
+      expect(result.current.modelOverride).toBe(PIN);
+
+      // The activity read recovers; the one re-read reaches it and nothing more follows.
+      gateway.activitySupported = true;
+      gateway.activityAnswersEmpty = false;
+      const beforeReRead = gateway.request.mock.calls.length;
+      const activityReads = () =>
+        gateway.request.mock.calls.slice(beforeReRead).filter(([method]) => method === "chat.activity").length;
+      await waitFor(() => expect(activityReads()).toBe(1), RE_READ_WAIT);
+      expect(result.current.modelOverride).toBe(PIN);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      });
+      expect(activityReads()).toBe(1);
+    },
+  );
+
+  it("reads the pin back when the open came without its activity snapshot", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.messagesOpenActivityUnavailable = true;
+    const sessionKey = "agent:test:aa:open-without-activity";
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED };
+    const { result } = await openChat(sessionKey, gateway);
+    expect(gateway.request.mock.calls.some(([method]) => method === "sessions.messages.open")).toBe(true);
+
+    await waitFor(() => expect(result.current.modelOverride).toBe(PIN), RE_READ_WAIT);
+  });
+
+  it("brings a real un-pin made meanwhile with the re-read", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:unpinned-while-unreadable";
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED };
+    const { result } = await openChat(sessionKey, gateway);
+    expect(result.current.modelOverride).toBe(PIN);
+
+    // The pin is cleared elsewhere while this tab cannot read the settings.
+    gateway.historyPayload = { ...gateway.historyPayload, providerOverride: null, modelOverride: null };
+    await reloadWithoutSettings(gateway, sessionKey, result, "fails");
+    expect(result.current.modelOverride).toBe(PIN);
+
+    gateway.activitySupported = true;
+    await waitFor(() => expect(result.current.modelOverride).toBeNull(), RE_READ_WAIT);
+  });
+
+  it("drops the re-read when the chat is switched before it runs", async () => {
+    const gateway = new MockGatewayClient();
+    const chatA = "agent:test:aa:re-read-then-switch-a";
+    const chatB = "agent:test:aa:re-read-then-switch-b";
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED };
+    const { result, rerender } = renderHook(
+      ({ sessionKey }: { sessionKey: string }) => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway), initialProps: { sessionKey: chatA } },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    await reloadWithoutSettings(gateway, chatA, result, "fails");
+    gateway.activitySupported = true;
+
+    const beforeSwitch = gateway.request.mock.calls.length;
+    rerender({ sessionKey: chatB });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    const readsOfA = gateway.request.mock.calls
+      .slice(beforeSwitch)
+      .filter(([method, params]) => method === "chat.activity" && (params as { sessionKey?: string })?.sessionKey === chatA);
+    expect(readsOfA).toHaveLength(0);
+  });
+
+  it("keeps the pin when the re-read has no snapshot either", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:re-read-also-empty";
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED };
+    const { result } = await openChat(sessionKey, gateway);
+    await reloadWithoutSettings(gateway, sessionKey, result, "has no snapshot");
+
+    const beforeReRead = gateway.request.mock.calls.length;
+    await waitFor(
+      () => expect(gateway.request.mock.calls.slice(beforeReRead).some(([method]) => method === "chat.activity")).toBe(true),
+      RE_READ_WAIT,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(result.current.modelOverride).toBe(PIN);
+  });
+
+  it("reads the pin back once after a pending open of a pinned chat", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.messagesOpenSessionPending = true;
+    const sessionKey = "agent:test:aa:pending-open-pinned";
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED };
+    const { result } = await openChat(sessionKey, gateway);
+
+    await waitFor(() => expect(result.current.modelOverride).toBe(PIN), RE_READ_WAIT);
+  });
+
+  it("does not carry another chat's pin into a chat whose first read has no settings", async () => {
+    const gateway = new MockGatewayClient();
+    const chatA = "agent:test:aa:carry-a";
+    const chatB = "agent:test:aa:carry-b";
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED };
+    const { result, rerender } = renderHook(
+      ({ sessionKey }: { sessionKey: string }) => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway), initialProps: { sessionKey: chatA } },
+    );
+    await waitFor(() => expect(result.current.modelOverride).toBe(PIN));
+
+    // Chat B has no pin, and its first read cannot say so.
+    gateway.activitySupported = false;
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      providerOverride: null,
+      modelOverride: null,
+      messages: [{ role: "assistant", content: [{ type: "text", text: "Chat B." }], timestamp: 1 }],
+    };
+    rerender({ sessionKey: chatB });
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    expect(result.current.modelOverride).toBeNull();
+  });
+
+  it("drops a re-read that an authoritative reload overtook", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:re-read-overtaken";
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED };
+    const { result } = await openChat(sessionKey, gateway);
+    await reloadWithoutSettings(gateway, sessionKey, result, "fails");
+
+    // The re-read goes out and reads the pin, but its answer is held back.
+    let release!: () => void;
+    gateway.activitySupported = true;
+    gateway.activityGateOnce = new Promise<void>((resolve) => { release = resolve; });
+    const beforeReRead = gateway.request.mock.calls.length;
+    await waitFor(
+      () => expect(gateway.request.mock.calls.slice(beforeReRead).some(([method]) => method === "chat.activity")).toBe(true),
+      RE_READ_WAIT,
+    );
+
+    // Meanwhile the pin is cleared and a reset reload reads that.
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      providerOverride: null,
+      modelOverride: null,
+      messages: [{ role: "assistant", content: [{ type: "text", text: "Fresh." }], timestamp: 2 }],
+    };
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "reset" });
+    });
+    await waitFor(() => expect(result.current.modelOverride).toBeNull());
+
+    // The stale re-read answers last and must not bring the old pin back.
+    await act(async () => {
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(result.current.modelOverride).toBeNull();
+  });
+
+  it("cancels a pending re-read when an authoritative read lands first", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:re-read-superseded";
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED };
+    const { result } = await openChat(sessionKey, gateway);
+    await reloadWithoutSettings(gateway, sessionKey, result, "fails");
+
+    gateway.activitySupported = true;
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      messages: [{ role: "assistant", content: [{ type: "text", text: "Read again." }], timestamp: 3 }],
+    };
+    const beforeReload = gateway.request.mock.calls.length;
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "reset" });
+    });
+    const activityReads = () =>
+      gateway.request.mock.calls.slice(beforeReload).filter(([method]) => method === "chat.activity").length;
+    await waitFor(() => expect(activityReads()).toBeGreaterThanOrEqual(1));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    // The reload's own read only: the pending re-read was cancelled.
+    expect(activityReads()).toBe(1);
+    expect(result.current.modelOverride).toBe(PIN);
+  });
+
+  it("lets a settings read sent after a history read win over it", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:history-read-then-patch";
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED };
+    const { result } = await openChat(sessionKey, gateway);
+    expect(result.current.modelOverride).toBe(PIN);
+    const activityRequests = () => gateway.request.mock.calls.filter(([method]) => method === "chat.activity").length;
+
+    // A history read goes out and reads the pin as it is now; its answer is held back.
+    let releaseHistory!: () => void;
+    gateway.activityGateOnce = new Promise<void>((resolve) => { releaseHistory = resolve; });
+    const beforeHistory = activityRequests();
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "reset" });
+    });
+    await waitFor(() => expect(activityRequests()).toBe(beforeHistory + 1));
+
+    // Another tab pins another model; the settings read that follows is held back too.
+    gateway.historyPayload = { ...gateway.historyPayload, providerOverride: "player-one-fixture-plan", modelOverride: "plan-default" };
+    let releaseSettings!: () => void;
+    gateway.activityGateOnce = new Promise<void>((resolve) => { releaseSettings = resolve; });
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "patch" });
+    });
+    await waitFor(() => expect(activityRequests()).toBe(beforeHistory + 2));
+
+    // The older history read lands first, then the newer settings read: the newer pin wins.
+    await act(async () => {
+      releaseHistory();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await act(async () => {
+      releaseSettings();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(result.current.modelOverride).toBe("player-one-fixture-plan/plan-default");
+  });
+
+  it("keeps Auto's pin when a history read sent after its read-back applies nothing", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:auto-pin-then-stale-history";
+    const { result } = await openChat(sessionKey, gateway);
+    expect(result.current.modelOverride).toBeNull();
+    const activityRequests = () => gateway.request.mock.calls.filter(([method]) => method === "chat.activity").length;
+
+    // Auto pins the model; the read-back goes out and its answer is held back.
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED, modelInitiatedBy: "auto" };
+    let releaseReadBack!: () => void;
+    gateway.activityGateOnce = new Promise<void>((resolve) => { releaseReadBack = resolve; });
+    const beforeReadBack = activityRequests();
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "auto-model" });
+    });
+    await waitFor(() => expect(activityRequests()).toBe(beforeReadBack + 1));
+
+    // A history read goes out after it, and the run starts while it is out, so it applies no settings.
+    let releaseHistory!: () => void;
+    gateway.historyPageGate = new Promise<void>((resolve) => { releaseHistory = resolve; });
+    const beforeHistory = gateway.request.mock.calls.length;
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "reset" });
+    });
+    await waitFor(() =>
+      expect(gateway.request.mock.calls.slice(beforeHistory).some(([method]) => method === "chat.history.page")).toBe(true),
+    );
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "auto-run", stream: "lifecycle", data: { phase: "start" } });
+    });
+    await act(async () => {
+      gateway.historyPageGate = null;
+      releaseHistory();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    // The read-back answers last: nothing newer applied, so Auto's pin shows.
+    await act(async () => {
+      releaseReadBack();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(result.current.modelOverride).toBe(PIN);
   });
 
   it("re-reads an inherited level when a route or an effort default changes (model-choice revision)", async () => {

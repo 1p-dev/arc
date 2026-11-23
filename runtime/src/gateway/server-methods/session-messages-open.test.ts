@@ -6,6 +6,11 @@ const mocks = vi.hoisted(() => ({
   readChatHistoryPage: vi.fn(),
   resolveChatActivitySnapshot: vi.fn(),
   isSessionWorkInFlight: vi.fn(),
+  warn: vi.fn(),
+}));
+
+vi.mock("../../logging/subsystem.js", () => ({
+  createSubsystemLogger: () => ({ warn: mocks.warn, info: vi.fn(), debug: vi.fn(), error: vi.fn() }),
 }));
 
 vi.mock("../chat-history-index.js", () => ({
@@ -32,6 +37,7 @@ beforeEach(() => {
   mocks.prioritizeSessionLocator.mockReset();
   mocks.readChatHistoryPage.mockReset();
   mocks.resolveChatActivitySnapshot.mockReset();
+  mocks.warn.mockReset();
   // Fail-closed default: leniency for a missing transcript must be opted into
   // by an explicit true, never inherited from an unset mock.
   mocks.isSessionWorkInFlight.mockReset().mockResolvedValue(false);
@@ -284,6 +290,10 @@ describe("sessions.messages.open", () => {
       }),
       undefined,
     );
+    // The page then opens with no pin from this read, so the swallowed throw gets a line. It names the
+    // error's type, never its text, which can carry anything the failing read held.
+    expect(mocks.warn).toHaveBeenCalledTimes(1);
+    expect(mocks.warn).toHaveBeenCalledWith("evt=chat-open-activity-unavailable session=agent:main:main error=Error");
   });
 
   it("requires a live connection before doing snapshot work", async () => {
