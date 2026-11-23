@@ -9489,26 +9489,29 @@ describe("useChatSync keeps the chat's model settings live", () => {
     await waitFor(() => expect(result.current.modelOverride).toBeNull());
   });
 
-  it("keeps the pin when a reload's open comes back without its activity snapshot (T-32f9b1376129)", async () => {
+  it("keeps the pin when a reload comes back without the chat's activity snapshot (T-32f9b1376129)", async () => {
     const gateway = new MockGatewayClient();
-    gateway.features = { methods: ["sessions.messages.open"], events: [] };
-    const sessionKey = "agent:test:aa:open-without-activity";
+    const sessionKey = "agent:test:aa:reload-without-activity";
     gateway.historyPayload = { ...gateway.historyPayload, providerOverride: "player-one-fixture-api", modelOverride: "api-flagship" };
     const { result } = await openChat(sessionKey, gateway);
     expect(result.current.modelOverride).toBe("player-one-fixture-api/api-flagship");
 
-    // The runtime's activity read threw, so the open answers history with
-    // `activity: null`: it says nothing about the pin, which still holds.
+    // The runtime's activity read failed (chat.activity errors, or the open
+    // answers `activity: null` when its snapshot throws), so the reload's
+    // history comes with no word on the pin, which still holds.
+    gateway.activitySupported = false;
     gateway.messagesOpenActivityUnavailable = true;
     gateway.historyPayload = {
       ...gateway.historyPayload,
       messages: [{ role: "assistant", content: [{ type: "text", text: "After the reload." }], timestamp: 1 }],
     };
+    const beforeReset = gateway.request.mock.calls.length;
     act(() => {
       gateway.emit("sessions.changed", { sessionKey, reason: "reset" });
     });
     await waitFor(() => expect(result.current.messages).toHaveLength(1));
-    expect(gateway.request.mock.calls.some(([method]) => method === "sessions.messages.open")).toBe(true);
+    const reloadMethods = gateway.request.mock.calls.slice(beforeReset).map(([method]) => method);
+    expect(reloadMethods.some((method) => method === "chat.history.page" || method === "sessions.messages.open")).toBe(true);
     expect(result.current.modelOverride).toBe("player-one-fixture-api/api-flagship");
   });
 
