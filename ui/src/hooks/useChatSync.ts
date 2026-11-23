@@ -3661,6 +3661,10 @@ export function useChatSync(
           content: [],
           createdAt: new Date(),
         });
+      } else if (adoptingFresh) {
+        // A compaction draws no reply of its own (the tab's own /compact sets
+        // none either), but the ended run's overlay must still go.
+        setStreamingMessage(null);
       }
       chatDebug.log("state", "activity-active", {
         sessionKey: key,
