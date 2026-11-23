@@ -370,6 +370,19 @@ const DATA_THAT_RUNS = [
   "alias grep=eval; grep 'rm -rf build'",
   "echo 'rm -rf build' | sh",
   "bash -c 'grep -n \"x\" f; rm -rf build'",
+  // The interpreter reads the body as input to code that runs it.
+  "python3 -c \"import os, sys; os.system(sys.stdin.read())\" <<'PY'\nrm -rf build\nPY",
+  "python3 run_stdin.py <<'PY'\nrm -rf build\nPY",
+  "node -e \"require('child_process').execSync(require('fs').readFileSync(0, 'utf8'))\" <<'JS'\nrm -rf dist\nJS",
+  // The line writes the text to a script, or hands it on to a program that runs it.
+  "python3 - <<'PY' > run.sh && chmod +x run.sh && ./run.sh\nprint('rm -rf build')\nPY",
+  "grep -h 'rm -rf build' notes > run.sh; ./run.sh",
+  "grep 'rm -rf build' notes | awk '{ system($0) }'",
+  "grep 'rm -rf build' notes | sed -n 'e'",
+  "grep 'rm -rf build' notes > Makefile; make",
+  "grep 'rm -rf build' notes | sort --compress-program=sh",
+  // A call by a built name the body check once missed.
+  "ruby <<'R'\n1.public_send('sys' + 'tem', 'rm -rf build')\nR",
 ];
 
 /**
@@ -384,6 +397,9 @@ const DECIDED_TO_ASK = [
   'T=$(mktemp); rm -f "$T"',
   'f=$(mktemp); printf ok > "$f"; rm -f "$f"',
   'rm -f "$f"',
+  // Ops' line of 20 Nov 2026 (11:14 Malta), its path made generic: the
+  // `T=$(mktemp); rm -f "$T"` shape, so it stays asked about.
+  "R=/srv/runners; f=$(mktemp); { echo 'runner=$1'; echo 'case \"$runner\" in'; sed -n 38,39p $R/run-on.sh; echo 'esac'; echo 'echo \"dry pick $runner: $cands\"'; } > $f; bash $f full; bash $f light; rm -f $f",
 ];
 
 describe("a recursive forced delete, for the agent-confirm gate", () => {
