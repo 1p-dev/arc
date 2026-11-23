@@ -112,10 +112,11 @@ describe("a send the delivery would refuse is refused at the send, never accepte
     origin: Parameters<typeof harnessTargetRefusal>[0]["sender"]["origin"],
     targetOrigin?: "cron",
     mayStart = true,
+    targetJobs?: { scheduledJobs: string[] },
   ) =>
     harnessTargetRefusal(
       { cfg, targetSessionKey: HARNESS, sender: { sessionKey: SENDER, sandboxed: false, origin } },
-      { readTargetOrigin: () => targetOrigin, scheduled: scheduledDeps(mayStart) },
+      { readTarget: () => ({ origin: targetOrigin, jobs: targetJobs }), scheduled: scheduledDeps(mayStart) },
     );
 
   it("refuses an operator's send to a harness whose session a scheduled job's turn started", async () => {
@@ -135,6 +136,22 @@ describe("a send the delivery would refuse is refused at the send, never accepte
       scheduledJobMakers: { "timer-1": { makerSessionKey: "agent:helper:main", timer: true as const } },
     };
     expect(await send(origin, undefined, false)).toContain("do not include coding harnesses");
+  });
+
+  // Review of PR #176, P3 (a): the delivery merges the jobs the harness session was started with; so does the send.
+  it("refuses a send to a harness started with a scheduled job that is gone and carries no maker stamp", async () => {
+    expect(await send(operator, undefined, true, { scheduledJobs: ["job-gone"] })).toContain(
+      "could not be found to say who made it",
+    );
+  });
+
+  // Review of PR #176, F1: the delivery reads a session whose row cannot be read as unstamped, outside.
+  it("refuses a send to a harness whose session row cannot be read", async () => {
+    const refusal = await harnessTargetRefusal(
+      { cfg, targetSessionKey: HARNESS, sender: { sessionKey: SENDER, sandboxed: false, origin: operator } },
+      { readTarget: () => ({ unreadable: true }), scheduled: scheduledDeps(true) },
+    );
+    expect(refusal).toContain("Nothing was sent.");
   });
 
   // Cases 1 and 4: a timer set in the operator's turn, its callback's send, and a send one hop further on.

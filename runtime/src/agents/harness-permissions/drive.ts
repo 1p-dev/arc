@@ -51,7 +51,8 @@ import {
   type TurnOrigin,
   turnProvenanceStamp,
 } from "../../sessions/message-origin.js";
-import { readSessionOrigin } from "../../sessions/session-origin.js";
+import { readSessionOrigin, readSessionScheduledJobs } from "../../sessions/session-origin.js";
+import { mergeScheduledJobsCarriers, type ScheduledJobsCarrier } from "../../sessions/turn-scheduled-jobs.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { describeOperatorDeviceDenial, resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
 import { type ScheduledMakerDeps, scheduledHarnessTurnRefusal } from "./scheduled.js";
@@ -86,20 +87,26 @@ export type HarnessTargetSender = {
   origin: TurnOrigin;
 };
 
+/**
+ * What the delivering door reads of the harness session itself (`agents/turn-origin.ts`): the origin it was started
+ * with and the scheduled jobs it was started with, or that its row could not be read, which the door reads as a turn
+ * nothing stamped, outside.
+ */
+export type HarnessTargetFacts = { unreadable: true } | { origin?: MessageOrigin; jobs?: ScheduledJobsCarrier };
+
 /** What the send-time rule reads beyond the sender, given so a test can state it. */
 export type HarnessTargetDeps = {
-  /** The origin the harness session was started with, which every turn it takes inherits when it is not the operator's. */
-  readTargetOrigin: (sessionKey: string) => MessageOrigin | undefined;
+  readTarget: (sessionKey: string) => HarnessTargetFacts;
   scheduled?: ScheduledMakerDeps;
 };
 
 const defaultHarnessTargetDeps: HarnessTargetDeps = {
-  readTargetOrigin: (sessionKey) => {
+  readTarget: (sessionKey) => {
     try {
-      return readSessionOrigin(sessionKey);
+      return { origin: readSessionOrigin(sessionKey), jobs: readSessionScheduledJobs(sessionKey) };
     } catch {
-      // Unreadable: the delivery reads the turn as unstamped, so the send is refused as it would be.
-      return undefined;
+      // As the door reads it: an unreadable row shows nothing inside, so the send is refused as the delivery would be.
+      return { unreadable: true };
     }
   },
 };
@@ -131,14 +138,19 @@ export async function harnessTargetRefusal(
   if (denial) {
     return `This session may not message a coding harness, because ${describeOperatorDeviceDenial(denial)}. Nothing was sent.`;
   }
-  // The turn the delivering door will read (`agents/turn-origin.ts`, `resolveTurnOrigin`): the harness session's own
-  // recorded origin when it is not the operator's, else the message's stamp, with the jobs the sending turn carries.
+  // The turn the delivering door will read (`agents/turn-origin.ts`, `resolveTurnOrigin`): none for a session whose row
+  // cannot be read; else the harness session's own recorded origin when it is not the operator's, else the message's
+  // stamp; with the jobs the sending turn carries and those the session was started with.
   const stamp = turnProvenanceStamp(sender.origin);
-  const targetOrigin = deps.readTargetOrigin(params.targetSessionKey);
+  const target = deps.readTarget(params.targetSessionKey);
+  const targetJobs = "unreadable" in target ? undefined : target.jobs;
+  const jobs = mergeScheduledJobsCarriers(stamp, targetJobs);
   const deliveredTurn: TurnOrigin =
-    targetOrigin !== undefined && targetOrigin !== "operator"
-      ? { origin: targetOrigin, passedOn: true }
-      : { ...stamp, passedOn: true };
+    "unreadable" in target
+      ? { passedOn: true }
+      : target.origin !== undefined && target.origin !== "operator"
+        ? { origin: target.origin, passedOn: true }
+        : { ...(stamp.origin ? { origin: stamp.origin } : {}), passedOn: true, ...jobs };
   const outside = harnessTurnOutsideRefusal(params.targetSessionKey, deliveredTurn);
   if (outside) {
     return outside + NOTHING_SENT;
@@ -147,7 +159,13 @@ export async function harnessTargetRefusal(
     {
       sessionKey: params.targetSessionKey,
       origin: deliveredTurn,
-      inputProvenance: { kind: "inter_session", sourceSessionKey: sender.sessionKey, sourceTool: "teammate", ...stamp },
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: sender.sessionKey,
+        sourceTool: "teammate",
+        ...stamp,
+        ...jobs,
+      },
       cfg: params.cfg,
     },
     deps.scheduled,
