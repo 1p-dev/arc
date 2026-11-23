@@ -566,6 +566,9 @@ const OLDER_PAGE_SIZE = 100;
  *  paged in on demand via chat.history.page (load-older). 175 gives a comfortable
  *  scroll buffer while keeping the exceptional reset bounded. */
 const HISTORY_FETCH_LIMIT = CHAT_OPEN_HISTORY_LIMIT;
+/** How long after a read that could not say what the chat's settings are
+ *  (`settingsUnknown`) the hook reads them once more. */
+const SETTINGS_REREAD_DELAY_MS = 1000;
 
 
 // ---------------------------------------------------------------------------
@@ -3039,6 +3042,7 @@ export function useChatSync(
   const refreshSessionSettingsRef = useRef<
     ((key: string, options?: SessionSettingsRefreshOptions) => Promise<void>) | null
   >(null);
+  const settingsReReadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // An end-of-run read asked to replace the notice and no fallback frame has
   // come since; a newer read that supersedes it inherits the request.
   const replaceFallbackOnReadRef = useRef(false);
@@ -3717,6 +3721,7 @@ export function useChatSync(
       if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
       if (autoContinuationTimerRef.current) clearTimeout(autoContinuationTimerRef.current);
       if (mutationReconcileTimerRef.current) clearTimeout(mutationReconcileTimerRef.current);
+      if (settingsReReadTimerRef.current) clearTimeout(settingsReReadTimerRef.current);
       scheduledMutationSyncRef.current = null;
       if (activityReconcileTimerRef.current) clearTimeout(activityReconcileTimerRef.current);
     };
@@ -4000,6 +4005,15 @@ export function useChatSync(
         setSessionFastMode(result.fastMode);
         setA2aRepliesAllowedUntil(result.a2aRepliesAllowedUntil);
         setSessionModelFallback(result.modelFallback);
+      } else {
+        // Read them once more shortly, so the picker shows the server's value
+        // (an un-pin made meanwhile included). One re-read, not a loop: the
+        // settings refresh never schedules another.
+        if (settingsReReadTimerRef.current) clearTimeout(settingsReReadTimerRef.current);
+        settingsReReadTimerRef.current = setTimeout(() => {
+          settingsReReadTimerRef.current = null;
+          void refreshSessionSettingsRef.current?.(key);
+        }, SETTINGS_REREAD_DELAY_MS);
       }
 
       // --- Server-authoritative activity detection ---
