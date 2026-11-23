@@ -4,8 +4,8 @@ import { setDefaultChannelPluginRegistryForTests } from "../../commands/channel-
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
-import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { buildMcpHarnessRemoteAuthor, MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
+import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import type { MsgContext } from "../templating.js";
 
 const hoisted = vi.hoisted(() => {
@@ -369,7 +369,6 @@ async function runInternalAcpCommand(params: { commandBody: string; scopes: stri
   commandParams.command.senderIsOwner = true;
   return handleAcpCommand(commandParams, true);
 }
-
 
 // Steering drives an unsandboxed harness, so it needs operator.admin on every channel and meets the floor every door
 // that delivers a harness's prompt meets (`agents/harness-permissions/drive.ts`, `harnessTurnOutsideRefusal`).
@@ -761,7 +760,6 @@ describe("/acp command", () => {
     expect(hoisted.runTurnMock).not.toHaveBeenCalled();
   });
 
-
   describe("who may steer a harness", () => {
     it("refuses a steer from an authorised sender on an external channel, and the harness gets nothing", async () => {
       mockSteerTarget();
@@ -802,8 +800,18 @@ describe("/acp command", () => {
     // A harness's teammate send and its MCP report, as their doors deliver them: no client scopes, and stamped with
     // the turn they speak from, which may be the operator's. The admin gate refuses them.
     it.each([
-      ["a harness's teammate send", { kind: "inter_session", sourceSessionKey: "agent:claude:acp:other", sourceTool: "teammate" }],
-      ["a harness's MCP report", { kind: "remote_peer", sourceChannel: MCP_HARNESS_CHANNEL, remoteAuthor: buildMcpHarnessRemoteAuthor({ keyId: "agent:claude:acp:other", displayName: "Wren" }) }],
+      [
+        "a harness's teammate send",
+        { kind: "inter_session", sourceSessionKey: "agent:claude:acp:other", sourceTool: "teammate" },
+      ],
+      [
+        "a harness's MCP report",
+        {
+          kind: "remote_peer",
+          sourceChannel: MCP_HARNESS_CHANNEL,
+          remoteAuthor: buildMcpHarnessRemoteAuthor({ keyId: "agent:claude:acp:other", displayName: "Wren" }),
+        },
+      ],
     ] as const)("refuses a steer that arrives as %s, stamped as the operator's", async (_label, provenance) => {
       mockSteerTarget();
       const result = await handleAcpCommand(
@@ -816,14 +824,27 @@ describe("/acp command", () => {
 
     // And past the admin gate (a context that claims admin scopes), the floor refuses one nothing stamped.
     it.each([
-      ["a harness's teammate send", { kind: "inter_session", sourceSessionKey: "agent:claude:acp:other", sourceTool: "teammate" }],
-      ["a harness's MCP report", { kind: "remote_peer", sourceChannel: MCP_HARNESS_CHANNEL, remoteAuthor: buildMcpHarnessRemoteAuthor({ keyId: "agent:claude:acp:other", displayName: "Wren" }) }],
-    ] as const)("refuses a steer that arrives as %s with no stamp, even with admin scopes", async (_label, provenance) => {
-      mockSteerTarget();
-      const result = await handleAcpCommand(createInternalSteerParams({ inputProvenance: { ...provenance } }), true);
-      expect(result?.reply?.text).toContain(OUTSIDE_REFUSAL);
-      expect(hoisted.runTurnMock).not.toHaveBeenCalled();
-    });
+      [
+        "a harness's teammate send",
+        { kind: "inter_session", sourceSessionKey: "agent:claude:acp:other", sourceTool: "teammate" },
+      ],
+      [
+        "a harness's MCP report",
+        {
+          kind: "remote_peer",
+          sourceChannel: MCP_HARNESS_CHANNEL,
+          remoteAuthor: buildMcpHarnessRemoteAuthor({ keyId: "agent:claude:acp:other", displayName: "Wren" }),
+        },
+      ],
+    ] as const)(
+      "refuses a steer that arrives as %s with no stamp, even with admin scopes",
+      async (_label, provenance) => {
+        mockSteerTarget();
+        const result = await handleAcpCommand(createInternalSteerParams({ inputProvenance: { ...provenance } }), true);
+        expect(result?.reply?.text).toContain(OUTSIDE_REFUSAL);
+        expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+      },
+    );
 
     it("lets the operator steer from the internal channel with operator.admin", async () => {
       mockSteerTarget();
@@ -842,7 +863,9 @@ describe("/acp command", () => {
             kind: "internal_system",
             origin: "operator",
             scheduledJobs: ["timer-1"],
-            scheduledJobMakers: { "timer-1": { writtenBy: "operator", makerSessionKey: "agent:main:main", timer: true } },
+            scheduledJobMakers: {
+              "timer-1": { writtenBy: "operator", makerSessionKey: "agent:main:main", timer: true },
+            },
           },
         }),
         true,
