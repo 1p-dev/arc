@@ -77,10 +77,15 @@ test("the wheel does not scroll the page under it, and the buttons and fit keep 
   const { viewport, level } = await open(page, "inline");
   const scrollY = await page.evaluate(() => window.scrollY);
   const frame = middle(await viewport.boundingBox());
+  await shoot(page, "org-chart-inline-before");
   await page.mouse.move(frame.x, frame.y);
-  await page.mouse.wheel(0, 300);
-  await expect.poll(level).toBeLessThan(1);
+  await page.mouse.wheel(0, -300);
+  await expect.poll(level).toBeGreaterThan(1.15);
   expect(await page.evaluate(() => window.scrollY), "the page stayed where it was").toBe(scrollY);
+  await shoot(page, "org-chart-inline-zoomed-in");
+  await page.mouse.wheel(0, 600);
+  await expect.poll(level).toBeLessThan(1);
+  expect(await page.evaluate(() => window.scrollY), "nor out").toBe(scrollY);
 
   await page.getByRole("button", { name: "Zoom in" }).click();
   await page.getByRole("button", { name: "Zoom in" }).click();
@@ -90,7 +95,7 @@ test("the wheel does not scroll the page under it, and the buttons and fit keep 
   expect(fit, "fit never enlarges past life size").toBeLessThanOrEqual(1);
   expect(room.maxX, "the whole chart is in the box across").toBeLessThanOrEqual(1);
   expect(room.maxY, "and down").toBeLessThanOrEqual(1);
-  await shoot(page, "org-chart-fit-inline");
+  await shoot(page, "org-chart-inline-fit");
 });
 
 test("a drag pans a zoomed chart by the distance dragged, and the grab lets go", async ({ page }) => {
