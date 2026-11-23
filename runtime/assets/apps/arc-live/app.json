@@ -1,7 +1,7 @@
 {
   "name": "arc-live",
   "title": "Live arc",
-  "description": "An arc as it runs: its tree of chats, each one's latest note, and what waits for an answer.",
+  "description": "An arc as it runs: its divisions as lanes with time flowing through them, what waits on you, what runs, and the journal as it is written.",
   "places": ["page"],
-  "version": "1.0.0"
+  "version": "2.0.0"
 }

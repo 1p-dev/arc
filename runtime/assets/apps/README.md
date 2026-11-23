@@ -10,6 +10,6 @@ An open app reaches the gateway as the person who opened it, through a short-liv
 
 Apps here:
 
-- `arc-live`: one arc as it runs, its tree of chats (`arc.tree`) and what waits in it (`arc.waiting`), read again on `arc.changed`.
+- `arc-live`: one arc as it runs (Pulse): its divisions as lanes over the last 30 minutes, a mark per journal entry and a thread per task, what waits on the operator, what runs, and the journal. It reads `arc.tree`, `arc.waiting` and `journal.query` (the whole tree, with `history` and `runtime`) and reads again on `arc.changed`. `tokens.css` copies the web UI's tokens, pinned by `ui/src/components/apps/arc-live-tokens.test.ts`; `ui/dev-cards/arc-live.shoot.mjs` shoots it over a sample arc, under the runtime's own CSP.
 
 The manifest, the registry and how an app is served are described in `docs/technical/subsystems/apps.md`.
