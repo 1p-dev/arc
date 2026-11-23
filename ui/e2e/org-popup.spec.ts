@@ -17,6 +17,8 @@ const GALLERY = "/dev-cards/gallery-org-popup.html";
 const SHOTS = process.env.ORG_SHOTS_DIR;
 /** The refresh window is 1.5 s: past it, a held update has certainly been read. */
 const PAST_REFRESH_MS = 2_200;
+/** A live change is read at most one refresh window after the last read, then drawn: sample past both. */
+const SAMPLE_MS = 3_200;
 
 async function shoot(page: Page, name: string): Promise<void> {
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
@@ -138,7 +140,9 @@ test("typing an answer: the box holds still while a live update arrives, and the
 
   // Done typing: it applies, and the new row is animated in.
   const arriving = sampleRow(page, "need:agent:manager:chat:arc-manager|T-9", 700);
+  // Done typing: the box loses focus and the pointer leaves the rows, as it does when a person turns to something else.
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.mouse.move(5, 5);
   await expect(page.getByText("A newer question arrives while you type")).toBeVisible();
   const frames = await arriving;
   const seen = frames.filter(Boolean) as Array<{ opacity: number; top: number }>;
@@ -152,7 +156,7 @@ test("typing an answer: the box holds still while a live update arrives, and the
 test("a question that is answered elsewhere leaves with a fade while the cards below close up", async ({ page }) => {
   await open(page);
   await page.mouse.move(5, 5);
-  const leaving = sampleRow(page, "need:agent:manager:chat:arc-manager|T-1", 900);
+  const leaving = sampleRow(page, "need:agent:manager:chat:arc-manager|T-1", SAMPLE_MS);
   await page.evaluate(() => window.orgGallery.removeQuestion("Waits on Frank: merge #178"));
   const frames = await leaving;
   const seen = frames.filter(Boolean) as Array<{ opacity: number }>;
@@ -166,7 +170,7 @@ test("a reordered row slides to its place instead of jumping", async ({ page }) 
   await open(page);
   await page.mouse.move(5, 5);
   const row = "tree:agent:manager:chat:ui-manager";
-  const sliding = sampleRow(page, row, 700);
+  const sliding = sampleRow(page, row, SAMPLE_MS);
   const topBefore = (await box(page, `[data-org-row="${row}"]`)).y;
   await page.evaluate(() => window.orgGallery.swapRows());
   const frames = (await sliding).filter(Boolean) as Array<{ top: number }>;
@@ -181,7 +185,7 @@ test.describe("reduced motion", () => {
   test("rows appear and move at once", async ({ page }) => {
     await open(page);
     await page.mouse.move(5, 5);
-    const arriving = sampleRow(page, "need:agent:manager:chat:arc-manager|T-9", 500);
+    const arriving = sampleRow(page, "need:agent:manager:chat:arc-manager|T-9", SAMPLE_MS);
     await page.evaluate(() => window.orgGallery.addQuestion("Arrives at once"));
     const seen = (await arriving).filter(Boolean) as Array<{ opacity: number }>;
     expect(seen.length).toBeGreaterThan(0);

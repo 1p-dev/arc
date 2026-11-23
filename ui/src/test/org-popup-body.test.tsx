@@ -184,6 +184,29 @@ describe("the screen never moves under input", () => {
     expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 1 failed");
   }, 10_000);
 
+  it("a box that leaves the page when its card says Answered takes its hold with it", async () => {
+    const { change } = mount();
+    const box = (await screen.findByLabelText(/Your answer to/)) as HTMLInputElement;
+    act(() => box.focus());
+    fireEvent.change(box, { target: { value: "Merge" } });
+    fireEvent.submit(box.closest("form") as HTMLFormElement);
+    await screen.findByTestId("org-need-answered");
+    change({ sessions: SESSIONS, waiting: [arrival, waiting()] });
+    await waitFor(() => expect(needTitles()).toContain("A newer question arrives while you type"), { timeout: 4000 });
+  }, 10_000);
+
+  it("Escape in the search ends the input, so what waited applies", async () => {
+    const { change } = mount();
+    await screen.findByTestId("org-need");
+    const search = screen.getByLabelText("Search the organisation") as HTMLInputElement;
+    act(() => search.focus());
+    fireEvent.change(search, { target: { value: "lint" } });
+    change({ sessions: SESSIONS, waiting: [arrival, waiting()] });
+    await waitFor(() => expect(screen.getByTestId("org-popup-summary").textContent).toBe("New activity, shown when you finish"), { timeout: 4000 });
+    fireEvent.keyDown(search, { key: "Escape" });
+    await waitFor(() => expect(needTitles()).toContain("A newer question arrives while you type"));
+  }, 10_000);
+
   it("while the search has focus the results do not change under it", async () => {
     const { change } = mount();
     await screen.findByTestId("org-need");

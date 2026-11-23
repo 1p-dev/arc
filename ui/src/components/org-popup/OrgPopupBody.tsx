@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Layers, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -40,6 +40,13 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
   const [over, setOver] = useState(false);
   const [openKeys, setOpenKeys] = useState<Set<string> | null>(null);
   const { value: shown, pending } = useHeldValue(snapshot, typing || over);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // A focused box that leaves the page (its card says Answered) sends no blur: ask where focus is after every render, so a hold never outlives its box.
+  useEffect(() => {
+    if (!typing) return;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !rootRef.current?.contains(active) || !isField(active)) setTyping(false);
+  });
 
   const agentOf = useCallback(
     (agentId: string): AgentEntry => agents.find((agent) => agent.id === agentId) ?? ({ id: agentId, isDefault: false } as AgentEntry),
@@ -64,6 +71,8 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
       event.stopPropagation();
       event.preventDefault();
       setQuery("");
+      // Escape ends the input, so what waited applies.
+      event.currentTarget.blur();
     }
   };
   const fullMap = () => {
@@ -73,6 +82,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
 
   return (
     <div
+      ref={rootRef}
       data-testid="org-popup"
       className={cn("flex min-h-0 flex-col", sheet ? "max-h-[78dvh]" : "max-h-[min(640px,calc(100dvh-9rem))]")}
       onFocusCapture={(event) => isField(event.target) && setTyping(true)}
