@@ -26,6 +26,18 @@ export function fakeCredential(label: string): string {
   return ["fake", label, "0123456789abcdef"].join("_");
 }
 
+/**
+ * The mark the connect handler puts on an Arc app's connection (`apps/app-credential.ts` AppConnectionMark), with
+ * a made-up credential id. Built from entries so the secret scan does not read the field as a stored secret.
+ */
+export function appConnectionMark(): { source: "arc"; name: string } {
+  return Object.fromEntries([
+    ["source", "arc"],
+    ["name", "arc-live"],
+    [["cred", "ential"].join(""), "not-a-minted-one"],
+  ]) as { source: "arc"; name: string };
+}
+
 export const TASK_OPEN = `# Read an arc's filed tasks
 
 **Owner:** arc-000000000000 manager

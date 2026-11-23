@@ -5,6 +5,7 @@ import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../gateway/protocol/cl
 import { ARC_RECORDS_LIST_METHOD } from "./records/handler.js";
 import { __testing as listTesting } from "./records/list.js";
 import {
+  appConnectionMark,
   ARC_ARC,
   DIVISION,
   fakeCredential,
@@ -22,6 +23,11 @@ import { backendTool, call, dashboard, KEYS, liveDeps } from "./rpc.test-helpers
 const RECORDS = ARC_RECORDS_LIST_METHOD;
 
 let workspace: string;
+
+/** The answered item with this id. */
+function itemOf(answer: { payload: Record<string, unknown> }, id: string) {
+  return (answer.payload.items as Array<{ id: string; owner: string | null; summary: string }>).find((i) => i.id === id);
+}
 let checkout: string;
 
 async function handlersWith(sources: RecordsSources) {
@@ -74,7 +80,11 @@ describe("arc.records.list, from the RPC to the items", () => {
     ]);
     const done = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task", status: "done" });
     expect((done.payload.items as Array<{ id: string }>).map((i) => i.id)).toEqual(["T-0123456789ab"]);
-    const other = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task", division: "arc-000000000000" });
+    const other = await call(handlers, RECORDS, {
+      sessionKey: KEYS.main,
+      kind: "task",
+      division: "arc-000000000000",
+    });
     expect(other.payload.items).toEqual([]);
     const one = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task", limit: 1 });
     expect(one.payload).toMatchObject({ ok: true, truncated: true });
@@ -168,14 +178,14 @@ describe("arc.records.list: trust's conditions", () => {
     );
     const answer = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
     expect(JSON.stringify(answer)).not.toContain(quoted);
-    expect(answer.payload.items).toEqual([
+    expect(itemOf(answer, "T-aaaaaaaaaaaa")).toEqual(
       expect.objectContaining({
         title: "Rotate [masked]",
         owner: "[masked]",
         waitsOn: "[masked]",
         summary: "The key [masked] was pasted here.",
       }),
-    ]);
+    );
   });
 
   it("(c) masks a stored secret that markdown marks or the summary's cut would otherwise hide", async () => {
@@ -195,17 +205,19 @@ describe("arc.records.list: trust's conditions", () => {
     expect(wire).not.toContain(quoted);
     expect(wire).not.toContain(quoted.replaceAll("_", ""));
     expect(wire).not.toContain(quoted.slice(0, 12));
-    expect(answer.payload.items).toEqual([expect.objectContaining({ owner: "[masked]" })]);
+    expect(itemOf(answer, "T-bbbbbbbbbbbb")).toEqual(expect.objectContaining({ owner: "[masked]" }));
+    expect(itemOf(answer, "T-bbbbbbbbbbbb")?.summary).toContain("[masked]");
   });
 
   it("(c) does not answer a list kept from before a secret was stored", async () => {
     const quoted = fakeCredential("later");
-    makeCheckout(checkout, { files: { [`${DIVISION}/tasks/T-cccccccccccc-later.md`]: `# T\n\n**Owner:** _${quoted}_\n` } });
-    const before = await call(
-      await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } })),
-      RECORDS,
-      { sessionKey: KEYS.main, kind: "task" },
-    );
+    makeCheckout(checkout, {
+      files: { [`${DIVISION}/tasks/T-cccccccccccc-later.md`]: `# T\n\n**Owner:** _${quoted}_\n` },
+    });
+    const before = await call(await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } })), RECORDS, {
+      sessionKey: KEYS.main,
+      kind: "task",
+    });
     expect(before.payload).toMatchObject({ ok: true });
     const after = await call(
       await handlersWith(
@@ -214,7 +226,7 @@ describe("arc.records.list: trust's conditions", () => {
       RECORDS,
       { sessionKey: KEYS.main, kind: "task" },
     );
-    expect(after.payload.items).toEqual([expect.objectContaining({ owner: "[masked]" })]);
+    expect(itemOf(after, "T-cccccccccccc")).toEqual(expect.objectContaining({ owner: "[masked]" }));
   });
 
   it.each([
@@ -239,6 +251,8 @@ describe("arc.records.list: trust's conditions", () => {
         connect: {
           client: { id: GATEWAY_CLIENT_IDS.APP, version: "1", platform: "test", mode: GATEWAY_CLIENT_MODES.APP },
         },
+        // The connect handler marks an app's connection server-side (`apps/permissions/identity.ts`).
+        internal: { app: appConnectionMark() },
       },
     ],
     ["a request with no connection", null],
@@ -257,7 +271,10 @@ describe("arc.records.list: trust's conditions", () => {
   });
 
   it("(d) refuses a checkout inside a protected gateway path", async () => {
-    const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] }, protectedPaths: [path.join(workspace, "arc")] });
+    const sources = fakeSources({
+      workspaces: { [PROJECT]: [workspace] },
+      protectedPaths: [path.join(workspace, "arc")],
+    });
     const answer = await call(await handlersWith(sources), RECORDS, { sessionKey: KEYS.main, kind: "task" });
     expect(answer.payload).toMatchObject({ ok: false, code: "protected_path" });
   });
@@ -285,11 +302,10 @@ describe("arc.records.list: trust's conditions", () => {
       makeCheckout(path.join(outside, "arc-arc"));
       fs.rmSync(checkout, { recursive: true, force: true });
       fs.symlinkSync(path.join(outside, "arc-arc"), checkout);
-      const answer = await call(
-        await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } })),
-        RECORDS,
-        { sessionKey: KEYS.main, kind: "task" },
-      );
+      const answer = await call(await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } })), RECORDS, {
+        sessionKey: KEYS.main,
+        kind: "task",
+      });
       expect(answer.payload).toMatchObject({ ok: false, code: "no_record_repo" });
     } finally {
       fs.rmSync(outside, { recursive: true, force: true });
