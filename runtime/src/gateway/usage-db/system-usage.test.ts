@@ -67,13 +67,11 @@ describe("system model call recording", () => {
     reportSystemUsage({ purpose: "compaction", model: "fixture-flagship", inputTokens: 1, outputTokens: 1 });
 
     const { events } = listUsageEvents({ source: "system-call" });
-    expect(events.map((event) => event.sessionKey).toSorted()).toEqual(["agent:main:aa:chat", null]);
-    expect(events.find((event) => event.sessionKey !== null)).toMatchObject({
-      subjectId: "compaction",
-      inputTokens: 1_844,
-      outputTokens: 12_373,
-      cacheReadTokens: 697_766,
-    });
+    expect(events).toHaveLength(2);
+    expect(events.filter((event) => event.sessionKey === null)).toHaveLength(1);
+    expect(events.filter((event) => event.sessionKey === "agent:main:aa:chat")).toMatchObject([
+      { subjectId: "compaction", inputTokens: 1_844, outputTokens: 12_373, cacheReadTokens: 697_766 },
+    ]);
   });
 
   it("is a no-op when no sink is installed, never an error", () => {
