@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
+import { normalizeProviderId } from "../agents/provider-id.js";
 import { autoModelUnavailable } from "../agents/auto-model/available.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
@@ -700,6 +702,16 @@ export async function applySessionsPatchToStore(params: {
       if ("error" in resolved) {
         return invalid(resolved.error);
       }
+      // An account named with the model (`model@account`) is the session's
+      // account, chosen on purpose: written as the user's, so the placer never
+      // replaces it. One that is not an account of the model's provider is refused.
+      const namedAccount = splitTrailingAuthProfile(trimmed).profile;
+      if (namedAccount) {
+        const namedProvider = ensureAuthProfileStore().profiles[namedAccount]?.provider;
+        if (!namedProvider || normalizeProviderId(namedProvider) !== normalizeProviderId(resolved.ref.provider)) {
+          return invalid(`unknown account: ${namedAccount}`);
+        }
+      }
       // A CONCRETE pick pins, even when it happens to equal the resolved
       // default ({90d} ruling under the family doctrine, 2026-08-20): the
       // default is a derivation that moves underneath the session -- a chain
@@ -811,6 +823,7 @@ export async function applySessionsPatchToStore(params: {
             model: resolved.ref.model,
             isDefault,
           },
+          ...(namedAccount ? { profileOverride: namedAccount, profileOverrideSource: "user" as const } : {}),
           ...(patch.initiatedBy ? { initiatedBy: patch.initiatedBy } : {}),
         });
         acceptedModelSelection = true;
