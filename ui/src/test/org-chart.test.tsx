@@ -86,11 +86,15 @@ describe("the chart draws any tree of nodes", () => {
     expect(scroller.querySelector('[data-org-chart="lines"]')).not.toBeNull();
   });
 
-  it("holds no node that is not a button, and one other button, Full page", () => {
+  it("holds no node that is not a button, and one other button, Full page, besides the zoom corner's", () => {
     render(<OrgChart nodes={TREE} title="Divisions" />);
     const panel = screen.getByRole("region", { name: "Divisions chart" });
-    const others = within(panel).getAllByRole("button").filter((button) => !button.hasAttribute("data-org-chart-node"));
+    const buttons = within(panel).getAllByRole("button");
+    const others = buttons.filter((button) => !button.hasAttribute("data-org-chart-node") && !button.closest("[data-pan-zoom-controls]"));
     expect(others.map((button) => button.getAttribute("aria-label"))).toEqual(["Full page"]);
+    // The zoom corner is the one place the chart has more buttons, and it is the shared one, not one of the chart's own.
+    const zoom = buttons.filter((button) => button.closest("[data-pan-zoom-controls]"));
+    expect(zoom.map((button) => button.getAttribute("aria-label"))).toEqual(["Zoom in", "Zoom out", "Fit to the view"]);
   });
 });
 
