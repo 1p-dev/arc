@@ -311,6 +311,82 @@ const OLDER_GAPS = [
   "shopt -s expand_aliases\nalias rm='rm -r'\nrm -f old.log zz",
 ];
 
+
+/**
+ * Lines that only carry the text of a delete as data (T-8048b4f2041e, 20 to
+ * 23 Nov 2026): a grep pattern, and a here-document fed to an interpreter
+ * that only writes text. Each was refused as a recursive forced delete.
+ */
+const DATA_ONLY = [
+  // Bram, 23 Nov: a read-only grep whose pattern holds the text.
+  'grep -rn "rm -rf" runtime/src | head',
+  "grep -rn 'rm -rf' runtime/src | head -20",
+  // Daedalus, 23 Nov: a grep for delete calls in a deploy script.
+  'grep -nE "rm -rf|rm -f|unlink" scripts/deploy/deploy-remote.sh',
+  "sudo grep -n --regexp='rm -rf /' /etc/cron.d/backup",
+  "rg -n 'rm -rf [a-z]' scripts",
+  // mc, 23 Nov: a python here-document that appends text naming `rm -f "$f"`.
+  [
+    "python3 - <<'PY'",
+    'p = "notes.md"',
+    'with open(p, "a") as fh:',
+    "    fh.write('Clean up with: for f in /tmp/x.*; do rm -f \"$f\"; done\\n')",
+    "PY",
+  ].join("\n"),
+  // T-8048b4f2041e, 20 Nov: a python here-document writing JSON whose data holds "rm -rf".
+  [
+    "python3 - <<'PY'",
+    "import json",
+    'steps = {"clean": "rm -rf build", "make": "make all"}',
+    'json.dump(steps, open("plan.json", "w"), indent=2)',
+    "PY",
+  ].join("\n"),
+  ["node - <<'JS'", "const fs = require('fs');", "fs.writeFileSync('a.json', JSON.stringify({ cmd: 'rm -rf dist' }));", "JS"].join("\n"),
+  // A comparison over a runbook's text (main, 23 Nov).
+  ["python3 <<'PY'", 'a = "rm -rf /tmp/build\\nmake"', 'print(a == open("runbook.txt").read())', "PY"].join("\n"),
+];
+
+/**
+ * The same text where it does run: handed to a shell, piped to one, or run by
+ * the interpreter. These must stay recursive forced deletes.
+ */
+const DATA_THAT_RUNS = [
+  'python3 - <<\'PY\'\nimport os\nos.system("rm -rf build")\nPY',
+  'python3 - <<\'PY\'\nimport subprocess\nsubprocess.run("rm -rf build", shell=True)\nPY',
+  "python3 - <<'PY'\nfrom subprocess import run\nrun(['rm', '-rf', 'build'])\nPY",
+  "python3 - <<'PY'\nimport os\ngetattr(os, 'sys' + 'tem')('rm -rf build')\nPY",
+  "python3 - <<'PY' | sh\nprint('rm -rf build')\nPY",
+  "python3 - <<'PY' > run.sh && bash run.sh\nprint('rm -rf build')\nPY",
+  "python3 - <<PY\nprint('$(rm -rf build)')\nPY",
+  "perl <<'PL'\n`rm -rf build`;\nPL",
+  "node <<'JS'\nrequire('child_process').execSync('rm -rf dist');\nJS",
+  "lua <<'L'\nos['exe' .. 'cute']('rm -rf build')\nL",
+  "php <<'P'\n<?php $f = 'sys' . 'tem'; $f('rm -rf build');\nP",
+  'bash -c "rm -rf $X"',
+  'grep -rn "rm -rf" src; rm -rf build',
+  'grep "rm -rf $(rm -rf build)" notes.txt',
+  'grep -c "x" <<< "$(rm -rf build)"',
+  'grep "rm -rf build" notes.txt | sh',
+  "grep() { eval \"$1\"; }; grep 'rm -rf build'",
+  "alias grep=eval; grep 'rm -rf build'",
+  "echo 'rm -rf build' | sh",
+  "bash -c 'grep -n \"x\" f; rm -rf build'",
+];
+
+/**
+ * The two shapes the operator decided on 2026-10-30 stay asked about
+ * (engram/inbox/2026-10-30-exec-confirm-rm-f-pinned-variable.md): a value from
+ * outside the line, and one from a command substitution. Ops' plain
+ * `rm -f "$f"` on a temp file (20 Nov) is held for the same reason when the
+ * line does not pin `$f`.
+ */
+const DECIDED_TO_ASK = [
+  'rm -f "$HOME/x"',
+  'T=$(mktemp); rm -f "$T"',
+  'f=$(mktemp); printf ok > "$f"; rm -f "$f"',
+  'rm -f "$f"',
+];
+
 describe("a recursive forced delete, for the agent-confirm gate", () => {
   it("does not read the mai lookup as a delete, the loose scan included", () => {
     expect(looselyDeletesRecursively(WEB_LOOKUP)).toBe(false);
@@ -330,6 +406,18 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
   });
 
   it.each(OLDER_GAPS)("flags %j, which it once missed", (command) => {
+    expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it.each(DATA_ONLY)("does not flag %j, which only carries the text of a delete", (command) => {
+    expect(judged(command)).toEqual({ parsed: false, refused: false });
+  });
+
+  it.each(DATA_THAT_RUNS)("flags %j, where the text runs", (command) => {
+    expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it.each(DECIDED_TO_ASK)("still flags %j (operator decisions, 2026-10-30)", (command) => {
     expect(judged(command)).toEqual({ parsed: true, refused: true });
   });
 });
