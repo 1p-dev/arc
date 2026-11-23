@@ -115,11 +115,7 @@ describe("held agent text and session.message order on the wire", () => {
         publishRow(sessionFile, "reply-1", "assistant", "Hello there");
         await seen;
 
-        expect(wire.map((frame) => frame.label)).toEqual([
-          "run-order-1:Hello",
-          "run-order-1:Hello there",
-          "reply-1",
-        ]);
+        expect(wire.map((frame) => frame.label)).toEqual(["run-order-1:Hello", "run-order-1:Hello there", "reply-1"]);
       } finally {
         ws.close();
       }
