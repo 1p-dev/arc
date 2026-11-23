@@ -91,18 +91,23 @@ export function claudeCodeForeignModelSettings(
 }
 
 /**
- * Claude Code reads the base URL and a bearer token from its environment, and the token outranks a saved sign-in, so
- * the session's key serves it whatever `~/.claude` holds. Its only settings file is shared by every session and the
- * operator's own use, so a per-session key goes in the environment, and what a session alone needs of its settings
- * (its foreign models' picker entries) goes in the settings the adapter hands that session's Claude Code.
+ * Claude Code reads the base URL and a bearer token from its environment, and the token outranks a saved sign-in. It
+ * runs in a config folder of Arc's (`CLAUDE_CONFIG_DIR`, `<state>/claude/arc-endpoint`, or Arc's folder for it on a
+ * paired computer), never the gateway user's `~/.claude`, where the toolbox projection keeps the operator's own Claude
+ * sign-in for their own use of the CLI (re-review of lane W, A): every harness has a home of its own. The folder holds
+ * no settings of Arc's, so the installer only makes it, owner-only. A per-session key goes in the environment, and what
+ * a session alone needs of its settings (its foreign models' picker entries) goes in the settings the adapter hands
+ * that session's Claude Code.
  */
 export const CLAUDE_BEHAVIOUR: HarnessBehaviour = {
   endpoint: {
-    environment: ({ baseUrl, token, models }) => ({
+    environment: ({ baseUrl, token, models }, home) => ({
+      [CLAUDE_HARNESS.settings.homeEnv]: home.dir,
       [env.baseUrl]: baseUrl,
       [env.token]: token, // secret-scan-ok: hands the session's key on, no literal
       ...claudeCodeModelEnvironment(models),
     }),
+    files: async () => ({}),
     sessionSettings: ({ models }) => claudeCodeForeignModelSettings(models),
   },
 };

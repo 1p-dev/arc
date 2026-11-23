@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { harnessEndpointHome } from "../../agents/harnesses/endpoint-home.js";
 import {
   CLAUDE_HARNESS,
   CODEX_HARNESS,
@@ -16,7 +17,11 @@ import {
   ensureHarnessSessionCredential,
   resetHarnessSessionCredentialsForTests,
 } from "../../mcp-server/harness-session/credential.js";
-import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
+import {
+  holdHarnessSessionKey,
+  readHarnessSessionEndpointAccess,
+  resetHarnessSessionKeysForTests,
+} from "../../seat-keys/harness-session-registry.js";
 import type { AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
 import { decodeHarnessHandle } from "./handle.js";
 import type { HarnessOwnTurnEnd } from "./own-turn.js";
@@ -101,22 +106,57 @@ function alive(pid: number): boolean {
   }
 }
 
+let savedStateDir: string | undefined;
+
 beforeEach(() => {
   ownTurns.length = 0;
   subagentRecords.length = 0;
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-arc-client-"));
   logPath = path.join(dir, "agent.jsonl");
+  // A routed session's settings home is in the state dir: this test's own, never the machine's.
+  savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = path.join(dir, "state");
   resetHarnessSessionKeysForTests();
   resetHarnessSessionCredentialsForTests();
 });
 
 afterEach(async () => {
   await runtime?.stop();
+  if (savedStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
+  }
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+/** Every surface of the endpoint, at an address nothing listens on: the fake adapters call no model. */
+const SURFACES = {
+  anthropic: "http://127.0.0.1:9/anthropic",
+  "anthropic-any": "http://127.0.0.1:9/anthropic-any",
+  openai: "http://127.0.0.1:9/openai/v1",
+  google: "http://127.0.0.1:9/google",
+};
+
+/**
+ * The session's endpoint key, as a turn makes one before its harness opens: no harness opens without one (a keyless
+ * open is refused, re-review of lane W, A). A key a test holds itself is kept.
+ */
+function keyFor(sessionKey: string, harness: string | undefined): void {
+  if (!harness || readHarnessSessionEndpointAccess(sessionKey)) {
+    return;
+  }
+  holdHarnessSessionKey({
+    keyId: `k-${sessionKey}`,
+    sessionKey,
+    harness,
+    access: { token: ENDPOINT_KEY, endpoints: SURFACES }, // secret-scan-ok: the fixture above
+  });
+}
+
 /** Ensures a session and opens it now, as a turn would, so the adapter's answer is there to read. */
 async function ensureOpen(input: AcpRuntimeEnsureInput): Promise<AcpRuntimeHandle> {
+  keyFor(input.sessionKey, input.agent);
   return await runtime.open(await runtime.ensureSession(input));
 }
 
@@ -194,6 +234,53 @@ describe("Arc's ACP client as the arc backend", () => {
     if (process.platform === "linux") {
       expect(fs.readFileSync(`/proc/${opened.pid}/environ`, "utf8")).not.toContain(ENDPOINT_KEY);
       expect(fs.readFileSync(`/proc/${opened.pid}/cmdline`, "utf8")).not.toContain(ENDPOINT_KEY);
+    }
+  });
+
+  // Re-review of lane W, A: a process opened with no endpoint key started on its harness's default home and the sign-in
+  // there (a cut turn's cancel and status, a kept handle's probe). No harness runs on a login of its own: refused.
+  it("refuses to open a session that holds no endpoint key, starting no process", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), codex: withFakeCommand(CODEX_HARNESS) });
+    for (const agent of ["claude", "codex"]) {
+      const handle = await runtime.ensureSession({
+        sessionKey: `agent:${agent}:acp:keyless`,
+        agent,
+        mode: "persistent",
+        cwd: dir,
+      });
+      await expect(runtime.open(handle), agent).rejects.toMatchObject({
+        code: "ACP_SESSION_INIT_FAILED",
+        message: expect.stringContaining("holds no key"),
+      });
+      // A stored session it would resume is refused the same way, at its ensure.
+      await expect(
+        runtime.ensureSession({
+          sessionKey: `agent:${agent}:acp:keyless-stored`,
+          agent,
+          mode: "persistent",
+          cwd: dir,
+          resumeSessionId: "stored-1",
+        }),
+        agent,
+      ).rejects.toMatchObject({ code: "ACP_SESSION_INIT_FAILED" });
+    }
+    expect(logged()).toEqual([]);
+  });
+
+  // Re-review of lane W, A: a routed Claude Code ran in `~/.claude`, where the toolbox keeps the operator's own sign-in.
+  it("runs Claude Code in a config folder of Arc's, never the gateway user's own, its shared adapter too", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    await ensureOpen({ sessionKey: "agent:claude:acp:home", agent: "claude", mode: "persistent", cwd: dir });
+    const home = harnessEndpointHome("claude");
+    expect(home.startsWith(path.join(dir, "state"))).toBe(true);
+    const opened = logged("session/new")[0];
+    const env = (opened.params._meta as { claudeCode: { options: { env: Record<string, string> } } }).claudeCode.options
+      .env;
+    expect(env.CLAUDE_CONFIG_DIR).toBe(home);
+    expect(env.CLAUDE_CONFIG_DIR).not.toBe(path.join(os.homedir(), ".claude"));
+    expect(fs.statSync(home).mode & 0o777).toBe(0o700);
+    if (process.platform === "linux") {
+      expect(fs.readFileSync(`/proc/${opened.pid}/environ`, "utf8").split("\0")).toContain(`CLAUDE_CONFIG_DIR=${home}`);
     }
   });
 
@@ -352,6 +439,7 @@ describe("Arc's ACP client as the arc backend", () => {
     });
     expect(handle.backendSessionId).toBe("stored-1");
     expect(logged("session/resume").map((entry) => entry.params.sessionId)).toEqual(["stored-1"]);
+    keyFor("agent:claude:acp:gone", "claude");
     await expect(
       runtime.ensureSession({
         sessionKey: "agent:claude:acp:gone",

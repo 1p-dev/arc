@@ -7,6 +7,7 @@
 
 import { createHash } from "node:crypto";
 import { installEndpointHome } from "../../agents/harnesses/endpoint-home.js";
+import { harnessRoutesThroughEndpoint } from "../../agents/harnesses/endpoint.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { ArcMcpOverAcp } from "./arc-mcp-over-acp.js";
 import type { ComputerPlace, HarnessComputerSide } from "./computer-session.js";
@@ -75,6 +76,7 @@ export async function prepareHarnessOpen(params: {
   if (computerSide) {
     refuseOnComputer(plan, deps, read);
   }
+  refuseWithoutKey(plan, read);
   // Arc's own MCP as the harness's route says, beside the servers the agent selected (`arc-mcp.ts`), here and on a
   // computer alike.
   const arc = await deps.arcMcp({ plan, overAcp: arcMcp, computerSide });
@@ -110,10 +112,15 @@ export async function prepareHarnessOpen(params: {
         (homeEnv && read.facts.env[homeEnv]) || "default",
         computerSide && place ? computerSide.poolKeyPart(place.reach) : "local|instance",
       ].join("|");
+  // A shared adapter's process is started in the session's settings home too, which its pool key keeps one process
+  // per: the adapter reads that home itself (Claude Code's settings and session list, a load's transcript), not only
+  // the CLI it starts for each session. A path, never a secret.
+  const home = homeEnv ? read.facts.env[homeEnv] : undefined;
+  const processEnv = ownProcess ? first.processEnv : homeEnv && home ? { [homeEnv]: home } : undefined;
   const launch = harnessAdapterLaunch({
     definition: plan.definition,
     cwd: place ? (ownProcess ? place.cwd : place.processCwd) : ownProcess ? plan.cwd : deps.sharedProcessCwd(),
-    ...(ownProcess ? { sessionEnv: first.processEnv } : {}),
+    ...(processEnv ? { sessionEnv: processEnv } : {}),
     ...(place ? { onComputer: true } : {}),
   });
   // Arc's bridge on the command line, for a harness that takes stdio servers only at launch: the process is the session's.
@@ -131,6 +138,21 @@ export async function prepareHarnessOpen(params: {
     // The whole of what it would open with, secrets included, as a hash only: never logged, never kept as text.
     signature: hash({ launch: ownProcess ? launched : undefined, poolKey, params: first.params }),
   };
+}
+
+/**
+ * No harness runs on a login of its own (Frank, 22 Nov 2026), and a process opened with no endpoint key would start on
+ * its harness's default home and whatever sign-in sits there (`~/.claude`, where the toolbox keeps the operator's).
+ * A turn makes its key first; whatever else would open one keyless (a cut turn's cancel or status after its key went, a
+ * kept handle's probe) is refused, before anything starts (re-review of lane W, A).
+ */
+function refuseWithoutKey(plan: HarnessSessionPlan, read: HarnessSessionRead): void {
+  if (!read.keyed && harnessRoutesThroughEndpoint(plan.definition.id)) {
+    throw new AcpRuntimeError(
+      "ACP_SESSION_INIT_FAILED",
+      `${plan.definition.displayName} runs only through Arc's endpoint, and this session holds no key for it now, so no process was started for it. Its next message makes one.`,
+    );
+  }
 }
 
 /** What a session on a paired computer cannot do there, refused before anything starts. */

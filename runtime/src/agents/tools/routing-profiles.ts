@@ -20,6 +20,7 @@ import { rosterHarnessOf } from "../agent-harness/execution-kind.js";
 import { getAgentHarness } from "../agent-harness/store.js";
 import { defaultHarnessUpdateDeps } from "../agent-harness/update-deps.js";
 import { updateHarnessAgent } from "../agent-harness/update.js";
+import { harnessPinRefusal, type HarnessPinGate, spendHarnessPin } from "../harness-chat-model/pin-gate.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { normalizeChainEntries } from "./routing-chain-entries.js";
 
@@ -48,8 +49,11 @@ export type RoutingProfileToolDeps = {
   billingAhead: (models: string[], against: { target: string } | { replaces: readonly string[] }) => Promise<string[]>;
   /** The positions of the entries the operator keeps out of automatic use for chat, with their keys. */
   outsideRouting: (models: readonly string[]) => Array<{ index: number; key: string }>;
-  /** The operator's yes for a row an agent names on purpose, given on the models tool's ask_pin card; spent once. */
-  pinGrant: { has: (key: string) => boolean; redeem: (key: string) => void };
+  /**
+   * The operator's rules on a model an agent names on purpose (`pin-gate.ts`, the pin writer's own check): their yes
+   * from the models tool's ask_pin card, only while their "agents may ask" switch is on, and spent once.
+   */
+  pinGate: HarnessPinGate;
   /** One table write at a time, with the routing tool's own writes, so a check and its write are never raced. */
   withLock: <T>(fn: () => Promise<T>) => Promise<T>;
   sessionKey?: string;
@@ -115,9 +119,10 @@ export async function runRoutingProfileAction(
 /**
  * The operator's rules on a profile's models, for an agent writing or giving one (review of lane W, finding 1): its
  * later models run by themselves, so none may be one the operator keeps out of automatic use; its first is chosen on
- * purpose, so such a model needs their yes (the models tool's ask_pin card), spent once the write is done; and it may
- * not put a model that bills per use ahead of the plan's models where it replaces a chain. Answers the refusal, or the
- * grant to spend.
+ * purpose, so such a model needs their yes as an agent's pin of it does (the models tool's ask_pin card, and their
+ * "agents may ask" switch on), spent just before the write, after every check that can refuse; and it may not put a
+ * model that bills per use ahead of the plan's models where it replaces a chain. Answers the refusal, or the model whose
+ * yes to spend.
  */
 async function modelGates(
   models: string[],
@@ -136,11 +141,12 @@ async function modelGates(
     };
   }
   const first = outside.find((entry) => entry.index === 0)?.key;
-  if (first && !deps.pinGrant.has(first)) {
+  const firstRefused = first ? harnessPinRefusal(first, deps.pinGate) : undefined;
+  if (firstRefused) {
     return {
       refused: err(
         "operator_only",
-        `${first} is kept out of automatic use, so leading ${what} with it is the operator's choice: ask for it with the models tool (action=ask_pin), then try again. Nothing was written.`,
+        `${first} is kept out of automatic use, so leading ${what} with it is the operator's choice. ${firstRefused.message} Nothing was written.`,
       ),
     };
   }
@@ -176,6 +182,10 @@ async function setProfile(params: Record<string, unknown>, deps: RoutingProfileT
       }
       grant = gated.grant;
     }
+    const spent = grant ? spendHarnessPin(grant, deps.pinGate) : undefined;
+    if (spent) {
+      return err("operator_only", `${spent.message} Nothing was written.`);
+    }
     const answer = await withLoopbackGateway(
       async (client) =>
         await client.request<Record<string, unknown>>("routing.profiles.set", {
@@ -185,9 +195,6 @@ async function setProfile(params: Record<string, unknown>, deps: RoutingProfileT
           ...(typeof params.onLimit === "string" ? { onLimit: params.onLimit } : {}),
         }),
     );
-    if (grant) {
-      deps.pinGrant.redeem(grant);
-    }
     return ok({
       ...answer,
       note: "A harness session takes a profile's models when it next starts; its option at a limit applies from its next request.",
@@ -235,12 +242,13 @@ async function assignProfile(params: Record<string, unknown>, deps: RoutingProfi
         grant = gated.grant;
       }
     }
+    const spent = grant ? spendHarnessPin(grant, deps.pinGate) : undefined;
+    if (spent) {
+      return err("operator_only", `${spent.message} Nothing was written.`);
+    }
     const answer = await withLoopbackGateway(
       async (client) => await client.request<Record<string, unknown>>("routing.profiles.assign", { agentId, profile }),
     );
-    if (grant) {
-      deps.pinGrant.redeem(grant);
-    }
     return ok({ ...answer });
   });
 }

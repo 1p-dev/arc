@@ -40,6 +40,7 @@ import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { resolveSessionAgentIds } from "../agent-scope.js";
 import { autoHasRoutableChoice } from "../auto-model/available.js";
+import { HARNESS_PIN_GATE } from "../harness-chat-model/pin-gate.js";
 import { accountKindServed, isSubscriptionServed } from "../model-billing.js";
 import { modelKey } from "../model-key.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
@@ -927,7 +928,7 @@ export function createRoutingTool(registrationCtx?: {
               )
             ).ahead.map((row) => `${row.provider}/${row.id}`),
           outsideRouting: (models) => outsideRoutingEntries(models),
-          pinGrant: { has: hasModelPinGrant, redeem: (key) => void redeemModelPinGrant(key) },
+          pinGate: HARNESS_PIN_GATE,
           withLock: withTableLock,
           sessionKey,
           ...(typeof ctx?.runId === "string" ? { runId: ctx.runId } : {}),

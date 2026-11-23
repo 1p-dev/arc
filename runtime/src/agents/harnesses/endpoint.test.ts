@@ -1,6 +1,9 @@
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CLAUDE_HARNESS } from "../../canon/harnesses/index.js";
 import { HARNESS_NAME_KEYS } from "../../catalog/catalogue-format.js";
+import { harnessEndpointHome } from "./endpoint-home.js";
 import { harnessEndpointArcModelName, harnessEndpointModelValue, harnessEndpointSpawn } from "./endpoint.js";
 
 // What a routed Claude Code is told about models (roll 120 on mai, and a runner probe with Claude Code 2.1 behind a
@@ -26,6 +29,7 @@ const ACCESS = {
 describe("a routed Claude Code's models", () => {
   it("points the session's model and every alias Claude Code picks by itself at ids the endpoint serves", () => {
     expect(harnessEndpointSpawn("claude", ACCESS)?.environment).toEqual({
+      CLAUDE_CONFIG_DIR: harnessEndpointHome("claude"),
       ANTHROPIC_BASE_URL: ACCESS.endpoints.anthropic,
       ANTHROPIC_AUTH_TOKEN: ACCESS.token, // secret-scan-ok: the fixture token
       ANTHROPIC_MODEL: "claude-opus-5-5",
@@ -36,6 +40,19 @@ describe("a routed Claude Code's models", () => {
     });
     const fable = { ...ACCESS, models: { ...MODELS, main: "claude-fable-5-1" } };
     expect(harnessEndpointSpawn("claude", fable)?.environment).toMatchObject({ ANTHROPIC_MODEL: "claude-fable-5-1" });
+  });
+
+  // Re-review of lane W, A: a routed Claude Code ran in `~/.claude`, where the toolbox projection keeps the operator's own
+  // Claude sign-in. It runs in a config folder of Arc's, here and on a paired computer, which Arc makes before it starts.
+  it("runs in a config folder of Arc's, never the gateway user's own, made before it starts", async () => {
+    const here = harnessEndpointSpawn("claude", ACCESS);
+    expect(here?.environment.CLAUDE_CONFIG_DIR).toBe(harnessEndpointHome("claude"));
+    expect(here?.environment.CLAUDE_CONFIG_DIR).not.toBe(path.join(os.homedir(), ".claude"));
+    expect(here?.environment.CLAUDE_CONFIG_DIR?.startsWith(path.join(os.homedir(), ".claude") + path.sep)).toBe(false);
+    expect(here?.settings?.home.dir).toBe(harnessEndpointHome("claude"));
+    expect(await here?.settings?.files()).toEqual({});
+    const there = harnessEndpointSpawn("claude", ACCESS, "/home/sam/.player-one/harnesses/claude/arc-endpoint");
+    expect(there?.environment.CLAUDE_CONFIG_DIR).toBe("/home/sam/.player-one/harnesses/claude/arc-endpoint");
   });
 
   it("names no model when it was handed none, so its aliases are all it is told", () => {

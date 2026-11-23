@@ -25,6 +25,7 @@ import {
 import type { HarnessMcpAnswer } from "../../mcp-server/harness-session/in-process.js";
 import {
   holdHarnessSessionKey,
+  readHarnessSessionEndpointAccess,
   recordHarnessSessionRoute,
   resetHarnessSessionKeysForTests,
 } from "../../seat-keys/harness-session-registry.js";
@@ -138,12 +139,37 @@ async function turn(handle: AcpRuntimeHandle, text: string): Promise<AcpRuntimeE
 
 const SAMS: AcpRuntimeComputer = { name: "sams-server", nodeId: "node-1", reach: "folder" };
 
+/**
+ * The session's endpoint key, as a turn makes one before its harness opens: no harness opens without one (a keyless
+ * open is refused, re-review of lane W, A). A key a test holds itself is kept.
+ */
+function keyFor(sessionKey: string, harness: string): void {
+  if (readHarnessSessionEndpointAccess(sessionKey)) {
+    return;
+  }
+  holdHarnessSessionKey({
+    keyId: `k-${sessionKey}`,
+    sessionKey,
+    harness,
+    access: {
+      token: ENDPOINT_KEY, // secret-scan-ok: the fixture above
+      endpoints: { anthropic: "http://127.0.0.1:9/proxy/anthropic", openai: "http://127.0.0.1:9/proxy/openai/v1" },
+    },
+  });
+}
+
 async function onComputer(sessionKey: string, computer: AcpRuntimeComputer = SAMS, agent = "claude") {
+  keyFor(sessionKey, agent);
   return await runtime.ensureSession({ sessionKey, agent, mode: "persistent", computer });
 }
 
+let savedStateDir: string | undefined;
+
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-arc-computer-"));
+  // A routed session here writes its settings home in the state dir: this test's own, never the machine's.
+  savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = path.join(dir, "state");
   logPath = path.join(dir, "agent.jsonl");
   home = path.join(dir, "computer-home", ".player-one", "agents", "robin");
   fs.mkdirSync(home, { recursive: true });
@@ -192,6 +218,11 @@ beforeEach(() => {
 
 afterEach(async () => {
   await runtime.stop();
+  if (savedStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
+  }
   for (const server of relaySockets.splice(0)) {
     server.close();
   }
@@ -324,6 +355,7 @@ describe("a harness agent's session on its paired computer", () => {
   it("shares one adapter on the computer between two sessions there, and none with this installation", async () => {
     await turn(await onComputer("agent:robin:acp:s1"), "hello");
     await turn(await onComputer("agent:robin:acp:s2"), "hello");
+    keyFor("agent:claude:acp:here", "claude");
     const here = await runtime.ensureSession({
       sessionKey: "agent:claude:acp:here",
       agent: "claude",
@@ -384,6 +416,7 @@ describe("a harness agent's session on its paired computer", () => {
 
   // Security review M4: computer reach's ask-for-nothing mode kept the read-only rule from ever reading a prompt.
   it("keeps a read-only session on computer reach out of bypassPermissions", async () => {
+    keyFor("agent:robin:acp:ro", "claude");
     const handle = await runtime.ensureSession({
       sessionKey: "agent:robin:acp:ro",
       agent: "claude",

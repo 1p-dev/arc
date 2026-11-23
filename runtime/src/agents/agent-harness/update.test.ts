@@ -466,17 +466,16 @@ describe("an agent changing a harness agent's routing profile", () => {
     routingProfileExists: (id) => id in PROFILES,
     routingProfileModels: (id) => PROFILES[id],
     profileBillingAhead: async (_before, after) => (after.includes("openai/per-use") ? ["openai/per-use"] : []),
+    // A yes for every model kept out, which a later model must not ride on (re-review of lane W, C).
     pinGate: {
-      refusal: (ref) =>
-        `${ref.provider}/${ref.model}` === "openai/kept-out"
-          ? { kind: "MODEL_NOT_ROUTABLE" as const, candidate: "openai/kept-out", message: "kept out" }
-          : null,
+      refusal: () => null,
       spend: () => true,
+      keptOut: (ref) => `${ref.provider}/${ref.model}` === "openai/kept-out",
     },
   };
 
   it.each([
-    ["a later model kept out of automatic use", "kept-later", "model_not_routable"],
+    ["a later model kept out of automatic use, though the operator said yes to it", "kept-later", "model_not_routable"],
     ["a model that bills per use ahead of the plan's", "bills", "operator_only"],
   ])("refuses one with %s, writing nothing", async (_what, routingProfile, error) => {
     const { result, writes, ended } = await change({ routingProfile }, AGENT, robin(), gated);

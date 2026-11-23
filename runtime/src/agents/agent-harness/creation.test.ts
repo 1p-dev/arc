@@ -455,7 +455,11 @@ describe("an agent's choice of a routing profile", () => {
       routingProfileExists: (id) => id in PROFILES,
       routingProfileModels: (id) => PROFILES[id],
       profileBillingAhead: async (_before, after) => (after.includes("openai/per-use") ? ["openai/per-use"] : []),
-      pinGate: { refusal: (ref) => (granted ? null : keptOut(ref)), spend: () => true },
+      pinGate: {
+        refusal: (ref) => (granted ? null : keptOut(ref)),
+        spend: () => true,
+        keptOut: (ref) => keptOut(ref) !== null,
+      },
     });
 
   it("refuses a first model the operator keeps out of automatic use, unless they said yes to it", async () => {
@@ -472,6 +476,12 @@ describe("an agent's choice of a routing profile", () => {
     const refused = await plan({ name: "claude", routingProfile: "kept-later" }, AGENT, profileDeps());
     expect(refused).toMatchObject({ ok: false, error: "model_not_routable" });
     expect(!refused.ok && refused.message).toContain("after its first model");
+  });
+
+  // Re-review of lane W, C: a yes is for a model chosen on purpose; a later one runs by itself, so no yes lets it in.
+  it("refuses a later model kept out of automatic use even when the operator said yes to it", async () => {
+    const refused = await plan({ name: "claude", routingProfile: "kept-later" }, AGENT, profileDeps(true));
+    expect(refused).toMatchObject({ ok: false, error: "model_not_routable" });
   });
 
   it("leaves a profile that puts a model that bills per use ahead of the plan's to the operator", async () => {

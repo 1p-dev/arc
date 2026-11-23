@@ -9,7 +9,12 @@
 
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { harnessDefinition, type HarnessId } from "../../canon/harnesses/index.js";
-import { harnessPinRefusal, type HarnessPinGate, spendHarnessPin } from "../harness-chat-model/pin-gate.js";
+import {
+  harnessKeptOut,
+  harnessPinRefusal,
+  type HarnessPinGate,
+  spendHarnessPin,
+} from "../harness-chat-model/pin-gate.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import type { HarnessCreationRefusal, HarnessCreator } from "./creation.js";
 
@@ -46,9 +51,9 @@ export async function routingProfileChoice(params: {
     refusal: { ok: false as const, error, message: `${message} Nothing was ${params.done}.` },
   });
   const models = (deps.routingProfileModels(after) ?? []).map(refOf).filter((ref) => ref.includes("/"));
+  // Kept out at all, grant or not: a yes is for a model chosen on purpose, and a later one runs by itself.
   for (const ref of models.slice(1)) {
-    const refused = harnessPinRefusal(ref, deps.pinGate);
-    if (refused) {
+    if (harnessKeptOut(ref, deps.pinGate)) {
       return refuse(
         "model_not_routable",
         `The routing profile ${after} lists ${ref} after its first model, and its later models run by themselves, which ${ref} may not: the operator keeps it out of automatic use.`,

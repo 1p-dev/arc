@@ -18,7 +18,6 @@
  */
 
 import { normalizeProviderId } from "../../agents/provider-id.js";
-import { isCuratedProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ProtocolRequestError } from "../protocol-proxy-errors.js";
@@ -54,13 +53,21 @@ export function qualifyHarnessModel(
   }
   const session = profiledSessionOfKey(caller.keyId);
   let qualified = model;
-  // An id whose first part names a provider is qualified already, and is never read as another provider's served id
-  // (`anthropic/claude-x` is Anthropic's, not an OpenRouter row of that id). A served id with no provider of its own
-  // in front (OpenRouter's `z-ai/glm-5`, which Codex names bare) is read as served, by that row's provider.
+  // An id's first part names a provider only when it is one of the session's own providers and that provider serves
+  // the rest: `openai-codex/gpt-6.2-sol` on a profile with ChatGPT's models. Anything else with a slash in it is read
+  // as a served id, by that row's provider: OpenRouter's ids carry their maker in front (`openai/gpt-6-sol`,
+  // `anthropic/claude-opus-5.5`, `z-ai/glm-5`), and Codex and Copilot send them so (re-review of lane W, B), so a
+  // known provider's name there is no provider of the session's.
   const head = bare.includes("/") ? bare.slice(0, bare.indexOf("/")) : undefined;
   const namesProvider =
     head !== undefined &&
-    (isCuratedProvider(head) || (session !== undefined && sessionProviders(session).has(normalizeProviderId(head))));
+    session !== undefined &&
+    sessionProviders(session).has(normalizeProviderId(head)) &&
+    session.served.some(
+      (candidate) =>
+        candidate.id === bare.slice(head.length + 1) &&
+        normalizeProviderId(candidate.provider ?? session.provider ?? "") === normalizeProviderId(head),
+    );
   const servedAs = namesProvider ? undefined : session?.served.find((candidate) => candidate.id === bare);
   const servedProvider = servedAs ? (servedAs.provider ?? session?.provider) : undefined;
   if (servedProvider) {

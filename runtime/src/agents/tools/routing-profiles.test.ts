@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The routing tool's profile actions (lane W): the agent equivalent of Admin › Harnesses › Profiles and of an agent's
 // routing profile choice, through the same calls. A harness agent's profile is changed through the check its settings
@@ -42,12 +42,22 @@ function gatewayAnswers(profiles: unknown[]) {
   });
 }
 
-/** The tool's deps: nothing kept out of automatic use, no grant, and a lock that only runs the write. */
+/** A gate that refuses every model kept out, as with no yes held. */
+const NO_YES = {
+  refusal: (ref: { provider: string; model: string }) => ({
+    kind: "MODEL_NOT_ROUTABLE" as const,
+    candidate: `${ref.provider}/${ref.model}`,
+    message: "Ask for it with the models tool (action=ask_pin).",
+  }),
+  spend: () => false,
+};
+
+/** The tool's deps: nothing kept out of automatic use, no yes held, and a lock that only runs the write. */
 function gates(over: Partial<RoutingProfileToolDeps> = {}): RoutingProfileToolDeps {
   return {
     billingAhead: async () => [],
     outsideRouting: () => [],
-    pinGrant: { has: () => false, redeem: vi.fn() },
+    pinGate: NO_YES,
     withLock: async (fn) => await fn(),
     ...over,
   };
@@ -114,14 +124,14 @@ describe("the routing tool's profile actions", () => {
     );
     expect(first).toMatchObject({ status: "error", error: "operator_only" });
     expect(writes()).toEqual([]);
-    const redeem = vi.fn();
+    const spend = vi.fn(() => true);
     const granted = await runRoutingProfileAction(
       "set_profile",
       { profile: "mine", models: ["openai/kept"] },
-      gates({ outsideRouting: () => [{ index: 0, key: "openai/kept" }], pinGrant: { has: () => true, redeem } }),
+      gates({ outsideRouting: () => [{ index: 0, key: "openai/kept" }], pinGate: { refusal: () => null, spend } }),
     );
     expect(granted).toMatchObject({ status: "ok" });
-    expect(redeem).toHaveBeenCalledWith("openai/kept");
+    expect(spend).toHaveBeenCalledWith({ provider: "openai", model: "kept" });
   });
 
   it("change a harness agent's profile through its settings' one check, as the agent asking", async () => {
@@ -180,5 +190,64 @@ describe("the routing tool's profile actions", () => {
       status: "error",
       error: "invalid_params",
     });
+  });
+});
+
+// Re-review of lane W, C: a profile's first model kept out of automatic use passes the same check an agent's pin of it
+// does (`resolveAgentNotRoutablePinRefusal`), the operator's "agents may ask" switch included, not a bare look for a
+// grant; and no yes lets a later model through.
+describe("the routing tool's profile actions, on the operator's real rules", () => {
+  let store: typeof import("../routing/store.js");
+  let gate: typeof import("../harness-chat-model/pin-gate.js");
+
+  beforeEach(async () => {
+    store = await import("../routing/store.js");
+    gate = await import("../harness-chat-model/pin-gate.js");
+    store.setRoutingDbPathForTests(":memory:");
+    store.setModelNotRoutable("openai/kept", true);
+    store.grantModelPin("openai/kept", Date.now() + 60_000);
+  });
+  afterEach(() => {
+    store.closeRoutingStore();
+    store.setRoutingDbPathForTests(null);
+  });
+
+  const real = () =>
+    gates({ outsideRouting: () => [{ index: 0, key: "openai/kept" }], pinGate: gate.HARNESS_PIN_GATE });
+
+  it("refuses a first model the operator said yes to while their switch for agents asking is off", async () => {
+    store.setAgentsMayAskOutsideRouting(false);
+    gatewayAnswers([profile("mine")]);
+    const out = await runRoutingProfileAction("set_profile", { profile: "mine", models: ["openai/kept"] }, real());
+    expect(out).toMatchObject({ status: "error", error: "operator_only" });
+    expect(writes()).toEqual([]);
+    // The yes is still there for when the switch is on.
+    expect(store.hasModelPinGrant("openai/kept")).toBe(true);
+  });
+
+  it("takes it on their yes with the switch on, spending the yes once", async () => {
+    store.setAgentsMayAskOutsideRouting(true);
+    gatewayAnswers([profile("mine")]);
+    expect(
+      await runRoutingProfileAction("set_profile", { profile: "mine", models: ["openai/kept"] }, real()),
+    ).toMatchObject({ status: "ok" });
+    expect(store.hasModelPinGrant("openai/kept")).toBe(false);
+    gatewayAnswers([profile("mine")]);
+    expect(
+      await runRoutingProfileAction("set_profile", { profile: "mine", models: ["openai/kept"] }, real()),
+    ).toMatchObject({ status: "error", error: "operator_only" });
+  });
+
+  it("refuses it after the first model whatever yes is held, since a later model runs by itself", async () => {
+    store.setAgentsMayAskOutsideRouting(true);
+    gatewayAnswers([profile("mine")]);
+    const out = await runRoutingProfileAction(
+      "set_profile",
+      { profile: "mine", models: ["anthropic/claude-opus-5-5", "openai/kept"] },
+      gates({ outsideRouting: () => [{ index: 1, key: "openai/kept" }], pinGate: gate.HARNESS_PIN_GATE }),
+    );
+    expect(out).toMatchObject({ status: "error", error: "model_not_routable" });
+    expect(gate.harnessKeptOut("openai/kept")).toBe(true);
+    expect(store.hasModelPinGrant("openai/kept")).toBe(true);
   });
 });

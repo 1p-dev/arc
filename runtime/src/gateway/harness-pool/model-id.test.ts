@@ -96,8 +96,8 @@ describe("a harness's model id at the endpoint, for a session on a routing profi
 });
 
 // Review of lane W (0b5679babc), finding 5: a session bound to a profile is never served another provider of its list
-// by naming one, with or without a model of its own to serve in its place; and an id that names its provider is never
-// read as another provider's served id of the same spelling.
+// by naming one, with or without a model of its own to serve in its place; and an id's prefix is a provider only when
+// it is one of the session's (re-review of lane W, B).
 describe("a harness's model id at the endpoint, held to its routing profile without a session model", () => {
   it("refuses a model of a provider outside the profile when the session has no model of its own", async () => {
     const { holdHarnessSessionKey } = await import("../../seat-keys/harness-session-registry.js");
@@ -118,31 +118,44 @@ describe("a harness's model id at the endpoint, held to its routing profile with
     expect(qualifyHarnessModel("openai-codex/gpt-6.2-sol", caller, undefined, pools)).toBe("openai-codex/gpt-6.2-sol");
   });
 
-  it("reads an id that names a provider as that provider's, never as another's served id of that spelling", async () => {
+  // Re-review of lane W, B: an OpenRouter id carries its maker in front (`openai/gpt-6-sol`), and Codex and Copilot send
+  // it so. A known provider's name there is no provider of the session's: the id is the served one, OpenRouter's, never
+  // the session's own model put in its place, a refusal, or OpenAI's own model of that name.
+  it("reads an OpenRouter id with its maker in front as the served id, and a session provider's prefix as that provider's", async () => {
     const { holdHarnessSessionKey } = await import("../../seat-keys/harness-session-registry.js");
     holdHarnessSessionKey({
-      keyId: "ak_spelling",
-      sessionKey: "agent:robin:acp:spelling",
-      harness: "claude",
+      keyId: "ak_router",
+      sessionKey: "agent:robin:acp:router",
+      harness: "codex",
       access: {
         token: "t",
         endpoints: {},
         models: {
-          main: "anthropic/claude-opus-5-5",
+          main: "openai/gpt-6-sol",
           provider: "openrouter",
           profile: "router",
-          served: [{ id: "anthropic/claude-opus-5-5", names: {} }],
+          served: [
+            { id: "openai/gpt-6-sol", names: {} },
+            { id: "anthropic/claude-opus-5.5", names: {} },
+            { id: "gpt-6.2-sol", provider: "openai-codex", names: {} },
+          ],
         },
       },
     });
-    const caller: HarnessCaller = { keyId: "ak_spelling", sessionKey: "agent:robin:acp:spelling", harness: "claude" };
-    // Anthropic's own model is not the session's provider: it is served as the session's model, never billed to a row
-    // of another provider that happens to share its spelling.
-    expect(qualifyHarnessModel("anthropic/claude-opus-5-5", caller, undefined, pools)).toBe(
-      "openrouter/anthropic/claude-opus-5-5",
+    const caller: HarnessCaller = { keyId: "ak_router", sessionKey: "agent:robin:acp:router", harness: "codex" };
+    // Not the session's model, which is what the old reading served it as.
+    expect(qualifyHarnessModel("anthropic/claude-opus-5.5", caller, undefined, pools)).toBe(
+      "openrouter/anthropic/claude-opus-5.5",
     );
-    expect(qualifyHarnessModel("openrouter/anthropic/claude-opus-5-5", caller, undefined, pools)).toBe(
-      "openrouter/anthropic/claude-opus-5-5",
+    expect(qualifyHarnessModel("openai/gpt-6-sol", caller, undefined, pools)).toBe("openrouter/openai/gpt-6-sol");
+    // A prefix that is one of the session's providers, serving the rest, is that provider's.
+    expect(qualifyHarnessModel("openai-codex/gpt-6.2-sol", caller, undefined, pools)).toBe("openai-codex/gpt-6.2-sol");
+    expect(qualifyHarnessModel("openrouter/openai/gpt-6-sol", caller, undefined, pools)).toBe(
+      "openrouter/openai/gpt-6-sol",
+    );
+    // A provider the profile does not name, with an id no row serves, is still held to the profile.
+    expect(qualifyHarnessModel("anthropic/claude-haiku-5", caller, undefined, pools)).toBe(
+      "openrouter/openai/gpt-6-sol",
     );
   });
 });

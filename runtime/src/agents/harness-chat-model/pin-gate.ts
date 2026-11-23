@@ -11,6 +11,7 @@
 import {
   type AgentNotRoutablePinRefusal,
   formatNotRoutablePinRefusal,
+  isKeptOutOfAutomaticUse,
   resolveAgentNotRoutablePinRefusal,
   spendAgentNotRoutablePinGrant,
 } from "../model-pin-approval.js";
@@ -18,16 +19,34 @@ import {
 export type HarnessPinGate = {
   refusal: (ref: { provider: string; model: string }) => AgentNotRoutablePinRefusal | null;
   spend: (ref: { provider: string; model: string }) => boolean;
+  /**
+   * Whether the operator keeps the model out of automatic use at all, whatever yes they gave: for a model an agent's
+   * choice runs by itself (a routing profile's later models). A gate without it answers by its refusal.
+   */
+  keptOut?: (ref: { provider: string; model: string }) => boolean;
 };
 
 export const HARNESS_PIN_GATE: HarnessPinGate = {
   refusal: resolveAgentNotRoutablePinRefusal,
   spend: spendAgentNotRoutablePinGrant,
+  keptOut: isKeptOutOfAutomaticUse,
 };
 
 function selectionOf(ref: string): { provider: string; model: string } | undefined {
   const slash = ref.indexOf("/");
   return slash > 0 ? { provider: ref.slice(0, slash), model: ref.slice(slash + 1) } : undefined;
+}
+
+/**
+ * Whether `ref` (a `provider/model`) is kept out of automatic use, so that no yes lets it run by itself (re-review of
+ * lane W, C: a profile's later model on a grant).
+ */
+export function harnessKeptOut(ref: string, gate: HarnessPinGate = HARNESS_PIN_GATE): boolean {
+  const selection = selectionOf(ref);
+  if (!selection) {
+    return false;
+  }
+  return gate.keptOut ? gate.keptOut(selection) : gate.refusal(selection) !== null;
 }
 
 /** Why an agent may not choose `ref` (a `provider/model`), asked before anything is written; undefined when it may. */
