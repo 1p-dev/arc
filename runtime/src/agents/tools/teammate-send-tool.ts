@@ -55,7 +55,7 @@ const TeammateSendToolSchema = Type.Object({
   message: Type.String(),
   headline: Type.Optional(
     Type.String({
-      description: "A few plain words people read for this message in a list, no ids, hashes or paths. At most 60 characters.",
+      description: "Give every send one: a few plain words for lists, no ids, hashes or paths; at most 60 characters.",
     }),
   ),
   replyTo: Type.Optional(
@@ -78,7 +78,7 @@ export function createTeammateSendTool(options?: AgentChatRuntimeOptions): AnyAg
     label: "Teammate send",
     name: TEAMMATE_SEND_TOOL_NAME,
     description:
-      "Message an existing agent session by its exact sessionKey or unique label, or an agent on a connected instance by agentId: one of them. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Give every send a headline. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's display setting; never narrate, repeat or announce one.",
+      "Message an existing agent session by its exact sessionKey or unique label, or an agent on a connected instance by agentId: one of them. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's display setting; never narrate, repeat or announce one.",
     parameters: TeammateSendToolSchema,
     execute: async (toolCallId, args, signal, onUpdate) => {
       const input = (args ?? {}) as Record<string, unknown>;

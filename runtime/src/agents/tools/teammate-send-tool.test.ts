@@ -232,8 +232,16 @@ describe("the teammate_send schema", () => {
   it("takes a target, a message and a correlation, and nothing of start or wait", () => {
     const schema = tool.parameters as { properties: Record<string, unknown>; required?: string[] };
     expect(tool.name).toBe("teammate_send");
-    // The local targets, then teammate's two sends across instances (2026-11-11).
-    expect(Object.keys(schema.properties)).toEqual(["sessionKey", "label", "agentId", "to", "message", "replyTo"]);
+    // The local targets, then teammate's two sends across instances (2026-11-11), and the headline (2026-11-23).
+    expect(Object.keys(schema.properties)).toEqual([
+      "sessionKey",
+      "label",
+      "agentId",
+      "to",
+      "message",
+      "headline",
+      "replyTo",
+    ]);
     expect(schema.required).toEqual(["message"]);
     // Each is a parameter of teammate under the same name, so a call moves between the two.
     const teammateParameters = Object.keys((teammate.parameters as { properties: Record<string, unknown> }).properties);
@@ -255,12 +263,12 @@ describe("the teammate_send schema", () => {
   // Every session that starts no others loads this in place of teammate, to
   // save the schema it pays for once loaded: teammate's is about 1,400 tokens.
   // It was 675 characters; the two sends across instances were to cost about
-  // 100 tokens more. A new parameter may need the ceiling raised; a longer
-  // sentence should not.
-  it("costs at most 290 tokens, at four characters each, against over 1,000 for teammate", () => {
+  // 100 tokens more, and the headline (2026-11-23) about 25 more. A new
+  // parameter may need the ceiling raised; a longer sentence should not.
+  it("costs at most 315 tokens, at four characters each, against over 1,000 for teammate", () => {
     const sizeOf = (entry: typeof tool) =>
       JSON.stringify({ name: entry.name, description: entry.description, parameters: entry.parameters }).length;
-    expect(sizeOf(tool)).toBeLessThanOrEqual(1_160);
+    expect(sizeOf(tool)).toBeLessThanOrEqual(1_260);
     expect(sizeOf(teammate)).toBeGreaterThan(4000);
   });
 });

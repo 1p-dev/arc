@@ -258,15 +258,16 @@ describe("teammate tool", () => {
   // and from 5,150 for reparent, and from 5,250 for the move and reparent lines
   // that name what each is for (agents never found `move`, 2026-11-17),
   // and from 5,350 for keys (the Vault items a coding harness reads as files, 2026-11-17);
-  // harness and cwd went with the harness agents (2026-11-21), and folder took cwd's place.
-  it("sends the model at most 5,550 characters of description, the tool's and its parameters' together", () => {
+  // harness and cwd went with the harness agents (2026-11-21), and folder took cwd's place;
+  // and from 5,550 for headline (the org view's line for a message, 2026-11-23).
+  it("sends the model at most 5,600 characters of description, the tool's and its parameters' together", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
     const total = Object.values(props).reduce(
       (sum, prop) => sum + (prop.description?.length ?? 0),
       tool.description.length,
     );
-    expect(total).toBeLessThanOrEqual(5550);
+    expect(total).toBeLessThanOrEqual(5600);
   });
 
   it("takes the keys a harness agent reads as files on its start, and on nothing else", async () => {

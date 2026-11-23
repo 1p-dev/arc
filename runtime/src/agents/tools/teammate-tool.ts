@@ -93,7 +93,7 @@ const TeammateToolSchema = Type.Object({
   headline: Type.Optional(
     Type.String({
       description:
-        "start and send: a few plain words people read for this message in a list, no ids, hashes or paths, e.g. Delete guard fix ready for review. At most 60 characters; longer is cut, with a warning.",
+        "start and send: give every one a few plain words for lists, no ids, hashes or paths, e.g. Delete guard fix ready for review. At most 60 characters.",
     }),
   ),
   message: Type.Optional(
@@ -214,7 +214,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     label: "Teammate",
     name: "teammate",
     description:
-      "Message another agent session: start a chat, send, move a running session to another manager, or reparent a division. action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or label. Give every start and send a headline.\n" +
+      "Message another agent session: start a chat, send, move a running session to another manager, or reparent a division. action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or label.\n" +
       "action=move: hand a running session below you to another manager without restarting it, when work changes hands.\n" +
       "action=reparent: give a division a new parent; its managers and all below move.\n" +
       "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. A coding harness answers with teammate when it chooses to, or not at all: nothing relays its reply. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
