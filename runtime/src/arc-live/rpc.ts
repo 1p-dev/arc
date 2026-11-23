@@ -25,11 +25,7 @@ import { buildArcTree } from "./tree.js";
 import { ARC_RECORDS_LIST_METHOD, createArcRecordsHandler } from "./records/handler.js";
 import { buildWaitingItems } from "./waiting.js";
 
-export const ARC_LIVE_METHODS = {
-  tree: "arc.tree",
-  waiting: "arc.waiting",
-  records: ARC_RECORDS_LIST_METHOD,
-} as const;
+export const ARC_LIVE_METHODS = { tree: "arc.tree", waiting: "arc.waiting" } as const;
 
 /** Rows `arc.tree` answers when the caller names no limit, and the most it ever answers. */
 export const ARC_TREE_DEFAULT_LIMIT = 300;
@@ -144,6 +140,6 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
       WAITING_PARAMS,
     ),
 
-    [ARC_LIVE_METHODS.records]: createArcRecordsHandler(deps),
+    [ARC_RECORDS_LIST_METHOD]: createArcRecordsHandler(deps),
   };
 }

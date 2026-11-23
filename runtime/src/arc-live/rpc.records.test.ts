@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../gateway/protocol/client-info.js";
+import { ARC_RECORDS_LIST_METHOD } from "./records/handler.js";
 import { __testing as listTesting } from "./records/list.js";
 import {
   ARC_ARC,
@@ -15,10 +16,10 @@ import {
   tempDir,
 } from "./records/records.test-helpers.js";
 import type { RecordsSources } from "./records/sources.js";
-import { ARC_LIVE_METHODS, createArcLiveHandlers } from "./rpc.js";
+import { createArcLiveHandlers } from "./rpc.js";
 import { backendTool, call, dashboard, KEYS, liveDeps } from "./rpc.test-helpers.js";
 
-const RECORDS = ARC_LIVE_METHODS.records;
+const RECORDS = ARC_RECORDS_LIST_METHOD;
 
 let workspace: string;
 let checkout: string;
