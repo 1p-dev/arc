@@ -1319,7 +1319,6 @@ export class AcpSessionManager {
         if (modelNotice && input.onEvent) {
           await input.onEvent({ type: "status", text: modelNotice });
         }
-        const arcSkill = carriesOperatorPrompt ? await this.harnessArcSkillOf(sessionKey, connectedToPlayerOneMcp) : {};
         const task = withKeyFileNotice(input.text, keyFileNotice);
         // A harness agent's hand-over that has not reached it, or changed since, leads the turn; it carries the
         // host rules and the session's brief itself, so the older first-prompt brief is for other sessions only.
@@ -1327,6 +1326,9 @@ export class AcpSessionManager {
           ? (await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: resolveAcpSessionCwd(meta) })).handOver
           : undefined;
         handOverDelivered = handOver?.hash;
+        // A hand-over carries the skill itself, so it is loaded here only for the first-prompt brief.
+        const arcSkill =
+          carriesOperatorPrompt && !handOver ? await this.harnessArcSkillOf(sessionKey, connectedToPlayerOneMcp) : {};
         for await (const event of runtime.runTurn({
           handle,
           text: handOver
