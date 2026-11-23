@@ -5,13 +5,16 @@ set -e
 
 ROOT="$(git rev-parse --show-toplevel)"
 
-# Absolute path is stored in local .git/config (never committed), so it keeps
-# working when you commit from a subdirectory.
-git -C "$ROOT" config core.hooksPath "$ROOT/scripts/git-hooks"
+# A relative path, stored in the shared .git/config (never committed): git runs
+# hooks from the top of the working tree, so it holds from a subdirectory and
+# from every linked worktree. An absolute path pinned the hooks to the worktree
+# the installer ran in, and when that worktree was removed (23 Nov 2026) no
+# clone's secret scan ran at all.
+git -C "$ROOT" config core.hooksPath scripts/git-hooks
 
 chmod +x "$ROOT/scripts/git-hooks/pre-commit" "$ROOT/scripts/secret-scan.mjs" 2>/dev/null || true
 
 echo "Installed git hooks."
-echo "  core.hooksPath -> $ROOT/scripts/git-hooks"
+echo "  core.hooksPath -> scripts/git-hooks (relative to each working tree)"
 echo "Try it:  node scripts/secret-scan.mjs --help"
 echo "Audit the whole repo:  node scripts/secret-scan.mjs --all"
