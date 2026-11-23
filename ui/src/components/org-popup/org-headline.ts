@@ -12,11 +12,11 @@ const HEADLINE_MAX_CHARS = 60;
 const SENTENCE_END = /[.!?。！？](?=\s)/u;
 
 function oneLine(text: string): string {
-  return text.replace(/[ \t\r\n\u000b\u000c\u0085   ]+/g, " ").trim();
+  return text.replace(/[ \t\r\n\u000b\u000c\u0085\u00a0\u2028\u2029]+/g, " ").trim();
 }
 
 export function fallbackHeadline(text: string): string | null {
-  const firstLine = text.split(/\r\n|\r|\n| | /).find((line) => line.trim()) ?? "";
+  const firstLine = text.split(/\r\n|\r|\n|\u2028|\u2029/).find((line) => line.trim()) ?? "";
   let line = oneLine(firstLine);
   const end = SENTENCE_END.exec(line);
   if (end) line = line.slice(0, end.index + end[0].length);
