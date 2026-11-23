@@ -119,14 +119,22 @@ describe("the relay between an app's port and the app's own connection", () => {
     expect(port.sent).toEqual([]);
   });
 
-  it("hands an ask to open a chat to the page, never to the gateway, and answers it nothing", async () => {
+  it("hands an ask to open to the page, never to the gateway, and answers it nothing", async () => {
     const port = fakePort();
     const request = vi.fn(async () => ok({}));
-    const onOpenChat = vi.fn();
-    relayAppPort(port, { request }, { onOpenChat });
-    port.deliver({ t: "open", chat: "agent:main:main" });
+    const onOpen = vi.fn();
+    relayAppPort(port, { request }, { onOpen });
+    port.deliver({ t: "open", kind: "chat", ref: "agent:main:main" });
+    port.deliver({ t: "open", kind: "chat", ref: "agent:main:main", draft: "The second logo." });
+    port.deliver({ t: "open", kind: "agent", ref: "arc-coder" });
+    port.deliver({ t: "open", kind: "job", ref: "job_1" });
     await flush();
-    expect(onOpenChat.mock.calls).toEqual([["agent:main:main"]]);
+    expect(onOpen.mock.calls).toEqual([
+      [{ kind: "chat", ref: "agent:main:main" }],
+      [{ kind: "chat", ref: "agent:main:main", draft: "The second logo." }],
+      [{ kind: "agent", ref: "arc-coder" }],
+      [{ kind: "job", ref: "job_1" }],
+    ]);
     expect(request).not.toHaveBeenCalled();
     expect(port.sent).toEqual([]);
   });
@@ -134,21 +142,97 @@ describe("the relay between an app's port and the app's own connection", () => {
   it("drops a forged or hostile ask to open, unanswered, and keeps relaying requests after it", async () => {
     const port = fakePort();
     const request = vi.fn(async () => ok({ ok: true }));
-    const onOpenChat = vi.fn();
-    relayAppPort(port, { request }, { onOpenChat });
+    const onOpen = vi.fn();
+    relayAppPort(port, { request }, { onOpen });
     for (const data of [
-      { t: "open", chat: "/admin" },
-      { t: "open", chat: "agent:main:../../admin" },
-      { t: "open", chat: "agent:main" },
-      { t: "open", chat: "agent:main:main", method: "sessions.delete" },
+      { t: "open", chat: "agent:main:main" },
+      { t: "open", kind: "chat", ref: "/admin" },
+      { t: "open", kind: "chat", ref: "agent:main:../../admin" },
+      { t: "open", kind: "chat", ref: "agent:main" },
+      { t: "open", kind: "agent", ref: "../admin" },
+      { t: "open", kind: "page", ref: "/admin" },
+      { t: "open", kind: "chat", ref: "agent:main:main", method: "sessions.delete" },
+      { t: "open", kind: "agent", ref: "main", draft: "Yes." },
+      { t: "open", kind: "chat", ref: "agent:main:main", draft: "Yes ‮" },
       { t: "open", id: "1", method: "chat.send" },
     ]) {
       port.deliver(data);
     }
     port.deliver({ t: "req", id: "2", method: "arc.tree", params: {} });
     await flush();
-    expect(onOpenChat).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
     expect(request.mock.calls).toEqual([["arc.tree", {}]]);
     expect(port.sent).toEqual([{ t: "res", id: "2", ok: true, payload: { ok: true } }]);
+  });
+
+  it("hands the view an app says it shows to the page, rebuilt, and answers it nothing", async () => {
+    const port = fakePort();
+    const request = vi.fn(async () => ok({}));
+    const onView = vi.fn();
+    relayAppPort(port, { request }, { onView });
+    port.deliver({ t: "view", query: "chat=agent:main:main&tab=organization" });
+    port.deliver({ t: "view", query: "" });
+    await flush();
+    expect(onView.mock.calls).toEqual([["chat=agent%3Amain%3Amain&tab=organization"], [""]]);
+    expect(request).not.toHaveBeenCalled();
+    expect(port.sent).toEqual([]);
+  });
+
+  it("drops a view that is not exactly a plain query, unanswered", async () => {
+    const port = fakePort();
+    const request = vi.fn(async () => ok({}));
+    const onView = vi.fn();
+    relayAppPort(port, { request }, { onView });
+    for (const data of [
+      { t: "view" },
+      { t: "view", query: 1 },
+      { t: "view", query: "tab=organization", href: "/admin" },
+      { t: "view", query: "Tab=x" },
+      { t: "view", query: "tab=%0A" },
+      { t: "view", id: "3", method: "arc.tree" },
+    ]) {
+      port.deliver(data);
+    }
+    await flush();
+    expect(onView).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+    expect(port.sent).toEqual([]);
+  });
+
+  it("hands a pop-out to the page only when it is exactly { t: popout }, and answers it nothing", async () => {
+    const port = fakePort();
+    const request = vi.fn(async () => ok({}));
+    const onPopout = vi.fn();
+    relayAppPort(port, { request }, { onPopout });
+    port.deliver({ t: "popout", href: "https://evil.example.com/" });
+    port.deliver({ t: "popout", id: "4", method: "arc.tree" });
+    expect(onPopout).not.toHaveBeenCalled();
+    port.deliver({ t: "popout" });
+    await flush();
+    expect(onPopout).toHaveBeenCalledTimes(1);
+    expect(request).not.toHaveBeenCalled();
+    expect(port.sent).toEqual([]);
+  });
+
+  it("drops the page's own kinds when the page did not ask to hear them", async () => {
+    const port = fakePort();
+    const request = vi.fn(async () => ok({}));
+    relayAppPort(port, { request });
+    port.deliver({ t: "open", kind: "chat", ref: "agent:main:main" });
+    port.deliver({ t: "view", query: "tab=organization" });
+    port.deliver({ t: "popout" });
+    await flush();
+    expect(request).not.toHaveBeenCalled();
+    expect(port.sent).toEqual([]);
+  });
+
+  it("never relays a theme the frame sends: it is the host's to say", async () => {
+    const port = fakePort();
+    const request = vi.fn(async () => ok({}));
+    relayAppPort(port, { request });
+    port.deliver({ t: "theme", mode: "dark" });
+    await flush();
+    expect(request).not.toHaveBeenCalled();
+    expect(port.sent).toEqual([]);
   });
 });

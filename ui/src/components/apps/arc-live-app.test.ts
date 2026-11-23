@@ -91,6 +91,7 @@ function fakeGateway(opts: { waiting?: unknown[]; pages?: number; pageMinutes?: 
     request,
     journal,
     openChat: vi.fn(),
+    setView: vi.fn(),
     status: "connected",
     on: (event: string, fn: (payload: unknown) => void) => {
       (events[event] ??= []).push(fn);
@@ -292,6 +293,29 @@ describe("the tab row", () => {
     tabs()[4].click();
     expect(selected()?.id).toBe("tab-decisions");
     expect(tabs().map((tab) => tab.tabIndex)).toEqual([-1, -1, -1, -1, 0, -1]);
+  });
+
+  it("says the view to the page on each change of tab: the arc's chat, and the tab when it is not Now", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    expect(gw.setView).not.toHaveBeenCalled();
+    tabs()[1].click();
+    expect(gw.setView.mock.calls).toEqual([[`chat=${encodeURIComponent(LEAD)}&tab=organization`]]);
+    tabs()[0].click();
+    expect(gw.setView.mock.calls.at(-1)).toEqual([`chat=${encodeURIComponent(LEAD)}`]);
+    // A click on the tab already shown is no change.
+    tabs()[0].click();
+    expect(gw.setView).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens at the tab its address names, and on Now for one it does not know", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}&tab=organization`);
+    await settle();
+    expect(selected()?.id).toBe("tab-organization");
+    clearArcLiveGlobals();
+    start(`?chat=${encodeURIComponent(LEAD)}&tab=admin`);
+    await settle();
+    expect(selected()?.id).toBe("tab-now");
   });
 
   it("counts what runs, what waits on the operator (in red while anything does) and the arc's chats", async () => {

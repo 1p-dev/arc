@@ -185,3 +185,92 @@ describe("the host that holds an open app's connection", () => {
     expect(late.closed).toBe(true);
   });
 });
+
+describe("Arc's look, as the host tells the frame", () => {
+  function themed(theme?: "light" | "dark", relay?: Parameters<typeof createAppConnectionHost>[0]["relay"]) {
+    const fake = fakeSocket();
+    const host = createAppConnectionHost({
+      session: SESSION,
+      socketUrl: "wss://arc.example.com/ws",
+      uiRequest: vi.fn(async (): Promise<ResponseFrame> => ({ type: "res", id: "r", ok: true, payload: {} })),
+      onEnded: vi.fn(),
+      openSocket: fake.open,
+      theme,
+      relay,
+    });
+    return { ...fake, host };
+  }
+  const themes = (port: ReturnType<typeof fakePort>) => port.sent.filter((m) => m.t === "theme");
+
+  it("tells the frame the theme when its port attaches, before the status", () => {
+    const h = themed("dark");
+    const port = fakePort();
+    h.host.attachPort(port);
+    expect(port.sent).toEqual([
+      { t: "theme", mode: "dark" },
+      { t: "status", status: "connecting" },
+    ]);
+  });
+
+  it("tells it nothing about a theme when it was given none, until one is set", () => {
+    const h = themed();
+    const port = fakePort();
+    h.host.attachPort(port);
+    expect(port.sent).toEqual([{ t: "status", status: "connecting" }]);
+    h.host.setTheme("light");
+    expect(themes(port)).toEqual([{ t: "theme", mode: "light" }]);
+  });
+
+  it("tells the frame each change, and never the same mode twice in a row", () => {
+    const h = themed("light");
+    const port = fakePort();
+    h.host.attachPort(port);
+    h.host.setTheme("light");
+    h.host.setTheme("dark");
+    h.host.setTheme("dark");
+    h.host.setTheme("light");
+    expect(themes(port)).toEqual([
+      { t: "theme", mode: "light" },
+      { t: "theme", mode: "dark" },
+      { t: "theme", mode: "light" },
+    ]);
+  });
+
+  it("keeps a change made before the port attaches, and tells it on attach", () => {
+    const h = themed("light");
+    h.host.setTheme("dark");
+    const port = fakePort();
+    h.host.attachPort(port);
+    expect(port.sent).toEqual([
+      { t: "theme", mode: "dark" },
+      { t: "status", status: "connecting" },
+    ]);
+  });
+
+  it("tells a closed frame nothing", () => {
+    const h = themed("light");
+    const port = fakePort();
+    h.host.attachPort(port);
+    h.host.dispose();
+    const before = port.sent.length;
+    h.host.setTheme("dark");
+    expect(port.sent).toHaveLength(before);
+  });
+
+  it("hands the page's own kinds from the port to the page's handlers", async () => {
+    const onOpen = vi.fn();
+    const onView = vi.fn();
+    const onPopout = vi.fn();
+    const h = themed("light", { onOpen, onView, onPopout });
+    const port = fakePort();
+    h.host.attachPort(port);
+    port.deliver({ t: "open", kind: "agent", ref: "arc-coder" });
+    port.deliver({ t: "view", query: "tab=organization" });
+    port.deliver({ t: "popout" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onOpen.mock.calls).toEqual([[{ kind: "agent", ref: "arc-coder" }]]);
+    expect(onView.mock.calls).toEqual([["tab=organization"]]);
+    expect(onPopout).toHaveBeenCalledTimes(1);
+    expect(h.socket.request).not.toHaveBeenCalled();
+  });
+});

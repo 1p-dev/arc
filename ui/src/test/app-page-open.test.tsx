@@ -1,0 +1,236 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ResponseFrame } from "@/gateway/types";
+import { APP_WINDOW_OPEN_MESSAGE } from "@/components/apps/app-open-actions";
+import { readComposerDraft } from "@/lib/composer-drafts";
+
+/**
+ * An app on its page asking to open a chat, an agent or a job, end to end through the page's real host, relay and
+ * opener: only what the page's own connection says the person may open is opened, a chat only in the app's own
+ * project and out of the Trash, and nothing an app sends reaches any other route. The frame is faked here to hand
+ * the page its port at once (`app-page.test.tsx` runs the real one).
+ */
+
+const ID = "7".repeat(32);
+const SESSION = { credential: "appcred_" + "b".repeat(32), instanceId: ID, src: `/__files__/app_${ID}/`, expiresAt: Date.now() + 15 * 60_000 };
+
+const gw = vi.hoisted(() => ({
+  answers: {} as Record<string, unknown>,
+  catalogue: {} as Record<string, { trashed?: boolean; projectId?: string }>,
+  request: vi.fn(),
+  on: vi.fn(() => () => {}),
+  socketUrl: "wss://arc.example.com/ws",
+}));
+const frame = vi.hoisted(() => ({
+  port: { postMessage: vi.fn(), onmessage: null as null | ((event: { data: unknown }) => void), close: () => {} },
+}));
+
+vi.mock("@/gateway/hooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/hooks")>()),
+  useGateway: () => gw,
+  useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
+vi.mock("@/contexts/ProjectContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/contexts/ProjectContext")>()),
+  useProject: () => ({ scopeProjectId: "proj-a", lastProjectId: "proj-a" }),
+}));
+vi.mock("next-themes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-themes")>()),
+  useTheme: () => ({ resolvedTheme: "light" }),
+}));
+vi.mock("@/site-assist/SiteAssistContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/site-assist/SiteAssistContext")>()),
+  useAssistDefinition: () => {},
+}));
+vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/apps/app-socket")>()),
+  openAppSocket: () => ({ status: "connected", request: vi.fn(async () => ({ type: "res", id: "1", ok: true, payload: {} })), close: () => {} }),
+}));
+vi.mock("@/components/apps/AppFrame", () => ({
+  AppFrame: ({ title, onPort }: { title: string; onPort: (port: unknown) => void }) => {
+    useEffect(() => onPort(frame.port), [onPort]);
+    return <div data-testid="app-frame" title={title} />;
+  },
+}));
+
+import AppPage from "@/pages/AppPage";
+
+const res = (payload: unknown): ResponseFrame => ({ type: "res", id: "1", ok: true, payload });
+
+function Elsewhere() {
+  return <p>At {useLocation().pathname}</p>;
+}
+
+function openApp() {
+  render(
+    <MemoryRouter initialEntries={["/apps/arc/arc-live"]}>
+      <Routes>
+        <Route path="/apps/arc/:name" element={<AppPage />} />
+        <Route path="*" element={<Elsewhere />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  return screen.findByTestId("app-frame");
+}
+
+/** What the app sends over its port. */
+const fromApp = (data: unknown) => frame.port.onmessage?.({ data });
+const callsOf = (name: string) => gw.request.mock.calls.filter(([method]) => method === name);
+const catalogueReads = () => callsOf("session_index.get");
+/** Every call the page's own connection made after the app was opened. */
+const checks = () => gw.request.mock.calls.filter(([method]) => method !== "apps.get" && method !== "apps.session.mint");
+const settle = async () => {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+};
+const stillOnApp = () => {
+  expect(screen.getByTestId("app-frame")).toBeInTheDocument();
+  expect(screen.queryByText(/^At /)).toBeNull();
+};
+
+beforeEach(() => {
+  frame.port.onmessage = null;
+  frame.port.postMessage.mockReset();
+  gw.catalogue = {
+    "agent:main:main": { trashed: false, projectId: "proj-a" },
+    "agent:main:binned": { trashed: true, projectId: "proj-a" },
+    "agent:main:elsewhere": { trashed: false, projectId: "proj-b" },
+  };
+  gw.answers = {
+    "apps.get": res({ ok: true, app: { ok: true, manifest: { title: "Live arc", description: "An arc as it runs.", places: ["page"] } } }),
+    "apps.session.mint": res(SESSION),
+    "agents.list": res({ agents: [{ id: "main" }, { id: "arc-coder" }] }),
+  };
+  gw.request.mockReset();
+  gw.request.mockImplementation(async (method: string, params: { sessionKey?: string; jobId?: string }) => {
+    if (method === "session_index.get") {
+      const row = params.sessionKey ? gw.catalogue[params.sessionKey] : undefined;
+      return res({ session: row ? { sessionKey: params.sessionKey, ...row } : null });
+    }
+    if (method === "job.get") return res({ job: params.jobId === "job_1" ? { id: "job_1" } : null });
+    return gw.answers[method] ?? res({ ok: true });
+  });
+});
+
+afterEach(() => {
+  window.localStorage.clear();
+});
+
+describe("an app opened as a page", () => {
+  it("mints its session in the project the person has selected, and tells the frame Arc's look before its status", async () => {
+    await openApp();
+    expect(callsOf("apps.session.mint")).toEqual([["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }]]);
+    await waitFor(() => expect(frame.port.postMessage).toHaveBeenCalled());
+    expect(frame.port.postMessage.mock.calls.slice(0, 2)).toEqual([[{ t: "theme", mode: "light" }], [{ t: "status", status: "connected" }]]);
+  });
+});
+
+describe("an app asking its page to open something", () => {
+  it("opens a chat in the app's project, after asking the page's own connection", async () => {
+    await openApp();
+    fromApp({ t: "open", kind: "chat", ref: "agent:main:main" });
+    expect(await screen.findByText("At /chat/agent/main/main")).toBeInTheDocument();
+    expect(catalogueReads()).toEqual([["session_index.get", { sessionKey: "agent:main:main" }]]);
+  });
+
+  it.each([
+    ["a chat in another project", "agent:main:elsewhere"],
+    ["a chat in the Trash", "agent:main:binned"],
+    ["a chat the person does not have", "agent:main:someone-elses"],
+  ])("stays on the app for %s", async (_why, ref) => {
+    await openApp();
+    fromApp({ t: "open", kind: "chat", ref });
+    await waitFor(() => expect(catalogueReads()).toHaveLength(1));
+    await settle();
+    stillOnApp();
+  });
+
+  it("opens an agent on the person's agents list at its page, and stays for one that is not", async () => {
+    await openApp();
+    fromApp({ t: "open", kind: "agent", ref: "someone-else" });
+    await waitFor(() => expect(callsOf("agents.list")).toHaveLength(1));
+    await settle();
+    stillOnApp();
+    fromApp({ t: "open", kind: "agent", ref: "arc-coder" });
+    expect(await screen.findByText("At /agents/arc-coder")).toBeInTheDocument();
+  });
+
+  it("opens a job job.get finds at its page, and stays for one it does not", async () => {
+    await openApp();
+    fromApp({ t: "open", kind: "job", ref: "job_404" });
+    await waitFor(() => expect(callsOf("job.get")).toHaveLength(1));
+    await settle();
+    stillOnApp();
+    fromApp({ t: "open", kind: "job", ref: "job_1" });
+    expect(await screen.findByText("At /jobs/job_1")).toBeInTheDocument();
+    expect(callsOf("job.get")).toEqual([
+      ["job.get", { jobId: "job_404" }],
+      ["job.get", { jobId: "job_1" }],
+    ]);
+  });
+
+  it("opens a chat with its draft written in the chat's composer draft, never sent", async () => {
+    await openApp();
+    fromApp({ t: "open", kind: "chat", ref: "agent:main:main", draft: "The second logo." });
+    expect(await screen.findByText("At /chat/agent/main/main")).toBeInTheDocument();
+    expect(readComposerDraft("agent:main:main")).toBe("The second logo.");
+    expect(gw.request.mock.calls.map(([method]) => method)).not.toContain("chat.send");
+  });
+
+  it("writes no draft for a chat it does not open", async () => {
+    await openApp();
+    fromApp({ t: "open", kind: "chat", ref: "agent:main:elsewhere", draft: "The second logo." });
+    await waitFor(() => expect(catalogueReads()).toHaveLength(1));
+    await settle();
+    stillOnApp();
+    expect(readComposerDraft("agent:main:elsewhere")).toBeNull();
+  });
+
+  it.each([
+    ["the old shape", { t: "open", chat: "agent:main:main" }],
+    ["a route that is not a chat", { t: "open", kind: "chat", ref: "/admin" }],
+    ["traversal out of the chat route", { t: "open", kind: "chat", ref: "agent:main:../../admin" }],
+    ["an encoded parent", { t: "open", kind: "chat", ref: "agent:main:%2e%2e" }],
+    ["a blank chat's route", { t: "open", kind: "chat", ref: "agent:main" }],
+    ["a full address", { t: "open", kind: "chat", ref: "https://evil.example.com/" }],
+    ["an agent id with traversal", { t: "open", kind: "agent", ref: "../admin" }],
+    ["a job id with a query", { t: "open", kind: "job", ref: "job_1?x=1" }],
+    ["an unknown kind", { t: "open", kind: "page", ref: "/admin" }],
+    ["a draft with an agent", { t: "open", kind: "agent", ref: "arc-coder", draft: "Yes." }],
+    ["a draft with a right-to-left override", { t: "open", kind: "chat", ref: "agent:main:main", draft: "Yes ‮" }],
+    ["a path riding along", { t: "open", kind: "chat", ref: "agent:main:main", path: "/admin" }],
+    ["a forged message of another shape", { type: "player-one-app:open", kind: "chat", ref: "agent:main:main" }],
+  ])("never asks or leaves for a crafted ask: %s", async (_why, data) => {
+    await openApp();
+    fromApp(data);
+    await settle();
+    expect(checks()).toEqual([]);
+    stillOnApp();
+  });
+
+  it("checks a flood of opens once, and opens only the first", async () => {
+    await openApp();
+    fromApp({ t: "open", kind: "chat", ref: "agent:main:main" });
+    for (let i = 0; i < 100; i += 1) fromApp({ t: "open", kind: "chat", ref: `agent:main:flood-${i}` });
+    expect(await screen.findByText("At /chat/agent/main/main")).toBeInTheDocument();
+    await settle();
+    expect(catalogueReads()).toEqual([["session_index.get", { sessionKey: "agent:main:main" }]]);
+  });
+
+  it("does not hear a window message of the same shape from another origin: only the app's port carries an ask", async () => {
+    await openApp();
+    const shapes = [
+      { t: "open", kind: "chat", ref: "agent:main:main" },
+      { t: "open", chat: "agent:main:main" },
+      { type: APP_WINDOW_OPEN_MESSAGE, ask: { kind: "chat", ref: "agent:main:main" } },
+    ];
+    for (const data of shapes) {
+      window.dispatchEvent(new MessageEvent("message", { data, origin: "https://evil.example.com", source: window }));
+      window.dispatchEvent(new MessageEvent("message", { data, origin: "null" }));
+    }
+    await settle();
+    expect(checks()).toEqual([]);
+    stillOnApp();
+  });
+});
