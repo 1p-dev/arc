@@ -1,3 +1,4 @@
+import { bufferedExpiry } from "../oauth-refresh-exchange.js";
 import { COPILOT_OAUTH_CLIENT_ID, errorClassOf, isHeaderSafeToken } from "./github-copilot-api.js";
 
 /**
@@ -21,6 +22,11 @@ export const GITHUB_DEVICE_VERIFICATION_URL = "https://github.com/login/device";
 export const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
 
 const TIMEOUT_MS = 15_000;
+/**
+ * How long before GitHub's expiry a token of Arc's app is taken as expired, so a request never goes out on one in its
+ * last seconds: the same for the first sign-in and every refresh (`github-copilot-user-token-refresh.ts`).
+ */
+export const COPILOT_TOKEN_EXPIRY_BUFFER_MS = 5 * 60 * 1000;
 /** GitHub's slow_down adds five seconds to the interval. */
 export const SLOW_DOWN_STEP_MS = 5_000;
 const MIN_INTERVAL_MS = 5_000;
@@ -129,7 +135,16 @@ function readTokens(body: Record<string, unknown>, now: number): CopilotUserToke
   if (!access || !refresh || !expiresIn || !isHeaderSafeToken(access) || !isHeaderSafeToken(refresh)) {
     return undefined;
   }
-  return { access, refresh, expires: now + expiresIn * 1000 };
+  return {
+    access,
+    refresh, // secret-scan-ok: runtime value, no literal
+    expires: bufferedExpiry({
+      expiresAtMs: now + expiresIn * 1000,
+      now,
+      bufferMs: COPILOT_TOKEN_EXPIRY_BUFFER_MS,
+      failure: { label: "GitHub Copilot", consumed: false },
+    }),
+  };
 }
 
 /** Asks GitHub once whether the person has approved the sign-in. Never throws. */
