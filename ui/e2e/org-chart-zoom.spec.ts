@@ -83,6 +83,9 @@ test("the wheel does not scroll the page under it, and the buttons and fit keep 
   await expect.poll(level).toBeGreaterThan(1.15);
   expect(await page.evaluate(() => window.scrollY), "the page stayed where it was").toBe(scrollY);
   await shoot(page, "org-chart-inline-zoomed-in");
+  // One wheel event moves the zoom by at most 0.2 (WHEEL_STEP_LIMIT in pan-zoom.ts, as in the flow canvas), so the 1.2 the
+  // first one reached is back to life size after one more and needs a second to go below it.
+  await page.mouse.wheel(0, 600);
   await page.mouse.wheel(0, 600);
   await expect.poll(level).toBeLessThan(1);
   expect(await page.evaluate(() => window.scrollY), "nor out").toBe(scrollY);
