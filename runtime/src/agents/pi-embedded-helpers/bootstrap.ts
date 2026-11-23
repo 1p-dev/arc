@@ -10,6 +10,7 @@ import {
   type InstructionPromptCut,
   logInstructionPromptCut,
 } from "../../instructions/prompt-limit.js";
+import { writeTranscriptHeader } from "../../sessions/transcript-file.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import type { WorkspaceBootstrapFile } from "../workspace.js";
 import type { EmbeddedContextFile } from "./types.js";
@@ -171,8 +172,9 @@ export async function ensureSessionHeader(params: {
   playerOneSessionVersion?: number;
 }) {
   const file = params.sessionFile;
+  // Anything already there, a link included, is left as it is: the writers after this refuse a link (#169).
   try {
-    await fs.stat(file);
+    await fs.lstat(file);
     return;
   } catch {
     // create
@@ -183,7 +185,7 @@ export async function ensureSessionHeader(params: {
     cwd: params.cwd,
     playerOneSessionVersion: params.playerOneSessionVersion,
   });
-  await fs.writeFile(file, `${JSON.stringify(entry)}\n`, "utf-8");
+  await writeTranscriptHeader(file, `${JSON.stringify(entry)}\n`);
 }
 
 export function buildBootstrapContextFiles(

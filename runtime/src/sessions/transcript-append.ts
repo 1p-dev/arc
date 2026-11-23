@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { flushSessionManagerWithoutAssistant } from "../agents/pi-embedded-runner/session-manager-init.js";
+import { openTranscriptSync, refuseTranscriptLink } from "./transcript-file.js";
 import { installSessionTranscriptSeqTracker } from "./transcript-seq.js";
 
 export type TranscriptAppendableMessage = Parameters<ReturnType<(typeof SessionManager)["open"]>["appendMessage"]>[0];
@@ -29,7 +30,7 @@ function assertTranscriptEntryPersisted(params: {
   const expected = Buffer.from(`${JSON.stringify(entry)}\n`, "utf8");
   let fileHandle: number | undefined;
   try {
-    fileHandle = fs.openSync(params.sessionFilePath, "r");
+    fileHandle = openTranscriptSync(params.sessionFilePath);
     const fileSize = fs.fstatSync(fileHandle).size;
     if (fileSize < expected.length) {
       throw new Error(`Transcript append was not persisted: ${params.messageId}`);
@@ -65,6 +66,7 @@ function assertTranscriptEntryPersisted(params: {
  * of the current leaf (parentId chain kept intact). Returns the new entry id.
  */
 export function appendTranscriptMessage(sessionFilePath: string, message: TranscriptAppendableMessage): string {
+  refuseTranscriptLink(sessionFilePath);
   const sessionManager = SessionManager.open(sessionFilePath);
   installSessionTranscriptSeqTracker(sessionManager);
   const messageId = sessionManager.appendMessage(message);

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { openTranscript } from "../sessions/transcript-file.js";
 import { seedSessionTranscriptSeqAsync } from "../sessions/transcript-seq.js";
 
 /**
@@ -34,7 +35,7 @@ const TRANSCRIPT_WARM_CHUNK_BYTES = 1024 * 1024;
 export async function warmTranscriptForSynchronousRead(transcriptPath: string): Promise<void> {
   let handle: Awaited<ReturnType<typeof fs.promises.open>> | undefined;
   try {
-    handle = await fs.promises.open(transcriptPath, "r");
+    handle = await openTranscript(transcriptPath);
     const buffer = Buffer.allocUnsafe(TRANSCRIPT_WARM_CHUNK_BYTES);
     for (;;) {
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);

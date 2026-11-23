@@ -4,6 +4,7 @@ import { isDrainRefusalHeldByQueue } from "../../agents/session-input/drain-hold
 import { guardSessionManager } from "../../agents/session-tool-result-guard-wrapper.js";
 import { acquireSessionWriteLock } from "../../agents/session-write-lock.js";
 import { ensureSessionTranscriptHeader } from "../../config/sessions/transcript.js";
+import { refuseTranscriptLink } from "../../sessions/transcript-file.js";
 import type { AgentCommandOpts } from "./types.js";
 
 export async function persistFailedUserTurn(params: {
@@ -58,6 +59,7 @@ export async function persistFailedUserTurn(params: {
       playerOneSessionVersion: params.playerOneSessionVersion,
     });
 
+    refuseTranscriptLink(params.sessionFile);
     const rawSessionManager = SessionManager.open(params.sessionFile);
     const existing = rawSessionManager
       .getEntries()

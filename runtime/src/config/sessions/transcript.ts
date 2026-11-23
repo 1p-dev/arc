@@ -4,6 +4,7 @@ import type { SessionManager } from "@earendil-works/pi-coding-agent/core/sessio
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
+import { writeTranscriptHeader } from "../../sessions/transcript-file.js";
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../../sessions/transcript-seq.js";
 import { appendTranscriptEntryByTail } from "../../sessions/transcript-tail-append.js";
@@ -90,10 +91,8 @@ export async function ensureSessionTranscriptHeader(params: {
     playerOneSessionVersion: params.playerOneSessionVersion,
     ...(params.cwd ? { cwd: params.cwd } : {}),
   });
-  await fs.promises.writeFile(params.sessionFile, `${JSON.stringify(header)}\n`, {
-    encoding: "utf-8",
-    mode: 0o600,
-  });
+  // Into an empty file or a new one, never through a link in its place (#169).
+  await writeTranscriptHeader(params.sessionFile, `${JSON.stringify(header)}\n`, { intoEmpty: true });
 }
 
 export async function resolveSessionTranscriptFile(params: {

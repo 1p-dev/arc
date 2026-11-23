@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import fs from "node:fs/promises";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { clearBootstrapSnapshot } from "../agents/bootstrap-cache.js";
@@ -31,6 +30,7 @@ import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
+import { readTranscript } from "../sessions/transcript-file.js";
 import { CHAT_IN_TRASH_CODE, CHAT_IN_TRASH_RESET_MESSAGE, isChatGenerationInTrash } from "../trash/chat-in-trash.js";
 import { dropIndexBestEffort } from "./chat-history-index.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
@@ -370,7 +370,7 @@ export async function fireBeforeResetHook(params: {
         params.entry,
         resolveSessionFilePathOptions({ agentId: params.agentId, storePath: params.storePath }),
       );
-      const content = await fs.readFile(sessionFile, "utf-8");
+      const content = await readTranscript(sessionFile);
       for (const line of content.split("\n")) {
         if (!line.trim()) {
           continue;

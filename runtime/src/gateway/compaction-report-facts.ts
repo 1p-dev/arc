@@ -1,4 +1,4 @@
-import { closeSync, openSync } from "node:fs";
+import { closeSync } from "node:fs";
 import {
   COMPACTION_REQUEST_SOURCE_VALUES,
   type CompactionRequestSource,
@@ -7,6 +7,7 @@ import {
   readCompactionStatusEdgeData,
 } from "../agents/compaction-status.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { openTranscriptSync } from "../sessions/transcript-file.js";
 import { type CompactionReportRecord, readExactAt } from "./compaction-reports-store.js";
 
 // What started each finished compaction and the sizes its completed entry
@@ -179,7 +180,7 @@ function readStatusEdges(
   operationIds: ReadonlySet<string>,
 ): Map<string, CompactionStatusEdgeData[]> {
   const edges = new Map<string, CompactionStatusEdgeData[]>();
-  const fd = openSync(transcriptPath, "r");
+  const fd = openTranscriptSync(transcriptPath);
   try {
     let bytesRead = 0;
     for (const row of rows) {

@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, fstatSync, readSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import {
   CURRENT_SESSION_VERSION,
   type SessionManager,
   type SessionMessageEntry,
 } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { appendTranscriptSync, openTranscriptSync } from "./transcript-file.js";
 import { invalidateSessionTranscriptMutation } from "./transcript-mutations.js";
 import { certifyTailTranscriptAppend, planTailTranscriptAppend } from "./transcript-seq.js";
 
@@ -290,7 +291,7 @@ export function appendTranscriptEntryByTail(params: {
   let ends: TranscriptEnds | TailAppendFallbackReason;
   let fd: number | undefined;
   try {
-    fd = openSync(transcriptPath, "r");
+    fd = openTranscriptSync(transcriptPath);
     const size = Number(fstatSync(fd, { bigint: true }).size);
     if (size === 0 || plan?.snapshot.size === 0) {
       return fallback("empty_transcript_file");
@@ -340,7 +341,7 @@ export function appendTranscriptEntryByTail(params: {
     message: params.message as SessionMessageEntry["message"],
   };
 
-  appendFileSync(transcriptPath, `${JSON.stringify(entry)}\n`);
+  appendTranscriptSync(transcriptPath, `${JSON.stringify(entry)}\n`);
 
   // The entry is on disk from here on. Losing the sequence costs the accelerator
   // (the mutation bus is told, and readers re-derive from the file); it must

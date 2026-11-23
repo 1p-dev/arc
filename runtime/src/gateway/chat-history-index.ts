@@ -30,7 +30,7 @@
  */
 
 import { createHash, randomUUID, type Hash } from "node:crypto";
-import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, readSync, statSync } from "node:fs";
 import { stat as statAsync } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
 import type { SQLInputValue } from "node:sqlite";
@@ -45,6 +45,7 @@ import { modelSwitchActorSuffix, readModelInitiatedBy } from "../sessions/model-
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import { isTypedSystemEntry, readSystemEntryType } from "../sessions/system-entry-reader.js";
 import type { SystemEntryType } from "../sessions/system-entry.js";
+import { openTranscriptSync } from "../sessions/transcript-file.js";
 import type {
   SessionTranscriptAppendCertificate,
   SessionTranscriptEntryRemap,
@@ -1391,7 +1392,7 @@ function withStableFile<T>(transcriptPath: string, read: (fd: number, snapshot: 
   for (let attempt = 0; attempt < SNAPSHOT_RETRIES; attempt += 1) {
     let fd: number | null = null;
     try {
-      fd = openSync(transcriptPath, "r");
+      fd = openTranscriptSync(transcriptPath);
       const snapshot = snapshotFd(fd);
       const result = read(fd, snapshot);
       assertStableSnapshot(fd, transcriptPath, snapshot);

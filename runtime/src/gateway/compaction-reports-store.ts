@@ -1,6 +1,7 @@
-import { closeSync, openSync, readSync } from "node:fs";
+import { closeSync, readSync } from "node:fs";
 import path from "node:path";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { openTranscriptSync } from "../sessions/transcript-file.js";
 
 export const COMPACTION_REPORT_MAX_REPORT_UTF8_BYTES = 240 * 1024;
 export const COMPACTION_REPORT_MAX_IDENTIFIER_UTF8_BYTES = 4 * 1024;
@@ -703,7 +704,7 @@ function readCompactionRecordsFromOffsets(
   if (rows.length === 0) {
     return { records: [], bytesRead: 0 };
   }
-  const fd = openSync(transcriptPath, "r");
+  const fd = openTranscriptSync(transcriptPath);
   try {
     const records: CompactionReportRecord[] = [];
     let bytesRead = 0;

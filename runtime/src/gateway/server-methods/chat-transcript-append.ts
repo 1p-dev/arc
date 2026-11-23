@@ -28,6 +28,7 @@ import path from "node:path";
 import { createSessionTranscriptHeader, resolveSessionFilePath } from "../../config/sessions.js";
 import type { SavedMedia } from "../../media/store.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { writeTranscriptHeaderSync } from "../../sessions/transcript-file.js";
 import { transcriptHasIdempotencyKey } from "../system-entry.js";
 import {
   appendInjectedAssistantMessageToTranscript,
@@ -100,7 +101,8 @@ export function ensureTranscriptFile(params: {
   ok: boolean;
   error?: string;
 } {
-  if (fs.existsSync(params.transcriptPath)) {
+  // Anything already there, a link included, is left as it is: the writers after this refuse a link (#169).
+  if (fs.lstatSync(params.transcriptPath, { throwIfNoEntry: false })) {
     return { ok: true };
   }
   try {
@@ -109,10 +111,7 @@ export function ensureTranscriptFile(params: {
       sessionId: params.sessionId,
       playerOneSessionVersion: params.playerOneSessionVersion,
     });
-    fs.writeFileSync(params.transcriptPath, `${JSON.stringify(header)}\n`, {
-      encoding: "utf-8",
-      mode: 0o600,
-    });
+    writeTranscriptHeaderSync(params.transcriptPath, `${JSON.stringify(header)}\n`);
     return { ok: true };
   } catch (err) {
     return {

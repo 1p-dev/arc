@@ -25,12 +25,13 @@ import { once } from "node:events";
  * the runtime off `--max-old-space-size` on multi-MB sessions, same contract as
  * transcript-stream.ts.
  */
-import { createReadStream, createWriteStream } from "node:fs";
+import { createWriteStream } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as readline from "node:readline";
 import { estimateTokens } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
 import { sessionEntryToContextMessages, type SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { deriveLastCallOutputTokens, deriveSessionTotalTokens, normalizeUsage } from "../agents/usage.js";
+import { createTranscriptReadStream } from "./transcript-file.js";
 import { invalidateSessionTranscriptMutation } from "./transcript-mutations.js";
 import {
   classifyTranscriptSeqEntry,
@@ -216,7 +217,7 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
     }
   };
 
-  const input = createReadStream(sourceFile);
+  const input = createTranscriptReadStream(sourceFile);
   for await (const chunk of input as AsyncIterable<Buffer>) {
     let buf = pending.length ? Buffer.concat([pending, chunk]) : chunk;
     // `buf` starts at byte offset `lineStart`. Scan for newlines.
@@ -745,7 +746,7 @@ export function planDelete(index: TranscriptIndex, removeSeqs: Set<number>): Del
  */
 export async function applyDeletePlan(file: string, plan: DeletePlan): Promise<void> {
   const writeTarget = `${file}.tmp.${randomUUID()}`;
-  const input = createReadStream(file, { encoding: "utf-8" });
+  const input = createTranscriptReadStream(file, { encoding: "utf-8" });
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
   const out = createWriteStream(writeTarget, { encoding: "utf-8" });
   const outErr = once(out, "error").then(([e]) => {

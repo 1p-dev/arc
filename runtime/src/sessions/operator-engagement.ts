@@ -22,13 +22,14 @@
 // operator's message reaches the normal persistence path. So a malformed UI or
 // stale browser state never desynchronises from the backend's view.
 
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, readSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { isOperatorStopAbortReason } from "../agents/abort-reason.js";
 import { playerOneStatePath as statePath, resolvePlayerOneStateDir as getStateDir } from "../canon/paths.js";
 import { sessionIndexGetLastExternalUserAt } from "../chat-catalog/session-index.js";
 import { SessionStore } from "../config/sessions.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { openTranscriptSync } from "./transcript-file.js";
 
 /**
  * Legacy list of prefixes that mark a user-role entry as a synthetic server
@@ -211,7 +212,7 @@ function readTranscriptTail(transcriptPath: string, size: number): string {
   }
   const offset = Math.max(0, size - length);
   const buffer = Buffer.allocUnsafe(length);
-  const fd = openSync(transcriptPath, "r");
+  const fd = openTranscriptSync(transcriptPath);
   try {
     const bytesRead = readSync(fd, buffer, 0, length, offset);
     let raw = buffer.toString("utf8", 0, bytesRead);

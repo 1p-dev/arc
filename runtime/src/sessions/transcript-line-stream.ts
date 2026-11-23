@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
-import fs from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
+import { openTranscript } from "./transcript-file.js";
 
 /**
  * Read a session transcript line by line without holding the event loop for the
@@ -53,7 +53,7 @@ export async function readTranscriptLinesOffLoop(
   transcriptPath: string,
   onLine: (line: string) => void,
 ): Promise<TranscriptLineScan> {
-  const handle = await fs.open(transcriptPath, "r");
+  const handle = await openTranscript(transcriptPath);
   try {
     const before = await handle.stat();
     const decoder = new StringDecoder("utf8");
@@ -128,7 +128,7 @@ export async function readTranscriptHeadLinesOffLoop(
   if (maxLines === 0 || maxBytes === 0) {
     return { lines: 0, bytesRead: 0, truncated: true };
   }
-  const handle = await fs.open(transcriptPath, "r");
+  const handle = await openTranscript(transcriptPath);
   try {
     const size = (await handle.stat()).size;
     const decoder = new StringDecoder("utf8");

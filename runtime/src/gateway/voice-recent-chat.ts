@@ -17,6 +17,7 @@
  */
 
 import fs from "node:fs/promises";
+import { readTranscript } from "../sessions/transcript-file.js";
 import { readDisplayedMidTurnText } from "../sessions/transcript-records.js";
 import { readTranscriptTailBranch, type TranscriptBranchReader } from "../sessions/transcript-tail-branch.js";
 import { chatMessageForVoice, RECENT_CHAT_MESSAGES } from "../voice/realtime-context.js";
@@ -140,7 +141,7 @@ export async function readRecentChatForVoice(sessionKey: string): Promise<{ mess
     if (size > WHOLE_READ_MAX_BYTES) {
       return { messages: [] };
     }
-    return recentChatFromTranscript(await fs.readFile(transcriptPath, "utf-8"));
+    return recentChatFromTranscript(await readTranscript(transcriptPath));
   } catch {
     return { messages: [] };
   }

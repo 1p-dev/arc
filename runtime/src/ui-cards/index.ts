@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { deliverPassiveSystemEntry } from "../agents/session-input/passive-entry.js";
@@ -13,6 +12,7 @@ import { setCardOwnerLookup } from "../panels/card-owner.js";
 import { getPanelsService } from "../panels/service.js";
 import { fitPanelTitle } from "../panels/state.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { readTranscriptSync } from "../sessions/transcript-file.js";
 import { isChatUiClient } from "../utils/message-channel.js";
 import {
   type AcceptUiResponseInput,
@@ -128,7 +128,7 @@ export function locateSessionTranscript(sessionKey: string): string | null {
 export function readTranscriptEntries(transcriptPath: string): TranscriptEntry[] | null {
   let text: string;
   try {
-    text = fs.readFileSync(transcriptPath, "utf8");
+    text = readTranscriptSync(transcriptPath);
   } catch {
     return null;
   }

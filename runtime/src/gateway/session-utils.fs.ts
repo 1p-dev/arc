@@ -19,6 +19,7 @@ import { isAssistantMessageHidden } from "../sessions/message-display.js";
 import { type ModelInitiatedBy, modelSwitchActorSuffix, readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
+import { openTranscriptSync, readTranscript, readTranscriptSync } from "../sessions/transcript-file.js";
 import { invalidateSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
 import {
   readDisplayedMidTurnText,
@@ -438,7 +439,7 @@ export function readSessionMessages(sessionId: string, storePath: string | undef
     return [];
   }
 
-  const lines = fs.readFileSync(filePath, "utf-8").split(/\r?\n/);
+  const lines = readTranscriptSync(filePath).split(/\r?\n/);
   const st = newTranscriptParseState();
   for (const line of lines) {
     if (!line.trim()) {
@@ -470,7 +471,7 @@ export async function readSessionMessagesAsync(
     return [];
   }
 
-  const content = await fs.promises.readFile(filePath, "utf-8");
+  const content = await readTranscript(filePath);
   const lines = content.split(/\r?\n/);
   const st = newTranscriptParseState();
   let sinceYield = 0;
@@ -925,7 +926,7 @@ export function readSessionTitleFieldsFromTranscript(
 
   let fd: number | null = null;
   try {
-    fd = fs.openSync(filePath, "r");
+    fd = openTranscriptSync(filePath);
     const size = stat.size;
 
     // Head (first user message)
@@ -1049,7 +1050,7 @@ function findExistingTranscriptPath(
 function withOpenTranscriptFd<T>(filePath: string, read: (fd: number) => T | null): T | null {
   let fd: number | null = null;
   try {
-    fd = fs.openSync(filePath, "r");
+    fd = openTranscriptSync(filePath);
     return read(fd);
   } catch {
     // file read error
@@ -1562,7 +1563,7 @@ function readRecentMessagesFromTranscript(
 ): TranscriptPreviewMessage[] {
   let fd: number | null = null;
   try {
-    fd = fs.openSync(filePath, "r");
+    fd = openTranscriptSync(filePath);
     const stat = fs.fstatSync(fd);
     const size = stat.size;
     if (size === 0) {

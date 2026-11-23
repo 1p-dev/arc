@@ -25,7 +25,7 @@
 
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { createReadStream, createWriteStream, existsSync } from "node:fs";
+import { createWriteStream, existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
@@ -40,6 +40,7 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
 import { projectSessionLineage, stampEntryLineage } from "./session-lineage-stamp.js";
 import { leadKeyOf } from "./session-lineage.js";
+import { createTranscriptReadStream } from "./transcript-file.js";
 
 export type ChatTranscriptCopyResult = {
   /** Generation id the restored file actually carries. */
@@ -130,7 +131,7 @@ export async function copyTranscriptWithHeader(params: {
   transformLine?: (line: string) => string;
 }): Promise<number> {
   await mkdir(dirname(params.targetPath), { recursive: true });
-  const input = createReadStream(params.sourcePath, { encoding: "utf-8" });
+  const input = createTranscriptReadStream(params.sourcePath, { encoding: "utf-8" });
   const output = createWriteStream(params.targetPath, { encoding: "utf-8" });
   const reader = createInterface({ input, crlfDelay: Infinity });
 

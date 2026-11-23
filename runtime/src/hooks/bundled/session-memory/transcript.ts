@@ -7,13 +7,14 @@ import {
   isTypedSystemEntry,
   systemEntryLabel,
 } from "../../../sessions/system-entry-reader.js";
+import { readTranscript } from "../../../sessions/transcript-file.js";
 
 export async function getRecentSessionContent(
   sessionFilePath: string,
   messageCount: number = 15,
 ): Promise<string | null> {
   try {
-    const content = await fs.readFile(sessionFilePath, "utf-8");
+    const content = await readTranscript(sessionFilePath);
     const lines = content.trim().split("\n");
 
     const allMessages: string[] = [];

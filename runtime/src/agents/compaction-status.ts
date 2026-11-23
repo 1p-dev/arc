@@ -7,6 +7,7 @@ import {
   type AppendSystemEntryResult,
 } from "../gateway/system-entry.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
+import { openTranscriptSync, readTranscriptSync } from "../sessions/transcript-file.js";
 import type { CompactionTriggerPolicyDiagnostics } from "./compaction-boundaries.js";
 
 export const COMPACTION_STATUS_ROLLUP_KEY = "compaction:status";
@@ -183,9 +184,9 @@ function readTranscriptTailLines(transcriptPath: string): string[] {
       // turn-path: whole-read allowed because the branch is taken only when the
       // whole file is smaller than the tail window, so the read is bounded by
       // COMPACTION_MARKER_TAIL_BYTES and not by the transcript.
-      content = fs.readFileSync(transcriptPath, "utf8");
+      content = readTranscriptSync(transcriptPath);
     } else {
-      const descriptor = fs.openSync(transcriptPath, "r");
+      const descriptor = openTranscriptSync(transcriptPath);
       try {
         const buffer = Buffer.allocUnsafe(COMPACTION_MARKER_TAIL_BYTES);
         const bytesRead = fs.readSync(

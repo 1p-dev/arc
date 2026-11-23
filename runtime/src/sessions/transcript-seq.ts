@@ -4,6 +4,7 @@ import { open as openTranscriptHandle } from "node:fs/promises";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { openTranscriptSync } from "./transcript-file.js";
 import {
   getSessionTranscriptMutationCursor,
   invalidateSessionTranscriptMutation,
@@ -346,7 +347,7 @@ function readStableTranscriptSeed(
 ): { rawSeq: number; lastEntrySeq?: number; snapshot: TranscriptFileSnapshot } | undefined {
   let fd: number | undefined;
   try {
-    fd = openSync(transcriptPath, "r");
+    fd = openTranscriptSync(transcriptPath);
     persistedSeedFullScans += 1;
     const before = snapshotTranscriptFd(fd);
     if (!before) {

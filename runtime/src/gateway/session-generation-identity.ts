@@ -12,6 +12,7 @@ import {
   resolveSessionFilePathOptions,
   SessionStore,
 } from "../config/sessions.js";
+import { openTranscriptSync } from "../sessions/transcript-file.js";
 
 const MAX_TRANSCRIPT_HEADER_BYTES = 64 * 1024;
 
@@ -120,7 +121,7 @@ export function verifySessionTranscriptIdentity(params: {
 }): { ok: true } | { ok: false; error: string } {
   let descriptor: number | undefined;
   try {
-    descriptor = fs.openSync(params.transcriptPath, "r");
+    descriptor = openTranscriptSync(params.transcriptPath);
     const buffer = Buffer.alloc(MAX_TRANSCRIPT_HEADER_BYTES);
     const bytesRead = fs.readSync(descriptor, buffer, 0, buffer.length, 0);
     const text = buffer.toString("utf8", 0, bytesRead);
