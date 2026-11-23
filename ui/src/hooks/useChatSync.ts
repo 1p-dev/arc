@@ -3046,9 +3046,12 @@ export function useChatSync(
     ((key: string, options?: SessionSettingsRefreshOptions) => Promise<void>) | null
   >(null);
   const settingsReReadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // One generation for every read that applies the chat's settings: a history
-  // read that applies them overtakes a settings refresh still in flight.
+  // Every read of the chat's settings, a history read or a settings refresh,
+  // takes a generation when it is sent, and applies only if no newer one has
+  // applied since: the newest read that answers with settings wins, whichever
+  // lands first, and a read that applies nothing leaves the others alone.
   const sessionSettingsReadSeqRef = useRef(0);
+  const lastAppliedSettingsGenRef = useRef(0);
   // The chat whose settings are on screen, so a read that cannot say what they
   // are keeps only this chat's, never another's.
   const settingsKeyRef = useRef<string | null>(null);
@@ -3844,8 +3847,7 @@ export function useChatSync(
 
     const fetchSequence = historyFetchSequenceRef.current + 1;
     historyFetchSequenceRef.current = fetchSequence;
-    // Its place among the reads of the chat's settings, taken when it is sent:
-    // a settings read sent after it is newer and wins, whichever lands first.
+    // Its place among the reads of the chat's settings, taken when it is sent.
     const settingsGeneration = ++sessionSettingsReadSeqRef.current;
     // Snapshot the generation counter before the async fetch so we can
     // detect if a new sendMessage() fired while we were waiting.
@@ -4009,11 +4011,12 @@ export function useChatSync(
       }
 
       // Update session-level model override from server, unless a settings
-      // read sent after this one has answered or is on its way, or this read
+      // read sent after this one has already applied, or this read
       // could not say what the settings are (see `settingsUnknown`) and the
       // settings on screen are this chat's own.
-      const settingsCurrent = settingsGeneration === sessionSettingsReadSeqRef.current;
+      const settingsCurrent = settingsGeneration > lastAppliedSettingsGenRef.current;
       if (settingsCurrent && (!result.settingsUnknown || settingsKeyRef.current !== key)) {
+        lastAppliedSettingsGenRef.current = settingsGeneration;
         if (settingsReReadTimerRef.current) clearTimeout(settingsReReadTimerRef.current);
         settingsReReadTimerRef.current = null;
         settingsKeyRef.current = result.settingsUnknown ? null : key;
@@ -5856,13 +5859,14 @@ export function useChatSync(
       if (
         !res.ok ||
         !isMountedRef.current ||
-        seq !== sessionSettingsReadSeqRef.current ||
+        seq <= lastAppliedSettingsGenRef.current ||
         sessionKeyRef.current !== key
       ) return;
       // An answer with no snapshot says nothing about the settings; explicit
       // null fields in a snapshot do clear them.
       if (!res.payload || typeof res.payload !== "object" || Array.isArray(res.payload)) return;
       const settings = sessionSettingsFromActivity(res.payload);
+      lastAppliedSettingsGenRef.current = seq;
       settingsKeyRef.current = key;
       setModelOverride(settings.modelOverride);
       setModelInitiatedBy(settings.modelInitiatedBy);
