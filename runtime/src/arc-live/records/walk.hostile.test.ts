@@ -5,7 +5,7 @@ import { pinContainedDirectorySync } from "../../workspaces/pinned-fs.js";
 import { holdPinnedFolder } from "../../workspaces/pinned-tree.js";
 import type { TreeFolder } from "../../workspaces/pinned-tree-folders.js";
 import { ARC_ARC, DIVISION, makeCheckout, TASK_OPEN, tempDir, write } from "./records.test-helpers.js";
-import { findCheckout, RECORD_FILE_MAX_BYTES, readCheckoutFacts, readRecordFiles } from "./walk.js";
+import { findCheckout, RECORD_FILE_MAX_BYTES, type RecordFile, readCheckoutFacts, readRecordFiles } from "./walk.js";
 
 /**
  * Trust's condition (a): every record file and folder the walk returns is
@@ -30,7 +30,13 @@ async function withRoot<T>(dir: string, use: (folder: TreeFolder) => Promise<T>)
   }
 }
 
-const readAll = (dir: string) => withRoot(dir, (folder) => readRecordFiles(folder));
+async function collect(folder: TreeFolder) {
+  const files: RecordFile[] = [];
+  const { truncated } = await readRecordFiles(folder, (file) => files.push(file));
+  return { files, truncated };
+}
+
+const readAll = (dir: string) => withRoot(dir, collect);
 const names = (files: Array<{ file: string }>) => files.map((file) => file.file);
 
 beforeEach(() => {
@@ -98,9 +104,23 @@ describe("the record walk refuses links and shared files", () => {
         return sub ? swapping(sub) : sub;
       },
     });
-    const read = await withRoot(checkout, (folder) => readRecordFiles(swapping(folder)));
+    const read = await withRoot(checkout, (folder) => collect(swapping(folder)));
     expect(read.files).toEqual([]);
     expect(JSON.stringify(read)).not.toContain("the-gateway-token-in-1p-json");
+  });
+});
+
+describe("the record walk keeps going past what it cannot read", () => {
+  it.skipIf(process.getuid?.() === 0)("skips a folder it has no permission to open, and reads the rest", async () => {
+    const locked = path.join(checkout, "arc-locked-000000000000");
+    write(path.join(locked, "tasks", "T-222222222222-locked.md"), "# locked\n");
+    fs.chmodSync(locked, 0o000);
+    try {
+      const read = await readAll(checkout);
+      expect(names(read.files)).toEqual([`${DIVISION}/tasks/T-38349ddb27c2-real.md`]);
+    } finally {
+      fs.chmodSync(locked, 0o755);
+    }
   });
 });
 
@@ -129,6 +149,13 @@ describe("finding the checkout never goes through a link", () => {
     fs.rmSync(path.join(checkout, ".git"));
     fs.writeFileSync(path.join(checkout, ".git"), `gitdir: ${realGit}\n`);
     expect(await withRoot(checkout, (folder) => readCheckoutFacts(folder))).toBeNull();
+  });
+
+  it("does not follow a HEAD that names a ref folders deep", async () => {
+    const deep = Array.from({ length: 40 }, () => "a").join("/");
+    fs.writeFileSync(path.join(checkout, ".git", "HEAD"), `ref: refs/heads/${deep}\n`);
+    const facts = await withRoot(checkout, (folder) => readCheckoutFacts(folder));
+    expect(facts).toEqual({ origin: { owner: "1p-dev", repo: "arc-arc" }, head: null });
   });
 
   it("reads HEAD from packed-refs when the branch has no loose ref", async () => {

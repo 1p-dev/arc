@@ -10,13 +10,15 @@
  *   repository facts.
  * - A checkout inside a protected gateway path, or holding one, is refused
  *   (`infra/agent-protected-path.ts`).
- * - Every string answered is masked for the stored secrets, as a tool result
- *   is (`vault/exact-scrub.ts`), since a record can quote a secret.
- * - The parsed list is kept per checkout and HEAD sha, so a call does not
- *   reparse thousands of files; a checkout whose HEAD cannot be read is
- *   parsed on every call.
+ * - The stored secrets are masked as a tool result is (`vault/exact-scrub.ts`),
+ *   since a record can quote one: in each file's raw text before it is parsed,
+ *   and again in every string answered.
+ * - The parsed list is kept per checkout, HEAD sha and set of stored secrets,
+ *   so a call does not reparse thousands of files; a checkout whose HEAD
+ *   cannot be read is parsed on every call.
  */
 
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { MASKED_VALUE } from "../../browser/secret-fields.js";
 import type { RepositoryFacts } from "../../memory-providers/repository-facts.js";
@@ -74,10 +76,31 @@ export function recordUrl(repo: RepositoryFacts, file: string): string {
   return `https://github.com/${repo.owner}/${repo.repo}/blob/${encodeURIComponent(repo.branch ?? "HEAD")}/${encoded}`;
 }
 
-async function parseCheckout(folder: TreeFolder): Promise<Parsed> {
-  const { files, truncated } = await readRecordFiles(folder);
-  const records = files.flatMap((file) => parseRecord(file) ?? []);
+/**
+ * Every record of the checkout, parsed as each file is read. The stored
+ * secrets are masked in the file's raw text first: parsing drops markdown
+ * marks (`_`, `*`, backticks) and cuts long lines, either of which would hide
+ * a secret from an exact match afterwards.
+ */
+async function parseCheckout(folder: TreeFolder, values: readonly string[]): Promise<Parsed> {
+  const records: ParsedRecord[] = [];
+  const { truncated } = await readRecordFiles(folder, (file) => {
+    const text = values.length > 0 ? scrubExactValues(file.text, values, MASKED_VALUE).text : file.text;
+    const record = parseRecord({ ...file, text });
+    if (record) {
+      records.push(record);
+    }
+  });
   return { records, truncated };
+}
+
+/** Which stored secrets a parsed list was masked for, so a list kept from before a secret was stored is not reused. */
+function secretsKey(values: readonly string[]): string {
+  const hash = createHash("sha256");
+  for (const value of [...values].toSorted()) {
+    hash.update(value).update("\0");
+  }
+  return hash.digest("hex");
 }
 
 /** Newest first; a record with no date after every dated one; then by id. */
@@ -106,6 +129,7 @@ async function readWorkspace(
   workspaceReal: string,
   repos: readonly RepositoryFacts[],
   sources: RecordsSources,
+  values: readonly string[],
 ): Promise<Located | null> {
   let pin: ReturnType<typeof pinContainedDirectorySync>;
   try {
@@ -132,9 +156,9 @@ async function readWorkspace(
           },
         };
       }
-      const key = found.facts.head ? `${found.path}\0${found.facts.head}` : null;
+      const key = found.facts.head ? `${found.path}\0${found.facts.head}\0${secretsKey(values)}` : null;
       const kept = key ? cache.get(key) : undefined;
-      const parsed = kept ?? (await parseCheckout(found.folder));
+      const parsed = kept ?? (await parseCheckout(found.folder, values));
       if (key && !kept) {
         remember(key, parsed);
       }
@@ -155,8 +179,9 @@ export async function listRecords(query: RecordsQuery, sources: RecordsSources):
   if (repos.length === 0) {
     return NO_REPO;
   }
+  const values = (await sources.secrets()).map((secret) => secret.value);
   for (const workspace of await sources.workspacesOf(projectId)) {
-    const located = await readWorkspace(path.resolve(workspace), repos, sources);
+    const located = await readWorkspace(path.resolve(workspace), repos, sources, values);
     if (!located) {
       continue;
     }
@@ -171,7 +196,7 @@ export async function listRecords(query: RecordsQuery, sources: RecordsSources):
           (query.status === undefined || record.status === query.status.toLowerCase()),
       )
       .toSorted(byDateThenId);
-    const values = (await sources.secrets()).map((secret) => secret.value);
+    // Masked again on the way out: the url and file are built after parsing.
     const items = matching
       .slice(0, query.limit)
       .map((record) => maskItem({ ...record, url: recordUrl(located.repo, record.file) }, values));

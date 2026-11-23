@@ -34,6 +34,8 @@ import { type RecordKind, recordIdOfFile } from "./parse.js";
 export const RECORD_FILE_MAX_BYTES = 256 * 1024;
 /** At most this many record files are read from one checkout; the rest are left out and `truncated` says so. */
 export const RECORD_FILES_MAX = 20_000;
+/** At most this many bytes of record text are read from one checkout, whatever the file count; then `truncated`. */
+export const RECORD_BYTES_MAX = 64 * 1024 * 1024;
 /** How deep under a workspace a checkout is looked for (`arc/arc-repos/arc-arc` is 3). */
 export const CHECKOUT_SEARCH_DEPTH = 4;
 /** How many folders the search looks into before it gives up. */
@@ -79,12 +81,32 @@ async function openSubfolder(folder: TreeFolder, name: string, seen?: Stats | nu
   return stat?.isDirectory() ? await folder.open(enc(name), stat) : null;
 }
 
+/** Errors that mean "this folder cannot be read as it is", where the walk skips the folder rather than failing. */
+const SKIPPABLE = new Set(["EACCES", "EPERM", "ENOTDIR", "ELOOP"]);
+
+function skippable(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return (error as Error | undefined)?.message === TREE_CHANGED || (code !== undefined && SKIPPABLE.has(code));
+}
+
+/** `openSubfolder`, with a folder that cannot be opened (no permission, or changed under the walk) as none. */
+async function openSubfolderOrSkip(folder: TreeFolder, name: string): Promise<TreeFolder | null> {
+  try {
+    return await openSubfolder(folder, name);
+  } catch (error) {
+    if (skippable(error)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 async function withSubfolder<T>(
   folder: TreeFolder,
   name: string,
   use: (sub: TreeFolder) => Promise<T>,
 ): Promise<T | null> {
-  const sub = await openSubfolder(folder, name);
+  const sub = await openSubfolderOrSkip(folder, name);
   if (!sub) {
     return null;
   }
@@ -175,7 +197,7 @@ export async function findCheckout<R extends OwnerRepo>(
       if (budget <= 0) {
         return null;
       }
-      const sub = await openSubfolder(folder, name);
+      const sub = await openSubfolderOrSkip(folder, name);
       if (!sub) {
         continue;
       }
@@ -199,15 +221,27 @@ export async function findCheckout<R extends OwnerRepo>(
 
 export type RecordFile = { kind: RecordKind; division: string; name: string; file: string; text: string };
 
-/** Every record file of the checkout `repo`: `<division>/tasks/T-*.md` and `<division>/decisions/D-*.md`. */
-export async function readRecordFiles(repo: TreeFolder): Promise<{ files: RecordFile[]; truncated: boolean }> {
-  const files: RecordFile[] = [];
+/**
+ * Hands each record file of the checkout `repo` to `onFile` as it is read
+ * (`<division>/tasks/T-*.md` and `<division>/decisions/D-*.md`), so only what
+ * the caller keeps of a file stays in memory. Stops at `RECORD_FILES_MAX`
+ * files or `RECORD_BYTES_MAX` bytes and answers `truncated`.
+ */
+export async function readRecordFiles(
+  repo: TreeFolder,
+  onFile: (file: RecordFile) => void,
+): Promise<{ files: number; truncated: boolean }> {
+  let files = 0;
+  let bytes = 0;
   let truncated = false;
   const divisions = (await repo.list())
     .map(nameText)
     .filter((name): name is string => name !== null && !name.startsWith("."))
     .toSorted();
   for (const division of divisions) {
+    if (truncated) {
+      break;
+    }
     await withSubfolder(repo, division, async (folder) => {
       for (const { folder: kindFolder, kind } of RECORD_FOLDERS) {
         await withSubfolder(folder, kindFolder, async (records) => {
@@ -216,13 +250,15 @@ export async function readRecordFiles(repo: TreeFolder): Promise<{ files: Record
             .filter((name): name is string => name !== null && recordIdOfFile(kind, name) !== null)
             .toSorted();
           for (const name of names) {
-            if (files.length >= RECORD_FILES_MAX) {
+            if (files >= RECORD_FILES_MAX || bytes >= RECORD_BYTES_MAX) {
               truncated = true;
               return;
             }
             const text = await readSkippingSwaps(records, name);
             if (text !== null) {
-              files.push({ kind, division, name, file: `${division}/${kindFolder}/${name}`, text });
+              files += 1;
+              bytes += text.length;
+              onFile({ kind, division, name, file: `${division}/${kindFolder}/${name}`, text });
             }
           }
         });

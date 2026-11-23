@@ -178,6 +178,45 @@ describe("arc.records.list: trust's conditions", () => {
     ]);
   });
 
+  it("(c) masks a stored secret that markdown marks or the summary's cut would otherwise hide", async () => {
+    // Underscores and asterisks are markdown marks the parse drops, and a long first paragraph is cut near 200 characters.
+    const quoted = ["tok", "en", "with", "underscores", "0123456789"].join("_");
+    const padding = "word ".repeat(37);
+    makeCheckout(checkout, {
+      files: {
+        [`${DIVISION}/tasks/T-bbbbbbbbbbbb-marks.md`]: `# T\n\n**Owner:** **${quoted}**\n\n${padding}${quoted} and more text after it.\n`,
+      },
+    });
+    const handlers = await handlersWith(
+      fakeSources({ workspaces: { [PROJECT]: [workspace] }, secrets: [{ name: "STORED", value: quoted }] }),
+    );
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
+    const wire = JSON.stringify(answer);
+    expect(wire).not.toContain(quoted);
+    expect(wire).not.toContain(quoted.replaceAll("_", ""));
+    expect(wire).not.toContain(quoted.slice(0, 12));
+    expect(answer.payload.items).toEqual([expect.objectContaining({ owner: "[masked]" })]);
+  });
+
+  it("(c) does not answer a list kept from before a secret was stored", async () => {
+    const quoted = fakeCredential("later");
+    makeCheckout(checkout, { files: { [`${DIVISION}/tasks/T-cccccccccccc-later.md`]: `# T\n\n**Owner:** _${quoted}_\n` } });
+    const before = await call(
+      await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } })),
+      RECORDS,
+      { sessionKey: KEYS.main, kind: "task" },
+    );
+    expect(before.payload).toMatchObject({ ok: true });
+    const after = await call(
+      await handlersWith(
+        fakeSources({ workspaces: { [PROJECT]: [workspace] }, secrets: [{ name: "LATER", value: quoted }] }),
+      ),
+      RECORDS,
+      { sessionKey: KEYS.main, kind: "task" },
+    );
+    expect(after.payload.items).toEqual([expect.objectContaining({ owner: "[masked]" })]);
+  });
+
   it.each([
     ["an agent's tool (any agent, a sandboxed or public one included)", backendTool],
     [
