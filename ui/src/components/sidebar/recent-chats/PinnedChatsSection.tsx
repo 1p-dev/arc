@@ -185,6 +185,7 @@ export function PinnedChatsSection({
               const actions = protectedSession
                 ? []
                 : sessionRowActions(
+                    s.key,
                     true,
                     (a) => onMenuAction(a, s.key, true, title),
                     [

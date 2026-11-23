@@ -285,6 +285,7 @@ export function renderChatRow(
     const actions = protectedSession
       ? []
       : sessionRowActions(
+          s.key,
           isPinned,
           (a) => onMenuAction(a, s.key, isPinned, title),
           [

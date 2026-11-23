@@ -22,8 +22,8 @@ import type { AgentHarness, HarnessAccess } from "@/lib/harness-agents";
  * schedules. In its chats the composer keeps attachments and voice notes, which
  * reach a harness turn as files and text, and offers no Speak Back or call,
  * which need Arc's own voice (`agentSupportsSpokenReplies`), and no message actions that rewrite the transcript (Fork
- * from here, Rewind to here, Delete message, Try again, edit): the harness keeps its own context, so they would
- * change only what Arc shows (`offeredTranscriptActions`).
+ * from here, Rewind to here, Delete message, Try again, edit) and no Fork of the whole chat: the harness keeps its own
+ * context, so they would change only what Arc shows (`offeredTranscriptActions`, `sessionRowActions`).
  *
  * The runtime refuses the same things at its own doors (`team-chat/start-harness.ts`,
  * `teams/eligibility.ts`, `agents/agent-harness/creation.ts`); hiding a tab is

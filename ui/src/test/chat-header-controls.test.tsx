@@ -555,6 +555,15 @@ describe("ChatHeaderControls", () => {
     expect(screen.queryByText(/Subagent chats:/)).not.toBeInTheDocument();
   });
 
+  it("offers no Fork in a coding-harness chat, whose harness keeps its own context, and keeps the other actions", async () => {
+    renderControls({ sessionKey: "agent:claude:acp:thread-1" });
+    await openActions();
+
+    expect(screen.queryByRole("menuitem", { name: "Fork" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Hide from sidebar" })).toBeInTheDocument();
+  });
+
   it.each([
     {
       label: "a concrete project",

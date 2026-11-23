@@ -75,7 +75,7 @@ import {
 } from "@/contexts/SessionContext";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { isA2aHostedSessionKey } from "@/lib/a2a-connections";
-import { isRemoteAgent } from "@/lib/agent-detail-policy";
+import { isAcpHarnessSession, isRemoteAgent } from "@/lib/agent-detail-policy";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
@@ -734,13 +734,16 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
             <Pencil className="mr-2 h-4 w-4" />
             Rename
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={forkBusy} onSelect={() => void handleFork()}>
-            {forkBusy
-              ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              : <GitFork className="mr-2 h-4 w-4" />
-            }
-            Fork
-          </DropdownMenuItem>
+          {/* No Fork in a coding-harness chat: the harness keeps its own context, and the runtime refuses it. */}
+          {!isAcpHarnessSession(sessionKey) && (
+            <DropdownMenuItem disabled={forkBusy} onSelect={() => void handleFork()}>
+              {forkBusy
+                ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                : <GitFork className="mr-2 h-4 w-4" />
+              }
+              Fork
+            </DropdownMenuItem>
+          )}
           {projectOrganisation && (
             <DropdownMenuItem disabled={pinBusy} onSelect={() => void handlePin()}>
               {pinBusy

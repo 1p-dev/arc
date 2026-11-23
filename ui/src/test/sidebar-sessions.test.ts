@@ -503,9 +503,20 @@ describe("all-projects sidebar scope", () => {
   });
 
   it("can remove pinning without changing the remaining row actions", () => {
-    const keys = sessionRowActions(false, vi.fn(), [], { includePin: false }).map((action) => action.key);
+    const keys = sessionRowActions("agent:main:aa:chat-1", false, vi.fn(), [], { includePin: false }).map(
+      (action) => action.key,
+    );
     expect(keys).not.toContain("pin");
     expect(keys).toEqual(["select", "rename", "fork", "hide", "delete"]);
+  });
+
+  it("offers no Fork on a coding-harness chat's row and keeps every other action", () => {
+    const keys = (sessionKey: string) =>
+      sessionRowActions(sessionKey, false, vi.fn()).map((action) => action.key);
+
+    expect(keys("agent:claude:acp:chat-1")).toEqual(["select", "pin", "rename", "hide", "delete"]);
+    expect(keys("agent:robin:acp:chat-1")).not.toContain("fork");
+    expect(keys("agent:main:aa:chat-1")).toEqual(["select", "pin", "rename", "fork", "hide", "delete"]);
   });
 });
 

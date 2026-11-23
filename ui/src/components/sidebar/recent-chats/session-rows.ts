@@ -8,6 +8,7 @@
  */
 import { Archive, CheckSquare, GitFork, Pencil, Pin, Trash2 } from "lucide-react";
 import type { TaggedSessionRow } from "@/monitors/hooks";
+import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
 import { type RowAction } from "@/components/RowActionsMenu";
 import { type ChatFolderRef, type ChatFolderStats } from "@/hooks/useChatFolders";
 import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
@@ -403,8 +404,12 @@ export function displayTitle(raw: string): string {
 export type SessionMenuAction = "select" | "pin" | "unpin" | "rename" | "fork" | "hide" | "delete";
 
 // One action list drives both the hover ⋮ dropdown and the row's right-click
-// menu. Project and folder move actions slot in above Delete.
+// menu. Project and folder move actions slot in above Delete. A coding-harness
+// chat has no Fork: the harness keeps its own context, so a copy of Arc's
+// transcript would start a harness session with none of the history (the
+// runtime refuses it too, `harness-chat-mutation-refusal.ts`).
 export function sessionRowActions(
+  sessionKey: string,
   isPinned: boolean,
   onAction: (a: SessionMenuAction) => void,
   moveActions: RowAction[] = [],
@@ -416,7 +421,9 @@ export function sessionRowActions(
       ? []
       : [{ key: "pin", label: isPinned ? "Unpin" : "Pin", icon: Pin, separatorBefore: true, onSelect: () => onAction(isPinned ? "unpin" : "pin") }]),
     { key: "rename", label: "Rename", icon: Pencil, onSelect: () => onAction("rename") },
-    { key: "fork", label: "Fork", icon: GitFork, onSelect: () => onAction("fork") },
+    ...(isAcpHarnessSession(sessionKey)
+      ? []
+      : [{ key: "fork", label: "Fork", icon: GitFork, onSelect: () => onAction("fork") }]),
     { key: "hide", label: "Hide", icon: Archive, onSelect: () => onAction("hide") },
     ...moveActions,
     { key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: () => onAction("delete") },
