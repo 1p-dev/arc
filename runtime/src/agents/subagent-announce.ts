@@ -18,6 +18,7 @@ import { defaultRuntime } from "../runtime.js";
 import { type MessageOrigin, turnProvenanceStamp } from "../sessions/message-origin.js";
 import { isCronSessionKey } from "../sessions/session-key-utils.js";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
+import type { ScheduledJobMakers } from "../sessions/turn-scheduled-jobs.js";
 import { extractTextFromChatContent } from "../shared/chat-content.js";
 import {
   type DeliveryContext,
@@ -745,7 +746,12 @@ async function sendAnnounce(item: AnnounceQueueItem) {
         ...turnProvenanceStamp(
           item.sourceOrigin === undefined
             ? noticeTurnForSession(item.sourceSessionKey)
-            : { origin: item.sourceOrigin ?? undefined, passedOn: true, scheduledJobs: item.sourceScheduledJobs },
+            : {
+                origin: item.sourceOrigin ?? undefined,
+                passedOn: true,
+                scheduledJobs: item.sourceScheduledJobs,
+                scheduledJobMakers: item.sourceScheduledJobMakers,
+              },
         ),
       },
       idempotencyKey,
@@ -802,8 +808,9 @@ async function maybeQueueSubagentAnnounce(params: {
   sourceTool?: string;
   /** The origin the report carries (`agents/turn-origin.ts`, `reportTurnFor`); null when it has none. */
   sourceOrigin?: MessageOrigin | null;
-  /** The scheduled jobs the report carries beside its origin. */
+  /** The scheduled jobs the report carries beside its origin, and their maker stamps. */
   sourceScheduledJobs?: string[];
+  sourceScheduledJobMakers?: ScheduledJobMakers;
   internalEvents?: AgentInternalEvent[];
   signal?: AbortSignal;
 }): Promise<"steered" | "queued" | "none"> {
@@ -853,7 +860,12 @@ async function maybeQueueSubagentAnnounce(params: {
         sourceChannel: params.sourceChannel,
         sourceTool: params.sourceTool,
         sourceOrigin: params.sourceOrigin,
-        ...(params.sourceScheduledJobs?.length ? { sourceScheduledJobs: params.sourceScheduledJobs } : {}),
+        ...(params.sourceScheduledJobs?.length
+          ? {
+              sourceScheduledJobs: params.sourceScheduledJobs,
+              sourceScheduledJobMakers: params.sourceScheduledJobMakers,
+            }
+          : {}),
       },
       settings: queueSettings,
       send: sendAnnounce,
@@ -878,6 +890,7 @@ async function sendSubagentAnnounceDirectly(params: {
   sourceTool?: string;
   sourceOrigin?: MessageOrigin | null;
   sourceScheduledJobs?: string[];
+  sourceScheduledJobMakers?: ScheduledJobMakers;
   requesterIsSubagent: boolean;
   signal?: AbortSignal;
 }): Promise<SubagentAnnounceDeliveryResult> {
@@ -940,6 +953,7 @@ async function sendSubagentAnnounceDirectly(params: {
                 origin: params.sourceOrigin ?? undefined,
                 passedOn: true,
                 scheduledJobs: params.sourceScheduledJobs,
+                scheduledJobMakers: params.sourceScheduledJobMakers,
               }),
             },
             idempotencyKey: params.directIdempotencyKey,
@@ -977,6 +991,7 @@ async function deliverSubagentAnnouncement(params: {
   sourceTool?: string;
   sourceOrigin?: MessageOrigin | null;
   sourceScheduledJobs?: string[];
+  sourceScheduledJobMakers?: ScheduledJobMakers;
   targetRequesterSessionKey: string;
   requesterIsSubagent: boolean;
   expectsCompletionMessage: boolean;
@@ -1000,6 +1015,7 @@ async function deliverSubagentAnnouncement(params: {
         sourceTool: params.sourceTool,
         sourceOrigin: params.sourceOrigin,
         sourceScheduledJobs: params.sourceScheduledJobs,
+        sourceScheduledJobMakers: params.sourceScheduledJobMakers,
         internalEvents: params.internalEvents,
         signal: params.signal,
       }),
@@ -1016,6 +1032,7 @@ async function deliverSubagentAnnouncement(params: {
         sourceTool: params.sourceTool,
         sourceOrigin: params.sourceOrigin,
         sourceScheduledJobs: params.sourceScheduledJobs,
+        sourceScheduledJobMakers: params.sourceScheduledJobMakers,
         requesterIsSubagent: params.requesterIsSubagent,
         expectsCompletionMessage: params.expectsCompletionMessage,
         signal: params.signal,
@@ -1597,6 +1614,7 @@ export async function runSubagentAnnounceFlow(params: {
       // The more outside of the reporting run's origin and the child's own, and the jobs both descend from.
       sourceOrigin: childReport.origin ?? null,
       sourceScheduledJobs: childReport.scheduledJobs ? [...childReport.scheduledJobs] : undefined,
+      sourceScheduledJobMakers: childReport.scheduledJobMakers,
       targetRequesterSessionKey,
       requesterIsSubagent,
       expectsCompletionMessage: expectsCompletionMessage,

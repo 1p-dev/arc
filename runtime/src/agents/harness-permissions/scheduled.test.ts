@@ -12,10 +12,16 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { scheduledJobsOfRun } from "../../cron/scheduled-lineage.js";
 import type { CronJob } from "../../cron/types.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
-import { MAX_TURN_SCHEDULED_JOBS } from "../../sessions/turn-scheduled-jobs.js";
+import { turnProvenanceStamp } from "../../sessions/message-origin.js";
+import {
+  MAX_TURN_SCHEDULED_JOBS,
+  mergeScheduledJobsCarriers,
+  timerCallbackScheduledJobs,
+} from "../../sessions/turn-scheduled-jobs.js";
 import { type ScheduledMakerDeps, scheduledHarnessTurnRefusal, scheduledJobMaker } from "./scheduled.js";
 
 const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
@@ -210,8 +216,11 @@ describe("a scheduled job's turn drives a harness only when its maker could star
     expect(mayStartHarness).toHaveBeenCalledWith("agent:worker:main", cfg);
   });
 
-  it("refuses a job that no longer exists to say who made it", async () => {
-    expect(await fromRun(depsFor(undefined))).toContain("could not be found to say who made it");
+  // Kept for provenance an older build wrote: its job ids carry no maker stamp, so a job that is gone cannot be judged.
+  it("refuses a job an older build carried with no maker stamp, once it is gone", async () => {
+    const deps = depsFor(undefined);
+    expect(await fromRun(deps)).toContain("could not be found to say who made it");
+    expect(deps.readJob).toHaveBeenCalledWith(JOB_ID, cfg);
   });
 
   it("refuses a heartbeat scheduled jobs woke, which names none of them", async () => {
@@ -411,6 +420,139 @@ describe("a scheduled job's turn drives a harness only when its maker could star
     );
     expect(refusal).toBeUndefined();
     expect(deps.readJob).not.toHaveBeenCalled();
+  });
+});
+
+// Frank, 23 Nov 2026, after main's 45-second reminder handed tests to Wren (Claude Code) and Hawk (Codex) through
+// `teammate` and both were refused: "the timer ofc should carry the owner mark right?". A one-shot timer is deleted
+// once it fires, so the maker the scheduler stamped on it as it fired travels with its id (`cron/scheduled-lineage.ts`),
+// and the store is never asked. #160 is the same class: a dashboard one-shot timer into a harness chat.
+describe("a scheduled job is judged by the maker stamp its id carries, after the job is gone", () => {
+  const TIMER_ID = "timer-45s";
+  const MAINS_CHAT = "agent:main:aa:2fc3bbe1-d0af-4d1f-a577-9d9ebdaf2a96";
+  const oneShot = (fields: Partial<CronJob>) =>
+    job({
+      id: TIMER_ID,
+      deleteAfterRun: true,
+      schedule: { kind: "at", at: "2026-11-23T08:40:00Z" },
+      sessionKey: MAINS_CHAT,
+      sessionTarget: `session:${MAINS_CHAT}`,
+      payload: {
+        kind: "sessionInput",
+        systemMessage: "Hand the test run to Wren and Hawk.",
+        uiMessage: "Tests",
+        maxRuns: 1,
+      },
+      ...fields,
+    });
+  /** The callback's entry, stamped as the scheduler stamps it when the timer fires (`cron/service/timer.ts`). */
+  const firedEntry = (fired: CronJob) => ({
+    type: "timer-callback",
+    data: { source: "timer", timerId: fired.id, scheduledJobMakers: scheduledJobsOfRun(fired).scheduledJobMakers },
+  });
+  /** Main's turn the callback starts (`agents/turn-origin.ts`), and its `teammate` message to the harness. */
+  const teammateFromCallback = (fired: CronJob, origin: TurnOrigin["origin"] = "operator"): InputProvenance => {
+    const mainsTurn: TurnOrigin = {
+      origin,
+      passedOn: false,
+      ...mergeScheduledJobsCarriers(timerCallbackScheduledJobs(firedEntry(fired).data)),
+    };
+    return {
+      kind: "inter_session",
+      sourceSessionKey: MAINS_CHAT,
+      sourceTool: "teammate",
+      ...turnProvenanceStamp(mainsTurn),
+    };
+  };
+  const toHarness = (inputProvenance: InputProvenance, deps: ScheduledMakerDeps, origin: TurnOrigin = OPERATOR) =>
+    scheduledHarnessTurnRefusal({ sessionKey: HARNESS, origin, inputProvenance, cfg }, deps);
+
+  it("lets an agent's one-shot reminder that fired hand work to a harness through teammate, after its job is deleted", async () => {
+    const deps = depsFor(undefined);
+    expect(await toHarness(teammateFromCallback(oneShot({ makerSessionKey: MAINS_CHAT })), deps)).toBeUndefined();
+    expect(deps.readJob).not.toHaveBeenCalled();
+    expect(deps.mayStartHarness).toHaveBeenCalledWith(MAINS_CHAT, cfg);
+  });
+
+  // #160: the operator's own timer, set on the dashboard, into a harness chat. It records no maker session, only that
+  // the operator wrote it, so with the job gone nothing could say whose it was.
+  it("lets the operator's one-shot timer into a harness chat drive it after it fired", async () => {
+    const fired = oneShot({ writtenBy: "operator", sessionKey: HARNESS, sessionTarget: `session:${HARNESS}` });
+    const deps = depsFor(undefined, { mayStartHarness: vi.fn(async () => false) });
+    const refusal = await scheduledHarnessTurnRefusal(
+      {
+        sessionKey: HARNESS,
+        origin: OPERATOR,
+        inputProvenance: { kind: "internal_system", sourceTool: "timer-callback", origin: "operator" },
+        systemEntries: [firedEntry(fired)],
+        cfg,
+      },
+      deps,
+    );
+    expect(refusal).toBeUndefined();
+    expect(deps.readJob).not.toHaveBeenCalled();
+    expect(deps.mayStartHarness).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "a maker that is sandboxed",
+      { makerSessionKey: "agent:support:main" },
+      { isSessionSandboxed: vi.fn(async () => true) },
+      "The session that made this job is sandboxed",
+    ],
+    [
+      "a maker whose tools do not include coding harnesses",
+      { makerSessionKey: "agent:helper:main" },
+      { mayStartHarness: vi.fn(async () => false) },
+      "do not include coding harnesses",
+    ],
+    ["a timer that records no maker", {}, {}, "This job records no maker"],
+  ] as const)("still refuses by its stamp a fired timer with %s", async (_name, maker, overrides, refusal) => {
+    const deps = depsFor(undefined, overrides);
+    expect(await toHarness(teammateFromCallback(oneShot(maker)), deps)).toContain(refusal);
+    expect(deps.readJob).not.toHaveBeenCalled();
+  });
+
+  it("still refuses a fired timer's turn from outside, whoever made it", async () => {
+    const deps = depsFor(undefined);
+    const fromContact = teammateFromCallback(oneShot({ makerSessionKey: MAINS_CHAT }), "contact");
+    expect(await toHarness(fromContact, deps, { origin: "contact", passedOn: true })).toContain("not from inside");
+  });
+
+  // The timer a scheduled turn set carries the stamps of the jobs that turn descends from, so a parent that has fired
+  // its last is judged by who made it too (the review of lane G, G2).
+  it("judges a fired timer's gone parent by the stamp it carried when the timer was set", async () => {
+    const fired = oneShot({
+      makerSessionKey: MAINS_CHAT,
+      parentJobs: ["job-w"],
+      parentJobMakers: { "job-w": { makerSessionKey: "agent:worker:main" } },
+    });
+    const mayStartHarness = vi.fn(async (sessionKey: string) => sessionKey === MAINS_CHAT);
+    const deps = depsFor(undefined, { mayStartHarness });
+    expect(await toHarness(teammateFromCallback(fired), deps)).toContain("do not include coding harnesses");
+    expect(mayStartHarness).toHaveBeenCalledWith("agent:worker:main", cfg);
+    expect(deps.readJob).not.toHaveBeenCalled();
+  });
+
+  // Hostile: the runtime holds the turn's jobs with their stamps; a message that states another maker for one of them
+  // cannot overrule it. Stamps that disagree leave the job to the store, and a gone job is refused.
+  it("does not take a stated stamp over the one the turn holds, and refuses the job once it is gone", async () => {
+    const held: TurnOrigin = {
+      ...OPERATOR,
+      scheduledJobs: [TIMER_ID],
+      scheduledJobMakers: { [TIMER_ID]: { makerSessionKey: "agent:helper:main", timer: true } },
+    };
+    const stated: InputProvenance = {
+      kind: "inter_session",
+      sourceSessionKey: MAINS_CHAT,
+      origin: "operator",
+      scheduledJobs: [TIMER_ID],
+      scheduledJobMakers: { [TIMER_ID]: { writtenBy: "operator", timer: true } },
+    };
+    const deps = depsFor(undefined, { mayStartHarness: vi.fn(async () => false) });
+    expect(await toHarness(stated, deps, held)).toContain("could not be found to say who made it");
+    expect(deps.readJob).toHaveBeenCalledWith(TIMER_ID, cfg);
   });
 });
 

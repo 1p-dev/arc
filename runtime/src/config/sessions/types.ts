@@ -6,6 +6,7 @@ import type { ChatType } from "../../channels/chat-type.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
 import type { TeamChatDisplayMode } from "../../infra/team-chat-display.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
+import type { ScheduledJobMakers } from "../../sessions/turn-scheduled-jobs.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
 import type { HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import type { CompactionSettings } from "../compaction-settings.js";
@@ -291,6 +292,8 @@ export type SessionEntry = {
    * (`sessions/session-origin.ts`).
    */
   scheduledJobs?: string[];
+  /** And by id, the maker the runtime stamped on each as it fired; written with them. */
+  scheduledJobMakers?: ScheduledJobMakers;
   /**
    * Written by an older build on a helper chat started by a turn that could
    * not reach the operator's paired devices, with that turn's reason. No

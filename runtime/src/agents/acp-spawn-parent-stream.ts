@@ -5,6 +5,7 @@ import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../config
 import { isCutShortLifecycleEnd, onAgentEvent } from "../infra/agent-events.js";
 import { queueTeamChatChainForNextTurn } from "../sessions/team-chat-turn-chain.js";
 import { nextTeamChatWakeChain, type TeamChatCausalChain } from "../sessions/team-chat.js";
+import { scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
 import { noteManagerTold } from "./session-told.js";
 import { harnessSecretValues } from "./tool-result-mask/harness-secrets.js";
@@ -220,7 +221,7 @@ export function startAcpSpawnParentStreamRelay(params: {
     // The scheduled jobs the harness's work descends from (its run's and its session's, `reportTurnFor`), which the
     // parent's turn this wakes carries, so what it sends on is judged by their makers (the review of lane G,
     // eddd3a0a5b, G3). Its origin is left to the parent's own last turn, as before.
-    const { scheduledJobs } = reportTurnFor({ runId, sessionKey: params.childSessionKey });
+    const { scheduledJobs, scheduledJobMakers } = reportTurnFor({ runId, sessionKey: params.childSessionKey });
     if (params.teamChatChain) {
       queueTeamChatChainForNextTurn(parentSessionKey, nextTeamChatWakeChain(params.teamChatChain));
     }
@@ -237,7 +238,7 @@ export function startAcpSpawnParentStreamRelay(params: {
         rollupKey: `${contextPrefix}:status`,
         modelContextLimit: 1,
         suppressAssistantDisplay: false,
-        ...(scheduledJobs?.length ? { scheduledJobs: [...scheduledJobs] } : {}),
+        ...scheduledJobsStamp({ scheduledJobs, scheduledJobMakers }),
         data: {
           source: "acp",
           event,

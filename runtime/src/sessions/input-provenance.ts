@@ -17,7 +17,7 @@ import {
   type TeamChatRemoteAuthor,
 } from "./remote-author.js";
 import { normalizeTeamChatCausalChain, type TeamChatCausalChain } from "./team-chat-causal-chain.js";
-import { normalizeScheduledJobs, scheduledJobsStamp } from "./turn-scheduled-jobs.js";
+import { normalizeScheduledJobsCarrier, type ScheduledJobMakers } from "./turn-scheduled-jobs.js";
 
 /**
  * Where a turn's input came from, as the one vocabulary every reader compares
@@ -106,6 +106,13 @@ export type InputProvenance = {
    */
   scheduledJobs?: string[];
   /**
+   * And by id, the maker the runtime stamped on each job as it fired
+   * (`sessions/turn-scheduled-jobs.ts`), copied with the ids. A stamp lets a
+   * turn through, so unlike an id it is the runtime's alone: the `agent`
+   * method refuses it from any connection that may not state an origin.
+   */
+  scheduledJobMakers?: ScheduledJobMakers;
+  /**
    * The team-chat chain a harness session's report to its starter continues
    * (`sessions/team-chat-turn-chain.ts`): the harness turn's own, one hop on.
    * The turn the report starts, or the running turn it joins, counts its sends
@@ -187,7 +194,7 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
         ? normalizeHttpApiApp(record.app)
         : undefined,
     ...(isMessageOrigin(record.origin) ? { origin: record.origin } : {}),
-    ...scheduledJobsStamp(normalizeScheduledJobs(record.scheduledJobs)),
+    ...normalizeScheduledJobsCarrier(record),
     ...chainStamp(record.kind === "remote_peer" ? normalizeTeamChatCausalChain(record.chain) : undefined),
   };
 }

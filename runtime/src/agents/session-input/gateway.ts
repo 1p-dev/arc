@@ -577,7 +577,12 @@ export function createGatewaySessionInputDeliveryService(params: {
                 inputProvenance: {
                   kind: "internal_system" as const,
                   sourceTool: input.type,
-                  ...turnProvenanceStamp({ origin: input.origin, passedOn: true, scheduledJobs: input.scheduledJobs }),
+                  ...turnProvenanceStamp({
+                    origin: input.origin,
+                    passedOn: true,
+                    scheduledJobs: input.scheduledJobs,
+                    scheduledJobMakers: input.scheduledJobMakers,
+                  }),
                 },
               }
             : {}),

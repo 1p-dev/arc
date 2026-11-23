@@ -3,6 +3,7 @@ import { isHostedOwnerInputProvenance, type InputProvenance } from "../../sessio
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { InputSystemEntry, SystemEntryType, SystemSeverity } from "../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../sessions/team-chat.js";
+import type { ScheduledJobMakers } from "../../sessions/turn-scheduled-jobs.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 
 export type { SessionOverrides };
@@ -55,6 +56,8 @@ export type SessionSystemInput = {
    * message's provenance carries them, and they only add jobs to judge.
    */
   scheduledJobs?: string[];
+  /** And their maker stamps, which the runtime alone writes (`sessions/turn-scheduled-jobs.ts`). */
+  scheduledJobMakers?: ScheduledJobMakers;
   severity?: SystemSeverity;
   rollupKey?: string;
   modelContextLimit?: number;

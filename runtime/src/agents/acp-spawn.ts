@@ -430,7 +430,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         spawnedBy: requesterInternalKey,
         messageOrigin: originToRecord(spawningTurnOrigin),
         // And the scheduled jobs it descends from: every later turn of the harness session carries them (G1).
-        ...scheduledJobsStamp(spawningTurnOrigin.scheduledJobs),
+        ...scheduledJobsStamp(spawningTurnOrigin),
         // The team this chat belongs to, stamped at creation so the
         // helper-chat surfaces read a whole team with one indexed query
         // instead of walking the spawn chain (mirrors subagent-spawn).
@@ -536,7 +536,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
             spawningTurnOrigin.origin,
           ),
           // The scheduled jobs the starting turn descends from: the harness's first task is judged by their makers.
-          ...scheduledJobsStamp(spawningTurnOrigin.scheduledJobs),
+          ...scheduledJobsStamp(spawningTurnOrigin),
         },
       },
       timeoutMs: 10_000,

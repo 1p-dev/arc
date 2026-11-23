@@ -35,8 +35,10 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => {
     },
     noticeOriginForSession: (sessionKey: string | undefined) => (sessionKey ? rows.session.get(sessionKey) : undefined),
     readSessionLastTurnOrigin: (sessionKey: string) => rows.lastTurn.get(sessionKey)?.origin,
-    readSessionScheduledJobs: (sessionKey: string) => rows.sessionJobs.get(sessionKey),
-    readSessionLastTurnScheduledJobs: (sessionKey: string) => rows.lastTurn.get(sessionKey)?.scheduledJobs,
+    readSessionScheduledJobs: (sessionKey: string) => ({ scheduledJobs: rows.sessionJobs.get(sessionKey) }),
+    readSessionLastTurnScheduledJobs: (sessionKey: string) => ({
+      scheduledJobs: rows.lastTurn.get(sessionKey)?.scheduledJobs,
+    }),
   };
 });
 
@@ -46,7 +48,7 @@ vi.mock("../jobs/store/job-origin.js", () => ({
     if (rows.jobJobsThrow) {
       throw new Error("job row will not parse");
     }
-    return rows.jobJobs.get(sessionKey);
+    return { scheduledJobs: rows.jobJobs.get(sessionKey) };
   },
 }));
 
@@ -356,6 +358,29 @@ describe("the scheduled jobs a turn carries", () => {
     expect(turn.scheduledJobs).toEqual(["timer-9", "job-w"]);
   });
 
+  // A one-shot timer is gone from the store once it fires (Frank, 23 Nov 2026: "the timer ofc should carry the owner
+  // mark right?"), so the turn its callback starts carries the maker stamped on it, and so does what it sends on.
+  it("carries each job's maker stamp from the callback's entry, and holds it for what the turn sends on", () => {
+    const stamps = {
+      "timer-9": { makerSessionKey: ROOT, timer: true as const },
+      "job-w": { writtenBy: "operator" as const },
+    };
+    const turn = readTurnOrigin({
+      sessionKey: ROOT,
+      inputProvenance: { kind: "internal_system", sourceTool: "timer-callback", origin: "operator" },
+      inputSystemEntries: [
+        {
+          type: "timer-callback",
+          data: { source: "timer", timerId: "timer-9", parentJobs: ["job-w"], scheduledJobMakers: stamps },
+        },
+      ],
+    });
+    expect(turn).toMatchObject({ scheduledJobs: ["timer-9", "job-w"], scheduledJobMakers: stamps });
+    const release = holdRunTurnOrigin("run-timer", turn);
+    expect(reportTurnFor({ runId: "run-timer" })).toMatchObject({ scheduledJobMakers: stamps });
+    release();
+  });
+
   it("is none for an ordinary turn, which carries no field for it", () => {
     expect(readTurnOrigin({ sessionKey: ROOT, ...OPERATOR_TURN })).not.toHaveProperty("scheduledJobs");
   });
@@ -417,8 +442,8 @@ describe("the scheduled jobs every reader pairs with the origin", () => {
       sessionId: "s-1",
       lastTurn: { sessionId, turn: { scheduledJob: "job-old", inputProvenance: { scheduledJobs: ["job-new"] } } },
     });
-    expect(lastTurnScheduledJobsOfSessionRow(row("s-1"))).toEqual(["job-new", "job-old"]);
-    expect(lastTurnScheduledJobsOfSessionRow(row("s-0"))).toBeUndefined();
+    expect(lastTurnScheduledJobsOfSessionRow(row("s-1"))).toEqual({ scheduledJobs: ["job-new", "job-old"] });
+    expect(lastTurnScheduledJobsOfSessionRow(row("s-0"))).toEqual({});
   });
 
   it.each([

@@ -25,7 +25,7 @@ import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
 import type { TeamChatRunContext } from "../sessions/team-chat.js";
-import { mergeScheduledJobs, scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
+import { mergeScheduledJobsCarriers, scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { normalizeDeliveryContext } from "../utils/delivery-context.js";
 import { resolveAgentProjectScope } from "./agent-project-scope.js";
 import { isRegisteredAgentId, resolveAgentConfig } from "./agent-scope.js";
@@ -431,13 +431,14 @@ async function ensureThreadBindingForSubagentSpawn(params: {
  * by it, and jobs it already names are kept beside the turn's.
  */
 function firstTaskProvenance(provenance: InputProvenance, spawning: TurnOrigin): InputProvenance {
-  const { origin: stated, scheduledJobs: named, ...rest } = provenance;
+  const { origin: stated, scheduledJobs: named, scheduledJobMakers: namedMakers, ...rest } = provenance;
+  const statedJobs = { scheduledJobs: named, scheduledJobMakers: namedMakers };
   return {
     ...rest,
     ...turnProvenanceStamp(
       stated === undefined
-        ? { ...spawning, scheduledJobs: mergeScheduledJobs(named, spawning.scheduledJobs) }
-        : narrowStatedOrigin({ origin: stated, passedOn: true, scheduledJobs: named }, spawning),
+        ? { ...spawning, ...mergeScheduledJobsCarriers(statedJobs, spawning) }
+        : narrowStatedOrigin({ origin: stated, passedOn: true, ...statedJobs }, spawning),
     ),
   };
 }
@@ -1034,7 +1035,7 @@ export async function spawnSubagentDirect(
     // the helper is judged by it when it is outside.
     messageOrigin: originToRecord(spawningTurnOrigin),
     // And the scheduled jobs it descends from, for good: every later turn of the helper carries them (G1).
-    ...scheduledJobsStamp(spawningTurnOrigin.scheduledJobs),
+    ...scheduledJobsStamp(spawningTurnOrigin),
     // The team this chat belongs to, stamped at creation so the helper-chat
     // surfaces read a whole team with one indexed query instead of walking the
     // spawn chain. The lead's own row usually carries a root already, in which

@@ -1,6 +1,7 @@
 import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { isMessageOrigin, type MessageOrigin } from "../../sessions/message-origin.js";
 import { originFromLegacyDeviceDenial } from "../../sessions/session-origin.js";
+import type { ScheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
 import { getJobIdForSession } from "./jobs.js";
 import { scheduledJobsOfJobRow } from "./rows.js";
 
@@ -34,20 +35,21 @@ export function readJobOriginForSession(sessionKey: string): MessageOrigin | und
 
 /**
  * The scheduled jobs the turn that created the job a coordinator or worker
- * session works for descends from (`Job.scheduledJobs`), if any. Every turn of
- * the job's sessions carries them, so a job a scheduled turn created, re-run
- * later, still gives a coding harness work only on its jobs' makers' standing
+ * session works for descends from (`Job.scheduledJobs`), with their maker
+ * stamps (`Job.scheduledJobMakers`), if any. Every turn of the job's sessions
+ * carries them, so a job a scheduled turn created, re-run later, still gives
+ * a coding harness work only on its jobs' makers' standing
  * (`agents/harness-permissions/scheduled.ts`; the review of lane G,
  * eddd3a0a5b). Found as the origin is; a store that throws, or a list that
  * will not parse, is left to throw.
  */
-export function readJobScheduledJobsForSession(sessionKey: string): string[] | undefined {
+export function readJobScheduledJobsForSession(sessionKey: string): ScheduledJobsStamp {
   const jobId = getJobIdForSession(sessionKey);
   if (!jobId) {
-    return undefined;
+    return {};
   }
-  const row = getOrchestrationDb().prepare("SELECT scheduledJobs FROM jobs WHERE id = ?").get(jobId) as
-    | { scheduledJobs?: string | null }
-    | undefined;
-  return scheduledJobsOfJobRow(row?.scheduledJobs);
+  const row = getOrchestrationDb()
+    .prepare("SELECT scheduledJobs, scheduledJobMakers FROM jobs WHERE id = ?")
+    .get(jobId) as { scheduledJobs?: string | null; scheduledJobMakers?: string | null } | undefined;
+  return scheduledJobsOfJobRow(row ?? {});
 }

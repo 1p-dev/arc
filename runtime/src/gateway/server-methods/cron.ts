@@ -15,6 +15,7 @@ import type { CronJob, CronJobCreate, CronJobCreatedBy, CronJobPatch } from "../
 import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
 import { writtenByAfterEdit, writtenByOnCreate } from "../../cron/written-by.js";
 import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
+import type { ScheduledJobMakers } from "../../sessions/turn-scheduled-jobs.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient, normalizeGatewayClientName } from "../../utils/message-channel.js";
 import { readCronDeliveryChat } from "../cron-chat-delivery.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
@@ -337,14 +338,17 @@ export const cronHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    // So is the lineage of the turn that made it (`cron/scheduled-lineage.ts`).
-    if (jobCreate.parentJobs !== undefined && !clientMayVouchForCronCreatedBy(client)) {
+    // So is the lineage of the turn that made it, and its makers (`cron/scheduled-lineage.ts`).
+    if (
+      (jobCreate.parentJobs !== undefined || jobCreate.parentJobMakers !== undefined) &&
+      !clientMayVouchForCronCreatedBy(client)
+    ) {
       respond(
         false,
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          "invalid cron.add params: parentJobs is stamped by the runtime from the turn making the job; omit it.",
+          "invalid cron.add params: parentJobs and parentJobMakers are stamped by the runtime from the turn making the job; omit them.",
         ),
       );
       return;
@@ -462,6 +466,7 @@ export const cronHandlers: GatewayRequestHandlers = {
       patch: Record<string, unknown>;
       makerSessionKey?: string;
       parentJobs?: string[];
+      parentJobMakers?: ScheduledJobMakers;
     };
     const jobId = p.id ?? p.jobId;
     if (!jobId) {
@@ -527,13 +532,16 @@ export const cronHandlers: GatewayRequestHandlers = {
     const operatorCaller = isOperatorCaller(client);
     // Who wrote its words, as the edit leaves it (applied below; `cron/written-by.ts`).
     const writtenStamp = writtenByAfterEdit({ operatorCaller, patch });
-    if ((p.makerSessionKey !== undefined || p.parentJobs !== undefined) && !clientMayVouchForCronCreatedBy(client)) {
+    if (
+      (p.makerSessionKey !== undefined || p.parentJobs !== undefined || p.parentJobMakers !== undefined) &&
+      !clientMayVouchForCronCreatedBy(client)
+    ) {
       respond(
         false,
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          "invalid cron.update params: makerSessionKey and parentJobs are stamped by the runtime from the turn making the change; omit them.",
+          "invalid cron.update params: makerSessionKey, parentJobs and parentJobMakers are stamped by the runtime from the turn making the change; omit them.",
         ),
       );
       return;
@@ -547,12 +555,14 @@ export const cronHandlers: GatewayRequestHandlers = {
       const lineage = parentJobsAfterEdit({
         operatorCaller,
         operatorSavedWords: typeof writtenStamp === "object",
-        editorJobs: p.parentJobs,
-        currentParents: current?.parentJobs,
+        editorJobs: { scheduledJobs: p.parentJobs, scheduledJobMakers: p.parentJobMakers },
+        currentParents: { scheduledJobs: current?.parentJobs, scheduledJobMakers: current?.parentJobMakers },
         patch,
       });
       if (lineage !== "keep") {
-        patch.parentJobs = lineage === "clear" ? undefined : lineage.set;
+        // The parents and their stamps go together (`cron/scheduled-lineage.ts`, `normalizeParentLineage`).
+        patch.parentJobs = lineage === "clear" ? undefined : lineage.set.parentJobs;
+        patch.parentJobMakers = lineage === "clear" ? undefined : lineage.set.parentJobMakers;
       }
       if (operatorCaller && current && patch.payload && patch.payload.kind !== current.payload.kind) {
         patch.kindChangeOrigin = "operator";

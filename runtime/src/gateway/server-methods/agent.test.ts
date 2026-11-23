@@ -13,6 +13,7 @@ import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-e
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { resolveTurnSurface } from "../../routing/turn-surface.js";
 import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../../sessions/team-chat.js";
+import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
 import { installSilentExitReminderHook } from "../player-one-registrations/silent-exit-reminder.js";
 import { agentHandlers } from "./agent.js";
 import type { GatewayRequestContext } from "./types.js";
@@ -447,6 +448,52 @@ describe("gateway agent handler", () => {
       );
       await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
     }
+  });
+
+  // A maker stamp lets a harness take the work of the scheduled job it names (`sessions/turn-scheduled-jobs.ts`), so
+  // a connection that may not state an origin cannot name the operator as a job's maker either.
+  it("refuses a scheduled job's maker stamp from a connection and takes one from the runtime's own", async () => {
+    const inputProvenance = {
+      kind: "inter_session" as const,
+      sourceSessionKey: "agent:main:main",
+      sourceTool: "teammate",
+      scheduledJobs: ["timer-45s"],
+      scheduledJobMakers: { "timer-45s": { writtenBy: "operator" as const, timer: true as const } },
+    };
+
+    mocks.agentCommand.mockClear();
+    const refused = await invokeAgent({
+      message: "run the tests",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      idempotencyKey: "maker-from-a-connection",
+      inputProvenance,
+    });
+    expect(refused).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: SCHEDULED_JOB_MAKERS_NOT_STATED }),
+    );
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+
+    mockMainSessionEntry({});
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }] });
+    await invokeAgent(
+      {
+        message: "run the tests",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "maker-from-the-runtime",
+        inputProvenance,
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+          internal: { allowMessageOrigin: true },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
   });
 
   it("rejects an invalid explicit agent id before dispatch", async () => {

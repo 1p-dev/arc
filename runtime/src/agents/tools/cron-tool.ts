@@ -2,6 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { loadConfig } from "../../config/config.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
 import { withCronResultsDestination } from "../../cron/results-destination.js";
+import { parentLineageOf } from "../../cron/scheduled-lineage.js";
 import type { CronDelivery, CronJobCreate, CronJobCreatedBy, CronMessageChannel } from "../../cron/types.js";
 import { compareAndUpdateWatchState, resolveCronWatchStatePath } from "../../cron/watch-state.js";
 import { normalizeHttpWebhookUrl } from "../../cron/webhook-url.js";
@@ -631,12 +632,12 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             const settingTurn = settingTurnOf(opts);
             const settingOrigin = settingTurn.origin;
             job.payload = settingOrigin ? { ...payload, origin: settingOrigin } : payload;
-            // And the jobs that turn descends from: a job a scheduled turn makes is that turn's work too, and its
-            // runs carry them (`cron/scheduled-lineage.ts`). Never the model's: what the job named is dropped.
+            // And the jobs that turn descends from, with their maker stamps: a job a scheduled turn makes is that
+            // turn's work too, and its runs carry them (`cron/scheduled-lineage.ts`). Never the model's: what the
+            // job named is dropped.
             delete (job as { parentJobs?: unknown }).parentJobs;
-            if (settingTurn.scheduledJobs?.length) {
-              (job as { parentJobs?: string[] }).parentJobs = [...settingTurn.scheduledJobs];
-            }
+            delete (job as { parentJobMakers?: unknown }).parentJobMakers;
+            Object.assign(job, parentLineageOf(settingTurn));
           }
           // A job's model outlasts one call, so it is a pin: an agent may put a
           // model the operator keeps out of automatic use on a job only with
@@ -726,13 +727,13 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           const editorSessionKey = opts?.agentSessionKey
             ? resolveInternalSessionKey({ key: opts.agentSessionKey, alias: updateAlias, mainKey: updateMainKey })
             : undefined;
-          // And the jobs its turn descends from, which a job it reshapes takes on (`cron/scheduled-lineage.ts`).
-          const editorJobs = settingTurnOf(opts).scheduledJobs;
+          // And the jobs its turn descends from, with their stamps, which a job it reshapes takes on
+          // (`cron/scheduled-lineage.ts`).
           const updated = await callGateway("cron.update", gatewayOpts, {
             id,
             patch,
             ...(editorSessionKey ? { makerSessionKey: editorSessionKey } : {}),
-            ...(editorJobs?.length ? { parentJobs: [...editorJobs] } : {}),
+            ...parentLineageOf(settingTurnOf(opts)),
           });
           spendAgentNotRoutableRefGrant(
             isRecord(patch) && isRecord(patch.payload) ? patch.payload.model : undefined,

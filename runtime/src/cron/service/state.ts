@@ -1,6 +1,7 @@
 import type { CronConfig } from "../../config/types.cron.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
+import type { ScheduledJobMakers } from "../../sessions/turn-scheduled-jobs.js";
 import type { CronChatPost, CronChatPostOutcome } from "../chat-delivery.js";
 import type { CronOwnerNotice } from "../owner-notice.js";
 import type {
@@ -80,6 +81,8 @@ export type CronServiceDeps = {
       origin?: MessageOrigin;
       /** The jobs the event's job carries (`cron/scheduled-lineage.ts`), for the heartbeat it wakes. */
       scheduledJobs?: string[];
+      /** And their maker stamps, the job's own taken as it fires. */
+      scheduledJobMakers?: ScheduledJobMakers;
     },
   ) => void;
   requestSentryNow: (opts?: { reason?: string; agentId?: string; sessionKey?: string }) => void;

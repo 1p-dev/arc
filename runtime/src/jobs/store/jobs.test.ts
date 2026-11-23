@@ -743,16 +743,38 @@ describe("the scheduled jobs a job was created in", () => {
     await saveJob(mkJob("j4", { scheduledJobs: ["job-other"] }));
     expect((await getJob("j4"))?.scheduledJobs).toEqual(["job-w"]);
 
-    expect(readJobScheduledJobsForSession("agent:coord:subagent:job-j4-r4")).toEqual(["job-w"]);
-    expect(readJobScheduledJobsForSession("agent:worker:subagent:job-j4-r4-w")).toEqual(["job-w"]);
+    expect(readJobScheduledJobsForSession("agent:coord:subagent:job-j4-r4")).toEqual({ scheduledJobs: ["job-w"] });
+    expect(readJobScheduledJobsForSession("agent:worker:subagent:job-j4-r4-w")).toEqual({ scheduledJobs: ["job-w"] });
+  });
+
+  // A one-shot timer the creating turn descends from is gone once it fires; its maker stamp is kept with its id.
+  it("keep each job's maker stamp with its id, and a later save never adds or changes one", async () => {
+    const stamped = { "job-w": { makerSessionKey: "agent:main:main", timer: true as const } };
+    await saveJob(mkJob("j7", { origin: "operator", scheduledJobs: ["job-w"], scheduledJobMakers: stamped }));
+    await insertRun(mkRun("r7", "j7", { coordinatorSessionKey: "agent:coord:subagent:job-j7-r7" }));
+    await saveJob(
+      mkJob("j7", { scheduledJobs: ["job-w"], scheduledJobMakers: { "job-w": { writtenBy: "operator" } } }),
+    );
+    expect((await getJob("j7"))?.scheduledJobMakers).toEqual(stamped);
+    expect(readJobScheduledJobsForSession("agent:coord:subagent:job-j7-r7")).toEqual({
+      scheduledJobs: ["job-w"],
+      scheduledJobMakers: stamped,
+    });
+
+    // Hostile: a row whose jobs an older build wrote, with no stamps, takes none from a later save.
+    await saveJob(mkJob("j8", { origin: "operator", scheduledJobs: ["job-w"] }));
+    await saveJob(
+      mkJob("j8", { scheduledJobs: ["job-w"], scheduledJobMakers: { "job-w": { writtenBy: "operator" } } }),
+    );
+    expect((await getJob("j8"))?.scheduledJobMakers).toBeUndefined();
   });
 
   it("are absent for a job with none and for a session no job owns", async () => {
     await saveJob(mkJob("j5"));
     await insertRun(mkRun("r5", "j5", { coordinatorSessionKey: "agent:coord:subagent:job-j5-r5" }));
-    expect(readJobScheduledJobsForSession("agent:coord:subagent:job-j5-r5")).toBeUndefined();
+    expect(readJobScheduledJobsForSession("agent:coord:subagent:job-j5-r5")).toEqual({});
     expect((await getJob("j5"))?.scheduledJobs).toBeUndefined();
-    expect(readJobScheduledJobsForSession("agent:main:subagent:nobody")).toBeUndefined();
+    expect(readJobScheduledJobsForSession("agent:main:subagent:nobody")).toEqual({});
   });
 
   // Hostile: a stored list that will not parse is not read as none.

@@ -3,7 +3,12 @@ import { resolveStorePath } from "../config/sessions/paths.js";
 import { resolveSessionEntryByKey } from "../config/sessions/store.js";
 import { isMessageOrigin, type MessageOrigin } from "./message-origin.js";
 import { isAcpSessionKey, isCronSessionKey, isSubagentSessionKey, parseAgentSessionKey } from "./session-key-utils.js";
-import { mergeScheduledJobs, normalizeScheduledJobs, storedTurnScheduledJobs } from "./turn-scheduled-jobs.js";
+import {
+  mergeScheduledJobsCarriers,
+  normalizeScheduledJobsCarrier,
+  type ScheduledJobsStamp,
+  storedTurnScheduledJobs,
+} from "./turn-scheduled-jobs.js";
 
 /**
  * The origin a session was started with, and the origin of the job it works
@@ -118,36 +123,40 @@ export function readSessionLastTurnOrigin(sessionKey: string): MessageOrigin | u
 /**
  * The scheduled jobs a session was started with: the jobs the turn that
  * started a helper chat, a teammate's session or a harness session descends
- * from (`scheduledJobs` on its row, written beside `messageOrigin` with its
- * parentage and immutable after; `sessions/turn-scheduled-jobs.ts`). Every
- * later turn of the session carries them (the review of lane G, eddd3a0a5b,
- * G1). A row an older build wrote has none.
+ * from (`scheduledJobs` on its row, with their maker stamps in
+ * `scheduledJobMakers`, written beside `messageOrigin` with its parentage and
+ * immutable after; `sessions/turn-scheduled-jobs.ts`). Every later turn of the
+ * session carries them (the review of lane G, eddd3a0a5b, G1). A row an older
+ * build wrote has none, or ids with no stamps.
  */
-export function scheduledJobsOfSessionRow(entry: Record<string, unknown> | undefined): string[] | undefined {
-  return normalizeScheduledJobs(entry?.scheduledJobs);
+export function scheduledJobsOfSessionRow(entry: Record<string, unknown> | undefined): ScheduledJobsStamp {
+  return normalizeScheduledJobsCarrier(entry);
 }
 
 /** The scheduled jobs a session's row records (above). A store that throws is left to throw. */
-export function readSessionScheduledJobs(sessionKey: string): string[] | undefined {
+export function readSessionScheduledJobs(sessionKey: string): ScheduledJobsStamp {
   return scheduledJobsOfSessionRow(readSessionRow(sessionKey));
 }
 
 /** Pure. The scheduled jobs the last turn a row records carried (its `lastTurn`, for its current transcript). */
-export function lastTurnScheduledJobsOfSessionRow(entry: Record<string, unknown> | undefined): string[] | undefined {
+export function lastTurnScheduledJobsOfSessionRow(entry: Record<string, unknown> | undefined): ScheduledJobsStamp {
   const stored = entry?.lastTurn as
-    | { sessionId?: unknown; turn?: Record<string, unknown> & { inputProvenance?: { scheduledJobs?: unknown } } }
+    | { sessionId?: unknown; turn?: Record<string, unknown> & { inputProvenance?: Record<string, unknown> } }
     | undefined;
   if (!stored || stored.sessionId !== entry?.sessionId) {
-    return undefined;
+    return {};
   }
   // The turn's own field, under either name an older build stored it by (`storedTurnScheduledJobs`).
-  return mergeScheduledJobs(
-    normalizeScheduledJobs(stored.turn?.inputProvenance?.scheduledJobs),
-    storedTurnScheduledJobs(stored.turn),
+  return mergeScheduledJobsCarriers(
+    normalizeScheduledJobsCarrier(stored.turn?.inputProvenance),
+    normalizeScheduledJobsCarrier({
+      scheduledJobs: storedTurnScheduledJobs(stored.turn),
+      scheduledJobMakers: stored.turn?.scheduledJobMakers,
+    }),
   );
 }
 
-/** The scheduled jobs the last turn a session's row records carried, or undefined. */
-export function readSessionLastTurnScheduledJobs(sessionKey: string): string[] | undefined {
+/** The scheduled jobs the last turn a session's row records carried, or none. */
+export function readSessionLastTurnScheduledJobs(sessionKey: string): ScheduledJobsStamp {
   return lastTurnScheduledJobsOfSessionRow(readSessionRow(sessionKey));
 }

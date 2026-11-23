@@ -5,6 +5,7 @@ import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent/core/se
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
 import { GATEWAY_CLIENT_CAPS, GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../protocol/client-info.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { CHAT_SEND_SESSION_KEY_MAX_LENGTH } from "../protocol/schema/primitives.js";
@@ -1235,6 +1236,37 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     const [ok, _payload, error] = respond.mock.calls.at(-1) ?? [];
     expect(ok).toBe(false);
     expect(error).toMatchObject({ message: "message origin is stamped by the runtime, not by this caller." });
+    expect(mockState.lastDispatchCtx).toBeUndefined();
+  });
+
+  // A maker stamp lets a harness take a scheduled job's work, so the bridge may no more state one than an origin.
+  it("refuses a scheduled job's maker stamp in the ACP bridge's system provenance", async () => {
+    createTranscriptFixture("player-one-chat-send-system-provenance-maker-");
+    mockState.finalText = "ok";
+    const respond = vi.fn();
+    const context = createChatContext();
+
+    await runNonStreamingChatSend({
+      context,
+      respond,
+      idempotencyKey: "idem-system-provenance-maker",
+      message: "bench update",
+      client: { connect: { client: { id: "cli", mode: "cli", displayName: "ACP", version: "acp" } } },
+      requestParams: {
+        systemInputProvenance: {
+          kind: "external_user",
+          sourceChannel: "acp",
+          scheduledJobs: ["timer-45s"],
+          scheduledJobMakers: { "timer-45s": { writtenBy: "operator", timer: true } },
+        },
+      },
+      expectBroadcast: false,
+      waitForCompletion: false,
+    });
+
+    const [ok, _payload, error] = respond.mock.calls.at(-1) ?? [];
+    expect(ok).toBe(false);
+    expect(error).toMatchObject({ message: SCHEDULED_JOB_MAKERS_NOT_STATED });
     expect(mockState.lastDispatchCtx).toBeUndefined();
   });
 

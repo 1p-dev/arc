@@ -16,11 +16,17 @@
  *
  * - a job's run carries its job, and every message it sends carries it on
  *   (a teammate send, a session send, a steer, a harness's first task);
- * - a timer's callback carries its timer, and its entry the timer's maker
- *   stamp (`cron/service/timer.ts`), since a timer that has fired its last is
- *   gone from the store by the time its turn starts;
+ * - a timer's callback carries its timer;
  * - a heartbeat scheduled jobs woke carries their jobs; one whose jobs it
  *   cannot name is refused.
+ *
+ * Each job goes with its maker stamp, which the scheduler took from the job as
+ * it fired (`cron/scheduled-lineage.ts`), so the job is judged by it and never
+ * looked up: a one-shot timer is gone from the store once it fires, before the
+ * turn it starts sends anything on (Frank, 23 Nov 2026, after a reminder that
+ * handed tests to two harnesses was refused: "the timer ofc should carry the
+ * owner mark right?"). Only a job an older build carried, with no stamp, is
+ * looked up in the cron store, and refused when it is gone.
  *
  * Every job a turn carries is judged, and one that fails refuses the turn.
  *
@@ -35,8 +41,8 @@
  *   when the start rule says so (`start.ts`: not sandboxed or jailed, coding
  *   harnesses among its agent's tools, a spawning session) and the job's turn
  *   is from inside;
- * - else nobody, and the turn is refused, as it is when the job is gone. A job
- *   stored before the stamp is one of these unless the operator wrote it.
+ * - else nobody, and the turn is refused. A job stored before the maker stamp
+ *   is one of these unless the operator wrote it.
  *
  * A timer a harness set for itself (its stamp is the harness's own session) is
  * the one job whose maker is the harness it drives. A harness's tools never
@@ -59,9 +65,11 @@ import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { isInsideOrigin, type TurnOrigin } from "../../sessions/message-origin.js";
 import type { SystemEntryType } from "../../sessions/system-entry.js";
 import {
-  mergeScheduledJobs,
-  normalizeScheduledJobs,
+  mergeScheduledJobsCarriers,
+  type ScheduledJobMakers,
+  scheduledJobMakerStampOf,
   scheduledJobsOverflowed,
+  timerCallbackScheduledJobs,
 } from "../../sessions/turn-scheduled-jobs.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { sessionMayStartHarness } from "./start.js";
@@ -91,7 +99,10 @@ export type ScheduledMakerDeps = {
 /** Who made a scheduled job, as the runtime recorded it: the operator, a session, or nobody known. */
 export type ScheduledJobMaker = { kind: "operator" } | { kind: "session"; sessionKey: string };
 
-/** Pure. The maker the runtime recorded for a job (above), or undefined when it records none. */
+/**
+ * Pure. The maker the runtime recorded for a job (above), or undefined when it records none. Read the same from a
+ * stored job and from the stamp its id carries, which holds the same two fields.
+ */
 export function scheduledJobMaker(job: Pick<CronJob, "writtenBy" | "makerSessionKey">): ScheduledJobMaker | undefined {
   if (job.writtenBy === CRON_JOB_WRITTEN_BY_OPERATOR) {
     return { kind: "operator" };
@@ -100,28 +111,19 @@ export function scheduledJobMaker(job: Pick<CronJob, "writtenBy" | "makerSession
   return sessionKey ? { kind: "session", sessionKey } : undefined;
 }
 
-const text = (value: unknown): string | undefined =>
-  typeof value === "string" && value.trim() ? value.trim() : undefined;
-
-/** The jobs a turn carries, and the maker stamps its timers' entries carry, by job. */
-function scheduledJobsOf(turn: ScheduledHarnessTurn): { jobs: string[]; timerStamps: Map<string, string | undefined> } {
-  const timerStamps = new Map<string, string | undefined>();
-  const timerParents: Array<string[] | undefined> = [];
-  for (const entry of turn.systemEntries ?? []) {
-    const timerId = entry.type === TIMER_CALLBACK ? text(entry.data?.timerId) : undefined;
-    if (timerId) {
-      timerStamps.set(timerId, text(entry.data?.makerSessionKey));
-      timerParents.push(normalizeScheduledJobs(entry.data?.parentJobs));
-    }
-  }
-  const jobs =
-    mergeScheduledJobs(
-      turn.origin.scheduledJobs,
-      turn.inputProvenance?.scheduledJobs,
-      [...timerStamps.keys()],
-      ...timerParents,
-    ) ?? [];
-  return { jobs, timerStamps };
+/** The jobs a turn carries with their maker stamps, and the timers whose callbacks are in it. */
+function scheduledJobsOf(turn: ScheduledHarnessTurn): {
+  jobs: string[];
+  makers: ScheduledJobMakers | undefined;
+  timers: Set<string>;
+} {
+  const timerEntries = (turn.systemEntries ?? [])
+    .filter((entry) => entry.type === TIMER_CALLBACK)
+    .map((entry) => timerCallbackScheduledJobs(entry.data));
+  // Each entry lists its timer's own id first, then the jobs the turn that set it descends from.
+  const timers = new Set(timerEntries.flatMap((entry) => entry.scheduledJobs?.slice(0, 1) ?? []));
+  const carried = mergeScheduledJobsCarriers(turn.origin, turn.inputProvenance, ...timerEntries);
+  return { jobs: carried.scheduledJobs ?? [], makers: carried.scheduledJobMakers, timers };
 }
 
 /** A scheduled entry that names none of its jobs: a heartbeat jobs woke, or a callback with no timer. */
@@ -167,7 +169,7 @@ export async function scheduledHarnessTurnRefusal(
   turn: ScheduledHarnessTurn,
   deps: ScheduledMakerDeps = defaultScheduledMakerDeps,
 ): Promise<string | undefined> {
-  const { jobs, timerStamps } = scheduledJobsOf(turn);
+  const { jobs, makers, timers } = scheduledJobsOf(turn);
   // More jobs than can be judged: some were never kept, so the turn is refused, never judged on a cut list (L1).
   if (scheduledJobsOverflowed(jobs)) {
     return refuse("too-many", turn, undefined);
@@ -176,7 +178,7 @@ export async function scheduledHarnessTurnRefusal(
     return (await namesNoJob(turn)) ? refuse("unnamed", turn, undefined) : undefined;
   }
   for (const jobId of jobs) {
-    const refusal = await jobRefusal(turn, deps, jobId, timerStamps);
+    const refusal = await jobRefusal(turn, deps, jobId, { makers, timers });
     if (refusal) {
       return refusal;
     }
@@ -184,22 +186,26 @@ export async function scheduledHarnessTurnRefusal(
   return undefined;
 }
 
-/** The verdict on one job the turn carries: by the stamp its timer's entry carries, else by the job as stored. */
+/** The verdict on one job the turn carries: by the maker stamp its id carries, else by the job as stored. */
 async function jobRefusal(
   turn: ScheduledHarnessTurn,
   deps: ScheduledMakerDeps,
   jobId: string,
-  timerStamps: ReadonlyMap<string, string | undefined>,
+  carried: { makers: ScheduledJobMakers | undefined; timers: ReadonlySet<string> },
 ): Promise<string | undefined> {
-  const stamp = timerStamps.get(jobId);
+  const stamp = scheduledJobMakerStampOf(carried.makers, jobId);
   if (stamp) {
-    return await makerRefusal(turn, deps, { kind: "session", sessionKey: stamp }, jobId, true);
+    const timer = stamp.timer === true || carried.timers.has(jobId);
+    return await makerRefusal(turn, deps, scheduledJobMaker(stamp), jobId, timer);
   }
+  // Only a job an older build carried has no stamp (every hop of this build carries the one taken as the job
+  // fired), so only it is looked up. Gone, nothing can say who made it, and it is refused: kept for such provenance
+  // still in a queue, a transcript or a row, never reached by a job this build fired.
   const job = await deps.readJob(jobId, turn.cfg);
   if (!job) {
     return refuse("gone", turn, jobId);
   }
-  const timer = timerStamps.has(jobId) || job.payload.kind === "sessionInput";
+  const timer = carried.timers.has(jobId) || job.payload.kind === "sessionInput";
   return await makerRefusal(turn, deps, scheduledJobMaker(job), job.id, timer);
 }
 

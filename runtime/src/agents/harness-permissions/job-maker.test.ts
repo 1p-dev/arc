@@ -16,22 +16,43 @@ describe("the jobs a job descends from, after an edit", () => {
       parentJobsAfterEdit({
         operatorCaller: false,
         operatorSavedWords: false,
-        editorJobs: ["job-w"],
-        currentParents: ["job-t"],
+        editorJobs: { scheduledJobs: ["job-w"] },
+        currentParents: { scheduledJobs: ["job-t"] },
         patch: RESHAPE,
       }),
-    ).toEqual({ set: ["job-t", "job-w"] });
+    ).toEqual({ set: { parentJobs: ["job-t", "job-w"] } });
+  });
+
+  // A parent that has fired its last is gone from the store, so its stamp is all that says who made it.
+  it("keeps each parent's maker stamp, the ones it has and the editing turn's", () => {
+    expect(
+      parentJobsAfterEdit({
+        operatorCaller: false,
+        operatorSavedWords: false,
+        editorJobs: {
+          scheduledJobs: ["job-w"],
+          scheduledJobMakers: { "job-w": { makerSessionKey: "agent:main:main" } },
+        },
+        currentParents: { scheduledJobs: ["job-t"], scheduledJobMakers: { "job-t": { writtenBy: "operator" } } },
+        patch: RESHAPE,
+      }),
+    ).toEqual({
+      set: {
+        parentJobs: ["job-t", "job-w"],
+        parentJobMakers: { "job-t": { writtenBy: "operator" }, "job-w": { makerSessionKey: "agent:main:main" } },
+      },
+    });
   });
 
   // Hostile: an agent's edit from a turn that descends from no job never clears the lineage it would shed.
   it("never sheds one for an agent's edit, whatever its turn carries", () => {
-    for (const editorJobs of [undefined, []]) {
+    for (const editorJobs of [undefined, { scheduledJobs: [] }]) {
       expect(
         parentJobsAfterEdit({
           operatorCaller: false,
           operatorSavedWords: false,
           editorJobs,
-          currentParents: ["job-t"],
+          currentParents: { scheduledJobs: ["job-t"] },
           patch: RESHAPE,
         }),
       ).toBe("keep");
@@ -43,8 +64,8 @@ describe("the jobs a job descends from, after an edit", () => {
       parentJobsAfterEdit({
         operatorCaller: false,
         operatorSavedWords: false,
-        editorJobs: ["job-w"],
-        currentParents: ["job-t"],
+        editorJobs: { scheduledJobs: ["job-w"] },
+        currentParents: { scheduledJobs: ["job-t"] },
         patch: { enabled: false },
       }),
     ).toBe("keep");
@@ -56,7 +77,7 @@ describe("the jobs a job descends from, after an edit", () => {
         operatorCaller: true,
         operatorSavedWords,
         editorJobs: undefined,
-        currentParents: ["job-t"],
+        currentParents: { scheduledJobs: ["job-t"] },
         patch: RESHAPE,
       });
     expect(operatorEdit(true)).toBe("clear");

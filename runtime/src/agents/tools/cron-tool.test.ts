@@ -629,6 +629,39 @@ describe("cron tool", () => {
       expect(readGatewayCall(0).params).not.toHaveProperty("parentJobs");
     });
 
+    // Hostile: a model naming the operator as a parent's maker would let a harness take the job's work.
+    it("stamps their makers from the turn on add and update, and drops any maker the model put in the job", async () => {
+      const stamped = { "job-w": { makerSessionKey: "agent:main:main", timer: true as const } };
+      const tool = createCronTool({
+        ...scheduledTurn,
+        operatorDeviceTurn: {
+          ...scheduledTurn.operatorDeviceTurn,
+          origin: { ...scheduledTurn.operatorDeviceTurn.origin, scheduledJobMakers: stamped },
+        },
+      });
+      const forged = { "job-w": { writtenBy: "operator" }, "job-the-model-named": { writtenBy: "operator" } };
+      await tool.execute("call-makers", {
+        action: "add",
+        job: { ...buildReminderAgentTurnJob(), parentJobs: ["job-the-model-named"], parentJobMakers: forged },
+      });
+      expect(readGatewayCall(0).params).toMatchObject({ parentJobs: ["job-w"], parentJobMakers: stamped });
+
+      await tool.execute("call-makers-update", {
+        action: "update",
+        jobId: "job-1",
+        parentJobMakers: forged,
+        patch: { payload: { kind: "agentTurn", message: "other words" } },
+      });
+      expect(readGatewayCall(1).params).toMatchObject({ parentJobs: ["job-w"], parentJobMakers: stamped });
+
+      const unscheduled = createCronTool({ agentSessionKey: "agent:worker:main" });
+      await unscheduled.execute("call-no-makers", {
+        action: "add",
+        job: { ...buildReminderAgentTurnJob(), parentJobMakers: forged },
+      });
+      expect(readGatewayCall(2).params).not.toHaveProperty("parentJobMakers");
+    });
+
     it("sends them on cron.update beside the editor's session, never ones the model gave", async () => {
       const tool = createCronTool(scheduledTurn);
       await tool.execute("call-lineage-update", {

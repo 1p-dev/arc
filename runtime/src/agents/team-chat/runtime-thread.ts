@@ -26,7 +26,7 @@ import {
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
-import { scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
+import { type ScheduledJobsCarrier, scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
 import type { PlacementAnswer, PlacementRequest, TeamRef } from "../../teams/placement/types.js";
 import type { Team } from "../../teams/types.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
@@ -411,8 +411,8 @@ async function createTeamChatSession(params: {
   deps: TeamChatRuntimeDeps;
   /** Where the turn that starts this chat came from: the chat keeps it for good; none when it has none. */
   origin: MessageOrigin | undefined;
-  /** The scheduled jobs the starting turn descends from, recorded beside its origin (G1). */
-  scheduledJobs?: readonly string[];
+  /** The scheduled jobs the starting turn descends from, with their maker stamps, recorded beside its origin (G1). */
+  scheduledJobs?: ScheduledJobsCarrier;
   /** The model and effort `action=start` named for this new session, already checked. */
   pin?: TeamChatSessionPin;
   /** Its own compaction settings, already checked; written as the agent's with its parentage. */
@@ -873,7 +873,7 @@ export async function startTeamChatExchange(params: {
             handOver: params.handOver,
             cfg: params.context.cfg,
             origin: originToRecord(params.senderOrigin),
-            scheduledJobs: params.senderOrigin.scheduledJobs,
+            scheduledJobs: params.senderOrigin,
             reach: resolveSubagentReach({
               sessionKey: oriented.senderSessionKey,
               sandboxed: params.options.sandboxed,

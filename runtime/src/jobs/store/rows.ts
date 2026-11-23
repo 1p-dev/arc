@@ -18,7 +18,11 @@ import type {
   TeamMember,
 } from "../../orchestration/types.js";
 import { isMessageOrigin } from "../../sessions/message-origin.js";
-import { normalizeScheduledJobs, scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
+import {
+  normalizeScheduledJobs,
+  normalizeScheduledJobsCarrier,
+  type ScheduledJobsStamp,
+} from "../../sessions/turn-scheduled-jobs.js";
 
 // ---------------------------------------------------------------------------
 // SQLite binding helper -- node:sqlite rejects undefined values
@@ -35,12 +39,17 @@ function sql(value: unknown): import("node:sqlite").SQLInputValue {
 
 /**
  * The scheduled jobs a job row records (its `scheduledJobs` column, a JSON
- * list), or undefined for none. A value that will not parse throws, as every
- * JSON column here does, so a reader judging the job refuses rather than
- * reading it as none.
+ * list) with their maker stamps (`scheduledJobMakers`, a JSON map written with
+ * the list; none on a row an older build wrote), or none. A value that will
+ * not parse throws, as every JSON column here does, so a reader judging the
+ * job refuses rather than reading it as none.
  */
-function scheduledJobsOfJobRow(value: unknown): string[] | undefined {
-  return typeof value === "string" && value ? normalizeScheduledJobs(JSON.parse(value)) : undefined;
+function scheduledJobsOfJobRow(row: { scheduledJobs?: unknown; scheduledJobMakers?: unknown }): ScheduledJobsStamp {
+  const parsed = (value: unknown): unknown => (typeof value === "string" && value ? JSON.parse(value) : undefined);
+  return normalizeScheduledJobsCarrier({
+    scheduledJobs: normalizeScheduledJobs(parsed(row.scheduledJobs)),
+    scheduledJobMakers: parsed(row.scheduledJobMakers),
+  });
 }
 
 function rowToJob(row: Record<string, unknown>): Job {
@@ -60,7 +69,7 @@ function rowToJob(row: Record<string, unknown>): Job {
     createdByAgent: (row.createdByAgent as string) || undefined,
     createdBySession: (row.createdBySession as string) || undefined,
     ...(isMessageOrigin(row.origin) ? { origin: row.origin } : {}),
-    ...scheduledJobsStamp(scheduledJobsOfJobRow(row.scheduledJobs)),
+    ...scheduledJobsOfJobRow(row),
     operatorDeviceDenial: (row.operatorDeviceDenial as string) || undefined,
     operatorSession: (row.operatorSession as string) || undefined,
     plan: (row.plan as string) || undefined,

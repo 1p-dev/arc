@@ -74,6 +74,7 @@ import { announceSessionSettingsChange, type SessionSettingsDelta } from "../../
 import { pinStartSkills, readStartSkills } from "../../sessions/start-skills.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext, type TeamChatRunContext } from "../../sessions/team-chat.js";
+import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
 import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
 import {
@@ -659,6 +660,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(ErrorCodes.INVALID_REQUEST, "message origin is stamped by the runtime, not by this caller."),
       );
+      return;
+    }
+    // AND WHO MADE THE SCHEDULED JOBS IT CARRIES (`sessions/turn-scheduled-jobs.ts`): the scheduler stamps each job's
+    // maker as it fires, and a stamp lets a harness take the turn's work, so it is the runtime's as the origin is.
+    if (request.inputProvenance?.scheduledJobMakers !== undefined && !resolveAllowMessageOriginFromClient(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, SCHEDULED_JOB_MAKERS_NOT_STATED));
       return;
     }
     // Start-time session overrides (model/effort/fast/...) baked into a new

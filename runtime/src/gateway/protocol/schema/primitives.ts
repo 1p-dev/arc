@@ -75,6 +75,24 @@ const FlowInputSourceSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/**
+ * The maker stamps scheduled jobs carry, by job id (`sessions/turn-scheduled-jobs.ts`,
+ * `ScheduledJobMakerStamp`). On the wire because the runtime's own dispatch and backend connection are validated
+ * by these schemas; every method that takes it refuses it from any other caller.
+ */
+export const ScheduledJobMakersSchema = Type.Record(
+  NonEmptyString,
+  Type.Object(
+    {
+      writtenBy: Type.Optional(Type.Literal("operator")),
+      makerSessionKey: Type.Optional(Type.String({ minLength: 1, maxLength: CHAT_SEND_SESSION_KEY_MAX_LENGTH })),
+      timer: Type.Optional(Type.Literal(true)),
+    },
+    { additionalProperties: false },
+  ),
+  { maxProperties: MAX_KEPT_TURN_SCHEDULED_JOBS },
+);
+
 export const InputProvenanceSchema = Type.Object(
   {
     kind: Type.String({ enum: [...INPUT_PROVENANCE_KIND_VALUES] }),
@@ -91,6 +109,8 @@ export const InputProvenanceSchema = Type.Object(
     origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })),
     // The scheduled jobs it was sent on behalf of, copied as the origin is (`sessions/turn-scheduled-jobs.ts`).
     scheduledJobs: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: MAX_KEPT_TURN_SCHEDULED_JOBS })),
+    // And their maker stamps, which only the runtime's own connection states.
+    scheduledJobMakers: Type.Optional(ScheduledJobMakersSchema),
     // The team-chat chain a harness session's report continues, so the turn it starts counts toward the loop limit
     // (`sessions/team-chat-turn-chain.ts`).
     chain: Type.Optional(

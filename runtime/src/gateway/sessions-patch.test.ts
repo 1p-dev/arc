@@ -734,6 +734,28 @@ describe("gateway sessions patch", () => {
     );
   });
 
+  // A helper a timer's turn started carries who made that timer for good: the timer itself is gone once it fires.
+  test("records the jobs' maker stamps with them, and never adds or changes one afterwards", async () => {
+    const key = "agent:main:subagent:child";
+    const stamps = { "timer-45s": { makerSessionKey: "agent:main:main", timer: true as const } };
+    const entry = expectPatchOk(
+      await runPatch({ storeKey: key, patch: { key, scheduledJobs: ["timer-45s"], scheduledJobMakers: stamps } }),
+    );
+    expect(entry.scheduledJobMakers).toEqual(stamps);
+    const restated = expectPatchOk(
+      await runPatch({
+        storeKey: key,
+        store: { [key]: entry },
+        patch: { key, scheduledJobs: ["timer-45s"], scheduledJobMakers: { "timer-45s": { writtenBy: "operator" } } },
+      }),
+    );
+    expect(restated.scheduledJobMakers).toEqual(stamps);
+    expectPatchError(
+      await runPatch({ storeKey: key, patch: { key, scheduledJobMakers: stamps } }),
+      "scheduledJobMakers is set only with scheduledJobs",
+    );
+  });
+
   test("keeps a helper an older build stamped as outside: its origin cannot be set inside", async () => {
     const key = "agent:main:subagent:child";
     const legacy = { sessionId: "s-legacy", updatedAt: 1, operatorDeviceDenial: "channel-stranger" } as SessionEntry;

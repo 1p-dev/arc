@@ -8,6 +8,7 @@ import type { InputProvenance } from "../../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../../sessions/message-origin.js";
 import type { InboundSystemEntry, InputSystemEntry } from "../../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../../sessions/team-chat.js";
+import type { ScheduledJobMakers } from "../../../sessions/turn-scheduled-jobs.js";
 import type { UiResponseStamp } from "../../../ui-cards/stamp.js";
 import type { ExecElevatedDefaults, ExecToolDefaults } from "../../bash-tools.js";
 import type { AgentStreamParams } from "../../command/types.js";
@@ -255,6 +256,8 @@ export type RunEmbeddedPiAgentParams = {
    * it sends (`sessions/turn-scheduled-jobs.ts`).
    */
   scheduledJobs?: string[];
+  /** And by id, the maker the scheduler stamped on each as the job fired (`cron/scheduled-lineage.ts`). */
+  scheduledJobMakers?: ScheduledJobMakers;
   teamChat?: TeamChatRunContext;
   streamParams?: AgentStreamParams;
   ownerNumbers?: string[];
