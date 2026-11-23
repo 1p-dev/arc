@@ -26,7 +26,9 @@ let workspace: string;
 
 /** The answered item with this id. */
 function itemOf(answer: { payload: Record<string, unknown> }, id: string) {
-  return (answer.payload.items as Array<{ id: string; owner: string | null; summary: string }>).find((i) => i.id === id);
+  return (answer.payload.items as Array<{ id: string; owner: string | null; summary: string }>).find(
+    (i) => i.id === id,
+  );
 }
 let checkout: string;
 
