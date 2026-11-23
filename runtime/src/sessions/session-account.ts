@@ -28,6 +28,7 @@ const SOURCES: ReadonlySet<string> = new Set<SessionAccountSource>([
 
 /** The row's fields this reads; typed loosely because a session meta read carries them as `unknown`. */
 export type SessionAccountRow = {
+  sessionId?: unknown;
   authProfileOverride?: unknown;
   authProfileOverrideSource?: unknown;
   harnessAccounts?: unknown;
@@ -95,10 +96,17 @@ function harnessPin(row: SessionAccountRow, provider: string | undefined): strin
   return latest?.profileId;
 }
 
-/** The last request's account; with a provider named, only when the request went to that provider. */
+/**
+ * The last request's account: only for the row's current transcript (a reset can keep the old `lastTurn`), and with
+ * a provider named, only when the request went to that provider.
+ */
 function lastRequestAccount(row: SessionAccountRow, provider: string | undefined): string | undefined {
   const turn = row.lastTurn;
   if (!isRecord(turn) || !isRecord(turn.request)) {
+    return undefined;
+  }
+  const sessionId = text(row.sessionId);
+  if (sessionId && text(turn.sessionId) !== sessionId) {
     return undefined;
   }
   if (provider && text(turn.request.provider)?.toLowerCase() !== provider.trim().toLowerCase()) {

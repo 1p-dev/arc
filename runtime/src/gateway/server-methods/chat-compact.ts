@@ -1,4 +1,7 @@
 import { resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { resolveAuthProfileOrder } from "../../agents/auth-profiles/order.js";
+import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import {
   liveSessionCompactionDeps,
   requestSessionCompaction,
@@ -58,6 +61,35 @@ export type ChatCompactAnswer =
   | ({ ok: true; key: string } & AnsweredOutcome)
   | { ok: true; key: string; status: "started"; episodeId: string };
 
+/**
+ * The account the separate compactor names: the session's own (`sessions/session-account.ts`), so a spawned session,
+ * which has no override, does not compact on whichever account is first free. A named account skips the order and its
+ * cooldowns (`getApiKeyForModel`), so one the session only recorded (its pin, its last request) is named only while
+ * it is still in the order and not resting; otherwise none is, and the compactor picks as it always did. An override
+ * is the session's chosen account and is passed as it always was.
+ */
+function compactionAccount(params: {
+  cfg: PlayerOneConfig;
+  entry: SessionEntry;
+  provider: string;
+  agentDir: string;
+}): string | undefined {
+  const account = resolveSessionAccount(params.entry, params.provider);
+  if (!account || account.source === "override-user" || account.source === "override-auto") {
+    return account?.profileId;
+  }
+  try {
+    const store = ensureAuthProfileStore(params.agentDir);
+    const order = resolveAuthProfileOrder({ cfg: params.cfg, store, provider: params.provider, routableFor: "chat" });
+    return order.includes(account.profileId) && !isProfileInCooldown(store, account.profileId)
+      ? account.profileId
+      : undefined;
+  } catch (error) {
+    log.warn(`evt=chat_compact_account_unread error=${error instanceof Error ? error.name : typeof error}`);
+    return undefined;
+  }
+}
+
 /** The separate compactor for this session, as `/compact` calls it, from the session's own record. */
 function compactWithSeparateCompactor(params: {
   cfg: PlayerOneConfig;
@@ -84,9 +116,7 @@ function compactWithSeparateCompactor(params: {
     skillsSnapshot: entry.skillsSnapshot,
     provider: model.provider,
     model: model.model,
-    // The session's own account (its override, else the one its last request went out on), so a spawned session,
-    // which has no override, does not compact on whichever account is first free.
-    authProfileId: resolveSessionAccount(entry, model.provider)?.profileId,
+    authProfileId: compactionAccount({ cfg, entry, provider: model.provider, agentDir: resolveAgentDir(cfg, agentId) }),
     thinkLevel: normalizeThinkLevel(entry.thinkingLevel),
     trigger: "manual",
     // The operator's own request, on a connection the method's scope admitted.

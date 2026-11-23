@@ -145,12 +145,14 @@ export function openHarnessPool(params: {
     const refusedHere = new Set<string>();
     // The key's account in memory, else the one the session's row records: a restart and a key renewal lose the
     // first, never the second (`session-pin.ts`).
-    const pinned = caller.accounts?.[provider.toLowerCase()];
+    // `pinned` is what the row says: as the request read it, then as this request last wrote it.
+    let pinned = caller.accounts?.[provider.toLowerCase()];
     let sticky = stickyAccountOf(caller.keyId, provider) ?? pinned;
     // The session is on this account: the key keeps it in memory, and the row says so when it changed.
     const stayOn = (profileId: string) => {
       rememberStickyAccount(caller.keyId, provider, profileId);
       if (pinned !== profileId) {
+        pinned = profileId;
         void recordSessionAccount({ sessionKey: caller.sessionKey, provider, profileId });
       }
     };
@@ -158,13 +160,20 @@ export function openHarnessPool(params: {
     const leave = (profileId: string) => {
       forgetStickyAccount(caller.keyId, provider);
       if (pinned === profileId) {
+        pinned = undefined;
         void clearSessionAccount({ sessionKey: caller.sessionKey, provider, profileId });
       }
     };
     // An account that left the pool (the operator parked it, its sign-in is dead, it was removed) does not come back
-    // with time: the key does not stay on it, and a waiting harness does not wait for it.
-    if (sticky && standing()?.accounts.some((account) => account.profileId === sticky) !== true) {
-      leave(sticky);
+    // with time: the key does not stay on it, and a waiting harness does not wait for it. A standing that cannot be
+    // read says nothing of the kind: this request prefers no account, as before, and the row's record stays.
+    const inPool = sticky ? standing()?.accounts.some((account) => account.profileId === sticky) : undefined;
+    if (sticky && inPool !== true) {
+      if (inPool === false) {
+        leave(sticky);
+      } else {
+        forgetStickyAccount(caller.keyId, provider);
+      }
       sticky = undefined;
     }
     return {

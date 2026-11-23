@@ -1096,15 +1096,15 @@ export type SessionLastRequest = {
   promptTokens: number;
 };
 
+/** The account a harness session's key is on, for one provider, and when the pool last wrote it (epoch ms). */
+export type SessionHarnessAccount = { profileId: string; at: number };
+
 /**
  * A session's last measured turn as its row stores it. `turn` is the run's
  * parameters less its input, its delivery and the configuration
  * (run/session-last-turn.ts), plain data; its skills snapshot is left out when
  * it is the row's own, and read back from the row.
  */
-/** The account a harness session's key is on, for one provider, and when the pool last wrote it (epoch ms). */
-export type SessionHarnessAccount = { profileId: string; at: number };
-
 export type StoredSessionLastTurn = {
   /** The transcript it was recorded for. */
   sessionId: string;

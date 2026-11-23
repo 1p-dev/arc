@@ -19,19 +19,25 @@ const log = createSubsystemLogger("gateway/harness-pool");
 async function writePin(
   sessionKey: string,
   next: (pins: ReturnType<typeof harnessAccountsOf>) => ReturnType<typeof withHarnessAccount> | null,
-): Promise<void> {
+): Promise<boolean> {
   const loaded = loadSessionEntry(sessionKey);
   if (!loaded.entry) {
-    return;
+    return false;
   }
+  let wrote = false;
   await updateSessionStoreEntry({
     storePath: loaded.storePath,
     sessionKey: loaded.legacyKey ?? loaded.canonicalKey,
     update: async (entry) => {
       const pins = next(harnessAccountsOf(entry));
-      return pins === null ? null : { harnessAccounts: pins };
+      if (pins === null) {
+        return null;
+      }
+      wrote = true;
+      return { harnessAccounts: pins };
     },
   });
+  return wrote;
 }
 
 /** The session's key was served on `profileId` for `provider`: the row says so, with when. */
@@ -44,12 +50,14 @@ export async function recordSessionAccount(params: {
   const { sessionKey, provider, profileId } = params;
   const at = params.now ?? Date.now();
   try {
-    await writePin(sessionKey, (pins) =>
+    const wrote = await writePin(sessionKey, (pins) =>
       pins[provider.trim().toLowerCase()]?.profileId === profileId
         ? null
         : withHarnessAccount({ harnessAccounts: pins }, provider, { profileId, at }),
     );
-    log.info(`evt=harness-pool-account-recorded session=${sessionKey} provider=${provider} profile=${profileId}`);
+    if (wrote) {
+      log.info(`evt=harness-pool-account-recorded session=${sessionKey} provider=${provider} profile=${profileId}`);
+    }
   } catch (error) {
     log.warn(`evt=harness-pool-account-record-failed session=${sessionKey} error=${String(error)}`);
   }
