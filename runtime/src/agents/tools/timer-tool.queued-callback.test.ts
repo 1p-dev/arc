@@ -154,7 +154,11 @@ describe("timer list: a fired callback still waiting for its chat", () => {
     const result = await tool.execute("timer-call", { action: "list" });
 
     expect(result.details).toEqual(
-      expect.objectContaining({ count: 1, waitingCallbacksUnknown: true, timers: [expect.objectContaining({ timerId: "t-1" })] }),
+      expect.objectContaining({
+        count: 1,
+        waitingCallbacksUnknown: true,
+        timers: [expect.objectContaining({ timerId: "t-1" })],
+      }),
     );
   });
 

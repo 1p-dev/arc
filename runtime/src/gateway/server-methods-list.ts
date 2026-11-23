@@ -228,6 +228,7 @@ const BASE_METHODS = [
   "node.canvas.capability.refresh",
   "cron.list",
   "cron.status",
+  "cron.callbacks",
   "cron.add",
   "cron.update",
   "cron.remove",

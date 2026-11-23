@@ -48,6 +48,7 @@ import {
   type SessionInputSteerCallbacks,
 } from "./service.js";
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
+import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callback-lateness.js";
 import { resolveSessionInputTurnLane } from "./turn-lane.js";
 import {
   type SessionInputRouting,
@@ -338,7 +339,9 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     }
     return steered;
   }
-  return steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(input, item.idempotencyKey), {
+  // A timer callback that reaches its chat late says so (T-aadc9215833d).
+  const timed = applyTimerCallbackLateness(input, Date.now());
+  const steered = steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(timed.input, item.idempotencyKey), {
     steerId: item.deliveryId,
     sessionKey: params.sessionKey,
     ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
@@ -348,6 +351,10 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     ...(params.onSteerRejected ? { onRejected: params.onSteerRejected } : {}),
     ...(nextRun ? { nextRun } : {}),
   });
+  if (steered && timed.late) {
+    logTimerCallbackLate(params.sessionKey, timed.late);
+  }
+  return steered;
 }
 
 async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -504,7 +511,12 @@ export function createGatewaySessionInputDeliveryService(params: {
       if (!loaded.entry?.sessionId) {
         throw new SessionInputTargetNotFoundError("target chat no longer exists", "session_missing");
       }
-      const input = item.payload.input;
+      // A timer callback that reaches its chat late says so (T-aadc9215833d).
+      const timed = applyTimerCallbackLateness(item.payload.input, Date.now());
+      if (timed.late) {
+        logTimerCallbackLate(item.sessionKey, timed.late);
+      }
+      const input = timed.input;
       const delivery = item.payload.delivery;
       engramAdmissions.delete(item.deliveryId);
       const finishRunRegistration = params.beforeRunTurn?.(item);
