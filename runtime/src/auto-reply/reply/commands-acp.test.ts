@@ -31,7 +31,10 @@ const hoisted = vi.hoisted(() => {
   const setModeMock = vi.fn();
   const setConfigOptionMock = vi.fn();
   const doctorMock = vi.fn();
+  // Session rows the origin readers see, by key: an origin, or "unreadable" for a row that will not read.
+  const sessionOrigins = new Map<string, string>();
   return {
+    sessionOrigins,
     callGatewayMock,
     requireAcpRuntimeBackendMock,
     getAcpRuntimeBackendMock,
@@ -71,6 +74,20 @@ function createAcpCommandSessionBindingService() {
     unbind: (input: unknown) => hoisted.sessionBindingUnbindMock(input),
   };
 }
+
+vi.mock("../../sessions/session-origin.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../sessions/session-origin.js")>();
+  return {
+    ...actual,
+    readSessionOrigin: (sessionKey: string) => {
+      const stated = hoisted.sessionOrigins.get(sessionKey);
+      if (stated === "unreadable") {
+        throw new Error("session store unreadable");
+      }
+      return stated ?? actual.readSessionOrigin(sessionKey);
+    },
+  };
+});
 
 vi.mock("../../gateway/call.js", () => ({
   callGateway: (args: unknown) => hoisted.callGatewayMock(args),
@@ -412,7 +429,8 @@ function mockSteerTarget() {
   });
 }
 
-const OUTSIDE_REFUSAL = "only the operator's own turns";
+// The opening every refusal of `harnessTargetRefusal` past the sandbox shares (`agents/harness-permissions/drive.ts`).
+const OUTSIDE_REFUSAL = "A coding harness runs on this machine with full access to its folder";
 
 describe("/acp command", () => {
   beforeEach(() => {
@@ -421,6 +439,7 @@ describe("/acp command", () => {
     acpResetTargetTesting.setDepsForTest({
       getSessionBindingService: () => createAcpCommandSessionBindingService() as never,
     });
+    hoisted.sessionOrigins.clear();
     hoisted.listAcpSessionEntriesMock.mockReset().mockResolvedValue([]);
     hoisted.callGatewayMock.mockReset().mockResolvedValue({ ok: true });
     hoisted.readAcpSessionEntryMock.mockReset().mockReturnValue(null);
@@ -845,6 +864,26 @@ describe("/acp command", () => {
         expect(hoisted.runTurnMock).not.toHaveBeenCalled();
       },
     );
+
+    // The turn as the harness will read it: its session's own recorded origin, as a message to it is judged.
+    it("refuses the operator's steer to a harness whose session a contact started", async () => {
+      mockSteerTarget();
+      hoisted.sessionOrigins.set(defaultAcpSessionKey, "contact");
+      const result = await handleAcpCommand(createInternalSteerParams(), true);
+      expect(result?.reply?.text).toContain(OUTSIDE_REFUSAL);
+      expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["the harness session's row", defaultAcpSessionKey],
+      ["the steering chat's row", "agent:main:main"],
+    ])("refuses the steer when %s cannot be read", async (_label, unreadableKey) => {
+      mockSteerTarget();
+      hoisted.sessionOrigins.set(unreadableKey, "unreadable");
+      const result = await handleAcpCommand(createInternalSteerParams(), true);
+      expect(result?.reply?.text).toContain(OUTSIDE_REFUSAL);
+      expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+    });
 
     it("lets the operator steer from the internal channel with operator.admin", async () => {
       mockSteerTarget();

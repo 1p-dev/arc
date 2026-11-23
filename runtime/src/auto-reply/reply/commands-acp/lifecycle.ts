@@ -1,11 +1,7 @@
 import { withHarnessTurnOrigin } from "../../../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../../../acp/control-plane/manager.js";
 import { resolveAcpSessionResolutionError } from "../../../acp/control-plane/manager.utils.js";
-import {
-  harnessTurnOutsideRefusal,
-  resolveAcpDispatchPolicyError,
-  scheduledHarnessTurnRefusal,
-} from "../../../agents/harness-permissions/index.js";
+import { harnessTargetRefusal, resolveAcpDispatchPolicyError } from "../../../agents/harness-permissions/index.js";
 import { readTurnOrigin } from "../../../agents/turn-origin.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
 import { getSessionBindingService } from "../../../infra/outbound/session-binding-service.js";
@@ -110,27 +106,25 @@ export async function handleAcpCancelAction(
 }
 
 /**
- * Why the turn that sent this steer may not drive the harness, or undefined when it may: the floor every door that
- * delivers a harness's prompt meets (`agents/harness-permissions/drive.ts`, `harnessTurnOutsideRefusal`), then the
- * scheduled-job rule, on the steering turn's origin read as `dispatch-acp.ts` reads a message's.
+ * Why the turn that sent this steer may not drive the harness, or undefined when it may: the check a message to a
+ * harness meets at the send (`agents/harness-permissions/drive.ts`, `harnessTargetRefusal`), which asks the floor
+ * (`harnessTurnOutsideRefusal`) and the scheduled-job rule on the turn as the harness will read it, the harness
+ * session's own recorded origin and jobs included. The sender's origin is read as `dispatch-acp.ts` reads a message's.
  */
 async function acpSteerRefusal(command: HandleCommandsParams, targetSessionKey: string): Promise<string | undefined> {
-  const turnOrigin = readTurnOrigin({
+  const origin = readTurnOrigin({
     sessionKey: command.sessionKey,
     inputProvenance: command.ctx.InputProvenance,
     senderIsOwner: command.command.senderIsOwner,
     ownerAuthoritySource: command.command.ownerAuthoritySource,
     messageChannel: command.ctx.OriginatingChannel ?? command.ctx.Surface ?? command.ctx.Provider,
   });
-  return (
-    harnessTurnOutsideRefusal(targetSessionKey, turnOrigin) ??
-    (await scheduledHarnessTurnRefusal({
-      sessionKey: targetSessionKey,
-      origin: turnOrigin,
-      inputProvenance: command.ctx.InputProvenance,
-      cfg: command.cfg,
-    }))
-  );
+  return await harnessTargetRefusal({
+    cfg: command.cfg,
+    targetSessionKey,
+    // Whether the sending session is sandboxed is read inside, from its key.
+    sender: { sessionKey: command.sessionKey, sandboxed: false, origin },
+  });
 }
 
 async function runAcpSteer(params: {
