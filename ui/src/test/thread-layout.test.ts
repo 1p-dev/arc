@@ -312,7 +312,7 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
     expect(turns([reply("i1", { importedFrom: { source: "chatgpt" } }), reply("i2", { importedFrom: { source: "chatgpt" } })], mode)).toHaveLength(1);
   });
 
-  it("joins replies by position, and splits two that the transcript stamped with different turns", () => {
+  it("joins replies by position, and splits two next to each other that the transcript stamped with different turns", () => {
     const stamped = (id: string, turnNo?: number) =>
       reply(id, turnNo === undefined ? {} : { entryLocators: [{ entryId: id, turnNo }] });
     expect(turns([stamped("a1", 3), stamped("a2", 3)], mode)).toHaveLength(1);
@@ -322,6 +322,15 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
     // A reply that merged rows of two turns shares one with the next.
     const merged = reply("m", { entryLocators: [{ entryId: "x", turnNo: 3 }, { entryId: "y", turnNo: 4 }] });
     expect(turns([merged, stamped("a2", 4)], mode)).toHaveLength(1);
+  });
+
+  it("does not let the stamp cut an exchange at its messages: the reply to a message is numbered as a turn of its own", () => {
+    const stamped = (id: string, turnNo: number) => reply(id, { entryLocators: [{ entryId: id, turnNo }] });
+    const rows = [operator("u"), stamped("a1", 3), card("t1", "outgoing"), card("t2", "incoming"), stamped("a2", 4), card("t3", "outgoing"), stamped("a3", 5)];
+    const [turn, ...rest] = turns(rows, mode);
+    expect(rest).toEqual([]);
+    expect(turn.team?.count).toBe(3);
+    expect(turn.footer?.pieceIds).toEqual(["a1", "a2", "a3"]);
   });
 
   it("ends a turn at a row that is not part of the conversation, and a quiet row never starts one", () => {

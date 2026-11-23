@@ -52,6 +52,22 @@ function readSpawnedSubagent(
   return sessionKey ? { sessionKey, agentId } : null;
 }
 
+/** What a part of a reply is read for. The thread's own part types are a union; this is what the loop below asks of each. */
+type ReplyPart = {
+  type: string;
+  text: string;
+  image?: unknown;
+  data?: unknown;
+  mimeType?: unknown;
+  url?: unknown;
+  toolName: string;
+  toolCallId?: string;
+  args?: unknown;
+  result?: unknown;
+  isError?: boolean;
+  messageStart?: true;
+};
+
 /**
  * The segments of a reply, from its content. `isRunning` only marks the cards that are still working (a todo list, a
  * helper); it never changes whether a segment exists.
@@ -85,7 +101,7 @@ export function buildReplySegments(
     segments.push(segment);
   };
 
-  for (const part of content) {
+  for (const part of content as unknown as readonly ReplyPart[]) {
     if ((part as { messageStart?: true }).messageStart && segments.length > 0) dividerPending = true;
     if (part.type === "text" && part.text.length > 0) {
       // Progress notes ("[*] Checking your calendar") are steps, not prose:
@@ -116,7 +132,7 @@ export function buildReplySegments(
     ) {
       const last = segments[segments.length - 1];
       if (last?.kind === "media" && !dividerPending) {
-        last.parts.push(part as UserContentPart);
+        last.parts.push(part as unknown as UserContentPart);
       } else {
         // Keyed on what the media OWNS, never on its ordinal. A browser-driving
         // reply grows a row per step, and anything added, dropped or regrouped
@@ -126,8 +142,8 @@ export function buildReplySegments(
         // media with no source of its own.
         push({
           kind: "media",
-          key: `media:${mediaSegmentKey(part as UserContentPart, String(mediaIndex))}`,
-          parts: [part as UserContentPart],
+          key: `media:${mediaSegmentKey(part as unknown as UserContentPart, String(mediaIndex))}`,
+          parts: [part as unknown as UserContentPart],
         });
         mediaIndex += 1;
       }

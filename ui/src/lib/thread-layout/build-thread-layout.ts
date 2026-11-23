@@ -6,8 +6,8 @@
  * A turn is a run of rows by one author: replies, the messages between agents they sent and received, and the rows
  * drawn as nothing. The operator's own row, a row that is not part of the conversation, and a reply of another author
  * (a failed attempt, an imported or scheduled reply, a voice line included) end it. Adjacency is the whole rule: the
- * turn number the transcript stamps on a reply is only a check, so the live reply (no seq yet) and a team-chat preview
- * (no seq) fall in by position. The layout reads what the thread holds and dedupes nothing: a duplicated tail is a turn
+ * turn number the transcript stamps on a reply is only a check (`continues`), so the live reply (no seq yet) and a
+ * team-chat preview (no seq) fall in by position. The layout reads what the thread holds and dedupes nothing: a duplicated tail is a turn
  * with one piece more, never a second stack of footers.
  */
 import { classifyRow, turnNumbersOf, type RowClass } from "./classify-row";
@@ -33,13 +33,21 @@ function showBlock(row: LayoutRow, cls: RowClass): ThreadBlock {
   };
 }
 
-type Draft = { authorKey: string | null; turnNos: Set<number>; pieces: DraftPiece[] };
+type Draft = { authorKey: string | null; pieces: DraftPiece[] };
 
-/** Whether a reply continues the turn: the same author, and, where the transcript stamped both, the same turn. */
+/**
+ * Whether a reply continues the turn: the same author and, where the transcript stamped the reply and the one right
+ * before it, the same turn. The stamp is only a check on two replies with nothing between them (what the reply merge
+ * joins by position): a message between agents wakes the agent, so the runtime may well number the reply to it as a
+ * turn of its own, and a check across it would cut every exchange at its messages.
+ */
 function continues(draft: Draft, row: LayoutRow, authorKey: string): boolean {
   if (draft.authorKey !== null && draft.authorKey !== authorKey) return false;
-  const stamped = turnNumbersOf(row);
-  return stamped.length === 0 || draft.turnNos.size === 0 || stamped.some((turnNo) => draft.turnNos.has(turnNo));
+  const before = draft.pieces[draft.pieces.length - 1];
+  if (before?.cls.kind !== "reply") return true;
+  const was = turnNumbersOf(before.row);
+  const now = turnNumbersOf(row);
+  return was.length === 0 || now.length === 0 || now.some((turnNo) => was.includes(turnNo));
 }
 
 export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext): ThreadLayout {
@@ -69,11 +77,8 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
       return;
     }
     if (cls.kind === "reply" && draft && !continues(draft, row, cls.authorKey)) close();
-    draft ??= { authorKey: null, turnNos: new Set(), pieces: [] };
-    if (cls.kind === "reply") {
-      draft.authorKey ??= cls.authorKey;
-      for (const turnNo of turnNumbersOf(row)) draft.turnNos.add(turnNo);
-    }
+    draft ??= { authorKey: null, pieces: [] };
+    if (cls.kind === "reply") draft.authorKey ??= cls.authorKey;
     draft.pieces.push({ row, cls });
   });
   close();
