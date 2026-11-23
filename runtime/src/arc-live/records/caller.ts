@@ -19,8 +19,8 @@
  */
 
 import { appConnectionOf } from "../../apps/permissions/identity.js";
-import type { GatewayClient } from "../../gateway/server-methods/types.js";
 import { isOperatorCaller } from "../../gateway/server-methods/agent-config-writer.js";
+import type { GatewayClient } from "../../gateway/server-methods/types.js";
 
 export type RecordsCaller = { kind: "operator" } | { kind: "app"; projectId: string | null };
 
