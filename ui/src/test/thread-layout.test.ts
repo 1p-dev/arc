@@ -324,13 +324,43 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
     expect(turns([merged, stamped("a2", 4)], mode)).toHaveLength(1);
   });
 
-  it("does not let the stamp cut an exchange at its messages: the reply to a message is numbered as a turn of its own", () => {
-    const stamped = (id: string, turnNo: number) => reply(id, { entryLocators: [{ entryId: id, turnNo }] });
-    const rows = [operator("u"), stamped("a1", 3), card("t1", "outgoing"), card("t2", "incoming"), stamped("a2", 4), card("t3", "outgoing"), stamped("a3", 5)];
-    const [turn, ...rest] = turns(rows, mode);
-    expect(rest).toEqual([]);
-    expect(turn.team?.count).toBe(3);
-    expect(turn.footer?.pieceIds).toEqual(["a1", "a2", "a3"]);
+  describe("the stamped turn, with messages between agents in the turn", () => {
+    const stamped = (id: string, turnNo: number, extra: Meta = {}) => reply(id, { entryLocators: [{ entryId: id, turnNo }], ...extra });
+    const ids = (rows: LayoutRow[]) => turns(rows, mode).map((turn) => turn.footer?.pieceIds ?? []);
+
+    it("does not let a message nobody asked for join the turn that ended before it to the turn it starts", () => {
+      // A teammate writes unasked, an hour after the answer, and the agent replies in a turn of its own: two turns, and
+      // the first answer keeps its footer.
+      const rows = [operator("u1"), stamped("a1", 3), card("t1", "incoming"), stamped("a2", 9)];
+      expect(ids(rows)).toEqual([["a1"], ["a2"]]);
+      const plans = buildThreadLayout(rows, ctx(mode)).plans;
+      expect(plans.get("a1")?.footer).toBe("own");
+      expect(plans.get("a2")?.footer).toBe("own");
+    });
+
+    it("does not let a row drawn as nothing join two replies of different turns", () => {
+      expect(ids([stamped("a1", 3), noReply("q"), stamped("a2", 4)])).toEqual([["a1"], ["a2"]]);
+    });
+
+    it("keeps the reply to a message the agent asked for in the turn, though it is numbered as one of its own", () => {
+      const rows = [operator("u"), stamped("a1", 3), card("t1", "outgoing"), card("t2", "incoming"), stamped("a2", 4), card("t3", "outgoing"), card("t4", "incoming"), stamped("a3", 5)];
+      expect(ids(rows)).toEqual([["a1", "a2", "a3"]]);
+    });
+
+    it("keeps it where the agent only loaded a tool before the answer came", () => {
+      const rows = [operator("u"), stamped("a1", 3), card("t1", "outgoing"), stamped("a2", 3), card("t2", "incoming"), stamped("a3", 4)];
+      expect(ids(rows)).toEqual([["a1", "a2", "a3"]]);
+    });
+
+    it("keeps it where the agent's own reply only messaged a teammate", () => {
+      const asked: LayoutRow = { ...teammateStep("s1"), metadata: { custom: { entryLocators: [{ entryId: "s1", turnNo: 3 }] } } };
+      expect(ids([operator("u"), stamped("a1", 3), asked, card("t1", "incoming"), stamped("a2", 4)])).toEqual([["a1", "s1", "a2"]]);
+    });
+
+    it("splits at a second message the teammate sends after the first was answered, if its reply is a turn of its own", () => {
+      const rows = [operator("u"), stamped("a1", 3), card("t1", "outgoing"), card("t2", "incoming"), stamped("a2", 4), card("t3", "incoming"), stamped("a3", 5)];
+      expect(ids(rows)).toEqual([["a1", "a2"], ["a3"]]);
+    });
   });
 
   it("ends a turn at a row that is not part of the conversation, and a quiet row never starts one", () => {

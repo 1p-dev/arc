@@ -5,14 +5,15 @@
  *
  * A turn is a run of rows by one author: replies, the messages between agents they sent and received, and the rows
  * drawn as nothing. The operator's own row, a row that is not part of the conversation, and a reply of another author
- * (a failed attempt, an imported or scheduled reply, a voice line included) end it. Adjacency is the whole rule: the
- * turn number the transcript stamps on a reply is only a check (`continues`), so the live reply (no seq yet) and a
- * team-chat preview (no seq) fall in by position. The layout reads what the thread holds and dedupes nothing: a duplicated tail is a turn
+ * (a failed attempt, an imported or scheduled reply, a voice line included) end it. Adjacency is the rule: the turn
+ * number the transcript stamps on a reply is only a check (`continues`, `turn-stamp.ts`), so the live reply (no seq
+ * yet) and a team-chat preview (no seq) fall in by position. The layout reads what the thread holds and dedupes nothing: a duplicated tail is a turn
  * with one piece more, never a second stack of footers.
  */
 import { classifyRow, turnNumbersOf, type RowClass } from "./classify-row";
 import { MODE_RULES } from "./mode-rules";
 import { drawTurn, type DraftPiece } from "./turn-block";
+import { nextExchange, type Exchange } from "./turn-stamp";
 import { sumTurnFooter } from "./turn-footer";
 import type { LayoutContext, LayoutRow, RowPlan, ThreadBlock, ThreadLayout } from "./types";
 
@@ -33,18 +34,19 @@ function showBlock(row: LayoutRow, cls: RowClass): ThreadBlock {
   };
 }
 
-type Draft = { authorKey: string | null; pieces: DraftPiece[] };
+type Draft = { authorKey: string | null; pieces: DraftPiece[]; exchange: Exchange };
 
 /**
- * Whether a reply continues the turn: the same author and, where the transcript stamped the reply and the one right
- * before it, the same turn. The stamp is only a check on two replies with nothing between them (what the reply merge
- * joins by position): a message between agents wakes the agent, so the runtime may well number the reply to it as a
- * turn of its own, and a check across it would cut every exchange at its messages.
+ * Whether a reply continues the turn: the same author and, where the transcript stamped it and the turn's last reply,
+ * the same turn. The stamp is only a check, and not on the reply to a message the agent asked for (`turn-stamp.ts`):
+ * a message between agents between two replies does not let replies of different turns join, unless it is the answer
+ * to the agent's own. Adjacency decides everything else.
  */
 function continues(draft: Draft, row: LayoutRow, authorKey: string): boolean {
   if (draft.authorKey !== null && draft.authorKey !== authorKey) return false;
-  const before = draft.pieces[draft.pieces.length - 1];
-  if (before?.cls.kind !== "reply") return true;
+  if (draft.exchange === "answered") return true;
+  const before = [...draft.pieces].reverse().find((piece) => piece.cls.kind === "reply");
+  if (!before) return true;
   const was = turnNumbersOf(before.row);
   const now = turnNumbersOf(row);
   return was.length === 0 || now.length === 0 || now.some((turnNo) => was.includes(turnNo));
@@ -77,9 +79,10 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
       return;
     }
     if (cls.kind === "reply" && draft && !continues(draft, row, cls.authorKey)) close();
-    draft ??= { authorKey: null, pieces: [] };
+    draft ??= { authorKey: null, pieces: [], exchange: "none" };
     if (cls.kind === "reply") draft.authorKey ??= cls.authorKey;
     draft.pieces.push({ row, cls });
+    draft.exchange = nextExchange(draft.exchange, cls);
   });
   close();
   return { mode, blocks, plans };

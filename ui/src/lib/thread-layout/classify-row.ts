@@ -10,8 +10,8 @@ export type RowClass =
   | { kind: "user" }
   /** Anything else the thread draws on its own: ends a turn. */
   | { kind: "other" }
-  /** A message between agents. */
-  | { kind: "team"; agentIds: string[]; names: string[] }
+  /** A message between agents; `outgoing` is one the chat's own agent sent. */
+  | { kind: "team"; agentIds: string[]; names: string[]; outgoing: boolean }
   /** A row the thread draws as nothing. It sits inside a turn and never starts one. */
   | { kind: "quiet" }
   /** A reply of an agent. `teammateStep`: it only messaged a teammate, so its agent takes part in the exchange. */
@@ -54,7 +54,10 @@ function authorKeyOf(row: LayoutRow, ownAgentId: string | null | undefined): str
 
 export function classifyRow(row: LayoutRow, ownAgentId: string | null | undefined): RowClass {
   const team = classifyTeamChatRow(row);
-  if (team.kind === "card") return { kind: "team", agentIds: team.agentIds, names: team.names ?? [] };
+  if (team.kind === "card") {
+    const record = custom(row).teamChat as { direction?: unknown } | undefined;
+    return { kind: "team", agentIds: team.agentIds, names: team.names ?? [], outgoing: record?.direction === "outgoing" };
+  }
   if (team.kind === "quiet") return { kind: "quiet" };
   if (row.role === "user") return { kind: "user" };
   if (row.role !== "assistant") return { kind: "other" };
