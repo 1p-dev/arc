@@ -89,7 +89,7 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
           kind: kind as "task" | "decision",
           division: divisionParam.value,
           status: statusParam.value,
-          limit: (limit as number | undefined) ?? ARC_RECORDS_DEFAULT_LIMIT,
+          limit: limit ?? ARC_RECORDS_DEFAULT_LIMIT,
         },
         await live.records(),
       );
