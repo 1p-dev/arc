@@ -5,9 +5,9 @@
  * is set (`useChatTeamChatDisplay`).
  *
  * - `show`: every team-chat card, as it has always been drawn.
- * - `compact`: each run of consecutive team-chat rows folds into one quiet line
+ * - `compact`: the team-chat messages of one agent turn fold into one quiet line
  *   naming the agents and the count, which opens on a tap.
- * - `hide`: a run draws only a small marker with its count, which opens the
+ * - `hide`: a turn draws only a small marker with its count, which opens the
  *   same way.
  *
  * The vocabulary is the runtime's (`runtime/src/infra/team-chat-display.ts`),
@@ -15,8 +15,8 @@
  * `platform-tests/unit/team-chat-display-parity.test.ts`. The default is
  * `show`: nothing changes until the operator or an agent picks another mode.
  *
- * Pure: the thread feeds its messages in and reads the runs back
- * (`components/chat/TeamChatRuns.tsx`).
+ * Pure: the vocabulary and the row classes. What the thread draws from them is
+ * the layout's (`lib/thread-layout`, drawn by `components/chat/TeamChatRuns.tsx`).
  */
 import { isA2AAnnounceStepText, isA2AControlMessage } from "@/components/assistant-ui/thread/a2a-control";
 import { isA2aHostedSessionKey } from "@/lib/a2a-connections";
@@ -93,21 +93,21 @@ export function teamChatDisplayApplies(
 const TEAM_CHAT_TOOL_NAMES = new Set(["teammate", "teammate_send", "agent_chat", "sessions_send", "teammate_message"]);
 
 /**
- * What a thread row is to a run.
+ * What a thread row is to a turn (`lib/thread-layout`).
  *
- * - `card`: a message between agents. It joins a run and is counted. Either a
+ * - `card`: a message between agents. It joins a turn and is counted. Either a
  *   row with a first-class team-chat record, or an agent that is not one of
  *   this instance's own saying something into the chat (`remote_peer`
  *   provenance with an agent author): a coding harness's report to the chat
  *   that started it (`manager_respond`), a harness on a key, or an agent on a
  *   connected instance. A person's words (a remote human, a visitor) never are.
  * - `step`: the chat's own agent messaging a teammate and saying nothing else
- *   (only `teammate` calls, and thinking). It joins a run, uncounted: it is the
+ *   (only `teammate` calls, and thinking). It joins the turn, uncounted: it is the
  *   agent's half of the same exchange.
  * - `quiet`: a row the thread draws as nothing (a bare `NO_REPLY`, the old
- *   ping-pong nudge, a connected instance's notice). It sits inside a run
+ *   ping-pong nudge, a connected instance's notice). It sits inside a turn
  *   without ending it, and never starts one.
- * - `other`: anything else the operator sees. It ends the run.
+ * - `other`: anything else the operator sees.
  *
  * A row carrying only the older `interSession` provenance is left alone: that
  * path also carries task completions, restarts and other marker cards that are
@@ -185,76 +185,6 @@ export function classifyTeamChatRow(row: TeamChatRowInput): TeamChatRowClass {
     return { kind: "quiet", agentIds: [] };
   }
   return { kind: "other", agentIds: [] };
-}
-
-/** One run of consecutive team-chat rows, as its rows see it. */
-export type TeamChatRun = {
-  /** The first row's id: the run's identity, so a new card extends it. */
-  headId: string;
-  /** Every row inside the run, the head first. */
-  memberIds: string[];
-  /** How many team-chat cards it holds. */
-  count: number;
-  /** The agents taking part, the chat's own agent first. */
-  agentIds: string[];
-  /** The names of the agents taking part that are not this instance's own (a coding harness, a connected instance's agent). */
-  names: string[];
-};
-
-/**
- * The runs in a thread, keyed by each member row's id. A run needs at least
- * one card: the agent's own steps alone are not an exchange to fold.
- */
-export function buildTeamChatRuns(
-  rows: readonly TeamChatRowInput[],
-  ownAgentId?: string | null,
-): Map<string, TeamChatRun> {
-  const byRow = new Map<string, TeamChatRun>();
-  let open: { members: string[]; count: number; agents: string[]; names: string[] } | null = null;
-  const close = () => {
-    if (open && open.count > 0) {
-      const agents = [...new Set(open.agents)];
-      const ordered =
-        ownAgentId && agents.includes(ownAgentId)
-          ? [ownAgentId, ...agents.filter((id) => id !== ownAgentId)]
-          : agents;
-      const run: TeamChatRun = {
-        headId: open.members[0],
-        memberIds: open.members,
-        count: open.count,
-        agentIds: ordered,
-        names: [...new Set(open.names)],
-      };
-      for (const id of open.members) byRow.set(id, run);
-    }
-    open = null;
-  };
-  for (const row of rows) {
-    const { kind, agentIds, names } = classifyTeamChatRow(row);
-    if (kind === "other") {
-      close();
-      continue;
-    }
-    if (kind === "quiet") {
-      open?.members.push(row.id);
-      continue;
-    }
-    open ??= { members: [], count: 0, agents: [], names: [] };
-    open.members.push(row.id);
-    if (kind === "card") {
-      open.count += 1;
-      open.agents.push(...agentIds);
-      if (names?.length) {
-        // An outside agent speaks to the chat's own agent.
-        open.names.push(...names);
-        if (ownAgentId) open.agents.push(ownAgentId);
-      }
-    } else if (ownAgentId) {
-      open.agents.push(ownAgentId);
-    }
-  }
-  close();
-  return byRow;
 }
 
 /** Whether a thread holds any team-chat card at all (the menu offers the setting only then). */
