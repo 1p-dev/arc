@@ -17,7 +17,7 @@ export default {
     "./src/components/name-popup.tsx",
     "./src/components/warning-text.ts",
     "./src/components/panels/panel-controls-slot.tsx",
-    "./src/components/ui/{dialog,tooltip}.tsx",
+    "./src/components/ui/{dialog,tooltip,modal-portal-layer}.tsx",
   ],
   corePlugins: { preflight: false },
 } satisfies Config;

@@ -187,6 +187,22 @@ const boardPoint = (page) =>
   await page.waitForTimeout(150);
   const fullZoom1 = Number(await dialog.locator("[data-pan-zoom]").getAttribute("data-pan-zoom"));
   check("Full page opens over the window and its wheel zooms", fullBoard.width > 1200 && fullZoom1 > fullZoom0 + 0.15, { board: [fullBoard.width, fullBoard.height], note: `zoom ${Math.round(fullZoom0 * 100)}% -> ${Math.round(fullZoom1 * 100)}%` });
+  // The full page is drawn in <body>, outside the chart's own root, so it needs the same reset as the panel (a node is
+  // not a button with a border) and the stacking of the modal layer (over the panel, so the panel's zoom corner is not
+  // on top of it).
+  const fullLook = await page.evaluate(() => {
+    const full = document.querySelector("[data-org-chart-full-page]");
+    const node = full?.querySelector("[data-org-chart-node]");
+    const layer = full?.closest("[data-player-one-modal-layer]");
+    const corner = document.querySelector("[data-org-chart-panel] [data-pan-zoom-controls]")?.getBoundingClientRect();
+    const top = corner ? document.elementFromPoint(corner.x + corner.width / 2, corner.y + corner.height / 2) : null;
+    return {
+      nodeBorder: node ? getComputedStyle(node).borderTopWidth : "no node",
+      layerPosition: layer ? getComputedStyle(layer).position : "no layer",
+      underTheFullPage: Boolean(top && full?.contains(top)),
+    };
+  });
+  check("Full page is as styled as the panel and over it: no border on a node, a fixed layer, the panel's corner under it", fullLook.nodeBorder === "0px" && fullLook.layerPosition === "fixed" && fullLook.underTheFullPage, fullLook);
   await shot(page, "app-6-full-page.png");
   await page.getByRole("button", { name: "Close" }).click();
   await dialog.waitFor({ state: "detached" });
