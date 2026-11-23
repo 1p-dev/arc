@@ -290,11 +290,10 @@ describe("sessions.messages.open", () => {
       }),
       undefined,
     );
-    // The page then opens with no pin from this read, so the swallowed throw gets a line.
+    // The page then opens with no pin from this read, so the swallowed throw gets a line. It names the
+    // error's type, never its text, which can carry anything the failing read held.
     expect(mocks.warn).toHaveBeenCalledTimes(1);
-    expect(mocks.warn).toHaveBeenCalledWith(
-      "evt=chat-open-activity-unavailable session=agent:main:main error=catalog unavailable",
-    );
+    expect(mocks.warn).toHaveBeenCalledWith("evt=chat-open-activity-unavailable session=agent:main:main error=Error");
   });
 
   it("requires a live connection before doing snapshot work", async () => {
