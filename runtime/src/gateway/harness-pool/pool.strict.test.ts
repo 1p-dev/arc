@@ -746,6 +746,8 @@ describe("a harness session's account, on its session row", () => {
     expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
     expect(world.pinned).toEqual([{ sessionKey: SESSION, provider: "anthropic", profileId: "anthropic-b" }]);
 
+    // After a restart, the row's account has left the pool.
+    forgetStickyAccountsForTests();
     world.pinned = [];
     world.caller = { ...world.caller, accounts: { anthropic: "anthropic-gone" } };
     const pool = openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic" });

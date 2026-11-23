@@ -21,7 +21,10 @@ vi.mock("../session-utils.js", async (importOriginal) => ({
 }));
 
 const compactEmbeddedPiSession = vi.hoisted(() => vi.fn());
-vi.mock("../../agents/pi-embedded.js", () => ({ compactEmbeddedPiSession }));
+vi.mock("../../agents/pi-embedded.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/pi-embedded.js")>()),
+  compactEmbeddedPiSession,
+}));
 
 const { chatCompactHandlers } = await import("./chat-compact.js");
 
