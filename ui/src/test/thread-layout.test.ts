@@ -55,7 +55,7 @@ const harnessReport = (id: string): LayoutRow => ({
   role: "user",
   content: text("report"),
   metadata: {
-    custom: { remotePeer: { author: { kind: "agent", displayName: "agent:claude:acp:922e5e46-c93d-4921-86b3-7cef62769e45", peerId: "mcp:x" } } },
+    custom: { remotePeer: { author: { kind: "agent", displayName: "agent:claude:acp:922e5e46-c93d-4921-86b3-7cef62769e45", peerId: "mcp:agent:claude:acp:922e5e46-c93d-4921-86b3-7cef62769e45" } } },
   },
 });
 const noReply = (id: string): LayoutRow => ({ id, role: "assistant", content: text("NO_REPLY"), status: { type: "complete" } });
