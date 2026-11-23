@@ -18,6 +18,7 @@
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { harnessRunsOnPlan, routableHarnessRef } from "../../agents/harness-model.js";
 import { requireProtocolProxyModelSource } from "../../agents/protocol-proxy-model-source.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
@@ -160,30 +161,29 @@ export async function readHarnessEndpointModels(params: {
   });
   const own = harnessDefinitionOf(params.harness)?.endpoint?.surface;
   const onEndpoint = (candidate: HarnessModelCandidate) => byKey.get(`${candidate.provider}/${candidate.id}`);
-  const reachable = candidates.models.filter((candidate) => {
+  const reaches = (candidate: HarnessModelCandidate) => {
     const row = onEndpoint(candidate);
     return row !== undefined && (own === undefined || surfaceForModel(own, row) !== undefined);
-  });
+  };
+  const reachable = candidates.models.filter(reaches);
   const ready = params.ready ?? readyReader(params.harness, params.cfg);
   // The pin is the only candidate when there is one; otherwise the profile is fallen along at the start.
   let main = candidates.pinned
     ? reachable[0]
     : (reachable.find((candidate) => ready(candidate.provider)) ?? reachable[0]);
-  if (!main && !candidates.pinned && candidates.builtIn) {
-    // A harness's own built-in profile follows Arc's catalogue, which may list no model its accounts are served: a
-    // GitHub Copilot Free account is served GPT-4.1 alone (lane W's live check, 23 Nov 2026). It falls to the first
-    // model the endpoint serves its harness, which lists only what each account may use (a model that bills past an
-    // allowance only where the account allows it, `agents/providers/github-copilot-models.ts`), so the default works
-    // with no pin. A profile someone named holds to its own models.
-    const servedCandidates = served
-      .map(
-        (model): HarnessModelCandidate => ({ provider: model.provider ?? candidates.providers[0] ?? "", id: model.id }),
-      )
-      .filter((candidate) => {
-        const row = onEndpoint(candidate);
-        return row !== undefined && (own === undefined || surfaceForModel(own, row) !== undefined);
-      });
-    main = servedCandidates.find((candidate) => ready(candidate.provider)) ?? servedCandidates[0];
+  if (!main && !candidates.pinned && candidates.builtIn && harnessRunsOnPlan(params.harness)) {
+    // A harness's own built-in profile is its family's coding rows, which may hold no model its accounts are served: a
+    // GitHub Copilot Free account is served GPT-4.1 alone (lane W's live check, 23 Nov 2026). A harness on a plan falls
+    // to the first of its family's other rows, in the catalogue's order, that the endpoint serves it (it lists only what
+    // each account may use: a model that bills past an allowance only where the account allows it,
+    // `agents/providers/github-copilot-models.ts`) and that the one rule lets run by itself, so the default works with
+    // no pin. A per-token harness gets no model nobody chose (no silent spend), and a profile someone named holds to its
+    // own models.
+    const routable = routableHarnessRef();
+    const fallen = candidates.providers
+      .flatMap((provider) => curatedRowsForProvider(provider).map((row) => ({ provider, id: row.id })))
+      .filter((candidate) => reaches(candidate) && routable(`${candidate.provider}/${candidate.id}`));
+    main = fallen.find((candidate) => ready(candidate.provider)) ?? fallen[0];
   }
   const offWire = candidates.models.find(
     (candidate) => onEndpoint(candidate) !== undefined && !reachable.includes(candidate),

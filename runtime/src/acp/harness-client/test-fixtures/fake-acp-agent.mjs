@@ -26,7 +26,7 @@ const reportEnv = process.argv.includes("--report-env")
   : [];
 const promptedPath = `${logPath}.prompted`;
 // A session `#gone` dropped (as an adapter does when its session's CLI died), once per test, so the retry is answered;
-// `#gone-lost` drops it for good, so it cannot be resumed either.
+// `#gone-lost` drops it for good, so it cannot be resumed either; `#gone-always` answers every prompt so, keeping it.
 const gonePath = `${logPath}.gone`;
 const lostPath = `${logPath}.lost`;
 function wasLost(sessionId) {
@@ -102,6 +102,11 @@ async function prompt(id, params) {
   }
   if (text.includes("#crash")) {
     process.exit(3);
+  }
+  if (text.includes("#gone-always")) {
+    // An adapter that answers every prompt of the turn so, the one sent again after the session was opened again too.
+    send({ id, error: { code: -32002, message: "Resource not found" } });
+    return;
   }
   if (text.includes("#gone") && !fs.existsSync(gonePath)) {
     fs.writeFileSync(gonePath, params.sessionId);

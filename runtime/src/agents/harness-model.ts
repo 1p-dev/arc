@@ -148,7 +148,7 @@ export function harnessCatalogueModels(harness: string): string[] {
  * Whether the one rule lets a `<provider>/<id>` catalogue ref run by itself
  * for chat (routing/chat-row-routability.ts), read once for one decision.
  */
-function routableHarnessRef(): (ref: string) => boolean {
+export function routableHarnessRef(): (ref: string) => boolean {
   const judge = readChatRowJudge();
   return (ref) => {
     const slash = ref.indexOf("/");

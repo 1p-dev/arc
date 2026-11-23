@@ -223,6 +223,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
     // A session its adapter no longer holds is opened again once, and the turn sent again: resumed when it can be,
     // else a new session that says it starts fresh (`fresh-session.ts`), never a turn failing until the adapter ends.
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      // A mark left by an earlier attempt (a second try that failed as gone) is not this one's: it would read the next
+      // failure of any kind as the session gone.
+      session.takeGone();
       const fresh = session.takeStartedFresh();
       if (fresh) {
         yield freshSessionEvent(session.plan.definition.displayName);

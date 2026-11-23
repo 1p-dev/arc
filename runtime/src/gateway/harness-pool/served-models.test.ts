@@ -6,12 +6,28 @@ import { describe, expect, it, vi } from "vitest";
 // serve could not answer one turn.
 
 const route = vi.hoisted(() => ({ model: "anthropic/claude-opus-5-5" as string | undefined }));
+// Whether the harness runs on a plan, and the refs the one rule keeps out of chat.
+const rules = vi.hoisted(() => ({ onPlan: true, keptOut: new Set<string>() }));
 vi.mock("../../agents/harness-model.js", () => ({
   resolveHarnessRoute: () => (route.model ? { model: route.model, source: "rule" } : undefined),
+  harnessRunsOnPlan: () => rules.onPlan,
+  routableHarnessRef: () => (ref: string) => !rules.keptOut.has(ref),
 }));
 vi.mock("./providers.js", () => ({ readHarnessPoolProviders: () => ["anthropic"] }));
 
 const { readHarnessEndpointModels } = await import("./served-models.js");
+const { curatedRowsForProvider } = await import("../../catalog/curated-models.js");
+
+/** A Copilot harness on its built-in profile, whose models the endpoint serves none of. */
+const copilotBuiltIn = () => ({
+  profile: "copilot-cli",
+  builtIn: true as const,
+  models: [
+    { provider: "github-copilot", id: "claude-sonnet-5.5" },
+    { provider: "github-copilot", id: "gpt-6-sol" },
+  ],
+  providers: ["github-copilot"],
+});
 
 const listed =
   (...refs: string[]) =>
@@ -46,8 +62,8 @@ describe("the models a routed harness may name", () => {
     );
   });
 
-  // Lane W's live check on host.example.com, 23 Nov 2026: a GitHub Copilot Free account is served GPT-4.1 alone, which the
-  // catalogue's Copilot rows do not name, so an agent with no model of its own was refused. A harness's own built-in
+  // Lane W's live check on host.example.com, 23 Nov 2026: a GitHub Copilot Free account is served GPT-4.1 alone, which its
+  // harness's built-in profile (its family's coding rows) does not name, so an agent with no model of its own was refused. A harness's own built-in
   // profile falls to the first model the endpoint serves it; what the endpoint lists is only what each account may use.
   it("fall, on a harness's own built-in profile, to the first model the endpoint serves it when it serves none of the profile's", async () => {
     route.model = "anthropic/claude-opus-5-5";
@@ -96,20 +112,60 @@ describe("the models a routed harness may name", () => {
     const models = await readHarnessEndpointModels({
       harness: "copilot",
       listServed: listed("github-copilot/gpt-4.1"),
-      readCandidates: () => ({
-        profile: "copilot-cli",
-        builtIn: true,
-        models: [
-          { provider: "github-copilot", id: "claude-sonnet-5.5" },
-          { provider: "github-copilot", id: "gpt-6-sol" },
-        ],
-        providers: ["github-copilot"],
-      }),
+      readCandidates: copilotBuiltIn,
       ready: () => true,
     });
 
     expect(models.main).toBe("gpt-4.1");
     expect(models.served.map((model) => model.id)).toEqual(["gpt-4.1"]);
+  });
+
+  // Review of lane W, 23 Nov 2026: the fall took the first served id alphabetically, for any harness, past the rule.
+  it("fall in the catalogue's order, not the endpoint's or the alphabet's", async () => {
+    const rows = curatedRowsForProvider("github-copilot").map((row) => row.id);
+    expect(rows.indexOf("kimi-k3")).toBeLessThan(rows.indexOf("gpt-4.1"));
+    const models = await readHarnessEndpointModels({
+      harness: "copilot",
+      listServed: listed("github-copilot/gpt-4.1", "github-copilot/kimi-k3"),
+      readCandidates: copilotBuiltIn,
+      ready: () => true,
+    });
+
+    expect(models.main).toBe("kimi-k3");
+  });
+
+  it("never fall to a model the one rule keeps out of chat", async () => {
+    rules.keptOut = new Set(["github-copilot/kimi-k3"]);
+    try {
+      const models = await readHarnessEndpointModels({
+        harness: "copilot",
+        listServed: listed("github-copilot/gpt-4.1", "github-copilot/kimi-k3"),
+        readCandidates: copilotBuiltIn,
+        ready: () => true,
+      });
+
+      expect(models.main).toBe("gpt-4.1");
+    } finally {
+      rules.keptOut = new Set();
+    }
+  });
+
+  it("never fall for a harness that bills per token: it runs no model nobody chose", async () => {
+    const google = curatedRowsForProvider("google")[0]?.id ?? "";
+    const gemini = {
+      harness: "gemini",
+      listServed: async () => [{ model: { provider: "google", id: google, api: "google-generative-ai" } }],
+      readCandidates: () => ({ profile: "gemini-cli", builtIn: true as const, models: [], providers: ["google"] }),
+      ready: () => true,
+    };
+    rules.onPlan = false;
+    try {
+      expect((await readHarnessEndpointModels(gemini)).main).toBeUndefined();
+    } finally {
+      rules.onPlan = true;
+    }
+    // On a plan, the same profile falls to that model: the plan alone decides.
+    expect((await readHarnessEndpointModels(gemini)).main).toBe(google);
   });
 
   it("carry each model's context and output sizes as the endpoint serves it, for a harness that must be told them", async () => {

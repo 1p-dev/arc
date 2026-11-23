@@ -109,10 +109,20 @@ describe("a harness session's start", () => {
   });
 
   it("is refused when the endpoint does not serve its model, and says which wire cannot reach one off its family", async () => {
-    await expect(start(deps({ models: { served: [] } }))).rejects.toThrow(/does not serve/u);
+    await expect(start(deps({ models: { served: [] } }), { pinnedModel: "anthropic/claude-opus-5-5" })).rejects.toThrow(
+      /does not serve anthropic\/claude-opus-5-5/u,
+    );
     await expect(
       start(deps({ models: { served: [], offWire: "openai-codex/gpt-6.2-sol" } }), { agent: "gemini" }),
     ).rejects.toThrow(/Gemini CLI speaks a wire that can reach openai-codex\/gpt-6\.2-sol through no surface/u);
+  });
+
+  // Review of lane W, 23 Nov 2026: a harness that bills per token gets no model nobody chose (`served-models.ts`), so a
+  // session of it with no model is refused, saying to choose one.
+  it("is refused, saying to choose a model, when it has no model and the endpoint gives it none to start on", async () => {
+    await expect(start(deps({ models: { served: [] } }), { agent: "gemini" })).rejects.toThrow(
+      /serves none of the models it may start on.*Choose a model/su,
+    );
   });
 
   it("is refused when its backend cannot point it at Arc's endpoint, and reads no accounts", async () => {

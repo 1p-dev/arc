@@ -600,6 +600,24 @@ describe("Arc's ACP client as the arc backend", () => {
     expect(sent[0]?.text).toContain("harness-session-fresh");
   });
 
+  it("opens a session that fails as gone a second time no more, and reads the next turn's other failure as its own", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--strict-resume") });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:gone-again",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    await turn(handle, "hello");
+    const gone = await turn(handle, "#gone-always");
+    expect(gone.at(-1)).toMatchObject({ type: "error" });
+    expect(logged("session/resume")).toHaveLength(1);
+    // The second try's gone mark is not carried into the next turn: its failure is the turn's, and nothing opens again.
+    const next = await turn(handle, "#auth");
+    expect(next.at(-1)).toMatchObject({ type: "error", code: "ACP_TURN_FAILED" });
+    expect(logged("session/resume")).toHaveLength(1);
+  });
+
   it("sends any other failure on as the turn's, opening nothing again", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--strict-resume") });
     const handle = await ensureOpen({

@@ -220,10 +220,17 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
           why: `${named(harness)} speaks a wire that can reach ${models.offWire} through no surface of Arc's endpoint`,
           fix: "Give the agent a routing profile whose first model is one its harness's own surface serves.",
         }
-      : {
-          why: `Arc's endpoint does not serve ${params.pinnedModel ?? "its model"}`,
-          fix: "Choose another model or routing profile in the agent's settings.",
-        };
+      : params.pinnedModel
+        ? {
+            why: `Arc's endpoint does not serve ${params.pinnedModel}`,
+            fix: "Choose another model or routing profile in the agent's settings.",
+          }
+        : {
+            // No model was chosen and none may be chosen for it: a profile's models all unserved, or a harness that
+            // bills per token, which gets no model nobody chose (`served-models.ts`).
+            why: `Arc's endpoint serves none of the models it may start on`,
+            fix: "Choose a model or routing profile in the agent's settings.",
+          };
   }
   if (!routes) {
     return await unrouted(reason);
