@@ -284,3 +284,27 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
     },
   };
 }
+
+/**
+ * A note past its limit is kept, cut to the limit with "…" at its end, and
+ * its writer told: a refusal lost the only record of a decision (protocol
+ * test 5, 2026-11-16: a manager's 300-plus-character event about a split was
+ * refused, and nothing recorded the split). Entries have no field for the
+ * rest, so the warning says where detail belongs.
+ */
+function fitNote(note: string, kind: JournalKind): { note: string; warning: string | null } {
+  const max = kind === "event" ? JOURNAL_LIMITS.eventNoteChars : JOURNAL_LIMITS.noteChars;
+  if (note.length <= max) {
+    return { note, warning: null };
+  }
+  let cut = note.slice(0, max - 1);
+  // Never half of a character a surrogate pair spells.
+  const last = cut.charCodeAt(cut.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) {
+    cut = cut.slice(0, -1);
+  }
+  return {
+    note: `${cut.trimEnd()}…`,
+    warning: `The note was longer than ${max} characters${kind === "event" ? " for an event" : ""}, so it was written cut to fit, ending with "…". Keep a note to a line or two, and put the detail in a file whose path you name in files.`,
+  };
+}
