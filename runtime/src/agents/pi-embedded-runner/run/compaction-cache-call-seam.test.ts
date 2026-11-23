@@ -182,7 +182,7 @@ describe("runAttemptCompactionCacheCall", () => {
         turnTransport: options.turnTransport,
         signal: new AbortController().signal,
         runId: "run-1",
-        ...(options.sessionKey ? { sessionKey: options.sessionKey } : {}),
+        sessionKey: options.sessionKey,
         setCallInFlight: (inFlight) => flag.push(inFlight),
       });
     return { call, flag, streamFunction, inFlightDuringCall: () => inFlightDuringCall };

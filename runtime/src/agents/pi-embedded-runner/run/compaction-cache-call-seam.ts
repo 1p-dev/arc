@@ -116,8 +116,11 @@ export async function runAttemptCompactionCacheCall(params: {
   turnTransport?: CompactionCacheCallTransport;
   signal: AbortSignal;
   runId: string;
-  /** The session being compacted: the call's usage is recorded under it. */
-  sessionKey?: string;
+  /**
+   * The session being compacted: the call's usage is recorded under it. Required,
+   * though it may be undefined, so a caller cannot leave it out by accident.
+   */
+  sessionKey: string | undefined;
   /** Told true for the length of the call, so the attempt's own observers leave the one-off request alone. */
   setCallInFlight: (inFlight: boolean) => void;
 }): Promise<CompactionCacheCallCheckpoint | undefined> {

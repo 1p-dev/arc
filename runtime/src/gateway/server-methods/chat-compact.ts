@@ -40,8 +40,21 @@ const log = createSubsystemLogger("gateway/chat-compact");
 
 const PARAM_FIELDS = new Set(["sessionKey"]);
 
+/** What the answer says of an outcome: everything but the summary call's usage, which is for the log and usage.db. */
+type AnsweredOutcome =
+  | Exclude<SessionCompactionOutcome, { status: "compacted" }>
+  | Omit<Extract<SessionCompactionOutcome, { status: "compacted" }>, "usage">;
+
+function answeredOutcome(outcome: SessionCompactionOutcome): AnsweredOutcome {
+  if (outcome.status !== "compacted") {
+    return outcome;
+  }
+  const { usage: _usage, ...rest } = outcome;
+  return rest;
+}
+
 export type ChatCompactAnswer =
-  | ({ ok: true; key: string } & SessionCompactionOutcome)
+  | ({ ok: true; key: string } & AnsweredOutcome)
   | { ok: true; key: string; status: "started"; episodeId: string };
 
 /** The separate compactor for this session, as `/compact` calls it, from the session's own record. */
@@ -155,7 +168,7 @@ export const chatCompactHandlers: GatewayRequestHandlers = {
         },
         { ...deps, onStarted: (episodeId) => answer({ ok: true, key: canonicalKey, status: "started", episodeId }) },
       );
-      answer({ ok: true, key: canonicalKey, ...outcome });
+      answer({ ok: true, key: canonicalKey, ...answeredOutcome(outcome) });
     } catch (error) {
       log.warn(`evt=chat_compact_failed error=${error instanceof Error ? error.name : typeof error}`);
       if (!answered) {
