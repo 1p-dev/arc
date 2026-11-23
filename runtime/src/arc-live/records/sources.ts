@@ -8,8 +8,8 @@
  */
 
 import { realpathSync } from "node:fs";
-import type { KnownCredential } from "../../infra/exec-output-redaction.js";
 import type { AgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
+import type { KnownCredential } from "../../infra/exec-output-redaction.js";
 import type { RepositoryFacts } from "../../memory-providers/repository-facts.js";
 
 export type RecordsSources = {

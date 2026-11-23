@@ -21,8 +21,8 @@ import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js"
 import { defaultArcLiveDeps, type ArcLiveDeps } from "./deps.js";
 import { RECORD_KEEPER_SKILL } from "./divisions.js";
 import { readLatestEntries, readWaitingEntries } from "./journal-reads.js";
-import { buildArcTree } from "./tree.js";
 import { ARC_RECORDS_LIST_METHOD, createArcRecordsHandler } from "./records/handler.js";
+import { buildArcTree } from "./tree.js";
 import { buildWaitingItems } from "./waiting.js";
 
 export const ARC_LIVE_METHODS = { tree: "arc.tree", waiting: "arc.waiting" } as const;

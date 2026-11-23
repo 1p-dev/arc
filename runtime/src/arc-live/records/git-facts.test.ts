@@ -10,7 +10,10 @@ describe("remoteOwnerRepo: an origin to its owner and repo, never more", () => {
     [scpOrigin("example-org/private-repo.git"), { owner: "1p-dev", repo: "arc-arc" }],
     [`ssh://${scpOrigin("").slice(0, -1)}/example-org/private-repo.git`, { owner: "1p-dev", repo: "arc-arc" }],
     ["https://github.com/example-org/private-repo", { owner: "1p-dev", repo: "arc-arc" }],
-    [`https://${["user", PLANTED_USERINFO_PART].join(":")}@github.com/example-org/private-repo.git`, { owner: "1p-dev", repo: "arc-arc" }],
+    [
+      `https://${["user", PLANTED_USERINFO_PART].join(":")}@github.com/example-org/private-repo.git`,
+      { owner: "1p-dev", repo: "arc-arc" },
+    ],
     ["https://gitlab.com/group/sub/repo.git", { owner: "group/sub", repo: "repo" }],
     ["file:///srv/arc-arc", null],
     ["/srv/arc-arc", null],

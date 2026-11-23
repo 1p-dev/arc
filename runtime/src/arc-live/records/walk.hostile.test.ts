@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pinContainedDirectorySync } from "../../workspaces/pinned-fs.js";
-import { holdPinnedFolder } from "../../workspaces/pinned-tree.js";
 import type { TreeFolder } from "../../workspaces/pinned-tree-folders.js";
+import { holdPinnedFolder } from "../../workspaces/pinned-tree.js";
 import { ARC_ARC, DIVISION, makeCheckout, TASK_OPEN, tempDir, write } from "./records.test-helpers.js";
 import { findCheckout, RECORD_FILE_MAX_BYTES, type RecordFile, readCheckoutFacts, readRecordFiles } from "./walk.js";
 
@@ -131,7 +131,10 @@ describe("finding the checkout never goes through a link", () => {
       await hit?.folder.close();
       return hit && { path: hit.path, facts: hit.facts };
     });
-    expect(found).toEqual({ path: checkout, facts: { origin: { owner: "1p-dev", repo: "arc-arc" }, head: "a".repeat(40) } });
+    expect(found).toEqual({
+      path: checkout,
+      facts: { origin: { owner: "1p-dev", repo: "arc-arc" }, head: "a".repeat(40) },
+    });
   });
 
   it("does not take a checkout reached through a link", async () => {
