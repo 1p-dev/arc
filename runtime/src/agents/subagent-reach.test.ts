@@ -35,6 +35,21 @@ describe("resolveSubagentReach", () => {
     registerAgentRunContext("run-peer", { sessionKey: MAIN, inputProvenance: { kind: "remote_peer" } });
     expect(resolveSubagentReach({ sessionKey: MAIN, sandboxed: false, runId: "run-peer" })).toBe("children");
   });
+
+  // A harness agent's session of this installation is not a remote peer: the turn its report starts reaches the
+  // tree as a teammate's message does (23 Nov 2026, a reply from a harness on a paired computer).
+  it("a turn a harness agent's report started reaches every session below", () => {
+    registerAgentRunContext("run-peer", {
+      sessionKey: MAIN,
+      inputProvenance: {
+        kind: "remote_peer",
+        sourceChannel: "mcp",
+        remoteAuthor: { kind: "agent", displayName: "Hawk", peerId: "mcp:agent:hawk:acp:8c1d2e3f" },
+        origin: "operator",
+      },
+    });
+    expect(resolveSubagentReach({ sessionKey: MAIN, sandboxed: false, runId: "run-peer" })).toBe("descendants");
+  });
 });
 
 describe("a tool built without its run's facts", () => {

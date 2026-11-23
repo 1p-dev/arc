@@ -74,6 +74,57 @@ describe("input provenance", () => {
   });
 });
 
+/**
+ * A harness agent's session this installation runs, here or on a paired computer, reports to the session that
+ * started it through the attributed door (`chat-send-harness.ts`), so its message is `remote_peer` on the MCP
+ * channel, named by its own session key. It is one of this installation's own sessions, not a remote peer: on
+ * 23 Nov 2026 a reply from Hawk (Codex, on a paired computer) started a turn in main's chat whose `machines` update
+ * was refused as a remote peer's (`evt=machines-refused reason=remote-peer`).
+ */
+const harnessReport = (sessionKey: string) =>
+  ({
+    kind: "remote_peer",
+    sourceChannel: "mcp",
+    sourceTool: "player-one-mcp",
+    remoteAuthor: { kind: "agent", displayName: "Harness", peerId: `mcp:${sessionKey}` },
+    origin: "operator",
+  }) as const;
+const WREN_HERE = harnessReport("agent:wren:acp:3f0e9a52-5b7c-4d0e-9a51-1c2d3e4f5a6b");
+const HAWK_ON_A_PAIRED_COMPUTER = harnessReport("agent:hawk:acp:8c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f");
+
+describe("a harness agent's session of this installation is not a remote peer", () => {
+  it.each([
+    ["a harness agent here", WREN_HERE],
+    ["a harness agent on a paired computer", HAWK_ON_A_PAIRED_COMPUTER],
+    ["a report sent between turns, which carries no origin", { ...WREN_HERE, origin: undefined }],
+  ])("is not read as a remote peer: %s", (_name, provenance) => {
+    expect(isRemotePeerInputProvenance(provenance)).toBe(false);
+  });
+
+  it.each([
+    ["an instance over A2A", { ...REMOTE, remoteAuthor: { kind: "agent", displayName: "Ada", peerId: "peer-ada" } }],
+    [
+      "a harness calling in with an API key",
+      { ...WREN_HERE, remoteAuthor: { kind: "agent", displayName: "Claude Code", peerId: "mcp:ak_12345" } },
+    ],
+    [
+      "a share member",
+      { ...REMOTE, sourceChannel: "share", remoteAuthor: { kind: "agent", displayName: "S", peerId: "share:s1:p1" } },
+    ],
+    // Hostile: the session's peer id on any door but the harness door's names nobody of this installation.
+    ["a harness session's peer id on the A2A channel", { ...WREN_HERE, sourceChannel: "a2a" }],
+    ["a harness session's peer id with no channel", { ...WREN_HERE, sourceChannel: undefined }],
+    ["no author at all", { kind: "remote_peer", sourceChannel: "mcp" }],
+  ])("is still a remote peer: %s", (_name, provenance) => {
+    expect(isRemotePeerInputProvenance(provenance)).toBe(true);
+  });
+
+  it("still has no command in its words", () => {
+    expect(inputProvenanceAllowsCommands(WREN_HERE)).toBe(false);
+    expect(inputProvenanceAllowsCommands(HAWK_ON_A_PAIRED_COMPUTER)).toBe(false);
+  });
+});
+
 describe("whose text may be a command (#773)", () => {
   it("is nobody's on the far side of an instance or a harness key", () => {
     expect(inputProvenanceAllowsCommands(REMOTE)).toBe(false);
