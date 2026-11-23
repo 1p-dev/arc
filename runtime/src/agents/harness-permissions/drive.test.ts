@@ -22,6 +22,7 @@ vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
 }));
 
 const { harnessTargetRefusal } = await import("./drive.js");
+const { turnProvenanceStamp } = await import("../../sessions/message-origin.js");
 
 const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
 const SENDER = "agent:main:main";
@@ -35,10 +36,10 @@ afterEach(() => {
   resetRunTurnOriginsForTest();
 });
 
-describe("a message to a coding harness", () => {
-  it("goes ahead from the operator's own turn", () => {
+describe("a message to a coding harness", async () => {
+  it("goes ahead from the operator's own turn", async () => {
     expect(
-      harnessTargetRefusal({
+      await harnessTargetRefusal({
         cfg,
         targetSessionKey: HARNESS,
         sender: { sessionKey: SENDER, sandboxed: false, origin: operator },
@@ -46,13 +47,13 @@ describe("a message to a coding harness", () => {
     ).toBeUndefined();
   });
 
-  it("is refused from a sandboxed session, as the sender states it or as its agent is", () => {
-    const stated = harnessTargetRefusal({
+  it("is refused from a sandboxed session, as the sender states it or as its agent is", async () => {
+    const stated = await harnessTargetRefusal({
       cfg,
       targetSessionKey: HARNESS,
       sender: { sessionKey: SENDER, sandboxed: true, origin: operator },
     });
-    const byAgent = harnessTargetRefusal({
+    const byAgent = await harnessTargetRefusal({
       cfg,
       targetSessionKey: HARNESS,
       sender: { sessionKey: "agent:support:main", sandboxed: false, origin: operator },
@@ -68,8 +69,8 @@ describe("a message to a coding harness", () => {
     ["an app's turn", { origin: "api" as const, passedOn: false }],
     ["a scheduled job's turn", { origin: "cron" as const, passedOn: true }],
     ["a turn nothing stamped", { passedOn: true }],
-  ])("is refused from %s", (_name, origin) => {
-    const refusal = harnessTargetRefusal({
+  ])("is refused from %s", async (_name, origin) => {
+    const refusal = await harnessTargetRefusal({
       cfg,
       targetSessionKey: HARNESS,
       sender: { sessionKey: SENDER, sandboxed: false, origin },
@@ -77,10 +78,10 @@ describe("a message to a coding harness", () => {
     expect(refusal).toContain("only a turn from inside this installation");
   });
 
-  it("is refused from a chat someone outside started, even in the operator's own turn", () => {
+  it("is refused from a chat someone outside started, even in the operator's own turn", async () => {
     const hostedChat = "agent:main:a2a:hosted-1";
     hosted.chats.add(hostedChat);
-    const refusal = harnessTargetRefusal({
+    const refusal = await harnessTargetRefusal({
       cfg,
       targetSessionKey: HARNESS,
       sender: { sessionKey: hostedChat, sandboxed: false, origin: operator },
@@ -88,13 +89,60 @@ describe("a message to a coding harness", () => {
     expect(refusal).toContain("may not message a coding harness");
   });
 
-  it("is left to the other checks when the target is no harness", () => {
+  it("is left to the other checks when the target is no harness", async () => {
     expect(
-      harnessTargetRefusal({
+      await harnessTargetRefusal({
         cfg,
         targetSessionKey: "agent:worker:subagent:w-1",
         sender: { sessionKey: SENDER, sandboxed: true, origin: { passedOn: true } },
       }),
     ).toBeUndefined();
+  });
+});
+
+// Case 3 of 23 Nov 2026: four sends to a Wren session answered "accepted" and none was delivered, because the door that
+// delivers a harness's prompt refused them later. The send now asks the delivery's rules on the delivery's facts.
+describe("a send the delivery would refuse is refused at the send, never accepted", () => {
+  const scheduledDeps = (mayStart: boolean) => ({
+    readJob: vi.fn(async () => undefined),
+    mayStartHarness: vi.fn(async () => mayStart),
+    isSessionSandboxed: vi.fn(async () => false),
+  });
+  const send = (origin: Parameters<typeof harnessTargetRefusal>[0]["sender"]["origin"], targetOrigin?: "cron", mayStart = true) =>
+    harnessTargetRefusal(
+      { cfg, targetSessionKey: HARNESS, sender: { sessionKey: SENDER, sandboxed: false, origin } },
+      { readTargetOrigin: () => targetOrigin, scheduled: scheduledDeps(mayStart) },
+    );
+
+  it("refuses an operator's send to a harness whose session a scheduled job's turn started", async () => {
+    expect(await send(operator, "cron")).toContain("Nothing was sent.");
+  });
+
+  it("refuses a send carrying a scheduled job that is gone and carries no maker stamp", async () => {
+    expect(await send({ ...operator, scheduledJobs: ["timer-gone"] })).toContain(
+      "could not be found to say who made it",
+    );
+  });
+
+  it("refuses a send carrying a job whose maker could not start the harness", async () => {
+    const origin = {
+      ...operator,
+      scheduledJobs: ["timer-1"],
+      scheduledJobMakers: { "timer-1": { makerSessionKey: "agent:helper:main", timer: true } },
+    };
+    expect(await send(origin, undefined, false)).toContain("do not include coding harnesses");
+  });
+
+  // Cases 1 and 4: a timer set in the operator's turn, its callback's send, and a send one hop further on.
+  it("takes a send from a fired timer's chain whose maker could start the harness, after the timer is gone", async () => {
+    const callbackTurn = {
+      ...operator,
+      scheduledJobs: ["timer-1"],
+      scheduledJobMakers: { "timer-1": { makerSessionKey: SENDER, timer: true } },
+    };
+    expect(await send(callbackTurn)).toBeUndefined();
+    const stamp = turnProvenanceStamp(callbackTurn);
+    const nextHop = { origin: stamp.origin, passedOn: true, scheduledJobs: stamp.scheduledJobs, scheduledJobMakers: stamp.scheduledJobMakers };
+    expect(await send(nextHop)).toBeUndefined();
   });
 });

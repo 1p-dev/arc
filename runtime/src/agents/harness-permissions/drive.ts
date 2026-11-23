@@ -31,15 +31,32 @@
  * - a turn that may not reach the operator's paired devices
  *   (`tools/policy/operator-devices.ts`: a hosted chat, an agent that is not
  *   local) does not message one either, so a harness on a paired computer is
- *   never driven by work it could not have started there.
+ *   never driven by work it could not have started there;
+ * - A SEND THE DELIVERY WOULD REFUSE IS REFUSED AT THE SEND. The door that
+ *   delivers the prompt asks the floor and the scheduled-job rule again, on
+ *   the turn as the harness will read it: the message's stamp, under the
+ *   harness session's own recorded origin, with the scheduled jobs the
+ *   sending turn carries. A refusal there was a failed run nobody read, after
+ *   the send had answered `accepted` (23 Nov 2026: four messages to a Wren
+ *   session, each accepted, none delivered). So the send asks the same two
+ *   rules on the same facts first, and the sender is told.
  */
 
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey } from "../../routing/session-key.js";
-import { isInsideOrigin, type MessageOrigin, type TurnOrigin } from "../../sessions/message-origin.js";
+import {
+  isInsideOrigin,
+  type MessageOrigin,
+  moreOutsideOrigin,
+  originStamp,
+  type TurnOrigin,
+  turnProvenanceStamp,
+} from "../../sessions/message-origin.js";
+import { readSessionOrigin } from "../../sessions/session-origin.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { describeOperatorDeviceDenial, resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
+import { type ScheduledMakerDeps, scheduledHarnessTurnRefusal } from "./scheduled.js";
 
 const log = createSubsystemLogger("acp");
 
@@ -71,12 +88,35 @@ export type HarnessTargetSender = {
   origin: TurnOrigin;
 };
 
+/** What the send-time rule reads beyond the sender, given so a test can state it. */
+export type HarnessTargetDeps = {
+  /** The origin the harness session was started with, which every turn it takes inherits when it is not the operator's. */
+  readTargetOrigin: (sessionKey: string) => MessageOrigin | undefined;
+  scheduled?: ScheduledMakerDeps;
+};
+
+const defaultHarnessTargetDeps: HarnessTargetDeps = {
+  readTargetOrigin: (sessionKey) => {
+    try {
+      return readSessionOrigin(sessionKey);
+    } catch {
+      // Unreadable: the delivery reads the turn as unstamped, so the send is refused as it would be.
+      return undefined;
+    }
+  },
+};
+
+const NOTHING_SENT = " Nothing was sent.";
+
 /** Why this sender may not message this harness session, or undefined when it may (or the target is no harness). */
-export function harnessTargetRefusal(params: {
-  cfg: PlayerOneConfig;
-  targetSessionKey: string;
-  sender: HarnessTargetSender;
-}): string | undefined {
+export async function harnessTargetRefusal(
+  params: {
+    cfg: PlayerOneConfig;
+    targetSessionKey: string;
+    sender: HarnessTargetSender;
+  },
+  deps: HarnessTargetDeps = defaultHarnessTargetDeps,
+): Promise<string | undefined> {
   if (!isAcpSessionKey(params.targetSessionKey)) {
     return undefined;
   }
@@ -93,5 +133,27 @@ export function harnessTargetRefusal(params: {
   if (denial) {
     return `This session may not message a coding harness, because ${describeOperatorDeviceDenial(denial)}. Nothing was sent.`;
   }
-  return undefined;
+  // The turn the delivering door will read (`agents/turn-origin.ts`): the message's stamp, under the harness
+  // session's own origin when that is not the operator's, with the jobs the sending turn carries.
+  const stamp = turnProvenanceStamp(sender.origin);
+  const deliveredTurn: TurnOrigin = {
+    ...originStamp(moreOutsideOrigin(sender.origin.origin, deps.readTargetOrigin(params.targetSessionKey))),
+    passedOn: true,
+    ...(stamp.scheduledJobs ? { scheduledJobs: stamp.scheduledJobs } : {}),
+    ...(stamp.scheduledJobMakers ? { scheduledJobMakers: stamp.scheduledJobMakers } : {}),
+  };
+  const outside = harnessTurnOutsideRefusal(params.targetSessionKey, deliveredTurn);
+  if (outside) {
+    return outside + NOTHING_SENT;
+  }
+  const scheduled = await scheduledHarnessTurnRefusal(
+    {
+      sessionKey: params.targetSessionKey,
+      origin: deliveredTurn,
+      inputProvenance: { kind: "inter_session", sourceSessionKey: sender.sessionKey, sourceTool: "teammate", ...stamp },
+      cfg: params.cfg,
+    },
+    deps.scheduled,
+  );
+  return scheduled ? scheduled + NOTHING_SENT : undefined;
 }

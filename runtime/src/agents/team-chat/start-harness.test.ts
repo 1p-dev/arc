@@ -313,7 +313,7 @@ describe("a harness start on the teammate chain (security review of lane J, M2)"
     expect(fresh.spawned[0]?.ctx.teamChatChain).toMatchObject({ hop: 1 });
   });
 
-  it("leaves a turn a harness's manager_respond woke unable to message that harness back, which bounds that loop", () => {
+  it("leaves a turn a harness's manager_respond woke unable to message that harness back, which bounds that loop", async () => {
     // `manager_respond` reaches its starter as a peer's input with no stamp of its own (`chat-send-harness.ts`), so the
     // turn it wakes is outside, and an outside turn messages no harness: that origin rule, not the chain, ends it.
     for (const fromAnotherSession of [false, true]) {
@@ -323,7 +323,7 @@ describe("a harness start on the teammate chain (security review of lane J, M2)"
         entry: { provenanceKind: "remote_peer" },
       });
       expect(
-        harnessTargetRefusal({
+        await harnessTargetRefusal({
           cfg: {},
           targetSessionKey: HARNESS_KEY,
           sender: { sessionKey: MANAGER, sandboxed: false, origin },

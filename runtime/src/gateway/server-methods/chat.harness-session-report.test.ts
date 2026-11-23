@@ -326,7 +326,7 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
     expect(result.isError, JSON.stringify(result)).toBeUndefined();
     const run = doubles.agentCommand.mock.calls[0]?.[0] as Parameters<typeof readTurnOrigin>[0];
     const starterTurn = readTurnOrigin({ ...run, sessionKey: STARTER });
-    const refusal = harnessTargetRefusal({
+    const refusal = await harnessTargetRefusal({
       cfg: loadConfig(),
       targetSessionKey: HARNESS,
       sender: { sessionKey: STARTER, sandboxed: false, origin: starterTurn },
