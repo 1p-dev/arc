@@ -9576,6 +9576,30 @@ describe("useChatSync keeps the chat's model settings live", () => {
     await waitFor(() => expect(result.current.modelOverride).toBeNull(), RE_READ_WAIT);
   });
 
+  it("drops the re-read when the chat is switched before it runs", async () => {
+    const gateway = new MockGatewayClient();
+    const chatA = "agent:test:aa:re-read-then-switch-a";
+    const chatB = "agent:test:aa:re-read-then-switch-b";
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED };
+    const { result, rerender } = renderHook(
+      ({ sessionKey }: { sessionKey: string }) => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway), initialProps: { sessionKey: chatA } },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    await reloadWithoutSettings(gateway, chatA, result, "fails");
+    gateway.activitySupported = true;
+
+    const beforeSwitch = gateway.request.mock.calls.length;
+    rerender({ sessionKey: chatB });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    const readsOfA = gateway.request.mock.calls
+      .slice(beforeSwitch)
+      .filter(([method, params]) => method === "chat.activity" && (params as { sessionKey?: string })?.sessionKey === chatA);
+    expect(readsOfA).toHaveLength(0);
+  });
+
   it("re-reads an inherited level when a route or an effort default changes (model-choice revision)", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:effort-default-moved";
