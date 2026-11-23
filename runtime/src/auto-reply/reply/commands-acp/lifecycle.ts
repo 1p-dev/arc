@@ -1,8 +1,7 @@
 import { withHarnessTurnOrigin } from "../../../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../../../acp/control-plane/manager.js";
 import { resolveAcpSessionResolutionError } from "../../../acp/control-plane/manager.utils.js";
-import { harnessTargetRefusal, resolveAcpDispatchPolicyError } from "../../../agents/harness-permissions/index.js";
-import { readTurnOrigin } from "../../../agents/turn-origin.js";
+import { resolveAcpDispatchPolicyError } from "../../../agents/harness-permissions/index.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
 import { getSessionBindingService } from "../../../infra/outbound/session-binding-service.js";
 import type { CommandHandlerResult, HandleCommandsParams } from "../commands-types.js";
@@ -105,39 +104,12 @@ export async function handleAcpCancelAction(
   });
 }
 
-/**
- * Why the turn that sent this steer may not drive the harness, or undefined when it may: the check a message to a
- * harness meets at the send (`agents/harness-permissions/drive.ts`, `harnessTargetRefusal`), which asks the floor
- * (`harnessTurnOutsideRefusal`) and the scheduled-job rule on the turn as the harness will read it, the harness
- * session's own recorded origin and jobs included. The sender's origin is read as `dispatch-acp.ts` reads a message's.
- */
-async function acpSteerRefusal(command: HandleCommandsParams, targetSessionKey: string): Promise<string | undefined> {
-  const origin = readTurnOrigin({
-    sessionKey: command.sessionKey,
-    inputProvenance: command.ctx.InputProvenance,
-    senderIsOwner: command.command.senderIsOwner,
-    ownerAuthoritySource: command.command.ownerAuthoritySource,
-    messageChannel: command.ctx.OriginatingChannel ?? command.ctx.Surface ?? command.ctx.Provider,
-  });
-  return await harnessTargetRefusal({
-    cfg: command.cfg,
-    targetSessionKey,
-    // Whether the sending session is sandboxed is read inside, from its key.
-    sender: { sessionKey: command.sessionKey, sandboxed: false, origin },
-  });
-}
-
 async function runAcpSteer(params: {
-  command: HandleCommandsParams;
   cfg: PlayerOneConfig;
   sessionKey: string;
   instruction: string;
   requestId: string;
-}): Promise<{ refused: string } | { output: string }> {
-  const refused = await acpSteerRefusal(params.command, params.sessionKey);
-  if (refused) {
-    return { refused };
-  }
+}): Promise<string> {
   const acpManager = getAcpSessionManager();
   let output = "";
 
@@ -170,7 +142,7 @@ async function runAcpSteer(params: {
       { passedOn: true },
     ),
   );
-  return { output: output.trim() };
+  return output.trim();
 }
 
 export async function handleAcpSteerAction(
@@ -214,7 +186,6 @@ export async function handleAcpSteerAction(
   return await withAcpCommandErrorBoundary({
     run: async () =>
       await runAcpSteer({
-        command: params,
         cfg: params.cfg,
         sessionKey: target.sessionKey,
         instruction: parsed.value.instruction,
@@ -222,11 +193,7 @@ export async function handleAcpSteerAction(
       }),
     fallbackCode: "ACP_TURN_FAILED",
     fallbackMessage: "ACP steer failed before completion.",
-    onSuccess: (steered) => {
-      if ("refused" in steered) {
-        return stopWithText(`⚠️ ${steered.refused}`);
-      }
-      const steerOutput = steered.output;
+    onSuccess: (steerOutput) => {
       if (!steerOutput) {
         return stopWithText(`✅ ACP steer sent to ${target.sessionKey}.`);
       }

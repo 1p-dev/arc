@@ -336,6 +336,7 @@ function mockBoundThreadSession(options?: {
   identity?: AcpSessionIdentity;
 }) {
   const sessionKey = options?.sessionKey ?? defaultAcpSessionKey;
+  mockSessionsResolveByKey();
   hoisted.sessionBindingResolveByConversationMock.mockReturnValue(createBoundThreadSession(sessionKey));
   hoisted.readAcpSessionEntryMock.mockReturnValue(
     createAcpSessionEntry({
@@ -467,13 +468,18 @@ function harnessWasActedOn(): boolean {
   ].some((spy) => spy.mock.calls.length > 0);
 }
 
-function mockHarnessTarget() {
+/** A session named by key resolves to that key, as the gateway's `sessions.resolve` does for one that exists. */
+function mockSessionsResolveByKey() {
   hoisted.callGatewayMock.mockImplementation(async (request: { method?: string; params?: { key?: string } }) => {
     if (request.method === "sessions.resolve") {
-      return { key: request.params?.key ?? HARNESS_KEY };
+      return request.params?.key ? { key: request.params.key } : null;
     }
     return { ok: true };
   });
+}
+
+function mockHarnessTarget() {
+  mockSessionsResolveByKey();
   hoisted.readAcpSessionEntryMock.mockReturnValue(createAcpSessionEntry({ sessionKey: HARNESS_KEY }));
 }
 
@@ -755,9 +761,17 @@ describe("/acp command", () => {
     expect(hoisted.callGatewayMock).not.toHaveBeenCalledWith(expect.objectContaining({ method: "sessions.patch" }));
   });
 
-  it("cancels the ACP session bound to the current thread", async () => {
+  // A thread bound to a harness is a messaging channel's: its /acp actions are refused like any other's.
+  it("refuses to cancel the ACP session bound to the current thread", async () => {
     mockBoundThreadSession({ state: "running" });
     const result = await runThreadAcpCommand("/acp cancel", baseCfg);
+    expect(result?.reply?.text).toContain("operator.admin");
+    expect(hoisted.cancelMock).not.toHaveBeenCalled();
+  });
+
+  it("cancels the ACP session the operator names", async () => {
+    mockBoundThreadSession({ state: "running" });
+    const result = await handleAcpCommand(createOperatorParams(`/acp cancel ${defaultAcpSessionKey}`), true);
     expect(result?.reply?.text).toContain(`Cancel requested for ACP session ${defaultAcpSessionKey}`);
     expect(hoisted.cancelMock).toHaveBeenCalledWith({
       cfg: baseCfg,
@@ -1068,11 +1082,11 @@ describe("/acp command", () => {
     });
   });
 
-  it("closes an ACP session, unbinds thread targets, and clears metadata", async () => {
+  it("closes an ACP session the operator names, unbinds thread targets, and clears metadata", async () => {
     mockBoundThreadSession();
     hoisted.sessionBindingUnbindMock.mockResolvedValue([createBoundThreadSession() as SessionBindingRecord]);
 
-    const result = await runThreadAcpCommand("/acp close", baseCfg);
+    const result = await handleAcpCommand(createOperatorParams(`/acp close ${defaultAcpSessionKey}`), true);
 
     expect(hoisted.closeMock).toHaveBeenCalledTimes(1);
     expect(hoisted.sessionBindingUnbindMock).toHaveBeenCalledWith(
@@ -1116,7 +1130,7 @@ describe("/acp command", () => {
     expect(result?.reply?.text).toContain(`thread:${defaultThreadId}`);
   });
 
-  it("shows ACP status for the thread-bound ACP session", async () => {
+  it("shows ACP status for the ACP session the operator names", async () => {
     mockBoundThreadSession({
       identity: {
         state: "resolved",
@@ -1126,7 +1140,7 @@ describe("/acp command", () => {
         lastUpdatedAt: Date.now(),
       },
     });
-    const result = await runThreadAcpCommand("/acp status", baseCfg);
+    const result = await handleAcpCommand(createOperatorParams(`/acp status ${defaultAcpSessionKey}`), true);
 
     expect(result?.reply?.text).toContain("ACP status:");
     expect(result?.reply?.text).toContain(`session: ${defaultAcpSessionKey}`);
@@ -1138,7 +1152,7 @@ describe("/acp command", () => {
 
   it("updates ACP runtime mode via /acp set-mode", async () => {
     mockBoundThreadSession();
-    const result = await runThreadAcpCommand("/acp set-mode plan", baseCfg);
+    const result = await handleAcpCommand(createOperatorParams(`/acp set-mode plan ${defaultAcpSessionKey}`), true);
 
     expect(hoisted.setModeMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1212,7 +1226,10 @@ describe("/acp command", () => {
   it("updates ACP config options and keeps cwd local when using /acp set", async () => {
     mockBoundThreadSession();
 
-    const setModel = await runThreadAcpCommand("/acp set model gpt-5.4", baseCfg);
+    const setModel = await handleAcpCommand(
+      createOperatorParams(`/acp set model gpt-5.4 ${defaultAcpSessionKey}`),
+      true,
+    );
     expect(hoisted.setConfigOptionMock).toHaveBeenCalledWith(
       expect.objectContaining({
         key: "model",
@@ -1222,7 +1239,10 @@ describe("/acp command", () => {
     expect(setModel?.reply?.text).toContain("Updated ACP config option");
 
     hoisted.setConfigOptionMock.mockClear();
-    const setCwd = await runThreadAcpCommand("/acp set cwd /tmp/worktree", baseCfg);
+    const setCwd = await handleAcpCommand(
+      createOperatorParams(`/acp set cwd /tmp/worktree ${defaultAcpSessionKey}`),
+      true,
+    );
     expect(hoisted.setConfigOptionMock).not.toHaveBeenCalled();
     expect(setCwd?.reply?.text).toContain("Updated ACP cwd");
   });
@@ -1230,7 +1250,7 @@ describe("/acp command", () => {
   it("rejects non-absolute cwd values via ACP runtime option validation", async () => {
     mockBoundThreadSession();
 
-    const result = await runThreadAcpCommand("/acp cwd relative/path", baseCfg);
+    const result = await handleAcpCommand(createOperatorParams(`/acp cwd relative/path ${defaultAcpSessionKey}`), true);
 
     expect(result?.reply?.text).toContain("ACP error (ACP_INVALID_RUNTIME_OPTION)");
     expect(result?.reply?.text).toContain("absolute path");
@@ -1239,7 +1259,7 @@ describe("/acp command", () => {
   it("rejects invalid timeout values before backend config writes", async () => {
     mockBoundThreadSession();
 
-    const result = await runThreadAcpCommand("/acp timeout 10s", baseCfg);
+    const result = await handleAcpCommand(createOperatorParams(`/acp timeout 10s ${defaultAcpSessionKey}`), true);
 
     expect(result?.reply?.text).toContain("ACP error (ACP_INVALID_RUNTIME_OPTION)");
     expect(hoisted.setConfigOptionMock).not.toHaveBeenCalled();
