@@ -109,6 +109,23 @@ describe("chat history policy", () => {
     ]);
   });
 
+  // A coding harness's reply rows say how many model calls they stand for (none, but for the turn's last row), which the
+  // chat needs to count a reply's calls; its turn usage is kept as counts alone, and only on an assistant row.
+  test("keeps a harness row's call count and its turn usage as counts, and nothing else of either", () => {
+    const turn = { calls: 3, input: 500, output: 70, cacheRead: 9_000, cacheWrite: 0, costUsd: 0.2 };
+    const [none, last, forged, onUser] = sanitizeChatHistoryMessages([
+      { role: "assistant", content: "a", usage: { input: 0, output: 0, calls: 0, ignored: 9 } },
+      { role: "assistant", content: "b", usage: { input: 0, calls: 0 }, harnessTurnUsage: { ...turn, extra: "x" } },
+      { role: "assistant", content: "c", harnessTurnUsage: { ...turn, input: "many" } },
+      { role: "user", content: "d", harnessTurnUsage: turn },
+    ]) as Array<Record<string, unknown>>;
+
+    expect(none?.usage).toEqual({ input: 0, output: 0, calls: 0 });
+    expect(last?.harnessTurnUsage).toEqual(turn);
+    expect(forged).not.toHaveProperty("harnessTurnUsage");
+    expect(onUser).not.toHaveProperty("harnessTurnUsage");
+  });
+
   test("bounds content and retains only safe assistant accounting metadata", () => {
     const longText = "x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS + 1);
     const [message] = sanitizeChatHistoryMessages([

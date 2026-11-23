@@ -46,6 +46,13 @@ export const COPILOT_REQUEST_HEADERS: Readonly<Record<string, string>> = Object.
  */
 export const COPILOT_MODELS_METADATA_KEY = "copilotModels";
 
+/**
+ * Arc's GitHub OAuth App ("Arc", registered under the 1p-dev organisation on 22 Nov 2026: device flow on, user access
+ * tokens that expire, no client secret), whose sign-in "Sign in with GitHub" runs (`github-copilot-device-flow.ts`).
+ * A client id is public: it names the app on GitHub's consent page and in the device flow, and proves nothing.
+ */
+export const COPILOT_OAUTH_CLIENT_ID = "Ov23liQmJkaAQb8Npr01";
+
 /** Where a person makes the token: a fine-grained token with the "Copilot Requests" permission. */
 export const COPILOT_TOKEN_PAGE_URL = "https://github.com/settings/personal-access-tokens/new";
 
@@ -62,6 +69,9 @@ export type CopilotAccount = {
   paidExtra: boolean;
   /** GitHub's name for its plan (`free_limited_copilot`, ...), for messages only. */
   sku?: string;
+  /** The GitHub account's login and numeric id, naming the account a sign-in is for. */
+  login?: string;
+  userId?: string;
 };
 
 /**
@@ -113,8 +123,22 @@ export function parseCopilotAccount(raw: unknown): CopilotAccount | undefined {
     return undefined;
   }
   const paidExtra = drawsPaidExtra(body.quota_snapshots);
-  const sku = typeof body.access_type_sku === "string" ? body.access_type_sku : undefined;
-  return { apiBaseUrl, chatEnabled: body.chat_enabled === true, paidExtra, ...(sku ? { sku } : {}) };
+  // Stored as the account's plan and shown on its card, so only a name in GitHub's own shape is taken
+  // (`free_limited_copilot`, `copilot_for_business_seat`, ...).
+  const sku =
+    typeof body.access_type_sku === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(body.access_type_sku)
+      ? body.access_type_sku
+      : undefined;
+  const login = typeof body.login === "string" && /^[A-Za-z0-9-]{1,39}$/u.test(body.login) ? body.login : undefined;
+  const userId = typeof body.id === "number" && Number.isSafeInteger(body.id) ? String(body.id) : undefined;
+  return {
+    apiBaseUrl,
+    chatEnabled: body.chat_enabled === true,
+    paidExtra,
+    ...(sku ? { sku } : {}),
+    ...(login ? { login } : {}),
+    ...(userId ? { userId } : {}),
+  };
 }
 
 export type CopilotAccountRead =
@@ -136,6 +160,16 @@ export function isHeaderSafeToken(token: string): boolean {
  * an error's message, which a runtime may fill with the request's headers. A redirect is not followed, so the token
  * goes to `api.github.com` alone.
  */
+/**
+ * What Arc sends with GitHub's account read on every path that makes one (the connect check, the host read before a
+ * dispatch, the usage read): the token as the bearer, and the Copilot SDK's integration, Arc's own identity to
+ * Copilot, never an editor's (security review of lane O3, finding 4). Probed 22 Nov 2026: GitHub answers it alike with
+ * or without the integration header and with no API version, quota snapshots and their `percent_remaining` included.
+ */
+export function copilotAccountReadHeaders(token: string): Record<string, string> {
+  return { Authorization: `Bearer ${token}`, Accept: "application/json", ...COPILOT_REQUEST_HEADERS };
+}
+
 export async function readCopilotAccount(params: {
   token: string;
   fetchFn?: typeof fetch;
@@ -148,7 +182,7 @@ export async function readCopilotAccount(params: {
   try {
     const response = await fetchFn(COPILOT_ACCOUNT_URL, {
       method: "GET",
-      headers: { Authorization: `Bearer ${params.token}`, Accept: "application/json" },
+      headers: copilotAccountReadHeaders(params.token),
       redirect: "error",
       signal: AbortSignal.timeout(params.timeoutMs ?? 8000),
     });

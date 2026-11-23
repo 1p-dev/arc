@@ -39,6 +39,7 @@ import {
 import { CompactionEpisodeCard } from "@/components/chat/CompactionEpisodeCard";
 import { ChatImportLine } from "@/components/chat/ChatImportLine";
 import { PermissionRequestNoticeCard } from "@/components/permissions/PermissionRequestCard";
+import { ProviderSignInCard } from "@/components/chat/ProviderSignInCard";
 import { ShareNoticeLine } from "@/components/sharing/ShareNoticeLine";
 import { ShareRequestCard } from "@/components/sharing/ShareRequestCard";
 import { readShareRequestCard } from "@/components/sharing/share-request-data";
@@ -2216,6 +2217,8 @@ export function SystemNoticeCard(
     return <VaultApprovalNoticeCard system={system} />;
   }
   if (system.type === "permission-request") return <PermissionRequestNoticeCard system={system} />;
+  // GitHub Copilot's sign-in started from this chat: GitHub's code and page, from the runtime's entry alone.
+  if (system.type === "provider-sign-in") return <ProviderSignInCard system={system} />;
   // Sharing (private-repo/1p/plans/shared-documents/ D5, D23): a join request is a card, a
   // notice is one status line in the person's words (ShareNoticeLine, from the
   // notice's data; the runtime's text is the model's), and the wake that starts

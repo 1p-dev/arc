@@ -1,5 +1,6 @@
 import { PAID_EXTRA_METADATA_KEY } from "../../canon/billing-phrase.js";
 import {
+  type CopilotAccount,
   COPILOT_TOKEN_PAGE_URL,
   isClassicGitHubToken,
   isHeaderSafeToken,
@@ -36,7 +37,7 @@ export async function validateGitHubCopilotCredential(params: {
   apiKey: string;
   timeoutMs?: number;
   fetchFn?: typeof fetch;
-}): Promise<{ metadata: Record<string, string> }> {
+}): Promise<{ metadata: Record<string, string>; account: CopilotAccount }> {
   const token = params.apiKey.trim(); // secret-scan-ok: runtime value, no literal
   if (isClassicGitHubToken(token)) {
     throw new ProviderCredentialValidationError(
@@ -81,5 +82,6 @@ export async function validateGitHubCopilotCredential(params: {
       [PAID_EXTRA_METADATA_KEY]: read.account.paidExtra ? "on" : "off",
       ...(served ? { [COPILOT_MODELS_METADATA_KEY]: copilotModelsMetadataValue(served) } : {}),
     },
+    account: read.account,
   };
 }

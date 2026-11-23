@@ -85,7 +85,7 @@ export async function resolveCopilotApiBase(
       const served = copilotServedModelIds(models.reply, read.account.sku);
       facts[COPILOT_MODELS_METADATA_KEY] = served ? copilotModelsMetadataValue(served) : undefined;
     }
-    const record = deps.recordFacts ?? recordAccountFacts;
+    const record = deps.recordFacts ?? recordCopilotAccountFacts;
     await record({
       profileId: params.profileId,
       ...(params.agentDir ? { agentDir: params.agentDir } : {}),
@@ -99,8 +99,8 @@ export async function resolveCopilotApiBase(
   return { token, baseUrl: read.account.apiBaseUrl };
 }
 
-/** Writes the account's facts into its credential's metadata, only those that changed. */
-async function recordAccountFacts(params: {
+/** Writes an account's facts into its credential's metadata, only those that changed. */
+export async function recordCopilotAccountFacts(params: {
   profileId: string;
   agentDir?: string;
   /** Undefined for a fact removes it. */

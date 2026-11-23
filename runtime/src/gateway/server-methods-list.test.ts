@@ -425,6 +425,7 @@ const ADVERTISED = [
   "onboard.status",
   "onboard.oauth.start",
   "onboard.oauth.callback",
+  "onboard.oauth.status",
   "onboard.auth.remove",
   "onboard.oauth.refresh",
   "onboarding.kickoff",

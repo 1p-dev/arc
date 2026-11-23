@@ -236,6 +236,10 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // the agent carries on with the access or without it, which is why it is
   // listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.
   "permission-request",
+  // "Sign in with GitHub" for GitHub Copilot, started from a chat (the providers tool's sign_in): the gateway shows
+  // the operator GitHub's code and page on a card, so no agent writes them, then how the sign-in ended and as whom
+  // (`gateway/server-methods/onboard-copilot-sign-in.ts`). PASSIVE: recorded with no turn; its text names no code.
+  "provider-sign-in",
   // An operator request (operator_ask, operator_notify, a flow's ask) and the
   // chats it touches, `channels/operator/request-entries.ts`. The `sent` and
   // `routed` entries are passive appends to the channel's own conversation,
@@ -679,6 +683,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "exec-approval": "omit",
   "vault-approval": "omit",
   "permission-request": "omit",
+  "provider-sign-in": "omit", // the account row is the record
   "connection-setup": "omit",
   "exec-event": "omit",
   "notification-event": "omit",

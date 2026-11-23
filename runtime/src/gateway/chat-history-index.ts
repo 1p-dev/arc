@@ -41,6 +41,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { readStampedTurnNo } from "../sessions/external-user-input.js";
+import { readHarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import { modelSwitchActorSuffix, readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import { isTypedSystemEntry, readSystemEntryType } from "../sessions/system-entry-reader.js";
@@ -511,6 +512,17 @@ function readAssistantUsage(
   parsed: Record<string, unknown>,
   message: Record<string, unknown>,
 ): UsageBuckets | undefined {
+  // A coding harness's turn writes what its calls added up to on its last reply row, in a field of its own, since the
+  // row's `usage` is one call's (`sessions/harness-turn-usage.ts`); the ledger the footer reads counts the turn.
+  const turnUsage = readHarnessTurnUsage(message);
+  if (turnUsage) {
+    return {
+      input: toTokenCount(turnUsage.input),
+      output: toTokenCount(turnUsage.output),
+      cacheRead: toTokenCount(turnUsage.cacheRead),
+      cacheWrite: toTokenCount(turnUsage.cacheWrite),
+    };
+  }
   const raw =
     message.usage && typeof message.usage === "object" && !Array.isArray(message.usage)
       ? message.usage

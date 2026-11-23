@@ -14,8 +14,12 @@ describe("fetchCopilotUsage", () => {
   it("parses premium/chat usage from remaining percentages", async () => {
     const mockFetch = createProviderUsageFetch(async (_url, init) => {
       const headers = (init?.headers as Record<string, string> | undefined) ?? {};
-      expect(headers.Authorization).toBe("token token");
-      expect(headers["X-Github-Api-Version"]).toBe("2025-04-01");
+      // Arc's own identity to Copilot (review of lane O3, finding 4): the Copilot SDK's integration, no editor's.
+      expect(headers).toEqual({
+        Authorization: "Bearer token",
+        Accept: "application/json",
+        "Copilot-Integration-Id": "copilot-sdk",
+      });
 
       return makeResponse(200, {
         quota_snapshots: {

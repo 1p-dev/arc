@@ -535,7 +535,20 @@ function readAssistantUsage(value: unknown): AssistantUsageBuckets | undefined {
       (raw.input_tokens_details as Record<string, unknown> | undefined)?.cache_write_tokens,
   );
   const usage = { input, output, cacheRead, cacheWrite };
-  return Object.values(usage).some((part) => part !== undefined) ? usage : undefined;
+  if (!Object.values(usage).some((part) => part !== undefined)) return undefined;
+  // A row that stands for several model calls says how many (a coding harness's last reply row, which carries what
+  // its whole turn spent; its other rows say none). A row that says nothing is one call.
+  const calls = finiteUsageValue(raw.calls);
+  return calls !== undefined ? { ...usage, calls: Math.floor(calls) } : usage;
+}
+
+/**
+ * The usage a raw assistant message shows in its reply's footer: its `usage`, or, for a coding harness's last reply row
+ * of a turn, what the turn's model calls added up to (`harnessTurnUsage`, a field of its own since the row's `usage` is
+ * none; `runtime/src/sessions/harness-turn-usage.ts`).
+ */
+function readReplyUsage(msg: Record<string, unknown>): AssistantUsageBuckets | undefined {
+  return readAssistantUsage(msg.harnessTurnUsage) ?? readAssistantUsage(msg.usage);
 }
 
 /** Per-message metadata that `chat.history` / `chat.history.page` attach via
@@ -631,7 +644,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
   if (msg.role === "assistant") {
     if (typeof msg.model === "string" && msg.model) meta.model = msg.model;
     if (typeof msg.provider === "string" && msg.provider) meta.provider = msg.provider;
-    meta.usage = readAssistantUsage(msg.usage);
+    meta.usage = readReplyUsage(msg);
     meta.usageAccounting = readUsageLedger(oc?.usageLedger);
   }
   return meta;
@@ -903,7 +916,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       if (typeof msg.model === "string" && msg.model) {
         entry.model = msg.model;
       }
-      entry.usage = readAssistantUsage(msg.usage);
+      entry.usage = readReplyUsage(msg);
       entry.usageAccounting = readUsageLedger(ocMeta?.usageLedger);
       const failedAttempt = readFailedAttempt(msg.stopReason);
       if (failedAttempt) entry.failedAttempt = failedAttempt;
@@ -2566,6 +2579,8 @@ const APPROVAL_LIFECYCLES = [
   { type: "permission-request", idKey: "requestId" },
   // A share join request's card (D6): requested, then approved, refused or expired.
   { type: "share-request", idKey: "requestId" },
+  // A sign-in with GitHub started from the chat: pending, then done, declined, expired or failed.
+  { type: "provider-sign-in", idKey: "signInId" },
 ] as const;
 
 /** Namespaced so two families can never collide on a shared id value. */
@@ -3165,11 +3180,17 @@ function mergeAssistantUsage(
   // The count of calls folded in, and the newest call's own buckets: the
   // footer reads the last prompt from them, the sums say what was paid.
   merged.calls = (previous.calls ?? 1) + (next.calls ?? 1);
-  merged.last = next.last ?? {
-    ...(next.input !== undefined ? { input: next.input } : {}),
-    ...(next.cacheRead !== undefined ? { cacheRead: next.cacheRead } : {}),
-    ...(next.cacheWrite !== undefined ? { cacheWrite: next.cacheWrite } : {}),
-  };
+  // Its own buckets are the last prompt only when the row is one call; a row that sums several (a harness turn's) has
+  // no last call of its own, and none is shown.
+  if (next.last) {
+    merged.last = next.last;
+  } else if (next.calls === undefined) {
+    merged.last = {
+      ...(next.input !== undefined ? { input: next.input } : {}),
+      ...(next.cacheRead !== undefined ? { cacheRead: next.cacheRead } : {}),
+      ...(next.cacheWrite !== undefined ? { cacheWrite: next.cacheWrite } : {}),
+    };
+  }
   return merged;
 }
 

@@ -1,3 +1,4 @@
+import { COPILOT_ACCOUNT_URL, copilotAccountReadHeaders } from "player-one/plugin-sdk/provider-github-copilot";
 import {
   buildUsageHttpErrorSnapshot,
   clampPercent,
@@ -32,13 +33,10 @@ async function readCopilotUsage(
   fetchFn: typeof fetch,
   signal: AbortSignal,
 ): Promise<ProviderUsageSnapshot> {
-  const res = await fetchFn("https://api.github.com/copilot_internal/user", {
-    headers: {
-      Authorization: `token ${token}`,
-      "Editor-Version": "vscode/1.96.2",
-      "User-Agent": "GitHubCopilotChat/0.26.7",
-      "X-Github-Api-Version": "2025-04-01",
-    },
+  // GitHub's account read, as Arc makes it everywhere: Arc's own identity to Copilot, never an editor's.
+  const res = await fetchFn(COPILOT_ACCOUNT_URL, {
+    headers: copilotAccountReadHeaders(token),
+    redirect: "error",
     signal,
   });
 

@@ -1,4 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
+import { providerNeedsDispatchSeam } from "../agents/providers/provider-dispatch.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveProviderCarriesSignIn } from "../plugins/provider-runtime.js";
 import { errorClass, logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
@@ -58,6 +59,14 @@ function providerCarriesSignIn(model: Model<Api>, cfg: PlayerOneConfig | undefin
  *   no proxied request can leave one out. It posts to the row's own base URL,
  *   which is why the provider, which knows where it signs in, has to say so.
  *
+ * - Any wire of a provider whose requests pass the dispatch seam (GitHub
+ *   Copilot): the seam sends every request to the account's own host at
+ *   GitHub, with Copilot's integration header, over the bearer header the
+ *   adapters send a key in, and the sign-in guard holds the API to the
+ *   provider's own (`agents/providers/sign-in-destination.ts`). So a Copilot
+ *   sign-in serves Copilot CLI its account's GPT rows as a pasted token does
+ *   (security review of lane O3, finding 6).
+ *
  * Every other adapter would put an OAuth token in `x-api-key`, or in a bearer
  * header bound for a per-token API, so for those the credential must still be
  * a key.
@@ -68,7 +77,7 @@ function providerCarriesSignIn(model: Model<Api>, cfg: PlayerOneConfig | undefin
  * `chatgpt-sign-in.ts`). This is where "any type" lives, once, for every endpoint.
  */
 export function carriesNonApiKeyCredential(model: Model<Api>, cfg?: PlayerOneConfig): boolean {
-  if (model.api === "anthropic-messages") {
+  if (model.api === "anthropic-messages" || providerNeedsDispatchSeam(model.provider)) {
     return true;
   }
   return usesCodexWire(model) && providerCarriesSignIn(model, cfg);

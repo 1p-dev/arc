@@ -40,9 +40,10 @@ function github(routes: { account?: Response; models?: Response }) {
 describe("validateGitHubCopilotCredential", () => {
   it("proves a token with GitHub's account read and the API host's model list, and answers the plan's paid extra", async () => {
     const fetchFn = github({});
-    await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
-      metadata: { paidExtra: "off", copilotModels: "" },
-    });
+    const proven = await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn });
+    expect(proven.metadata).toEqual({ paidExtra: "off", copilotModels: "" });
+    // The account GitHub's read names, for a sign-in's profile.
+    expect(proven.account).toMatchObject({ apiBaseUrl: HOST, chatEnabled: true, paidExtra: false });
     const modelsCall = fetchFn.mock.calls.find(([url]) => url === `${HOST}/models`) as unknown as [string, RequestInit];
     expect(modelsCall[1].headers).toMatchObject({
       Authorization: `Bearer ${TOKEN}`,
@@ -54,8 +55,9 @@ describe("validateGitHubCopilotCredential", () => {
     const fetchFn = github({
       account: reply(200, account({ quota_snapshots: { chat: { overage_permitted: true } } })),
     });
-    await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
-      metadata: { paidExtra: "on", copilotModels: "" },
+    expect((await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).metadata).toEqual({
+      paidExtra: "on",
+      copilotModels: "",
     });
   });
 
@@ -75,8 +77,9 @@ describe("validateGitHubCopilotCredential", () => {
       account: reply(200, account({ access_type_sku: "free_limited_copilot" })),
       models: reply(200, freeList),
     });
-    await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
-      metadata: { paidExtra: "off", copilotModels: "gpt-4.1,gpt-4.1-2025-04-14" },
+    expect((await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).metadata).toEqual({
+      paidExtra: "off",
+      copilotModels: "gpt-4.1,gpt-4.1-2025-04-14",
     });
   });
 
@@ -85,18 +88,14 @@ describe("validateGitHubCopilotCredential", () => {
       account: reply(200, account({ access_type_sku: "free_limited_copilot" })),
       models: reply(200, { data: [{ id: "gpt-4.1", policy: { state: "enabled" } }] }),
     });
-    await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
-      metadata: { paidExtra: "off" },
-    });
+    expect((await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).metadata).toEqual({ paidExtra: "off" });
   });
 
   it("stores no models answer when the host's list cannot be read, and still connects", async () => {
     const fetchFn = github({
       models: { ok: true, status: 200, json: async () => Promise.reject(new SyntaxError("x")) } as unknown as Response,
     });
-    await expect(validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).resolves.toEqual({
-      metadata: { paidExtra: "off" },
-    });
+    expect((await validateGitHubCopilotCredential({ apiKey: TOKEN, fetchFn })).metadata).toEqual({ paidExtra: "off" });
   });
 
   it("refuses a classic token without sending it anywhere", async () => {

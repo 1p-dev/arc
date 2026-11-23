@@ -354,6 +354,51 @@ export function listUsageEvents(query: UsageLogQuery = {}): UsageLogPage {
   return { events: rows.map(toEventRow), total: totalRow?.total ?? 0, limit, skip };
 }
 
+export type UsageEventSums = {
+  /** Calls matching the filter. */
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUsd: number;
+};
+
+/**
+ * What the calls matching a filter added up to, in one indexed read. The filter is the log's own (`UsageLogQuery`; its
+ * paging fields are ignored), so a caller sums exactly the calls it could list.
+ */
+export function sumUsageEvents(query: UsageLogQuery = {}): UsageEventSums {
+  const { where, values } = buildLogFilter(query);
+  const row = usageStatement(
+    `SELECT COUNT(*) AS calls,
+            COALESCE(SUM(input_tokens), 0) AS input_tokens,
+            COALESCE(SUM(output_tokens), 0) AS output_tokens,
+            COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
+            COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,
+            COALESCE(SUM(cost_usd), 0) AS cost_usd
+       FROM usage_events
+       ${where}`,
+  ).get(...values) as
+    | {
+        calls: number;
+        input_tokens: number;
+        output_tokens: number;
+        cache_read_tokens: number;
+        cache_write_tokens: number;
+        cost_usd: number;
+      }
+    | undefined;
+  return {
+    calls: row?.calls ?? 0,
+    inputTokens: row?.input_tokens ?? 0, // secret-scan-ok: usage count
+    outputTokens: row?.output_tokens ?? 0, // secret-scan-ok: usage count
+    cacheReadTokens: row?.cache_read_tokens ?? 0, // secret-scan-ok: usage count
+    cacheWriteTokens: row?.cache_write_tokens ?? 0, // secret-scan-ok: usage count
+    costUsd: row?.cost_usd ?? 0,
+  };
+}
+
 type RollupDbRow = {
   day: string;
   source: string;

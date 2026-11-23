@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Copy, ExternalLink, Eye, EyeOff, Loader2, X, Zap } from "lucide-react";
+import { Check, ExternalLink, Eye, EyeOff, Loader2, X, Zap } from "lucide-react";
 import { ConnectAside } from "@/components/add-account/ConnectAside";
 import { CUSTOM_CHOICE_ID } from "@/components/add-account/catalogue";
 import { STEP_COLUMNS } from "@/components/add-account/frame";
@@ -19,6 +19,14 @@ import { useGateway } from "@/gateway/hooks";
 import type { ResponseFrame } from "@/gateway/types";
 import { createVaultApi, type VaultItemKind, type VaultRef } from "@/gateway/vaultApi";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { CopyBox } from "@/components/setup/CopyBox";
+import { GitHubDeviceSignIn } from "@/components/setup/GitHubDeviceSignIn";
+import {
+  type DeviceSignIn,
+  type DeviceSignInDone,
+  GITHUB_SIGN_IN_PROVIDER,
+  readDeviceSignIn,
+} from "@/lib/github-device-sign-in";
 import { ProviderDataTermsConsent } from "@/components/setup/ProviderDataTermsConsent";
 import { dataTermsLinks } from "@/lib/provider-links";
 import {
@@ -93,6 +101,7 @@ type Phase =
   | "enter-key"
   | "enter-token"
   | "oauth-flow"
+  | "device-flow"
   | "cli-instructions"
   | "custom-provider"
   | "saving"
@@ -256,6 +265,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const [oauthAuthUrl, setOauthAuthUrl] = useState<string | null>(null);
   const [oauthSessionId, setOauthSessionId] = useState<string | null>(null);
   const [oauthFlowType, setOauthFlowType] = useState<"redirect" | "code">("redirect");
+  // GitHub Copilot's "Sign in with GitHub" (GitHub's device flow), while its code waits to be entered.
+  const [deviceSignIn, setDeviceSignIn] = useState<DeviceSignIn | null>(null);
   const [callbackUrl, setCallbackUrl] = useState("");
   const [showRedirectWarning, setShowRedirectWarning] = useState(false);
   const [redirectWarningPhase, setRedirectWarningPhase] = useState<"words" | "buttons" | "explain" | null>(null);
@@ -388,6 +399,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     setErrorMsg(null);
     setOauthAuthUrl(null);
     setOauthSessionId(null);
+    setDeviceSignIn(null);
     if (provider.auth === "cli-only") {
       setPhase("cli-instructions");
     } else if (provider.auth === "paste-token") {
@@ -666,6 +678,41 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     setOauthFlowType((payload.flowType as "redirect" | "code") ?? "redirect");
     setPhase("oauth-flow");
   }, [failSignIn, gw, initialProfileId]);
+
+  // GitHub Copilot's second way beside a token: "Sign in with GitHub". Started only on the press, after the data
+  // terms, since it asks GitHub for a code; the panel then reads it to the end (`GitHubDeviceSignIn`).
+  const startGitHubSignIn = useCallback(async () => {
+    setPhase("saving");
+    connectedRef.current = undefined;
+    setErrorMsg(null);
+    let res: ResponseFrame;
+    try {
+      res = await gw.request("onboard.oauth.start", {
+        provider: GITHUB_SIGN_IN_PROVIDER,
+        ...(initialProfileId ? { profileId: initialProfileId } : {}),
+      });
+    } catch (err) {
+      failSignIn(signInNoAnswerMessage("start", err));
+      return;
+    }
+    if (!res.ok) {
+      failSignIn(res.error?.message ?? "Player One could not start the sign-in and gave no reason. Try again.");
+      return;
+    }
+    const signIn = readDeviceSignIn(res.payload);
+    if (!signIn) {
+      failSignIn("Player One started the sign-in but did not send the code to enter on GitHub. Try again.");
+      return;
+    }
+    setDeviceSignIn(signIn);
+    setPhase("device-flow");
+  }, [failSignIn, gw, initialProfileId]);
+
+  const handleGitHubSignedIn = useCallback(({ profileId }: DeviceSignInDone) => {
+    setDeviceSignIn(null);
+    connectedRef.current = { profileId, signIn: true };
+    setPhase("restarting");
+  }, []);
 
   // Open the card on mount. A generic card's id resolves once the connectable
   // list has loaded; a card this build does not have goes back to the chooser.
@@ -1144,6 +1191,36 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
 
         {dataTerms(selected.name, selected.judgement)}
         {primaryAction("Save provider", () => void handleSaveKey(), canSaveKey)}
+        {catalogueIdOf(selected) === GITHUB_SIGN_IN_PROVIDER && (
+          <div className="space-y-2 border-t border-border pt-4" data-github-sign-in-choice>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              Or sign in with GitHub instead of making a token: Arc shows a code, you enter it on GitHub and approve
+              Arc.
+            </p>
+            <ProjectActionGuardTooltip reason={projectGuard.reason} className="block w-full sm:w-auto">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void startGitHubSignIn()}
+                disabled={projectGuard.disabled || !dataTermsConfirmed}
+                className="w-full sm:w-auto [@media(pointer:coarse)]:min-h-11"
+              >
+                Sign in with GitHub
+              </Button>
+            </ProjectActionGuardTooltip>
+          </div>
+        )}
+      </>
+    );
+  } else if (phase === "device-flow" && selected && deviceSignIn) {
+    form = (
+      <>
+        {notice && (
+          <Notice role="status" tone="danger" accent>
+            <NoticeText>{notice}</NoticeText>
+          </Notice>
+        )}
+        <GitHubDeviceSignIn signIn={deviceSignIn} onDone={handleGitHubSignedIn} onFail={failSignIn} />
       </>
     );
   } else if (phase === "custom-provider") {
@@ -1355,33 +1432,3 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 // The house's field (ui-surfaces: inputs keep the hairline the operator looks for; focus swaps it for the ring).
 const inputCls =
   "w-full h-10 rounded-xl border border-input bg-background px-3.5 text-sm placeholder:text-muted-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/20 disabled:cursor-not-allowed disabled:bg-muted [@media(pointer:coarse)]:h-11";
-
-// ---------------------------------------------------------------------------
-// Copy box (reused from PairingPrompt pattern)
-// ---------------------------------------------------------------------------
-
-function CopyBox({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch { /* ignore */ }
-  };
-
-  return (
-    <button
-      onClick={() => void handleCopy()}
-      className="w-full flex items-center justify-between gap-2 bg-muted rounded-lg px-3 py-2.5 text-left hover:bg-muted/80 transition-colors group"
-    >
-      <code className="text-sm font-mono text-foreground truncate">{text}</code>
-      {copied ? (
-        <Check className="w-3.5 h-3.5 text-green-500 shrink-0" />
-      ) : (
-        <Copy className="w-3.5 h-3.5 text-muted-foreground group-hover:text-foreground shrink-0" />
-      )}
-    </button>
-  );
-}
