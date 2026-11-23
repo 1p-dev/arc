@@ -22,6 +22,7 @@ import {
 } from "@/components/chat/AudioMessagePart";
 import { bumpRender } from "@/lib/render-debug";
 import { MessageCallbacksContext } from "./contexts";
+import { LinkOwnsClick, ZoomablePicture } from "./zoomable-picture";
 import { useCopiedPopup } from "./copied-popup";
 import {
   AGENT_AUDIO_AUTOPLAY_GROUP,
@@ -307,7 +308,7 @@ function RuntimeLinkAround({
   if (!open) return <>{children}</>;
   return (
     <button type="button" onClick={open} aria-label={`Open ${label}`} className="not-prose inline cursor-pointer appearance-none border-0 bg-transparent p-0 text-left">
-      {children}
+      <LinkOwnsClick>{children}</LinkOwnsClick>
     </button>
   );
 }
@@ -679,9 +680,9 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
   const gateway = useGateway();
   const [failedSrc, setFailedSrc] = useState<string>();
   // Only the Sidekick side panel sets this: there a picture opens in the
-  // panel's own overlay rather than staying an inert `<img>` or leaving for
-  // the browser (SIDEBAR.md, "Previews"). In the ordinary web app it is
-  // undefined and the image below renders exactly as it always has.
+  // panel's own overlay rather than leaving for the browser (SIDEBAR.md,
+  // "Previews"). In the ordinary web app it is undefined and the picture opens
+  // the shared viewer instead (ZoomablePicture).
   const { onImagePreviewOpen } = useContext(MessageCallbacksContext);
   const { src: resolvedSrc, loading } = useMarkdownImageUrl(src, {
     directSrc: src && onRuntime(src, gateway.httpBaseUrl),
@@ -716,7 +717,13 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
   }
 
   const image = <img src={resolvedSrc} alt={alt} title={title} onError={() => setFailedSrc(resolvedSrc)} />;
-  if (!onImagePreviewOpen) return image;
+  if (!onImagePreviewOpen) {
+    return (
+      <ZoomablePicture src={resolvedSrc} alt={alt} title={title}>
+        {image}
+      </ZoomablePicture>
+    );
+  }
 
   const label = alt ? `Open ${alt}` : "Open image";
   return (
@@ -1042,7 +1049,7 @@ const MarkdownTextInner = ({
             const resolved = onRuntime(sitePath, gateway?.httpBaseUrl);
             return (
               <a {...props} href={resolved} target="_blank" rel="noopener noreferrer" className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
-                {children}
+                <LinkOwnsClick>{children}</LinkOwnsClick>
               </a>
             );
           }
@@ -1054,14 +1061,14 @@ const MarkdownTextInner = ({
           if (href.startsWith("/") && !href.startsWith("//") && !linksLeaveTheWebView) {
             return (
               <Link {...props} to={href} className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
-                {children}
+                <LinkOwnsClick>{children}</LinkOwnsClick>
               </Link>
             );
           }
 
           return (
             <a {...props} href={href} target="_blank" rel="noopener noreferrer" className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
-              {children}
+              <LinkOwnsClick>{children}</LinkOwnsClick>
             </a>
           );
         },
