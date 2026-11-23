@@ -12,7 +12,7 @@ const HEADLINE_MAX_CHARS = 60;
 const SENTENCE_END = /[.!?。！？](?=\s)/u;
 
 function oneLine(text: string): string {
-  return text.replace(/[ \t\r\n\u000b\u000c\u0085\u00a0\u2028\u2029]+/g, " ").trim();
+  return text.replace(/\s+/g, " ").trim();
 }
 
 export function fallbackHeadline(text: string): string | null {

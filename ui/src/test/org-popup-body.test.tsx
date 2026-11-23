@@ -127,15 +127,15 @@ describe("the organisation pop-up", () => {
     await screen.findAllByTestId("org-tree-row");
     expect(screen.getAllByTestId("org-tree-row")).toHaveLength(3);
     fireEvent.click(screen.getByRole("button", { name: "Hide the team of Mai" }));
-    expect(screen.getAllByTestId("org-tree-row")).toHaveLength(1);
+    await waitFor(() => expect(screen.getAllByTestId("org-tree-row")).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "Show the team of Mai" }));
-    expect(screen.getAllByTestId("org-tree-row").length).toBeGreaterThan(1);
+    await waitFor(() => expect(screen.getAllByTestId("org-tree-row").length).toBeGreaterThan(1));
   });
 
   it("search lists matching agents and a click opens one", async () => {
     mount();
     await screen.findByTestId("org-need");
-    fireEvent.change(screen.getByLabelText("Search the organisation"), { target: { value: "ada" } });
+    fireEvent.change(screen.getByLabelText("Search the organisation"), { target: { value: "lint failed" } });
     const rows = await screen.findAllByTestId("org-search-row");
     expect(rows).toHaveLength(1);
     fireEvent.click(rows[0]);
@@ -189,10 +189,10 @@ describe("the screen never moves under input", () => {
     await screen.findByTestId("org-need");
     const search = screen.getByLabelText("Search the organisation");
     act(() => (search as HTMLInputElement).focus());
-    fireEvent.change(search, { target: { value: "ui" } });
+    fireEvent.change(search, { target: { value: "lint" } });
     expect(await screen.findAllByTestId("org-search-row")).toHaveLength(1);
 
-    change({ sessions: [...SESSIONS, session("agent:coder:chat:ui-two", { title: "UI two", parentKey: UIM, depth: 4 })], waiting: [] });
+    change({ sessions: [...SESSIONS, session("agent:coder:chat:two", { title: "Hawk", parentKey: UIM, depth: 4, statusLine: "Lint again" })], waiting: [] });
     await waitFor(() => expect(screen.getByTestId("org-popup-summary").textContent).toBe("New activity, shown when you finish"), { timeout: 4000 });
     expect(screen.getAllByTestId("org-search-row")).toHaveLength(1);
 

@@ -76,8 +76,10 @@ describe("the org pop-up's model", () => {
   });
 
   it("searches names, roles, divisions and lines, every word, in any order", () => {
-    const found = searchSnapshot(snapshot(), "ui manager");
-    expect(found.agents.map((n) => n.key)).toEqual([UIM]);
+    // Mai's own line mentions the UI manager, so both match; the name alone is not the only place a word is found.
+    expect(searchSnapshot(snapshot(), "ui manager").agents.map((n) => n.key)).toEqual([MAI, UIM]);
+    expect(searchSnapshot(snapshot(), "UI  MANAGER").agents.map((n) => n.key)).toEqual([MAI, UIM]);
+    expect(searchSnapshot(snapshot(), "directing ada").agents.map((n) => n.key)).toEqual([UIM]);
     expect(searchSnapshot(snapshot(), "failed lint").agents.map((n) => n.key)).toEqual([ADA]);
     expect(searchSnapshot(snapshot(), "merge #178").needs).toHaveLength(1);
     expect(searchSnapshot(snapshot(), "zzzz")).toEqual({ agents: [], needs: [] });
