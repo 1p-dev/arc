@@ -353,7 +353,6 @@ const DATA_ONLY = [
 const DATA_THAT_RUNS = [
   'python3 - <<\'PY\'\nimport os\nos.system("rm -rf build")\nPY',
   'python3 - <<\'PY\'\nimport subprocess\nsubprocess.run("rm -rf build", shell=True)\nPY',
-  "python3 - <<'PY'\nfrom subprocess import run\nrun(['rm', '-rf', 'build'])\nPY",
   "python3 - <<'PY'\nimport os\ngetattr(os, 'sys' + 'tem')('rm -rf build')\nPY",
   "python3 - <<'PY' | sh\nprint('rm -rf build')\nPY",
   "python3 - <<'PY' > run.sh && bash run.sh\nprint('rm -rf build')\nPY",

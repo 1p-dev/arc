@@ -1,0 +1,74 @@
+/**
+ * Which parts of a line the recursive-delete scans read as data
+ * (T-8048b4f2041e): a grep's quoted pattern and a non-shell interpreter's
+ * here-document, on a line that runs no other code.
+ */
+
+import { describe, expect, it } from "vitest";
+import { blankShellData } from "./data-regions.js";
+
+describe("the data in a line, for the recursive-delete scans", () => {
+  it("blanks a grep's quoted pattern and keeps the length", () => {
+    const line = 'grep -rn "rm -rf" src | head';
+    const blanked = blankShellData(line);
+    expect(blanked).toBe('grep -rn "      " src | head');
+    expect(blanked).toHaveLength(line.length);
+  });
+
+  it("blanks a pattern glued to its option, past a launcher", () => {
+    expect(blankShellData("sudo grep --regexp='rm -rf' f")).toBe("sudo grep --regexp='      ' f");
+  });
+
+  it("blanks a python here-document's body and keeps its newlines and delimiter", () => {
+    const line = "python3 - <<'PY'\nx = 'rm -rf build'\nPY\necho done";
+    expect(blankShellData(line)).toBe(`python3 - <<'PY'\n${" ".repeat("x = 'rm -rf build'".length)}\nPY\necho done`);
+  });
+
+  it("keeps a here-document's body that runs a command, or that the shell expands", () => {
+    for (const line of [
+      "python3 - <<'PY'\nimport os\nos.system('rm -rf build')\nPY",
+      "python3 - <<PY\nx = '$HOME rm -rf build'\nPY",
+      "node <<'JS'\nrequire('child_process').execSync('rm -rf dist')\nJS",
+      "perl <<'PL'\nopen(my $f, '|-', 'rm -rf build');\nPL",
+      "tclsh <<'T'\nexec rm -rf build\nT",
+      "pwsh <<'P'\nRemove-Item -Recurse -Force build\nP",
+      "bash <<'B'\nrm -rf build\nB",
+    ]) {
+      expect(blankShellData(line)).toBe(line);
+    }
+  });
+
+  it("keeps everything on a line that runs other code, pipes the body or redefines names", () => {
+    for (const line of [
+      "python3 - <<'PY' | sh\nprint('rm -rf build')\nPY",
+      "python3 - <<'PY' > run.sh && bash run.sh\nprint('rm -rf build')\nPY",
+      "cat notes | python3 - <<'PY'\nprint('rm -rf build')\nPY",
+      'grep "rm -rf" notes | sh',
+      'grep "rm -rf" notes; eval "$x"',
+      'grep "rm -rf" notes | xargs -I{} sh -c {}',
+      "grep() { eval \"$1\"; }; grep 'rm -rf build'",
+      "alias grep=eval; grep 'rm -rf build'",
+      "PATH=./bin:$PATH grep 'rm -rf build' f",
+      'grep "$(rm -rf build)" f',
+      "grep `rm -rf build` f",
+      "grep -f <(rm -rf build) f",
+      'grep "rm -rf \\"x\\"" f',
+      'grep "rm -rf $X" f',
+      "c=grep; $c 'rm -rf build' f",
+      "rg --pre ./x 'rm -rf build' f",
+      "grep 'unclosed",
+    ]) {
+      expect(blankShellData(line)).toBe(line);
+    }
+  });
+
+  it("does not blank a here-string or a redirection target", () => {
+    expect(blankShellData("grep -c x <<< 'rm -rf build'")).toBe("grep -c x <<< 'rm -rf build'");
+    expect(blankShellData("grep x > 'rm -rf build'")).toBe("grep x > 'rm -rf build'");
+  });
+
+  it("keeps a body's own `main()` from counting as a function definition", () => {
+    const line = "python3 <<'PY'\ndef main():\n    print('rm -rf build')\nmain()\nPY";
+    expect(blankShellData(line)).not.toBe(line);
+  });
+});
