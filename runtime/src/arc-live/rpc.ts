@@ -3,9 +3,11 @@
  * (Pulse): `arc.tree`, the arc's whole tree with its divisions and each
  * session's latest journal entry, and `arc.waiting`, what waits in it
  * (`waiting.ts`). Paged journal reads are `journal.query`, and changes arrive
- * as `arc.changed` (`events.ts`).
+ * as `arc.changed` (`events.ts`). `arc.records.list` is an arc's filed tasks
+ * and decisions, from its record repo's checkout (`records/handler.ts`), and
+ * answers only the operator's own connection, since it reads files on the host.
  *
- * READ scope, for any caller that holds it, an agent's tool and an app
+ * `arc.tree` and `arc.waiting`: READ scope, for any caller that holds it, an agent's tool and an app
  * included: they combine what `session_team.tree` and `journal.query` already
  * answer the same callers, so they widen nothing. They write nothing. The tree is the chat
  * catalogue's projection (`session_team.tree`), which grants no authority.
@@ -20,9 +22,14 @@ import { defaultArcLiveDeps, type ArcLiveDeps } from "./deps.js";
 import { RECORD_KEEPER_SKILL } from "./divisions.js";
 import { readLatestEntries, readWaitingEntries } from "./journal-reads.js";
 import { buildArcTree } from "./tree.js";
+import { ARC_RECORDS_LIST_METHOD, createArcRecordsHandler } from "./records/handler.js";
 import { buildWaitingItems } from "./waiting.js";
 
-export const ARC_LIVE_METHODS = { tree: "arc.tree", waiting: "arc.waiting" } as const;
+export const ARC_LIVE_METHODS = {
+  tree: "arc.tree",
+  waiting: "arc.waiting",
+  records: ARC_RECORDS_LIST_METHOD,
+} as const;
 
 /** Rows `arc.tree` answers when the caller names no limit, and the most it ever answers. */
 export const ARC_TREE_DEFAULT_LIMIT = 300;
@@ -136,5 +143,7 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
       ARC_LIVE_METHODS.waiting,
       WAITING_PARAMS,
     ),
+
+    [ARC_LIVE_METHODS.records]: createArcRecordsHandler(deps),
   };
 }

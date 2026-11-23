@@ -1,0 +1,251 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../gateway/protocol/client-info.js";
+import { __testing as listTesting } from "./records/list.js";
+import {
+  ARC_ARC,
+  DIVISION,
+  fakeCredential,
+  fakeSources,
+  makeCheckout,
+  moveHead,
+  PROJECT,
+  scpOrigin,
+  tempDir,
+} from "./records/records.test-helpers.js";
+import type { RecordsSources } from "./records/sources.js";
+import { ARC_LIVE_METHODS, createArcLiveHandlers } from "./rpc.js";
+import { backendTool, call, dashboard, KEYS, liveDeps } from "./rpc.test-helpers.js";
+
+const RECORDS = ARC_LIVE_METHODS.records;
+
+let workspace: string;
+let checkout: string;
+
+async function handlersWith(sources: RecordsSources) {
+  const { deps } = await liveDeps();
+  return createArcLiveHandlers(() => ({ ...deps, records: async () => sources }));
+}
+
+beforeEach(() => {
+  listTesting.clearCache();
+  workspace = tempDir("arc-records-ws-");
+  checkout = makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"));
+});
+
+afterEach(() => {
+  fs.rmSync(workspace, { recursive: true, force: true });
+});
+
+describe("arc.records.list, from the RPC to the items", () => {
+  it("answers a project's filed tasks from its record repo's checkout, newest first", async () => {
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
+    expect(answer.ok).toBe(true);
+    expect(answer.payload).toEqual({
+      ok: true,
+      truncated: false,
+      items: [
+        {
+          id: "T-38349ddb27c2",
+          kind: "task",
+          title: "Read an arc's filed tasks",
+          status: "open",
+          owner: "arc-000000000000 manager",
+          division: DIVISION,
+          date: "2026-11-23",
+          summary: "The org view's Tasks tab lists an arc's filed tasks.",
+          file: `${DIVISION}/tasks/T-38349ddb27c2-read-records.md`,
+          url: `https://github.com/example-org/private-repo/blob/main/${DIVISION}/tasks/T-38349ddb27c2-read-records.md`,
+          partOf: "T-6a4f7e1c4a04",
+        },
+        expect.objectContaining({ id: "T-0123456789ab", status: "done", date: "2026-10-01" }),
+      ],
+    });
+  });
+
+  it("answers decisions for kind decision, and filters by division, status and limit", async () => {
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const decisions = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "decision" });
+    expect((decisions.payload.items as Array<{ id: string; status: string }>).map((i) => [i.id, i.status])).toEqual([
+      ["D-004d51d6b7c2", "decided"],
+    ]);
+    const done = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task", status: "done" });
+    expect((done.payload.items as Array<{ id: string }>).map((i) => i.id)).toEqual(["T-0123456789ab"]);
+    const other = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task", division: "arc-000000000000" });
+    expect(other.payload.items).toEqual([]);
+    const one = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task", limit: 1 });
+    expect(one.payload).toMatchObject({ ok: true, truncated: true });
+    expect(one.payload.items).toHaveLength(1);
+  });
+
+  it("builds each url from the memory space's facts, never the checkout's origin", async () => {
+    makeCheckout(checkout, { url: "https://github.com/example-org/private-repo.git" });
+    const handlers = await handlersWith(
+      fakeSources({
+        workspaces: { [PROJECT]: [workspace] },
+        repositories: { [PROJECT]: [{ ...ARC_ARC, branch: null }] },
+      }),
+    );
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "decision" });
+    expect((answer.payload.items as Array<{ url: string }>)[0]?.url).toBe(
+      `https://github.com/example-org/private-repo/blob/HEAD/${DIVISION}/decisions/D-004d51d6b7c2-records-are-local.md`,
+    );
+  });
+
+  it("keeps the parsed list until HEAD moves", async () => {
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "decision" });
+    const file = path.join(checkout, DIVISION, "decisions", "D-004d51d6b7c2-records-are-local.md");
+    fs.writeFileSync(file, "# Changed after the first read\n");
+    const kept = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "decision" });
+    expect((kept.payload.items as Array<{ title: string }>)[0]?.title).toBe("Records are read locally");
+    moveHead(checkout, "b".repeat(40));
+    const moved = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "decision" });
+    expect((moved.payload.items as Array<{ title: string }>)[0]?.title).toBe("Changed after the first read");
+  });
+
+  it("answers no_record_repo when no workspace of the project holds a matching checkout", async () => {
+    makeCheckout(checkout, { url: scpOrigin("someone/else.git") });
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
+    expect(answer.payload).toMatchObject({ ok: false, code: "no_record_repo" });
+  });
+
+  it("answers unknown_session for a chat the catalogue does not hold, reading nothing", async () => {
+    const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] } });
+    const handlers = await handlersWith(sources);
+    const answer = await call(handlers, RECORDS, { sessionKey: "agent:main:nobody", kind: "task" });
+    expect(answer.payload).toMatchObject({ ok: false, code: "unknown_session" });
+    expect(sources.reads).toEqual([]);
+  });
+
+  it.each([
+    ["no kind", { sessionKey: KEYS.main }],
+    ["another kind", { sessionKey: KEYS.main, kind: "request" }],
+    ["a parameter it does not take", { sessionKey: KEYS.main, kind: "task", path: "/etc" }],
+    ["a limit past the ceiling", { sessionKey: KEYS.main, kind: "task", limit: 1_001 }],
+    ["an empty division", { sessionKey: KEYS.main, kind: "task", division: "" }],
+  ])("refuses %s as an invalid request", async (_what, params) => {
+    const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] } });
+    const answer = await call(await handlersWith(sources), RECORDS, params);
+    expect(answer.ok).toBe(false);
+    expect(sources.reads).toEqual([]);
+  });
+});
+
+describe("arc.records.list: trust's conditions", () => {
+  it("(b) matches an origin that carries a token by owner and repo, and never answers the URL or the token", async () => {
+    const planted = fakeCredential("origin");
+    const userinfo = ["x-access-token", planted].join(":");
+    makeCheckout(checkout, { url: `https://${userinfo}@github.com/example-org/private-repo.git` });
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
+    expect(answer.payload).toMatchObject({ ok: true });
+    const wire = JSON.stringify(answer);
+    expect(wire).not.toContain(planted);
+    expect(wire).not.toContain("x-access-token");
+  });
+
+  it("(c) masks a stored secret a record quotes, in the summary and every header field", async () => {
+    const quoted = fakeCredential("stored");
+    makeCheckout(checkout, {
+      files: {
+        [`${DIVISION}/tasks/T-aaaaaaaaaaaa-leak.md`]: `# Rotate ${quoted}\n\n**Owner:** ${quoted}\n**Status:** open\n**Waits on:** ${quoted}\n\nThe key ${quoted} was pasted here.\n`,
+      },
+    });
+    const handlers = await handlersWith(
+      fakeSources({ workspaces: { [PROJECT]: [workspace] }, secrets: [{ name: "OPENAI", value: quoted }] }),
+    );
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
+    expect(JSON.stringify(answer)).not.toContain(quoted);
+    expect(answer.payload.items).toEqual([
+      expect.objectContaining({
+        title: "Rotate [masked]",
+        owner: "[masked]",
+        waitsOn: "[masked]",
+        summary: "The key [masked] was pasted here.",
+      }),
+    ]);
+  });
+
+  it.each([
+    ["an agent's tool (any agent, a sandboxed or public one included)", backendTool],
+    [
+      "an agent's tool connection under the agent display name",
+      {
+        connect: {
+          client: {
+            id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
+            version: "4.0.40",
+            platform: "test",
+            mode: GATEWAY_CLIENT_MODES.BACKEND,
+            displayName: "agent",
+          },
+        },
+      },
+    ],
+    [
+      "an Arc app's connection",
+      {
+        connect: {
+          client: { id: GATEWAY_CLIENT_IDS.APP, version: "1", platform: "test", mode: GATEWAY_CLIENT_MODES.APP },
+        },
+      },
+    ],
+    ["a request with no connection", null],
+  ])("(d) refuses %s before it reads anything", async (_who, client) => {
+    const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] } });
+    const answer = await call(await handlersWith(sources), RECORDS, { sessionKey: KEYS.main, kind: "task" }, client);
+    expect(answer.ok).toBe(false);
+    expect(answer.error.message).toContain("operator's own connection");
+    expect(sources.reads).toEqual([]);
+  });
+
+  it("(d) answers the operator's own page", async () => {
+    const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] } });
+    const answer = await call(await handlersWith(sources), RECORDS, { sessionKey: KEYS.main, kind: "task" }, dashboard);
+    expect(answer.payload).toMatchObject({ ok: true });
+  });
+
+  it("(d) refuses a checkout inside a protected gateway path", async () => {
+    const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] }, protectedPaths: [path.join(workspace, "arc")] });
+    const answer = await call(await handlersWith(sources), RECORDS, { sessionKey: KEYS.main, kind: "task" });
+    expect(answer.payload).toMatchObject({ ok: false, code: "protected_path" });
+  });
+
+  it("(e) never reads another project's checkout", async () => {
+    const own = tempDir("arc-records-own-");
+    try {
+      const sources = fakeSources({
+        projectOf: { [KEYS.main]: "proj-b" },
+        repositories: { "proj-b": [ARC_ARC] },
+        // The checkout is in proj-a's workspace; proj-b's own workspace holds none.
+        workspaces: { [PROJECT]: [workspace], "proj-b": [own] },
+      });
+      const answer = await call(await handlersWith(sources), RECORDS, { sessionKey: KEYS.main, kind: "task" });
+      expect(answer.payload).toMatchObject({ ok: false, code: "no_record_repo" });
+      expect(sources.reads).toEqual(["proj-b"]);
+    } finally {
+      fs.rmSync(own, { recursive: true, force: true });
+    }
+  });
+
+  it("(e) refuses a checkout root symlinked outside the workspace", async () => {
+    const outside = tempDir("arc-records-outside-");
+    try {
+      makeCheckout(path.join(outside, "arc-arc"));
+      fs.rmSync(checkout, { recursive: true, force: true });
+      fs.symlinkSync(path.join(outside, "arc-arc"), checkout);
+      const answer = await call(
+        await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } })),
+        RECORDS,
+        { sessionKey: KEYS.main, kind: "task" },
+      );
+      expect(answer.payload).toMatchObject({ ok: false, code: "no_record_repo" });
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+});

@@ -89,6 +89,7 @@ export async function liveDeps(
           .map((key) => [key, { sessionId: "s", updatedAt: 1, loadedSkills: ["arc-record-keeper"] } as SessionEntry]),
       ),
     journalDb: () => db,
+    records: () => Promise.reject(new Error("this test reads no record repo")),
   };
   return { deps, asked };
 }
