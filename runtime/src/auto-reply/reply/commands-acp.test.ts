@@ -894,7 +894,8 @@ describe("/acp command", () => {
       expect(result?.reply?.text).toContain("Applied steering.");
     });
 
-    it("counts a timer's callback in the operator's chat as the operator's", async () => {
+    // Proves the checks only: a timer's callback text is not run as a /acp command in practice.
+    it("passes both checks for a steer stamped by an operator-written timer", async () => {
       mockSteerTarget();
       const result = await handleAcpCommand(
         createInternalSteerParams({
