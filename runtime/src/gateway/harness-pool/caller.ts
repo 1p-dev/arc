@@ -15,10 +15,10 @@
 import { harnessWaitOf } from "../../acp/harness-wait.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { harnessAccountsOf } from "../../sessions/session-account.js";
 import { harnessOfSeat } from "../../seat-keys/harness-session-seat.js";
 import { readSeatKeyRow } from "../../seat-keys/store.js";
 import type { SeatKeyRow } from "../../seat-keys/types.js";
+import { harnessAccountsOf } from "../../sessions/session-account.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");

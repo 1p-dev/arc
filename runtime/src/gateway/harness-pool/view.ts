@@ -184,8 +184,10 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
       const pins = harnessAccountsOf(entry);
       const accounts = pools.flatMap(({ provider, accounts: inPool }) => {
         // The key's account in memory, else the one the session's row records (it outlives a restart).
-        const profileId = [...keys.map((keyId) => stickyAccountOf(keyId, provider)), pins[provider.toLowerCase()]?.profileId]
-          .find((id) => id !== undefined && inPool.some((account) => account.profileId === id));
+        const profileId = [
+          ...keys.map((keyId) => stickyAccountOf(keyId, provider)),
+          pins[provider.toLowerCase()]?.profileId,
+        ].find((id) => id !== undefined && inPool.some((account) => account.profileId === id));
         return profileId ? [{ provider, profileId }] : [];
       });
       const waiting = harnessWaitOf(sessionKey, acp);

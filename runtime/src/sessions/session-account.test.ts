@@ -28,9 +28,10 @@ describe("the session's account", () => {
         lastTurn: lastTurn("anthropic:d4"),
       }),
     ).toEqual({ profileId: "anthropic:d2", source: "override-user" });
-    expect(
-      resolveSessionAccount({ authProfileOverride: "anthropic:d2", authProfileOverrideSource: "auto" }),
-    ).toEqual({ profileId: "anthropic:d2", source: "override-auto" });
+    expect(resolveSessionAccount({ authProfileOverride: "anthropic:d2", authProfileOverrideSource: "auto" })).toEqual({
+      profileId: "anthropic:d2",
+      source: "override-auto",
+    });
     // An override with no source is the runtime's own pick.
     expect(resolveSessionAccount({ authProfileOverride: "anthropic:d2" })).toEqual({
       profileId: "anthropic:d2",

@@ -23,7 +23,13 @@ describe("a session list row's provider account", () => {
       lastTurn: {
         sessionId: "s1",
         turn: {},
-        request: { startedAt: 1, provider: "anthropic", model: "claude-x", authProfileId: "anthropic:d4", promptTokens: 1 },
+        request: {
+          startedAt: 1,
+          provider: "anthropic",
+          model: "claude-x",
+          authProfileId: "anthropic:d4",
+          promptTokens: 1,
+        },
       },
     };
     expect(row(entry).providerAccount).toEqual({ profileId: "anthropic:d4", source: "last-turn" });

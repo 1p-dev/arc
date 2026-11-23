@@ -136,7 +136,13 @@ describe("chat.compact", () => {
     const lastTurn = {
       sessionId: "session-1",
       turn: {},
-      request: { startedAt: 1, provider: "anthropic", model: "claude-x", authProfileId: "anthropic:d2", promptTokens: 5 },
+      request: {
+        startedAt: 1,
+        provider: "anthropic",
+        model: "claude-x",
+        authProfileId: "anthropic:d2",
+        promptTokens: 5,
+      },
     };
     const fallbackAccount = async (entry: Record<string, unknown>) => {
       loadSessionEntry.mockReturnValue({

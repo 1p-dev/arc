@@ -52,7 +52,10 @@ describe("the harness pool's account on the session row", () => {
   });
 
   it("clears only the account it was asked to clear", async () => {
-    store.entry = { ...store.entry, harnessAccounts: { anthropic: { profileId: "anthropic:d2", at: 1 } } } as SessionEntry;
+    store.entry = {
+      ...store.entry,
+      harnessAccounts: { anthropic: { profileId: "anthropic:d2", at: 1 } },
+    } as SessionEntry;
     await clearSessionAccount({ sessionKey: "k", provider: "anthropic", profileId: "anthropic:other" });
     expect(store.entry?.harnessAccounts).toEqual({ anthropic: { profileId: "anthropic:d2", at: 1 } });
     await clearSessionAccount({ sessionKey: "k", provider: "anthropic", profileId: "anthropic:d2" });

@@ -117,7 +117,10 @@ export function resolveSessionAccount(
   }
   const override = text(row.authProfileOverride);
   if (override) {
-    return { profileId: override, source: row.authProfileOverrideSource === "user" ? "override-user" : "override-auto" };
+    return {
+      profileId: override,
+      source: row.authProfileOverrideSource === "user" ? "override-user" : "override-auto",
+    };
   }
   const pinned = harnessPin(row, provider ?? undefined);
   if (pinned) {

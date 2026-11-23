@@ -32,8 +32,8 @@ import { readHarnessOnLimit } from "./limit-option.js";
 import { pluginFamilyReader, readHarnessPoolList } from "./list-store.js";
 import { harnessPoolList, usableListedAccounts } from "./list.js";
 import type { AccountRest } from "./resting.js";
-import { firstToReturn, readPoolStanding, type PoolStanding } from "./standing.js";
 import { clearSessionAccount, recordSessionAccount } from "./session-pin.js";
+import { firstToReturn, readPoolStanding, type PoolStanding } from "./standing.js";
 import { forgetStickyAccount, rememberStickyAccount, stickyAccountOf } from "./sticky.js";
 import { clearSessionWaiting, recordSessionWaiting } from "./waiting.js";
 

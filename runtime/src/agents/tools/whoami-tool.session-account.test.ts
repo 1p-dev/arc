@@ -66,7 +66,11 @@ beforeEach(() => {
 describe("whoami: the session's own account", () => {
   it("names the account the session's last request went out on, not the provider's last-good one", async () => {
     row.meta = { sessionId: "s", updatedAt: 1, lastTurn };
-    expect(await whoami()).toMatchObject({ accountId: "anthropic:d4", accountLabel: "D4", accountSource: "last-request" });
+    expect(await whoami()).toMatchObject({
+      accountId: "anthropic:d4",
+      accountLabel: "D4",
+      accountSource: "last-request",
+    });
   });
 
   it("names the row's override first", async () => {
