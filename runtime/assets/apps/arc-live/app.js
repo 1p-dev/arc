@@ -1,62 +1,90 @@
 /*
- * The live arc: one arc's tree of chats (`arc.tree`) and what waits in it (`arc.waiting`), read again when the arc
- * changes (`arc.changed`). The arc is the one the page was opened with (`?chat=<sessionKey>`, any chat in it), else
- * the one that wrote to the journal last; the others that wrote recently are offered as a choice.
+ * The live arc, Pulse: one arc's divisions as lanes with time flowing through them, what waits on the operator, what
+ * runs, and the journal as it is written. It reads `arc.tree`, `arc.waiting` and `journal.query` (the arc's whole tree,
+ * superseded entries and the runtime's own start and finish rows included), and reads again when the arc changes
+ * (`arc.changed`). The arc is the one the page was opened with (`?chat=<sessionKey>`, any chat in it), else the one that
+ * wrote to the journal last; the others that wrote recently are offered as a choice (`reads.js`).
  *
  * It reaches Arc only through the SDK (`PlayerOne.connect()`), as the operator, on the app's own connection.
  */
 (function () {
   "use strict";
 
-  var TREE_LIMIT = 300;
-  var WAITING_LIMIT = 50;
-  // The journal's most per read; the arcs among them are what the choice offers.
-  var JOURNAL_LIMIT = 100;
-  var CHOICES_MAX = 10;
+  var dom = window.ArcLiveDom;
+  var model = window.ArcLiveModel;
+  var timeline = window.ArcLiveTimeline;
+  var reads = window.ArcLiveReads;
+  var MINUTE = timeline.MINUTE;
   var REREAD_DELAY_MS = 400;
+  /** The clock's step: the lanes glide, ages and "last entry" move on. */
+  var STEP_MS = 15000;
 
-  var render = window.ArcLiveRender;
+  var byId = function (id) {
+    return document.getElementById(id);
+  };
+  var needs = window.ArcLiveNeeds.mount();
+  var lanes = window.ArcLiveLanes.mount();
+  var running = window.ArcLiveLists.mountRunning();
+  var feed = window.ArcLiveLists.mountFeed();
+  var latest = window.ArcLiveLists.mountLatest();
+  var stage = byId("stage");
+  var layout = window.ArcLiveLayout.mount(stage, { needs: needs.el, lanes: lanes.el, running: running.el, feed: feed.el, latest: latest.el });
+  layout.apply(stage.clientWidth);
+  var jump = dom.h("button", { type: "button", class: "jump", hidden: true }, dom.icon("arrow", 14), "Needs you", dom.h("span", { class: "count tnum" }));
+  document.body.appendChild(jump);
+
   var gw = null;
   var chat = null;
   var rootKey = null;
   var choiceList = [];
   var keys = {};
+  var seen = null;
+  var last = null;
   var reading = false;
   var again = false;
   var timer = null;
 
-  function answer(res) {
-    if (!res || !res.ok) return { ok: false, message: (res && res.error && res.error.message) || "No answer." };
-    var payload = res.payload || {};
-    if (payload.ok === false) return { ok: false, message: payload.message || "The arc could not be read." };
-    return { ok: true, payload: payload };
+  var STATUS_WORDS = { connecting: "Connecting…", connected: "Live", disconnected: "Not connected" };
+  var status = "connecting";
+
+  function notice(message) {
+    byId("notice").textContent = message || "";
   }
 
-  /**
-   * The arcs that wrote to the journal most recently, newest first, each named by its top chat. The runtime's own
-   * rows count (a teammate's or a started harness's start and finish), so a tree whose sessions wrote nothing of their
-   * own is still offered; the read keeps the journal's scope either way.
-   */
-  function loadChoices() {
-    return gw.request("journal.query", { limit: JOURNAL_LIMIT, runtime: true }).then(function (res) {
-      var read = answer(res);
-      var roots = [];
-      (read.ok ? read.payload.entries || [] : []).forEach(function (entry) {
-        var root = entry.arc || entry.rootKey;
-        if (root && roots.indexOf(root) < 0 && roots.length < CHOICES_MAX) roots.push(root);
-      });
-      return Promise.all(
-        roots.map(function (root) {
-          return gw.request("arc.tree", { sessionKey: root, limit: 1 }).then(function (tree) {
-            var top = answer(tree);
-            var first = top.ok && top.payload.sessions && top.payload.sessions[0];
-            return first ? { key: top.payload.rootKey || root, name: first.title || first.label || root } : null;
-          });
-        }),
-      );
-    }).then(function (list) {
-      return list.filter(Boolean);
+  function liveText(now) {
+    var words = STATUS_WORDS[status] || "";
+    var newest = last && last.entries[0];
+    byId("live").dataset.status = status;
+    byId("live-text").textContent = status === "connected" && newest ? words + " · last entry " + dom.ago(newest.at, now) : words;
+  }
+
+  /** Journal entries drawn; one column shows the first few (`pulse.css`), so what follows is not pages away. */
+  var FEED_LENGTH = 14;
+  /** Chats drawn under Running now. */
+  var RUNNING_LENGTH = 6;
+
+  /** Everything on the page from one read of the arc. New entry ids drop into their lanes; the first read lands settled. */
+  function draw(read, now) {
+    var tree = read.tree;
+    var items = read.waiting.items;
+    var fresh = new Set();
+    read.entries.forEach(function (e) {
+      if (seen && !seen.has(e.id)) fresh.add(e.id);
     });
+    seen = new Set(read.entries.map(function (e) {
+      return e.id;
+    }));
+    var top = tree.sessions[0];
+    byId("arc-title").textContent = model.nameOf(top);
+    needs.update(model.needsOf(tree, items), read.waiting.truncated, now, now);
+    var picture = timeline.timelineOf({ tree: tree, waitingItems: items, entries: read.entries, from: now - (timeline.WINDOW_MIN + 5) * MINUTE, now: now });
+    lanes.update({ lanes: model.lanesOf(tree, items), marks: picture.marks, threads: picture.threads, fresh: fresh, now: now });
+    running.update(model.runningOf(tree, read.entries), RUNNING_LENGTH);
+    feed.update(model.feedOf(tree, read.entries, FEED_LENGTH));
+    latest.update(model.latestChatsOf(tree, 4));
+    byId("truncated").hidden = !tree.truncated;
+    liveText(now);
+    checkJump();
   }
 
   function readArc() {
@@ -66,34 +94,26 @@
       return;
     }
     reading = true;
-    Promise.all([
-      gw.request("arc.tree", { sessionKey: chat, limit: TREE_LIMIT }),
-      gw.request("arc.waiting", { sessionKey: chat, limit: WAITING_LIMIT }),
-    ])
-      .then(function (answers) {
-        var tree = answer(answers[0]);
-        var waiting = answer(answers[1]);
-        if (!tree.ok) {
-          render.notice(tree.message);
-          render.clear();
+    reads
+      .arc(gw, chat, Date.now())
+      .then(function (read) {
+        if (!read.ok) {
+          notice(read.message);
           return;
         }
-        rootKey = tree.payload.rootKey;
-        render.choices(choiceList, rootKey, choose);
+        if (read.tree.rootKey !== rootKey) seen = null;
+        rootKey = read.tree.rootKey;
         keys = {};
-        var sessions = tree.payload.sessions || [];
-        sessions.forEach(function (session) {
-          keys[session.key] = true;
+        read.tree.sessions.forEach(function (s) {
+          keys[s.key] = true;
         });
-        var top = sessions[0];
-        render.title(top ? top.title || top.label : null);
-        render.notice("");
-        render.tree(sessions, tree.payload.truncated === true);
-        if (waiting.ok) render.waiting(waiting.payload.items || [], waiting.payload.truncated === true);
-        else render.notice(waiting.message);
+        notice(read.warning || "");
+        last = read;
+        draw(read, Date.now());
+        reads.drawChoices(choiceList, rootKey, choose);
       })
       .catch(function () {
-        render.notice("The arc could not be shown.");
+        notice("The arc could not be shown.");
       })
       .then(function () {
         reading = false;
@@ -107,19 +127,8 @@
   function choose(key) {
     chat = key;
     rootKey = null;
+    seen = null;
     readArc();
-  }
-
-  function refresh() {
-    loadChoices().then(function (list) {
-      choiceList = list;
-      if (!chat && list.length) chat = list[0].key;
-      if (!chat) {
-        render.notice("No arc has written to its journal yet. Open this page from an arc's chat to show that arc.");
-        return;
-      }
-      readArc();
-    });
   }
 
   /** Whether a change is in the arc on screen. A session placed in a division may be joining it, so that reads too. */
@@ -138,14 +147,56 @@
     }, REREAD_DELAY_MS);
   }
 
-  function onStatus(status) {
-    render.connection(status);
+  function onStatus(next) {
+    status = next;
+    liveText(Date.now());
     // Every time the connection comes up, the first time included: what changed while it was down was missed.
-    if (status === "connected") refresh();
+    if (next !== "connected") return;
+    reads.loadChoices(gw).then(function (list) {
+      choiceList = list;
+      if (!chat && list.length) chat = list[0].key;
+      if (!chat) return notice("No arc has written to its journal yet. Open this page from an arc's chat to show that arc.");
+      readArc();
+    });
   }
 
-  if (!window.PlayerOne || !render) return;
-  render.connection("connecting");
+  function tick() {
+    if (document.hidden) return;
+    var now = Date.now();
+    lanes.step(now, false);
+    needs.ages(now);
+    liveText(now);
+  }
+
+  /** On one column, a pill brings Needs you back once it has scrolled away while something waits. */
+  function checkJump() {
+    var open = needs.count();
+    jump.querySelector(".count").textContent = String(open);
+    jump.setAttribute("aria-label", "Back to Needs you, " + open + " waiting");
+    var away = needs.el.getBoundingClientRect().bottom < 0;
+    jump.hidden = layout.mode() !== "one" || !open || !away;
+  }
+
+  jump.addEventListener("click", function () {
+    needs.el.scrollIntoView({ behavior: dom.reduce ? "auto" : "smooth", block: "start" });
+    needs.el.querySelector("h2").focus({ preventScroll: true });
+  });
+  window.addEventListener("scroll", checkJump, { passive: true });
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) lanes.step(Date.now(), true);
+  });
+  window.setInterval(tick, STEP_MS);
+  if (window.ResizeObserver) {
+    new window.ResizeObserver(function () {
+      layout.apply(stage.clientWidth);
+      lanes.measure(Date.now());
+      checkJump();
+    }).observe(stage);
+  }
+  lanes.measure(Date.now());
+
+  if (!window.PlayerOne) return;
+  liveText(Date.now());
   window.PlayerOne.connect().then(
     function (gateway) {
       gw = gateway;
@@ -155,8 +206,9 @@
       onStatus(gw.status);
     },
     function (error) {
-      render.connection("disconnected");
-      render.notice(error.message);
+      status = "disconnected";
+      liveText(Date.now());
+      notice(error.message);
     },
   );
 })();

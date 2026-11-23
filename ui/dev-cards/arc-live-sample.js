@@ -1,0 +1,144 @@
+/*
+ * A sample arc shaped exactly as the gateway answers `arc.tree`, `arc.waiting` and `journal.query`, for shots of the
+ * live arc app (`runtime/assets/apps/arc-live/`) without a gateway. A plain script for the page: it defines
+ * `window.__arcLiveSample(now, { calm })` and `window.__arcLiveFakeSdk(sample)`, the SDK's shape over the sample.
+ * Times are minutes before `now`, so the lanes are full whenever it runs. Names are neutral examples.
+ */
+(function () {
+  "use strict";
+
+  var MIN = 60000;
+  var ROOT = "agent:main:main";
+
+  function sample(now, opts) {
+    var calm = !!(opts && opts.calm);
+    var at = function (minAgo) {
+      return now - minAgo * MIN;
+    };
+    var iso = function (minAgo) {
+      return new Date(at(minAgo)).toISOString();
+    };
+    var D = { company: "company-5e1d2c", platform: "platform-7a3b91c2", arc: "arc-2b7c91d4", runtime: "runtime-9c1e44", ui: "ui-0f868447db37", memory: "memory-31aa7b", orch: "orchestration-e5b210", fold: "fold-8d2f6a" };
+    var s = function (key, parentKey, depth, title, label, role, division, state, lastMin, extra) {
+      return Object.assign({ key: "agent:main:" + key, parentKey: parentKey ? "agent:main:" + parentKey : null, depth: depth, agentId: "main", label: label, title: title, state: state, halted: false, role: role, divisionId: division, divisionName: null, leads: [], statusLine: null, lastActiveAt: iso(lastMin), latestEntry: null }, extra || {});
+    };
+    var sessions = [
+      s("main", null, 0, "Northwind launch", null, "manager", null, "running", 1, { statusLine: "Showing the operator the launch plan as it lands" }),
+      s("company", "main", 1, "Company", "Company manager", "manager", D.company, "done", 50, { leads: [D.company] }),
+      s("platform", "main", 1, "Platform", "Platform manager", "manager", D.platform, "running", 3, { leads: [D.platform], statusLine: "Checking the other containers' restart policy" }),
+      s("daedalus", "platform", 2, null, "Daedalus", "worker", D.platform, "running", 2, { statusLine: "Build cache trimmed to 10 GB before the dev build" }),
+      s("arc", "main", 1, "Arc", "Arc lead", "manager", D.arc, "running", 4, { leads: [D.arc], statusLine: "Sweeping old task files: 52 of 750 checked" }),
+      s("runtime", "arc", 2, null, "Runtime manager", "manager", D.runtime, "running", 6, { leads: [D.runtime], statusLine: "Checking the tree call carries each latest line" }),
+      s("ui", "arc", 2, null, "UI manager", "manager", D.ui, "done", 9, { leads: [D.ui] }),
+      s("designer", "ui", 3, null, "Design worker", "worker", D.ui, "running", 2, { statusLine: "Mockup B started: the living map" }),
+      s("memory", "arc", 2, null, "Memory manager", "manager", D.memory, "running", 7, { leads: [D.memory], statusLine: "Re-indexing the arc memory after today's moves" }),
+      s("orch", "arc", 2, null, "Orchestration manager", "manager", D.orch, "done", 12, { leads: [D.orch] }),
+      s("coder", "orch", 3, null, "Coder", "worker", D.orch, "running", 1, { statusLine: "Finding a worker for the first real test task" }),
+      s("reviewer", "orch", 3, null, "Reviewer", "worker", D.orch, "done", 14),
+      s("fold", "main", 1, "Fold", "Fold manager", "manager", D.fold, "done", 80, { leads: [D.fold] }),
+    ];
+    var div = function (id, name, lead) {
+      return { id: id, name: name, leadKey: "agent:main:" + lead, managerKeys: ["agent:main:" + lead], recordKeeperKeys: [], counts: { sessions: 1, managers: 1, workers: 0, running: 0 } };
+    };
+    var divisions = [div(D.company, "Company", "company"), div(D.platform, "Platform", "platform"), div(D.arc, "Arc", "arc"), div(D.runtime, "Runtime", "runtime"), div(D.ui, "UI", "ui"), div(D.memory, "Memory", "memory"), div(D.orch, "Orchestration", "orch"), div(D.fold, "Fold", "fold")];
+    sessions.forEach(function (x) {
+      var d = divisions.find(function (v) {
+        return v.id === x.divisionId;
+      });
+      x.divisionName = d ? d.name : null;
+    });
+    var id = 100;
+    var e = function (who, minAgo, status, note, extra) {
+      var session = sessions.find(function (x) {
+        return x.key === "agent:main:" + who;
+      });
+      id += 1;
+      return Object.assign({ id: id, at: at(minAgo), who: session.label || session.title, sessionKey: session.key, managerKey: session.parentKey, rootKey: ROOT, kind: "event", scale: "task", urgency: "routine", status: status, taskId: null, files: [], note: note, role: session.role, divisions: session.divisionId ? [session.divisionId] : [], arc: ROOT, project: null, currentStatus: null, runtime: false }, extra || {});
+    };
+    var rt = { runtime: true };
+    var entries = [
+      e("platform", 38, "completed", "Docker daemon crashed at 00:21; 22 containers back by 00:23", { urgency: "major", taskId: "docker" }),
+      e("platform", 44, "active", "Docker live-restore: reload with no restarts", { taskId: "docker" }),
+      e("daedalus", 36, "active", "Started a task.", rt),
+      e("daedalus", 30, "active", "Live-restore on; checking the containers came back", { taskId: "restore" }),
+      e("daedalus", 22, "completed", "Docker live-restore is on; 46 containers up before and after", { taskId: "restore" }),
+      e("daedalus", 2, "active", "Build cache trimmed to 10 GB before the dev build", { taskId: "cache" }),
+      e("main", 26, "active", "Asked each division for its plan for the launch week"),
+      e("main", 4, "active", "Showing the operator the launch plan as it lands", { urgency: "notable" }),
+      e("arc", 33, "active", "Sweep of about 750 old task files started", { taskId: "sweep" }),
+      e("arc", 8, "active", "Sweeping old task files: 52 of 750 checked", { taskId: "sweep" }),
+      e("runtime", 19, "active", "Started a task.", rt),
+      e("runtime", 6, "active", "Checking the tree call carries each latest line", { taskId: "tree" }),
+      e("ui", 16, "waiting", "Pick the first page to build for the launch site?", { taskId: "pick", urgency: "notable" }),
+      e("designer", 21, "active", "Started a task.", rt),
+      e("designer", 13, "completed", "Mockup A is open: the control room", { taskId: "mock-a" }),
+      e("designer", 2, "active", "Mockup B started: the living map", { taskId: "mock-b" }),
+      e("memory", 25, "active", "Re-indexing the arc memory after today's moves", { taskId: "index" }),
+      e("memory", 11, "active", "Filed 14 of today's decisions", { taskId: "index" }),
+      e("orch", 29, "waiting", "Start the first real test task now, or wait for the safe-to-code checklist?", { taskId: "start-now" }),
+      e("orch", 18, "blocked", "The coding harness hit its usage limit; it waits until 16:49", { taskId: "limit", urgency: "notable" }),
+      e("coder", 27, "active", "Started a task.", rt),
+      e("coder", 15, "failed", "One auth test fails only on Node 24; checking it is the runtime", { taskId: "node24" }),
+      e("coder", 1, "active", "Finding a worker for the first real test task", { taskId: "worker" }),
+      e("reviewer", 35, "active", "Started a task.", rt),
+      e("reviewer", 24, "active", "Re-review: the harness journal step reads clean", { taskId: "review" }),
+      e("reviewer", 14, "completed", "Review passed; live journalling proof passed on the dev site", { taskId: "review" }),
+      e("reviewer", 14, "completed", "Finished the task.", rt),
+      e("company", 50, "completed", "Finished the task.", rt),
+    ];
+    if (calm) {
+      entries = entries.map(function (x) {
+        return x.status === "waiting" || x.status === "blocked" ? Object.assign({}, x, { status: "completed", note: "Settled: " + x.note }) : x;
+      });
+    }
+    entries.sort(function (a, b) {
+      return b.at - a.at || b.id - a.id;
+    });
+    var waitingItems = calm
+      ? []
+      : entries
+          .filter(function (x) {
+            return x.status === "waiting" || x.status === "blocked";
+          })
+          .map(function (x) {
+            var session = sessions.find(function (y) {
+              return y.key === x.sessionKey;
+            });
+            return { id: x.id, taskId: x.taskId, sessionKey: x.sessionKey, label: session.label, divisionId: session.divisionId, divisionName: session.divisionName, status: x.status, kind: x.kind, scale: x.scale, urgency: x.urgency, note: x.note, since: x.at };
+          });
+    return { tree: { ok: true, rootKey: ROOT, sessions: sessions, divisions: divisions, truncated: false }, waiting: { ok: true, rootKey: ROOT, items: waitingItems, truncated: false }, entries: entries };
+  }
+
+  /** The SDK's gateway over a sample: the three reads, `arc.changed` and the status, as `sdk.js` gives them. */
+  function fakeSdk(data) {
+    var events = {};
+    var gw = {
+      status: "connected",
+      request: function (method, params) {
+        var ok = function (payload) {
+          return Promise.resolve({ ok: true, payload: payload });
+        };
+        if (method === "arc.tree") return ok(params.limit === 1 ? Object.assign({}, data.tree, { sessions: data.tree.sessions.slice(0, 1) }) : data.tree);
+        if (method === "arc.waiting") return ok(data.waiting);
+        if (method === "journal.query") return ok({ ok: true, scope: "tree", project: null, entries: data.entries.slice(0, params.limit || 20), nextCursor: null, next: null, scanned: data.entries.length });
+        return Promise.resolve({ ok: false, error: { code: "UNKNOWN", message: "unknown method " + method } });
+      },
+      on: function (name, fn) {
+        (events[name] = events[name] || []).push(fn);
+        return function () {};
+      },
+      onStatus: function () {
+        return function () {};
+      },
+      emit: function (name, payload) {
+        (events[name] || []).forEach(function (fn) {
+          fn(payload);
+        });
+      },
+    };
+    return gw;
+  }
+
+  window.__arcLiveSample = sample;
+  window.__arcLiveFakeSdk = fakeSdk;
+})();

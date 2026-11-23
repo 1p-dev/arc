@@ -4,74 +4,33 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Live arc</title>
-    <style>
-      :root {
-        color-scheme: light dark;
-        --bg: #fbfaf8;
-        --fg: #1f1e1c;
-        --muted: #5f5c57;
-        --line: #e4e1dc;
-        --card: #ffffff;
-        --warn: #8a4b00;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #1c1b1a;
-          --fg: #f1efec;
-          --muted: #b3afa8;
-          --line: #3a3835;
-          --card: #252422;
-          --warn: #f0b26a;
-        }
-      }
-      * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        background: var(--bg);
-        color: var(--fg);
-        font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-      }
-      main { max-width: 64rem; margin: 0 auto; padding: 16px; }
-      header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
-      h1 { margin: 0; font-size: 20px; font-weight: 600; }
-      h2 { margin: 24px 0 8px; font-size: 16px; font-weight: 600; }
-      .muted, .meta { color: var(--muted); }
-      .meta { font-size: 12px; }
-      #choose { display: flex; align-items: center; gap: 8px; margin-top: 12px; min-width: 0; }
-      #choose label { flex: none; }
-      select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; flex: 0 1 auto; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
-      ul { list-style: none; margin: 0; padding: 0; }
-      #waiting > li, #tree > li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
-      #tree ul { margin: 6px 0 0 14px; padding-left: 12px; border-left: 1px solid var(--line); }
-      #tree ul > li { padding: 6px 0; }
-      .name { font-weight: 600; }
-      p { margin: 2px 0; overflow-wrap: anywhere; }
-      .urgent { color: var(--warn); font-weight: 600; }
-      :focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
-    </style>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="pulse.css" />
+    <link rel="stylesheet" href="lanes.css" />
   </head>
   <body>
-    <main>
-      <header>
-        <h1 id="arc-title">Live arc</h1>
-        <p id="connection" class="meta" role="status"></p>
+    <main class="c">
+      <header class="c-head">
+        <div class="c-top">
+          <h1 id="arc-title">Live arc</h1>
+          <span id="live" class="live" data-status="connecting"><i aria-hidden="true"></i><span id="live-text" role="status"></span></span>
+          <label id="choose" class="pick" hidden><span>Arc</span><select id="arc-select"></select></label>
+        </div>
+        <p id="notice" class="notice" role="status"></p>
       </header>
-      <div id="choose" hidden>
-        <label for="arc-select">Arc</label>
-        <select id="arc-select"></select>
-      </div>
-      <p id="notice" class="muted" role="status"></p>
-      <section aria-labelledby="waiting-heading">
-        <h2 id="waiting-heading">Waiting</h2>
-        <ul id="waiting"></ul>
-      </section>
-      <section aria-labelledby="tree-heading">
-        <h2 id="tree-heading">Chats in this arc</h2>
-        <ul id="tree"></ul>
-      </section>
+      <div id="stage" class="cstage"></div>
+      <p id="truncated" class="quiet" hidden>The arc is larger than this page shows.</p>
     </main>
     <!-- After the SDK the runtime puts in the head: deferred scripts run in document order, once parsing ends. -->
-    <script src="render.js" defer></script>
+    <script src="dom.js" defer></script>
+    <script src="model.js" defer></script>
+    <script src="timeline.js" defer></script>
+    <script src="reads.js" defer></script>
+    <script src="popover.js" defer></script>
+    <script src="needs.js" defer></script>
+    <script src="lanes.js" defer></script>
+    <script src="lists.js" defer></script>
+    <script src="layout.js" defer></script>
     <script src="app.js" defer></script>
   </body>
 </html>

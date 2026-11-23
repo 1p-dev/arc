@@ -1,0 +1,269 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { runArcLiveScripts } from "./arc-live.test-helpers";
+
+/**
+ * The live arc's decisions (`model.js`, `timeline.js`, `layout.js`): which lanes, in what order and nesting, what each
+ * entry looks like on its lane, how tasks become threads, the time scale, and what the page says when there is nothing.
+ */
+
+type Session = Record<string, unknown> & { key: string };
+type Entry = Record<string, unknown> & { id: number; at: number; sessionKey: string; status: string };
+type Lane = { id: string; name: string; depth: number; gap: boolean; running: string[]; waits: number };
+type Thread = { key: string; lane: string; start: number; end: number | null; state: string; before: boolean; slot: number; sessionKey: string };
+type Mark = { id: number; lane: string; kind: string; major: boolean; who: string };
+
+type Model = {
+  TOP: string;
+  nameOf: (session?: Session | null, entry?: { who?: string } | null) => string;
+  lanesOf: (tree: unknown, waiting?: unknown[]) => Lane[];
+  needsOf: (tree: unknown, waiting: unknown[]) => Array<{ id: number; kind: string; who: string; division: string; urgent: boolean }>;
+  runningOf: (tree: unknown, entries: Entry[]) => Array<{ key: string; since: number | null }>;
+  latestChatsOf: (tree: unknown, limit: number) => Array<{ key: string }>;
+  feedOf: (tree: unknown, entries: Entry[], limit: number) => Array<{ id: number; who: string; division: string }>;
+};
+type Timeline = {
+  WINDOW_MIN: number;
+  scaleFor: (width: number) => { ppm: number; nowx: number; windowMin: number };
+  ticks: (from: number, to: number) => Array<{ at: number; label: boolean }>;
+  timelineOf: (input: { tree: unknown; waitingItems?: unknown[]; entries: Entry[]; from: number; now: number }) => { marks: Mark[]; threads: Thread[] };
+  slotThreads: (threads: Array<Omit<Thread, "slot">>, now: number) => Thread[];
+};
+
+let model: Model;
+let timeline: Timeline;
+let modeFor: (width: number) => string;
+
+beforeAll(() => {
+  runArcLiveScripts(["dom.js", "model.js", "timeline.js", "layout.js"]);
+  const w = window as unknown as { ArcLiveModel: Model; ArcLiveTimeline: Timeline; ArcLiveLayout: { modeFor: (width: number) => string } };
+  model = w.ArcLiveModel;
+  timeline = w.ArcLiveTimeline;
+  modeFor = w.ArcLiveLayout.modeFor;
+});
+
+const NOW = Date.parse("2026-11-23T12:00:00Z");
+const MIN = 60_000;
+const session = (key: string, extra: Record<string, unknown> = {}): Session => ({ key, parentKey: null, title: null, label: key, state: "done", halted: false, divisionId: null, role: null, statusLine: null, lastActiveAt: null, latestEntry: null, ...extra });
+const division = (id: string, name: string, leadKey: string) => ({ id, name, leadKey, managerKeys: [leadKey], recordKeeperKeys: [], counts: {} });
+let ids = 0;
+const entry = (sessionKey: string, minAgo: number, status: string, extra: Record<string, unknown> = {}): Entry => ({ id: (ids += 1), at: NOW - minAgo * MIN, who: sessionKey, sessionKey, status, urgency: "routine", taskId: null, note: `${status} ${minAgo}`, divisions: [], runtime: false, ...extra });
+
+/** An arc: a management chat, Arc (with UI and Runtime under it, through their leads' manager) and Platform. */
+function tree() {
+  return {
+    rootKey: "main",
+    truncated: false,
+    sessions: [
+      session("main", { title: "Launch", state: "running" }),
+      session("arc-lead", { parentKey: "main", divisionId: "arc-1a2b3c", label: "Arc lead" }),
+      session("ui-lead", { parentKey: "arc-lead", divisionId: "ui-0f8684", label: "UI manager", state: "running" }),
+      session("designer", { parentKey: "ui-lead", divisionId: "ui-0f8684", label: "Designer", state: "running", lastActiveAt: new Date(NOW - 2 * MIN).toISOString() }),
+      session("runtime-lead", { parentKey: "arc-lead", divisionId: "arc-1a2b3c", label: "Runtime manager", state: "running", halted: true }),
+      session("platform-lead", { parentKey: "main", divisionId: "platform-9f8e7d", label: "Platform manager", lastActiveAt: new Date(NOW - MIN).toISOString() }),
+    ],
+    divisions: [
+      division("arc-1a2b3c", "Arc", "arc-lead"),
+      division("ui-0f8684", "UI", "ui-lead"),
+      division("runtime-5d6e7f", "Runtime", "runtime-lead"),
+      division("platform-9f8e7d", "Platform", "platform-lead"),
+    ],
+  };
+}
+
+describe("the lanes", () => {
+  it("put the management chat first, then each division with the ones under it, in the order the tree meets them", () => {
+    const lanes = model.lanesOf(tree());
+    expect(lanes.map((lane) => [lane.name, lane.depth])).toEqual([
+      ["Management chat", 0],
+      ["Arc", 0],
+      ["UI", 1],
+      ["Runtime", 1],
+      ["Platform", 0],
+    ]);
+    // A gap opens a group: after the management chat, and before a division with others under it.
+    expect(lanes.filter((lane) => lane.gap).map((lane) => lane.name)).toEqual(["Arc"]);
+  });
+
+  it("show who is working on each, a halted chat not among them", () => {
+    const lanes = model.lanesOf(tree());
+    expect(lanes.find((lane) => lane.name === "UI")?.running).toEqual(["UI manager", "Designer"]);
+    expect(lanes.find((lane) => lane.name === "Arc")?.running).toEqual([]);
+    expect(lanes[0].running).toEqual(["Launch"]);
+  });
+
+  it("count what waits on each, a chat in no division on the management chat's", () => {
+    const lanes = model.lanesOf(tree(), [
+      { id: 1, sessionKey: "designer", divisionId: "ui-0f8684" },
+      { id: 2, sessionKey: "designer", divisionId: "ui-0f8684" },
+      { id: 3, sessionKey: "someone-unknown", divisionId: null },
+    ]);
+    expect(lanes.map((lane) => lane.waits)).toEqual([1, 0, 2, 0, 0]);
+  });
+
+  it("draw two divisions whose leads sit in each other's flat, never in a loop", () => {
+    const loop = {
+      sessions: [session("a", { divisionId: "b-111111" }), session("b", { divisionId: "a-222222" })],
+      divisions: [division("a-222222", "A", "a"), division("b-111111", "B", "b")],
+    };
+    const names = model.lanesOf(loop).map((lane) => lane.name);
+    expect(names.sort()).toEqual(["A", "B", "Management chat"]);
+  });
+
+  it("are only the management chat's when the arc has no divisions yet", () => {
+    expect(model.lanesOf({ sessions: [session("main")], divisions: [] }).map((lane) => lane.name)).toEqual(["Management chat"]);
+    expect(model.lanesOf(null).map((lane) => lane.name)).toEqual(["Management chat"]);
+  });
+});
+
+describe("the marks and threads", () => {
+  const from = NOW - 35 * MIN;
+
+  it("put a mark per entry inside the window on its division's lane, and read it by its status", () => {
+    const entries = [
+      entry("designer", 1, "waiting", { id: 501 }),
+      entry("designer", 2, "waiting"),
+      entry("designer", 3, "completed"),
+      entry("designer", 4, "failed"),
+      entry("designer", 5, "blocked", { urgency: "major" }),
+      entry("designer", 6, "stopped"),
+      entry("designer", 7, "active", { runtime: true }),
+      entry("designer", 8, "active"),
+      entry("designer", 50, "active"),
+    ];
+    const { marks } = timeline.timelineOf({ tree: tree(), waitingItems: [{ id: 501 }], entries, from, now: NOW });
+    expect(marks.map((mark) => mark.kind)).toEqual(["q", "warn", "done", "bad", "block", "stop", "start", "run"]);
+    expect(new Set(marks.map((mark) => mark.lane))).toEqual(new Set(["ui-0f8684"]));
+    expect(marks.find((mark) => mark.kind === "block")?.major).toBe(true);
+    expect(marks[0].who).toBe("Designer");
+  });
+
+  it("put an entry of a chat the tree does not hold on the division it names, else on the management chat's", () => {
+    const entries = [entry("gone", 1, "active", { divisions: ["platform-9f8e7d"] }), entry("gone", 2, "active", { divisions: ["no-such-1234ab"] })];
+    expect(timeline.timelineOf({ tree: tree(), entries, from, now: NOW }).marks.map((mark) => mark.lane)).toEqual(["platform-9f8e7d", model.TOP]);
+  });
+
+  it("run a task from its first entry and close it at the entry that ends it", () => {
+    const entries = [entry("designer", 2, "completed", { taskId: "logo" }), entry("designer", 9, "active", { taskId: "logo" }), entry("designer", 20, "active", { taskId: "logo" })];
+    const [thread] = timeline.timelineOf({ tree: tree(), entries, from, now: NOW }).threads.filter((t) => !t.before);
+    expect([thread.start, thread.end, thread.state]).toEqual([NOW - 20 * MIN, NOW - 2 * MIN, "done"]);
+  });
+
+  it("keep a task open to now while it waits, and give a chat's runs (which name no task) one thread each", () => {
+    const entries = [
+      entry("designer", 1, "waiting", { taskId: "pick" }),
+      entry("designer", 5, "active", { taskId: "pick" }),
+      entry("ui-lead", 3, "active", { runtime: true }),
+      entry("ui-lead", 10, "completed", { runtime: true }),
+      entry("ui-lead", 25, "active", { runtime: true }),
+    ];
+    const threads = timeline.timelineOf({ tree: tree(), entries, from, now: NOW }).threads;
+    const pick = threads.find((t) => t.key.startsWith("t:pick"));
+    expect([pick?.end, pick?.state]).toEqual([null, "wait"]);
+    const runs = threads.filter((t) => t.key.startsWith("s:agent") || t.key.startsWith("s:ui-lead"));
+    expect(runs.map((t) => [t.start, t.end])).toEqual([
+      [NOW - 25 * MIN, NOW - 10 * MIN],
+      [NOW - 3 * MIN, null],
+    ]);
+  });
+
+  it("draw no thread for a task that began and ended in one entry", () => {
+    const threads = timeline.timelineOf({ tree: tree(), entries: [entry("platform-lead", 4, "completed", { taskId: "once" })], from, now: NOW }).threads;
+    expect(threads.some((t) => t.key.startsWith("t:once"))).toBe(false);
+  });
+
+  it("give a chat running now with no open thread one from the window's start, since its run began before", () => {
+    const threads = timeline.timelineOf({ tree: tree(), entries: [], from, now: NOW }).threads;
+    // Launch, the UI manager and the designer run; the Runtime manager is halted.
+    expect(threads.map((t) => [t.sessionKey, t.start, t.before])).toEqual([
+      ["main", from, true],
+      ["ui-lead", from, true],
+      ["designer", from, true],
+    ]);
+  });
+
+  it("put a thread that overlaps another on its lane at the lane's head, so the two never blend", () => {
+    const base = { state: "run", before: false, sessionKey: "x" };
+    const slots = timeline.slotThreads(
+      [
+        { ...base, key: "a", lane: "ui", start: NOW - 20 * MIN, end: null },
+        { ...base, key: "b", lane: "ui", start: NOW - 10 * MIN, end: NOW - 5 * MIN },
+        { ...base, key: "c", lane: "ui", start: NOW - 4 * MIN, end: null },
+        { ...base, key: "d", lane: "arc", start: NOW - 10 * MIN, end: null },
+      ],
+      NOW,
+    );
+    expect(slots.map((t) => [t.key, t.slot])).toEqual([
+      ["a", 0],
+      ["b", 1],
+      ["d", 0],
+      ["c", 1],
+    ]);
+  });
+});
+
+describe("the time scale", () => {
+  it("shows the last thirty minutes whatever the width, now most of the way across", () => {
+    const wide = timeline.scaleFor(600);
+    expect(wide.nowx).toBe(516);
+    expect(wide.nowx / wide.ppm).toBeCloseTo(timeline.WINDOW_MIN);
+    const narrow = timeline.scaleFor(250);
+    expect(narrow.nowx).toBe(205);
+    expect(narrow.nowx / narrow.ppm).toBeCloseTo(timeline.WINDOW_MIN);
+  });
+
+  it("never draws a scale for a track not laid out yet", () => {
+    expect(timeline.scaleFor(0).ppm).toBeGreaterThan(0);
+  });
+
+  it("ticks every five minutes on the clock and labels the tens", () => {
+    const from = Date.parse("2026-11-23T11:52:00Z");
+    const ticks = timeline.ticks(from, from + 20 * MIN);
+    expect(ticks.map((t) => [new Date(t.at).toISOString().slice(11, 16), t.label])).toEqual([
+      ["11:55", false],
+      ["12:00", true],
+      ["12:05", false],
+      ["12:10", true],
+    ]);
+  });
+});
+
+describe("the lists", () => {
+  it("say what waits on the operator oldest first, a block as a block, and never show a chat's key as its name", () => {
+    const needs = model.needsOf(tree(), [
+      { id: 1, sessionKey: "designer", divisionId: "ui-0f8684", status: "waiting", urgency: "routine", since: NOW - MIN, note: "Which logo?" },
+      { id: 2, sessionKey: "agent:main:gone", label: "agent:main:gone", divisionId: null, status: "blocked", urgency: "major", since: NOW - 9 * MIN, note: "Out of credit" },
+    ]);
+    expect(needs.map((n) => [n.id, n.kind, n.who, n.division, n.urgent])).toEqual([
+      [2, "block", "Unnamed chat", "Management chat", true],
+      [1, "question", "Designer", "UI", false],
+    ]);
+  });
+
+  it("list the chats running now, the one that spoke last first, with when its run started", () => {
+    const running = model.runningOf(tree(), [entry("designer", 12, "active", { runtime: true }), entry("designer", 40, "active", { runtime: true })]);
+    expect(running.map((r) => [r.key, r.since])).toEqual([
+      ["designer", NOW - 12 * MIN],
+      ["main", null],
+      ["ui-lead", null],
+    ]);
+  });
+
+  it("list the chats that spoke last, newest first, and leave out one that never spoke", () => {
+    expect(model.latestChatsOf(tree(), 4).map((c) => c.key)).toEqual(["platform-lead", "designer"]);
+    expect(model.latestChatsOf(tree(), 1).map((c) => c.key)).toEqual(["platform-lead"]);
+  });
+
+  it("name each journal entry's writer and division, and keep to the length asked", () => {
+    const feed = model.feedOf(tree(), [entry("designer", 1, "active"), entry("main", 2, "active"), entry("designer", 3, "active")], 2);
+    expect(feed.map((f) => [f.who, f.division])).toEqual([
+      ["Designer", "UI"],
+      ["Launch", "Management chat"],
+    ]);
+  });
+});
+
+describe("the layout", () => {
+  it("is one column on a phone and a side panel, two beside the sidebar, three on a wide page", () => {
+    expect([390, 420, 699, 700, 1139, 1140, 1384].map(modeFor)).toEqual(["one", "one", "one", "two", "two", "three", "three"]);
+  });
+});
