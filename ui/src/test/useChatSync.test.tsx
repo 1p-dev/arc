@@ -3421,6 +3421,8 @@ describe("useChatSync", () => {
     await waitFor(() => expect(result.current.isRunning).toBe(true), { timeout: 3_000 });
     expect(Date.now() - endedAt).toBeLessThan(5_000);
 
+    // Run two's user row lands before its first live frame: an overlay carried
+    // over from run one would draw run one's reply again below it, here.
     act(() => {
       gateway.emit("session.message", {
         sessionKey,
@@ -3428,15 +3430,20 @@ describe("useChatSync", () => {
         messageSeq: 3,
         message: { role: "user", content: "from another tab", __playerOne: { id: "u-2", seq: 3 } },
       });
+    });
+    await waitFor(() => expect(JSON.stringify(result.current.messages)).toContain("from another tab"));
+    const copiesOfA = () => result.current.messages.filter(
+      (m) => m.role === "assistant" && JSON.stringify(m.content).includes(answerA),
+    );
+    expect(copiesOfA()).toHaveLength(1);
+    expect(copiesOfA()[0].messageId).toBe("a-1");
+
+    act(() => {
       gateway.emit("agent", { sessionKey, runId: "run-2", stream: "assistant", data: { text: answerB, delta: answerB } });
     });
     await waitFor(() => expect(JSON.stringify(result.current.messages)).toContain(answerB));
     expect(Date.now() - endedAt).toBeLessThan(5_000);
-    const copiesOfA = result.current.messages.filter(
-      (m) => m.role === "assistant" && JSON.stringify(m.content).includes(answerA),
-    );
-    expect(copiesOfA).toHaveLength(1);
-    expect(copiesOfA[0].messageId).toBe("a-1");
+    expect(copiesOfA()).toHaveLength(1);
 
     await act(async () => {
       historyReady.resolve();
