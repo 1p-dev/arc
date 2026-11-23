@@ -83,7 +83,9 @@ export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
       "default",
       ...OPTION_KEYS,
     ]);
-    return await answerOf(() => createJournalTool({ sessionKey: actor.sessionKey }).execute("", withOptionsListed(masked)));
+    return await answerOf(() =>
+      createJournalTool({ sessionKey: actor.sessionKey }).execute("", withOptionsListed(masked)),
+    );
   },
 };
 
