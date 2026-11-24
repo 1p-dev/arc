@@ -12,8 +12,8 @@
  *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:3431 PLAYWRIGHT_NO_WEB_SERVER=1 npx playwright test --project=chromium late-frame-duplicate.spec.ts
  *
  * It runs three ways: that order with a steer; the gateway's order since #194, which flushes the held frame before the
- * pushes; and that order in a chat another instance started, whose message the page sends through the session-input
- * door untagged as a steer.
+ * pushes; that order in a chat another instance started, whose message the page sends through the session-input
+ * door untagged as a steer; and a teammate's message the page never sent, drained into the turn, in either order.
  *
  * With LATE_FRAME_SHOTS set to a folder, a shot is taken while the copy would show and one after the turn ends.
  */
@@ -31,6 +31,8 @@ const CASES = [
   { name: "held", query: "" },
   { name: "flushed", query: "?order=flushed" },
   { name: "flushed-untagged", query: "?order=flushed&hosted=1" },
+  { name: "flushed-teammate", query: "?order=flushed" },
+  { name: "held-teammate", query: "" },
 ];
 const shoot = async (page: Page, name: string) => {
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.jpg`), type: "jpeg", quality: 55 });
@@ -53,8 +55,18 @@ for (const { name, query } of CASES) test(`a reply shows once when a mid-turn me
   await page.evaluate(() => (window as unknown as { __lateFrame: { turn(): void } }).__lateFrame.turn());
   await expect.poll(() => copies(page)).toBe(1);
 
-  await composer.fill("can you collect any stuff in private-repo we missed");
-  await composer.press("Enter");
+  if (name.endsWith("-teammate")) {
+    // A teammate's message the page never sent, drained into the turn at the reply's end.
+    await page.waitForTimeout(1_000);
+    await page.evaluate(() =>
+      (window as unknown as { __lateFrame: { inject(text: string): void } }).__lateFrame.inject(
+        "Lyra: the change merged, and Ops can roll it.",
+      ),
+    );
+  } else {
+    await composer.fill("can you collect any stuff in private-repo we missed");
+    await composer.press("Enter");
+  }
 
   const seen: number[] = [];
   for (let i = 0; i < 20; i += 1) {

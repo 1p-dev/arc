@@ -66,6 +66,7 @@ import { hydrateMediaPathBlocks, rebuildManifestRowContent } from "@/lib/chat-at
 import { chatDebug } from "@/lib/chat-debug";
 import { closeStreamText, isLateFrameOfClosedMessage, type ClosedStreamText } from "@/lib/late-stream-frame";
 import { isOverlayDurable, isOverlayEmpty, type LiveOverlay } from "@/lib/overlay-durable";
+import { findForeignInterruption } from "@/lib/interruption-row";
 import {
   classifyPostEndActivity,
   STALE_POST_END_ACTIVITY_MS,
@@ -3325,6 +3326,70 @@ export function useChatSync(
       ).map((pending) => pending.id));
       parkFailedServerDeliveries(failedIds, "dropped");
     }
+    const activeRunId = activeRunIdRef.current;
+    // The transcript as this call knows it: what the page holds and what came in.
+    let knownRowsCache: RawChatMessage[] | undefined;
+    const knownRows = () => (knownRowsCache ??= [...serverMessagesRef.current, ...messages]);
+    const liveOverlay = (): LiveOverlay => ({
+      text: streamTextRef.current,
+      reasoning: streamReasoningRef.current,
+      tools: streamToolsRef.current,
+    });
+    // The live overlay is cumulative for the whole run. Once a durable person's
+    // row becomes part of the transcript inside the run, none of the text or
+    // tool activity collected before that boundary may be appended behind it.
+    // Clear only the overlay accumulators: the run stays active and the next
+    // assistant/tool frame starts a fresh post-interruption activity block.
+    const splitLiveOverlay = (rowsBeforeInterruption: RawChatMessage[], ids: string[], event: string) => {
+      if (animFrameRef.current) {
+        cancelAnimationFrame(animFrameRef.current);
+        animFrameRef.current = null;
+      }
+      // The closed message's last frame may still be held by the gateway's
+      // text coalescer; remember what it extends so it is not drawn again.
+      if (activeRunId) {
+        closedStreamTextRef.current = closeStreamText(
+          activeRunId,
+          { text: streamTextRef.current, reasoning: streamReasoningRef.current },
+          rowsBeforeInterruption,
+        );
+      }
+      resetStreamState();
+      setStreamingMessage(null);
+      chatDebug.log(
+        "state",
+        event,
+        {
+          sessionKey: sessionKeyRef.current ?? undefined,
+          runId: activeRunId ?? undefined,
+          data: { source, clientIds: ids },
+        },
+        ids.join(","),
+      );
+    };
+
+    // A person's row this tab did not send (a teammate's message injected into
+    // the turn, another tab's, a channel's) closes the overlay the same way,
+    // when everything the overlay holds is already durable above it, so nothing
+    // live is lost (T-50c00f0f7f3d, mai 24 Nov 08:49).
+    if (isRunningRef.current) {
+      const overlay = liveOverlay();
+      if (!isOverlayEmpty(overlay)) {
+        const ownIds = new Set(pendingSendsRef.current.map((pending) =>
+          isPendingSend(pending) ? pending.serverAttemptId ?? pending.id : pending.id));
+        const at = findForeignInterruption(
+          knownRows(),
+          messages,
+          (clientId) => ownIds.has(clientId) || clientId === activeRunId,
+        );
+        const before = at < 0 ? null : knownRows().slice(0, at);
+        if (before && isOverlayDurable(overlay, before)) {
+          const row = knownRows()[at];
+          splitLiveOverlay(before, [row.clientId ?? row.messageId ?? "?"], "stream-split-at-foreign-interruption");
+        }
+      }
+    }
+
     if (clientIds.size === 0 && hiddenInputKinds.size === 0) return;
     const isAcknowledged = (pending: PendingQueueItem) => {
       if (clientIds.has(
@@ -3339,11 +3404,7 @@ export function useChatSync(
       .map((pending) => pending.id);
     if (acknowledged.length === 0) return;
 
-    const activeRunId = activeRunIdRef.current;
     const activeRunGeneration = streamGenRef.current;
-    // The transcript as this call knows it: what the page holds and what came in.
-    let knownRowsCache: RawChatMessage[] | undefined;
-    const knownRows = () => (knownRowsCache ??= [...serverMessagesRef.current, ...messages]);
     // A send the page did not tag as a steer (a shared chat's session-input
     // send, or one whose tag a retry cleared) can still land inside the running
     // turn. It splits the overlay too, but only an overlay the transcript
@@ -3352,11 +3413,7 @@ export function useChatSync(
     const untaggedMayInterrupt = (pending: PendingSend) => {
       if (!isRunningRef.current || activeRunId === (pending.serverAttemptId ?? pending.id)) return false;
       if (untaggedSplitAllowed === undefined) {
-        const overlay: LiveOverlay = {
-          text: streamTextRef.current,
-          reasoning: streamReasoningRef.current,
-          tools: streamToolsRef.current,
-        };
+        const overlay = liveOverlay();
         untaggedSplitAllowed = !isOverlayEmpty(overlay) && isOverlayDurable(overlay, knownRows());
       }
       return untaggedSplitAllowed;
@@ -3377,43 +3434,18 @@ export function useChatSync(
       )
       .map((pending) => pending.id);
     if (deliveredInterrupts.length > 0) {
-      // The live overlay is cumulative for the whole run. Once a durable user
-      // interruption becomes part of the transcript, none of the text or tool
-      // activity collected before that boundary may be appended behind it.
-      // Clear only the overlay accumulators: the run stays active and the next
-      // assistant/tool frame starts a fresh post-interruption activity block.
-      if (animFrameRef.current) {
-        cancelAnimationFrame(animFrameRef.current);
-        animFrameRef.current = null;
-      }
-      // The closed message's last frame may still be held by the gateway's
-      // text coalescer; remember what it extends so it is not drawn again.
-      if (activeRunId) {
-        const interruptIds = new Set(pendingSendsRef.current.flatMap((pending) =>
-          isPendingSend(pending) && deliveredInterrupts.includes(pending.id)
-            ? [pending.serverAttemptId ?? pending.id]
-            : []));
-        const interruptionAt = knownRows().findIndex((row) => {
-          const clientId = durableEchoClientId(row);
-          return clientId != null && interruptIds.has(clientId);
-        });
-        closedStreamTextRef.current = closeStreamText(
-          activeRunId,
-          { text: streamTextRef.current, reasoning: streamReasoningRef.current },
-          interruptionAt < 0 ? knownRows() : knownRows().slice(0, interruptionAt),
-        );
-      }
-      resetStreamState();
-      setStreamingMessage(null);
-      chatDebug.log(
-        "state",
+      const interruptIds = new Set(pendingSendsRef.current.flatMap((pending) =>
+        isPendingSend(pending) && deliveredInterrupts.includes(pending.id)
+          ? [pending.serverAttemptId ?? pending.id]
+          : []));
+      const interruptionAt = knownRows().findIndex((row) => {
+        const clientId = durableEchoClientId(row);
+        return clientId != null && interruptIds.has(clientId);
+      });
+      splitLiveOverlay(
+        interruptionAt < 0 ? knownRows() : knownRows().slice(0, interruptionAt),
+        deliveredInterrupts,
         "stream-split-at-delivered-interruption",
-        {
-          sessionKey: sessionKeyRef.current ?? undefined,
-          runId: activeRunIdRef.current ?? undefined,
-          data: { source, clientIds: deliveredInterrupts },
-        },
-        deliveredInterrupts.join(","),
       );
     }
 
