@@ -1,6 +1,6 @@
 import type { SessionEntry } from "../config/sessions/types.js";
 import type { ArcMoveRow } from "./arc-move.js";
-import { isTopLevelMarker, leadKeyOf } from "./session-lineage.js";
+import { isMadeByAgentWork, leadKeyOf } from "./session-lineage.js";
 import { isManagerRole } from "./session-role.js";
 
 /**
@@ -165,7 +165,7 @@ export function decideArcAttachAuthority(facts: ArcAttachFacts): ArcPlaceRefusal
   // Only a session an agent's work made: one detached from a tree, or one an agent started. A chat the operator
   // opened (dashboard or harness) or a channel's chat (a direct chat, a group, a contact's) is the operator's to
   // move, with arc.move (Mai's ruling on #245's second look, 25 Nov 2026).
-  if (facts.session && !isTopLevelMarker(facts.session.reportsTo) && !facts.session.spawnedBy?.trim()) {
+  if (facts.session && !isMadeByAgentWork(facts.session)) {
     return refuse(
       "not_placeable",
       `${facts.sessionKey} is a chat the operator opened or a channel's chat, not one an agent's work made: only the operator brings it into an arc (arc.move).`,
@@ -173,7 +173,10 @@ export function decideArcAttachAuthority(facts: ArcAttachFacts): ArcPlaceRefusal
   }
   // An undo puts a session back where it was, outside origin or not.
   if (facts.outside && !facts.undoOfOwnDetach) {
-    return refuse("not_placeable", `${facts.sessionKey} was started by a turn from outside, so it does not join an arc.`);
+    return refuse(
+      "not_placeable",
+      `${facts.sessionKey} was started by a turn from outside, so it does not join an arc.`,
+    );
   }
   if (facts.underKey !== facts.callerKey && !facts.isAbove(facts.callerKey, facts.underKey)) {
     return refuse(

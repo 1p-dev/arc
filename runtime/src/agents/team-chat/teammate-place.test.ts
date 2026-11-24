@@ -25,11 +25,7 @@ import { getSessionProjectId } from "../../projects/store.js";
 import { readArcPlaceRecord } from "../../sessions/arc-place-log.js";
 import { isInsideOrigin } from "../../sessions/message-origin.js";
 import { leadKeyOf, TOP_LEVEL_MARKER } from "../../sessions/session-lineage.js";
-import {
-  noticeOriginForSession,
-  readSessionCreatorOrigin,
-  readSessionOrigin,
-} from "../../sessions/session-origin.js";
+import { noticeOriginForSession, readSessionCreatorOrigin, readSessionOrigin } from "../../sessions/session-origin.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
 import {
@@ -357,7 +353,11 @@ describe("teammate action=place, detaching", () => {
     expect(readSessionOrigin(GROUP_HELPER)).toBe("contact");
     const result = await place(GROUP, { sessionKeys: [GROUP_HELPER], top: true });
     expect(result.results).toEqual([expect.objectContaining({ sessionKey: GROUP_HELPER, status: "detached" })]);
-    expect(row(GROUP_HELPER)).toMatchObject({ reportsTo: TOP_LEVEL_MARKER, rootSessionKey: GROUP_HELPER, messageOrigin: "contact" });
+    expect(row(GROUP_HELPER)).toMatchObject({
+      reportsTo: TOP_LEVEL_MARKER,
+      rootSessionKey: GROUP_HELPER,
+      messageOrigin: "contact",
+    });
     expect(readSessionOrigin(GROUP_HELPER)).toBe("contact");
     expect(isInsideOrigin(readSessionOrigin(GROUP_HELPER))).toBe(false);
     expect(noticeOriginForSession(GROUP_HELPER)).toBe("contact");

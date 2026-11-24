@@ -7,6 +7,7 @@ import {
   lineageEntryFields,
   lineageUnder,
   lineageFromEntry,
+  isMadeByAgentWork,
   resolveLineageChain,
   storedPlaceOf,
   TOP_LEVEL_MARKER,
@@ -233,6 +234,14 @@ describe("the detached mark", () => {
     expect(storedPlaceOf(detached)).toBe(TOP_LEVEL_MARKER);
     expect(storedPlaceOf({ spawnedBy: LEAD })).toBe(LEAD);
     expect(storedPlaceOf({})).toBeUndefined();
+  });
+
+  it("marks a session an agent's work made, and no chat the operator or a channel opened", () => {
+    expect(isMadeByAgentWork(detached)).toBe(true);
+    expect(isMadeByAgentWork({ spawnedBy: LEAD })).toBe(true);
+    expect(isMadeByAgentWork({})).toBe(false);
+    expect(isMadeByAgentWork({ parentSessionKey: LEAD })).toBe(false);
+    expect(isMadeByAgentWork({ spawnedBy: "  " })).toBe(false);
   });
 
   it("can never be a session's key: a key has a colon", () => {

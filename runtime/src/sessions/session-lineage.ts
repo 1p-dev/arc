@@ -109,6 +109,16 @@ export function isTopLevelMarker(value: string | null | undefined): boolean {
 }
 
 /**
+ * Did an agent's work make this session: was it detached from a tree (it carries
+ * the mark) or started by another session (`spawnedBy`)? A chat the operator
+ * opened, or a channel's chat, is neither: attach leaves those to the
+ * operator's own `arc.move` (`sessions/arc-place.ts`).
+ */
+export function isMadeByAgentWork(entry: LineageFields | null | undefined): boolean {
+  return isTopLevelMarker(entry?.reportsTo) || trimmed(entry?.spawnedBy) !== null;
+}
+
+/**
  * The place to write back when a row is written again whole (a reset): the
  * lead, or the detached mark, which must survive the rewrite or `spawnedBy`
  * would put the session back under who started it.
