@@ -20,9 +20,7 @@ afterAll(() => fs.rmSync(emptyOAuthDir, { recursive: true, force: true }));
 
 const channelOf = (prefix: string) => (["telegram", "discord"].includes(prefix) ? prefix : null);
 const ids = (cfg: Record<string, unknown>, enabledChannels: string[], env: NodeJS.ProcessEnv = quietEnv()) =>
-  collectOwnerAllowFromFindings({ cfg: cfg as PlayerOneConfig, enabledChannels, channelOf, env }).map(
-    (f) => f.checkId,
-  );
+  collectOwnerAllowFromFindings({ cfg: cfg as PlayerOneConfig, enabledChannels, channelOf, env }).map((f) => f.checkId);
 // A channel block the resolver counts as configured: more than `enabled`.
 const TELEGRAM = { botToken: "t" };
 const DISCORD = { token: "d" };
@@ -62,10 +60,10 @@ describe("the owner-list audit", () => {
 
   it("is quiet for prefixed entries, for one channel, and when no messaging channel is on", () => {
     expect(
-      ids(
-        { channels: { telegram: TELEGRAM, discord: DISCORD }, commands: { ownerAllowFrom: ["telegram:1000001"] } },
-        ["telegram", "discord"],
-      ),
+      ids({ channels: { telegram: TELEGRAM, discord: DISCORD }, commands: { ownerAllowFrom: ["telegram:1000001"] } }, [
+        "telegram",
+        "discord",
+      ]),
     ).toEqual([]);
     expect(ids({ channels: { telegram: TELEGRAM }, commands: { ownerAllowFrom: ["1000001"] } }, ["telegram"])).toEqual(
       [],

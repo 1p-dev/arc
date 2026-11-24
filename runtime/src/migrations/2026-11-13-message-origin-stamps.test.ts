@@ -133,7 +133,8 @@ describe("stamping the work an older build left waiting", () => {
       { inputSystemEntry: { type: "timer-callback" } },
     );
     expect(turnOriginIsOperator(callback)).toBe(true);
-    expect(resolveOperatorDeviceDenial({ origin: { origin: "operator", passedOn: false } })).toBeUndefined();
+    // As the timer's callback asks it: its own session and run (one predicate for every device surface, #208).
+    expect(resolveOperatorDeviceDenial({ sessionKey: OPERATOR_CHAT, runId: callback })).toBeUndefined();
   });
 
   it("leaves a timer from a hook's chat that records nothing outside", async () => {

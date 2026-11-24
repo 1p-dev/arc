@@ -15,6 +15,7 @@ const rows = vi.hoisted(() => new Map<string, MessageOrigin>());
 vi.mock("../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../sessions/session-origin.js")>()),
   noticeOriginForSession: (sessionKey: string | undefined) => (sessionKey ? rows.get(sessionKey) : undefined),
+  readSessionNoticeOrigin: (sessionKey: string | undefined) => (sessionKey ? rows.get(sessionKey) : undefined),
   readSessionScheduledJobs: () => ({}),
 }));
 

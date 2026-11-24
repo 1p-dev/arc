@@ -242,7 +242,9 @@ describe("the operator-device decider decides who is told (#810 follow-up)", () 
   // it denies is not told about them either, whatever its tool list says.
   const GROUP = "agent:main:telegram:acct:group:-100123";
 
-  it("writes nothing for a channel sender who is not the owner, and writes for the owner in the same chat", () => {
+  // A group chat never reaches the devices, the owner's own message there included: others' words are in its context
+  // (the inside rule, #208; Mai, 24 Nov 19:05). The owner is told in a chat of their own.
+  it("writes nothing for a channel sender in a group, nor for the owner there, and writes for the owner's own chat", () => {
     const stranger = resolveSidekickLineEntries({
       transcriptMessages: [],
       agentId: "main",
@@ -252,11 +254,20 @@ describe("the operator-device decider decides who is told (#810 follow-up)", () 
     });
     expect(stranger).toEqual([]);
 
-    const owner = resolveSidekickLineEntries({
+    const ownerInGroup = resolveSidekickLineEntries({
       transcriptMessages: [],
       agentId: "main",
       ...turnRun({ sessionKey: GROUP, channelId: "telegram", senderIsOwner: true }),
       messageProvider: "telegram",
+      reach: BOTH,
+    });
+    expect(ownerInGroup).toEqual([]);
+
+    const owner = resolveSidekickLineEntries({
+      transcriptMessages: [],
+      agentId: "main",
+      ...turnRun({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: true }),
+      messageProvider: "webchat",
       reach: BOTH,
     });
     expect(texts(owner).toSorted()).toEqual([BRAVE_LINE, PC_LINE].toSorted());
@@ -327,8 +338,11 @@ describe("sidekickEntriesHiddenFrom: whose model does not read the entries a cha
     ).toBe(true);
   });
 
-  it("shows them to the owner's own turns", () => {
+  it("shows them to the owner's own turns in a chat of their own, never in a group", () => {
     expect(sidekickEntriesHiddenFrom(turnRun({ sessionKey: GROUP, channelId: "telegram", senderIsOwner: true }))).toBe(
+      true,
+    );
+    expect(sidekickEntriesHiddenFrom(turnRun({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: true }))).toBe(
       false,
     );
     expect(sidekickEntriesHiddenFrom({ sessionKey: CHAT, channelId: "webchat" })).toBe(false);

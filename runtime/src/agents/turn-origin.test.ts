@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stampInputProvenanceOrigin } from "../sessions/input-provenance.js";
-import {
-  isInsideOrigin,
-  MESSAGE_ORIGINS,
-  type TurnOrigin,
-  turnIsInside,
-} from "../sessions/message-origin.js";
+import { isInsideOrigin, MESSAGE_ORIGINS, type TurnOrigin, turnIsInside } from "../sessions/message-origin.js";
 
 // A turn's origin is read once when its run starts and held for the run
 // (`agents/turn-origin.ts`); the inside-turn rule and the device denial both
@@ -34,6 +29,7 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => {
       return rows.session.get(sessionKey);
     },
     noticeOriginForSession: (sessionKey: string | undefined) => (sessionKey ? rows.session.get(sessionKey) : undefined),
+    readSessionNoticeOrigin: (sessionKey: string | undefined) => (sessionKey ? rows.session.get(sessionKey) : undefined),
     readSessionLastTurnOrigin: (sessionKey: string) => rows.lastTurn.get(sessionKey)?.origin,
     readSessionScheduledJobs: (sessionKey: string) => ({ scheduledJobs: rows.sessionJobs.get(sessionKey) }),
     readSessionLastTurnScheduledJobs: (sessionKey: string) => ({
@@ -271,10 +267,11 @@ describe("the two rules, from one stamp", () => {
     }
   });
 
-  it("let hooks, scheduled jobs and API clients keep the devices, and not the inside rule", () => {
+  it("refuse hooks, scheduled jobs and API clients the devices, as the inside rule does (one predicate, #208)", () => {
     for (const origin of ["hook", "cron", "api"] as const) {
       expect(isInsideOrigin(origin)).toBe(false);
-      expect(deviceDenialForOrigin({ origin, passedOn: true })).toBeUndefined();
+      expect(deviceDenialForOrigin({ origin, passedOn: false })).toBe("outside-entry");
+      expect(deviceDenialForOrigin({ origin, passedOn: true })).toBe("passed-on");
     }
   });
 

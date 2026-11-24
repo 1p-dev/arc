@@ -94,13 +94,13 @@ afterEach(() => {
 });
 
 describe("a timer's callback", () => {
-  it("set by a hook's turn is refused pins and compaction, and keeps the hook's devices", async () => {
+  it("set by a hook's turn is refused pins and compaction, and the operator's devices (one predicate, #208)", async () => {
     const payload = await setTimerFrom({ origin: "hook", passedOn: false });
     expect(payload.origin).toBe("hook");
 
     const callback = callbackRun(payload.origin);
     expect(turnOriginIsOperator(callback)).toBe(false);
-    expect(resolveOperatorDeviceDenial({ sessionKey: CHAT, runId: callback })).toBeUndefined();
+    expect(resolveOperatorDeviceDenial({ sessionKey: CHAT, runId: callback })).toBe("outside-entry");
   });
 
   it("set by a coding harness's turn is refused the operator's devices", async () => {

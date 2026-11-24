@@ -159,7 +159,14 @@ describe("route: nodes tool", () => {
   });
 
   it("is still given to the operator's own chat", () => {
-    const names = toolNames({ sessionKey: OWN_CHAT, messageProvider: "webchat", senderIsOwner: true });
+    // As production gives the dashboard's turn: the owner verdict with its arm (`session-owner-authority.ts:216`). An
+    // owner flag with no source resolves as an API client's turn, which the inside rule refuses (#208).
+    const names = toolNames({
+      sessionKey: OWN_CHAT,
+      messageProvider: "webchat",
+      senderIsOwner: true,
+      ownerAuthoritySource: "connection",
+    });
     expect(names.some((name) => name === "nodes" || name === "oc_nodes")).toBe(true);
   });
 });

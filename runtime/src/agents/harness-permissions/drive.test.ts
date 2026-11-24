@@ -29,6 +29,7 @@ vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
 vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
   noticeOriginForSession: () => "operator",
+  readSessionNoticeOrigin: () => "operator",
 }));
 
 const { harnessTargetRefusal } = await import("./drive.js");

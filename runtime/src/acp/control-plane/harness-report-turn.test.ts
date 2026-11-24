@@ -48,7 +48,12 @@ type TurnOrigin = import("../../sessions/message-origin.js").TurnOrigin;
 const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
 const MANAGER = "agent:arc-manager:subagent:lead-1";
 const OPERATOR: TurnOrigin = { origin: "operator", passedOn: false };
-const LOCAL = { isHosted: () => false, isLocalAgent: () => true, isSharedChat: () => false, isContactsChat: () => false };
+const LOCAL = {
+  isHosted: () => false,
+  isLocalAgent: () => true,
+  isSharedChat: () => false,
+  isContactsChat: () => false,
+};
 
 /** The harness session's row: the origin it was started with, and optionally its latest turn's start. */
 function harnessRow(started: "operator" | "contact" | undefined, latest?: "operator" | "contact" | "none") {

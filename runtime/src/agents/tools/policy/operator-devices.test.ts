@@ -26,15 +26,16 @@ vi.mock("../../../sessions/root-session-key.js", () => ({
     sessionKey ? (rootOf.get(sessionKey) ?? sessionKey) : undefined,
 }));
 
-vi.mock("../../../sessions/session-origin.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  readSessionOrigin: (sessionKey: string) => {
+vi.mock("../../../sessions/session-origin.js", async (importOriginal) => {
+  const readSessionOrigin = (sessionKey: string) => {
     if (sessionKey === "agent:main:subagent:unreadable") {
       throw new Error("store will not read");
     }
     return sessionOriginOf.get(sessionKey);
-  },
-}));
+  };
+  // The session question reads a session's record through `readSessionNoticeOrigin` (`noticeOriginFor`).
+  return { ...(await importOriginal<Record<string, unknown>>()), readSessionOrigin, readSessionNoticeOrigin: readSessionOrigin };
+});
 
 vi.mock("../../policy/local-resource-principal.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -132,14 +133,16 @@ describe("a turn, by its origin", () => {
     );
   });
 
-  it("allows the operator's turns and the helpers they start, and this instance's hooks, jobs and API clients", () => {
+  // One predicate (Bram's ruling 2 on #208): a hook, a scheduled job with no inside maker and an API client no longer
+  // reach the devices on any surface. Before, they did everywhere but the inside rule's own doors.
+  it("allows the operator's turns and the helpers they start, and refuses this instance's hooks, jobs and API clients", () => {
     expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, origin: OPERATOR })).toBeUndefined();
     expect(resolveOperatorDeviceDenial({ sessionKey: HELPER, origin: { origin: "operator", passedOn: true } })).toBe(
       undefined,
     );
     for (const origin of ["hook", "cron", "api"] as const) {
       expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, origin: { origin, passedOn: false } })).toBe(
-        undefined,
+        "outside-entry",
       );
     }
   });

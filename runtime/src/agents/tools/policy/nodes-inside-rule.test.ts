@@ -101,15 +101,17 @@ describe("inside controls", () => {
     }
   });
 
-  it("only the allow-list keeps the rule it had: a hook's or an API client's turn still lists nodes and their status", async () => {
+  // One predicate (Bram's ruling 2 on #208): the nodes tool is no longer offered to, nor run for, a hook's or an API
+  // client's turn, its listing actions included. Before, `status` and `devices` kept the older device rule.
+  it("a hook's or an API client's turn no longer lists nodes or their status", async () => {
     for (const origin of [
       { origin: "hook", passedOn: false },
       { origin: "api", passedOn: false },
     ] satisfies TurnOrigin[]) {
       const { reached, tool } = wrappedNodes(SESSION, origin);
-      await call(tool, { action: "status" });
-      await call(tool, { action: "devices" });
-      expect(reached).toHaveLength(2);
+      await expect(call(tool, { action: "status" })).rejects.toThrow(/out of reach here/);
+      await expect(call(tool, { action: "devices" })).rejects.toThrow(/out of reach here/);
+      expect(reached).toHaveLength(0);
     }
   });
 

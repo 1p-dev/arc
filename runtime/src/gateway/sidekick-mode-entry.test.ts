@@ -34,7 +34,8 @@ vi.mock("../config/sessions/store.js", async (importOriginal) => ({
 }));
 vi.mock("../sessions/turn-start-transcript.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../sessions/turn-start-transcript.js")>()),
-  readSessionTurnStartIsLatest: (sessionKey: string) => !rows.noOrigin.has(sessionKey) && !rows.staleStart.has(sessionKey),
+  readSessionTurnStartIsLatest: (sessionKey: string) =>
+    !rows.noOrigin.has(sessionKey) && !rows.staleStart.has(sessionKey),
 }));
 
 vi.mock("./system-entry.js", async (importOriginal) => ({
