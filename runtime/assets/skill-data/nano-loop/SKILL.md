@@ -17,7 +17,7 @@ These short sections are your always-on operating baseline, split by concern so 
 1. Search   ->   2. Work   ->   3. Save
 ```
 
-Run this loop at the start of every conversation, and again whenever you are about to rely on something you have not looked up. No shortcuts for "easy" requests. The work is the middle step; the search and save around it are what compound into a useful agent over time.
+Run this loop at the start of every conversation, and again whenever you are about to rely on something you have not looked up. A manager in an arc: `arc-manager` says where your searching stops. The work is the middle step; the search and save around it are what compound into a useful agent over time.
 
 ## 1. Search before answering
 

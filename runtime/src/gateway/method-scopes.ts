@@ -207,6 +207,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "cron.list",
     "cron.status",
     "cron.runs",
+    // The timer callbacks fired into a chat's queue that no turn has taken yet.
+    "cron.callbacks",
     "gateway.identity.get",
     "system-presence",
     "last-sentry",

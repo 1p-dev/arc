@@ -1,4 +1,5 @@
 import { resolveFailoverReasonFromError } from "../../agents/failover-error.js";
+import { TIMER_CALLBACK_LATE_AFTER_MS } from "../../agents/session-input/timer-callback-lateness.js";
 import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { runPeriodicTask } from "../../infra/periodic-tasks.js";
@@ -1400,6 +1401,18 @@ export async function executeJobCore(
     }
     const occurrence = (job.state.completedRuns ?? 0) + 1;
     const lineage = scheduledJobsOfRun(job);
+    // When it was due: a one-shot's own time, since a load-governor deferral (#138) or a retry moves
+    // nextRunAtMs. The chat is told how late it is when it arrives (`agents/session-input/timer-callback-lateness.ts`).
+    const atMs = job.schedule.kind === "at" ? Date.parse(job.schedule.at) : Number.NaN;
+    const scheduledAtMs = Number.isFinite(atMs) ? atMs : job.state.nextRunAtMs;
+    const firedAtMs = state.deps.nowMs();
+    const deferredReason = job.state.governorDeferredReason;
+    if (typeof scheduledAtMs === "number" && firedAtMs - scheduledAtMs >= TIMER_CALLBACK_LATE_AFTER_MS) {
+      state.deps.log.info(
+        { jobId: job.id, scheduledAtMs, lateMs: firedAtMs - scheduledAtMs, deferredReason: deferredReason ?? null },
+        "cron: timer callback fired late",
+      );
+    }
     const delivery = await deliver({
       sessionKey,
       idempotencyKey: `timer:${job.id}:${occurrence}`,
@@ -1422,8 +1435,9 @@ export async function executeJobCore(
         uiMessage: job.payload.uiMessage,
         occurrence,
         repeatCount: job.payload.maxRuns,
-        scheduledAtMs: job.state.nextRunAtMs,
-        firedAtMs: state.deps.nowMs(),
+        scheduledAtMs,
+        firedAtMs,
+        ...(deferredReason ? { deferredByLoadGovernor: deferredReason } : {}),
       },
     });
     return delivery === "dropped"
