@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "../agents/pi-embedded-runner/lanes.js";
+import { STARTING_MESSAGES, type StartingMessage } from "../agents/pi-embedded-runner/operator-run.fixture.js";
+import { isOperatorRun } from "../agents/pi-embedded-runner/operator-run.js";
 import { TURN_LIMIT_MODES } from "../config/turn-limit-mode.js";
 import { applyGatewayLaneConcurrency } from "../gateway/server-lanes.js";
 import { enqueueCommandInLane, resetAllLanes, setCommandLaneConcurrency } from "./command-queue.js";
@@ -28,15 +30,22 @@ import {
  * first out: that arm is the red case. Under the one limit the lanes no
  * longer bind and the limit's queue decides; a request marked operator goes
  * ahead of every waiting manager. The runner marks the operator's own
- * messages only once it recognises them (#224b); here the test marks them.
+ * messages with `isOperatorRun` (#224b); the last cases mark them that way,
+ * from the message that starts each run, and the others by hand.
  */
 
 let started: string[];
 let enders: Map<string, () => void>;
 let done: Promise<unknown>[];
 
-function turn(chat: string, id: string, opts: { operator?: boolean; lane?: string } = {}): void {
-  const operator = opts.operator === true && isTurnLimitOperatorFirst();
+function turn(
+  chat: string,
+  id: string,
+  opts: { operator?: boolean; lane?: string; message?: StartingMessage } = {},
+): void {
+  // Marked by hand, or as the runner marks it from the message that starts the run.
+  const marked = opts.message ? isOperatorRun(opts.message.run, opts.message.turn) : opts.operator === true;
+  const operator = marked && isTurnLimitOperatorFirst();
   const globalLane = resolveGlobalLane(opts.lane);
   const turnClass = turnClassForRun(opts.lane, globalLane);
   const body = () =>
@@ -138,8 +147,8 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
     expect(started).toHaveLength(12);
     expect(getTurnBudgetSnapshot().waiting).toHaveLength(8);
 
-    // Two requests marked operator (the runner marks none until #224b): they
-    // wait first in line, in their own order, ahead of the eight managers.
+    // Two requests marked operator: they wait first in line, in their own
+    // order, ahead of the eight managers.
     turn("agent:main:main", "op-main", { operator: true });
     turn("agent:arc-manager:main", "op-arc", { operator: true });
     await settle();
@@ -168,6 +177,39 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
     expect(started.at(-1)).toBe("op-m0");
     await end("m8");
     expect(started.at(-1)).toBe("m13");
+  });
+
+  it("runs the operator's messages in a busy chat first, in their own order, and everyone else's in theirs (#224b)", async () => {
+    applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 12 } } });
+    const { operator, teammate, contact } = STARTING_MESSAGES;
+    const chat = "agent:main:main";
+    turn(chat, "running");
+    await settle();
+    turn(chat, "agent-1", { message: teammate });
+    turn(chat, "contact-1", { message: contact });
+    turn(chat, "op-1", { message: operator });
+    turn(chat, "agent-2", { message: teammate });
+    turn(chat, "op-2", { message: operator });
+    await settle();
+    expect(started).toEqual(["running"]);
+    for (const id of ["running", "op-1", "op-2", "agent-1", "contact-1"]) {
+      await end(id);
+    }
+    expect(started).toEqual(["running", "op-1", "op-2", "agent-1", "contact-1", "agent-2"]);
+  });
+
+  it("puts the operator's message first in a full limit's queue, and never a contact's or a teammate's (#224b)", async () => {
+    applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 12 } } });
+    await burst();
+    const { operator, teammate, contact } = STARTING_MESSAGES;
+    turn("agent:arc-manager:main", "teammate-1", { message: teammate });
+    turn("agent:main:whatsapp:direct:contact", "contact-1", { message: contact });
+    turn("agent:main:main", "op-1", { message: operator });
+    await settle();
+    const waiting = getTurnBudgetSnapshot().waiting.map((w) => w.runId);
+    expect(waiting[0]).toBe("op-1");
+    // The rest keep their order, behind the managers already waiting.
+    expect(waiting.slice(-2)).toEqual(["teammate-1", "contact-1"]);
   });
 
   it("never deadlocks a parent waiting on its child at a FULL limit: the child's nested turn takes no slot", async () => {

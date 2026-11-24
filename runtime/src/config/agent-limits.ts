@@ -109,15 +109,15 @@ export function resolveMaxConcurrentTurns(
 // lane, first in, first out. Under the one limit the turn budget above is THE
 // limit on turns running at once, `main` and `subagent` are opened up so they
 // never bind, so every turn waits in the budget's one queue, chat ahead of
-// background work (process/turn-budget.ts). Putting the operator's own
-// messages first in that queue and in each chat's lane comes with operator
-// recognition, separately (#224b). `turnLimitMode: "lanes"`
+// background work (process/turn-budget.ts), and the operator's own messages
+// first in that queue and in each chat's lane (#224b, the runner marks them:
+// agents/pi-embedded-runner/operator-run.ts). `turnLimitMode: "lanes"`
 // puts the older behaviour back by config alone.
 
 /**
  * Width of `main` and `subagent` under the one limit: wide enough never to
  * bind, so every turn waits in the turn budget's queue, chat ahead of
- * background work (and the operator first, once #224b marks operator turns),
+ * background work and the operator's own messages first (#224b),
  * not in a lane's first-in, first-out queue. A turn waiting
  * there holds nothing heavy: its slot is taken before the turn body runs.
  */
@@ -155,9 +155,9 @@ export type TurnLimitResolution = {
   mainWidth: number;
   subagentWidth: number;
   /**
-   * The one limit is on: the budget's operator queue and the chats' operator
-   * order are armed, for the runner to use once it recognises operator
-   * messages (#224b); the session-input width and the governor read it too.
+   * The one limit is on: the runner marks the operator's own messages, which
+   * go first in the budget's queue and in each chat's lane (#224b); the
+   * session-input width and the governor read it too.
    */
   operatorFirst: boolean;
   /** Where the limit came from, for the boot line. */

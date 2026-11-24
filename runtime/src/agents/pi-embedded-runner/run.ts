@@ -22,7 +22,7 @@ import {
 } from "../../plugins/provider-runtime.js";
 import type { PluginHookBeforeAgentStartResult } from "../../plugins/types.js";
 import { CommandLaneWithdrawnError, enqueueCommandInLane, type LaneQueuedInfo } from "../../process/command-queue.js";
-import { withTurnSlot } from "../../process/turn-budget.js";
+import { isTurnLimitOperatorFirst, withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
 import { addHandedOverRunCost } from "../../sessions/run-cost.js";
@@ -130,6 +130,7 @@ import { resolveEmbeddedContextEngineForAgent } from "./context-engine-policy.js
 import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "./lanes.js";
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
+import { isOperatorRun } from "./operator-run.js";
 import { clearRunQueued, noteRunQueued } from "./queued-runs.js";
 import { refreshedSignInAuth } from "./refreshed-sign-in.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
@@ -495,6 +496,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // Every kind of agent work funnels through here — chat, subagent, worker,
   // teammate, cron, engram — so one budget bounds them all.
   const turnClass = turnClassForRun(params.lane, globalLane);
+  // The operator's own message goes first in this chat's lane and in the
+  // turn limit's queue, behind only their messages already waiting (#224b).
+  // Only under the one limit: "lanes" is the older order, unchanged.
+  const operator = isTurnLimitOperatorFirst() && isOperatorRun(params, turnOrigin);
   const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey);
   // The operator's own words, for a tool that checks an agent was told to choose a model (agents/agent-model-choice.ts).
   const releaseOperatorText = holdRunOperatorText(params.runId, operatorTextOfRun(params));
@@ -524,6 +529,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 sessionKey: params.sessionKey,
                 lane: globalLane,
                 runId: params.runId,
+                operator,
               }
             : null,
           async (): Promise<EmbeddedPiRunResult> => {
@@ -3250,6 +3256,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
       // (cron/isolated-agent/run.ts).
       signal: params.withdrawSignal,
       source: laneSource,
+      operator,
     },
   ).finally(() => {
     clearRunQueued(params.runId);

@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { diagnosticLogger as diag, logMessageQueued, logSessionStateChange } from "../../logging/diagnostic.js";
+import { hasQueuedOperatorCommand } from "../../process/command-queue.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import {
   advanceTeamChatTurnChain,
@@ -7,6 +8,7 @@ import {
   takeQueuedTeamChatChain,
 } from "../../sessions/team-chat-turn-chain.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { resolveSessionLane } from "./lanes.js";
 import { signalEmbeddedRunSteerabilityChange } from "./run-steerability-signal.js";
 
 // A mid-run custom injection. It reaches the LLM because pi converts role
@@ -31,7 +33,12 @@ export type EmbeddedRunOrigin = {
   threadId?: string | number;
 };
 
-export type EmbeddedSteerRejectReason = "no_active_run" | "not_streaming" | "compacting" | "origin_mismatch";
+export type EmbeddedSteerRejectReason =
+  | "no_active_run"
+  | "not_streaming"
+  | "compacting"
+  | "origin_mismatch"
+  | "operator_waiting";
 
 /**
  * What became of a request to take a steered batch back out of its run
@@ -290,6 +297,15 @@ export function steerEmbeddedPiMessages(
   }
   if (handle.isCompacting()) {
     return refuse("compacting");
+  }
+  // The operator's own message waits in this chat's lane as a run of its own
+  // (it came before the running turn streamed, or while it compacted). Nothing
+  // is steered into the running turn ahead of it, the operator's later
+  // messages included: each takes its place behind it, as a run or an armed
+  // steer for the next run (#224b; on mai at 12:08 on 24 Nov 2026 the first
+  // message waited 105 s while five later ones were steered in first).
+  if (hasQueuedOperatorCommand(resolveSessionLane(activeRunSessionKey(sessionId)?.trim() || sessionId))) {
+    return refuse("operator_waiting");
   }
   if (handle.closedToSteering) {
     return refuse("origin_mismatch", ` (${handle.closedToSteering.replaceAll("-", " ")})`);
