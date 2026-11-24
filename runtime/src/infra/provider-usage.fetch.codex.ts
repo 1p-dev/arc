@@ -131,9 +131,12 @@ function appendRateLimitWindows(
   }
 
   if (rateLimit.limit_reached === true) {
-    const resets = windows
-      .slice(first)
-      .filter((window) => window.usedPercent >= 100 && window.resetAt !== undefined)
+    // The window at its limit is the most used one (a reading can sit at 99.x% while Codex says it is reached);
+    // when two read the same, the later reset is when the limit lifts.
+    const own = windows.slice(first);
+    const top = Math.max(...own.map((window) => window.usedPercent));
+    const resets = own
+      .filter((window) => window.usedPercent === top && window.resetAt !== undefined)
       .map((window) => window.resetAt as number);
     limitsReached.push({
       label: prefix ?? PROVIDER_LABELS["openai-codex"],

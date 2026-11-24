@@ -51,7 +51,7 @@ export type ProviderUsageExtraUsage = {
 export type ProviderUsageLimitReached = {
   /** Which limit, as its windows are labelled ("Codex", "Code review", a named limit). */
   label: string;
-  /** Latest reset among the limit's full windows, when the provider gives one. */
+  /** Reset of the limit's most used window (the one at its limit), when the provider gives one. */
   resetAt?: number;
 };
 
