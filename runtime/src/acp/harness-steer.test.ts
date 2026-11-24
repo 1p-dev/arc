@@ -37,7 +37,8 @@ vi.mock("./control-plane/harness-turn-origin.js", () => ({
 vi.mock("../agents/turn-origin.js", () => ({
   readTurnOrigin: hoisted.readTurnOrigin,
 }));
-vi.mock("../agents/harness-permissions/drive.js", () => ({
+vi.mock("../agents/harness-permissions/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/harness-permissions/index.js")>()),
   harnessTurnOutsideRefusal: hoisted.harnessTurnOutsideRefusal,
 }));
 vi.mock("../sessions/team-chat-turn-chain.js", () => ({

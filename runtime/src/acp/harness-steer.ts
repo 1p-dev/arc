@@ -17,7 +17,7 @@
  */
 
 import { buildAgentRequestTimeContext } from "../agents/current-time.js";
-import { harnessTurnOutsideRefusal } from "../agents/harness-permissions/drive.js";
+import { harnessTurnOutsideRefusal } from "../agents/harness-permissions/index.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { readTurnOrigin } from "../agents/turn-origin.js";
 import type { PlayerOneConfig } from "../config/config.js";
