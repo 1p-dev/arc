@@ -372,7 +372,7 @@ describe("refused: work that starts outside, at its own door", () => {
       expect(dashboard.sessionRefused).toBeUndefined();
       await expectAllowed(LYRA, fromSession(MC, turnProvenanceStamp(dashboard).origin));
       // A harness's report wakes its manager inside (wake kind iii): its own session is not marked.
-      const harness = withSessionPassOnMark({ origin: "operator", passedOn: true }, HARNESS);
+      const harness: TurnOrigin = withSessionPassOnMark({ origin: "operator", passedOn: true } as TurnOrigin, HARNESS);
       expect(harness.sessionRefused).toBeUndefined();
     });
   });

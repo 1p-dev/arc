@@ -75,7 +75,9 @@ describe("PR #208 proof: every outside steer path into an inside running turn", 
     releaseInside();
   });
 
-  it("an outside steer armed between turns does not enter the inside run that starts next", () => {
+  // The second look, item 16: an outside steer is refused before any refusal a caller may arm for a re-offer, so it is
+  // never armed: it queues as a turn of its own at once, and cannot hold the session's place or enter the next run.
+  it("an outside steer between turns is never armed, and does not enter the inside run that starts next", () => {
     const streaming = { value: false };
     const handle = runHandle(streaming);
     // The run is registered but not yet streaming (the lane is busy), and no run origin is held yet.
@@ -87,8 +89,8 @@ describe("PR #208 proof: every outside steer path into an inside running turn", 
       inputProvenance: CONTACT,
       nextRun: { sessionKey: SESSION, onArmed: () => {}, onExpired: () => {} },
     });
-    expect(armed).toBe(true);
-    expect(__testingArmedSteers.size()).toBe(1);
+    expect(armed).toBe(false);
+    expect(__testingArmedSteers.size()).toBe(0);
 
     // The operator's turn now holds its origin and starts streaming; the sweeper re-offers the armed steer.
     const release = holdRunTurnOrigin("run-inside", { origin: "operator", passedOn: false }, SESSION);

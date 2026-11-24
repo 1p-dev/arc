@@ -106,7 +106,7 @@ const sites: Array<[string, () => Promise<RunParams>]> = [
         log,
       );
       expect(run).toHaveBeenCalledTimes(1);
-      return run.mock.calls[0]![0];
+      return run.mock.calls[0][0];
     },
   ],
   [
@@ -129,7 +129,7 @@ const sites: Array<[string, () => Promise<RunParams>]> = [
       const run = vi.fn(async (_params: RunParams) => ({ runId: "bubble" }));
       await checkJob((await getJob(JOB_ID))!, log, run);
       expect(run).toHaveBeenCalledTimes(1);
-      return run.mock.calls[0]![0];
+      return run.mock.calls[0][0];
     },
   ],
   [
@@ -142,7 +142,7 @@ const sites: Array<[string, () => Promise<RunParams>]> = [
       });
       await tool.execute("call-1", { jobId: JOB_ID, summary: "Which set?", questions: ["A or B?"] });
       expect(run).toHaveBeenCalledTimes(1);
-      return run.mock.calls[0]![0];
+      return run.mock.calls[0][0];
     },
   ],
 ];
