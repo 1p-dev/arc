@@ -1,7 +1,7 @@
 ---
 name: repository-memory
 parent: memory-providers
-description: "Saving a note to a repository space: a Fold Community project that indexes a git repository, linked as a memory space. The writer files its own note in its own checkout: finds the concept the note belongs to in the repository's engram folder, edits it or adds one with a dated event line, commits only engram paths, rebases and pushes to the branch Fold indexes. Load when save_memory names a repository's engram as the system, or when asked to remember something in a repository's memory."
+description: "Saving a note to a repository space: a Fold Community project that indexes a git repository, linked as a memory space. The writer files its own note in its own checkout: finds the concept the note belongs to in the repository's engram folder, edits it or adds one with a dated event line, commits only engram paths, rebases and pushes to the branch Fold indexes. save_memory offers one only where it is linked as Use and update. Load when save_memory names a repository's engram as the system, or when asked to remember something in a repository's memory."
 tags: [memory, repository-space, repository, engram, git, save, save_memory, commit, push, checkout, harness, fold-community]
 metadata:
   player-one:
@@ -13,6 +13,10 @@ disable-model-invocation: true
 # Saving to a repository space
 
 A repository space is a git repository's own memory, its engram folder, which a Fold Community project indexes on each push and `context_search` then finds. Nothing on the instance writes it and no sleep tidies it later: each writer files its own note where the next reader will look, so the space stays in order one note at a time. `save_memory` names it as `the <owner>/<repo> repository's engram`, with the repository and the branch Fold indexes.
+
+## Where save_memory offers it
+
+`save_memory` offers a repository space only where your project links it as **Use and update** (`manage`). There it is listed in `save_memory({})`, and its ref as `target_slug` gives its save line. Linked as **Use**, it is searched and read only: `save_memory` refuses it by its ref with `write_access_denied` and says why, as it does one not linked to your project or a save from a sandbox. Then nothing routes a note to it: tell whoever asked what you would have saved and where. Raising a link to Use and update is the operator's choice, never yours. A repository's own rules for notes committed with a code change on your own branch are the repository's, not this route's.
 
 ## Who writes
 
