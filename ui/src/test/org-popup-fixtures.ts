@@ -58,14 +58,25 @@ export function waiting(over: Partial<OrgWaitingItem> = {}): OrgWaitingItem {
   };
 }
 
+/** What a manager writes to ask the person something that is hard to undo: the one shape that is a question for them. */
+export function ask(over: Partial<OrgWaitingItem> = {}): OrgWaitingItem {
+  return waiting({ urgency: "major", ...over });
+}
+
+/** A waiting entry that asks nothing: an agent's own note, with none of the question fields. */
+export function plain(over: Partial<OrgWaitingItem> = {}): OrgWaitingItem {
+  return waiting({ options: undefined, recommendation: undefined, default: undefined, defaultBy: undefined, ...over });
+}
+
 export function snapshot(over: Partial<OrgSnapshot> = {}): OrgSnapshot {
   return {
     rootKey: MAI,
     inArc: true,
     sessions: SESSIONS,
-    waiting: [waiting()],
+    waiting: [ask()],
     recent: [],
     truncated: false,
+    waitingTruncated: false,
     at: NOW,
     ...over,
   };

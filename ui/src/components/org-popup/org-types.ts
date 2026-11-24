@@ -58,6 +58,9 @@ export type OrgWaitingItem = {
   defaultBy?: string | null;
 };
 
+/** The most `arc.waiting` answers. The pop-up asks for all of it: the entries are filtered here, so a question must not sit past the cut behind newer notes. */
+export const WAITING_LIMIT = 200;
+
 export type OrgTreeRead = {
   rootKey: string;
   sessions: OrgSession[];
@@ -86,6 +89,8 @@ export type OrgSnapshot = {
   waiting: OrgWaitingItem[];
   recent: OrgRecent[];
   truncated: boolean;
+  /** The waiting read stopped at its limit, so the waiting list is a part of what waits. */
+  waitingTruncated: boolean;
   /** When it was read (ms). */
   at: number;
 };
