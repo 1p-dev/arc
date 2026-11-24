@@ -2,7 +2,7 @@
  * Shoots the agents list gallery (gallery-agents-list.tsx): the real sidebar with the agent picker on Mai, then on Ada
  * (a harness agent), and checks what each list holds. The rows are what the runtime's own `listSidebarChats` returned
  * for the picked agent (zz-agents-list-fixture.json), so a harness chat that the runtime lists under its starter shows
- * under Mai here. Exits 1 when a list is wrong or the page logged a console error. Run vite from `ui/` on a free port
+ * under Mai here. Exits 1 when a list is wrong or the page logged a console error (warnings are listed, not counted). Run vite from `ui/` on a free port
  * first, on a runner (RUN_ON_IMAGE=browser), never on the dev machine:
  *
  *   node dev-cards/gallery-agents-list.shoot.mjs http://127.0.0.1:3441 /tmp/shots <prefix> [expectBug]
@@ -31,10 +31,14 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 800 
 // The runner has no network: answer the two font hosts with nothing, so the page's only fonts are the OS ones.
 await context.route(/https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/, (route) => route.fulfill({ status: 200, contentType: "text/css", body: "" }));
 const page = await context.newPage();
+// Console errors and uncaught exceptions fail the run; warnings (React Router's future-flag notes, which every
+// gallery's MemoryRouter prints) are listed and do not.
 const problems = [];
+const warnings = [];
 page.on("pageerror", (error) => problems.push(`pageerror: ${error}`));
 page.on("console", (message) => {
-  if (message.type() === "error" || message.type() === "warning") problems.push(`${message.type()}: ${message.text()}`);
+  if (message.type() === "error") problems.push(`error: ${message.text()}`);
+  else if (message.type() === "warning") warnings.push(message.text().slice(0, 120));
 });
 const failures = [];
 const report = {};
@@ -87,8 +91,9 @@ for (const title of ADA) {
 for (const title of MAI) if (has(ada, title)) failures.push(`Mai's chat "${title}" is listed under Ada`);
 
 report.problems = problems;
+report.warnings = warnings;
 report.failures = failures;
 writeFileSync(path.join(out, `${prefix}-check.json`), JSON.stringify(report, null, 2));
-console.log(JSON.stringify({ mai: mai.map((r) => `${r.text}${r.badge ? ` [${r.badge}]` : ""}`), ada: ada.map((r) => `${r.text}${r.badge ? ` [${r.badge}]` : ""}`), problems, failures }, null, 2));
+console.log(JSON.stringify({ mai: mai.map((r) => `${r.text}${r.badge ? ` [${r.badge}]` : ""}`), ada: ada.map((r) => `${r.text}${r.badge ? ` [${r.badge}]` : ""}`), problems, warnings, failures }, null, 2));
 await browser.close();
 process.exit(problems.length > 0 || failures.length > 0 ? 1 : 0);
