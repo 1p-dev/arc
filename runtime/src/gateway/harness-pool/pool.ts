@@ -154,20 +154,21 @@ export function openHarnessPool(params: {
     const refusedHere = new Set<string>();
     // The harness's own conversation, where its definition declares where to find one: the pin is the key plus it.
     const conversation = caller.harness ? harnessConversationOf(caller.harness, params.request) : undefined;
-    // A request that names no conversation, from a harness that names one on its others (a probe, an older build),
-    // reads the session's account but never writes it, so it cannot move the conversation's record.
-    const recordsRow = conversation !== undefined || !harnessDeclaresConversation(caller.harness);
+    const declares = harnessDeclaresConversation(caller.harness);
     // The key's account in memory, else the one the session's row records: a restart and a key renewal lose the
     // first, never the second (`session-pin.ts`). The row's is the conversation's only when made for it.
     // `pinned` is what the row says: as the request read it, then as this request last wrote it.
     const key = provider.toLowerCase();
     let rowConversation = caller.accountConversations?.[key];
+    // A request that names no conversation, from a harness that names one on its others (a probe, an older build),
+    // reads the session's account, and writes it only while the row holds no conversation's pin, which it would move.
+    const recordsRow = () => conversation !== undefined || !declares || rowConversation === undefined;
     let pinned = conversation === undefined || rowConversation === conversation ? caller.accounts?.[key] : undefined;
     let sticky = stickyAccountOf(caller.keyId, provider, conversation) ?? pinned;
     // The session is on this account: the key keeps it in memory, and the row says so when it changed.
     const stayOn = (profileId: string) => {
       rememberStickyAccount(caller.keyId, provider, profileId, conversation);
-      if (recordsRow && (pinned !== profileId || rowConversation !== conversation)) {
+      if (recordsRow() && (pinned !== profileId || rowConversation !== conversation)) {
         pinned = profileId;
         rowConversation = conversation;
         void recordSessionAccount({
@@ -181,7 +182,7 @@ export function openHarnessPool(params: {
     // The session leaves this account: the next request is placed again.
     const leave = (profileId: string) => {
       forgetStickyAccount(caller.keyId, provider, conversation);
-      if (recordsRow && pinned === profileId) {
+      if (recordsRow() && pinned === profileId) {
         pinned = undefined;
         void clearSessionAccount({ sessionKey: caller.sessionKey, provider, profileId });
       }

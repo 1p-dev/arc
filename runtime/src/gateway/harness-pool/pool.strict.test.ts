@@ -1002,7 +1002,7 @@ describe("a harness session's account, placed at its first request and kept (acc
     expect(upstream.accounts).toEqual(["anthropic-a"]);
   });
 
-  it("serves a Claude Code request that names no id on the session's account, and never writes the row for it", async () => {
+  it("serves a Claude Code request that names no id on the session's account, and never moves its conversation's pin", async () => {
     const { placer } = spreadingPlacer();
     setHarnessPlacerForTests(placer);
     const upstream = stubUpstream({});
