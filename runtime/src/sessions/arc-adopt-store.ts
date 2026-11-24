@@ -16,13 +16,15 @@ import { isSessionAncestor } from "./session-subtree.js";
 
 export type ArcAdoptRequest = {
   sessionKey: string;
-  arcDivision: string;
+  arcDivision?: string;
   /** The sessions that lead the division, found by the caller. */
   leads: string[];
   closed?: string;
   underClosed?: string;
   role?: string;
   label?: string;
+  /** Decide only: nothing is written (an attach's dry run). */
+  dryRun?: boolean;
 };
 
 export async function adoptArcSession(
@@ -46,7 +48,7 @@ export async function adoptArcSession(
     session,
     ...(request.closed ? { closed: request.closed } : {}),
     ...(request.underClosed ? { underClosed: request.underClosed } : {}),
-    arcDivision: request.arcDivision,
+    ...(request.arcDivision ? { arcDivision: request.arcDivision } : {}),
     leads: request.leads,
     under,
     leadIsBelow: underKey ? isSessionAncestor({ ancestorKey: request.sessionKey, sessionKey: underKey }) : false,
@@ -63,7 +65,7 @@ export async function adoptArcSession(
   if (!decided.ok) {
     return decided;
   }
-  if (!(await writeArcMove({ plan: decided.plan, rootKey: aboveUnder.rootKey, branch }))) {
+  if (!request.dryRun && !(await writeArcMove({ plan: decided.plan, rootKey: aboveUnder.rootKey, branch }))) {
     return { ok: false, status: "has_manager", error: "The chat was given a manager while it was being brought in." };
   }
   return { ok: true, done: { plan: decided.plan, rootKey: aboveUnder.rootKey, below: branch.map((node) => node.key) } };

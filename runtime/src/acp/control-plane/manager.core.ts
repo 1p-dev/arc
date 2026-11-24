@@ -234,6 +234,12 @@ export class AcpSessionManager {
     return ended;
   }
 
+  /** Is a turn of this harness session running now (not one already cancelled)? */
+  hasActiveTurn(sessionKey: string): boolean {
+    const activeTurn = this.activeTurnBySession.get(normalizeActorKey(sessionKey));
+    return Boolean(activeTurn && !activeTurn.abortController.signal.aborted);
+  }
+
   /**
    * A stop from a session above it (arc): the session's running turn is cut,
    * as a new prompt cuts it (`cancelTurnForNewPrompt`), and the harness keeps

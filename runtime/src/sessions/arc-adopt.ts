@@ -37,7 +37,8 @@ export type ArcAdoptFacts = {
   closed?: string;
   /** Why the division's lead may not manage the chat: it runs sandboxed or for another instance. */
   underClosed?: string;
-  arcDivision: string;
+  /** The division it joins; left out (an attach), the one its new manager leads, else that manager's own. */
+  arcDivision?: string;
   /** The sessions that lead the division; one is the arc's, several mean the id is in more than one arc. */
   leads: string[];
   under: ArcMoveRow | undefined;
@@ -78,7 +79,7 @@ export function decideArcAdopt(facts: ArcAdoptFacts): { ok: true; plan: ArcMoveP
   if (facts.leads.length === 0 || !facts.under) {
     return refuse(
       "unknown_division",
-      `${arcDivision} has no live manager: no session leads it, or its lead has ended and no other manager in it is running.`,
+      `${arcDivision ?? "The division"} has no live manager: no session leads it, or its lead has ended and no other manager in it is running.`,
     );
   }
   if (facts.leads.length > 1) {
@@ -94,7 +95,7 @@ export function decideArcAdopt(facts: ArcAdoptFacts): { ok: true; plan: ArcMoveP
   if (underKey === facts.sessionKey || facts.leadIsBelow) {
     return refuse(
       "cycle",
-      `${arcDivision} is led from inside this chat's own branch, so bringing it in would make a loop.`,
+      `${arcDivision ? `${arcDivision} is led` : "Its new manager is"} from inside this chat's own branch, so bringing it in would make a loop.`,
     );
   }
   // Strict: a chat the catalogue places in no project is not brought into one's arc.
@@ -115,7 +116,7 @@ export function decideArcAdopt(facts: ArcAdoptFacts): { ok: true; plan: ArcMoveP
     return refuse("label_taken", `Another session holds the label ${facts.label}.`);
   }
   const placed = decideArcStartTeam({
-    team: arcDivision,
+    ...(arcDivision ? { team: arcDivision } : {}),
     ...((facts.role ?? session.role) ? { role: facts.role ?? session.role } : {}),
     manager: facts.under,
   });
