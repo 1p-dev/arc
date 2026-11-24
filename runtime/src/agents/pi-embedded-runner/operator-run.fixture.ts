@@ -28,10 +28,7 @@ function entering(run: OperatorRunFacts, entry: MessageEntryFacts): StartingMess
 
 export const STARTING_MESSAGES = {
   /** Typed in the dashboard by the operator. */
-  operator: entering(
-    { trigger: "user" },
-    { trigger: "user", senderIsOwner: true, ownerAuthoritySource: "connection" },
-  ),
+  operator: entering({ trigger: "user" }, { trigger: "user", senderIsOwner: true, ownerAuthoritySource: "connection" }),
   /** Somebody else on a channel: the speaker test reads a plain row as "User", the inside rule does not. */
   contact: entering(
     { trigger: "user", inputProvenance: { kind: "external_user" } },

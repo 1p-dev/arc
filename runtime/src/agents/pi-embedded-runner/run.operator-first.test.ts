@@ -3,6 +3,7 @@ import { configureTurnBudget, resetTurnBudgetForTests, type TurnSlotRequest } fr
 import type { ReadTurnOrigin } from "../turn-origin.js";
 import { STARTING_MESSAGES, type StartingMessage } from "./operator-run.fixture.js";
 import { makeAttemptResult } from "./run.overflow-compaction.fixture.js";
+import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import {
   loadRunOverflowCompactionHarness,
   mockedEnqueueCommandInLane,
@@ -37,7 +38,16 @@ describe("runEmbeddedPiAgent puts the operator's own message first (#224b)", () 
         },
       };
     });
-    ({ runEmbeddedPiAgent } = await loadRunOverflowCompactionHarness());
+    await loadRunOverflowCompactionHarness();
+    // The harness names the global lane "global-lane", which has no turn class,
+    // so a run would ask for no slot. Here it runs on `main`, as a chat does.
+    vi.doMock("./lanes.js", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./lanes.js")>()),
+      resolveSessionLane: vi.fn(() => "session-lane"),
+      resolveGlobalLane: vi.fn(() => "main"),
+    }));
+    vi.resetModules();
+    ({ runEmbeddedPiAgent } = await import("./run.js"));
   });
 
   beforeEach(() => {
@@ -55,8 +65,9 @@ describe("runEmbeddedPiAgent puts the operator's own message first (#224b)", () 
 
   async function run(message: StartingMessage): Promise<{ sessionLane: unknown; slot: unknown }> {
     heldOrigin = message.turn;
-    await runEmbeddedPiAgent({ ...overflowBaseRunParams, ...message.run, compactOnly: undefined });
-    const sessionCall = mockedEnqueueCommandInLane.mock.calls.find(([lane]) => lane === "session-lane");
+    // The facts are the runner's own params; the fixture types them loosely.
+    await runEmbeddedPiAgent({ ...overflowBaseRunParams, ...(message.run as Partial<RunEmbeddedPiAgentParams>) });
+    const sessionCall = (mockedEnqueueCommandInLane.mock.calls as unknown[][]).find(([lane]) => lane === "session-lane");
     return {
       sessionLane: (sessionCall?.[2] as { operator?: boolean } | undefined)?.operator,
       slot: slotRequests.at(-1)?.operator,
@@ -74,7 +85,7 @@ describe("runEmbeddedPiAgent puts the operator's own message first (#224b)", () 
     }
   });
 
-  it("marks nothing under \"lanes\", the older order the off switch puts back", async () => {
+  it('marks nothing under "lanes", the older order the off switch puts back', async () => {
     configureTurnBudget({ budget: 12, mode: "lanes", operatorFirst: false });
     expect(await run(STARTING_MESSAGES.operator)).toEqual({ sessionLane: false, slot: false });
   });

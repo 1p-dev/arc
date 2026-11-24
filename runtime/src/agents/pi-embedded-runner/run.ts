@@ -128,9 +128,9 @@ import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-cont
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";
 import { resolveEmbeddedContextEngineForAgent } from "./context-engine-policy.js";
 import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "./lanes.js";
-import { isOperatorRun } from "./operator-run.js";
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
+import { isOperatorRun } from "./operator-run.js";
 import { clearRunQueued, noteRunQueued } from "./queued-runs.js";
 import { refreshedSignInAuth } from "./refreshed-sign-in.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
