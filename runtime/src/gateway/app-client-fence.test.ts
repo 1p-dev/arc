@@ -140,7 +140,10 @@ describe("an Arc app's connection at the method gate", () => {
     // by default, with per-app permissions; until then nothing here refuses an app these methods.
     const { client } = appClient();
     for (const [method, params] of [
-      ["node.invoke", { nodeId: "sidekick-1", command: "system.run", params: { command: ["id"] }, idempotencyKey: "k" }],
+      [
+        "node.invoke",
+        { nodeId: "sidekick-1", command: "system.run", params: { command: ["id"] }, idempotencyKey: "k" },
+      ],
       ["browser.request", { method: "GET", path: "/tabs" }],
       ["node.pending.enqueue", { nodeId: "sidekick-1", type: "location.request" }],
       ["trash.move", { type: "chat", key: "agent:main:main" }],
