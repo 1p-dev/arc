@@ -3,6 +3,7 @@ import { TIMER_CALLBACK_LATE_AFTER_MS } from "../../agents/session-input/timer-c
 import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { runPeriodicTask } from "../../infra/periodic-tasks.js";
+import { queueEnqueued, queueFinished, queueStarted } from "../../infra/queue-metrics.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
@@ -37,6 +38,9 @@ import { unlinkScheduledTaskFromProjects } from "./project-membership.js";
 import type { CronEvent, CronServiceState } from "./state.js";
 import { ensureLoaded, persist } from "./store.js";
 import { resolveCronJobTimeoutMs, timeoutErrorMessage } from "./timeout-policy.js";
+
+/** Queue-metrics series (infra/queue-metrics.ts): scheduled jobs, due time to start. */
+export const CRON_QUEUE_SERIES = "cron";
 
 export { DEFAULT_JOB_TIMEOUT_MS } from "./timeout-policy.js";
 
@@ -995,18 +999,25 @@ export async function onTimer(state: CronServiceState) {
       });
     }
     const dueJobs = tickPlan.toRun;
+    queueEnqueued(CRON_QUEUE_SERIES, dueJobs.length);
 
     const runDueJob = async (params: { id: string; job: CronJob }): Promise<TimedCronRunOutcome> => {
       const { id, job } = params;
       const startedAt = state.deps.nowMs();
+      // Counters only (infra/queue-metrics.ts): lateness is the job's due time
+      // to this start, which includes its wait behind the jobs ahead of it.
+      const dueAtMs = job.state.nextRunAtMs;
+      queueStarted(CRON_QUEUE_SERIES, typeof dueAtMs === "number" ? startedAt - dueAtMs : 0);
       job.state.runningAtMs = startedAt;
       emit(state, { jobId: job.id, action: "started", runAtMs: startedAt });
       const jobTimeoutMs = resolveCronJobTimeoutMs(job);
 
       try {
         const result = await executeJobCoreWithTimeout(state, job);
+        queueFinished(CRON_QUEUE_SERIES, state.deps.nowMs() - startedAt);
         return { jobId: id, ...result, startedAt, endedAt: state.deps.nowMs() };
       } catch (err) {
+        queueFinished(CRON_QUEUE_SERIES, state.deps.nowMs() - startedAt);
         const errorText = String(err);
         state.deps.log.warn(
           { jobId: id, jobName: job.name, timeoutMs: jobTimeoutMs ?? null },

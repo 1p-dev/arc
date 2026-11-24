@@ -316,8 +316,9 @@ export function getStuckTurnNotice(sessionKey: string): { noticeAt: number; last
   return { noticeAt: state.stuckNoticeAt, lastProgressAt: state.lastActivity };
 }
 
-export function logLaneEnqueue(lane: string, queueSize: number) {
-  diag.debug(`lane enqueue: lane=${lane} queueSize=${queueSize}`);
+/** `source` is what the task is (`turn@<session key>#<run id>`), from the enqueuer; ids only. */
+export function logLaneEnqueue(lane: string, queueSize: number, source?: string) {
+  diag.debug(`lane enqueue: lane=${lane} queueSize=${queueSize} source=${source ?? "-"}`);
   emitDiagnosticEvent({
     type: "queue.lane.enqueue",
     lane,
@@ -326,8 +327,8 @@ export function logLaneEnqueue(lane: string, queueSize: number) {
   markActivity();
 }
 
-export function logLaneDequeue(lane: string, waitMs: number, queueSize: number) {
-  diag.debug(`lane dequeue: lane=${lane} waitMs=${waitMs} queueSize=${queueSize}`);
+export function logLaneDequeue(lane: string, waitMs: number, queueSize: number, source?: string) {
+  diag.debug(`lane dequeue: lane=${lane} waitMs=${waitMs} queueSize=${queueSize} source=${source ?? "-"}`);
   emitDiagnosticEvent({
     type: "queue.lane.dequeue",
     lane,

@@ -110,6 +110,7 @@ import { signedRequestsHandlers } from "./server-methods/signed-requests.js";
 import { siteSettingsHandlers } from "./server-methods/site-settings.js";
 import { skillsHandlers } from "./server-methods/skills.js";
 import { surfaceHandlers } from "./server-methods/surface.js";
+import { systemQueuesHandlers } from "./server-methods/system-queues.js";
 import { systemResourcesHandlers } from "./server-methods/system-resources.js";
 import { systemHandlers } from "./server-methods/system.js";
 import { talkHandlers } from "./server-methods/talk.js";
@@ -310,6 +311,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...surfaceHandlers,
   ...systemHandlers,
   ...systemResourcesHandlers,
+  ...systemQueuesHandlers,
   ...maintenanceTasksHandlers,
   ...locksHandlers,
   ...updateHandlers,

@@ -184,6 +184,7 @@ const BASE_METHODS = [
   "system.resources.status",
   "system.resources.history",
   "system.resources.events",
+  "system.queues.status",
   "system.resources.safeMode.clear",
   "system.resources.diskTestOverride.set",
   "system.resources.diskTestOverride.clear",

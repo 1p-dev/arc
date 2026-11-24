@@ -22,6 +22,8 @@ import {
 } from "./event-loop-monitor.js";
 import { recordLoopHolder, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
 import { __resetPeriodicTasksForTest, runPeriodicTask, takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
+import { __testing as queueReportTesting, recentLoopBlocks } from "./queue-metrics-report.js";
+import { __testing as queueMetricsTesting, queueEnqueued } from "./queue-metrics.js";
 
 // The late boot steps the blocked line names (#64), scripted like the clock.
 const lateSteps = vi.hoisted(() => ({ names: [] as string[] }));
@@ -38,7 +40,7 @@ let clock: number;
 /** Scripted like the clock, in MICROSECONDS, because `process.cpuUsage()` is. */
 let cpuUserUs: number;
 let cpuSystemUs: number;
-const log = { warn: vi.fn() };
+const log = { warn: vi.fn(), info: vi.fn() };
 
 /**
  * The expected line. Composed rather than written out, because the CPU clause is
@@ -128,6 +130,59 @@ describe("startEventLoopMonitor", () => {
 
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect(log.warn).toHaveBeenCalledWith(blockedLine({ lagMs: 700 }));
+  });
+
+  it("names the deepest queue, keeps the block for system.queues.status, and rolls the minute report", () => {
+    queueMetricsTesting.reset();
+    queueReportTesting.reset(clock);
+    queueEnqueued("lane:main", 6);
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.();
+    clock += EVENT_LOOP_CHECK_MS + 450;
+    ticks[0]?.();
+
+    expect(log.warn).toHaveBeenCalledWith(
+      blockedLine({ lagMs: 450, suspect: "; deepest queue: lane:main (6 waiting)" }),
+    );
+    expect(recentLoopBlocks().at(-1)).toMatchObject({ lagMs: 450 });
+    expect(recentLoopBlocks().at(-1)?.suspect).toContain("deepest queue: lane:main (6 waiting)");
+
+    expect(log.info).not.toHaveBeenCalled();
+    clock += 60_000;
+    ticks[0]?.();
+    expect(log.info).toHaveBeenCalledWith(expect.stringContaining("evt=queue-window queue=lane:main depth=6"));
+    queueMetricsTesting.reset();
+  });
+
+  it("fails open when the queue metrics throw: the tick carries on and warns once", () => {
+    queueMetricsTesting.reset();
+    queueReportTesting.reset(clock);
+    queueEnqueued("lane:main", 2);
+    // A logger that throws on every minute line stands in for any bug in the
+    // report: before the guard, this was an uncaughtException in a timer.
+    const throwingLog = {
+      warn: vi.fn(),
+      info: vi.fn(() => {
+        throw new Error("log sink closed");
+      }),
+    };
+    startEventLoopMonitor(throwingLog);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.();
+    clock += 60_000;
+    expect(() => ticks[0]?.()).not.toThrow();
+    clock += 60_000;
+    expect(() => ticks[0]?.()).not.toThrow();
+
+    const failures = throwingLog.warn.mock.calls.filter((c) => String(c[0]).includes("evt=queue-metrics-failed"));
+    expect(failures).toHaveLength(1);
+    expect(String(failures[0]?.[0])).toContain("log sink closed");
+    // The block lines themselves still come out, deepest queue included.
+    const blocks = throwingLog.warn.mock.calls.filter((c) => String(c[0]).startsWith("[event-loop] blocked"));
+    expect(blocks).toHaveLength(2);
+    expect(String(blocks[1]?.[0])).toContain("deepest queue: lane:main (2 waiting)");
+    queueMetricsTesting.reset();
   });
 
   it("names the busiest lane of the window it blocked in", async () => {
