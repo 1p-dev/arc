@@ -98,7 +98,7 @@ function createContext() {
 
 /** A connection as the handshake leaves an app's: the runtime's client, read and write, and the live mark. */
 function appClient() {
-  const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Live arc" });
+  const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Live arc", mintedByOwner: true });
   return {
     connect: {
       minProtocol: 3,
@@ -108,7 +108,7 @@ function appClient() {
       client: { id: "player-one-app", mode: "app", displayName: "Live arc", version: "1", platform: "web" },
     },
     connId: "app-conn",
-    internal: { app: { source: "arc", name: "arc-live", credential: record.credential } }, // secret-scan-ok -- the wire field, not a value
+    internal: { app: { source: "arc", name: "arc-live", credential: record.credential, mintedByOwner: true } }, // secret-scan-ok -- the wire field, not a value
   };
 }
 

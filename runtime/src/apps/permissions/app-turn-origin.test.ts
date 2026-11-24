@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { resolveTurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
 import { appActsAsOwner, appInputProvenance, appParamsRefusal, appProvenanceMayCommand, appSenderFields } from "./index.js";
 
-const APP_CLIENT = { internal: { app: { source: "arc" as const, name: "arc-live", credential: `appcred_${"0".repeat(32)}` } } };
+const APP_CLIENT = { internal: { app: { source: "arc" as const, name: "arc-live", credential: `appcred_${"0".repeat(32)}`, mintedByOwner: true as const } } };
 const OPERATOR_CLIENT = { internal: undefined };
 
 describe("an Arc app's turn origin", () => {

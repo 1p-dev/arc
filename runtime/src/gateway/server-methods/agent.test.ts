@@ -634,7 +634,7 @@ describe("gateway agent handler", () => {
       {
         client: {
           connect: { scopes: ["operator.read", "operator.write"] },
-          internal: { app: { source: "arc", name: "arc-live", credential: `appcred_${"0".repeat(32)}` } },
+          internal: { app: { source: "arc", name: "arc-live", credential: `appcred_${"0".repeat(32)}`, mintedByOwner: true } },
         } as AgentHandlerArgs["client"],
       },
     );
@@ -659,7 +659,7 @@ describe("gateway agent handler", () => {
       {
         client: {
           connect: { scopes: ["operator.read", "operator.write"] },
-          internal: { app: { source: "arc", name: "arc-live", credential: `appcred_${"0".repeat(32)}` } },
+          internal: { app: { source: "arc", name: "arc-live", credential: `appcred_${"0".repeat(32)}`, mintedByOwner: true } },
         } as AgentHandlerArgs["client"],
       },
     );
