@@ -79,22 +79,25 @@ export function detachedEntry(sessionKey: string, from: ArcPlaceFrom): ArcPlaceR
 }
 
 /**
- * The id of the latest batch that placed a session, by its time: an undo puts
- * back only what its own batch did last, never a place another batch made since.
+ * The latest batch that placed each session, by its time, read once from every
+ * record: an undo puts back only what its own batch did last, never a place
+ * another batch made since.
  */
-export async function latestArcPlaceOf(sessionKey: string, stateDir = resolveStateDir()): Promise<string | undefined> {
+export async function readLatestArcPlaces(stateDir = resolveStateDir()): Promise<Map<string, string>> {
   const dir = path.join(stateDir, "arc", "places");
   const names = await fs.readdir(dir).catch(() => [] as string[]);
-  let latest: { placeId: string; at: string } | undefined;
+  const latest = new Map<string, { placeId: string; at: string }>();
   for (const name of names) {
-    const placeId = name.replace(/\.json$/, "");
-    const record = await readArcPlaceRecord(placeId, stateDir);
-    if (!record?.entries.some((entry) => entry.sessionKey === sessionKey)) {
+    const record = await readArcPlaceRecord(name.replace(/\.json$/, ""), stateDir);
+    if (!record) {
       continue;
     }
-    if (!latest || record.at > latest.at || (record.at === latest.at && placeId > latest.placeId)) {
-      latest = { placeId, at: record.at };
+    for (const { sessionKey } of record.entries) {
+      const held = latest.get(sessionKey);
+      if (!held || record.at > held.at || (record.at === held.at && record.placeId > held.placeId)) {
+        latest.set(sessionKey, { placeId: record.placeId, at: record.at });
+      }
     }
   }
-  return latest?.placeId;
+  return new Map([...latest].map(([sessionKey, { placeId }]) => [sessionKey, placeId]));
 }

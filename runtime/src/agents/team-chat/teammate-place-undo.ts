@@ -3,8 +3,8 @@ import { runArcMoveSerially } from "../../sessions/arc-move-store.js";
 import {
   detachedEntry,
   isArcPlaceId,
-  latestArcPlaceOf,
   readArcPlaceRecord,
+  readLatestArcPlaces,
   writeArcPlaceRecord,
   type ArcPlaceRecordEntry,
 } from "../../sessions/arc-place-log.js";
@@ -61,13 +61,14 @@ export async function undoArcPlace(params: {
   try {
     const results: PlaceItemResult[] = [];
     const entries: ArcPlaceRecordEntry[] = [];
+    const latestPlaces = await readLatestArcPlaces();
     for (const entry of record.entries) {
       if (record.undone?.[entry.sessionKey]) {
         continue;
       }
       await eachItem(results, entry.sessionKey, async () => {
         const now = leadKeyOf(loadSessionEntry(entry.sessionKey).entry);
-        const latest = await latestArcPlaceOf(entry.sessionKey);
+        const latest = latestPlaces.get(entry.sessionKey);
         if (now !== entry.to.manager || (latest !== undefined && latest !== placeId && latest !== record.undoneBy)) {
           results.push({
             sessionKey: entry.sessionKey,

@@ -1,6 +1,6 @@
 import type { SessionEntry } from "../config/sessions/types.js";
 import type { ArcMoveRow } from "./arc-move.js";
-import { leadKeyOf } from "./session-lineage.js";
+import { isTopLevelMarker, leadKeyOf } from "./session-lineage.js";
 import { isManagerRole } from "./session-role.js";
 
 /**
@@ -21,8 +21,10 @@ import { isManagerRole } from "./session-role.js";
  * **Attach** puts a top-level chat under a lead in the caller's own branch. Only
  * the top chat of an arc the operator approved does it (`arcApprovedAt`, set
  * only by `arc.approve` from the operator's own connection), since a top-level
- * chat is below nobody and any chat the operator opens has no lead; never to an
- * arc's top chat, and only for a chat of its own project: the operator's own
+ * chat is below nobody and any chat the operator opens has no lead; only a
+ * session an agent's work made (detached, or started by an agent), never a chat
+ * the operator opened or a channel's chat; never an arc's top chat; and only for
+ * a chat of its own project: the operator's own
  * `arc.move` is the other door. The placing itself is the operator's adopting
  * (`arc-adopt.ts`), so an attached chat lands as an adopted one does.
  */
@@ -131,6 +133,8 @@ export type ArcAttachFacts = {
   underKey: string;
   /** Is `ancestorKey` strictly above `sessionKey` by the stored links? */
   isAbove: (ancestorKey: string, sessionKey: string) => boolean;
+  /** The session's recorded origin is outside (a contact's, another instance's): its work is not the operator's. */
+  outside?: boolean;
   /** The undo of a detach the caller, or a session below it, made: its own word, so not only the top chat. */
   undoOfOwnDetach?: boolean;
 };
@@ -157,6 +161,19 @@ export function decideArcAttachAuthority(facts: ArcAttachFacts): ArcPlaceRefusal
   }
   if (typeof facts.session?.arcApprovedAt === "number") {
     return refuse("not_placeable", `${facts.sessionKey} is the top chat of an arc, and is not put under another.`);
+  }
+  // Only a session an agent's work made: one detached from a tree, or one an agent started. A chat the operator
+  // opened (dashboard or harness) or a channel's chat (a direct chat, a group, a contact's) is the operator's to
+  // move, with arc.move (Mai's ruling on #245's second look, 25 Nov 2026).
+  if (facts.session && !isTopLevelMarker(facts.session.reportsTo) && !facts.session.spawnedBy?.trim()) {
+    return refuse(
+      "not_placeable",
+      `${facts.sessionKey} is a chat the operator opened or a channel's chat, not one an agent's work made: only the operator brings it into an arc (arc.move).`,
+    );
+  }
+  // An undo puts a session back where it was, outside origin or not.
+  if (facts.outside && !facts.undoOfOwnDetach) {
+    return refuse("not_placeable", `${facts.sessionKey} was started by a turn from outside, so it does not join an arc.`);
   }
   if (facts.underKey !== facts.callerKey && !facts.isAbove(facts.callerKey, facts.underKey)) {
     return refuse(

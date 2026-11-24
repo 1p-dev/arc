@@ -9,8 +9,10 @@ import { dropChildLink, readArcBranch, type ArcBranchNode, type ArcMoveDone } fr
 import { decideArcAttachAuthority, decideArcDetach, type ArcDetachPlan, type ArcPlaceRefusal } from "./arc-place.js";
 import { readArcTeamEntryFromStore } from "./arc-team-store.js";
 import { forgetRootSessionKeys } from "./root-session-key.js";
+import { isInsideOrigin } from "./message-origin.js";
 import { isA2aSessionKeyShape } from "./session-key-utils.js";
 import { leadKeyOf, TOP_LEVEL_MARKER } from "./session-lineage.js";
+import { originOfSessionRow } from "./session-origin.js";
 import { isSessionAncestor } from "./session-subtree.js";
 
 /**
@@ -125,10 +127,14 @@ export type ArcAttachRequest = {
 export async function attachArcSession(
   request: ArcAttachRequest,
 ): Promise<{ ok: true; done: ArcMoveDone } | ArcPlaceRefusal | ArcAdoptRefusal> {
+  const session = loadSessionEntry(request.sessionKey).entry;
+  // The origin the session was started with, which no place changes (`sessions/session-origin.ts`).
+  const origin = originOfSessionRow(request.sessionKey, session);
   const refused = decideArcAttachAuthority({
     callerKey: request.callerKey,
     caller: loadSessionEntry(request.callerKey).entry,
-    session: loadSessionEntry(request.sessionKey).entry,
+    session,
+    outside: origin !== undefined && !isInsideOrigin(origin),
     ...(request.turnRefusal ? { turnRefusal: request.turnRefusal } : {}),
     sessionKey: request.sessionKey,
     underKey: request.underKey,
