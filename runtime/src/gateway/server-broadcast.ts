@@ -87,7 +87,10 @@ function hasEventScope(client: GatewayWsClient, event: string, payload: unknown,
   // An Arc app hears nothing once its credential has ended, never an approval or a pairing, whatever scopes it
   // holds, and nothing about a session outside its project (`apps/permissions/`).
   const app = appConnectionOf(client);
-  if (app && (!appHearsEvent(app, required, getAppCredentialStore()) || !appHearsPayload(app, payload, projects, event))) {
+  if (
+    app &&
+    (!appHearsEvent(app, required, getAppCredentialStore()) || !appHearsPayload(app, payload, projects, event))
+  ) {
     return false;
   }
   if (!required) {
