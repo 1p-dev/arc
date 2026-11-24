@@ -1,5 +1,10 @@
 import { A2A_OPEN_DEFAULT_LANE_WIDTH } from "../a2a/open/types.js";
-import { type TurnLimitMachine, turnLimitFromMachine } from "./turn-limit-table.js";
+import {
+  TURN_BUDGET_MIN,
+  TURN_BUDGET_PER_CORE,
+  type TurnLimitMachine,
+  turnLimitFromMachine,
+} from "./turn-limit-table.js";
 import type { PlayerOneConfig } from "./types.js";
 
 export const DEFAULT_AGENT_MAX_CONCURRENT = 6;
@@ -49,13 +54,9 @@ export const DEFAULT_CRON_MAX_CONCURRENT = 1;
 // container's CPU allocation: turns are LLM-latency-bound, so oversubscription
 // is correct, but the Zoe storm showed 21+ loops on one core is far past the
 // knee (94% CPU, 72% throttled). Enforced by src/process/turn-budget.ts at the
-// global-lane seam in runEmbeddedPiAgent.
-
-/** Concurrently-executing turn loops allowed per CPU core. */
-export const TURN_BUDGET_PER_CORE = 8;
-
-/** Never derive a budget below this, however small the CPU limit. */
-export const TURN_BUDGET_MIN = 4;
+// global-lane seam in runEmbeddedPiAgent. Its per-core rate and floor,
+// TURN_BUDGET_PER_CORE and TURN_BUDGET_MIN, are the one turn limit's table's
+// too, and live there (config/turn-limit-table.ts).
 
 /**
  * Derivation only ever narrows: at or above the static lane-width sum the

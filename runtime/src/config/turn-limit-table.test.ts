@@ -6,7 +6,7 @@ import {
   seedTurnLimit,
   turnLimitNeedsSeed,
 } from "./agent-limits.js";
-import { TURN_LIMIT_FLOOR, turnLimitFromMachine } from "./turn-limit-table.js";
+import { TURN_BUDGET_MIN, turnLimitFromMachine } from "./turn-limit-table.js";
 
 const GB = 1024 ** 3;
 
@@ -27,7 +27,7 @@ describe("the one turn limit's first guess: memory and cores in, turns out", () 
   it("lets the known input decide when the other is unknown, and gives the floor when both are", () => {
     expect(turnLimitFromMachine({ memoryBytes: null, cores: 4 })).toBe(32);
     expect(turnLimitFromMachine({ memoryBytes: 2 * GB, cores: null })).toBe(8);
-    expect(turnLimitFromMachine({ memoryBytes: null, cores: null })).toBe(TURN_LIMIT_FLOOR);
+    expect(turnLimitFromMachine({ memoryBytes: null, cores: null })).toBe(TURN_BUDGET_MIN);
   });
 
   it("seeds from the machine alone, never from an existing install's old lane widths", () => {

@@ -20,11 +20,14 @@ const MIB = 1024 ** 2;
 /** Memory one running turn is allowed for. */
 export const TURN_LIMIT_MEMORY_PER_TURN_BYTES = 256 * MIB;
 
-/** Turns per core, at most. */
-export const TURN_LIMIT_PER_CORE = 8;
+/**
+ * Turns per core, at most: here and in the older CPU-derived budget under
+ * "lanes" (config/agent-limits.ts, which says why 8).
+ */
+export const TURN_BUDGET_PER_CORE = 8;
 
-/** Never fewer: two are kept for chat and the rest must still move. */
-export const TURN_LIMIT_FLOOR = 4;
+/** Never fewer, however small the machine: two are kept for chat and the rest must still move. */
+export const TURN_BUDGET_MIN = 4;
 
 /** Never more, however big the machine. */
 export const TURN_LIMIT_CEILING = 64;
@@ -45,10 +48,10 @@ export function turnLimitFromMachine(machine: TurnLimitMachine): number {
     machine.memoryBytes !== null && machine.memoryBytes > 0
       ? Math.floor(machine.memoryBytes / TURN_LIMIT_MEMORY_PER_TURN_BYTES)
       : null;
-  const byCores = machine.cores !== null && machine.cores > 0 ? Math.floor(machine.cores * TURN_LIMIT_PER_CORE) : null;
+  const byCores = machine.cores !== null && machine.cores > 0 ? Math.floor(machine.cores * TURN_BUDGET_PER_CORE) : null;
   const rows = [byMemory, byCores].filter((n): n is number => n !== null);
   if (rows.length === 0) {
-    return TURN_LIMIT_FLOOR;
+    return TURN_BUDGET_MIN;
   }
-  return Math.min(TURN_LIMIT_CEILING, Math.max(TURN_LIMIT_FLOOR, Math.min(...rows)));
+  return Math.min(TURN_LIMIT_CEILING, Math.max(TURN_BUDGET_MIN, Math.min(...rows)));
 }
