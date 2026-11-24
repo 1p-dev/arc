@@ -267,4 +267,12 @@ describe("a message steered into a running turn, on disk", () => {
     expect(plain).not.toHaveProperty("provenance");
     expect(plain).not.toHaveProperty("teamChat");
   });
+
+  it("carries the running turn's number, never the next one, as a message steered into an embedded run does", async () => {
+    const rows = await writeSteeredTurn();
+    const [turnUser, , steered, , plain] = rows;
+    expect(turnUser?.playerOneTurn).toEqual(expect.any(Number));
+    expect(steered?.playerOneTurn).toBe(turnUser?.playerOneTurn);
+    expect(plain?.playerOneTurn).toBe(turnUser?.playerOneTurn);
+  });
 });

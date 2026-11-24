@@ -7,6 +7,7 @@
 
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import {
   flushSessionManagerWithoutAssistant,
@@ -22,6 +23,7 @@ import { canonicalSessionKeyForBroadcast } from "../gateway/session-utils.lookup
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
+import { readStampedTurnNo, stampMessageWithTurn } from "../sessions/external-user-input.js";
 import { harnessSubagentSessionKey } from "../sessions/harness-subagent.js";
 import type { HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
@@ -266,11 +268,19 @@ export function createAcpTurnTranscriptWriter(
             sessionKey: params.sessionKey,
             allowSyntheticToolResults: false,
           });
+          // It belongs to the running turn, so it carries that turn's number, as a message steered into an embedded
+          // run does; the stamp reuses a number a row already has. Without it the row took the next number and read
+          // as a turn of its own (live check on mai, 24 Nov 2026: turn 6 inside turn 5).
+          const turnNo = runningTurnNo(own, params.runId);
           await new GuardedTranscriptAppender(file, own, {
             agentId: params.sessionAgentId,
             sessionKey: params.sessionKey,
             allowSyntheticToolResults: false,
-          }).append(masked);
+          }).append(
+            turnNo === undefined
+              ? masked
+              : (stampMessageWithTurn(masked as unknown as AgentMessage, turnNo) as unknown as Record<string, unknown>),
+          );
           wroteAny = true;
         })
         // Not `fail`: a steered row that cannot be written costs the chat that line, never the turn's own rows.
@@ -351,6 +361,17 @@ export class GuardedTranscriptAppender {
       await lock.release();
     }
   }
+}
+
+/** The number of the turn whose user message this run wrote (keyed by its run id), when the transcript has one. */
+function runningTurnNo(manager: SessionManager, runId: string): number | undefined {
+  const entry = manager
+    .getEntries()
+    .findLast(
+      (candidate) =>
+        candidate.type === "message" && (candidate.message as { idempotencyKey?: unknown }).idempotencyKey === runId,
+    );
+  return entry ? readStampedTurnNo(entry) : undefined;
 }
 
 function fileSize(file: string): number | undefined {
