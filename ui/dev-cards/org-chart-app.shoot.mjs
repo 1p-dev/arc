@@ -108,8 +108,8 @@ const boardPoint = (page) =>
   check("a node has its name and its role", (await node(page, "ada").innerText()).includes("Ada"), {});
   await shot(page, "app-1-opened.png");
 
-  // Wheel at the cursor: the node under the cursor stays under it. Zoomed in first, so the chart is larger than its box
-  // on both axes: a scrolled box cannot keep a point still once it has run out of chart to scroll.
+  // Wheel at the cursor: the node under the cursor stays under it, wherever the scroll is, at its ends too. Zoomed in first,
+  // so the chart is larger than its box on both axes and there is a scroll range to have at an end.
   await page.getByRole("button", { name: "Zoom in" }).click();
   await page.getByRole("button", { name: "Zoom in" }).click();
   await page.waitForTimeout(100);
@@ -124,18 +124,42 @@ const boardPoint = (page) =>
   const ratio = z1 / z0;
   const expected = { x: cursor.x + (target.x - cursor.x) * ratio, y: cursor.y + (target.y - cursor.y) * ratio };
   const range = await page.locator('[data-org-chart-panel] [data-org-chart="tree"]').evaluate((el) => ({ left: el.scrollLeft, top: el.scrollTop, maxX: el.scrollWidth - el.clientWidth, maxY: el.scrollHeight - el.clientHeight }));
-  // An axis counts only when the scroll is not at an end, where the box could not follow any further.
-  const freeX = range.left > 1 && range.left < range.maxX - 1;
-  const freeY = range.top > 1 && range.top < range.maxY - 1;
   check("a wheel zooms in", z1 > z0 + 0.1, { before: z0, after: z1, note: `zoom ${Math.round(z0 * 100)}% -> ${Math.round(z1 * 100)}%` });
   check(
     "the zoom keeps the point under the cursor still",
-    (freeX || freeY) && (!freeX || near(after.x, expected.x, 2)) && (!freeY || near(after.y, expected.y, 2)),
-    { freeX, freeY, expected, after: { x: after.x, y: after.y } },
+    near(after.x, expected.x, 2) && near(after.y, expected.y, 2),
+    { range, expected, after: { x: after.x, y: after.y } },
   );
   check("the node is drawn bigger", after.width > target.width * 1.05, { before: target.width, after: after.width });
   check("the readout follows", (await page.locator("[data-pan-zoom-level]").first().innerText()) === `${Math.round(z1 * 100)}%`, {});
   await shot(page, "app-2-zoomed-in.png");
+
+  // At the ends of the scroll range a wheel out still holds the point under the cursor (the review of #193: it moved the chart
+  // about 25px at the resting view). The chart's own top left corner on screen is the marker, so no node has to be at the end.
+  const treeOf = () => page.locator('[data-org-chart-panel] [data-org-chart="tree"]');
+  const originOf = () =>
+    treeOf().evaluate((el) => {
+      const box = el.firstElementChild.firstElementChild.getBoundingClientRect();
+      return { x: box.left, y: box.top };
+    });
+  const frame = await treeOf().boundingBox();
+  const holdsAt = async (name, scrollTo, deltaY) => {
+    await treeOf().evaluate((el, to) => el.scrollTo(to === "end" ? el.scrollWidth : 0, to === "end" ? el.scrollHeight : 0), scrollTo);
+    const at = scrollTo === "end" ? { x: frame.x + 30, y: frame.y + 30 } : { x: frame.x + frame.width - 90, y: frame.y + frame.height - 30 };
+    const zBefore = await level(page);
+    const originBefore = await originOf();
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.wheel(0, deltaY);
+    await page.waitForTimeout(150);
+    const zAfter = await level(page);
+    const originAfter = await originOf();
+    const held = { x: at.x + (originBefore.x - at.x) * (zAfter / zBefore), y: at.y + (originBefore.y - at.y) * (zAfter / zBefore) };
+    check(name, zAfter !== zBefore && near(originAfter.x, held.x, 2) && near(originAfter.y, held.y, 2), { zBefore, zAfter, held, originAfter });
+  };
+  await holdsAt("a wheel out at scroll 0 keeps the point under the cursor still", "start", 100);
+  await holdsAt("a wheel in at scroll 0 keeps the point under the cursor still", "start", -100);
+  await holdsAt("a wheel out at the scroll maximum keeps the point under the cursor still", "end", 100);
+  await holdsAt("a wheel in at the scroll maximum keeps the point under the cursor still", "end", -100);
 
   for (let i = 0; i < 9; i += 1) await page.mouse.wheel(0, 100);
   await page.waitForTimeout(150);
