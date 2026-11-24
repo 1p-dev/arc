@@ -589,6 +589,11 @@ describe("arc skill routes", () => {
         "Before compaction\n- [ ] Note trimmed to a page: live state only, past entries cut",
         "- [ ] The journal says what you're waiting on, and until when",
       );
+      // Frank, 2026-11-24 12:20: a chat may forget to record an operator's decision, so the checklist asks.
+      pins(
+        "skill-data/arc-manager",
+        "- [ ] Every decision in the record, or its keeper told\n- [ ] Every decision of the operator's written down\n",
+      );
       pins(
         "skill-data/arc-common",
         "from a few angles and not one query: your memory, your brief's spaces, the code and its links, and whether someone has done it already",
