@@ -7,6 +7,8 @@ import "../cron/isolated-agent.mocks.js";
 import { __testing as acpManagerTesting } from "../acp/control-plane/manager.js";
 import { resolveAgentDir, resolveSessionAgentId } from "../agents/agent-scope.js";
 import * as authProfilesModule from "../agents/auth-profiles.js";
+import * as placeSessionAccountModule from "../agents/auth-profiles/place-session-account.js";
+import { RecentPlacements } from "../agents/auth-profiles/placement-recent.js";
 import * as autoModelAvailableModule from "../agents/auto-model/available.js";
 import * as autoModelRunModule from "../agents/auto-model/run.js";
 import * as cliRunnerModule from "../agents/cli-runner.js";
@@ -109,6 +111,24 @@ vi.mock("../agents/auth-profiles.js", async (importOriginal) => {
   return {
     ...actual,
     ensureAuthProfileStore: vi.fn(() => ({ version: 1, profiles: {} })),
+  };
+});
+
+// The placer reads the held usage snapshot and the process's recent placements,
+// neither of which a test can steer. A case that sets `placementSeam.deps`
+// hands its own to the real ensureSessionAccount; every other case runs it as
+// it is.
+const placementSeam = vi.hoisted(() => ({
+  deps: undefined as import("../agents/auth-profiles/place-session-account.js").SessionPlacementDeps | undefined,
+}));
+
+vi.mock("../agents/auth-profiles/place-session-account.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/auth-profiles/place-session-account.js")>();
+  return {
+    ...actual,
+    ensureSessionAccount: vi.fn((params: Parameters<typeof actual.ensureSessionAccount>[0]) =>
+      actual.ensureSessionAccount(placementSeam.deps ? { ...params, deps: placementSeam.deps } : params),
+    ),
   };
 });
 
@@ -3939,6 +3959,120 @@ describe("agentCommand", () => {
       expect(saved["agent:main:subagent:temp-openai-run"]?.authProfileOverride).toBe("anthropic:work");
       expect(saved["agent:main:subagent:temp-openai-run"]?.authProfileOverrideSource).toBe("user");
       expect(saved["agent:main:subagent:temp-openai-run"]?.authProfileOverrideCompactionCount).toBe(2);
+    });
+  });
+
+  describe("the account a session starts on", () => {
+    const PLACED_IDS = ["anthropic:one", "anthropic:two"];
+
+    function placementStore(): ReturnType<typeof authProfilesModule.ensureAuthProfileStore> {
+      const expires = Date.now() + 24 * 60 * 60 * 1000;
+      return {
+        version: 1,
+        profiles: Object.fromEntries(
+          PLACED_IDS.map((id) => [
+            id,
+            { type: "oauth", provider: "anthropic", access: `at-${id}`, refresh: `rt-${id}`, expires },
+          ]),
+        ),
+        order: { anthropic: [...PLACED_IDS] },
+      } as never;
+    }
+
+    // Each account's 5h window at the given use, with a fresh placement count.
+    function placementDeps(usedPercent: Record<string, number>) {
+      return {
+        usageOf: (profileId: string) =>
+          profileId in usedPercent
+            ? [{ label: "5h", usedPercent: usedPercent[profileId], accountWide: true }]
+            : undefined,
+        profileOf: () => ({ weight: 1, stopNewAt: 90, windows: ["5h"] }),
+        recent: new RecentPlacements(),
+      };
+    }
+
+    async function withPlacementStore(run: () => Promise<void>): Promise<void> {
+      const ensureStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
+      const previous = ensureStore.getMockImplementation();
+      ensureStore.mockReturnValue(placementStore());
+      try {
+        await run();
+      } finally {
+        placementSeam.deps = undefined;
+        if (previous) {
+          ensureStore.mockImplementation(previous);
+        }
+      }
+    }
+
+    type PlacedRow = {
+      authProfileOverride?: string;
+      authProfileOverrideSource?: string;
+      authProfileOverrideCompactionCount?: number;
+    };
+
+    it("places a session with no account once, as the placer's own, and keeps that account on the next turn", async () => {
+      await withTempHome(async (home) => {
+        await withPlacementStore(async () => {
+          const store = path.join(home, "sessions.json");
+          const sessionKey = "agent:main:subagent:placed-helper";
+          writeSessionStoreSeed(store, {
+            [sessionKey]: { sessionId: "session-placed-helper", updatedAt: Date.now() },
+          });
+          mockConfig(home, store);
+
+          placementSeam.deps = placementDeps({ "anthropic:one": 10, "anthropic:two": 70 });
+          await agentCommand({ message: "first turn", sessionKey }, runtime);
+
+          const placed = readSessionStore<PlacedRow>(store)[sessionKey];
+          expect(placed?.authProfileOverride).toBe("anthropic:one");
+          expect(placed?.authProfileOverrideSource).toBe("auto");
+          expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:one");
+
+          // The room has turned round: a fresh placement now would take the other account.
+          placementSeam.deps = placementDeps({ "anthropic:one": 70, "anthropic:two": 10 });
+          await agentCommand({ message: "second turn", sessionKey }, runtime);
+
+          expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:one");
+          const kept = readSessionStore<PlacedRow>(store)[sessionKey];
+          expect(kept?.authProfileOverride).toBe("anthropic:one");
+          expect(kept?.authProfileOverrideSource).toBe("auto");
+          expect(kept?.authProfileOverrideCompactionCount).toBe(placed?.authProfileOverrideCompactionCount);
+          const ensured = vi.mocked(placeSessionAccountModule.ensureSessionAccount).mock.results;
+          expect(ensured.map((result) => result.value)).toEqual(["anthropic:one", undefined]);
+        });
+      });
+    });
+
+    it("never replaces an account the user named for the session", async () => {
+      await withTempHome(async (home) => {
+        await withPlacementStore(async () => {
+          const store = path.join(home, "sessions.json");
+          const sessionKey = "agent:main:subagent:named-account";
+          writeSessionStoreSeed(store, {
+            [sessionKey]: {
+              sessionId: "session-named-account",
+              updatedAt: Date.now(),
+              authProfileOverride: "anthropic:two",
+              authProfileOverrideSource: "user",
+              authProfileOverrideCompactionCount: 3,
+            },
+          });
+          mockConfig(home, store);
+
+          // The placer would take the other account for a new session.
+          placementSeam.deps = placementDeps({ "anthropic:one": 10, "anthropic:two": 70 });
+          await agentCommand({ message: "hi", sessionKey }, runtime);
+
+          expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:two");
+          const row = readSessionStore<PlacedRow>(store)[sessionKey];
+          expect(row?.authProfileOverride).toBe("anthropic:two");
+          expect(row?.authProfileOverrideSource).toBe("user");
+          expect(row?.authProfileOverrideCompactionCount).toBe(3);
+          const ensured = vi.mocked(placeSessionAccountModule.ensureSessionAccount).mock.results;
+          expect(ensured.map((result) => result.value)).toEqual([undefined]);
+        });
+      });
     });
   });
 
