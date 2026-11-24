@@ -583,6 +583,12 @@ describe("arc skill routes", () => {
         "skill-data/arc-manager",
         "an operator describing something new may still be planning, so wait until they finish, play back your reading in a line or two, and brief nobody until they say yes",
       );
+      // Frank, 2026-11-24 11:58: the checklist before compaction, in his words.
+      pins(
+        "skill-data/arc-manager",
+        "Before compaction\n- [ ] Note trimmed to a page: live state only, past entries cut",
+        "- [ ] The journal says what you're waiting on, and until when",
+      );
       pins(
         "skill-data/arc-common",
         "from a few angles and not one query: your memory, your brief's spaces, the code and its links, and whether someone has done it already",
