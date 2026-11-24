@@ -2396,7 +2396,9 @@ describe("the Sidekick standing line", () => {
     expect(entryTexts(typed)).toEqual([MAC_LINE, PC_LINE]);
   });
 
-  it("writes nothing for a turn the operator-device decider denies: a channel sender who is not the owner", async () => {
+  // A group chat never reaches the devices, the owner's own message there included: others' words are in its context
+  // (the inside rule, #208; Mai, 24 Nov 19:05). The owner is told in a chat of their own.
+  it("writes nothing for a turn the operator-device decider denies: a channel sender in a group, and the owner there", async () => {
     // The decider (`agents/tools/policy/operator-devices.ts`) is what refuses
     // exec, the nodes tool and the browser tool on the operator's devices; a
     // turn it denies is not told about them either. The runner hands the prompt
@@ -2418,7 +2420,7 @@ describe("the Sidekick standing line", () => {
     );
     expect(stranger.transcriptSystemEntries).toBeUndefined();
 
-    const owner = await installHandler().handler(
+    const ownerInGroup = await installHandler().handler(
       TOLD_NOTHING,
       sidekickCtx("assistant", GROUP, {
         channelId: "telegram",
@@ -2426,6 +2428,12 @@ describe("the Sidekick standing line", () => {
         senderIsOwner: true,
         runId: "run-sidekick-owner",
       }),
+    );
+    expect(ownerInGroup.transcriptSystemEntries).toBeUndefined();
+
+    const owner = await installHandler().handler(
+      TOLD_NOTHING,
+      sidekickCtx("assistant", ASSISTANT_SESSION, { senderIsOwner: true, runId: "run-sidekick-owner" }),
     );
     expect(entryTexts(owner)).toEqual([MAC_LINE, PC_LINE]);
     releaseStranger();
