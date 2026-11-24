@@ -66,7 +66,9 @@ export function requestUsageRead(provider: string, cfg?: PlayerOneConfig, now = 
   lastAskedAt.set(usageId, now);
   setImmediate(() => {
     loadProviderUsageSummary({ providers: [usageId], ...(cfg ? { config: cfg } : {}) }).catch((error: unknown) => {
-      log.warn(`evt=placement_usage_read_failed provider=${usageId} error=${error instanceof Error ? error.name : typeof error}`);
+      log.warn(
+        `evt=placement_usage_read_failed provider=${usageId} error=${error instanceof Error ? error.name : typeof error}`,
+      );
     });
   });
 }

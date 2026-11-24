@@ -264,7 +264,10 @@ describe("placing asks for a read of accounts it cannot read", () => {
     const shared = { ...deps({ "anthropic:d2": 30 }), requestRead: (provider: string) => asked.push(provider) };
     placeSessionAccount({ store: store(), provider: "anthropic", now: NOW, deps: shared });
     expect(asked).toEqual(["anthropic"]);
-    const allRead = { ...deps({ "anthropic:d2": 30, "anthropic:d4": 30, "anthropic:d1": 30 }), requestRead: (provider: string) => asked.push(provider) };
+    const allRead = {
+      ...deps({ "anthropic:d2": 30, "anthropic:d4": 30, "anthropic:d1": 30 }),
+      requestRead: (provider: string) => asked.push(provider),
+    };
     placeSessionAccount({ store: store(), provider: "anthropic", now: NOW, deps: allRead });
     expect(asked).toEqual(["anthropic"]);
   });

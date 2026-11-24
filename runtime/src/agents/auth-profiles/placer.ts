@@ -123,9 +123,8 @@ function score(weighed: Weighed): number {
 
 /** The most room; at an equal score a freshly read account beats one that is not, then the operator's order decides. */
 function mostRoom(weighed: readonly Weighed[]): string | undefined {
-  return weighed.toSorted(
-    (a, b) => score(a) - score(b) || Number(b.known) - Number(a.known) || a.index - b.index,
-  )[0]?.candidate.profileId;
+  return weighed.toSorted((a, b) => score(a) - score(b) || Number(b.known) - Number(a.known) || a.index - b.index)[0]
+    ?.candidate.profileId;
 }
 
 function spread(candidates: readonly PlacementCandidate[]): Placement {

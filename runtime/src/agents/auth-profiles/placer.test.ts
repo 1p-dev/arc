@@ -209,7 +209,11 @@ describe("an account with no usable reading never looks emptiest", () => {
   it("with no account read at all, spread goes by the order with the placement bump, never piling on one", () => {
     const placed = placeMany(
       "spread",
-      [candidate("a:d2", { windows: undefined }), candidate("a:d4", { windows: undefined }), candidate("a:d1", { windows: undefined })],
+      [
+        candidate("a:d2", { windows: undefined }),
+        candidate("a:d4", { windows: undefined }),
+        candidate("a:d1", { windows: undefined }),
+      ],
       6,
     );
     expect(placed).toEqual(["a:d2", "a:d4", "a:d1", "a:d2", "a:d4", "a:d1"]);
