@@ -6,7 +6,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 /** Queue-metrics series (infra/queue-metrics.ts). */
 export const TURN_SLOT_INTERACTIVE_SERIES = "turn-slot:interactive";
 export const TURN_SLOT_BACKGROUND_SERIES = "turn-slot:background";
-/** The operator's own messages under the one limit; empty until the runner marks them (#224b). */
+/** The operator's own messages under the one limit, as the runner marks them (#224b). */
 export const TURN_SLOT_OPERATOR_SERIES = "turn-slot:operator";
 
 /**
@@ -27,7 +27,7 @@ export const TURN_SLOT_OPERATOR_SERIES = "turn-slot:operator";
  * this budget is THE limit, the `main` and `subagent` lanes are opened up so
  * every turn waits here. A request marked `operator` goes ahead of every
  * waiting agent or system turn, behind only earlier operator requests; the
- * runner marks the operator's own messages once it recognises them (#224b).
+ * runner marks the operator's own messages (#224b, `isOperatorRun`).
  * It still takes a free slot: it reorders, it never overloads.
  *
  * FAIL OPEN (only under "lanes": the one limit always has a budget): a null
@@ -57,8 +57,8 @@ export interface TurnSlotRequest {
    */
   priority?: boolean;
   /**
-   * The operator's own message starts this turn (set by the runner once it
-   * recognises one, #224b).
+   * The operator's own message starts this turn (set by the runner, #224b:
+   * agents/pi-embedded-runner/operator-run.ts).
    * Under the one limit it dispatches ahead of every other waiter, in its own
    * order among operator turns. Counted as interactive. Ignored under "lanes".
    */
@@ -87,15 +87,19 @@ export interface TurnWaiterInfo {
 
 export interface TurnBudgetSnapshot {
   /**
-   * "global": the budget is the one limit, operator messages first once #224b
-   * marks them; "lanes": the older budget.
+   * "global": the budget is the one limit, operator messages first (#224b);
+   * "lanes": the older budget.
    */
   mode: TurnLimitMode;
   /** Null (under "lanes" only): no budget — static lane widths are the only bound. */
   budget: number | null;
   /** Slots kept free for interactive turns while background work queues. */
   reservedInteractive: number;
-  /** Slots only the operator's own messages may take (the one limit); 0 until #224b passes a reservation. */
+  /**
+   * Slots only the operator's own messages may take. 0: none is kept apart
+   * (#224b, 24 Nov 2026); the reserved interactive slots serve the operator's
+   * messages first.
+   */
   reservedOperator: number;
   executing: { total: number; interactive: number; background: number };
   waiting: TurnWaiterInfo[];
@@ -516,7 +520,7 @@ export function oneLimitWidth(): number | null {
   return state.operatorFirst ? state.budget : null;
 }
 
-/** Whether the one turn limit is on (`turnLimitMode` "global"), which arms operator-first for #224b. */
+/** Whether the one turn limit is on (`turnLimitMode` "global"), under which the operator's own messages go first (#224b). */
 export function isTurnLimitOperatorFirst(): boolean {
   return state.operatorFirst;
 }

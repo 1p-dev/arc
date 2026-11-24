@@ -139,7 +139,8 @@ export type EnqueueCommandOptions = {
    * every agent or system task waiting there. Operator tasks keep their own
    * order. Width is unchanged and a running task is never interrupted: it
    * takes the next free slot. The caller decides; the runner sets it only
-   * under the one limit, once it recognises operator messages (#224b).
+   * under the one limit, for the operator's own message (#224b,
+   * agents/pi-embedded-runner/operator-run.ts).
    */
   operator?: boolean;
 };
@@ -646,6 +647,12 @@ export function getQueueSize(lane: string = CommandLane.Main) {
     return 0;
   }
   return getLaneDepth(state);
+}
+
+/** Whether a task marked `operator` waits in this lane, not yet started: the operator's own message (#224b). */
+export function hasQueuedOperatorCommand(lane: string): boolean {
+  const state = queueState.lanes.get(normalizeLane(lane));
+  return state?.queue.some((entry) => entry.operator === true) ?? false;
 }
 
 export function getQueuedCommandCount(lane: string = CommandLane.Main) {
