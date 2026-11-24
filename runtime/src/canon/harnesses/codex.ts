@@ -65,6 +65,10 @@ export const CODEX_HARNESS = {
   login: { kind: "canonical-oauth", stateFolder: "codex", credentialFile: "auth.json" },
   provider: "openai-codex",
   routingProfile: "codex",
+  // No `sessionId`: held to its account by its key alone (Frank, 24 Nov 2026, 00:28). Its thread id
+  // (`prompt_cache_key`, `session-id`) holds across a resume, compaction and `spawn_agent`, but each title call is a new
+  // thread with a new id, which key plus id would split onto an account of its own (the live check of 23 Nov 2026 on
+  // Codex 0.156.1). If one is ever declared, it is `session-id`, never `thread-id`, which differs for each subagent.
   endpoint: { surface: "openai", wire: "responses", settingsProvider: "p1", models: { kind: "served-id" } },
   models: { control: { kind: "bare-without-effort" } },
   // Lane F saw low to ultra for GPT-6 on its own login, held mid-session; a served model's are its catalogue row's

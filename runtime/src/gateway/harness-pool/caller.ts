@@ -42,6 +42,11 @@ export type HarnessCaller = {
    * what the pool falls back on when its in-memory sticky has none, after a restart or a key renewal.
    */
   accounts?: Record<string, string>;
+  /**
+   * The harness conversation each of those pins was made for, by lowercased provider, where it was made for one
+   * (account placement part 5): the pool reads the row's account only for the same conversation.
+   */
+  accountConversations?: Record<string, string>;
 };
 
 export type HarnessCallerDeps = {
@@ -79,8 +84,10 @@ export function resolveHarnessCaller(
     }
     const harness = entry?.acp?.agent?.trim().toLowerCase() || seatHarness;
     const waiting = harnessWaitOf(seat.sessionKey, entry?.acp);
-    const accounts = Object.fromEntries(
-      Object.entries(harnessAccountsOf(entry)).map(([provider, pin]) => [provider, pin.profileId]),
+    const pins = Object.entries(harnessAccountsOf(entry));
+    const accounts = Object.fromEntries(pins.map(([provider, pin]) => [provider, pin.profileId]));
+    const accountConversations = Object.fromEntries(
+      pins.flatMap(([provider, pin]) => (pin.conversation ? [[provider, pin.conversation]] : [])),
     );
     const position = {
       ...(entry?.arcTeam ? { arcTeam: entry.arcTeam } : {}),
@@ -95,6 +102,7 @@ export function resolveHarnessCaller(
       ...(seat.projectId ? { projectId: seat.projectId } : {}),
       ...(waiting ? { waitingUntil: waiting.until } : {}),
       ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
+      ...(Object.keys(accountConversations).length > 0 ? { accountConversations } : {}),
     };
   } catch (error) {
     log.warn(`evt=harness-caller-unresolved key=${keyId} error=${String(error)}`);

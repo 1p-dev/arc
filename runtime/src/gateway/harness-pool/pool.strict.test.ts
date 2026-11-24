@@ -1,11 +1,13 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
-import { IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
 import type { Model } from "@earendil-works/pi-ai";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { __testing as usageTesting } from "../../agents/auth-profiles/usage.js";
 import { resetCooldownCoordinatorForTests } from "../../agents/cooldown/on-failure.js";
@@ -14,6 +16,7 @@ import { setAccountUsageProviderForTests } from "../../agents/cooldown/usage-pro
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { closeUsageDb, setUsageDbPathForTests } from "../usage-db/database.js";
 import { credentialIdentity } from "./credential-identity.js";
+import { setHarnessPlacerForTests, type HarnessPlacer } from "./place.js";
 import { openHarnessPool } from "./pool.js";
 import { forgetStickyAccountsForTests } from "./sticky.js";
 
@@ -28,6 +31,10 @@ const inference = vi.hoisted(() => ({ list: vi.fn() }));
 const world = vi.hoisted(() => ({
   store: undefined as unknown as AuthProfileStore,
   caller: undefined as undefined | Record<string, unknown>,
+  /** Callers by key, for a case with more than one session; a key not here is `caller`'s. */
+  callers: {} as Record<string, Record<string, unknown>>,
+  /** Each session row's harness pins as the pool last wrote them: provider to account and conversation. */
+  rows: new Map<string, Record<string, { profileId: string; conversation?: string }>>(),
   onLimit: "fallover" as "fallover" | "wait",
   waiting: [] as Array<{ sessionKey: string; until: number }>,
   cleared: [] as string[],
@@ -54,7 +61,25 @@ vi.mock("../../agents/model-auth.js", () => ({
 vi.mock("../../logging/subsystem.js", () => ({
   createSubsystemLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn() }),
 }));
-vi.mock("./caller.js", () => ({ resolveHarnessCaller: () => world.caller }));
+vi.mock("./caller.js", () => ({
+  resolveHarnessCaller: (keyId: string | undefined) => {
+    const caller = (keyId ? world.callers[keyId] : undefined) ?? world.caller;
+    // Each request reads its session's row afresh, as the real caller does; a case that sets the row's accounts on the
+    // caller itself keeps them.
+    const pins = caller && !caller.accounts ? world.rows.get(String(caller.sessionKey)) : undefined;
+    if (!caller || !pins) {
+      return caller;
+    }
+    const entries = Object.entries(pins);
+    return {
+      ...caller,
+      accounts: Object.fromEntries(entries.map(([provider, pin]) => [provider, pin.profileId])),
+      accountConversations: Object.fromEntries(
+        entries.flatMap(([provider, pin]) => (pin.conversation ? [[provider, pin.conversation]] : [])),
+      ),
+    };
+  },
+}));
 vi.mock("../../agents/routing/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/routing/store.js")>()),
   readHarnessPoolValue: () => {
@@ -86,18 +111,30 @@ vi.mock("./standing.js", async (importOriginal) => {
   };
 });
 vi.mock("./session-pin.js", () => ({
-  recordSessionAccount: async (params: { sessionKey: string; provider: string; profileId: string }) => {
+  recordSessionAccount: async (params: {
+    sessionKey: string;
+    provider: string;
+    profileId: string;
+    conversation?: string;
+  }) => {
     world.pinned.push({ sessionKey: params.sessionKey, provider: params.provider, profileId: params.profileId });
+    const row = world.rows.get(params.sessionKey) ?? {};
+    row[params.provider.toLowerCase()] = {
+      profileId: params.profileId,
+      ...(params.conversation ? { conversation: params.conversation } : {}),
+    };
+    world.rows.set(params.sessionKey, row);
   },
   clearSessionAccount: async (params: { sessionKey: string; provider: string }) => {
     world.pinned.push({ sessionKey: params.sessionKey, provider: params.provider, profileId: undefined });
+    delete world.rows.get(params.sessionKey)?.[params.provider.toLowerCase()];
   },
 }));
 vi.mock("../../plugins/provider-runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../plugins/provider-runtime.js")>()),
   // Claude sign-ins are Claude Code's family, as the Anthropic plugin says (pinned in plugins/contracts).
   readProviderFamilyHarnessesWithPlugin: (params: { provider: string }) =>
-    params.provider === "anthropic" ? ["claude"] : [],
+    params.provider === "anthropic" ? ["claude"] : params.provider === "openai-codex" ? ["codex"] : [],
   readProviderAccountLimitWithPlugin: (params: { context: { status: number; headers: Headers; now: number } }) => {
     const window = params.context.headers.get("x-test-limit-window");
     if (params.context.status !== 429 || !window) {
@@ -144,11 +181,20 @@ function makeStore(over: Partial<AuthProfileStore> = {}): AuthProfileStore {
   } as AuthProfileStore;
 }
 
-function makeReq(): IncomingMessage {
+type Sent = { headers?: Record<string, string>; body?: Record<string, unknown> };
+
+function makeReq(sent: Sent = {}): IncomingMessage {
   const req = new IncomingMessage(new Socket());
   req.method = "POST";
-  req.headers = { "content-type": "application/json" };
-  req.push(JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 8, messages: [{ role: "user", content: "hi" }] }));
+  req.headers = { "content-type": "application/json", ...sent.headers };
+  req.push(
+    JSON.stringify({
+      model: "claude-sonnet-4-6",
+      max_tokens: 8,
+      messages: [{ role: "user", content: "hi" }],
+      ...sent.body,
+    }),
+  );
   req.complete = true;
   req.push(null);
   return req;
@@ -245,14 +291,14 @@ function stubUpstream(byAccount: Record<string, Reply>): { accounts: string[] } 
   return { accounts };
 }
 
-async function call(route: "messages" | "count_tokens" = "messages") {
+async function call(route: "messages" | "count_tokens" = "messages", sent: Sent & { keyId?: string } = {}) {
   const strict = await import("../protocol-proxy-anthropic-strict.js");
   const handle =
     route === "messages"
       ? strict.handleProtocolProxyAnthropicForwardRequest
       : strict.handleProtocolProxyAnthropicCountTokensRequest;
   const res = makeRes();
-  await handle(makeReq(), res, { apiKey: { id: "ak_seat", name: "seat" } });
+  await handle(makeReq(sent), res, { apiKey: { id: sent.keyId ?? "ak_seat", name: "seat" } });
   await res.settled;
   return res;
 }
@@ -281,9 +327,14 @@ beforeEach(() => {
   world.pinned = [];
   world.standingFails = false;
   world.list = undefined;
+  world.callers = {};
+  world.rows = new Map();
+  // No placer unless a case sets one: the recent-placement count part 4's keeps is the process's own.
+  setHarnessPlacerForTests(() => undefined);
 });
 
 afterEach(() => {
+  setHarnessPlacerForTests(undefined);
   vi.unstubAllGlobals();
   usageTesting.setDepsForTest(null);
   setAccountUsageProviderForTests(null);
@@ -794,5 +845,503 @@ describe("a harness session's account, on its session row", () => {
       { sessionKey: SESSION, provider: "anthropic", profileId: "anthropic-b" },
       { sessionKey: SESSION, provider: "anthropic", profileId: undefined },
     ]);
+  });
+});
+
+/**
+ * A placer that spreads as part 4's does at its simplest: the listed account with the fewest placements so far, the
+ * list's order breaking ties. It records each call, so a case can say when the pool asked.
+ */
+function spreadingPlacer(): { placer: HarnessPlacer; calls: Array<{ provider: string; listed?: readonly string[] }> } {
+  const placed = new Map<string, number>();
+  const calls: Array<{ provider: string; listed?: readonly string[] }> = [];
+  const placer: HarnessPlacer = (params) => {
+    calls.push({ provider: params.provider, ...(params.listed ? { listed: params.listed } : {}) });
+    const candidates = params.listed ?? [];
+    let best: string | undefined;
+    for (const id of candidates) {
+      if (best === undefined || (placed.get(id) ?? 0) < (placed.get(best) ?? 0)) {
+        best = id;
+      }
+    }
+    if (best) {
+      placed.set(best, (placed.get(best) ?? 0) + 1);
+    }
+    return best;
+  };
+  return { placer, calls };
+}
+
+const SESSION_A = "5c589462-0b7e-4f0e-9d0a-6b1f2c3d4e5f";
+const SESSION_B = "9d1e7a20-1111-4222-8333-444455556666";
+
+/** What Claude Code 2.1.328 sends for its session (the live check, 23 Nov 2026), with the subagent's own header when given. */
+function claudeCode(sessionId: string, keyId: string, agentId?: string): Sent & { keyId: string } {
+  return {
+    keyId,
+    headers: { "x-claude-code-session-id": sessionId, ...(agentId ? { "x-claude-code-agent-id": agentId } : {}) },
+    body: {
+      metadata: { user_id: JSON.stringify({ device_id: "7fcd".repeat(16), account_uuid: "", session_id: sessionId }) },
+    },
+  };
+}
+
+describe("a harness session's account, placed at its first request and kept (account placement part 5)", () => {
+  beforeEach(() => {
+    world.store = makeStore({
+      profiles: { ...makeStore().profiles, "anthropic-c": oauth("c") },
+      order: { anthropic: ["anthropic-a", "anthropic-b", "anthropic-c"] },
+    } as never);
+    world.callers = {
+      ak_one: { keyId: "ak_one", sessionKey: "agent:arc-coder:acp:one", harness: "claude" },
+      ak_two: { keyId: "ak_two", sessionKey: "agent:arc-coder:acp:two", harness: "claude" },
+    };
+  });
+
+  it("places two Claude Code sessions started together on different accounts, and each keeps its own", async () => {
+    const { placer } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    const upstream = stubUpstream({});
+
+    await Promise.all([
+      call("messages", claudeCode(SESSION_A, "ak_one")),
+      call("messages", claudeCode(SESSION_B, "ak_two")),
+    ]);
+    const [first, second] = upstream.accounts;
+    expect(new Set(upstream.accounts).size).toBe(2);
+
+    for (let turn = 0; turn < 3; turn += 1) {
+      await call("messages", claudeCode(SESSION_A, "ak_one"));
+      await call("messages", claudeCode(SESSION_B, "ak_two"));
+    }
+    expect(upstream.accounts.slice(2)).toEqual([first, second, first, second, first, second]);
+  });
+
+  it("keeps a Claude Code subagent on its parent's account: it sends the parent's session id", async () => {
+    const { placer, calls } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    const upstream = stubUpstream({});
+
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+    await call("messages", claudeCode(SESSION_A, "ak_one", "a662e84af3213a505"));
+    await call("messages", claudeCode(SESSION_A, "ak_one", "b11122233344455566"));
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+
+    expect(new Set(upstream.accounts).size).toBe(1);
+    // Placed once, at the conversation's first request.
+    expect(calls).toHaveLength(1);
+  });
+
+  it("places a second conversation on the same key on its own: the pin is the key plus Claude Code's id", async () => {
+    const { placer, calls } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    const upstream = stubUpstream({});
+
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+    await call("messages", claudeCode(SESSION_B, "ak_one"));
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+
+    expect(calls).toHaveLength(2);
+    expect(upstream.accounts[0]).not.toBe(upstream.accounts[1]);
+    expect(upstream.accounts[2]).toBe(upstream.accounts[0]);
+  });
+
+  it("keeps a session's account across a restart, from its row, without placing it again", async () => {
+    const { placer, calls } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    const upstream = stubUpstream({});
+    await call("messages", claudeCode(SESSION_B, "ak_two"));
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+
+    forgetStickyAccountsForTests(); // a restart: the endpoint's memory is gone, the rows are not
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+    await call("messages", claudeCode(SESSION_B, "ak_two"));
+
+    expect(upstream.accounts.slice(2)).toEqual([upstream.accounts[1], upstream.accounts[0]]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("keeps a session's account across a key renewal: the new key reads the same session's row", async () => {
+    const { placer, calls } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    const upstream = stubUpstream({});
+    await call("messages", claudeCode(SESSION_B, "ak_two"));
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+
+    world.callers.ak_one_renewed = { ...world.callers.ak_one, keyId: "ak_one_renewed" };
+    await call("messages", claudeCode(SESSION_A, "ak_one_renewed"));
+
+    expect(upstream.accounts[2]).toBe(upstream.accounts[1]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("writes a move to the row: a session that fell over stays on its new account after a restart", async () => {
+    const { placer } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    // Placed on a, which is at its limit: the walk falls over to b.
+    const upstream = stubUpstream({ "anthropic-a": planLimit(3 * HOUR) });
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+
+    forgetStickyAccountsForTests();
+    world.store.usageStats = {}; // a clears: the session does not move back
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+    expect(upstream.accounts[2]).toBe("anthropic-b");
+  });
+
+  it("places only among the harness's own list, and never with a stale pin to an account that left it", async () => {
+    const { placer, calls } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    world.rows.set("agent:arc-coder:acp:one", {
+      anthropic: { conversation: SESSION_A, profileId: "anthropic-gone" },
+    });
+    const upstream = stubUpstream({});
+
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+
+    expect(calls).toEqual([{ provider: "anthropic", listed: ["anthropic-a", "anthropic-b", "anthropic-c"] }]);
+    expect(upstream.accounts).toEqual(["anthropic-a"]);
+  });
+
+  it("serves a Claude Code request that names no id on the session's account, and never moves its conversation's pin", async () => {
+    const { placer } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    const upstream = stubUpstream({});
+    await call("messages", claudeCode(SESSION_B, "ak_two"));
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+    const written = world.pinned.length;
+
+    forgetStickyAccountsForTests();
+    await call("messages", { keyId: "ak_one" }); // a probe, or an older build: no session id
+    expect(upstream.accounts[2]).toBe(upstream.accounts[1]);
+    expect(world.pinned).toHaveLength(written);
+    expect(world.rows.get("agent:arc-coder:acp:one")?.anthropic?.conversation).toBe(SESSION_A);
+  });
+
+  it("does not take the row's account for another conversation of the key after a restart: it places that one", async () => {
+    const { placer, calls } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    world.rows.set("agent:arc-coder:acp:one", { anthropic: { conversation: SESSION_A, profileId: "anthropic-b" } });
+    stubUpstream({});
+
+    await call("messages", claudeCode(SESSION_B, "ak_one"));
+
+    expect(calls).toHaveLength(1);
+    expect(world.rows.get("agent:arc-coder:acp:one")?.anthropic?.conversation).toBe(SESSION_B);
+  });
+
+  it("keeps a session on the account part 3's row pinned before conversations: the first conversation adopts it", async () => {
+    // The deploy that ships part 5 finds rows that part 3 wrote, with no conversation, and every Claude Code
+    // request now names one (review of #199, P2).
+    const { placer, calls } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    world.rows.set("agent:arc-coder:acp:one", { anthropic: { profileId: "anthropic-b" } });
+    const upstream = stubUpstream({});
+
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+
+    expect(upstream.accounts).toEqual(["anthropic-b", "anthropic-b"]);
+    expect(calls).toHaveLength(0);
+    expect(world.rows.get("agent:arc-coder:acp:one")?.anthropic).toEqual({
+      profileId: "anthropic-b",
+      conversation: SESSION_A,
+    });
+  });
+
+  it("places at most four conversations of one key: a fifth new id is served on the session's account", async () => {
+    // A rotating or forged id cannot keep calling the placer and rewriting the row (review of #199, P3).
+    const { placer, calls } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    const upstream = stubUpstream({});
+    const ids = ["c1", "c2", "c3", "c4"].map((n) => `${n}-5c589462-0b7e-4f0e-9d0a-6b1f2c3d4e5f`);
+    for (const id of ids) {
+      await call("messages", claudeCode(id, "ak_one"));
+    }
+    expect(calls).toHaveLength(4);
+    const written = world.pinned.length;
+    const rowAccount = world.rows.get("agent:arc-coder:acp:one")?.anthropic?.profileId;
+
+    for (const n of [5, 6, 7]) {
+      await call("messages", claudeCode(`c${n}-5c589462-0b7e-4f0e-9d0a-6b1f2c3d4e5f`, "ak_one"));
+    }
+
+    expect(calls).toHaveLength(4);
+    expect(world.pinned).toHaveLength(written);
+    expect(upstream.accounts.slice(4)).toEqual([rowAccount, rowAccount, rowAccount]);
+    // The four it holds keep their own accounts.
+    await call("messages", claudeCode(ids[0], "ak_one"));
+    expect(upstream.accounts.at(-1)).toBe(upstream.accounts[0]);
+  });
+
+  it("serves as today when the placer names nothing: the list's first usable account", async () => {
+    const upstream = stubUpstream({});
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+    await call("messages", claudeCode(SESSION_B, "ak_two"));
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-a"]);
+  });
+
+  it("places through part 4's placer by default: two sessions started together land apart, among the list alone", async () => {
+    setHarnessPlacerForTests(undefined);
+    // The operator's chat order names an account the harness's list does not hold: the placer never offers it.
+    world.store.order = { anthropic: ["anthropic-c", "anthropic-a", "anthropic-b"] };
+    world.list = {
+      accounts: [{ profileId: "anthropic-a" }, { profileId: "anthropic-b" }],
+    };
+    const upstream = stubUpstream({});
+
+    await Promise.all([
+      call("messages", claudeCode(SESSION_A, "ak_one")),
+      call("messages", claudeCode(SESSION_B, "ak_two")),
+    ]);
+    expect(new Set(upstream.accounts)).toEqual(new Set(["anthropic-a", "anthropic-b"]));
+    // Each keeps its own, turn after turn.
+    for (let turn = 0; turn < 2; turn += 1) {
+      await call("messages", claudeCode(SESSION_A, "ak_one"));
+      await call("messages", claudeCode(SESSION_B, "ak_two"));
+    }
+    const [a, b, ...rest] = upstream.accounts.slice(2);
+    expect(a).not.toBe(b);
+    expect(rest).toEqual([a, b]);
+  });
+
+  it("never lets a placer that throws turn a request away", async () => {
+    setHarnessPlacerForTests(() => {
+      throw new Error("placer fault");
+    });
+    const upstream = stubUpstream({});
+    const res = await call("messages", claudeCode(SESSION_A, "ak_one"));
+    expect(res.statusCode).toBe(200);
+    expect(upstream.accounts).toEqual(["anthropic-a"]);
+  });
+});
+
+describe("a Codex session's account: pinned by its key alone (Frank, 24 Nov 00:28)", () => {
+  function codexStore(): AuthProfileStore {
+    const codex = (name: string) => ({ ...oauth(name), provider: "openai-codex" });
+    return {
+      version: 1,
+      profiles: { "codex-a": codex("a"), "codex-b": codex("b") },
+      order: { "openai-codex": ["codex-a", "codex-b"] },
+    } as AuthProfileStore;
+  }
+
+  /** One request's view of the pool, as the Responses forward opens it, served by the account it prefers. */
+  async function codexRequest(keyId: string, sent: { headers?: Record<string, string>; body?: unknown }) {
+    const pool = openHarnessPool({
+      apiKeyId: keyId,
+      provider: "openai-codex",
+      request: { headers: sent.headers ?? {}, body: sent.body },
+    });
+    const account = pool.walkOptions.preferredProfile ?? pool.walkOptions.listed?.[0];
+    await pool.served(account);
+    return account;
+  }
+
+  /** What Codex 0.156.1 sends: its thread id as `prompt_cache_key` and `session-id`; a title call is a new thread. */
+  function codex(thread: string) {
+    return { headers: { "session-id": thread, "thread-id": thread }, body: { prompt_cache_key: thread, input: [] } };
+  }
+
+  beforeEach(() => {
+    world.store = codexStore();
+    world.callers = {
+      ck_one: { keyId: "ck_one", sessionKey: "agent:arc-reviewer:acp:one", harness: "codex" },
+      ck_two: { keyId: "ck_two", sessionKey: "agent:arc-reviewer:acp:two", harness: "codex" },
+    };
+  });
+
+  it("places two Codex sessions started together on different accounts, and each keeps its own", async () => {
+    const { placer } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    const [one, two] = await Promise.all([
+      codexRequest("ck_one", codex("t-one")),
+      codexRequest("ck_two", codex("t-two")),
+    ]);
+    expect(one).not.toBe(two);
+    expect(await codexRequest("ck_one", codex("t-one"))).toBe(one);
+    expect(await codexRequest("ck_two", codex("t-two"))).toBe(two);
+  });
+
+  it("keeps a Codex session's title call, a new thread with a new id, on the session's account", async () => {
+    const { placer, calls } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    const one = await codexRequest("ck_one", codex("t-one"));
+    expect(await codexRequest("ck_one", codex("t-title-1"))).toBe(one);
+    expect(await codexRequest("ck_one", codex("t-title-2"))).toBe(one);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("keeps a Codex session's account across a restart and a key renewal", async () => {
+    const { placer, calls } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    await codexRequest("ck_two", codex("t-two"));
+    const one = await codexRequest("ck_one", codex("t-one"));
+    forgetStickyAccountsForTests();
+    world.callers.ck_one_renewed = { ...world.callers.ck_one, keyId: "ck_one_renewed" };
+    expect(await codexRequest("ck_one_renewed", codex("t-one"))).toBe(one);
+    expect(calls).toHaveLength(2);
+  });
+});
+
+/**
+ * The live check's stand-in (23 Nov 2026, fold:div-arc-runtime `inbox/2026-11-23-harness-session-ids-live-check.md`)
+ * behind Arc's own strict endpoint, both on real HTTP listeners on 127.0.0.1: the stand-in is the upstream every
+ * account's request reaches, and logs as the live check did, the credential only as a short sha256 tag and the ids it
+ * carries. Arc's endpoint takes the seat key as Claude Code sends it, a bearer token. The requests replay the shapes
+ * Claude Code 2.1.328 sent in that check: `metadata.user_id` as a JSON string with `session_id`, the same id in
+ * `x-claude-code-session-id`, a subagent's own `x-claude-code-agent-id`, the compaction call's extra beta.
+ */
+describe("Claude Code's requests through Arc's endpoint to the live check's stand-in", () => {
+  type Logged = { account: string; label: string; sessionId?: string; harnessHeaders: string[] };
+  const logged: Logged[] = [];
+  let standin: Server;
+  let endpoint: Server;
+  let endpointUrl = "";
+  let standinUrl = "";
+  const tag = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex").slice(0, 10)}`;
+  /** Each account's tag, as the stand-in logs the credential the walk sent for it (`sk-ant-oat-<account>` here). */
+  const accountOfTag = new Map(
+    ["anthropic-a", "anthropic-b", "anthropic-c"].map((id) => [tag(`Bearer sk-ant-oat-${id}`), id]),
+  );
+
+  beforeAll(async () => {
+    standin = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += chunk));
+      req.on("end", () => {
+        const body = JSON.parse(raw || "{}") as {
+          metadata?: { user_id?: string };
+          model?: string;
+          messages?: Array<{ content?: unknown }>;
+        };
+        let sessionId: string | undefined;
+        try {
+          sessionId = (JSON.parse(body.metadata?.user_id ?? "{}") as { session_id?: string }).session_id;
+        } catch {
+          sessionId = undefined;
+        }
+        const account = tag(String(req.headers.authorization ?? ""));
+        const prompt = body.messages?.at(-1)?.content;
+        logged.push({
+          account: accountOfTag.get(account) ?? account,
+          label: typeof prompt === "string" ? prompt : "",
+          ...(sessionId ? { sessionId } : {}),
+          // Claude Code's own headers, if any reached the upstream.
+          harnessHeaders: Object.keys(req.headers).filter((name) => name.startsWith("x-claude-code-")),
+        });
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            id: `msg_stub${logged.length}`,
+            type: "message",
+            role: "assistant",
+            model: body.model,
+            content: [{ type: "text", text: "STUB" }],
+            stop_reason: "end_turn",
+            usage: { input_tokens: 50, output_tokens: 5 },
+          }),
+        );
+      });
+    });
+    endpoint = createServer((req, res) => {
+      void (async () => {
+        const strict = await import("../protocol-proxy-anthropic-strict.js");
+        // The gateway resolves the bearer token to its key; here a seat key is `seat-<key id>`.
+        const bearer = String(req.headers.authorization ?? "").replace(/^Bearer /, "");
+        await strict.handleProtocolProxyAnthropicForwardRequest(req, res, {
+          apiKey: { id: bearer.replace(/^seat-/, ""), name: "seat" },
+        });
+      })();
+    });
+    await new Promise<void>((resolve) => standin.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => endpoint.listen(0, "127.0.0.1", resolve));
+    standinUrl = `http://127.0.0.1:${(standin.address() as AddressInfo).port}`;
+    endpointUrl = `http://127.0.0.1:${(endpoint.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise((resolve) => standin.close(resolve));
+    await new Promise((resolve) => endpoint.close(resolve));
+  });
+
+  beforeEach(() => {
+    logged.length = 0;
+    const model = { ...claudeModel(), baseUrl: standinUrl };
+    inference.list.mockResolvedValue([{ id: "anthropic/claude-sonnet-4-6", model, apiKey: "x", stream: vi.fn() }]);
+    world.store = makeStore({
+      profiles: { ...makeStore().profiles, "anthropic-c": oauth("c") },
+      order: { anthropic: ["anthropic-a", "anthropic-b", "anthropic-c"] },
+    } as never);
+    world.callers = {
+      ak_one: { keyId: "ak_one", sessionKey: "agent:arc-coder:acp:one", harness: "claude" },
+      ak_two: { keyId: "ak_two", sessionKey: "agent:arc-coder:acp:two", harness: "claude" },
+    };
+    // Part 4's placer, as the gateway runs it (`harness-pool/place.ts`).
+    setHarnessPlacerForTests(undefined);
+  });
+
+  /** One request as Claude Code 2.1.328 sends it, to Arc's endpoint over HTTP. */
+  async function claude(
+    label: string,
+    keyId: string,
+    sessionId: string,
+    extra: { agentId?: string; compaction?: boolean } = {},
+  ) {
+    const response = await fetch(`${endpointUrl}/proxy/anthropic/v1/messages?beta=true`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer seat-${keyId}`,
+        "content-type": "application/json",
+        "anthropic-version": "2023-06-01",
+        "anthropic-beta": extra.compaction
+          ? "claude-code-20250219,oauth-2025-04-20,fallback-credit-2026-06-01"
+          : "claude-code-20250219,oauth-2025-04-20",
+        "user-agent": "claude-cli/2.1.328 (external, sdk-ts)",
+        "x-app": "cli",
+        "x-claude-code-session-id": sessionId,
+        ...(extra.agentId ? { "x-claude-code-agent-id": extra.agentId } : {}),
+      },
+      body: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 64,
+        // The label stands in for the prompt, so the stand-in's log says which request each row is.
+        messages: [{ role: "user", content: label }],
+        metadata: {
+          user_id: JSON.stringify({ device_id: "7fcd".repeat(16), account_uuid: "", session_id: sessionId }),
+        },
+      }),
+    });
+    expect(response.status).toBe(200);
+    await response.text();
+  }
+
+  it("holds two sessions started together to two accounts, through subagents, compaction, a restart and a key renewal", async () => {
+    // Started together: both sessions' first requests in flight at once.
+    await Promise.all([claude("A first", "ak_one", SESSION_A), claude("B first", "ak_two", SESSION_B)]);
+    await claude("A subagent", "ak_one", SESSION_A, { agentId: "a662e84af3213a505" });
+    await claude("B second", "ak_two", SESSION_B);
+    await claude("A /compact", "ak_one", SESSION_A, { compaction: true });
+    forgetStickyAccountsForTests(); // a restart of the gateway
+    await claude("A after restart", "ak_one", SESSION_A);
+    await claude("B subagent after restart", "ak_two", SESSION_B, { agentId: "b0c1d2e3f4a5b6c7d" });
+    world.callers.ak_one_renewed = { ...world.callers.ak_one, keyId: "ak_one_renewed" };
+    await claude("A on a renewed key", "ak_one_renewed", SESSION_A);
+
+    // What the stand-in logged, as the live check's table did.
+    console.log(
+      logged
+        .map((row) => `${row.label.padEnd(26)} ${row.account.padEnd(12)} session_id ${row.sessionId?.slice(0, 8)}`)
+        .join("\n"),
+    );
+    const accountsOf = (sessionId: string) =>
+      new Set(logged.filter((row) => row.sessionId === sessionId).map((row) => row.account));
+    expect(logged).toHaveLength(8);
+    expect(accountsOf(SESSION_A).size).toBe(1);
+    expect(accountsOf(SESSION_B).size).toBe(1);
+    expect([...accountsOf(SESSION_A)][0]).not.toBe([...accountsOf(SESSION_B)][0]);
+    // The session id reaches the upstream in the body, as Claude Code sent it; its own headers do not (the endpoint
+    // forwards only `anthropic-*` headers), as before this change.
+    expect(logged.every((row) => row.sessionId !== undefined && row.harnessHeaders.length === 0)).toBe(true);
   });
 });
