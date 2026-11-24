@@ -86,6 +86,13 @@ export type AcpRuntimeTurnInput = {
   mode: AcpRuntimePromptMode;
   requestId: string;
   signal?: AbortSignal;
+  /**
+   * The turn opened its session, or opened it again on another id, and is about to prompt it: `sessionId` is the id the
+   * backend's own client was answered at `session/new` or a resume, never one the harness reported. Awaited before the
+   * prompt, so the manager has stored the id before any conversation exists to lose (mai, 24 Nov 2026: a gateway
+   * restart in a harness's first turn found no id to resume and opened a new conversation).
+   */
+  onSessionOpened?: (opened: { sessionId: string }) => Promise<void>;
 };
 
 export type AcpRuntimeCapabilities = {
