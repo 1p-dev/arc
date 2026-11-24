@@ -1,55 +1,91 @@
 /* eslint-disable react-refresh/only-export-components */
-// How a chat draws a run of messages between agents, by the operator's
-// setting (`lib/team-chat-display.ts`): every card (`show`), one quiet line
-// that opens on a tap (`compact`), or a small marker that opens the same way
-// (`hide`).
+// How a chat draws what a turn holds of messages between agents, by the
+// operator's setting (`lib/team-chat-display.ts`): every card (`show`), one quiet
+// line that opens on a tap (`compact`), or a small marker that opens the same
+// way (`hide`).
 //
 // The thread wraps its message list in `TeamChatRunsProvider`, which reads the
 // chat's own mode, else the operator's for every chat
-// (`hooks/useChatTeamChatDisplay.ts`), and works the runs out from the thread's
-// messages once; each row goes through `TeamChatFold`, which draws the run's
-// line on its first row, the row itself when the run is open, and nothing
-// otherwise. A run is known by its first row, so a card that arrives later
-// joins the same line, open or closed as it was.
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import { MessagePrimitive, useMessage } from "@assistant-ui/react";
+// (`hooks/useChatTeamChatDisplay.ts`), and lays the thread out again for every
+// change (`lib/thread-layout`). Each row asks for its own part of the layout
+// (`useThreadRowView`) and draws that: `TeamChatFold` the line, the card or
+// nothing, `AssistantMessage` its footer. A turn is known by its first row, so a
+// card that arrives later joins the same line, open or closed as it was.
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { MessagePrimitive, useMessage, type ThreadMessage } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { ChevronDown, MessagesSquare } from "lucide-react";
+import { CurrentReplyContext, LatestTodoCallContext } from "@/components/assistant-ui/thread/contexts";
+import { layoutRowOf, settledLog } from "@/components/assistant-ui/thread/thread-layout-rows";
 import { useHostedChat } from "@/components/chat/hosted-chat-context";
 import { useChatTeamChatDisplay } from "@/hooks/useChatTeamChatDisplay";
 import { cn } from "@/lib/utils";
-import { useAgentList } from "@/monitors/hooks";
-import {
-  buildTeamChatRuns,
-  teamChatDisplayApplies,
-  threadHasTeamChat,
-  type TeamChatDisplayMode,
-  type TeamChatRun,
-} from "@/lib/team-chat-display";
+import type { AssistantUsageBuckets } from "@/lib/message-converter";
+import { teamChatDisplayApplies, threadHasTeamChat, type TeamChatDisplayMode } from "@/lib/team-chat-display";
+import { buildThreadLayout, MODE_RULES, type RowPlan, type TeamTally } from "@/lib/thread-layout";
+import { messagesLabel, namesLabel, useRunNames } from "./team-chat-labels";
+import { RowViewStore, useRowView, type RowView, type TurnPieceLog } from "./thread-layout-store";
 
 type TeamChatRunsValue = {
   /** The mode this chat draws with: its own, else the operator's for every chat, or `show` where it does not apply. */
   mode: TeamChatDisplayMode;
   /** Whether the chat's menu offers the setting: it applies here and there are team messages. */
   offered: boolean;
-  runs: ReadonlyMap<string, TeamChatRun>;
   open: ReadonlySet<string>;
-  toggle: (headId: string) => void;
+  toggle: (turnId: string) => void;
+  /** What the layout says about each row. */
+  views: RowViewStore;
 };
 
-const NO_RUNS: ReadonlyMap<string, TeamChatRun> = new Map();
 const NONE_OPEN: ReadonlySet<string> = new Set();
+const NO_VIEWS: ReadonlyMap<string, RowView> = new Map();
 
 const TeamChatRunsContext = createContext<TeamChatRunsValue>({
   mode: "show",
   offered: false,
-  runs: NO_RUNS,
   open: NONE_OPEN,
   toggle: () => {},
+  views: new RowViewStore(),
 });
 
 export function useTeamChatRuns(): TeamChatRunsValue {
   return useContext(TeamChatRunsContext);
+}
+
+/** What the thread's layout says this row draws: as it always did, in `show` and for a row the layout leaves alone. */
+export function useThreadRowView(rowId: string): RowView {
+  return useRowView(useTeamChatRuns().views, rowId);
+}
+
+function pieceLog(message: ThreadMessage | undefined, rowId: string): TurnPieceLog {
+  const custom = message?.metadata?.custom as { usage?: AssistantUsageBuckets } | undefined;
+  return { rowId, at: message?.createdAt, usage: custom?.usage, entries: message ? settledLog(message) : [] };
+}
+
+/** The views of the rows the layout does not leave alone; a row that draws a turn's footer carries every reply's log. */
+function viewsOf(plans: ReadonlyMap<string, RowPlan>, byId: ReadonlyMap<string, ThreadMessage>): ReadonlyMap<string, RowView> {
+  if (plans.size === 0) return NO_VIEWS;
+  const views = new Map<string, RowView>();
+  for (const [rowId, plan] of plans) {
+    views.set(rowId, plan.turn ? { ...plan, logs: plan.turn.pieceIds.map((id) => pieceLog(byId.get(id), id)) } : plan);
+  }
+  return views;
+}
+
+/** Whether the message is the reply being produced now, as the card itself reads it (`useMessageSegments`). */
+function isRunningReply(message: ThreadMessage, index: number, count: number, running: boolean, currentReplyId: string | null) {
+  if (!running) return false;
+  if (currentReplyId !== null) return message.id === currentReplyId;
+  return (message as { status?: { type?: string } }).status?.type === "running" && index === count - 1;
 }
 
 export function TeamChatRunsProvider({
@@ -66,74 +102,86 @@ export function TeamChatRunsProvider({
   const hosted = useHostedChat();
   const applies = !hosted && teamChatDisplayApplies(sessionKey, { harnessChat: chat.harnessChat });
   const messages = useAuiState((s) => s.thread.messages);
+  const threadIsRunning = useAuiState((s) => s.thread.isRunning) === true;
+  const currentReplyId = useContext(CurrentReplyContext);
+  const latestTodoCallKey = useContext(LatestTodoCallContext);
   const offered = useMemo(() => applies && threadHasTeamChat(messages), [applies, messages]);
   const mode: TeamChatDisplayMode = applies ? chat.mode : "show";
-  const runs = useMemo(
-    () => (mode === "show" ? NO_RUNS : buildTeamChatRuns(messages, agentId)),
-    [mode, messages, agentId],
-  );
   const [open, setOpen] = useState<ReadonlySet<string>>(NONE_OPEN);
-  const toggle = useCallback((headId: string) => {
+  const [store] = useState(() => new RowViewStore());
+  const toggle = useCallback((turnId: string) => {
     setOpen((current) => {
       const next = new Set(current);
-      if (next.has(headId)) next.delete(headId);
-      else next.add(headId);
+      if (next.has(turnId)) next.delete(turnId);
+      else next.add(turnId);
       return next;
     });
   }, []);
-  const value = useMemo(() => ({ mode, offered, runs, open, toggle }), [mode, offered, runs, open, toggle]);
+
+  // Worked out again for every change to the thread, and handed to the rows that it changes something for.
+  // Names that have shown over the operator's words and the agent's stay for as long as this chat is open: the thread
+  // holds only what has loaded and the runtime does not say who takes part, so they would otherwise go when the window
+  // slides past the page that showed them, and come back with it.
+  const chatKey = sessionKey ?? "";
+  const names = useRef({ chatKey, seen: false });
+  if (names.current.chatKey !== chatKey) names.current = { chatKey, seen: false };
+  const namesSticky = names.current.seen;
+  const laid = useMemo(() => {
+    if (!MODE_RULES[mode].aggregate) return { views: NO_VIEWS, namesNeeded: false };
+    const rows = messages.map((message, index) =>
+      layoutRowOf(message, {
+        latestTodoCallKey,
+        isRunning: isRunningReply(message, index, messages.length, threadIsRunning, currentReplyId),
+      }),
+    );
+    const layout = buildThreadLayout(rows, { mode, exempt: false, ownAgentId: agentId, open, namesSticky });
+    return {
+      views: viewsOf(layout.plans, new Map(messages.map((message) => [message.id, message]))),
+      namesNeeded: layout.namesNeeded,
+    };
+  }, [mode, messages, threadIsRunning, currentReplyId, latestTodoCallKey, agentId, open, namesSticky]);
+  const { views } = laid;
+  // Before paint, so a row never draws a frame of what the layout has just changed.
+  useLayoutEffect(() => store.replace(views), [store, views]);
+  useLayoutEffect(() => {
+    if (laid.namesNeeded) names.current.seen = true;
+  }, [laid.namesNeeded]);
+
+  const value = useMemo(() => ({ mode, offered, open, toggle, views: store }), [mode, offered, open, toggle, store]);
   return <TeamChatRunsContext.Provider value={value}>{children}</TeamChatRunsContext.Provider>;
 }
 
-/** One thread row, drawn as the run it belongs to says. */
+/** What a message between agents does as its turn opens: a quick fade, off under `prefers-reduced-motion`. */
+const REVEAL_CLASS = "animate-in fade-in-0 duration-200 motion-reduce:animate-none";
+
+/** One thread row, drawn as the layout says: its turn's line before it, the row itself, or nothing. */
 export function TeamChatFold({ children }: { children: ReactNode }) {
   const message = useMessage();
-  const { mode, runs, open, toggle } = useTeamChatRuns();
-  const run = mode === "show" ? undefined : runs.get(message.id);
-  if (!run) return <>{children}</>;
-  const isOpen = open.has(run.headId);
-  if (message.id !== run.headId) return isOpen ? <>{children}</> : null;
-  const onToggle = () => toggle(run.headId);
+  const { mode, toggle } = useTeamChatRuns();
+  const view = useThreadRowView(message.id);
+  const body = view.draw === "row" ? children : null;
+  const tally = view.line;
+  // A message that draws because its turn was opened fades in, with the line's own body when there is one.
+  if (!tally) return view.reveal && body ? <div className={REVEAL_CLASS}>{body}</div> : <>{body}</>;
+  const onToggle = () => toggle(tally.turnId);
   return (
     <>
       <MessagePrimitive.Root className="flex">
-        {mode === "hide" ? (
-          <TeamChatRunMarker run={run} open={isOpen} onToggle={onToggle} />
+        {MODE_RULES[mode].quietTally ? (
+          <TeamChatRunMarker tally={tally} open={tally.open} onToggle={onToggle} />
         ) : (
-          <TeamChatRunLine run={run} open={isOpen} onToggle={onToggle} />
+          <TeamChatRunLine tally={tally} open={tally.open} onToggle={onToggle} />
         )}
       </MessagePrimitive.Root>
-      {isOpen ? <div className="animate-in fade-in-0 duration-200 motion-reduce:animate-none">{children}</div> : null}
+      {tally.open ? <div className={REVEAL_CLASS}>{body}</div> : null}
     </>
   );
 }
 
-function useRunNames(run: TeamChatRun): string[] {
-  const agents = useAgentList();
-  return useMemo(() => {
-    const byId = new Map(agents.map((agent) => [agent.id, agent]));
-    const own = run.agentIds.map((id) => {
-      const agent = byId.get(id);
-      return agent?.name ?? id;
-    });
-    return [...own, ...run.names];
-  }, [agents, run.agentIds, run.names]);
-}
-
-function messagesLabel(count: number): string {
-  return `${count} ${count === 1 ? "message" : "messages"}`;
-}
-
-function namesLabel(names: string[]): string {
-  if (names.length === 0) return "Team messages";
-  if (names.length === 1) return names[0];
-  return `${names[0]} ↔ ${names.slice(1).join(", ")}`;
-}
-
-/** `compact`: one quiet line, "main ↔ researcher · 6 messages", that opens the run. */
-export function TeamChatRunLine({ run, open, onToggle }: { run: TeamChatRun; open: boolean; onToggle: () => void }) {
-  const names = namesLabel(useRunNames(run));
-  const count = messagesLabel(run.count);
+/** `compact`: one quiet line, "main ↔ researcher · 6 messages", that opens the turn's messages. */
+export function TeamChatRunLine({ tally, open, onToggle }: { tally: TeamTally; open: boolean; onToggle: () => void }) {
+  const names = namesLabel(useRunNames(tally));
+  const count = messagesLabel(tally.count);
   return (
     <button
       type="button"
@@ -157,11 +205,11 @@ export function TeamChatRunLine({ run, open, onToggle }: { run: TeamChatRun; ope
 
 /**
  * `hide`: a small marker with the count, so an answer never appears from
- * nowhere and a stuck helper can still be found. It opens the run on a tap.
+ * nowhere and a stuck helper can still be found. It opens the turn's messages on a tap.
  */
-export function TeamChatRunMarker({ run, open, onToggle }: { run: TeamChatRun; open: boolean; onToggle: () => void }) {
-  const names = namesLabel(useRunNames(run));
-  const count = messagesLabel(run.count);
+export function TeamChatRunMarker({ tally, open, onToggle }: { tally: TeamTally; open: boolean; onToggle: () => void }) {
+  const names = namesLabel(useRunNames(tally));
+  const count = messagesLabel(tally.count);
   return (
     <button
       type="button"
@@ -173,7 +221,7 @@ export function TeamChatRunMarker({ run, open, onToggle }: { run: TeamChatRun; o
       className="flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-muted-foreground/70 transition-colors hover:bg-muted/60 hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <MessagesSquare className="h-3 w-3 shrink-0" aria-hidden="true" />
-      <span>{run.count}</span>
+      <span>{tally.count}</span>
     </button>
   );
 }
