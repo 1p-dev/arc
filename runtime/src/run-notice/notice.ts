@@ -9,6 +9,13 @@
  * The words are the runtime's, built from the checked fields alone
  * (`payload.ts`); nothing the poster sent is passed on as prose. The key is
  * the endpoint's, so a repeat of the one post a URL takes lands once.
+ *
+ * A URL that expires with no result delivered tells its session that too
+ * (`runNoticeExpiredDelivery`, sent by `expiry-sweep.ts`), so a session that
+ * relied on it is not left asleep. It is the same `run-result` type, marked
+ * `status: "expired"` in its data, rather than a type of its own: it is the
+ * same work-bearing callback (the agent checks the run and carries on, with the
+ * chat's tools) and the same one-per-URL contract, only its outcome differs.
  */
 
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
@@ -60,6 +67,44 @@ export function runResultDelivery(params: {
         endpointId: params.endpointId,
         ...result,
         uiMessage: `Run ${result.status}: ${what}${result.runner ? ` on ${result.runner}` : ""}`,
+      },
+    },
+  };
+}
+
+/**
+ * Pure. The delivery that tells a session its URL expired with no result
+ * delivered. Keyed apart from the result's own key, once per endpoint. It
+ * carries the endpoint id and the expiry only: never the URL or its name,
+ * which is the credential.
+ */
+export function runNoticeExpiredDelivery(params: {
+  endpointId: string;
+  sessionKey: string;
+  expiresAt: number;
+  /** A post did reach the URL but was refused (a body outside its shape), so nothing was delivered. */
+  refusedPost?: boolean;
+}): DeliverSessionInputParams {
+  const at = new Date(params.expiresAt).toISOString();
+  const text =
+    `The run you got a one-use notice URL for never reported back before that URL expired (at ${at}).` +
+    (params.refusedPost ? " A post did reach it, but it was refused, so no result was delivered." : "") +
+    " The run may still be going, may have ended without posting, or may never have started." +
+    " Check the run yourself (its log on the machine it ran on, such as a runner or the NAS) before you rely on it, and get a new URL with run_notice for any new run you start." +
+    " This notice comes from the runtime, not from the run or a person.";
+  return {
+    sessionKey: params.sessionKey,
+    idempotencyKey: `run-result-expired:${params.endpointId}`,
+    input: {
+      kind: "system",
+      type: RUN_RESULT_SYSTEM_ENTRY_TYPE,
+      text,
+      data: {
+        source: "run-notice",
+        endpointId: params.endpointId,
+        status: "expired",
+        expiresAt: params.expiresAt,
+        uiMessage: "Run notice expired: the run never reported back",
       },
     },
   };

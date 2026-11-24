@@ -336,6 +336,28 @@ export function listEndpoints(opts: ListEndpointsOptions = {}): WebhookEndpoint[
   return rows.map(hydrate);
 }
 
+/**
+ * Endpoints of one kind that expired at or before `before` and were never
+ * revoked, oldest expiry first. A delivered one-use post revokes its endpoint,
+ * so these are the ones whose expiry nothing has acted on yet
+ * (`run-notice/expiry-sweep.ts`).
+ */
+export function listExpiredUnrevokedEndpoints(
+  kind: WebhookEndpointKind,
+  before: number,
+  limit: number,
+): WebhookEndpoint[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT ${COLS} FROM webhook_endpoints
+       WHERE kind = ? AND revokedAt IS NULL AND expiresAt IS NOT NULL AND expiresAt <= ?
+       ORDER BY expiresAt ASC
+       LIMIT ?`,
+    )
+    .all(...sqlParams(kind, before, Math.max(1, Math.min(limit, 5000)))) as RawRow[];
+  return rows.map(hydrate);
+}
+
 export function listActiveEndpointsBySource(source: WebhookEndpointSource): WebhookEndpoint[] {
   return listEndpoints({ source, includeRevoked: false });
 }
