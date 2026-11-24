@@ -56,7 +56,8 @@ export function harnessAccountsOf(row: SessionAccountRow | undefined): Record<st
     }
     const profileId = text(value.profileId);
     if (profileId && typeof value.at === "number" && Number.isFinite(value.at)) {
-      out[key] = { profileId, at: value.at };
+      const conversation = text(value.conversation);
+      out[key] = { profileId, at: value.at, ...(conversation ? { conversation } : {}) };
     }
   }
   return out;

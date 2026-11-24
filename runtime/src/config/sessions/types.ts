@@ -1096,8 +1096,12 @@ export type SessionLastRequest = {
   promptTokens: number;
 };
 
-/** The account a harness session's key is on, for one provider, and when the pool last wrote it (epoch ms). */
-export type SessionHarnessAccount = { profileId: string; at: number };
+/**
+ * The account a harness session's key is on, for one provider, and when the pool last wrote it (epoch ms). With
+ * `conversation`, the harness's own conversation id the pin was made for (account placement part 5: Claude Code's
+ * session id); absent for a harness pinned by its key alone (Codex, and every harness whose id is not proven).
+ */
+export type SessionHarnessAccount = { profileId: string; at: number; conversation?: string };
 
 /**
  * A session's last measured turn as its row stores it. `turn` is the run's

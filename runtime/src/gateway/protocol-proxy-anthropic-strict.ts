@@ -430,7 +430,14 @@ async function tryAnthropicAccounts(params: {
   const provider = params.model.provider;
   // A harness's key names its pool: the account it keeps, what it does at a limit, the session that waits. Any other
   // key gets the plain walk (`harness-pool/pool.ts`).
-  const pool = openHarnessPool({ apiKeyId: params.apiKey?.id, provider, cfg: params.cfg });
+  // Its request names its harness's own conversation, where the harness declares one (Claude Code's session id): the
+  // pool holds the key plus that conversation to one account (`harness-pool/conversation.ts`).
+  const pool = openHarnessPool({
+    apiKeyId: params.apiKey?.id,
+    provider,
+    cfg: params.cfg,
+    request: { headers: params.req.headers, body: params.edited },
+  });
   const walk = createAccountWalk({
     provider,
     // Each account goes to this row's URL: a sign-in only where it may (sign-in-destination.ts).

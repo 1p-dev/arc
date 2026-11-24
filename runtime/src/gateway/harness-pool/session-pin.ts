@@ -40,21 +40,30 @@ async function writePin(
   return wrote;
 }
 
-/** The session's key was served on `profileId` for `provider`: the row says so, with when. */
+/**
+ * The session's key was served on `profileId` for `provider`: the row says so, with when, and for which of the
+ * harness's own conversations when the pin is the key plus one (`conversation.ts`).
+ */
 export async function recordSessionAccount(params: {
   sessionKey: string;
   provider: string;
   profileId: string;
+  conversation?: string;
   now?: number;
 }): Promise<void> {
-  const { sessionKey, provider, profileId } = params;
+  const { sessionKey, provider, profileId, conversation } = params;
   const at = params.now ?? Date.now();
   try {
-    const wrote = await writePin(sessionKey, (pins) =>
-      pins[provider.trim().toLowerCase()]?.profileId === profileId
+    const wrote = await writePin(sessionKey, (pins) => {
+      const current = pins[provider.trim().toLowerCase()];
+      return current?.profileId === profileId && current.conversation === conversation
         ? null
-        : withHarnessAccount({ harnessAccounts: pins }, provider, { profileId, at }),
-    );
+        : withHarnessAccount({ harnessAccounts: pins }, provider, {
+            profileId,
+            at,
+            ...(conversation ? { conversation } : {}),
+          });
+    });
     if (wrote) {
       log.info(`evt=harness-pool-account-recorded session=${sessionKey} provider=${provider} profile=${profileId}`);
     }
