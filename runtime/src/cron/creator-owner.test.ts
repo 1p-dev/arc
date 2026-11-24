@@ -19,7 +19,7 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => ({
 installDiscordRegistryHooks();
 
 const OWNER = "456";
-const cfg = { channels: { discord: {} }, commands: { ownerAllowFrom: [OWNER] } } as PlayerOneConfig;
+const cfg = { channels: { discord: { name: "Discord" } }, commands: { ownerAllowFrom: [OWNER] } } as PlayerOneConfig;
 
 const channelJob = (fields: { sessionKey?: string; sessionTarget?: string; senderId: string; provider?: string }) =>
   ({
@@ -41,7 +41,7 @@ const channelJob = (fields: { sessionKey?: string; sessionTarget?: string; sende
 describe("a job's channel creator against the channel's owner list", () => {
   it("is the owner when the owner list names the sender, bare or with the channel's prefix", () => {
     expect(isCronCreatorChannelOwner(cfg, { provider: "discord", senderId: OWNER })).toBe(true);
-    const prefixed = { channels: { discord: {} }, commands: { ownerAllowFrom: [`discord:${OWNER}`] } };
+    const prefixed = { channels: { discord: { name: "Discord" } }, commands: { ownerAllowFrom: [`discord:${OWNER}`] } };
     expect(isCronCreatorChannelOwner(prefixed as PlayerOneConfig, { provider: "discord", senderId: OWNER })).toBe(true);
   });
 
@@ -55,7 +55,7 @@ describe("a job's channel creator against the channel's owner list", () => {
   it("is not for a sender the list does not name, nor when neither the owner list nor the channel's allowFrom names one", () => {
     expect(isCronCreatorChannelOwner(cfg, { provider: "discord", senderId: "123" })).toBe(false);
     expect(
-      isCronCreatorChannelOwner({ channels: { discord: {} } } as PlayerOneConfig, {
+      isCronCreatorChannelOwner({ channels: { discord: { name: "Discord" } } } as PlayerOneConfig, {
         provider: "discord",
         senderId: OWNER,
       }),
