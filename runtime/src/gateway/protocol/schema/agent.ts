@@ -194,6 +194,8 @@ export const AgentParamsSchema = Type.Object(
     suppressAssistantDisplay: Type.Optional(Type.Boolean()),
     // Trusted internal callers use this stable identity for crash-safe replay.
     clientMessageId: Type.Optional(NonEmptyString),
+    // When the durable input queue took the message: a harness turn it starts cuts only an older turn.
+    queuedAt: Type.Optional(Type.Integer({ minimum: 0 })),
     inputProvenance: Type.Optional(InputProvenanceSchema),
     teamChat: Type.Optional(TeamChatRunContextSchema),
     idempotencyKey: NonEmptyString,
