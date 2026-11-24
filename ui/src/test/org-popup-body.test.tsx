@@ -6,7 +6,7 @@ import OrgPopupBody from "@/components/org-popup/OrgPopupBody";
 import { forgetAllAnswered } from "@/components/org-popup/answered-store";
 import type { OrgSession, OrgWaitingItem } from "@/components/org-popup/org-types";
 import { GatewayContext } from "@/gateway/store";
-import { ADA, ARCM, MAI, SESSIONS, UIM, session, waiting } from "./org-popup-fixtures";
+import { ADA, ARCM, MAI, NOW, SESSIONS, UIM, ask, plain, session } from "./org-popup-fixtures";
 
 const mocks = vi.hoisted(() => ({ openChat: vi.fn(), prefill: vi.fn() }));
 vi.mock("@/hooks/useOpenChat", () => ({ useOpenChat: () => mocks.openChat }));
@@ -49,7 +49,7 @@ function world(initial: World) {
   };
 }
 
-function mount(initial: World = { sessions: SESSIONS, waiting: [waiting()] }, onClose = vi.fn()) {
+function mount(initial: World = { sessions: SESSIONS, waiting: [ask()] }, onClose = vi.fn()) {
   const w = world(initial);
   const view = render(
     <MemoryRouter>
@@ -75,28 +75,21 @@ describe("the organisation pop-up", () => {
   it("shows what needs you with its choices, the recent chats, the tree, and the totals", async () => {
     mount();
     expect(await screen.findByText("Waits on Sam: merge #178")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Merge/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Hold" })).toBeTruthy();
+    // A question for the person is hard to undo (urgency major or above), so each choice is answered in the chat.
+    expect(screen.getByText("Hard to undo, so you answer in the chat.")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Answer in the chat" })).toHaveLength(2);
+    expect(screen.getByText("Merge")).toBeTruthy();
+    expect(screen.getByText("Hold")).toBeTruthy();
     expect(screen.getByText(/Default: Hold by/)).toBeTruthy();
     expect(screen.getAllByTestId("org-recent-row").length).toBeGreaterThan(0);
     // The chat's own lead chain is open, so the person sees where they are.
     expect(screen.getAllByTestId("org-tree-row").length).toBe(4);
-    expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 1 failed");
+    expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 1 needs you · 1 failed");
     expect(screen.getByRole("button", { name: /Open full map/ })).toBeTruthy();
   });
 
-  it("one tap on a choice sends it to the asking chat and the card then says Answered", async () => {
-    const { sent } = mount();
-    fireEvent.click(await screen.findByRole("button", { name: "Hold" }));
-    await screen.findByTestId("org-need-answered");
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ sessionKey: ARCM, message: 'Answer to "Waits on Sam: merge #178": Hold [task T-1]' });
-    expect(screen.getByTestId("org-need-answered").textContent).toContain("Answered: Hold");
-    expect(screen.queryByRole("button", { name: "Hold" })).toBeNull();
-  });
-
   it("a hard-to-undo question has no one-tap buttons: each choice opens the chat with the answer typed, and nothing is sent", async () => {
-    const { sent, onClose } = mount({ sessions: SESSIONS, waiting: [waiting({ urgency: "major" })] });
+    const { sent, onClose } = mount();
     await screen.findByText("Hard to undo, so you answer in the chat.");
     expect(screen.queryByRole("button", { name: "Merge" })).toBeNull();
     const [first] = screen.getAllByRole("button", { name: "Answer in the chat" });
@@ -105,13 +98,6 @@ describe("the organisation pop-up", () => {
     expect(mocks.openChat).toHaveBeenCalledWith(ARCM);
     expect(onClose).toHaveBeenCalled();
     expect(sent).toHaveLength(0);
-  });
-
-  it("a question with no options shows the answer box only", async () => {
-    mount({ sessions: SESSIONS, waiting: [waiting({ options: undefined, headline: undefined })] });
-    await screen.findByTestId("org-need");
-    expect(within(screen.getByTestId("org-need")).queryAllByRole("button").map((b) => b.textContent)).toEqual(["Open", "Send"]);
-    expect(screen.getByLabelText(/Your answer to/)).toBeTruthy();
   });
 
   it("a click on a row opens its chat and closes the pop-up", async () => {
@@ -157,8 +143,56 @@ describe("the organisation pop-up", () => {
   });
 });
 
+const notes = (count: number, over: Partial<OrgWaitingItem> = {}) =>
+  Array.from({ length: count }, (_, i) =>
+    plain({ id: 100 + i, taskId: `P-${i}`, headline: `Sam away until the morning (${i})`, since: NOW - i * 1000, urgency: i % 2 ? "major" : "routine", ...over }),
+  );
+
+describe("what waits, and for whom", () => {
+  it("fifty plain waiting entries are not questions: no Needs you, no answer box, and a closed Waiting on others that the footer agrees with", async () => {
+    const { onClose } = mount({ sessions: SESSIONS, waiting: notes(50) });
+    const toggle = await screen.findByRole("button", { name: /Waiting on others/ });
+    expect(screen.queryByText(/^Needs you/)).toBeNull();
+    expect(screen.queryAllByTestId("org-need")).toHaveLength(0);
+    expect(toggle.textContent).toBe("Waiting on others · 50");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryAllByTestId("org-waiting-row")).toHaveLength(0);
+    expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 50 waiting · 1 failed");
+
+    fireEvent.click(toggle);
+    const rows = await screen.findAllByTestId("org-waiting-row");
+    expect(rows).toHaveLength(50);
+    expect(screen.queryByLabelText(/Your answer to/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Send|Answer in the chat)$/ })).toBeNull();
+    fireEvent.click(rows[0]);
+    expect(mocks.openChat).toHaveBeenCalledWith(ARCM);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("a question shows in Needs you with the plain entries beside it under Waiting on others, and the footer counts both", async () => {
+    mount({ sessions: SESSIONS, waiting: [ask(), ...notes(3)] });
+    await screen.findByTestId("org-need");
+    expect(needTitles()).toEqual(["Waits on Sam: merge #178"]);
+    expect(screen.getByText("Needs you · 1")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Waiting on others/ }).textContent).toBe("Waiting on others · 3");
+    expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 1 needs you · 3 waiting · 1 failed");
+  });
+
+  it("an entry nobody can close is shown nowhere: no task id, or a session that has ended", async () => {
+    const sessions = SESSIONS.map((one) => (one.key === UIM ? { ...one, state: "killed" } : one));
+    mount({
+      sessions,
+      waiting: [ask({ id: 1, taskId: null }), plain({ id: 2, taskId: null }), ask({ id: 3, taskId: "T-u", sessionKey: UIM }), plain({ id: 4, taskId: "T-v", sessionKey: UIM })],
+    });
+    await screen.findAllByTestId("org-tree-row");
+    expect(screen.queryAllByTestId("org-need")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /Waiting on others/ })).toBeNull();
+    expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 2 failed");
+  });
+});
+
 describe("the screen never moves under input", () => {
-  const arrival = waiting({ id: 9, taskId: "T-9", since: 1, headline: "A newer question arrives", options: ["Yes", "No"] });
+  const arrival = ask({ id: 9, taskId: "T-9", since: 1, headline: "A newer question arrives", options: ["Yes", "No"] });
 
   it("a first read that arrives under the pointer shows at once: nothing is held until there is something to hold", async () => {
     mount();
@@ -174,25 +208,14 @@ describe("the screen never moves under input", () => {
     fireEvent.change(box, { target: { value: "Merge after the" } });
     const before = needTitles();
 
-    change({ sessions: SESSIONS, waiting: [arrival, waiting()] });
+    change({ sessions: SESSIONS, waiting: [arrival, ask()] });
     await waitFor(() => expect(screen.getByTestId("org-popup-summary").textContent).toBe("New activity, shown when you finish"), { timeout: 4000 });
     expect(needTitles()).toEqual(before);
     expect((screen.getByLabelText(/Your answer to Waits/) as HTMLInputElement).value).toBe("Merge after the");
 
     act(() => box.blur());
     await waitFor(() => expect(needTitles()).toEqual(["A newer question arrives", "Waits on Sam: merge #178"]));
-    expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 1 failed");
-  }, 10_000);
-
-  it("a box that leaves the page when its card says Answered takes its hold with it", async () => {
-    const { change } = mount();
-    const box = (await screen.findByLabelText(/Your answer to/)) as HTMLInputElement;
-    act(() => box.focus());
-    fireEvent.change(box, { target: { value: "Merge" } });
-    fireEvent.submit(box.closest("form") as HTMLFormElement);
-    await screen.findByTestId("org-need-answered");
-    change({ sessions: SESSIONS, waiting: [arrival, waiting()] });
-    await waitFor(() => expect(needTitles()).toContain("A newer question arrives"), { timeout: 4000 });
+    expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 2 need you · 1 failed");
   }, 10_000);
 
   it("Escape in the search ends the input, so what waited applies", async () => {
@@ -201,7 +224,7 @@ describe("the screen never moves under input", () => {
     const search = screen.getByLabelText("Search the organisation") as HTMLInputElement;
     act(() => search.focus());
     fireEvent.change(search, { target: { value: "lint" } });
-    change({ sessions: SESSIONS, waiting: [arrival, waiting()] });
+    change({ sessions: SESSIONS, waiting: [arrival, ask()] });
     await waitFor(() => expect(screen.getByTestId("org-popup-summary").textContent).toBe("New activity, shown when you finish"), { timeout: 4000 });
     fireEvent.keyDown(search, { key: "Escape" });
     await waitFor(() => expect(needTitles()).toContain("A newer question arrives"));

@@ -1,8 +1,8 @@
 /**
  * The organisation pop-up in a real browser: the map button's pop-up over a fake gateway (ui/dev-cards/
  * gallery-org-popup.tsx), beside a stand-in for the asking chat. It checks what jsdom cannot: the content is there
- * and nothing is empty or broken, there are no console errors, an answer lands in the asking chat, a hard-to-undo
- * question has no one-tap button, and the two rules of 21:51 and 21:52: the screen never moves under input
+ * and nothing is empty or broken, there are no console errors, only a real question reaches Needs you (fifty plain
+ * waiting entries do not), a hard-to-undo question has no one-tap button, and the two rules of 21:51 and 21:52: the screen never moves under input
  * (a typed answer, a search, a pointer over the rows), and a row that is added, removed or reordered is animated,
  * except under reduced motion.
  *
@@ -71,12 +71,12 @@ test("opens with its content present, nothing empty, and no console errors", asy
   await open(page);
   const popup = page.getByTestId("org-popup");
   await expect(popup.getByText("Needs you · 2")).toBeVisible();
-  await expect(popup.getByRole("button", { name: /^Merge/ })).toBeVisible();
+  await expect(popup.getByRole("button", { name: "Answer in the chat" }).first()).toBeVisible();
   await expect(popup.getByText("Default: Hold by")).toBeVisible();
   await expect(popup.getByText("Recent chats")).toBeVisible();
   await expect(popup.getByTestId("org-recent-row").first()).toBeVisible();
   expect(await popup.getByTestId("org-tree-row").count()).toBeGreaterThanOrEqual(5);
-  await expect(popup.getByTestId("org-popup-summary")).toHaveText("4 running · 1 failed");
+  await expect(popup.getByTestId("org-popup-summary")).toHaveText("4 running · 2 need you · 1 failed");
   await expect(popup.getByRole("button", { name: /Open full map/ })).toBeVisible();
   // Every row names someone, and the faces loaded.
   for (const name of await popup.getByTestId("org-tree-row").locator("b").allTextContents()) expect(name.trim()).not.toBe("");
@@ -130,15 +130,35 @@ test("the dark theme reads as well", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-test("one tap on a choice lands in the asking chat as a message and the card says Answered", async ({ page }) => {
+test("plain waiting entries never reach Needs you: fifty of them leave it out, wait under a closed Waiting on others, and the footer agrees", async ({ page }) => {
   const problems = watchConsole(page);
-  await open(page);
-  await page.getByRole("button", { name: "Hold", exact: true }).click();
-  await expect(page.getByTestId("org-need-answered")).toHaveText(/Answered: Hold/);
-  const delivered = page.getByTestId("asking-chat").getByRole("listitem");
-  await expect(delivered).toHaveCount(1);
-  await expect(delivered.first()).toHaveText('Answer to "Waits on Sam: merge #178": Hold [task T-1]');
-  await shoot(page, "02-answer-lands-in-the-asking-chat");
+  await page.goto(`${GALLERY}?plain=50&empty=1`);
+  const popup = page.getByTestId("org-popup");
+  await expect(popup).toBeVisible();
+  const toggle = popup.getByRole("button", { name: "Waiting on others · 50" });
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(popup.getByText(/^Needs you/)).toHaveCount(0);
+  await expect(popup.getByTestId("org-need")).toHaveCount(0);
+  await expect(popup.getByTestId("org-waiting-row")).toHaveCount(0);
+  await expect(popup.getByTestId("org-popup-summary")).toHaveText("4 running · 50 waiting · 1 failed");
+  await shoot(page, "08-fifty-plain-waiting-needs-you-empty");
+  await toggle.click();
+  await expect(popup.getByTestId("org-waiting-row")).toHaveCount(50);
+  await expect(popup.getByLabel(/Your answer to/)).toHaveCount(0);
+  await shoot(page, "08b-waiting-on-others-open");
+  expect(problems).toEqual([]);
+});
+
+test("a real question stays in Needs you beside fifty plain entries, which wait under Waiting on others", async ({ page }) => {
+  const problems = watchConsole(page);
+  await page.goto(`${GALLERY}?plain=50`);
+  const popup = page.getByTestId("org-popup");
+  await expect(popup.getByText("Needs you · 2")).toBeVisible();
+  await expect(popup.getByTestId("org-need")).toHaveCount(2);
+  await expect(popup.getByRole("button", { name: "Waiting on others · 50" })).toHaveAttribute("aria-expanded", "false");
+  await expect(popup.getByTestId("org-popup-summary")).toHaveText("4 running · 2 need you · 50 waiting · 1 failed");
+  await shoot(page, "08c-questions-beside-fifty-plain-entries");
   expect(problems).toEqual([]);
 });
 
@@ -288,7 +308,7 @@ test.describe("phone", () => {
     expect(sheet.x).toBeGreaterThanOrEqual(0);
     expect(sheet.x + sheet.width).toBeLessThanOrEqual(390 + 1);
     expect(sheet.y + sheet.height).toBeGreaterThan(800);
-    await expect(page.getByRole("button", { name: "Hold", exact: true })).toBeVisible();
+    await expect(page.getByText("Hard to undo, so you answer in the chat.").first()).toBeVisible();
     // A hard-to-undo choice is read whole before it is answered: its label and its "Recommended" tag wrap, they are never cut.
     const clipped = await page.evaluate(() =>
       [...document.querySelectorAll('[aria-label="Choices, answered in the chat"] li > span')]

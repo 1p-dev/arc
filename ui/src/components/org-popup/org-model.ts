@@ -120,33 +120,97 @@ function cleanOptions(raw: OrgWaitingItem["options"]): string[] {
   return [...new Set(labels)].slice(0, 5);
 }
 
-/** What waits on the person, oldest first. A choice the entry names only counts when it is one of its options. */
-export function needsOf(snapshot: Pick<OrgSnapshot, "sessions" | "waiting">): OrgNeed[] {
+const filled = (text: string | null | undefined): boolean => typeof text === "string" && text.trim() !== "";
+
+/** The question fields of an entry (`options`, `recommendation`, `default`): what an agent adds when it asks for an answer. */
+export function isQuestion(item: Pick<OrgWaitingItem, "options" | "recommendation" | "default">): boolean {
+  return cleanOptions(item.options).length > 0 || filled(item.recommendation) || filled(item.default);
+}
+
+/** A run that was stopped for good, or halted by a manager: it will not write again, so nobody can close what it left waiting. */
+const ENDED_RUNS: ReadonlySet<string> = new Set(["killed", "timeout"]);
+export const hasEnded = (session: Pick<OrgSession, "state" | "halted">): boolean => session.halted || (session.state !== null && ENDED_RUNS.has(session.state));
+
+/**
+ * Where a waiting entry goes. The journal records no addressee, so `arc.waiting` lists every task in the arc whose
+ * latest entry waits, and most are an agent's own note, not a question for the person. It is a question for the
+ * person only when all three hold: it is hard to undo (urgency `major` or above), a manager wrote it, and it carries
+ * the question fields. An entry with no task id, or from a session that has ended, is left out: nobody can close it.
+ * Every other waiting entry is for others.
+ */
+export type WaitingPlace = "need" | "other" | "left-out";
+
+export function placeOfWaiting(item: OrgWaitingItem, session: OrgSession | undefined): WaitingPlace {
+  if (!filled(item.taskId) || (session && hasEnded(session))) return "left-out";
+  const byManager = session?.role?.trim().toLowerCase() === "manager";
+  return isHardToUndo(item) && byManager && isQuestion(item) ? "need" : "other";
+}
+
+/** One waiting entry as a card for the person. It does not ask whether the entry belongs in Needs you (`placeOfWaiting` does). */
+export function needOf(item: OrgWaitingItem, session: OrgSession | undefined): OrgNeed {
+  const options = cleanOptions(item.options);
+  const by = item.defaultBy ? Date.parse(item.defaultBy) : Number.NaN;
+  return {
+    id: `${item.sessionKey}|${item.taskId}`,
+    taskId: item.taskId,
+    sessionKey: item.sessionKey,
+    who: session ? nameOf(session) : item.label || "Unnamed chat",
+    division: item.divisionName,
+    headline: rowHeadline(item.headline, item.note),
+    note: item.note,
+    urgency: item.urgency,
+    hard: isHardToUndo(item),
+    block: item.status === "blocked",
+    options,
+    recommendation: item.recommendation && options.includes(item.recommendation) ? item.recommendation : null,
+    defaultOption: item.default && options.includes(item.default) ? item.default : null,
+    defaultBy: item.default && Number.isFinite(by) ? by : null,
+    since: item.since,
+  };
+}
+
+type WaitingSnapshot = Pick<OrgSnapshot, "sessions" | "waiting">;
+
+function placed(snapshot: WaitingSnapshot, place: WaitingPlace): Array<{ item: OrgWaitingItem; session: OrgSession | undefined }> {
   const byKey = new Map(snapshot.sessions.map((session) => [session.key, session] as const));
   return snapshot.waiting
-    .map((item): OrgNeed => {
-      const options = cleanOptions(item.options);
-      const session = byKey.get(item.sessionKey);
-      const by = item.defaultBy ? Date.parse(item.defaultBy) : Number.NaN;
-      return {
-        id: item.taskId ? `${item.sessionKey}|${item.taskId}` : `entry:${item.id}`,
-        taskId: item.taskId,
-        sessionKey: item.sessionKey,
-        who: session ? nameOf(session) : item.label || "Unnamed chat",
-        division: item.divisionName,
-        headline: rowHeadline(item.headline, item.note),
-        note: item.note,
-        urgency: item.urgency,
-        hard: isHardToUndo(item),
-        block: item.status === "blocked",
-        options,
-        recommendation: item.recommendation && options.includes(item.recommendation) ? item.recommendation : null,
-        defaultOption: item.default && options.includes(item.default) ? item.default : null,
-        defaultBy: item.default && Number.isFinite(by) ? by : null,
-        since: item.since,
-      };
-    })
+    .map((item) => ({ item, session: byKey.get(item.sessionKey) }))
+    .filter(({ item, session }) => placeOfWaiting(item, session) === place);
+}
+
+/** What waits on the person, oldest first. A choice the entry names only counts when it is one of its options. */
+export function needsOf(snapshot: WaitingSnapshot): OrgNeed[] {
+  return placed(snapshot, "need")
+    .map(({ item, session }) => needOf(item, session))
     .sort((a, b) => a.since - b.since);
+}
+
+/** A waiting entry that is not for the person: it is listed, with no way to answer it. */
+export type OrgWaitingRow = {
+  id: string;
+  sessionKey: string;
+  who: string;
+  division: string | null;
+  headline: string;
+  urgency: OrgUrgency;
+  block: boolean;
+  since: number;
+};
+
+/** Everything else that waits, newest first. */
+export function waitingOnOthersOf(snapshot: WaitingSnapshot): OrgWaitingRow[] {
+  return placed(snapshot, "other")
+    .map(({ item, session }): OrgWaitingRow => ({
+      id: `${item.sessionKey}|${item.taskId}`,
+      sessionKey: item.sessionKey,
+      who: session ? nameOf(session) : item.label || "Unnamed chat",
+      division: item.divisionName,
+      headline: rowHeadline(item.headline, item.note),
+      urgency: item.urgency,
+      block: item.status === "blocked",
+      since: item.since,
+    }))
+    .sort((a, b) => b.since - a.since);
 }
 
 /** The chats that spoke last, from the tree: the jump list inside an arc. */
@@ -174,12 +238,20 @@ export function totalsOf(sessions: readonly OrgSession[]): Record<Exclude<OrgSta
   return totals;
 }
 
-/** "9 running · 2 waiting · 1 failed", leaving out what is zero. */
-export function totalsLine(sessions: readonly OrgSession[]): string {
+/**
+ * The footer: "9 running · 1 needs you · 12 waiting · 1 failed", leaving out what is zero. Running and failed count
+ * the chats in the tree; the other two are the lists on screen, so the footer says what the person can see. `more`
+ * is when the read cut the waiting list ("200+").
+ */
+export function summaryLine(sessions: readonly OrgSession[], needs: number, others: number, more: boolean): string {
   const totals = totalsOf(sessions);
-  return (["running", "waiting", "failed"] as const)
-    .filter((state) => totals[state] > 0)
-    .map((state) => `${totals[state]} ${state}`)
+  return [
+    totals.running > 0 ? `${totals.running} running` : "",
+    needs > 0 ? `${needs} ${needs === 1 ? "needs" : "need"} you` : "",
+    others > 0 ? `${others}${more ? "+" : ""} waiting` : "",
+    totals.failed > 0 ? `${totals.failed} failed` : "",
+  ]
+    .filter(Boolean)
     .join(" · ");
 }
 
