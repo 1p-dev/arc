@@ -1,13 +1,14 @@
 /*
- * The live arc's reads, through the SDK: one arc (`arc.tree`, `arc.waiting`, and its journal from `journal.query`),
- * and the arcs that wrote recently, offered as a choice. Each answer is unwrapped once here, so the rest of the app
- * works on plain values.
+ * The live arc's reads, through the SDK: one arc (`arc.tree`, `arc.waiting` for its journal waits, `arc.needs` for the
+ * questions agents asked the operator, and its journal from `journal.query`), and the arcs that wrote recently, offered
+ * as a choice. Each answer is unwrapped once here, so the rest of the app works on plain values.
  */
 (function () {
   "use strict";
 
   var TREE_LIMIT = 300;
   var WAITING_LIMIT = 50;
+  var NEEDS_LIMIT = 50;
   /** The journal's most per read. */
   var JOURNAL_LIMIT = 100;
   /** The journal pages one read of the arc may take, and how far back it needs them to reach. */
@@ -44,24 +45,33 @@
     return page(null, JOURNAL_PAGES);
   }
 
-  /** One arc, from any chat in it. A journal that cannot be read leaves the rest of the arc on screen, with a word. */
+  /**
+   * One arc, from any chat in it. A journal or a list of questions that cannot be read leaves the rest of the arc on
+   * screen, with a word; `needs` is then null, so the card says it could not be read instead of going calm.
+   */
   function arc(gw, chat, now) {
     return Promise.all([
       gw.request("arc.tree", { sessionKey: chat, limit: TREE_LIMIT }),
       gw.request("arc.waiting", { sessionKey: chat, limit: WAITING_LIMIT }),
+      gw.request("arc.needs", { sessionKey: chat, limit: NEEDS_LIMIT }),
       journal(gw, chat, now),
     ]).then(function (answers) {
       var tree = answer(answers[0]);
       if (!tree.ok) return { ok: false, message: tree.message };
       var waiting = answer(answers[1]);
-      var read = answers[2];
+      var needs = answer(answers[2]);
+      // Calm needs an answer that holds a list: one without it is a read that failed, never an empty one.
+      if (needs.ok && !Array.isArray(needs.payload.items)) needs = { ok: false, message: "No list of questions." };
+      var read = answers[3];
       var warnings = [];
       if (!waiting.ok) warnings.push(waiting.message);
+      if (!needs.ok) warnings.push("Questions for you could not be read: " + needs.message);
       if (!read.ok) warnings.push("The journal could not be read: " + read.message);
       return {
         ok: true,
         tree: { rootKey: tree.payload.rootKey, sessions: tree.payload.sessions || [], divisions: tree.payload.divisions || [], truncated: tree.payload.truncated === true },
         waiting: waiting.ok ? { items: waiting.payload.items || [], truncated: waiting.payload.truncated === true } : { items: [], truncated: false },
+        needs: needs.ok ? { items: needs.payload.items, truncated: needs.payload.truncated === true } : null,
         entries: read.entries,
         warning: warnings.join(" "),
       };

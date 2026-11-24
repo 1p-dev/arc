@@ -7,9 +7,11 @@
  *   node dev-cards/arc-live.shoot.mjs /path/to/out
  *
  * It writes `arc-live-{page,panel,phone}-{light,dark}.png` (page, side panel and phone widths, the mock-up's three),
- * `arc-live-calm-light.png` (nothing waits) and `arc-live-drop-light.png` (a new entry dropping in), and prints what a
- * person would notice: the layout taken, lanes and marks drawn, sideways scroll, and every console error. Meant for a
- * runner (RUN_ON_IMAGE=browser): never on the dev machine.
+ * `arc-live-calm-light.png` (no question for the operator), `arc-live-drop-light.png` (a new entry dropping in) and
+ * `arc-live-long-panel.png` (a question, context and fifty choices as long as an agent can write them), and prints what
+ * a person would notice: the layout taken, lanes and marks drawn, the questions on Needs you, sideways scroll, anything
+ * on Needs you drawn past its card, and every console error. Meant for a runner (RUN_ON_IMAGE=browser): never on the dev
+ * machine.
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -84,7 +86,7 @@ async function facts(page, shot) {
     lanes: document.querySelectorAll(".lanes .lane").length,
     marks: document.querySelectorAll(".mk").length,
     threads: document.querySelectorAll(".th").length,
-    waiting: document.querySelectorAll(".ni").length,
+    needs: document.querySelectorAll(".ni").length,
     running: document.querySelectorAll(".rr").length,
     feed: document.querySelectorAll(".fe").length,
     // Every layout the page took since it loaded: more than one change means it flapped.
@@ -124,6 +126,25 @@ for (const theme of ["light", "dark"]) {
   const dropped = await page.evaluate(() => document.querySelectorAll(".mk.new").length);
   await page.screenshot({ path: path.join(out, "arc-live-drop-light.png"), fullPage: false });
   console.log(JSON.stringify({ shot: "arc-live-drop-light.png", dropped }));
+  await context.close();
+}
+
+{
+  // A question as long as an agent can make it: it must wrap inside the card, never past it.
+  const { context, page } = await open({ width: 420, height: 900, theme: "light", calm: false });
+  await page.evaluate(() => {
+    const { data, gw } = window.__arcLive;
+    const long = "W".repeat(300);
+    data.needs.items.push({ ...data.needs.items[0], id: "req-long", question: `${long} <b>bold</b>`, context: long, options: Array.from({ length: 50 }, (_, i) => `Choice ${i + 1} ${long.slice(0, 60)}`), since: Date.now() - 60_000 });
+    gw.emit("arc.changed", { what: "session", sessionKey: "agent:main:ui", reason: "question" });
+  });
+  await sleep(1000);
+  const past = await page.evaluate(() => {
+    const card = document.querySelector(".nd-card").getBoundingClientRect();
+    return [...document.querySelectorAll(".nd-card .ni *")].filter((el) => el.getBoundingClientRect().right > card.right + 0.5).length;
+  });
+  await page.screenshot({ path: path.join(out, "arc-live-long-panel.png"), fullPage: true });
+  console.log(JSON.stringify({ ...(await facts(page, "arc-live-long-panel.png")), pastTheCard: past }));
   await context.close();
 }
 

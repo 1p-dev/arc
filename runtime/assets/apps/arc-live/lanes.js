@@ -40,7 +40,7 @@
       legendItem("lg", "working"),
       legendItem("lg done", "finished"),
       legendItem("lg warn", "waiting"),
-      legendItem("lg q", "waiting on you"),
+      legendItem("lg q", "still waiting"),
       legendItem("lg bad", "failed or blocked"),
       legendItem("lg start", "chat started"),
       legendItem("lg bar2", "a task along its lane"),
@@ -95,13 +95,13 @@
           );
         }
         if (lane.waits) {
-          r.label.appendChild(h("span", { class: "wait tnum" }, h("span", { "aria-hidden": "true" }, String(lane.waits)), h("span", { class: "sr" }, ", " + lane.waits + " waiting on you")));
+          r.label.appendChild(h("span", { class: "wait tnum" }, h("span", { "aria-hidden": "true" }, String(lane.waits)), h("span", { class: "sr" }, ", " + lane.waits + " waiting")));
         }
       });
     }
 
     function markTip(mark, laneName) {
-      return { meta: dom.clock(mark.at) + " · " + laneName, who: mark.who, text: mark.note, hint: mark.kind === "q" ? "Waiting on you: see Needs you" : "" };
+      return { meta: dom.clock(mark.at) + " · " + laneName, who: mark.who, text: mark.note, hint: mark.kind === "q" ? "Still waiting: its task has no later entry" : "" };
     }
 
     function drawMarks(list, fresh) {

@@ -1,0 +1,33 @@
+{
+  "ok": true,
+  "rootKey": "agent:main:main",
+  "truncated": false,
+  "items": [
+    {
+      "id": "req-ship",
+      "sessionKey": "agent:main:subagent:mgr",
+      "label": "ui-manager",
+      "divisionId": "arc-000000000000",
+      "divisionName": "Arc UI",
+      "question": "Ship the login form?",
+      "context": "I recommend Ship: the tests pass. With no answer I hold the release.",
+      "options": ["Ship", "Hold"],
+      "urgency": "critical",
+      "since": 1795514460000,
+      "deadline": 1795600860000
+    },
+    {
+      "id": "req-db",
+      "sessionKey": "agent:main:subagent:w1",
+      "label": "login-form",
+      "divisionId": "arc-000000000000",
+      "divisionName": "Arc UI",
+      "question": "Which database should the form's drafts use?",
+      "context": null,
+      "options": [],
+      "urgency": "normal",
+      "since": 1795514700000,
+      "deadline": null
+    }
+  ]
+}

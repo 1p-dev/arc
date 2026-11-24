@@ -85,6 +85,16 @@ Every session in an arc writes short entries about what it is doing and has done
 - **The prune** keeps the newest 100,000 entries (`JOURNAL_MAX_ENTRIES`), every session's counted. It runs as `journal-prune` on the gateway's maintenance scheduler every 10 minutes, held by the operator's pause like any task there, in batches of 100 that yield between them, and returns free pages in small incremental-vacuum steps. No write prunes.
 - **Backups** leave `journal.db` behind (`runtime/src/backup/census.ts`): the work itself travels with the sessions and their transcripts.
 
+## What needs the operator
+
+"Needs you" shows the operator only the questions agents asked them through the operator inbox (`operator_ask`, `operator.ask`, the bell), and one method owns the list: `arc.needs` (`runtime/src/arc-live/needs.ts`, on the rule in `runtime/src/channels/operator/question.ts`). A question is a pending request that expects a reply and carries no one-click action. It belongs to an arc when the chat that asked is in the arc's tree, so one asked by a flow, a job, a schedule, a webhook or a harness has no chat there and stays in the bell. Each item carries the asker's `context`, which is its recommendation and what happens with no answer. The method has the write scope of `operator.listRequests`, since it answers from the inbox, and never carries a request's token.
+
+Every view draws that one answer and decides nothing of its own: the organisation pop-up in the sidebar and the live arc app (`runtime/assets/apps/arc-live/`). The pop-up answers through `operator.respondToRequest`, as the bell does, on the person's own connection. The app cannot: the gateway fences that method for apps (`apps/permissions/method-fence.ts`), so its card shows the question, its context and its choices, and points to the bell. A question asked, answered, cancelled or expired sends `arc.changed` with `reason: "question"` for the chat that asked, so both views read again.
+
+The pop-up is TypeScript in the UI and the app is plain script served unbuilt, so they cannot import one another and each keeps the few small helpers it needs (a chat's name, what runs, the recent chats). `ui/src/test/arc-views-parity.test.ts` runs both over one gateway and the one answer pinned in `runtime/src/arc-live/arc-needs.answer.fixture.json`, and fails when they list different questions or the helpers drift.
+
+A journal entry is never a question for the operator. A `waiting` or `blocked` entry is work status, which `arc.waiting` lists because the journal records no addressee: the lanes' wait counts, the timeline's waiting marks and the pop-up's **Waiting on others** read it, and none says "needs you". An agent that wants an answer from the operator asks with `operator_ask`, with its recommendation and what happens with no answer in `context`.
+
 ## Pins
 
 Pins are for every session, not only an arc's (operator, 2026-11-10: "it has nothing todo with arc, arc just uses it"). A pin is a file, a text, a skill or a tool that stays with a session through every compaction, with who pinned it and when.
