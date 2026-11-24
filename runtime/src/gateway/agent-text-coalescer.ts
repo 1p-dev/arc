@@ -132,6 +132,11 @@ export type AgentTextCoalescer = {
   push: (payload: AgentTextEventPayload, deliver: AgentTextDeliver) => void;
   /** Send whatever is held for this run right now, and close its window. */
   flush: (runId: string) => void;
+  /**
+   * Send what every run of this session holds right now. A durable row for the
+   * session (session.message) must not overtake the text that came before it.
+   */
+  flushSession: (sessionKey: string) => void;
   /** Forget this run without delivering. For cleanup after a flush. */
   drop: (runId: string) => void;
   /** Runs holding state. Test-only view; a finished run must leave none. */
@@ -191,6 +196,16 @@ export function createAgentTextCoalescer(options?: { windowMs?: number }): Agent
     emitHeld(entry);
   };
 
+  const flush = (runId: string) => {
+    const entry = entries.get(runId);
+    if (!entry) {
+      return;
+    }
+    disarm(entry);
+    entries.delete(runId);
+    emitHeld(entry);
+  };
+
   return {
     push: (payload, deliver) => {
       const entry = entries.get(payload.runId);
@@ -220,14 +235,19 @@ export function createAgentTextCoalescer(options?: { windowMs?: number }): Agent
         emitHeld(entry);
       }
     },
-    flush: (runId) => {
-      const entry = entries.get(runId);
-      if (!entry) {
-        return;
+    flush,
+    flushSession: (sessionKey) => {
+      // Collected first: delivering is a send, and the map is not walked
+      // while it changes. A run with nothing held keeps its window as it is.
+      const holding: string[] = [];
+      for (const [runId, entry] of entries) {
+        if (entry.held?.sessionKey === sessionKey) {
+          holding.push(runId);
+        }
       }
-      disarm(entry);
-      entries.delete(runId);
-      emitHeld(entry);
+      for (const runId of holding) {
+        flush(runId);
+      }
     },
     drop: (runId) => {
       const entry = entries.get(runId);

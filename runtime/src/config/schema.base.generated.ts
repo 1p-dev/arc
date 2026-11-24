@@ -801,6 +801,31 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               },
             },
           },
+          placement: {
+            type: "object",
+            properties: {
+              strategy: {
+                anyOf: [
+                  {
+                    type: "string",
+                    const: "spread",
+                  },
+                  {
+                    type: "string",
+                    const: "fill",
+                  },
+                  {
+                    type: "string",
+                    const: "reserve",
+                  },
+                ],
+              },
+              reserve: {
+                type: "string",
+              },
+            },
+            additionalProperties: false,
+          },
           cooldowns: {
             type: "object",
             properties: {
@@ -12446,6 +12471,21 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "auth.order": {
       label: "Auth Profile Order",
       help: "Ordered auth profile IDs per provider (used for automatic failover).",
+      tags: ["auth", "access"],
+    },
+    "auth.placement": {
+      label: "Account Placement",
+      help: "How a new session's account is chosen among a provider's accounts. It is chosen once, when the session starts, and kept for the session's life; it moves only when that account hits a limit.",
+      tags: ["auth", "access"],
+    },
+    "auth.placement.strategy": {
+      label: "Account Placement Strategy",
+      help: 'Placement strategy: "spread" (default) takes the account with the most room left in its 5-hour window, weighted by its plan; "fill" takes the first account in the order; "reserve" is spread, keeping the account named in auth.placement.reserve for managers and the operator\'s chats while the others have room.',
+      tags: ["auth", "access"],
+    },
+    "auth.placement.reserve": {
+      label: "Reserved Account",
+      help: "Auth profile ID kept back under the \"reserve\" strategy for managers' sessions and the operator's chats, while the other accounts have room.",
       tags: ["auth", "access"],
     },
     "auth.cooldowns": {

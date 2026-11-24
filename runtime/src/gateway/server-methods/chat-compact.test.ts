@@ -20,6 +20,26 @@ vi.mock("../session-utils.js", async (importOriginal) => ({
   loadSessionEntry,
 }));
 
+const compactEmbeddedPiSession = vi.hoisted(() => vi.fn());
+vi.mock("../../agents/pi-embedded.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/pi-embedded.js")>()),
+  compactEmbeddedPiSession,
+}));
+
+const accounts = vi.hoisted(() => ({ order: ["anthropic:d2", "anthropic:d4"], cooled: [] as string[] }));
+vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
+  ensureAuthProfileStore: () => ({ version: 1, profiles: {} }),
+}));
+vi.mock("../../agents/auth-profiles/order.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/order.js")>()),
+  resolveAuthProfileOrder: () => accounts.order,
+}));
+vi.mock("../../agents/auth-profiles/usage.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/usage.js")>()),
+  isProfileInCooldown: (_store: unknown, profileId: string) => accounts.cooled.includes(profileId),
+}));
+
 const { chatCompactHandlers } = await import("./chat-compact.js");
 
 const SESSION_KEY = "agent:main:aa:chat";
@@ -101,5 +121,82 @@ describe("chat.compact", () => {
     const respond = await call({ sessionKey: SESSION_KEY });
 
     expect(respond).toHaveBeenCalledWith(true, { ok: true, key: SESSION_KEY, status: "joined_turn" });
+  });
+
+  it("answers a compaction with the fields it always had, without the summary call's usage", async () => {
+    requestSessionCompaction.mockResolvedValue({
+      status: "compacted",
+      episodeId: "cmp-1",
+      by: "cache_call",
+      tokensAfter: 9_000,
+      usage: { input: 1_844, output: 12_373, cacheRead: 697_766, cacheWrite: 0 },
+    });
+
+    const respond = await call({ sessionKey: SESSION_KEY });
+
+    expect(respond).toHaveBeenCalledWith(true, {
+      ok: true,
+      key: SESSION_KEY,
+      status: "compacted",
+      episodeId: "cmp-1",
+      by: "cache_call",
+      tokensAfter: 9_000,
+    });
+  });
+
+  it("runs the separate compactor on the session's own account: its override, else the last request's", async () => {
+    compactEmbeddedPiSession.mockResolvedValue({ ok: true, compacted: true });
+    requestSessionCompaction.mockResolvedValue({ status: "not_compacted", reason: "x" });
+    const lastTurn = {
+      sessionId: "session-1",
+      turn: {},
+      request: {
+        startedAt: 1,
+        provider: "anthropic",
+        model: "claude-x",
+        authProfileId: "anthropic:d2",
+        promptTokens: 5,
+      },
+    };
+    const fallbackAccount = async (entry: Record<string, unknown>) => {
+      loadSessionEntry.mockReturnValue({
+        cfg: {},
+        storePath: "/tmp/player-one-chat-compact/sessions.json",
+        store: {},
+        entry: { sessionId: "session-1", updatedAt: 1, modelProvider: "anthropic", model: "claude-x", ...entry },
+        canonicalKey: SESSION_KEY,
+        legacyKey: undefined,
+      });
+      compactEmbeddedPiSession.mockClear();
+      await call({ sessionKey: SESSION_KEY });
+      const deps = requestSessionCompaction.mock.calls.at(-1)?.[1] as { fallback: (id: string) => Promise<unknown> };
+      const result = await deps.fallback("cmp-2");
+      const args = compactEmbeddedPiSession.mock.calls[0]?.[0] as { authProfileId?: string } | undefined;
+      return { ran: compactEmbeddedPiSession.mock.calls.length > 0, account: args?.authProfileId, result };
+    };
+
+    // A spawned session has no override: before, the compactor took the first free account.
+    expect(await fallbackAccount({ lastTurn })).toMatchObject({ ran: true, account: "anthropic:d2" });
+    expect(await fallbackAccount({ lastTurn, authProfileOverride: "anthropic:d4" })).toMatchObject({
+      ran: true,
+      account: "anthropic:d4",
+    });
+    // No account on record: no cache anywhere, so any account is the session's first.
+    expect(await fallbackAccount({})).toMatchObject({ ran: true, account: undefined });
+
+    // A recorded account that can no longer serve (resting, or gone from the order): the compaction is skipped with a
+    // reason and never moves to a sibling account (Otto, 24 Nov: compaction never changes account by itself).
+    const skipped = { ran: false, result: { ok: false, compacted: false, reason: "account_unavailable" } };
+    accounts.cooled = ["anthropic:d2"];
+    expect(await fallbackAccount({ lastTurn })).toMatchObject(skipped);
+    accounts.cooled = [];
+    accounts.order = ["anthropic:d4"];
+    expect(await fallbackAccount({ lastTurn })).toMatchObject(skipped);
+    // The session's chosen account is passed as it always was.
+    expect(await fallbackAccount({ lastTurn, authProfileOverride: "anthropic:gone" })).toMatchObject({
+      ran: true,
+      account: "anthropic:gone",
+    });
+    accounts.order = ["anthropic:d2", "anthropic:d4"];
   });
 });

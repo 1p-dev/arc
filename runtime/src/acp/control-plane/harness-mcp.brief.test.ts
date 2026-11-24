@@ -41,10 +41,12 @@ describe("a harness session's first prompt", () => {
       handOver: HAND_OVER,
       managerName: "lc-manager",
       connected: true,
-      arcSkillPath: "/home/node/.1p/skill-data/arc-harness/SKILL.md",
+      arcSkill: "# Working in an arc, as a harness",
     });
     expect(prompt.startsWith(HAND_OVER)).toBe(true);
-    expect(prompt).toContain("arc-harness/SKILL.md");
+    // The skill itself, carried: no path to read on a disk the harness may not share.
+    expect(prompt).toContain("<arc-harness skill>\n# Working in an arc, as a harness\n</arc-harness skill>");
+    expect(prompt).not.toContain("SKILL.md");
   });
 
   it("leads a chat with no manager too, ahead of that a turn is its whole run and that it has no one to report to", () => {

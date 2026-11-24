@@ -1,5 +1,6 @@
 import type { ChatType } from "../channels/chat-type.js";
 import type { SessionEntry } from "../config/sessions.js";
+import type { SessionAccount } from "../sessions/session-account.js";
 import type {
   GatewayAgentRow as SharedGatewayAgentRow,
   SessionsListResultBase,
@@ -62,6 +63,12 @@ export type GatewaySessionRow = {
   lastChannel?: SessionEntry["lastChannel"];
   lastTo?: string;
   lastAccountId?: string;
+  /**
+   * The provider account the session is on (`sessions/session-account.ts`): its override, else a harness session's
+   * endpoint pin, else the account its last request went out on, with which. Not `lastAccountId`, which is the
+   * channel account a reply was delivered through.
+   */
+  providerAccount?: SessionAccount;
   /**
    * G1 fork extension: tools the agent has loaded via tools_load this
    * session, in load order. Surfaced through sessions.list so the UI

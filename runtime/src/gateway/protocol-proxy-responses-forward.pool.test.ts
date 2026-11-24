@@ -14,6 +14,7 @@ import { setAccountUsageProviderForTests } from "../agents/cooldown/usage-provid
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../seat-keys/harness-session-registry.js";
+import { setHarnessPlacerForTests } from "./harness-pool/place.js";
 import { forgetStickyAccountsForTests, stickyAccountOf } from "./harness-pool/sticky.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { scopedResponsesSession } from "./protocol-proxy-responses-wire.js";
@@ -286,6 +287,8 @@ beforeEach(() => {
   resetCooldownCoordinatorForTests();
   world.store = makeStore();
   world.caller = { keyId: KEY.id, sessionKey: "agent:codex:acp:codex-1", harness: "codex" };
+  // The walk is this file's subject, not where a session starts: no placer (`harness-pool/place.ts`).
+  setHarnessPlacerForTests(() => undefined);
   world.onLimit = "fallover";
   world.waiting = [];
   world.usage = [];
@@ -295,6 +298,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setHarnessPlacerForTests(undefined);
   vi.unstubAllGlobals();
   resetHarnessSessionKeysForTests();
   usageTesting.setDepsForTest(null);

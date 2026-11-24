@@ -2,6 +2,7 @@ import path from "node:path";
 import { resolveSessionFilePath, resolveSessionFilePathOptions, resolveStorePath } from "../../config/sessions.js";
 import type { callGateway } from "../../gateway/call.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { readSessionAccount } from "../../sessions/session-account.js";
 import {
   deriveChannel,
   resolveDisplaySessionKey,
@@ -135,6 +136,7 @@ export function buildFullSessionRow(params: {
     lastChannel,
     lastTo: deliveryTo ?? (typeof entry.lastTo === "string" ? entry.lastTo : undefined),
     lastAccountId,
+    providerAccount: readSessionAccount(entry.providerAccount),
     transcriptPath,
   };
 }

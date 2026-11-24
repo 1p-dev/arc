@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createProviderUsageFetch, makeResponse } from "../test-utils/provider-usage-fetch.js";
 import { fetchCodexUsage } from "./provider-usage.fetch.codex.js";
+import { PROVIDER_LABELS } from "./provider-usage.shared.js";
 
 describe("fetchCodexUsage", () => {
   it("returns token expired for auth failures", async () => {
@@ -217,5 +218,78 @@ describe("fetchCodexUsage", () => {
 
     const result = await fetchCodexUsage("token", undefined, 5000, mockFetch);
     expect(result.plan).toBe("Plus ($0.00)");
+  });
+  it("says which limit Codex reports reached, with the full window's reset", async () => {
+    // Hawk's case, 23 Nov 2026: "You've hit your usage limit. Try again at Nov 25th, 2026 1:20 PM".
+    const weeklyReset = Date.parse("2026-11-25T12:20:00Z") / 1000;
+    const mockFetch = createProviderUsageFetch(async () =>
+      makeResponse(200, {
+        rate_limit: {
+          allowed: false,
+          limit_reached: true,
+          primary_window: { limit_window_seconds: 18_000, used_percent: 40, reset_at: weeklyReset - 100_000 },
+          secondary_window: { limit_window_seconds: 604_800, used_percent: 100, reset_at: weeklyReset },
+        },
+        plan_type: "pro",
+      }),
+    );
+
+    const result = await fetchCodexUsage("token", undefined, 5000, mockFetch);
+    expect(result.limitsReached).toEqual([{ label: PROVIDER_LABELS["openai-codex"], resetAt: weeklyReset * 1000 }]);
+    expect(result.windows[1]).toMatchObject({ label: "Week", usedPercent: 100, resetAt: weeklyReset * 1000 });
+  });
+
+  it("takes a reached limit's reset from its most used window, even below 100%", async () => {
+    const mockFetch = createProviderUsageFetch(async () =>
+      makeResponse(200, {
+        rate_limit: {
+          limit_reached: true,
+          primary_window: { limit_window_seconds: 18_000, used_percent: 99.6, reset_at: 1_700_000_000 },
+          secondary_window: { limit_window_seconds: 604_800, used_percent: 60, reset_at: 1_700_400_000 },
+        },
+      }),
+    );
+
+    const result = await fetchCodexUsage("token", undefined, 5000, mockFetch);
+    expect(result.limitsReached).toEqual([{ label: PROVIDER_LABELS["openai-codex"], resetAt: 1_700_000_000_000 }]);
+  });
+
+  it("reports no limit reached when Codex does not say so", async () => {
+    const mockFetch = createProviderUsageFetch(async () =>
+      makeResponse(200, {
+        rate_limit: { limit_reached: false, primary_window: { limit_window_seconds: 18_000, used_percent: 3 } },
+      }),
+    );
+
+    const result = await fetchCodexUsage("token", undefined, 5000, mockFetch);
+    expect(result.limitsReached).toBeUndefined();
+  });
+
+  it("reads a reset given only as seconds from now", async () => {
+    const before = Date.now();
+    const mockFetch = createProviderUsageFetch(async () =>
+      makeResponse(200, {
+        rate_limit: { primary_window: { limit_window_seconds: 18_000, used_percent: 12, reset_after_seconds: 3600 } },
+      }),
+    );
+
+    const result = await fetchCodexUsage("token", undefined, 5000, mockFetch);
+    const resetAt = result.windows[0]?.resetAt ?? 0;
+    expect(resetAt).toBeGreaterThanOrEqual(before + 3_600_000);
+    expect(resetAt).toBeLessThanOrEqual(Date.now() + 3_600_000);
+  });
+
+  it("never shows a window Codex sent without a used share as 0%", async () => {
+    const mockFetch = createProviderUsageFetch(async () =>
+      makeResponse(200, {
+        rate_limit: {
+          primary_window: { limit_window_seconds: 18_000, reset_at: 1_700_000_000 },
+          secondary_window: { limit_window_seconds: 604_800, used_percent: 50, reset_at: 1_700_500_000 },
+        },
+      }),
+    );
+
+    const result = await fetchCodexUsage("token", undefined, 5000, mockFetch);
+    expect(result.windows).toEqual([{ label: "Week", usedPercent: 50, resetAt: 1_700_500_000_000 }]);
   });
 });

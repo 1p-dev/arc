@@ -52,6 +52,7 @@ import {
 import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
+import { resolveSessionAccount } from "../sessions/session-account.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
 import { leadKeyOf, leadLinkOf } from "../sessions/session-lineage.js";
 import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
@@ -959,6 +960,8 @@ export function buildGatewaySessionRow(params: {
     lastChannel: deliveryFields.lastChannel ?? entry?.lastChannel,
     lastTo: deliveryFields.lastTo ?? entry?.lastTo,
     lastAccountId: deliveryFields.lastAccountId ?? entry?.lastAccountId,
+    // Whichever provider it was on: a harness session's row model is its harness's, not its pin's provider.
+    providerAccount: resolveSessionAccount(entry),
     loadedTools: entry?.loadedTools,
     loadedSkills: entry?.loadedSkills,
   };

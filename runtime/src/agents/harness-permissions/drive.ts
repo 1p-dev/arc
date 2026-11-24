@@ -42,6 +42,8 @@
  *   rules on the same facts first, and the sender is told.
  */
 
+import { canonicalizeAcpSessionKey } from "../../acp/control-plane/manager.utils.js";
+import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey } from "../../routing/session-key.js";
@@ -113,6 +115,23 @@ const defaultHarnessTargetDeps: HarnessTargetDeps = {
 
 const NOTHING_SENT = " Nothing was sent.";
 
+/**
+ * Whether the ACP session manager would drive this session as a harness (`acp/control-plane/manager.core.ts`,
+ * `resolveSession`): an ACP key, or any row with ACP meta, whatever its key. A row that cannot be read counts as a
+ * harness, so the check fails closed.
+ */
+function isHarnessSession(cfg: PlayerOneConfig, sessionKey: string): boolean {
+  if (isAcpSessionKey(sessionKey)) {
+    return true;
+  }
+  try {
+    const canonical = canonicalizeAcpSessionKey({ cfg, sessionKey });
+    return Boolean(canonical && readAcpSessionEntry({ cfg, sessionKey: canonical })?.acp);
+  } catch {
+    return true;
+  }
+}
+
 /** Why this sender may not message this harness session, or undefined when it may (or the target is no harness). */
 export async function harnessTargetRefusal(
   params: {
@@ -122,7 +141,7 @@ export async function harnessTargetRefusal(
   },
   deps: HarnessTargetDeps = defaultHarnessTargetDeps,
 ): Promise<string | undefined> {
-  if (!isAcpSessionKey(params.targetSessionKey)) {
+  if (!isHarnessSession(params.cfg, params.targetSessionKey)) {
     return undefined;
   }
   const { sender } = params;

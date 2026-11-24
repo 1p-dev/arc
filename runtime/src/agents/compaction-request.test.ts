@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { captureVerboseLogs } from "../../test/helpers/extensions/log-capture.js";
 import {
   chooseCompactOnlyTurn,
   requestSessionCompaction,
@@ -104,6 +105,37 @@ describe("a compaction someone asks for", () => {
     // The episode's end goes to the chat with its outcome (compaction-activity.ts).
     expect(effects.releaseRequest).toHaveBeenCalledWith(SESSION_KEY, "cmp-first", { completed: true });
     expect(effects.latchRequest).toHaveBeenCalledWith(SESSION_KEY, { requestSource: "user" });
+  });
+
+  it("says the summary call's cache read and write on the compacted line, and returns them", async () => {
+    const usage = { input: 1_844, output: 12_373, cacheRead: 697_766, cacheWrite: 0 };
+    const effects = deps({
+      runCompactOnly: vi.fn<SessionCompactionDeps["runCompactOnly"]>(async () => ({
+        compacted: true,
+        tokensAfter: 9_000,
+        usage,
+      })),
+    });
+    const logs = captureVerboseLogs();
+    try {
+      const outcome = await requestSessionCompaction(request({ source: "auto", autoCause: "idle" }), effects);
+
+      expect(outcome).toEqual({
+        status: "compacted",
+        episodeId: "cmp-first",
+        by: "cache_call",
+        tokensAfter: 9_000,
+        usage,
+      });
+      const line = logs
+        .text()
+        .split("\n")
+        .find((entry) => entry.includes("evt=compaction_request outcome=compacted by=cache_call"));
+      expect(line).toContain("cacheRead=697766 cacheWrite=0 input=1844 output=12373");
+      expect(line).toContain("episode=cmp-first");
+    } finally {
+      logs.restore();
+    }
   });
 
   it("joins a compaction already under way, so a second request makes no second compaction", async () => {

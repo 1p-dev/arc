@@ -47,9 +47,14 @@ async function resolveWithNotes(ctx: SkillContext, name: string) {
 /**
  * The skill as the result inlines it (`formatSkillBody`: source line, body
  * without frontmatter, then the attached notes), with the digest the record
- * keeps. Null when the skill does not resolve.
+ * keeps. Null when the skill does not resolve. `omitSource` leaves the source
+ * line out, for a reader that cannot open the file it names.
  */
-export async function loadSkillBody(ctx: SkillContext, name: string): Promise<LoadedSkillBody | null> {
+export async function loadSkillBody(
+  ctx: SkillContext,
+  name: string,
+  options: { omitSource?: boolean } = {},
+): Promise<LoadedSkillBody | null> {
   const found = await resolveWithNotes(ctx, name);
   if (!found) {
     return null;
@@ -62,6 +67,7 @@ export async function loadSkillBody(ctx: SkillContext, name: string): Promise<Lo
     name,
     hit,
     notes,
+    omitSource: options.omitSource,
   });
   const { tools } = readSkillLinks(hit.content);
   return { body, digest: digestOfSkill(hit.content, notes), ...(tools.length > 0 ? { tools } : {}) };

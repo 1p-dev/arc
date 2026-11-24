@@ -61,6 +61,7 @@ function managerOn(start: HarnessSessionStart, initial?: SessionAcpMeta) {
     ) as never,
     requireRuntimeBackend: vi.fn(() => ({ id: "arc", runtime })),
     isInArc: vi.fn(async () => false),
+    loadArcHarnessSkill: vi.fn(async () => undefined),
     // Every harness session runs only through Arc's endpoint, or does not start (`harness-endpoint.ts`): here it routes,
     // and its key is held as the real one is, since no harness opens without one.
     harnessEndpoint: {
@@ -84,7 +85,7 @@ function managerOn(start: HarnessSessionStart, initial?: SessionAcpMeta) {
     harnessSessionStart: vi.fn(async () => start),
     harnessAgentRouting: vi.fn(async () => undefined),
   };
-  return { manager: new AcpSessionManager(deps), meta: () => meta };
+  return { manager: new AcpSessionManager(deps), meta: () => meta, deps };
 }
 
 async function runTurn(manager: AcpSessionManager, text: string): Promise<AcpRuntimeEvent[]> {
@@ -200,7 +201,7 @@ describe("a harness agent's session through the manager on Arc's client", () => 
   it("puts the hand-over at the head of the first prompt for a harness that takes no system prompt", async () => {
     const home = path.join(dir, "kim");
     fs.mkdirSync(home);
-    const { manager, meta } = managerOn({
+    const { manager, meta, deps } = managerOn({
       cwd: home,
       additionalDirectories: [],
       readOnly: false,
@@ -215,6 +216,9 @@ describe("a harness agent's session through the manager on Arc's client", () => 
     expect(prompt.indexOf(HAND_OVER)).toBeLessThan(prompt.indexOf("go"));
     expect(meta()?.handOverPending).toBeUndefined();
     expect(meta()?.handOverHash).toBe(handOverHash(HAND_OVER));
+    // The hand-over carries the arc's basics itself (T-7b503022539d): the first-prompt brief's copy is not loaded.
+    expect(deps.isInArc).not.toHaveBeenCalled();
+    expect(deps.loadArcHarnessSkill).not.toHaveBeenCalled();
   });
 
   // Security review of arc/ha-int 60122f12a3, M8: a tightened setting did not reach an open session.
