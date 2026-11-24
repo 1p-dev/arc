@@ -4382,6 +4382,78 @@ describe("useChatSync", () => {
     expect(below.filter((content) => content.includes("Still checking the arc repos"))).toHaveLength(1);
   });
 
+  // mai, 24 Nov 2026 08:49: a teammate's message was drained into the running
+  // turn 4 ms after the reply's row (seq 11894, 11895). The page did not send
+  // it, so no pending send was acknowledged and the overlay never split: the
+  // merge drew the finished reply again below the teammate's row until the
+  // turn's next assistant row, about 10 s later.
+  const teammateMidTurn = async (
+    overlayText: string,
+    durableReply: string | null,
+    lateFrame: string | null = null,
+  ) => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:teammate-midturn";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "active-run", stream: "lifecycle", data: { phase: "start" } });
+      gateway.emit("agent", { sessionKey, runId: "active-run", stream: "assistant", data: { text: overlayText, delta: overlayText } });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    act(() => {
+      if (durableReply) {
+        gateway.emit("session.message", {
+          sessionKey,
+          messageId: "reply",
+          messageSeq: 1,
+          message: { role: "assistant", content: [{ type: "text", text: durableReply }], __playerOne: { id: "reply", seq: 1 } },
+        });
+      }
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "teammate-row",
+        messageSeq: 2,
+        message: {
+          role: "user",
+          content: "Lyra: #209 merged at 08:51.",
+          __playerOne: { id: "teammate-row", seq: 2, clientMessageId: "teammate:toolu_example" },
+        },
+      });
+      if (lateFrame) {
+        gateway.emit("agent", { sessionKey, runId: "active-run", stream: "assistant", data: { text: lateFrame, delta: "" } });
+      }
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    });
+    expect(result.current.isRunning).toBe(true);
+    const lastUser = result.current.messages.map((m) => m.role).lastIndexOf("user");
+    return result.current.messages.slice(lastUser + 1).map((m) => JSON.stringify(m.content));
+  };
+
+  it("does not redraw a finished reply below a teammate's message drained into the turn (T-50c00f0f7f3d)", async () => {
+    const reply = "No, not yet. At 08:34 you said that was fine.";
+    const below = await teammateMidTurn(reply, reply);
+    expect(below.filter((content) => content.includes("No, not yet"))).toHaveLength(0);
+  });
+
+  it("does not redraw it from a late held frame after a teammate's message either (T-50c00f0f7f3d)", async () => {
+    const reply = "No, not yet. At 08:34 you said that was fine.";
+    const below = await teammateMidTurn("No, not yet.", reply, reply);
+    expect(below.filter((content) => content.includes("No, not yet"))).toHaveLength(0);
+  });
+
+  it("keeps live text that is not durable yet when a teammate's message lands (T-50c00f0f7f3d)", async () => {
+    const below = await teammateMidTurn("Still checking the arc repos", null);
+    expect(below.filter((content) => content.includes("Still checking the arc repos"))).toHaveLength(1);
+  });
+
   it("keeps a completed live tool result when the durable call arrives first", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:durable-tool-call-before-result";

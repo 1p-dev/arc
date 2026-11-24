@@ -13,6 +13,8 @@
  * With `order: "flushed"` the held frame goes out before the pushes instead, the gateway's order since it flushes held
  * text ahead of `session.message` (#194). A shared chat's message (a hosted `a2a` key) comes in through the
  * session-input door (`chat.appendMessage`), which the page does not tag as a steer, and drains the same way.
+ * `inject(text)` drains a teammate's message the page never sent (mai, 24 Nov 2026 08:49: a team-chat row 4 ms after
+ * the reply's row).
  *
  * `window.__lateFrame` is the control: `turn()` starts the run, and `log` records what was sent and when.
  */
@@ -28,6 +30,7 @@ const SECOND_REPLY = "Platform's stop is lifted for passing messages, and the sw
 
 export type LateFrameControl = {
   turn(): void;
+  inject(text: string): void;
   log: Array<{ at: number; what: string }>;
 };
 
@@ -215,7 +218,11 @@ export function installLateFrameRuntime(
     });
   }
 
-  const control: LateFrameControl = { turn, log };
+  const inject = (message: string) => {
+    note(`teammate ${message}`);
+    drain(message, "teammate:toolu_example");
+  };
+  const control: LateFrameControl = { turn, inject, log };
   (window as unknown as { __lateFrame: LateFrameControl }).__lateFrame = control;
   return control;
 }
