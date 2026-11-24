@@ -3,11 +3,14 @@
  * (T-179ebcb758ad, the planner's live test of 2026-11-24, finding 3). Linked
  * with manage, a repository space is listed by `{}` with its repository, its
  * branch and the `repository-memory` skill, and its ref (or an older name)
- * as `target_slug` gives its save line. Linked with use, or not linked to
- * the project, or asked from a sandbox, it is refused as `write_access_denied`
- * naming the space by its ref and saying why, never `system_not_found` with
- * an old-style `manual-fold:` slug. Only the network, the vault and the
- * agent's sandbox check are stood in for.
+ * as `target_slug` gives its save line. Linked with use, it is refused as
+ * `write_access_denied` naming the space by its ref and saying why, never
+ * `system_not_found` with an old-style `manual-fold:` slug. A caller offered no connected memory at
+ * all (a sandbox, no agent identity, links that could not be read), or a
+ * memory not linked to its project, gets the unknown-name answer, with one
+ * fixed line that names no memory where it is the caller (review of #223).
+ * Only the network, the vault, the agent's sandbox check and, in one test,
+ * the links' read are stood in for.
  */
 
 import fs from "node:fs";
@@ -16,7 +19,20 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const REPO_PROJECT = "5f0c2a9e-3b1d-4c7a-9e2f-8a6b4d1c0e7f";
-const principal = vi.hoisted(() => ({ local: true }));
+const principal = vi.hoisted(() => ({ local: true, policiesFail: false }));
+
+vi.mock("../../knowledge/memory-system-access-store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../knowledge/memory-system-access-store.js")>();
+  return {
+    ...actual,
+    resolveMemorySystemScopePolicies: (projectId?: string) => {
+      if (principal.policiesFail) {
+        throw new Error("database is locked");
+      }
+      return actual.resolveMemorySystemScopePolicies(projectId);
+    },
+  };
+});
 
 vi.mock("../../knowledge/fold-source-credentials.js", () => ({
   linkFoldSourceCredential: async () => ({ grantCreated: true }),
@@ -75,6 +91,7 @@ let scratch = "";
 
 beforeEach(() => {
   principal.local = true;
+  principal.policiesFail = false;
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "save-memory-repository-"));
   vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(scratch, "state"));
   setOrchestrationDbPathForTests(path.join(scratch, "orchestration.db"));
@@ -113,8 +130,8 @@ async function repositoryLinked(access: "use" | "update", linkedToCaller = true)
   return { project, memory };
 }
 
-async function save(projectId: string, params: Record<string, unknown>) {
-  const tool = createSaveMemoryTool(undefined, { agentId: "main", projectId, sessionId: "s-1" });
+async function save(projectId: string, params: Record<string, unknown>, agentId: string | undefined = "main") {
+  const tool = createSaveMemoryTool(undefined, { agentId, projectId, sessionId: "s-1" });
   return tool.execute("call-1", params);
 }
 
@@ -157,21 +174,38 @@ describe("save_memory and a repository space it may not write", () => {
     expect(listed.error).toBe("no_writable_systems");
   });
 
-  it("refuses one not linked to the caller's project, saying so", async () => {
+  it("answers one not linked to the caller's project as an unknown name", async () => {
     const { project, memory } = await repositoryLinked("update", false);
     const refusal = (await save(project.id, { target_slug: memory.ref })) as Refusal;
-    expect(refusal.error).toBe("write_access_denied");
-    expect(refusal.message).toContain(memory.ref);
-    expect(refusal.message).toMatch(/not linked to this project/);
+    expect(refusal.error).toBe("system_not_found");
     expect(refusal.message).not.toContain("manual-fold:");
+    expect(refusal.message).not.toMatch(/linked/);
   });
 
-  it("refuses an agent in a sandbox, even where the link is manage", async () => {
+  it("answers an agent in a sandbox as an unknown name, with a line that names no memory, even where the link is manage", async () => {
     const { project, memory } = await repositoryLinked("update");
     principal.local = false;
     const refusal = (await save(project.id, { target_slug: memory.ref })) as Refusal;
-    expect(refusal.error).toBe("write_access_denied");
-    expect(refusal.message).toMatch(/sandbox/);
+    expect(refusal.error).toBe("system_not_found");
+    expect(refusal.message).toMatch(/An agent in a sandbox is offered no connected memory/);
+    expect(refusal.message).not.toContain("Arc");
+  });
+
+  it("says a call with no agent identity has none, not that it is in a sandbox", async () => {
+    const { project, memory } = await repositoryLinked("update");
+    const refusal = (await save(project.id, { target_slug: memory.ref }, undefined)) as Refusal;
+    expect(refusal.error).toBe("system_not_found");
+    expect(refusal.message).toMatch(/no agent identity/);
+    expect(refusal.message).not.toMatch(/sandbox/);
+  });
+
+  it("says the links could not be read when they cannot, never that the memory is not linked", async () => {
+    const { project, memory } = await repositoryLinked("use");
+    principal.policiesFail = true;
+    const refusal = (await save(project.id, { target_slug: memory.ref })) as Refusal;
+    expect(refusal.error).toBe("system_not_found");
+    expect(refusal.message).toMatch(/memory links could not be read/);
+    expect(refusal.message).not.toMatch(/not linked|as Use/);
   });
 
   it("names an unknown target as it was given, not as an old-style slug", async () => {

@@ -139,38 +139,33 @@ function targetSlugOf(input: string, memories: readonly RouteMemory[]): string {
 }
 
 /**
- * Why the connected memory a `target_slug` resolved to (its source's id, as
- * `targetSlugOf` gives it) takes no save from this caller; null where it is
- * no connected memory, or one the caller may save to.
+ * What a `target_slug` that names none of the instance's own spaces gets, when
+ * it is (or could be) a connected memory: a refusal naming a memory the caller
+ * can see and why it takes no save, or a note for the unknown-name answer when
+ * the caller is offered no connected memory at all, which names none
+ * (`save-refusal.ts`). `sourceId` is what `targetSlugOf` gave.
  */
-async function connectedRefusalOf(
+async function connectedAnswerOf(
   sourceId: string,
-  facts: {
-    agentId?: string;
-    projectId?: string;
-    policies?: RouteFacts["policies"];
-  },
-): Promise<string | null> {
+  facts: { agentId?: string; projectId?: string; policies?: RouteFacts["policies"] },
+): Promise<import("../../memory-providers/accounts/save-refusal.js").ConnectedSaveAnswer> {
+  const [{ listConnectedMemories }, { connectedSaveAnswer }, { agentHasLocalResourcePrincipal }] = await Promise.all([
+    import("../../memory-providers/accounts/connected.js"),
+    import("../../memory-providers/accounts/save-refusal.js"),
+    import("../policy/local-resource-principal.js"),
+  ]);
+  const caller = {
+    ...facts,
+    sandboxed: facts.agentId ? !agentHasLocalResourcePrincipal(facts.agentId) : false,
+  };
+  let memory: ReturnType<typeof listConnectedMemories>[number] | undefined;
   try {
-    const [{ listConnectedMemories }, { connectedSaveRefusalFor }, { agentHasLocalResourcePrincipal }] =
-      await Promise.all([
-        import("../../memory-providers/accounts/connected.js"),
-        import("../../memory-providers/accounts/save-refusal.js"),
-        import("../policy/local-resource-principal.js"),
-      ]);
-    const memory = listConnectedMemories().find((entry) => entry.sourceId === sourceId || entry.id === sourceId);
-    if (!memory) {
-      return null;
-    }
-    return connectedSaveRefusalFor(memory, {
-      projectId: facts.projectId,
-      sandboxed: !facts.agentId || !agentHasLocalResourcePrincipal(facts.agentId),
-      policies: facts.policies,
-    });
+    memory = listConnectedMemories().find((entry) => entry.sourceId === sourceId || entry.id === sourceId);
   } catch {
-    // Without the registry's view the target is refused as not found, below.
-    return null;
+    // Without the registry's view the name is answered as unknown.
+    memory = undefined;
   }
+  return connectedSaveAnswer(memory, caller);
 }
 
 function err(code: string, message: string) {
@@ -308,9 +303,9 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
             // A connected memory, such as a repository space, that this caller
             // may not save to is refused by its ref and why, never as a missing
             // system under its source's old-style id (T-179ebcb758ad).
-            const refused = await connectedRefusalOf(targetSlug, { agentId, projectId, policies });
-            if (refused) {
-              return err("write_access_denied", refused);
+            const answer = await connectedAnswerOf(targetSlug, { agentId, projectId, policies }).catch(() => null);
+            if (answer && "refused" in answer) {
+              return err("write_access_denied", answer.refused);
             }
             const writable = routeOf(instanceSpaces()).locations;
             const writableNames = [
@@ -322,7 +317,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
               : "(none — ask the operator to grant access via the Memories UI)";
             return err(
               "system_not_found",
-              `No memory system named ${quotedInput(targetSlugInput)}. Writable to you: ${writableList}.`,
+              `No memory system named ${quotedInput(targetSlugInput)}. Writable to you: ${writableList}.${answer && "note" in answer ? ` ${answer.note}` : ""}`,
             );
           }
           // This is write guidance, so read-only `use` must not reveal a path
