@@ -49,7 +49,7 @@ export class WindowSampler {
       return EMPTY_WINDOW_SUMMARY;
     }
     const held = Math.min(this.count, WINDOW_SAMPLE_RING);
-    const sorted = this.ring.slice(0, held).sort();
+    const sorted = this.ring.subarray(0, held).toSorted();
     return {
       count: this.count,
       p50: round(sorted[Math.floor((held - 1) * 0.5)] ?? 0),
