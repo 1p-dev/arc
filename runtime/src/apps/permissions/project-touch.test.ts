@@ -5,9 +5,10 @@ import { APP_OUTSIDE_PROJECT_CODE, APP_PROJECT_PINS, appProjectScope, type AppPr
 import { readTouches } from "./project-touch.js";
 
 /**
- * Option B: no method list, so a method nobody has looked at (`cron.add`, `agents.update`, a plugin's) is judged by
- * what its request names (PR 195 review, P1). Each case is an app in project A calling a method that is on no list,
- * and naming things under names no table knows: it reaches A's, and nothing of B's.
+ * Frank's design (24 Nov 2026): the method registry decides what a call may do, and the value reader only refuses. A
+ * call to a project-scoped method whose request also names another project's chat, project or entity, under any name
+ * and at any depth, is refused; a call to an instance-wide method, or one that declares no scope, is refused whatever
+ * it names, so naming one of its own things never covers it (the PR 195 review's structural hole).
  */
 
 const PROJECT_A = "aaaaaaaa-0000-4000-8000-00000000000a";
@@ -57,108 +58,90 @@ const refused = (method: string, params: unknown) => {
 const allowed = (method: string, params: unknown) => {
   expect(scope(method, params).ok, `${method} ${JSON.stringify(params)}`).toBe(true);
 };
+/** A send into the app's own chat, which is project-scoped, with whatever else the request carries. */
+const send = (extra: Record<string, unknown>) => ({ sessionKey: A_KEY, message: "hi", ...extra });
 
-describe("a method on no list that names nothing the fence can place", () => {
-  it("is refused: what it touches cannot be resolved to the app's project", () => {
-    for (const method of ["cron.list", "agents.list", "teams.list", "health", "apps.list", "sessions.delete"]) {
+describe("a method that is instance-wide or declares no scope", () => {
+  it("is refused whatever it names: naming one of the app's own things covers nothing", () => {
+    for (const method of ["cron.list", "cron.add", "agents.list", "agents.update", "teams.update", "health", "apps.list"]) {
       refused(method, {});
       refused(method, { limit: 5, message: "hello there" });
+      refused(method, { target: A_KEY });
+      refused(method, { sessionKey: A_KEY, jobId: "job-a", projectId: PROJECT_A });
     }
-    // Not an object at all.
+    refused("someplugin.anything", { sessionKey: A_KEY });
     refused("cron.list", [1, 2]);
     refused("cron.list", null);
-    refused("cron.list", "agent");
-  });
-
-  it("is refused when it names an id no project links, since nothing places it in the app's project", () => {
-    refused("cron.remove", { id: "0b1c2d3e-0000-4000-8000-000000000001" });
-    refused("agents.update", { target: "flow-unknown" });
   });
 });
 
-describe("a method on no list that names a chat under a name no table knows", () => {
-  it("reaches its own chat and not another project's, at any depth", () => {
-    allowed("cron.add", { target: A_KEY, every: "1h" });
-    refused("cron.add", { target: B_KEY });
-    refused("cron.add", { schedule: { deliver: { chat: B_KEY } } });
-    refused("cron.add", { rules: [{ when: "x" }, { after: [{ to: B_KEY }] }] });
-    // Its own beside another's: the other decides.
-    refused("cron.add", { first: A_KEY, second: B_KEY });
+describe("a project-scoped method whose request also names something of another project", () => {
+  it("is refused another project's chat, at any depth and under any name", () => {
+    allowed("chat.send", send({}));
+    refused("chat.send", send({ target: B_KEY }));
+    refused("chat.send", send({ nested: { deep: [{ somewhere: B_KEY }] } }));
+    refused("chat.send", send({ first: A_KEY, second: B_KEY }));
     // A key in another spelling is read as the store reads it.
-    refused("cron.add", { target: `  ${B_KEY.toUpperCase()}  ` });
-    refused("cron.add", { target: A_KEY.toUpperCase() });
+    refused("chat.send", send({ target: `  ${B_KEY.toUpperCase()}  ` }));
+    refused("chat.send", send({ target: A_KEY.toUpperCase() }));
+    refused("chat.send", send({ target: "agent:main:../x" }));
   });
 
-  it("is refused a crafted key or a new key, which the store files in the Default Project", () => {
-    refused("cron.add", { target: "agent:main:../x" });
-    refused("cron.add", { target: "agent:main:dashboard:new" });
-  });
-});
-
-describe("a method on no list that names a chat in a way a name-keyed table misses", () => {
-  it("is refused another project's chat used as the name of a field, at any depth", () => {
-    refused("cron.add", { byChat: { [B_KEY]: { every: "1h" } } });
-    refused("cron.add", { target: A_KEY, patches: [{ [B_KEY.toUpperCase()]: 1 }] });
-    allowed("cron.add", { byChat: { [A_KEY]: { every: "1h" } } });
+  it("is refused another project's chat used as the name of a field, and takes its own", () => {
+    refused("chat.send", send({ byChat: { [B_KEY]: { every: "1h" } } }));
+    refused("chat.send", send({ patches: [{ [B_KEY.toUpperCase()]: 1 }] }));
+    allowed("chat.send", send({ byChat: { [A_KEY]: { every: "1h" } } }));
   });
 
-  it("is refused another project's chat named by a bare alias, and takes its own, under any name", () => {
-    refused("cron.add", { target: "bsession" });
-    refused("cron.add", { sessionKey: A_KEY, chat: { alias: "bsession" } });
-    allowed("cron.add", { target: "asession" });
+  it("is refused another project's chat named by a bare alias, and takes its own", () => {
+    refused("chat.send", send({ target: "bsession" }));
+    refused("chat.send", send({ chat: { alias: "bsession" } }));
+    allowed("chat.send", send({ target: "asession" }));
     // An alias no chat answers to is nobody's, and a plain word is not a chat.
-    refused("cron.add", { target: "nosuchalias" });
-    allowed("cron.add", { sessionKey: A_KEY, mode: "nosuchalias" });
+    allowed("chat.send", send({ mode: "nosuchalias" }));
   });
-});
 
-describe("a method on no list that names an entity by its id", () => {
-  it("reaches its own project's, and not another's, under any name", () => {
-    allowed("agents.update", { who: "job-a" });
-    refused("agents.update", { who: "job-b" });
-    refused("agents.update", { steps: [{ run: "flow-b-1" }] });
-    refused("agents.update", { sessionKey: A_KEY, flow: "flow-b-1" });
+  it("is refused another project's entity by its id under any name, and takes its own and a shared one", () => {
+    refused("chat.send", send({ who: "job-b" }));
+    refused("chat.send", send({ steps: [{ run: "flow-b-1" }] }));
     // An agent the Default Project holds, named by an app in another project.
-    refused("agents.update", { sessionKey: A_KEY, agent: "main" });
+    refused("chat.send", send({ agent: "main" }));
+    allowed("chat.send", send({ who: "job-a" }));
+    allowed("chat.send", send({ team: "team-shared" }));
+    allowed("chat.send", send({ note: "abc-123-xyz" }));
   });
 
-  it("reaches an entity both projects hold, and an unlinked id beside a chat of its own", () => {
-    allowed("teams.update", { team: "team-shared" });
-    allowed("teams.update", { sessionKey: A_KEY, note: "abc-123-xyz" });
+  it("is refused another project's id under any name, `all`, and takes its own", () => {
+    refused("chat.send", send({ scope: PROJECT_B }));
+    refused("chat.send", send({ filter: { in: [PROJECT_A, PROJECT_B] } }));
+    allowed("chat.send", send({ scope: PROJECT_A }));
+    refused("chat.send", send({ projectId: "all" }));
   });
 
-  it("is refused a project's id under any name, another's or `all`, and takes its own", () => {
-    refused("sessions.patch", { sessionKey: A_KEY, scope: PROJECT_B });
-    refused("sessions.patch", { sessionKey: A_KEY, filter: { in: [PROJECT_A, PROJECT_B] } });
-    allowed("sessions.patch", { sessionKey: A_KEY, scope: PROJECT_A });
-    refused("sessions.patch", { sessionKey: A_KEY, projectId: "all" });
-  });
-});
-
-describe("a request that asks for every project", () => {
-  it("is refused by the flag, wherever it sits and however it is spelled", () => {
+  it("is refused a request for every project, wherever the flag sits and however it is spelled", () => {
     refused("sidebar.chats.list", { projectId: PROJECT_A, allProjects: true });
     refused("sidebar.chats.list", { projectId: PROJECT_A, allProjects: "true" });
     refused("sidebar.chats.list", { projectId: PROJECT_A, filter: { includeAllChats: 1 } });
     refused("sidebar.chats.list", { projectId: PROJECT_A, ALLPROJECTS: true });
     allowed("sidebar.chats.list", { projectId: PROJECT_A, allProjects: false });
+    allowed("sidebar.chats.list", {});
   });
 });
 
 describe("a request too large to read whole", () => {
   it("is refused rather than read in part", () => {
-    refused("cron.add", { target: A_KEY, keys: Array.from({ length: 300 }, (_, i) => `agent:main:dashboard:k${i}`) });
-    refused("cron.add", { target: A_KEY, ids: Array.from({ length: 60 }, (_, i) => `entity-${i}`) });
+    refused("chat.send", send({ keys: Array.from({ length: 300 }, (_, i) => `agent:main:dashboard:k${i}`) }));
+    refused("chat.send", send({ ids: Array.from({ length: 60 }, (_, i) => `entity-${i}`) }));
     let deep: unknown = A_KEY;
     for (let i = 0; i < 20; i += 1) {
       deep = { next: deep };
     }
-    refused("cron.add", deep);
-    refused("cron.add", { target: A_KEY, rows: Array.from({ length: 600 }, () => 1) });
+    refused("chat.send", send({ deep }));
+    refused("chat.send", send({ rows: Array.from({ length: 600 }, () => 1) }));
   });
 
   it("reads a long text as text, not as an id", () => {
-    allowed("cron.add", { target: A_KEY, note: "x".repeat(400) });
+    allowed("chat.send", send({ note: "x".repeat(400) }));
     expect(readTouches({ note: "a plain sentence with spaces" })).toMatchObject({ sessionKeys: [], ids: [] });
   });
 });
@@ -171,20 +154,26 @@ describe("a fence that cannot read the link table", () => {
         throw new Error("database is locked");
       },
     };
-    const answer = appProjectScope("agents.update", { sessionKey: A_KEY, who: "job-a" }, inA, failing);
+    const answer = appProjectScope("chat.send", send({ who: "job-a" }), inA, failing);
     expect(answer.ok).toBe(false);
   });
 });
 
 describe("the reads that cover every project", () => {
-  it("are pinned to the app's project, and pinning counts as naming it", () => {
-    expect(Object.keys(APP_PROJECT_PINS).toSorted()).toEqual([
-      "job.list",
-      "journal.query",
-      "session_index.list",
-      "session_index.search",
-      "sessions.create",
-    ]);
+  it("are pinned to the call's project, from the registry's declarations", () => {
+    expect(Object.keys(APP_PROJECT_PINS).toSorted()).toEqual(
+      [
+        "job.list",
+        "journal.query",
+        "project.get",
+        "project.links.list",
+        "project.members.list",
+        "session_index.list",
+        "session_index.search",
+        "sessions.create",
+        "sidebar.chats.list",
+      ].toSorted(),
+    );
     expect(scope("session_index.search", { query: "salary" })).toEqual({
       ok: true,
       params: { query: "salary", projectId: PROJECT_A },

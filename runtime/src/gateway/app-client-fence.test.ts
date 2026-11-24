@@ -3,7 +3,6 @@ import { getAppCredentialStore } from "../apps/app-credential.js";
 import {
   APP_CREDENTIAL_SCOPES,
   APP_METHOD_REFUSED_CODE,
-  APP_OUTSIDE_PROJECT_CODE,
   APP_REFUSED_METHODS,
   APP_REFUSED_PARAMS,
   APP_SESSION_ENDED_CODE,
@@ -73,19 +72,19 @@ describe("an Arc app's connection at the method gate", () => {
       ["chat.history", { sessionKey: chat }],
       ["chat.send", { sessionKey: chat }],
       ["sessions.send", { key: chat }],
-      // A method on no list, naming its chat under a name no table knows.
-      ["teams.update", { target: chat }],
     ] as const) {
       expect(await call(method, client, { ...params }), method).toMatchObject({ ok: true, reached: true });
     }
   });
 
-  it("is refused a method that names nothing it can place in its project, and the methods with no project scope", async () => {
+  it("is refused every instance-wide method, and one that names its own chat covers nothing", async () => {
     const { client } = appClient();
-    for (const method of ["apps.list", "health", "cron.list", "agents.list"]) {
-      const result = await call(method, client, {});
-      expect(result.reached, method).toBe(false);
-      expect(result.error?.details, method).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+    for (const method of ["apps.list", "health", "cron.list", "agents.list", "teams.update", "someplugin.anything"]) {
+      for (const params of [{}, { sessionKey: "agent:main:main" }]) {
+        const result = await call(method, client, params);
+        expect(result.reached, method).toBe(false);
+        expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+      }
     }
     for (const method of ["sessions.list", "job.clear", "project.link", "memory_accounts.set_place"]) {
       const result = await call(method, client, {});
@@ -160,7 +159,7 @@ describe("an Arc app's connection at the method gate", () => {
     expect((await call("someplugin.anything", operator)).reached).toBe(true);
   });
 
-  it("is closed by scope from everything admin: permissions, exec approvals, keys, secrets, config", async () => {
+  it("is refused everything admin, whatever its scopes: permissions, exec approvals, keys, secrets, config", async () => {
     const { client } = appClient();
     for (const method of [
       "permission.request.resolve",
@@ -177,7 +176,7 @@ describe("an Arc app's connection at the method gate", () => {
     ]) {
       const result = await call(method, client);
       expect(result.reached, method).toBe(false);
-      expect(result.error?.message, method).toBe("missing scope: operator.admin");
+      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
     }
   });
 

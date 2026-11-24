@@ -113,16 +113,10 @@ describe("an app scoped to project A at the gate", () => {
 });
 
 describe("a method on no list, through the gate", () => {
-  // `teams.update` is a classified write method that no table of the fence names: only what its request names counts.
-  it("is refused another project's chat, flow or id, a request for every project, and a request that names nothing", async () => {
-    for (const params of [
-      { target: B_KEY },
-      { nested: { deep: [{ somewhere: B_KEY }] } },
-      { team: "flow-b" },
-      { scope: fixture.PROJECT_B },
-      { sessionKey: A_KEY, allProjects: true },
-      {},
-    ]) {
+  // `teams.update` is a classified write method that is instance-wide in the registry: naming the app's own chat or
+  // flow covers nothing (the review's structural hole).
+  it("is refused whatever it names, A's chat and flow included", async () => {
+    for (const params of [{ target: A_KEY }, { team: "flow-a" }, { sessionKey: A_KEY, projectId: PROJECT_A }, {}]) {
       const result = await call("teams.update", { ...params });
       expect(result.reached, JSON.stringify(params)).toBe(false);
       expect(result.ok, JSON.stringify(params)).toBe(false);
@@ -130,9 +124,22 @@ describe("a method on no list, through the gate", () => {
     }
   });
 
-  it("reaches the handler when it names only its own project's chat or flow, under any name", async () => {
-    expect(await call("teams.update", { target: A_KEY })).toMatchObject({ ok: true, reached: true });
-    expect(await call("teams.update", { team: "flow-a" })).toMatchObject({ ok: true, reached: true });
+  it("is, for a project-scoped method, refused another project's chat, flow or id named anywhere beside its own chat", async () => {
+    for (const extra of [
+      { target: B_KEY },
+      { nested: { deep: [{ somewhere: B_KEY }] } },
+      { team: "flow-b" },
+      { scope: fixture.PROJECT_B },
+      { allProjects: true },
+    ]) {
+      const result = await call("chat.send", { sessionKey: A_KEY, message: "hi", ...extra });
+      expect(result.reached, JSON.stringify(extra)).toBe(false);
+      expect(result.error?.details, JSON.stringify(extra)).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+    }
+    expect(await call("chat.send", { sessionKey: A_KEY, message: "hi", team: "flow-a" })).toMatchObject({
+      ok: true,
+      reached: true,
+    });
   });
 
   it("is refused outright for a method with no project scope, whatever the request names", async () => {

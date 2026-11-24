@@ -55,9 +55,9 @@ describe("an event no chat can place", () => {
     expect(appHearsPayload(app, { projectId: PROJECT_A }, lookup, "projects.updated")).toBe(false);
   });
 
-  it("a tick or a health beat still reaches the app, and a call without an event name is judged by the payload alone", () => {
+  it("a tick still reaches the app, the health snapshot is instance-wide and does not, and a call without an event name is judged by the payload alone", () => {
     expect(appHearsPayload(app, { ts: 1 }, lookup, "tick")).toBe(true);
-    expect(appHearsPayload(app, undefined, lookup, "health")).toBe(true);
+    expect(appHearsPayload(app, undefined, lookup, "health")).toBe(false);
     expect(appHearsPayload(app, { what: "journal" }, lookup)).toBe(true);
   });
 });
