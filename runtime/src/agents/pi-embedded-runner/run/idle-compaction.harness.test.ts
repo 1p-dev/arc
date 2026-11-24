@@ -67,6 +67,7 @@ const { subscribeDomainEvents } = await import("../../../infra/domain-events/bus
 const { createIdleCompactionTimer } = await import("../../../gateway/idle-compaction.js");
 const { installIdleCompactionTimer } = await import("../../../gateway/idle-compaction-running.js");
 const { liveIdleCompactionDeps } = await import("../../../gateway/idle-compaction-live.js");
+const { registerChannelChatOwnerCheck } = await import("../../tools/policy/operator-devices.js");
 
 const AGENT_ID = "dev";
 const MODEL = "chat-128k";
@@ -224,6 +225,11 @@ describe("idle compaction on a real Pi session", () => {
       }),
     });
 
+    // The Telegram chat is the operator's own direct chat, as the gateway's owner check says at start
+    // (`gateway/server.impl.ts`). Without it every external direct chat is a contact's: the inside rule then hides the
+    // Sidekick entries there, and a run that only compacts declines a history it is shown less of (#208).
+    registerChannelChatOwnerCheck((chat) => chat.channel === "telegram" && chat.peerId === "4242");
+
     let current = fakeClockTimer();
     stopTimer = installIdleCompactionTimer(current.timer);
 
@@ -320,6 +326,7 @@ describe("idle compaction on a real Pi session", () => {
 
   afterAll(async () => {
     stopEvents();
+    registerChannelChatOwnerCheck(() => false);
     stopTimer();
     await stopTestHarnessServer();
     setSessionsDbPathForTests(null);
