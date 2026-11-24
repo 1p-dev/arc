@@ -780,7 +780,12 @@ describe("memory_spaces", () => {
          VALUES ('fold-community:1', 'fold-community', 'Our Fold', 'https://fold.example.com', 'automatic', 1, 1, 1)`,
       )
       .run();
-    upsertSource({ id: "manual-fold:arc", type: "fold", name: "arc", config: { slug: "arc", projectId: REPO_PROJECT_ID } });
+    upsertSource({
+      id: "manual-fold:arc",
+      type: "fold",
+      name: "arc",
+      config: { slug: "arc", projectId: REPO_PROJECT_ID },
+    });
     saveConnectedMemorySpace({
       provider: "fold-community",
       spaceId: REPO_PROJECT_ID,

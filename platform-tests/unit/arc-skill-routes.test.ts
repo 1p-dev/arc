@@ -116,13 +116,16 @@ describe("arc skill routes", () => {
 
   describe("the roles", () => {
     it("has arc-router list one role skill for each session type, pinned to each session in it", () => {
-      pins(ROUTER, "- **`arc-operator-chat`, `arc-lead`, `arc-worker`:** one for each role, pinned to each session in it.");
+      pins(
+        ROUTER,
+        "- **`arc-operator-chat`, `arc-lead`, `arc-worker`:** one for each role, pinned to each session in it.",
+      );
     });
 
     // Frank, 24 Nov 2026: "lead" replaces "manager" in the arc skills; some tools still say manager.
     it("tells each role that a lead is still called manager in some of Arc's tools", () => {
       for (const role of ROLES) {
-        pins(`skill-data/${role}`, "*A lead is still called \"manager\" in some of Arc's tools and pages");
+        pins(`skill-data/${role}`, '*A lead is still called "manager" in some of Arc\'s tools and pages');
       }
     });
 
@@ -151,7 +154,12 @@ describe("arc skill routes", () => {
 
   // The record keeper is gone with arc-record-keeper; no other skill may still send work to one.
   it("names no record keeper in the set, the base loop or the routers", () => {
-    for (const skill of [...setSkills, "skill-data/nano-loop", "skills/work-router", "skills-agent/main/nano-main-router"]) {
+    for (const skill of [
+      ...setSkills,
+      "skill-data/nano-loop",
+      "skills/work-router",
+      "skills-agent/main/nano-main-router",
+    ]) {
       expect(read(skill).toLowerCase(), skill).not.toContain("record keeper");
     }
     pins("skill-data/nano-loop", "A lead in an arc: `arc-lead` keeps your context for intent");

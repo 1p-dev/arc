@@ -313,7 +313,9 @@ describe("saving to a repository space", () => {
     const { id } = await communityAccount();
     await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id], access: "use" });
     const memories = await connectedSaveMemories("main", project.id);
-    expect(memories).toEqual([expect.objectContaining({ system: expect.objectContaining({ id: "repository:example-org/arc@main" }) })]);
+    expect(memories).toEqual([
+      expect.objectContaining({ system: expect.objectContaining({ id: "repository:example-org/arc@main" }) }),
+    ]);
   });
 
   it("is not offered in a project it is not attached to", async () => {

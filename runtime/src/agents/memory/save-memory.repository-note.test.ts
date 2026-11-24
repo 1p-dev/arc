@@ -23,15 +23,16 @@ const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../../pla
 const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
   await import("../../player-one-db/orchestration-store.js");
 const { createProject, setSystemAgentIds } = await import("../../projects/store.js");
-const { repositorySaveSystem, REPOSITORY_MEMORY_NOTE } = await import(
-  "../../memory-space-registry/repository-save.js"
-);
+const { repositorySaveSystem, REPOSITORY_MEMORY_NOTE } = await import("../../memory-space-registry/repository-save.js");
 const { createSaveMemoryTool } = await import("./save-memory.js");
 
 let directory = "";
 
 function repository(repo: string): RouteMemory {
-  const system = repositorySaveSystem({ kind: "repository", repository: { owner: "example-org", repo, branch: "main" } });
+  const system = repositorySaveSystem({
+    kind: "repository",
+    repository: { owner: "example-org", repo, branch: "main" },
+  });
   if (!system) {
     throw new Error("a repository space has a save system");
   }
