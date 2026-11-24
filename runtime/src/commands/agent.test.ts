@@ -3984,10 +3984,11 @@ describe("agentCommand", () => {
       return {
         usageOf: (profileId: string) =>
           profileId in usedPercent
-            ? [{ label: "5h", usedPercent: usedPercent[profileId], accountWide: true }]
+            ? { windows: [{ label: "5h", usedPercent: usedPercent[profileId], accountWide: true }], fresh: true }
             : undefined,
         profileOf: () => ({ weight: 1, stopNewAt: 90, windows: ["5h"] }),
         recent: new RecentPlacements(),
+        requestRead: () => {},
       };
     }
 
