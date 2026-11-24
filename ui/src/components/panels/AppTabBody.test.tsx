@@ -34,6 +34,11 @@ vi.mock("@/gateway/hooks", async (importOriginal) => ({
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
 vi.mock("@/components/apps/useAppProject", () => ({ useAppProject: () => ({ status: "ready", projectId: "proj-a" }) }));
+// The page context an app is told (`useAppContext`) reads the picker's project.
+vi.mock("@/contexts/ProjectContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/contexts/ProjectContext")>()),
+  useProject: () => ({ ready: true, scopeProjectId: "proj-a", lastProjectId: "proj-a" }),
+}));
 vi.mock("next-themes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next-themes")>()),
   useTheme: () => ({ resolvedTheme: "dark" }),

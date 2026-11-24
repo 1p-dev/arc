@@ -13,7 +13,7 @@ import type { ResponseFrame } from "@/gateway/types";
 const ID = "7".repeat(32);
 const SESSION = { credential: "appcred_" + "c".repeat(32), instanceId: ID, src: `/__files__/app_${ID}/`, expiresAt: Date.now() + 15 * 60_000 };
 
-const gw = vi.hoisted(() => ({ request: vi.fn(), on: vi.fn(() => () => {}), socketUrl: "wss://arc.example.com/ws" }));
+const gw = vi.hoisted(() => ({ request: vi.fn(), on: vi.fn(() => () => {}), status: "connected", socketUrl: "wss://arc.example.com/ws" }));
 const project = vi.hoisted(() => ({ value: { ready: true, scopeProjectId: "P" as string | undefined, lastProjectId: "P" } }));
 const theme = vi.hoisted(() => ({ value: "light" }));
 const app = vi.hoisted(() => ({

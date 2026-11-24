@@ -30,7 +30,7 @@ function fakeSocket() {
   let options: AppSocketOptions | null = null;
   const socket = {
     status: "connecting" as AppStatus,
-    request: vi.fn(async (): Promise<ResponseFrame> => ({ type: "res", id: "x", ok: true, payload: { ok: true } })),
+    request: vi.fn(async (_method?: string, _params?: Record<string, unknown>, _project?: string): Promise<ResponseFrame> => ({ type: "res", id: "x", ok: true, payload: { ok: true } })),
     close: vi.fn(() => options?.onStatus("disconnected", { final: true, reason: "closed" })),
   };
   return {

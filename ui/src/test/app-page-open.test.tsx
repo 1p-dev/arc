@@ -126,11 +126,14 @@ afterEach(() => {
 const aSecondLater = () => vi.setSystemTime(Date.now() + 1000);
 
 describe("an app opened as a page", () => {
-  it("mints its session in the project the person has selected, and tells the frame Arc's look before its status", async () => {
+  it("mints its session in the project the person has selected, and tells the frame Arc's look and its context before its status", async () => {
     await openApp();
     expect(callsOf("apps.session.mint")).toEqual([["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }]]);
     await waitFor(() => expect(frame.port.postMessage).toHaveBeenCalled());
-    expect(frame.port.postMessage.mock.calls.slice(0, 2)).toEqual([[{ t: "theme", mode: "light" }], [{ t: "status", status: "connected" }]]);
+    const sent = frame.port.postMessage.mock.calls.map(([message]) => (message as { t: string }).t);
+    expect(sent.slice(0, 3)).toEqual(["theme", "context", "status"]);
+    expect(frame.port.postMessage.mock.calls[0]).toEqual([{ t: "theme", mode: "light" }]);
+    expect(frame.port.postMessage.mock.calls[2]).toEqual([{ t: "status", status: "connected" }]);
   });
 });
 
