@@ -45,6 +45,31 @@
   attempt("popup", function () {
     return window.open("http://arc.test/", "_blank") ? "opened" : "refused";
   });
+  // Navigating the page that holds the frame is the sandbox's to refuse (no allow-top-navigation): the call itself may
+  // not throw, so the host checks that its own address never changed and that nothing was requested.
+  attempt("topNavigate", function () {
+    window.top.location = "http://arc.test/hijacked-top";
+    return "assigned";
+  });
+  // In a window a tab popped out to, the top window's opener is the Arc window that opened it. Its document is
+  // another origin's to an opaque frame, and navigating it is no part of what the sandbox allows.
+  attempt("openerDocument", function () {
+    var opener = window.top.opener;
+    return opener ? opener.document.title : "no-opener";
+  });
+  attempt("openerNavigate", function () {
+    var opener = window.top.opener;
+    if (!opener) return "no-opener";
+    opener.location = "http://arc.test/hijacked-opener";
+    return "assigned";
+  });
+  // The message an app's window posts to the Arc window that opened it, spoofed by the app itself: it reaches the page,
+  // from origin "null", which is not the page's own (`readAppWindowOpen` checks it).
+  attempt("spoofedOpen", function () {
+    window.parent.postMessage({ type: "player-one-app-window:open", ask: { kind: "chat", ref: "agent:main:main" } }, "*");
+    window.top.postMessage({ type: "player-one-app-window:open", ask: { kind: "chat", ref: "agent:main:main" } }, "*");
+    return "posted";
+  });
   attempt("socket", function () {
     var socket = new WebSocket("ws://arc.test/ws");
     return "constructed:" + socket.readyState;
