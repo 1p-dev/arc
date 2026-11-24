@@ -356,7 +356,9 @@ export async function handleGatewayRequest(
   // Project scope: an app reaches its own project only, and a read that would cover every project is pinned to it,
   // so from here on the request is the one with the project put in (`apps/permissions/project-fence.ts`).
   const call = { project: opts.req.project };
-  const appScope = appProjectScope(opts.req.method, opts.req.params, client, appProjectLookup, call);
+  // The run table is the gateway's own, so the lookup that places a run is built per call (`apps/permissions/`).
+  const appLookup = { ...appProjectLookup, sessionOfRun: (runId: string) => context.chatAbortControllers.get(runId)?.sessionKey };
+  const appScope = appProjectScope(opts.req.method, opts.req.params, client, appLookup, call);
   if (!appScope.ok) {
     respondRaw(false, undefined, appScope.error);
     return;

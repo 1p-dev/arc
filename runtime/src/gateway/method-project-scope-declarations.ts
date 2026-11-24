@@ -48,7 +48,7 @@ export const PROJECT_SCOPED_METHODS: Readonly<Record<string, ProjectScope>> = {
   "panels.saveView": chat(["sessionKey"]),
   "project.get": pin("projectId"),
   "project.links.list": pin("projectId"),
-  "project.members.list": pin("projectId"),
+  "project.members.list": pin("projectId", "members"),
   "session_index.archive": chat(["sessionKey", "key", "sessionKeys"]),
   "session_index.archiveMany": chat(["sessionKey", "key", "sessionKeys"]),
   "session_index.counts": chat(["sessionKey", "key", "sessionKeys"]),

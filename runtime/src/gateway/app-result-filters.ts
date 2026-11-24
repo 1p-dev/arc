@@ -4,7 +4,7 @@
  * placed by the chat it names, but it climbs to that chat's root and returns the whole tree; a chat moved between
  * projects (`session_index.setProjects`) leaves its tree spanning two, so the answer is cut here, by each row's own
  * project as the stores hold it now. Rows that name a chat outside the project are dropped, and so is every key of
- * one, so no other project's key, title or status line reaches the app.
+ * one, in the rows that stay too (`scrubKeys`), so no other project's key, title or status line reaches the app.
  *
  * Pure: the project of a session is a dep, as the project fence's is.
  */
@@ -85,12 +85,47 @@ function teamTreeOf(payload: Rec, project: string, lookup: RowsLookup): Rec {
     tree: {
       ...tree,
       rootKey: root,
-      rows: rows.map((row) => ({
-        ...row,
-        parentKey: typeof row.parentKey === "string" && kept.has(row.parentKey) ? row.parentKey : null,
-      })),
+      rows: rows.map((row) =>
+        scrubKeys(
+          { ...row, parentKey: typeof row.parentKey === "string" && kept.has(row.parentKey) ? row.parentKey : null },
+          project,
+          lookup,
+        ),
+      ),
     },
   };
+}
+
+/** A session key's shape, as the value reader reads one (`apps/permissions/project-touch.ts`). */
+const SESSION_KEY_SHAPE = /^agent:[^\s:]+:\S+$/i;
+const isKeyOutside = (value: unknown, project: string, lookup: RowsLookup): boolean =>
+  typeof value === "string" && SESSION_KEY_SHAPE.test(value.trim()) && lookup.projectOfSession(value.trim()) !== project;
+
+/**
+ * A kept row with every key of another project taken out, at any depth: a field that names one becomes null and a
+ * list drops it. The row filters keep the rows of the call's project, but a row also names its parent, its children,
+ * its root, who halted it and its harness parent (`buildTeamRow`), and after a chat moves between projects those can
+ * name a chat of another project.
+ */
+function scrubKeys(value: unknown, project: string, lookup: RowsLookup): unknown {
+  if (isKeyOutside(value, project, lookup)) {
+    return null;
+  }
+  if (Array.isArray(value)) {
+    return value.filter((item) => !isKeyOutside(item, project, lookup)).map((item) => scrubKeys(item, project, lookup));
+  }
+  if (isRec(value)) {
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, scrubKeys(item, project, lookup)]));
+  }
+  return value;
+}
+
+/**
+ * `project.members.list` answers the project's own members and, beside them, every entity of that type linked to any
+ * project (`linkedEntityIds`), which carries other projects' job ids and flow names. An app is told the project's own.
+ */
+function membersOf(payload: Rec): Rec {
+  return { ...payload, linkedEntityIds: Array.isArray(payload.entityIds) ? payload.entityIds : [] };
 }
 
 /** The answer with the rows of other projects dropped. An answer that is not rows is returned as it is. */
@@ -103,6 +138,9 @@ export function filterAppRows(rows: RowsFilter, payload: unknown, project: strin
   }
   if (rows === "waiting") {
     return waitingOf(payload, project, lookup);
+  }
+  if (rows === "members") {
+    return membersOf(payload);
   }
   return teamTreeOf(payload, project, lookup);
 }

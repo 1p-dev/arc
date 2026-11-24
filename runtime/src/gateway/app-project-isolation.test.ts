@@ -20,7 +20,8 @@ const fixture = vi.hoisted(() => {
   const MOVER = "agent:main:dashboard:mover";
   const filed: Record<string, string> = {};
   const jobs: Record<string, string> = {};
-  return { PROJECT_A, PROJECT_B, A_KEY, B_KEY, MOVER, filed, jobs };
+  const runs = new Map<string, { sessionKey: string }>();
+  return { PROJECT_A, PROJECT_B, A_KEY, B_KEY, MOVER, filed, jobs, runs };
 });
 
 vi.mock("./app-project-lookup.js", () => ({
@@ -34,7 +35,7 @@ vi.mock("./app-project-lookup.js", () => ({
   },
 }));
 
-const { PROJECT_A, PROJECT_B, A_KEY, B_KEY, MOVER, filed, jobs } = fixture;
+const { PROJECT_A, PROJECT_B, A_KEY, B_KEY, MOVER, filed, jobs, runs } = fixture;
 
 beforeEach(() => {
   for (const key of Object.keys(filed)) {
@@ -45,6 +46,7 @@ beforeEach(() => {
     delete jobs[key];
   }
   Object.assign(jobs, { "job-a": PROJECT_A, "job-b": PROJECT_B });
+  runs.clear();
 });
 
 function appMark() {
@@ -113,6 +115,8 @@ async function call(client: GatewayClient, method: string, params: Record<string
         ],
         truncated: false,
       });
+    } else if (method === "project.members.list") {
+      answer(true, { entityIds: ["flow-a-1"], linkedEntityIds: ["flow-a-1", "ws-b::secret-flow", "ws-c::other-flow"] });
     } else if (method === "session_team.tree") {
       answer(true, {
         tree: { rootKey: A_KEY, rows: SPANNING_TREE_ROWS().map((row) => ({ ...row, key: row.key })), truncated: false },
@@ -126,7 +130,7 @@ async function call(client: GatewayClient, method: string, params: Record<string
     respond,
     client,
     isWebchatConnect: () => false,
-    context: { logGateway: { warn: vi.fn() } } as never,
+    context: { logGateway: { warn: vi.fn() }, chatAbortControllers: runs } as never,
     extraHandlers: { [method]: handler as never },
   });
   const [ok, payload, error] = respond.mock.calls[0] ?? [];
@@ -252,6 +256,51 @@ describe("a project switch", () => {
     const client = appClient(mark);
     expect(await call(client, "chat.history", { sessionKey: A_KEY })).toMatchObject({ ok: true, reached: true });
     expect((await call(client, "chat.history", { sessionKey: B_KEY }, PROJECT_B)).reached).toBe(false);
+  });
+});
+
+describe("a run an app names", () => {
+  // `sessions.abort` acts on the chat the run belongs to, whatever `key` says (`resolveAbortSessionKey`), so the run is
+  // placed itself: it must be a live run of the chat the call names, in the call's project.
+  it("is held to the chat it belongs to: another project's run beside the app's own key stops nothing", async () => {
+    const client = appClient();
+    runs.set("run-a", { sessionKey: A_KEY });
+    runs.set("run-b", { sessionKey: B_KEY });
+    expect(await call(client, "sessions.abort", { key: A_KEY, runId: "run-a" })).toMatchObject({ ok: true, reached: true });
+    expect(await call(client, "chat.abort", { sessionKey: A_KEY, runId: "run-a" })).toMatchObject({ ok: true, reached: true });
+    for (const [method, params] of [
+      ["sessions.abort", { key: A_KEY, runId: "run-b" }],
+      ["sessions.abort", { key: B_KEY, runId: "run-b" }],
+      ["sessions.abort", { key: A_KEY, runId: "run-nobody" }],
+      ["sessions.abort", { key: A_KEY, runId: "" }],
+      ["chat.abort", { sessionKey: A_KEY, runId: "run-b" }],
+    ] as const) {
+      const result = await call(client, method, { ...params });
+      expect(result.reached, `${method} ${JSON.stringify(params)}`).toBe(false);
+      expect(result.error?.details, method).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+    }
+  });
+
+  it("follows a chat that moves: a run of a chat moved out of A is no longer the app's to stop", async () => {
+    const client = appClient();
+    runs.set("run-mover", { sessionKey: MOVER });
+    expect(await call(client, "sessions.abort", { key: MOVER, runId: "run-mover" })).toMatchObject({ ok: true, reached: true });
+    filed[MOVER] = PROJECT_B;
+    expect((await call(client, "sessions.abort", { key: MOVER, runId: "run-mover" })).reached).toBe(false);
+    expect((await call(client, "sessions.abort", { key: A_KEY, runId: "run-mover" })).reached).toBe(false);
+  });
+});
+
+describe("project.members.list for an app", () => {
+  it("answers the project's own members, and none of another project's linked entities", async () => {
+    const client = appClient();
+    const result = await call(client, "project.members.list", { projectId: PROJECT_A, entityType: "flow" });
+    expect(result.ok).toBe(true);
+    expect(result.payload).toEqual({ entityIds: ["flow-a-1"], linkedEntityIds: ["flow-a-1"] });
+    expect(JSON.stringify(result.payload)).not.toContain("secret-flow");
+    // Another project's members are not the app's to list.
+    const other = await call(client, "project.members.list", { projectId: PROJECT_B, entityType: "flow" });
+    expect(other.reached).toBe(false);
   });
 });
 

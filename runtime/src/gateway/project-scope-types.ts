@@ -18,7 +18,7 @@ export type ProjectFilter =
   | { by: "job" }
   | { by: "stamp" };
 
-export type RowsFilter = "tree" | "waiting" | "teamTree";
+export type RowsFilter = "tree" | "waiting" | "teamTree" | "members";
 
 export type ProjectScope = { scope: "project"; filter: ProjectFilter; rows?: RowsFilter } | { scope: "instance" };
 
@@ -27,9 +27,10 @@ export const chat = (params: readonly string[], rows?: RowsFilter): ProjectScope
   filter: { by: "chat", params },
   ...(rows ? { rows } : {}),
 });
-export const pin = (param: "project" | "projectId"): ProjectScope => ({
+export const pin = (param: "project" | "projectId", rows?: RowsFilter): ProjectScope => ({
   scope: "project",
   filter: { by: "pin", param },
+  ...(rows ? { rows } : {}),
 });
 export const job = (): ProjectScope => ({ scope: "project", filter: { by: "job" } });
 export const stamp = (): ProjectScope => ({ scope: "project", filter: { by: "stamp" } });

@@ -81,7 +81,7 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
         const session = await mintAppSession(uiRequest, { source: "arc", name, projectId });
         if (cancelled) return;
         const open = createAppOpener({
-          check: pageOpenCheck(uiRequest, projectId),
+          check: pageOpenCheck(uiRequest, () => latest.current.context.projectId),
           open: (ask) => {
             if (!cancelled) latest.current.options.onOpen(ask);
           },

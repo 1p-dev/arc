@@ -59,6 +59,11 @@ export type AppProjectLookup = {
   /** Is this the id of a project the store holds. Absent from a stand-in lookup. */
   isProject?: (value: string) => boolean;
   /**
+   * The session an active run belongs to, or undefined when none is (a run that ended, one nobody started). Absent
+   * from a stand-in lookup, which then places no run. The gate builds it from the live run table per call.
+   */
+  sessionOfRun?: (runId: string) => string | undefined;
+  /**
    * The project a session is filed under when it has a row, and null when it has none (unlike `projectOfSession`,
    * which answers the Default Project then). Absent from a stand-in lookup. It places a bare alias (`main`) that
    * a handler reads as a chat under a name no table knows.
@@ -213,6 +218,22 @@ function refusalOf(
   }
   if (sessionKeysNamed(method, sent).some((key) => !appSessionInProject(app, key, lookup, project))) {
     return outside("the session is in another project");
+  }
+  // A run names the chat it acts on by itself: `sessions.abort` acts on the chat the run belongs to, whatever `key`
+  // said. So the run must be one the fence can place, in the project, and in the chat the call names.
+  if (sent.runId !== undefined) {
+    const runId = typeof sent.runId === "string" ? sent.runId.trim() : "";
+    const runKey = runId ? lookup.sessionOfRun?.(runId) : undefined;
+    if (!runKey) {
+      return outside("the run is not one the fence can place in the project");
+    }
+    if (!appSessionInProject(app, runKey, lookup, project)) {
+      return outside("the run belongs to a chat of another project");
+    }
+    const runChat = lookup.canonicalSessionKey(runKey).trim();
+    if (!sessionKeysNamed(method, sent).some((key) => lookup.canonicalSessionKey(key).trim() === runChat)) {
+      return outside("the run belongs to another chat than the call names");
+    }
   }
   // Whatever else it names, by value, must not be another project's (this refuses; it never lets a call through).
   const touches = readTouches(params);

@@ -88,11 +88,13 @@ export type AppOpenCheck = (ask: AppOpenAsk) => Promise<boolean>;
 
 /**
  * The checks on the page's own connection. A chat or session must be the catalogue's row for exactly that key, out of
- * the Trash and in `projectId`, the project the app was opened in; an agent must be on the agents list; a job must be
- * there for `job.get` and linked to `projectId`. A row for any other key than the one asked is no answer.
+ * the Trash and in `projectId`, the project the host holds now (a getter follows the project picker); an agent must be on
+ * the agents list; a job must be there for `job.get` and linked to `projectId`. A row for any other key than the one asked is no answer.
  */
-export function pageOpenCheck(uiRequest: UiRequest, projectId: string): AppOpenCheck {
+export function pageOpenCheck(uiRequest: UiRequest, project: string | (() => string)): AppOpenCheck {
   return async (ask) => {
+    // The project the host holds when the ask is checked: after a switch it is the new one, not the one the app opened in.
+    const projectId = typeof project === "function" ? project() : project;
     if (ask.kind === "chat" || ask.kind === "session") {
       const res = await uiRequest("session_index.get", { sessionKey: ask.ref });
       const row = res.ok ? (res.payload as { session?: unknown } | undefined)?.session : null;
