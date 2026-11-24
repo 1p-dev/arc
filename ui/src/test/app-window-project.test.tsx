@@ -16,6 +16,7 @@ const SESSION = { credential: "appcred_" + "d".repeat(32), instanceId: ID, src: 
 const A = "proj-a";
 
 const gw = vi.hoisted(() => ({
+  status: "connected",
   rows: {} as Record<string, { projectId?: string } | null>,
   fail: false,
   request: vi.fn(),

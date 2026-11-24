@@ -26,6 +26,10 @@ vi.mock("@/gateway/hooks", async (importOriginal) => ({
   useGateway: () => gw,
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
+vi.mock("@/contexts/ProjectContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/contexts/ProjectContext")>()),
+  useProject: () => ({ ready: true, scopeProjectId: "proj-a", lastProjectId: "proj-a" }),
+}));
 vi.mock("@/site-assist/SiteAssistContext", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/site-assist/SiteAssistContext")>()),
   useAssistDefinition: () => {},
@@ -71,7 +75,7 @@ describe("the app page", () => {
     expect(screen.getByRole("heading", { name: "Live arc" })).toBeInTheDocument();
     expect(gw.request.mock.calls).toEqual([
       ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
-      ["apps.session.mint", { source: "arc", name: "arc-live" }],
+      ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }],
     ]);
     expect(sockets.opened).toEqual([{ url: "wss://arc.example.com/ws", credential: CREDENTIAL }]);
     view.unmount();
