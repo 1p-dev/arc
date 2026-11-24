@@ -10,11 +10,14 @@ import { mintRunNoticeUrl, RUN_NOTICE_LIMITS, sessionNoticeTarget, type RunNotic
 const NOW = 1_764_000_000_000;
 
 function deps(over: Partial<RunNoticeMintDeps> = {}): RunNoticeMintDeps & { create: ReturnType<typeof vi.fn> } {
-  const create = vi.fn((input: Parameters<RunNoticeMintDeps["create"]>[0]) => ({
-    ...(input as object),
-    id: "whk_minted",
-    name: "Zm9vYmFyYmF6cXV4",
-  }) as unknown as WebhookEndpoint);
+  const create = vi.fn(
+    (input: Parameters<RunNoticeMintDeps["create"]>[0]) =>
+      ({
+        ...(input as object),
+        id: "whk_minted",
+        name: "Zm9vYmFyYmF6cXV4",
+      }) as unknown as WebhookEndpoint,
+  );
   return { now: () => NOW, publicBaseUrl: () => "https://arc.example.com/", create, ...over } as RunNoticeMintDeps & {
     create: ReturnType<typeof vi.fn>;
   };

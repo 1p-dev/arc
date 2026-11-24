@@ -26,7 +26,7 @@ const VERDICT: Record<RunResult["status"], string> = {
 /** Pure. The facts of the run, as one sentence. */
 function facts(result: RunResult): string {
   const parts = [
-    result.check ? `${result.check}` : "the command",
+    result.check ?? "the command",
     result.runner ? `on ${result.runner}` : undefined,
     result.sha ? `at ${result.sha}` : undefined,
     result.rc !== undefined ? `exit code ${result.rc}` : undefined,

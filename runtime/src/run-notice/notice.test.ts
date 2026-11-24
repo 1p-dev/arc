@@ -12,7 +12,15 @@ describe("a run's result as the notice its session gets", () => {
   const delivery = runResultDelivery({
     endpointId: "whk_abc",
     sessionKey: "agent:arc-coder:acp:82d228ef-a209-420e-b6f4-ab2ba3968b7b",
-    result: { status: "pass", rc: 0, sha: "d170422dd8", runner: "afl", seconds: 955, log: "/logs/afl.log", check: "tsgo" },
+    result: {
+      status: "pass",
+      rc: 0,
+      sha: "d170422dd8",
+      runner: "afl",
+      seconds: 955,
+      log: "/logs/afl.log",
+      check: "tsgo",
+    },
   });
 
   it("is a typed run-result turn into the session that minted the URL, keyed once per URL", () => {

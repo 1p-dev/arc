@@ -57,7 +57,10 @@ export function readRunResult(payload: Record<string, unknown>): RunResultRead {
     return { ok: false, error: `status must be one of ${RUN_RESULT_STATUSES.join(", ")}` };
   }
   const result: RunResult = { status: payload.status };
-  for (const [field, { min, max }] of Object.entries(INTEGERS) as [keyof typeof INTEGERS, { min: number; max: number }][]) {
+  for (const [field, { min, max }] of Object.entries(INTEGERS) as [
+    keyof typeof INTEGERS,
+    { min: number; max: number },
+  ][]) {
     const value = payload[field];
     if (value === undefined) {
       continue;

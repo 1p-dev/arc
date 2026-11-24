@@ -189,24 +189,24 @@ export function registerWebhookVerbs(api: PlayerOnePluginApi): void {
     const endpoints = listEndpoints()
       .filter((e) => e.kind !== "session_notice")
       .map((e) => ({
-      id: e.id,
-      name: e.name,
-      url: urlFor(e.name),
-      kind: e.kind,
-      target: e.target,
-      source: e.source,
-      owner: e.owner,
-      creator: e.creator,
-      auth: e.auth,
-      enabled: e.enabled,
-      fireCount: e.fireCount,
-      lastFiredAt: e.lastFiredAt,
-      lastError: e.lastError,
-      createdAt: e.createdAt,
-      expiresAt: e.expiresAt,
-      // flow-build rows are owned by the flow lifecycle; the rest can be revoked.
-      revocable: e.source !== "flow_build",
-    }));
+        id: e.id,
+        name: e.name,
+        url: urlFor(e.name),
+        kind: e.kind,
+        target: e.target,
+        source: e.source,
+        owner: e.owner,
+        creator: e.creator,
+        auth: e.auth,
+        enabled: e.enabled,
+        fireCount: e.fireCount,
+        lastFiredAt: e.lastFiredAt,
+        lastError: e.lastError,
+        createdAt: e.createdAt,
+        expiresAt: e.expiresAt,
+        // flow-build rows are owned by the flow lifecycle; the rest can be revoked.
+        revocable: e.source !== "flow_build",
+      }));
 
     // Carry the capability with the list. Without it a caller sees rows and no
     // hint that the subsystem serving them is switched off, which is exactly how

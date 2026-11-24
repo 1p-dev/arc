@@ -39,7 +39,10 @@ export const RunNoticeInput = Type.Object(
 
 const DEFAULT_DEPS: RunNoticeMintDeps = { now: Date.now, publicBaseUrl: getPublicBaseUrl, create: createEndpoint };
 
-export function createRunNoticeTool(ctx: { sessionKey?: string; sandboxed?: boolean }, deps: RunNoticeMintDeps = DEFAULT_DEPS) {
+export function createRunNoticeTool(
+  ctx: { sessionKey?: string; sandboxed?: boolean },
+  deps: RunNoticeMintDeps = DEFAULT_DEPS,
+) {
   return {
     name: RUN_NOTICE_TOOL_NAME,
     label: "Run notice",
@@ -55,7 +58,11 @@ export function createRunNoticeTool(ctx: { sessionKey?: string; sandboxed?: bool
       }
       const minutes = typeof params.expires_minutes === "number" ? params.expires_minutes : undefined;
       const minted = mintRunNoticeUrl(
-        { sessionKey, agentId: resolveAgentIdFromSessionKey(sessionKey), ...(minutes !== undefined ? { minutes } : {}) },
+        {
+          sessionKey,
+          agentId: resolveAgentIdFromSessionKey(sessionKey),
+          ...(minutes !== undefined ? { minutes } : {}),
+        },
         deps,
       );
       if (!minted.ok) {

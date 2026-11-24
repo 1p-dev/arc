@@ -9,9 +9,9 @@
 // Auth is per-endpoint and fail-CLOSED (webhook-auth.ts): the shared runtime
 // hooks bearer is NOT accepted here -- agent endpoints carry their own secret.
 
+import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import { authenticateEndpoint, replayProtectionEnabled } from "../infra/webhook-auth.js";
 import type { WebhookEndpoint } from "../infra/webhook-endpoints.js";
-import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import { sessionNoticeTarget } from "../run-notice/mint.js";
 import { runResultDelivery } from "../run-notice/notice.js";
 import { readRunResult } from "../run-notice/payload.js";
@@ -144,7 +144,11 @@ export async function dispatchRegistryEndpoint(
   const noticeSession = sessionNoticeTarget(endpoint);
   if (endpoint.kind === "session_notice") {
     if (!noticeSession || !deps.deliverSessionNotice) {
-      return { status: 500, body: { ok: false, error: "session notice cannot be delivered" }, fire: { ok: false, error: "no delivery" } };
+      return {
+        status: 500,
+        body: { ok: false, error: "session notice cannot be delivered" },
+        fire: { ok: false, error: "no delivery" },
+      };
     }
     const read = readRunResult(payload);
     if (!read.ok) {
@@ -156,7 +160,11 @@ export async function dispatchRegistryEndpoint(
       );
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
-      return { status: 502, body: { ok: false, error: "the session could not be reached" }, fire: { ok: false, error } };
+      return {
+        status: 502,
+        body: { ok: false, error: "the session could not be reached" },
+        fire: { ok: false, error },
+      };
     }
     if (endpoint.oneShot) {
       deps.spendEndpoint?.(endpoint.id);

@@ -93,7 +93,6 @@ import {
 } from "../../agents/tools/jobs/workers.js";
 import { createJournalTool } from "../../agents/tools/journal-tool.js";
 import { createLockTool } from "../../agents/tools/lock-tool.js";
-import { createRunNoticeTool } from "../../agents/tools/run-notice-tool.js";
 import { createLogsQueryTool } from "../../agents/tools/logs-query.js";
 import { createMachinesTool } from "../../agents/tools/machines-tool.js";
 import { createMemoryAccountsTool } from "../../agents/tools/memory-accounts.js";
@@ -121,6 +120,7 @@ import { createProjectSkillsAdminTool } from "../../agents/tools/project-skills-
 import { createProjectSkillsTool } from "../../agents/tools/project-skills.js";
 import { createProvidersTool } from "../../agents/tools/providers.js";
 import { createRoutingTool } from "../../agents/tools/routing.js";
+import { createRunNoticeTool } from "../../agents/tools/run-notice-tool.js";
 import {
   createSearchIndexStatusTool,
   createSearchQueryTool,

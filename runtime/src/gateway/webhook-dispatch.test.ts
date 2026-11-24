@@ -234,7 +234,15 @@ describe("dispatchRegistryEndpoint: a session_notice endpoint", () => {
     expect((await call(notice(), "status=pass", d)).status).toBe(400);
     const ep = endpoint(notice({ name: "other" }));
     const wrongName = await dispatchRegistryEndpoint(
-      { endpoint: ep, requestName: "hook1", rawBody: Buffer.from(body), headers: {}, token: undefined, clientIp: null, url },
+      {
+        endpoint: ep,
+        requestName: "hook1",
+        rawBody: Buffer.from(body),
+        headers: {},
+        token: undefined,
+        clientIp: null,
+        url,
+      },
       d,
     );
     expect(wrongName.status).toBe(401);
