@@ -135,7 +135,7 @@ async function detachBatch(params: {
       params.keys.filter((other) => other !== sessionKey && isSessionAncestor({ ancestorKey: other, sessionKey })),
     ]),
   );
-  const ordered = [...params.keys].sort((a, b) => (batchAbove.get(a)?.length ?? 0) - (batchAbove.get(b)?.length ?? 0));
+  const ordered = params.keys.toSorted((a, b) => (batchAbove.get(a)?.length ?? 0) - (batchAbove.get(b)?.length ?? 0));
   const placed = new Set<string>();
   for (const sessionKey of ordered) {
     const above = batchAbove.get(sessionKey)?.find((other) => placed.has(other));

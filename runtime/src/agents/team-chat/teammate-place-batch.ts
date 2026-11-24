@@ -123,8 +123,7 @@ export async function finishBatch(params: {
   const { results, entries } = params;
   const placedKeys = entries.map((entry) => entry.sessionKey);
   const refused = results.filter(
-    (result) =>
-      !["detached", "attached", "would_detach", "would_attach", "comes_with"].includes(result.status),
+    (result) => !["detached", "attached", "would_detach", "would_attach", "comes_with"].includes(result.status),
   ).length;
   const answer: Extract<TeammatePlaceResult, { status: "placed" | "dry_run" }> = {
     status: params.dryRun ? "dry_run" : "placed",
@@ -165,7 +164,11 @@ export async function finishBatch(params: {
  * One item of a batch, whose failure is its own: an error is answered as that
  * item's, and the batch goes on, so what was already placed is still recorded.
  */
-export async function eachItem(results: PlaceItemResult[], sessionKey: string, work: () => Promise<void>): Promise<void> {
+export async function eachItem(
+  results: PlaceItemResult[],
+  sessionKey: string,
+  work: () => Promise<void>,
+): Promise<void> {
   try {
     await work();
   } catch (error) {

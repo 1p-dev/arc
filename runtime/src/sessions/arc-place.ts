@@ -78,9 +78,7 @@ function callerRefusal(caller: ArcMoveRow | undefined, turnRefusal: string | und
   return undefined;
 }
 
-export function decideArcDetach(
-  facts: ArcDetachFacts,
-): { ok: true; plan: ArcDetachPlan } | ArcPlaceRefusal {
+export function decideArcDetach(facts: ArcDetachFacts): { ok: true; plan: ArcDetachPlan } | ArcPlaceRefusal {
   const { sessionKey, session } = facts;
   const refused = callerRefusal(facts.caller, facts.turnRefusal);
   if (refused) {
@@ -88,7 +86,12 @@ export function decideArcDetach(
   }
   // Below the caller first, so a key the caller has no reach over says nothing of whether it exists or where it is.
   const manager = leadKeyOf(session);
-  if (!session || manager === null || facts.sessionKey === facts.callerKey || !facts.isAbove(facts.callerKey, sessionKey)) {
+  if (
+    !session ||
+    manager === null ||
+    facts.sessionKey === facts.callerKey ||
+    !facts.isAbove(facts.callerKey, sessionKey)
+  ) {
     // By key only: a label is the row's own, and the caller may not be shown it.
     return refuse("not_below", `${sessionKey} is not below you, so you cannot detach it.`);
   }
