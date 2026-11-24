@@ -3,9 +3,11 @@
  * chat, its job or its project under whatever name it likes, and a method nobody has looked at reads them under names
  * no table lists, so the project fence (`project-fence.ts`) walks every value of the request, at any depth:
  *
- * - a string shaped like a session key (`agent:<id>:...`) is a chat, whichever parameter carries it;
+ * - a string shaped like a session key (`agent:<id>:...`) is a chat, whichever parameter carries it, and so is a
+ *   field whose name is one (a map keyed by chat);
  * - an id-shaped string is looked up in the link table (`AppProjectLookup.entityProjects`), which holds jobs, flows,
- *   teams, agents and the other linked entities, and in the project store (`isProject`);
+ *   teams, agents and the other linked entities, in the project store (`isProject`), and as a bare alias of a chat
+ *   that has a row (`filedProjectOfSession`);
  * - a flag that asks for every project (`allProjects`, `includeAllChats`) is read wherever it sits.
  *
  * Pure: the lookups are the fence's deps. A request too large to walk is refused rather than read in part.
@@ -68,6 +70,11 @@ export function readTouches(params: unknown): AppTouches {
       for (const [name, item] of Object.entries(value)) {
         if (WIDENING_FLAG.test(name) && isSet(item)) {
           widened = true;
+        }
+        // A map keyed by chat (`{ [sessionKey]: ... }`) names it in the field's name.
+        const field = name.trim();
+        if (field.length <= MAX_TEXT && SESSION_KEY_SHAPE.test(field)) {
+          keys.add(field);
         }
         stack.push({ value: item, depth: depth + 1 });
       }

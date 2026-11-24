@@ -55,6 +55,12 @@ export type AppProjectLookup = {
   entityProjects?: (entityId: string) => readonly string[];
   /** Is this the id of a project the store holds. Absent from a stand-in lookup. */
   isProject?: (value: string) => boolean;
+  /**
+   * The project a session is filed under when it has a row, and null when it has none (unlike `projectOfSession`,
+   * which answers the Default Project then). Absent from a stand-in lookup. It places a bare alias (`main`) that
+   * a handler reads as a chat under a name no table knows.
+   */
+  filedProjectOfSession?: (sessionKey: string) => string | null;
 };
 
 /** The gate's answer: refused, or allowed with the parameters to hand the handler when the fence pinned a project. */
@@ -141,16 +147,20 @@ function outside(what: string): AppProjectScope {
   };
 }
 
-/** Where an id-shaped string in a request stands: the app's project's, another's, or nobody's the stores know. */
+/**
+ * Where an id-shaped string in a request stands: the app's project's, another's, or nobody's the stores know. It may be
+ * a project, an entity the link table holds, or a bare alias of a chat that has a row.
+ */
 function placeId(id: string, app: AppConnectionMark, lookup: AppProjectLookup): "own" | "other" | "none" {
   if (lookup.isProject?.(id)) {
     return id === app.scopeProjectId ? "own" : "other";
   }
   const linked = lookup.entityProjects?.(id) ?? [];
-  if (linked.length === 0) {
-    return "none";
+  const filed = lookup.filedProjectOfSession?.(lookup.canonicalSessionKey(id)) ?? null;
+  if ((linked.length > 0 && !linked.includes(app.scopeProjectId)) || (filed !== null && filed !== app.scopeProjectId)) {
+    return "other";
   }
-  return linked.includes(app.scopeProjectId) ? "own" : "other";
+  return linked.length > 0 || filed !== null ? "own" : "none";
 }
 
 /** A refusal, or how many things the request names that the fence placed in the app's project. */
