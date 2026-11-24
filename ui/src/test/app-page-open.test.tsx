@@ -90,6 +90,9 @@ const stillOnApp = () => {
 };
 
 beforeEach(() => {
+  // The person's hand is on the page (a click in the frame activates it); jsdom has no user activation of its own.
+  Object.defineProperty(navigator, "userActivation", { value: { isActive: true }, configurable: true });
+  vi.useFakeTimers({ toFake: ["Date"] });
   frame.port.onmessage = null;
   frame.port.postMessage.mockReset();
   gw.catalogue = {
@@ -108,14 +111,19 @@ beforeEach(() => {
       const row = params.sessionKey ? gw.catalogue[params.sessionKey] : undefined;
       return res({ session: row ? { sessionKey: params.sessionKey, ...row } : null });
     }
-    if (method === "job.get") return res({ job: params.jobId === "job_1" ? { id: "job_1" } : null });
+    if (method === "job.get") return res({ job: params.jobId === "job_1" || params.jobId === "job_b" ? { id: params.jobId } : null });
+    if (method === "project.links.list") return res({ links: [{ projectId: "proj-a", entityType: "job", entityId: "job_1" }] });
     return gw.answers[method] ?? res({ ok: true });
   });
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   window.localStorage.clear();
 });
+
+/** The opener takes one ask a second: the next ask in a test comes a second later. */
+const aSecondLater = () => vi.setSystemTime(Date.now() + 1000);
 
 describe("an app opened as a page", () => {
   it("mints its session in the project the person has selected, and tells the frame Arc's look before its status", async () => {
@@ -152,6 +160,7 @@ describe("an app asking its page to open something", () => {
     await waitFor(() => expect(callsOf("agents.list")).toHaveLength(1));
     await settle();
     stillOnApp();
+    aSecondLater();
     fromApp({ t: "open", kind: "agent", ref: "arc-coder" });
     expect(await screen.findByText("At /agents/arc-coder")).toBeInTheDocument();
   });
@@ -162,12 +171,33 @@ describe("an app asking its page to open something", () => {
     await waitFor(() => expect(callsOf("job.get")).toHaveLength(1));
     await settle();
     stillOnApp();
+    aSecondLater();
     fromApp({ t: "open", kind: "job", ref: "job_1" });
     expect(await screen.findByText("At /jobs/job_1")).toBeInTheDocument();
     expect(callsOf("job.get")).toEqual([
       ["job.get", { jobId: "job_404" }],
       ["job.get", { jobId: "job_1" }],
     ]);
+  });
+
+  it("stays on the app for a job another project holds, though job.get finds it", async () => {
+    await openApp();
+    fromApp({ t: "open", kind: "job", ref: "job_b" });
+    await waitFor(() => expect(callsOf("project.links.list")).toHaveLength(1));
+    await settle();
+    stillOnApp();
+    expect(callsOf("project.links.list")).toEqual([["project.links.list", { projectId: "proj-a", entityType: "job" }]]);
+  });
+
+  it("opens nothing, and checks nothing, while the person has no hand on the page", async () => {
+    Object.defineProperty(navigator, "userActivation", { value: { isActive: false }, configurable: true });
+    await openApp();
+    fromApp({ t: "open", kind: "chat", ref: "agent:main:main", draft: "The second logo." });
+    fromApp({ t: "open", kind: "agent", ref: "arc-coder" });
+    await settle();
+    expect(checks()).toEqual([]);
+    stillOnApp();
+    expect(readComposerDraft("agent:main:main")).toBeNull();
   });
 
   it("opens a chat with its draft written in the chat's composer draft, never sent", async () => {

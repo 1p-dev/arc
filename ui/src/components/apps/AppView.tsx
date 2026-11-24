@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { appFrameSrc } from "@/lib/app-routes";
 import { cn } from "@/lib/utils";
 import { AppFrame, type AppFrameFault } from "./AppFrame";
 import { useAppSession, type AppSessionOptions, type AppSessionState } from "./useAppSession";
+import type { AppProject } from "./useAppProject";
 
 /**
  * One of Arc's own apps in its sandboxed frame, with the notices around it: opening, an error, a session that ended
@@ -12,7 +13,8 @@ import { useAppSession, type AppSessionOptions, type AppSessionState } from "./u
  *
  * The frame's address is fixed when the app opens, from `initialQuery`: what the app later says it shows (`onView`) is
  * kept by the place and never put back on the frame, so the frame is never reloaded under the person's hand. A reload
- * of the place, or a pop-out, opens it from the kept view.
+ * of the place, or a pop-out, opens it from the kept view, and so does "Open the app again" after a fault or an end:
+ * the view the app last said it showed, not the one it first opened with.
  */
 
 const FAULT_WORDS: Record<AppFrameFault, string> = {
@@ -21,7 +23,7 @@ const FAULT_WORDS: Record<AppFrameFault, string> = {
   "second-ready": "The app asked to connect a second time, so it was closed.",
 };
 
-function Notice({ role, message, onReopen }: { role: "status" | "alert"; message: string; onReopen?: () => void }) {
+export function Notice({ role, message, onReopen }: { role: "status" | "alert"; message: string; onReopen?: () => void }) {
   return (
     <div role={role} className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm">
       <p className="max-w-sm text-muted-foreground">{message}</p>
@@ -42,12 +44,30 @@ export type AppViewProps = AppSessionOptions & {
   onState?: (state: AppSessionState) => void;
 };
 
+/** Shows the app once its project is known, says why when the host will not open it, and shows nothing while it is read. */
+export function AppInProject({ project, children }: { project: AppProject; children: (projectId: string) => ReactNode }) {
+  if (project.status === "ready") return <>{children(project.projectId)}</>;
+  return project.status === "refused" ? <Notice role="alert" message={project.message} /> : null;
+}
+
 export function AppView({ initialQuery, className, onState, ...options }: AppViewProps) {
-  const { state, reopen } = useAppSession(options);
+  const lastView = useRef<string | null>(null);
+  const { state, reopen: reopenSession } = useAppSession({
+    ...options,
+    onView: (viewed) => {
+      lastView.current = viewed;
+      options.onView?.(viewed);
+    },
+  });
   useEffect(() => {
     onState?.(state);
   }, [onState, state]);
-  const [query] = useState(initialQuery);
+  const [query, setQuery] = useState(initialQuery);
+  // Only a place with no frame showing (a notice) opens it again, so this never moves a frame that is on screen.
+  const reopen = () => {
+    if (lastView.current !== null) setQuery(lastView.current);
+    reopenSession();
+  };
   const [fault, setFault] = useState<{ instanceId: string; message: string } | null>(null);
   const faultMessage = state.status === "ready" && fault?.instanceId === state.session.instanceId ? fault.message : null;
 

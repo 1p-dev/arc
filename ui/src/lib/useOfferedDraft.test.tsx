@@ -52,13 +52,13 @@ describe("a draft offered to a composer", () => {
     expect([box.selectionStart, box.selectionEnd]).toEqual([6, 6]);
   });
 
-  it("joins what was offered once the person leaves the composer, in one go for several offers", () => {
+  it("joins what was offered once the person leaves the composer, in one go for several offers", async () => {
     const { box, written } = mount();
     box.focus();
     offer("One.");
     offer("Two.");
     expect(written).toEqual([]);
-    act(() => box.blur());
+    await act(async () => box.blur());
     expect(written).toEqual(["I was typing in the middle\n\nOne.\n\nTwo."]);
   });
 
@@ -68,21 +68,21 @@ describe("a draft offered to a composer", () => {
     expect(written).toEqual(["I was typing in the middle\n\nThe second logo."]);
   });
 
-  it("ignores text offered to another chat, focused or not", () => {
+  it("ignores text offered to another chat, focused or not", async () => {
     const { box, written } = mount();
     offer("Not yours.", "agent:main:other");
     box.focus();
     offer("Not yours either.", "agent:main:other");
-    act(() => box.blur());
+    await act(async () => box.blur());
     expect(written).toEqual([]);
   });
 
-  it("drops a waiting offer when the composer goes away, and joins nothing later", () => {
+  it("drops a waiting offer when the composer goes away, and joins nothing later", async () => {
     const { box, written, view } = mount();
     box.focus();
     offer("Waiting.");
     view.unmount();
-    act(() => box.blur());
+    await act(async () => box.blur());
     expect(written).toEqual([]);
   });
 });

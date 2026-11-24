@@ -33,7 +33,7 @@ vi.mock("@/gateway/hooks", async (importOriginal) => ({
   useGateway: () => gw,
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
-vi.mock("@/components/apps/useAppProject", () => ({ useAppProject: () => "proj-a" }));
+vi.mock("@/components/apps/useAppProject", () => ({ useAppProject: () => ({ status: "ready", projectId: "proj-a" }) }));
 vi.mock("next-themes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next-themes")>()),
   useTheme: () => ({ resolvedTheme: "dark" }),
@@ -102,6 +102,8 @@ const settle = async () => {
 let openWindow: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  // The person's hand is on the page (a click in the frame activates it); jsdom has no user activation of its own.
+  Object.defineProperty(navigator, "userActivation", { value: { isActive: true }, configurable: true });
   frame.port.onmessage = null;
   frame.port.postMessage.mockReset();
   gw.places = ["page", "panel", "window"];
@@ -169,7 +171,7 @@ describe("an app tab's body", () => {
     fromApp({ t: "view", query: "chat=agent:main:main&tab=organization" });
     fireEvent.click(popOutButton());
     expect(openWindow).toHaveBeenCalledTimes(1);
-    expect(openWindow.mock.calls[0][0]).toBe("/apps/window/arc/arc-live?chat=agent%3Amain%3Amain&tab=organization");
+    expect(openWindow.mock.calls[0][0]).toBe("/apps/window/arc/arc-live?chat=agent%3Amain%3Amain&tab=organization&Chat=agent%3Amain%3Amain");
     expect(openWindow.mock.calls[0][1]).toBe("_blank");
     // Not noopener: the window hands what the app asks to open back to this one.
     expect(String(openWindow.mock.calls[0][2])).not.toContain("noopener");
@@ -195,7 +197,7 @@ describe("an app tab's body", () => {
     const { panels } = openTab();
     await screen.findByTestId("app-frame");
     fromApp({ t: "popout" });
-    expect(openWindow.mock.calls.map((call) => call[0])).toEqual(["/apps/window/arc/arc-live?chat=agent%3Amain%3Amain"]);
+    expect(openWindow.mock.calls.map((call) => call[0])).toEqual(["/apps/window/arc/arc-live?chat=agent%3Amain%3Amain&Chat=agent%3Amain%3Amain"]);
     expect(panels.close.mock.calls).toEqual([["tab-app"]]);
   });
 

@@ -235,8 +235,10 @@ describe("the page's own word on an ask", () => {
     await expect(pageOpenCheck(async () => answer, "proj-a")({ kind: "agent", ref: "main" })).resolves.toBe(false);
   });
 
-  it("opens a job job.get finds, and refuses one it does not or one for another id", async () => {
-    const found = vi.fn(async (_method: string, params: Record<string, unknown>) => frame(true, { job: { id: params.jobId } }));
+  it("opens a job job.get finds in the app's project, and refuses one it does not or one for another id", async () => {
+    const found = vi.fn(async (method: string, params: Record<string, unknown>) =>
+      method === "job.get" ? frame(true, { job: { id: params.jobId } }) : frame(true, { links: [{ projectId: "proj-a", entityType: "job", entityId: "job_1" }] }),
+    );
     await expect(pageOpenCheck(found, "proj-a")({ kind: "job", ref: "job_1" })).resolves.toBe(true);
     expect(found).toHaveBeenCalledWith("job.get", { jobId: "job_1" });
     await expect(pageOpenCheck(async () => frame(true, { job: null }), "proj-a")({ kind: "job", ref: "job_1" })).resolves.toBe(false);
@@ -245,11 +247,17 @@ describe("the page's own word on an ask", () => {
   });
 });
 
+/** A person's hand on the page, one second apart for each ask: what the opener needs to take an ask at all. */
+function hand() {
+  let at = 0;
+  return { active: () => true, now: () => (at += 1000) };
+}
+
 describe("opening what an app asks for", () => {
   it("opens an ask the check allows", async () => {
     const open = vi.fn();
     const check = vi.fn(async () => true);
-    createAppOpener({ check, open })({ kind: "agent", ref: "main" });
+    createAppOpener({ check, open, ...hand() })({ kind: "agent", ref: "main" });
     await flush();
     expect(check.mock.calls).toEqual([[{ kind: "agent", ref: "main" }]]);
     expect(open.mock.calls).toEqual([[{ kind: "agent", ref: "main" }]]);
@@ -261,7 +269,7 @@ describe("opening what an app asks for", () => {
   ])("opens nothing when %s, and takes the next ask after", async (_why, first) => {
     const open = vi.fn();
     const check = vi.fn(first);
-    const opener = createAppOpener({ check, open });
+    const opener = createAppOpener({ check, open, ...hand() });
     opener({ kind: "chat", ref: "agent:main:main" });
     await flush();
     expect(open).not.toHaveBeenCalled();
@@ -275,7 +283,7 @@ describe("opening what an app asks for", () => {
     const open = vi.fn();
     let answer: (allowed: boolean) => void = () => {};
     const check = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
-    const opener = createAppOpener({ check, open });
+    const opener = createAppOpener({ check, open, ...hand() });
     opener({ kind: "chat", ref: "agent:main:first" });
     for (let i = 0; i < 100; i += 1) opener({ kind: "chat", ref: `agent:main:flood-${i}` });
     answer(true);

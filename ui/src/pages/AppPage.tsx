@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AppWindow } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
-import { AppView } from "@/components/apps/AppView";
+import { AppInProject, AppView } from "@/components/apps/AppView";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { useAppProject } from "@/components/apps/useAppProject";
 import type { AppSessionState } from "@/components/apps/useAppSession";
@@ -12,7 +12,8 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 /**
  * One of Arc's own apps as a page: `/apps/arc/<name>`, the app's title over its sandboxed frame. The page's own query
  * goes on to the app (`?chat=<sessionKey>` tells the live arc app which arc to show), and a new query is a new
- * session and a new frame. The app opens in the project of the chat it names, else the selected one.
+ * session and a new frame. The app opens in the project of the chat it names (a chat with no readable project opens
+ * none), else the selected one, settled once (`useAppProject`).
  */
 
 const APP_PAGE_ASSIST_DEF = defineAssist({
@@ -37,7 +38,7 @@ const APP_PAGE_ASSIST_DEF = defineAssist({
 
 function AppPageBody({ name, search }: { name: string; search: string }) {
   const navigate = useNavigate();
-  const projectId = useAppProject(new URLSearchParams(search).get("chat"));
+  const project = useAppProject(new URLSearchParams(search).get("chat"));
   const [app, setApp] = useState<{ title: string; description: string } | null>(null);
   const onState = useCallback((state: AppSessionState) => {
     if (state.status === "ready" || state.status === "ended") setApp(state.app);
@@ -49,17 +50,19 @@ function AppPageBody({ name, search }: { name: string; search: string }) {
         <PageHeader icon={AppWindow} title={app?.title ?? name} description={app?.description || undefined} />
       </div>
       <div className="min-h-0 flex-1 px-[var(--page-gutter)] pb-6">
-        {projectId ? (
-          <AppView
-            name={name}
-            place="page"
-            projectId={projectId}
-            initialQuery={search}
-            onOpen={(ask) => openInThisWindow(ask, navigate)}
-            onState={onState}
-            className="overflow-hidden rounded-lg"
-          />
-        ) : null}
+        <AppInProject project={project}>
+          {(projectId) => (
+            <AppView
+              name={name}
+              place="page"
+              projectId={projectId}
+              initialQuery={search}
+              onOpen={(ask) => openInThisWindow(ask, navigate)}
+              onState={onState}
+              className="overflow-hidden rounded-lg"
+            />
+          )}
+        </AppInProject>
       </div>
     </div>
   );

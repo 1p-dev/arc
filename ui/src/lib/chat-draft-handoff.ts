@@ -7,7 +7,8 @@ import { readComposerDraft, writeComposerDraft } from "./composer-drafts";
  * The text joins the chat's saved draft (`composer-drafts.ts`), after whatever the person had already written, so a
  * composer that mounts for the chat restores it, in this window or another. A composer already open for that chat is
  * told by an event on this window (`CHAT_DRAFT_OFFERED_EVENT`, carrying the offered text alone) and joins it to what
- * the person has typed there, saved or not.
+ * the person has typed there, saved or not, unless the person is typing in that composer at that moment: then it waits
+ * until they leave it (`useOfferedDraft.ts`), since nothing moves under their hands.
  */
 
 export const CHAT_DRAFT_OFFERED_EVENT = "player-one:chat-draft-offered";
@@ -15,11 +16,19 @@ export const CHAT_DRAFT_OFFERED_EVENT = "player-one:chat-draft-offered";
 /** The offered text alone; an open composer joins it to its own. */
 export type ChatDraftOffered = { sessionKey: string; text: string };
 
-/** The draft as it reads with `offered` after what was already there. */
+/** The most an offered text may take a draft to: past it nothing more is added, however it is offered. */
+export const DRAFT_APP_MAX_CHARS = 4000;
+
+/**
+ * The draft as it reads with `offered` after what was already there. A text already there as a paragraph of its own is
+ * not added again, wherever it stands, so two texts offered in turn leave one copy of each and a draft cannot be made
+ * to grow by asking again.
+ */
 export function joinedDraft(existing: string | null | undefined, offered: string): string {
   const before = existing?.trimEnd() ?? "";
   if (!before) return offered;
-  if (before.endsWith(offered)) return before;
+  if (before.split(/\n{2,}/).some((paragraph) => paragraph.trim() === offered.trim())) return before;
+  if (before.length >= DRAFT_APP_MAX_CHARS) return before;
   return `${before}\n\n${offered}`;
 }
 

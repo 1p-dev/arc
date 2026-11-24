@@ -9,6 +9,11 @@ import { appOpenPath, readAppOpen, type AppOpenAsk } from "./app-open";
  *   A chat's `draft` joins the chat's composer draft first (`chat-draft-handoff.ts`), for the person to send.
  * - In a window of its own, the ask goes to the Arc window that opened it, which takes it as its own (focused, and
  *   checked again by shape), or, when there is none (a bookmark, or that window closed), to a new tab of Arc.
+ *
+ * What a window can do without the person's hand is what the opener has already settled (`createAppOpener`): an ask
+ * reaches here only while the page has user activation, asked again when its check answers, so `window.open` below
+ * runs only inside the activation that lets it, never after a slow check has let it lapse. `opener.focus()` is a
+ * request the browser may ignore for another window; the main window takes the ask by its message either way.
  */
 
 /** The message an app's window posts to the Arc window that opened it. Same origin only, both ways. */

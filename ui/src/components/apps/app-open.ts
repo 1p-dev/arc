@@ -16,7 +16,11 @@ import type { UiRequest } from "./app-session";
  * - `draft` is plain text of at most `APP_OPEN_DRAFT_MAX_CHARS`, for a chat only: it prefills the composer and is never
  *   sent by itself. The person reads it and presses send (hard-to-undo answers, the plan's "Answer buttons").
  * - The page's OWN connection is asked, never the app's: the chat catalogue (`session_index.get`, out of the Trash
- *   and in the app's project) for a chat or session, the agents list for an agent, `job.get` for a job.
+ *   and in the app's project) for a chat or session, the agents list for an agent, and for a job `job.get` and the
+ *   project's own links (`project.links.list`: `job.get` carries no project, and the runtime's fence reads the same
+ *   link). An agent is the person's own roster, not project data, and the runtime has no per-agent fence for an app.
+ * - Only the person's hand opens anything: an ask is taken only while the page has user activation (a click or key in
+ *   the frame counts, since activation reaches the page that holds it), and at most one a second (`createAppOpener`).
  */
 
 export const APP_OPEN_KEY_MAX_CHARS = 512;
@@ -31,6 +35,9 @@ const KEY_SEGMENT = /^[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*$/;
 /** An agent id as the runtime normalises one (`routing/session-key.ts`). */
 const AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const JOB_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+/** Ids that are another route's name: `/agents/all` is the site-wide instructions, `/jobs/view` the jobs views. */
+const RESERVED_AGENT_IDS: ReadonlySet<string> = new Set(["all"]);
+const RESERVED_JOB_IDS: ReadonlySet<string> = new Set(["view"]);
 // C0 controls but tab and line feed, DEL and the bidirectional overrides: a draft is text the person reads before sending.
 // eslint-disable-next-line no-control-regex
 const DRAFT_REFUSED = /[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/;
@@ -45,8 +52,8 @@ function readSessionKey(ref: string): string | null {
 
 function readRef(kind: AppOpenKind, ref: string): string | null {
   if (kind === "chat" || kind === "session") return readSessionKey(ref);
-  if (kind === "agent") return AGENT_ID.test(ref) ? ref : null;
-  return JOB_ID.test(ref) ? ref : null;
+  if (kind === "agent") return AGENT_ID.test(ref) && !RESERVED_AGENT_IDS.has(ref.toLowerCase()) ? ref : null;
+  return JOB_ID.test(ref) && !RESERVED_JOB_IDS.has(ref.toLowerCase()) ? ref : null;
 }
 
 /** What an open message asks for, or null when it is not one this page will consider. */
@@ -82,7 +89,7 @@ export type AppOpenCheck = (ask: AppOpenAsk) => Promise<boolean>;
 /**
  * The checks on the page's own connection. A chat or session must be the catalogue's row for exactly that key, out of
  * the Trash and in `projectId`, the project the app was opened in; an agent must be on the agents list; a job must be
- * there for `job.get`. A row for any other key than the one asked is no answer.
+ * there for `job.get` and linked to `projectId`. A row for any other key than the one asked is no answer.
  */
 export function pageOpenCheck(uiRequest: UiRequest, projectId: string): AppOpenCheck {
   return async (ask) => {
@@ -100,25 +107,55 @@ export function pageOpenCheck(uiRequest: UiRequest, projectId: string): AppOpenC
     }
     const res = await uiRequest("job.get", { jobId: ask.ref });
     const job = res.ok ? (res.payload as { job?: unknown } | undefined)?.job : null;
-    return Boolean(job) && (job as { id?: unknown }).id === ask.ref;
+    if (!job || (job as { id?: unknown }).id !== ask.ref) return false;
+    // A job's project is a link, not a field of the job: the project's own list of jobs must hold it.
+    const linked = await uiRequest("project.links.list", { projectId, entityType: "job" });
+    const links = linked.ok ? (linked.payload as { links?: unknown } | undefined)?.links : null;
+    return Array.isArray(links) && links.some((link) => (link as { entityId?: unknown } | null)?.entityId === ask.ref);
   };
 }
 
+/** One ask a second, however fast the check answers: an app cannot walk the person's main pane about. */
+export const APP_OPEN_MIN_GAP_MS = 1000;
+
 /**
- * Opens what an app asks for when the check allows it, one ask at a time: an app asking again while the first is
- * checked is ignored, so it cannot queue up places to send the person. A refusal and a check that gave no answer look
- * the same to the app: nothing happens.
+ * Whether the page has user activation now. The person's click or key in the app's frame activates this page too (user
+ * activation reaches every ancestor of the frame it happened in), and it lapses after a few seconds. A browser with no
+ * `navigator.userActivation` has none to give, so nothing opens there: it fails closed.
  */
-export function createAppOpener(deps: { check: AppOpenCheck; open: (ask: AppOpenAsk) => void }): (ask: AppOpenAsk) => void {
+export function pageHasUserActivation(): boolean {
+  return typeof navigator !== "undefined" && (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
+}
+
+export type AppOpenerDeps = {
+  check: AppOpenCheck;
+  open: (ask: AppOpenAsk) => void;
+  /** Whether the person has a hand on the page now; the page's own user activation by default. */
+  active?: () => boolean;
+  now?: () => number;
+};
+
+/**
+ * Opens what an app asks for when the person has a hand on the page and the check allows it, one ask at a time and at
+ * most one a second: an app asking again while the first is checked, or too soon after, is ignored, so it cannot queue
+ * up places to send the person or move the main pane under their hands. Activation is asked when the ask arrives and
+ * again when the check answers (a check that outlasts it opens nothing, as a window would be blocked anyway). A refusal
+ * and a check that gave no answer look the same to the app: nothing happens.
+ */
+export function createAppOpener(deps: AppOpenerDeps): (ask: AppOpenAsk) => void {
+  const active = deps.active ?? pageHasUserActivation;
+  const now = deps.now ?? Date.now;
   let busy = false;
+  let lastTaken = Number.NEGATIVE_INFINITY;
   return (ask) => {
-    if (busy) return;
+    if (busy || !active() || now() - lastTaken < APP_OPEN_MIN_GAP_MS) return;
     busy = true;
+    lastTaken = now();
     deps
       .check(ask)
       .then(
         (allowed) => {
-          if (allowed) deps.open(ask);
+          if (allowed && active()) deps.open(ask);
         },
         () => undefined,
       )
