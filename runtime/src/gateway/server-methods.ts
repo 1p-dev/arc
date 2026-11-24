@@ -5,7 +5,15 @@ import { skillsRpcHandlers } from "../agents/skills/rpc.js";
 import { agentUsageHandlers } from "../agents/usage/rpc.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { createAppSessionHandlers } from "../apps/app-session-rpc.js";
-import { appConnectionOf, appMethodRefusal, appParamsRefusal, appProjectScope } from "../apps/permissions/index.js";
+import {
+  appCallProject,
+  appConnectionOf,
+  appMethodRefusal,
+  appParamsRefusal,
+  appProjectScope,
+} from "../apps/permissions/index.js";
+import { filteringRespond } from "./app-result-filters.js";
+import { projectScopeOf } from "./method-project-scope.js";
 import { createAppsHandlers } from "../apps/rpc.js";
 import { getAppsService } from "../apps/service.js";
 import { createArcLiveHandlers } from "../arc-live/rpc.js";
@@ -332,26 +340,38 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
 export async function handleGatewayRequest(
   opts: GatewayRequestOptions & { extraHandlers?: GatewayRequestHandlers },
 ): Promise<void> {
-  const { respond, client, isWebchatConnect, context } = opts;
+  const { respond: respondRaw, client, isWebchatConnect, context } = opts;
   const authError = authorizeGatewayMethod(opts.req.method, client);
   if (authError) {
-    respond(false, undefined, authError);
+    respondRaw(false, undefined, authError);
     return;
   }
   // What an Arc app may not send to a method it may call, by parameter, asked once here so that no handler carries
   // its own app check (`apps/permissions/`). Each method keeps the answer it gave: a payload or a request error.
   const appRefusal = appParamsRefusal(opts.req.method, opts.req.params, client);
   if (appRefusal) {
-    respond(false, appRefusal.payload, appRefusal.error);
+    respondRaw(false, appRefusal.payload, appRefusal.error);
     return;
   }
   // Project scope: an app reaches its own project only, and a read that would cover every project is pinned to it,
   // so from here on the request is the one with the project put in (`apps/permissions/project-fence.ts`).
-  const appScope = appProjectScope(opts.req.method, opts.req.params, client, appProjectLookup);
+  const call = { project: opts.req.project };
+  const appScope = appProjectScope(opts.req.method, opts.req.params, client, appProjectLookup, call);
   if (!appScope.ok) {
-    respond(false, undefined, appScope.error);
+    respondRaw(false, undefined, appScope.error);
     return;
   }
+  // The call held, the connection's current project follows it (events follow that), and a method that returns the
+  // rows of a team or an arc is answered with the call's project's rows only (`app-result-filters.ts`).
+  const appMark = appConnectionOf(client);
+  const callProject = appMark ? appCallProject(appMark, call) : undefined;
+  if (appMark && callProject) {
+    appMark.currentProjectId = callProject;
+  }
+  const declared = appMark ? projectScopeOf(opts.req.method) : undefined;
+  const rowsFilter = declared?.scope === "project" ? declared.rows : undefined;
+  const respond =
+    rowsFilter && callProject ? filteringRespond(rowsFilter, respondRaw, callProject, appProjectLookup) : respondRaw;
   const req = appScope.params ? { ...opts.req, params: appScope.params } : opts.req;
   if (CONTROL_PLANE_WRITE_METHODS.has(req.method)) {
     const budget = consumeControlPlaneWriteBudget({ client });

@@ -178,6 +178,10 @@ export const INSTANCE_WIDE_METHODS: ReadonlySet<string> = new Set([
 
 /** Families that are wholly instance-wide, by prefix. */
 export const INSTANCE_WIDE_FAMILIES: readonly string[] = [
+  // Admin-scoped by prefix (`ADMIN_METHOD_PREFIXES`), so the scope table never lists them.
+  "permission.",
+  "update.",
+  "wizard.",
   "a2a.",
   "agent.",
   "agent-tags.",

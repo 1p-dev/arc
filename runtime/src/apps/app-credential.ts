@@ -45,8 +45,14 @@ export type AppConnectionMark = {
   source: AppRef["source"];
   name: string;
   projectId?: string;
-  /** The project the app reaches, and no other (`AppCredentialRecord.scopeProjectId`). */
+  /** The project the app was opened in (`AppCredentialRecord.scopeProjectId`): the one its calls are held to until a call says otherwise. */
   scopeProjectId: string;
+  /**
+   * The project this connection last held: the one the app's host stamped on its latest call (`apps/permissions/`).
+   * Events follow it. Absent until a call carries one. Never set by the app, whose frames reach the gateway only
+   * through its host page.
+   */
+  currentProjectId?: string;
   credential: string;
 };
 

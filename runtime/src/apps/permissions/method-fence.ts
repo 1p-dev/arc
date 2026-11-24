@@ -1,9 +1,9 @@
 /**
  * What an Arc app's connection may not call, whatever its scopes say. An app reaches the gateway as the person who
- * opened it (decision 1 of 21 Nov 2026: no method allow-list), so this is a short list of what only the person's own
- * hand does, and of what has no project scope (`unscoped-methods.ts`). Everything else is let through only by the
- * project fence (`project-fence.ts`): what the call names must be the app's own project's (the PR 195 review, P1;
- * D-eb4868af24c2: an app in project B never reaches project A).
+ * opened it (decision 1 of 21 Nov 2026: no method allow-list), bound to the project each call carries, so there is no
+ * list of what it may call. The method registry says what each method is (`gateway/method-project-scope.ts`): an
+ * instance-wide method, or one that declares no project scope, refuses an app token, and the project fence holds the
+ * rest to the call's project (`project-fence.ts`). Beside that, a short list of what only the person's own hand does:
  *
  * - The credential must still be live on every call, as a local runtime capability is: a revoked, expired or
  *   removed app's socket answers nothing even before it is closed.
@@ -24,12 +24,12 @@
  *   method would reach an app unreviewed (`voicecall.initiate` spends money). An app is deny-by-default for them.
  */
 
+import { isProjectScopedMethod } from "../../gateway/method-project-scope.js";
 import { isApprovalMethod, isGatewayMethodClassified, isPairingMethod } from "../../gateway/method-scopes.js";
 import { ErrorCodes, errorShape } from "../../gateway/protocol/schema/error-codes.js";
 import type { ErrorShape } from "../../gateway/protocol/schema/types.js";
 import type { AppConnectionMark, AppCredentialStore } from "../app-credential.js";
 import { appHoldsFullAccess } from "./access.js";
-import { APP_UNSCOPED_METHODS, APP_UNSCOPED_PREFIXES } from "./unscoped-methods.js";
 
 /** Methods only the person's own connection calls. The approvals and pairing groups are refused by group. */
 export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
@@ -74,8 +74,7 @@ export function appMethodRefusal(
   const consentGroup = !appHoldsFullAccess(app) && (isApprovalMethod(method) || isPairingMethod(method));
   if (
     !isGatewayMethodClassified(method) ||
-    APP_UNSCOPED_METHODS.has(method) ||
-    APP_UNSCOPED_PREFIXES.some((prefix) => method.startsWith(prefix)) ||
+    !isProjectScopedMethod(method) ||
     consentGroup ||
     APP_REFUSED_METHODS.has(method) ||
     APP_REFUSED_PREFIXES.some((prefix) => method.startsWith(prefix))

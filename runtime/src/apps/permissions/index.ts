@@ -11,9 +11,8 @@
  *   layer 1. Layer 3's full-access permission is read there and nowhere else: it will turn on the owner's turns, admin
  *   and the approvals and pairing groups together. `APP_ACT_METHODS` names the methods that start agent work, which
  *   layer 3's access levels gate; in layer 1 every app holds act.
- * - `method-fence.ts`: the methods an app is refused whatever its scopes, and its credential live on every call.
- * - `unscoped-methods.ts`: the short list of methods with no project scope, which an app is refused outright. There is
- *   no allow-list: every other method goes through the project fence (the PR 195 review, P1).
+ * - `method-fence.ts`: the methods an app is refused whatever its scopes, the methods the registry declares instance-wide
+ *   or not at all (`gateway/method-project-scope.ts`), and its credential live on every call. There is no allow-list.
  * - `param-rules.ts`: the parameters an app is refused on a method it may call, as a table (`APP_REFUSED_PARAMS`).
  * - `event-fence.ts`: the broadcast events an app hears.
  * - `project-fence.ts`: project scope (decision D-eb4868af24c2, 23 Nov 2026). Whatever method it calls, every session,
@@ -36,6 +35,7 @@
  * - `gateway/server-methods/chat.ts`: `appSenderFields`, for the owner resolver's connection and the message context.
  * - `gateway/server-methods/agent.ts`: `appSenderFields(...).ownerConnection`, for the owner resolver, and `textMayCommand` with `appProvenanceMayCommand`, so an app's text, sent now or queued, is never a command.
  * - `apps/app-credential.ts`: mints every credential with `APP_CREDENTIAL_SCOPES`.
+ * - `apps/app-session-rpc.ts`: `appConnectionOf`, for `apps.session.context`, the no-op an app's host sends on a project switch.
  * - `gateway/app-connections.ts`: `appConnectionOf`, to close an ended credential's sockets.
  * - `gateway/server-methods/onboard-copilot-sign-in.ts`: `appCallerKey`, so an app's "Sign in with GitHub" is its
  *   own starter: it holds its own cap of pending sign-ins and reads only its own, never the operator's or an agent's
@@ -79,13 +79,14 @@ export {
   type AppRefusal,
   type AppRefusedParam,
 } from "./param-rules.js";
-export { APP_UNSCOPED_METHODS, APP_UNSCOPED_PREFIXES } from "./unscoped-methods.js";
 export {
   APP_OUTSIDE_PROJECT_CODE,
   APP_PROJECT_PINS,
+  appCallProject,
   appHearsPayload,
   appProjectScope,
   appSessionInProject,
+  type AppCall,
   type AppProjectLookup,
   type AppProjectScope,
 } from "./project-fence.js";

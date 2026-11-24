@@ -23,6 +23,7 @@
 
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { isOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
+import { appConnectionOf } from "./permissions/index.js";
 import type { GatewayRequestHandlers, RespondFn } from "../gateway/server-methods/types.js";
 import { getAppCredentialStore, type AppCredentialStore } from "./app-credential.js";
 import { APP_SESSION_MINTED_EVT, APPS_METHOD_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "./apps-log.js";
@@ -33,6 +34,8 @@ import { appRefKey, type AppEntry, type AppRef } from "./types.js";
 export const APPS_SESSION_MINT_METHOD = "apps.session.mint";
 export const APPS_SESSION_RENEW_METHOD = "apps.session.renew";
 export const APPS_SESSION_METHODS = [APPS_SESSION_MINT_METHOD, APPS_SESSION_RENEW_METHOD] as const;
+/** A no-op over an app's own connection: see its handler below. */
+export const APPS_SESSION_CONTEXT_METHOD = "apps.session.context";
 
 /** The frame's address for an instance: the file route serves the app's files under it (`app-serve.ts`). */
 export function appFrameSrc(instanceId: string): string {
@@ -185,6 +188,13 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
       } catch (error) {
         fault(respond, log, APPS_SESSION_RENEW_METHOD, error);
       }
+    },
+    // The app's host sends this when the person switches project, so the project it stamps on every call reaches the
+    // gateway even while the app is quiet, and the connection's events follow it (`permissions/project-fence.ts`). The
+    // gate has already held the call and set the connection's project; this answers the project it holds.
+    [APPS_SESSION_CONTEXT_METHOD]: ({ respond, client }) => {
+      const app = appConnectionOf(client);
+      respond(true, { ok: true, projectId: app ? (app.currentProjectId ?? app.scopeProjectId) : null });
     },
   };
 }

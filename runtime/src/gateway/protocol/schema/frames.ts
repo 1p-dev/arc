@@ -160,6 +160,11 @@ export const RequestFrameSchema = Type.Object(
     id: NonEmptyString,
     method: NonEmptyString,
     params: Type.Optional(Type.Unknown()),
+    /**
+     * The project an app's host holds, stamped on each call it relays over the app's own connection (the host page
+     * sets it, never the app): the gateway holds the call to it. Read for an app's connection only.
+     */
+    project: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );
