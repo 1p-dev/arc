@@ -151,6 +151,9 @@ export function TeamChatRunsProvider({
   return <TeamChatRunsContext.Provider value={value}>{children}</TeamChatRunsContext.Provider>;
 }
 
+/** What a message between agents does as its turn opens: a quick fade, off under `prefers-reduced-motion`. */
+const REVEAL_CLASS = "animate-in fade-in-0 duration-200 motion-reduce:animate-none";
+
 /** One thread row, drawn as the layout says: its turn's line before it, the row itself, or nothing. */
 export function TeamChatFold({ children }: { children: ReactNode }) {
   const message = useMessage();
@@ -158,7 +161,8 @@ export function TeamChatFold({ children }: { children: ReactNode }) {
   const view = useThreadRowView(message.id);
   const body = view.draw === "row" ? children : null;
   const tally = view.line;
-  if (!tally) return <>{body}</>;
+  // A message that draws because its turn was opened fades in, with the line's own body when there is one.
+  if (!tally) return view.reveal && body ? <div className={REVEAL_CLASS}>{body}</div> : <>{body}</>;
   const onToggle = () => toggle(tally.turnId);
   return (
     <>
@@ -169,7 +173,7 @@ export function TeamChatFold({ children }: { children: ReactNode }) {
           <TeamChatRunLine tally={tally} open={tally.open} onToggle={onToggle} />
         )}
       </MessagePrimitive.Root>
-      {tally.open ? <div className="animate-in fade-in-0 duration-200 motion-reduce:animate-none">{body}</div> : null}
+      {tally.open ? <div className={REVEAL_CLASS}>{body}</div> : null}
     </>
   );
 }

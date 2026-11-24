@@ -184,6 +184,13 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
     expect(opened.get("a2")?.chip).toMatchObject({ count: 3, open: true });
   });
 
+  it("marks each message of an opened turn to fade in, and nothing else, so it is added as a change that can be followed", () => {
+    const closed = buildThreadLayout(EXCHANGE, ctx(mode)).plans;
+    expect([...closed.values()].filter((plan) => plan.reveal)).toEqual([]);
+    const opened = buildThreadLayout(EXCHANGE, ctx(mode, { open: new Set(["s0"]) })).plans;
+    expect([...opened.entries()].filter(([, plan]) => plan.reveal).map(([id]) => id).sort()).toEqual(["t1", "t2", "t3"]);
+  });
+
   it("counts a turn's messages once, however many replies with only steps sit between them", () => {
     // Three cards, three steps-only replies between them: one tally of 3 and not three tallies of 1.
     const chips = [...buildThreadLayout(EXCHANGE, ctx(mode)).plans.values()].filter((plan) => plan.chip);

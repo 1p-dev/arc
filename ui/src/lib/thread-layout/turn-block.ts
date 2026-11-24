@@ -95,7 +95,7 @@ export function drawTurn(
       };
     } else {
       // A message between agents, or a row drawn as nothing, sits behind the tally while the turn is closed.
-      plan = { draw: team && !open ? "none" : "row", footer: "none" };
+      plan = { draw: team && !open ? "none" : "row", footer: "none", ...(team && open ? { reveal: true as const } : {}) };
       if (team && !chipRowId && row.id === team.lineRowId) plan = { ...plan, line: team };
     }
     plans.set(row.id, plan);

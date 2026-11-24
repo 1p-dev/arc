@@ -109,6 +109,8 @@ export type RowPlan = {
   line?: TeamTally;
   /** The name over this row: left out (`false`) where it is plain who speaks. Absent: shown. */
   showName?: false;
+  /** A message between agents drawn because its turn is open: it fades in as it is added, so the change can be followed. */
+  reveal?: true;
 };
 
 export type ThreadLayout = {

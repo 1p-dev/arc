@@ -415,6 +415,19 @@ describe("the chip", () => {
     expect(chip.parentElement).toHaveClass("absolute", "-left-11", "w-8");
   });
 
+  it("opens the turn's messages with a fade, each one, and the reply rows around them draw as they were", async () => {
+    h.mode = "compact";
+    await act(async () => {
+      renderChat();
+    });
+    const chip = await screen.findByRole("button", { name: /team messages/ });
+    const fadeOf = (id: string) => screen.getByTestId(`row-${id}`).parentElement;
+    fireEvent.click(chip);
+    for (const id of ["t1", "t2", "t3"]) expect(fadeOf(id)).toHaveClass("animate-in", "fade-in-0", "motion-reduce:animate-none");
+    // The operator's words and the agent's replies are not part of the change.
+    for (const id of ["u1", "a1", "a2"]) expect(fadeOf(id)).not.toHaveClass("animate-in");
+  });
+
   it("is muted in hide, and the same size", async () => {
     h.mode = "hide";
     await act(async () => {
