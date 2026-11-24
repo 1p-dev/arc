@@ -1045,6 +1045,24 @@ describe("/acp command", () => {
       },
     );
 
+    // The words are pinned here, not imported: a refusal must say in plain words how to fix it (trust manager, #207).
+    it.each(SESSION_ACTIONS)(
+      "says first how to fix a refused /acp %s: send it from the dashboard",
+      async (action, body) => {
+        mockHarnessTarget();
+        const contact = await handleAcpCommand(createAllowlistedContactParams(body), true);
+        const operatorParams = createAllowlistedContactParams(body);
+        operatorParams.command.senderIsOwner = true;
+        const operator = await handleAcpCommand(operatorParams, true);
+        for (const result of [contact, operator]) {
+          expect(result?.reply?.text).toBe(
+            "/acp session commands work from the dashboard: open it, sign in as the operator and send the command there." +
+              ` /acp ${action} acts on a coding harness, so it requires operator.admin, which no messaging channel carries.`,
+          );
+        }
+      },
+    );
+
     it.each(SESSION_ACTIONS)(
       "refuses the operator's /acp %s to a harness whose session a contact started",
       async (_action, body) => {

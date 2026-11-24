@@ -35,6 +35,10 @@ export const ACP_SESSION_ACTIONS: ReadonlySet<AcpAction> = new Set<AcpAction>([
   "reset-options",
 ]);
 
+/** How to fix a refusal, said first in it so a sender on any other channel knows where to go. */
+const ACP_SESSION_FIX =
+  "/acp session commands work from the dashboard: open it, sign in as the operator and send the command there.";
+
 /** The refusal for a sender without operator.admin, or null when the action may go on to resolve its session. */
 export function acpSessionActionScopeBlock(
   params: HandleCommandsParams,
@@ -43,7 +47,7 @@ export function acpSessionActionScopeBlock(
   return requireGatewayClientScope(params, {
     label: `/acp ${action}`,
     allowedScopes: ["operator.admin"],
-    missingText: `/acp ${action} acts on a coding harness, so it requires operator.admin. Send it from the dashboard, signed in as the operator; it is refused on every other channel.`,
+    missingText: `${ACP_SESSION_FIX} /acp ${action} acts on a coding harness, so it requires operator.admin, which no messaging channel carries.`,
   });
 }
 
