@@ -1592,13 +1592,15 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       });
     });
 
-    it("keeps no move for a rotation on a failure that is not a limit", async () => {
+    it("keeps no move, and asks the placer nothing, for a rotation on a failure that is not a limit", async () => {
+      moverSpies.placeMovingSession.mockClear();
       await runAutoPinnedRotationCase({
         errorMessage: "403 terminated",
         sessionKey: "agent:test:not-a-limit",
         runId: "run:not-a-limit",
       });
       expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]?.accountMovedFrom).toBeUndefined();
+      expect(moverSpies.placeMovingSession).not.toHaveBeenCalled();
     });
 
     it("asks the placer where to go when the run leaves its account", async () => {

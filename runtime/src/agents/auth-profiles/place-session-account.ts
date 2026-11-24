@@ -141,6 +141,8 @@ export function placeAmong(params: {
   mayUseReserved?: boolean;
   now: number;
   deps: SessionPlacementDeps;
+  /** Count the pick as a placement (default). False: the caller records it only if the session really goes there. */
+  record?: boolean;
 }): Placement {
   const { cfg, store, provider, now, deps } = params;
   const candidates = params.among.map((profileId) => candidateOf({ store, provider, profileId, now, deps }));
@@ -154,7 +156,7 @@ export function placeAmong(params: {
     candidates,
     ...(reserved ? { reserve: { profileId: reserved, mayUse: params.mayUseReserved === true } } : {}),
   });
-  if (placement.profileId) {
+  if (placement.profileId && params.record !== false) {
     deps.recent.record(placement.profileId, now);
   }
   return placement;

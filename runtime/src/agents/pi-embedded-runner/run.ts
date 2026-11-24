@@ -794,6 +794,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // Accounts this run saw a genuine limit on: the move off one is kept even before its usage cooldown is
             // written (T-b9d12684d84c).
             const limitedProfiles = new Set<string>();
+            const movesAtLimit = (profileId: string): boolean =>
+              limitedProfiles.has(profileId) || isProfileInUsageCooldown(authStore, profileId);
             // #732: an account that refused THIS model inside the memo window
             // starts the run already passed over, so a pinned chat stops
             // knocking on the same door every turn. When every account has
@@ -1323,9 +1325,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   exclude: triedProfiles,
                   allowCooldownProbe: cooldownProbeAvailable,
                   routableFor: "chat",
-                  // A session leaving its account goes where the placer says, not to the first free account.
+                  // A session leaving its account at a real limit goes where the placer says, not to the first
+                  // free account; any other pass-over (a model the account refuses, a transient error, a run that
+                  // only compacts and would refuse the move) takes the order's next, as before, and counts no
+                  // placement.
                   chooseMove: (available) =>
-                    placeMovingSession({ cfg: params.config, store: authStore, provider, among: available }),
+                    preferredProfileId && !params.compactOnly && movesAtLimit(preferredProfileId)
+                      ? placeMovingSession({ cfg: params.config, store: authStore, provider, among: available })
+                      : undefined,
                 });
                 announceTerminalExclusions(sel.order);
                 if (sel.profileId === undefined) {

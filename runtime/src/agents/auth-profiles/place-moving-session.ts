@@ -80,11 +80,13 @@ export function moveColdSessionAccount(params: {
     mayUseReserved: entry.role === "manager",
     now,
     deps,
+    record: false,
   });
   const next = placement.profileId;
   if (!next || placement.allPastStop || store.profiles[next]?.provider !== provider) {
     return undefined;
   }
+  deps.recent.record(next, now);
   entry.authProfileOverride = next;
   entry.authProfileOverrideSource = "auto";
   entry.authProfileOverrideCompactionCount = entry.compactionCount ?? 0;

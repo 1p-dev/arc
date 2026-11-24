@@ -284,6 +284,30 @@ describe("a quiet session's free move", () => {
     ).toBeUndefined();
   });
 
+  it("counts a placement only when the session really moves", () => {
+    const recent = new RecentPlacements();
+    const allFull = { [FULL]: 92, "anthropic:d2": 95, "anthropic:d4": 91, "anthropic:d1": 93 };
+    moveColdSessionAccount({
+      entry: entry(),
+      store: store(),
+      provider: "anthropic",
+      cacheColdAt: cold,
+      now: NOW,
+      deps: deps(allFull, recent),
+    });
+    expect(IDS.map((id) => recent.count(id, NOW))).toEqual([0, 0, 0, 0]);
+
+    moveColdSessionAccount({
+      entry: entry(),
+      store: store(),
+      provider: "anthropic",
+      cacheColdAt: cold,
+      now: NOW,
+      deps: deps(pastStop, recent),
+    });
+    expect(recent.count("anthropic:d4", NOW)).toBe(1);
+  });
+
   it("never moves onto a cooled account", () => {
     const auth = store({ usageStats: { "anthropic:d4": { usageCooldownUntil: NOW + HOUR } } });
     expect(
