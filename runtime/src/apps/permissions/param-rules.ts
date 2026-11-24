@@ -38,6 +38,30 @@ const CHAT_APPEND_ANSWER: AppRefusalAnswer = {
   message: "An app adds the person's own message to an ordinary chat, and nothing else.",
 };
 
+/**
+ * Every field of `agent` that says where its reply goes or whether it leaves the chat (`agent.ts`, the delivery
+ * plan): `replyTo` is read before `to`, the route comes from `replyChannel` or `channel` and `replyAccountId` or
+ * `accountId`, and `deliver` turns it on. The PR 195 delta review found `replyTo` open beside the refused `to`, which
+ * let an app make the person's agent reply to any outside recipient, so an app sets none of them.
+ */
+const DELIVERY_FIELDS = [
+  "to",
+  "replyTo",
+  "channel",
+  "replyChannel",
+  "accountId",
+  "replyAccountId",
+  "threadId",
+  "groupId",
+  "groupChannel",
+  "groupSpace",
+  "deliver",
+  "bestEffortDeliver",
+] as const;
+const DELIVERY_REFUSED: Record<(typeof DELIVERY_FIELDS)[number], "any"> = Object.fromEntries(
+  DELIVERY_FIELDS.map((name) => [name, "any" as const]),
+) as Record<(typeof DELIVERY_FIELDS)[number], "any">;
+
 export const APP_REFUSED_PARAMS: Readonly<Record<string, AppParamRule>> = {
   // The agent's words, the turn's system prompt and its session's overrides.
   "chat.appendMessage": {
@@ -45,14 +69,20 @@ export const APP_REFUSED_PARAMS: Readonly<Record<string, AppParamRule>> = {
     answer: CHAT_APPEND_ANSWER,
   },
   // The same two, as `chat.appendMessage` refuses them. And the two other ways to name where the turn runs: a session
-  // id, which is no session key the project fence can place, and a delivery target, which reaches outside the chat.
-  // The session must be named by key (`project-fence.ts`).
+  // id, which is no session key the project fence can place, and every delivery field (`DELIVERY_FIELDS`). The
+  // session must be named by key (`project-fence.ts`).
   agent: {
-    refused: { extraSystemPrompt: "any", sessionOverrides: "any", sessionId: "any", to: "any" },
+    refused: { extraSystemPrompt: "any", sessionOverrides: "any", sessionId: "any", ...DELIVERY_REFUSED },
     answer: {
       in: "error",
-      message: "an app sends a message to a session it names by key, never a system prompt, session overrides, a session id or a delivery target",
+      message:
+        "an app sends a message to a session it names by key, never a system prompt, session overrides, a session id or a delivery field",
     },
+  },
+  // `deliver` is the only delivery field `chat.send` takes: it sends the reply out of the chat by the session's own route.
+  "chat.send": {
+    refused: { deliver: "any" },
+    answer: { in: "error", message: "an app's message stays in its chat: an app sets no delivery field" },
   },
   // An app tab is opened by the person or their agent; an app opening another app (or itself again) would mint a
   // session the person never asked for.
