@@ -130,8 +130,9 @@ async function repositoryLinked(access: "use" | "update", linkedToCaller = true)
   return { project, memory };
 }
 
-async function save(projectId: string, params: Record<string, unknown>, agentId: string | undefined = "main") {
-  const tool = createSaveMemoryTool(undefined, { agentId, projectId, sessionId: "s-1" });
+/** `agentId: null` makes the call with no agent identity. */
+async function save(projectId: string, params: Record<string, unknown>, agentId: string | null = "main") {
+  const tool = createSaveMemoryTool(undefined, { agentId: agentId ?? undefined, projectId, sessionId: "s-1" });
   return tool.execute("call-1", params);
 }
 
@@ -193,7 +194,7 @@ describe("save_memory and a repository space it may not write", () => {
 
   it("says a call with no agent identity has none, not that it is in a sandbox", async () => {
     const { project, memory } = await repositoryLinked("update");
-    const refusal = (await save(project.id, { target_slug: memory.ref }, undefined)) as Refusal;
+    const refusal = (await save(project.id, { target_slug: memory.ref }, null)) as Refusal;
     expect(refusal.error).toBe("system_not_found");
     expect(refusal.message).toMatch(/no agent identity/);
     expect(refusal.message).not.toMatch(/sandbox/);
