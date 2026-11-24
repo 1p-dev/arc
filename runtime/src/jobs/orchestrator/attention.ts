@@ -6,6 +6,7 @@
 // writes an attention field on a given tick.
 
 import { randomUUID } from "crypto";
+import { jobNoticeProvenance } from "../../agents/turn-origin.js";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job } from "../../orchestration/types.js";
 import { resolveJobOperatorSession } from "../model/operator-address.js";
@@ -240,6 +241,8 @@ export async function bubbleAttentionToCaller(
       sessionKey: callingSession,
       message: body,
       idempotencyKey: `job-attention:${job.id}:${randomUUID()}`,
+      // The job's notice, never the chat's door: a job an outside turn created starts no inside turn here.
+      inputProvenance: jobNoticeProvenance(job.id, callingSession),
     });
     log.info({ evt: "attention-bubbled", job: job.id, session: callingSession }, opts.headline);
     return true;

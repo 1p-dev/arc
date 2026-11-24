@@ -151,6 +151,9 @@ describe("the operator's own chat is unchanged", () => {
     const turn = readTurnOrigin({ sessionKey: OPERATOR_CHAT, ...LOCK_GRANT });
     expect(turn.origin).toBe("operator");
     expect(turn.doorDefault).toBe(true);
+    // And the door's origin is never the message's: the run stamps that, and the session's record of its latest turn
+    // would read it later as a plain, recorded operator turn (the #208 second look, item 9).
+    expect(turn.messageOrigin).toBeUndefined();
   });
 });
 

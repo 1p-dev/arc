@@ -1,4 +1,9 @@
-import { readJobOriginForSession, readJobScheduledJobsForSession } from "../jobs/store/job-origin.js";
+import {
+  readJobOrigin,
+  readJobOriginForSession,
+  readJobScheduledJobs,
+  readJobScheduledJobsForSession,
+} from "../jobs/store/job-origin.js";
 import {
   type InputProvenance,
   isHarnessSessionReport,
@@ -137,9 +142,8 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   // what its door says, and for the runtime's own entry what it continues. A
   // message from another session without one has none, and neither has a
   // scheduled callback without one.
-  const messageOrigin =
-    stamped ??
-    (fromAnotherSession || unreadable
+  const doorOrigin =
+    stamped !== undefined || fromAnotherSession || unreadable
       ? undefined
       : resolveTurnOrigin({
           sessionOrigin: sessionOrigin === "operator" ? sessionOrigin : undefined,
@@ -151,7 +155,11 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
           lastTurnRecorded,
           agentStartedSession,
           entry,
-        }).origin);
+        });
+  // An origin only a chat's door gave (`doorDefault`) is never recorded as the message's: the run would stamp it, and
+  // the session's record of its latest turn would read it later as a plain, recorded operator turn (the #208 second
+  // look, item 9). Recorded as none, the next entry that continues it is outside.
+  const messageOrigin = stamped ?? (doorOrigin?.doorDefault ? undefined : doorOrigin?.origin);
   // The scheduled jobs it descends from, each with its maker stamp: its own run's, a timer's whose callback it is, and
   // those the message it takes was sent on behalf of (`sessions/turn-scheduled-jobs.ts`).
   // An entry that continues the session's last turn (a lock's grant, a restart's resume) carries that turn's jobs, as
@@ -214,10 +222,43 @@ export function scheduledEventProvenance(
   };
 }
 
+/** The provenance tool a job's notice to the chat it reports to carries (`jobNoticeProvenance`). */
+export const JOB_NOTICE_SOURCE_TOOL = "job-notice";
+
+/**
+ * What a job's notice to a session carries (an attention bubble, a coordinator that never started, a coordinator's
+ * question): the runtime's own entry, with the more outside of the origin the job records and the session's own
+ * (`noticeTurnForSession`), and the scheduled jobs both descend from. None when either shows none, or the job's record
+ * will not read, so the notice is outside: a job an outside turn created never starts an inside turn in the chat it
+ * reports to (T-inside-rule, item 2). It continues no turn of the session (`isScheduledEntry`).
+ */
+export function jobNoticeProvenance(jobId: string, sessionKey: string): InputProvenance {
+  const session = noticeTurnForSession(sessionKey);
+  let jobOrigin: MessageOrigin | undefined;
+  let jobJobs: ScheduledJobsStamp | undefined;
+  try {
+    jobOrigin = readJobOrigin(jobId);
+    jobJobs = readJobScheduledJobs(jobId);
+  } catch {
+    jobOrigin = undefined;
+  }
+  return {
+    kind: "internal_system",
+    sourceTool: JOB_NOTICE_SOURCE_TOOL,
+    // `moreOutsideOrigin` ranks none as the most outside, so either side's none is the notice's.
+    ...turnProvenanceStamp({
+      origin: moreOutsideOrigin(jobOrigin, session.origin),
+      passedOn: true,
+      ...mergeScheduledJobsCarriers(session, jobJobs),
+    }),
+  };
+}
+
 /**
  * A timer's callback, or a heartbeat a scheduled job woke: an entry an earlier turn scheduled to fire later. And a
- * flow's step injected into the session (`flowInputProvenance`, `sourceChannel: "flow"`): it continues no turn of this
- * session, so with no stamp of its own it is outside, never the session's last turn's (T-inside-rule).
+ * flow's step injected into the session (`flowInputProvenance`, `sourceChannel: "flow"`), and a job's notice
+ * (`jobNoticeProvenance`): it continues no turn of this session, so with no stamp of its own it is outside, never the
+ * session's last turn's (T-inside-rule).
  */
 function isScheduledEntry(run: TurnOriginRun): boolean {
   if (run.inputProvenance?.kind === "internal_system" && run.inputProvenance.sourceChannel === FLOW_SOURCE_CHANNEL) {
@@ -225,7 +266,8 @@ function isScheduledEntry(run: TurnOriginRun): boolean {
   }
   if (
     run.inputProvenance?.kind === "internal_system" &&
-    run.inputProvenance.sourceTool === SCHEDULED_EVENT_SOURCE_TOOL
+    (run.inputProvenance.sourceTool === SCHEDULED_EVENT_SOURCE_TOOL ||
+      run.inputProvenance.sourceTool === JOB_NOTICE_SOURCE_TOOL)
   ) {
     return true;
   }
@@ -490,6 +532,7 @@ export function reportTurnFor(params: { runId?: string; sessionKey?: string }): 
       // The run's own marks ride with it, so a turn the inside rule refused is never passed on as inside.
       ...(run?.unreadable ? { unreadable: true as const } : {}),
       ...(run?.doorDefault ? { doorDefault: true as const } : {}),
+      ...(run?.sessionRefused ? { sessionRefused: true as const } : {}),
       origin,
       passedOn: true,
       ...mergeScheduledJobsCarriers(run, session),
