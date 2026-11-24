@@ -33,6 +33,18 @@ export type HarnessEndpointSurface = "anthropic" | "openai" | "google";
 export type HarnessEndpointWire = "anthropic-messages" | "responses" | "chat-completions" | "generate-content";
 
 /**
+ * Where a harness's request to Arc's endpoint names its own conversation, so the endpoint holds the session's key plus
+ * that id to one account (account placement part 5, `gateway/harness-pool/conversation.ts`). Each is tried in turn and
+ * the first that yields an id wins:
+ * - `body-json`: a body field, by its path, that holds a JSON object as a string, and the key in it (Claude Code's
+ *   `metadata.user_id`, `{"device_id", "account_uuid", "session_id"}`);
+ * - `header`: a request header.
+ */
+export type HarnessSessionIdSource =
+  | { from: "body-json"; field: readonly string[]; key: string }
+  | { from: "header"; name: string };
+
+/**
  * How a harness knows a model Arc's endpoint serves it.
  * - `catalogue-names`: by the catalogue's `harnessNames` entry under `key` (Arc names it as `models.control` says).
  * - `qualified`: by the qualified `provider/model` id the OpenAI surface takes, after its settings provider's id and a
@@ -304,6 +316,13 @@ export type HarnessDefinition = {
      * (in the catalogue's `harnessNames[models.key]`) of the model of its own family whose handling it borrows.
      */
     foreignModels?: { windowEnv: string; behavesAsAlias: string };
+    /**
+     * Where its requests name its own conversation, which must hold across a resume, its own compaction and its own
+     * subagents and helpers. Declared only once a live check has proven that, since an id that changes inside one
+     * conversation would split it across accounts. Absent, the endpoint holds the session to its account by its key
+     * alone, which every harness gets until its id is proven (Frank, 24 Nov 2026, 00:33).
+     */
+    sessionId?: readonly HarnessSessionIdSource[];
   };
   models: {
     control: HarnessModelControlNaming;
