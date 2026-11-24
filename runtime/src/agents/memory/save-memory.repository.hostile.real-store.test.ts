@@ -226,3 +226,44 @@ describe("hostile: no name form gives a save line it should not", () => {
     expect(unknown).not.toContain(memory.ref);
   });
 });
+
+describe("hostile, round 2: what cannot be seen reads byte for byte as nothing", () => {
+  it("outside a sandbox, an unlinked memory's ref reads exactly as a ref that names nothing", async () => {
+    const { project, memory } = await repositoryLinked("update", false);
+    const fake = lookalike(memory.ref);
+    const real = (await save(project.id, { target_slug: memory.ref })) as Refusal;
+    const none = (await save(project.id, { target_slug: fake })) as Refusal;
+    expect(real.error).toBe("system_not_found");
+    expect(real.error).toBe(none.error);
+    expect(real.message.replaceAll(memory.ref, "<name>")).toBe(none.message.replaceAll(fake, "<name>"));
+  });
+
+  it("outside a sandbox, an unlinked memory's source id, registry id and tag never name it", async () => {
+    const { project, memory } = await repositoryLinked("use", false);
+    for (const name of [memory.sourceId, memory.id, tagOf(memory.sourceId)]) {
+      const answer = (await save(project.id, { target_slug: name })) as Refusal;
+      expect(answer.error, name).toBe("system_not_found");
+      expect(answer.message, name).not.toContain(memory.ref);
+      expect(answer.message, name).not.toContain("Elsewhere");
+    }
+  });
+
+  it("from a sandbox, a memory linked to its own project reads exactly as a ref that names nothing", async () => {
+    const { project, memory } = await repositoryLinked("use");
+    principal.local = false;
+    const fake = lookalike(memory.ref);
+    const real = (await save(project.id, { target_slug: memory.ref })) as Refusal;
+    const none = (await save(project.id, { target_slug: fake })) as Refusal;
+    expect(real.error).toBe(none.error);
+    expect(real.message.replaceAll(memory.ref, "<name>")).toBe(none.message.replaceAll(fake, "<name>"));
+  });
+
+  it("a memory the caller can see, linked as Use, still gets the clear refusal naming it", async () => {
+    const { project, memory } = await repositoryLinked("use");
+    for (const name of [memory.ref, memory.sourceId, memory.id, tagOf(memory.sourceId)]) {
+      const answer = (await save(project.id, { target_slug: name })) as Refusal;
+      expect(answer.error, name).toBe("write_access_denied");
+      expect(answer.message, name).toContain(memory.ref);
+    }
+  });
+});
