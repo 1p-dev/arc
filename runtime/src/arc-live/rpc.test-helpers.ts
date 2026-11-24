@@ -1,3 +1,4 @@
+import type { OperatorRequest } from "../channels/operator/registry.js";
 import type { SessionTeamRow } from "../chat-catalog/session-team.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../gateway/protocol/client-info.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
@@ -64,15 +65,34 @@ export const ROWS: SessionTeamRow[] = [
   }),
 ];
 
+let requestCount = 0;
+
+/** A question in the operator inbox, asked from a chat in the arc and still waiting. */
+export function inboxRequest(fields: Partial<OperatorRequest> = {}): OperatorRequest {
+  requestCount += 1;
+  return {
+    id: `req-${requestCount}`,
+    token: "token-for-tests", // secret-scan-ok -- a made-up value
+    question: `Question ${requestCount}?`,
+    source: { kind: "agent", agentId: "main", sessionKey: KEYS.w1 },
+    urgency: "normal",
+    channels: ["in-app"],
+    status: "pending",
+    createdAt: new Date(Date.UTC(2026, 10, 24, 10, 0, requestCount)).toISOString(),
+    ...fields,
+  };
+}
+
 export async function liveDeps(
   journal: Array<Partial<NewJournalEntry>> = [],
-  options: { rows?: SessionTeamRow[]; truncated?: boolean } = {},
+  options: { rows?: SessionTeamRow[]; truncated?: boolean; requests?: OperatorRequest[] } = {},
 ) {
   const { db, store } = memoryJournal();
   for (const row of journal) {
     await store.append(entry(row));
   }
   const asked: Array<{ sessionKey: string; limit: number }> = [];
+  const inboxReads: number[] = [];
   const rows = options.rows ?? ROWS;
   const deps: ArcLiveDeps = {
     readTree: (sessionKey, limit) => {
@@ -82,8 +102,12 @@ export async function liveDeps(
         : { rootKey: sessionKey, rows: [], truncated: false };
     },
     journalDb: () => db,
+    pendingRequests: (limit) => {
+      inboxReads.push(limit);
+      return (options.requests ?? []).slice(0, limit);
+    },
   };
-  return { deps, asked };
+  return { deps, asked, inboxReads };
 }
 
 export const dashboard = {
