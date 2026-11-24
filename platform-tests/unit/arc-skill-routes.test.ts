@@ -1046,7 +1046,14 @@ describe("arc skill routes", () => {
         "One manager owns the queue for an installation, so areas don't line up runs back to back: Ops, where the arc has it (`arc-setup`), whom coders and area managers ask for a run slot or a deploy, never starting their own.",
         "A skill, doc, directive or other non-code change gets no run and no test suite: a read, a format or build check only if the repo's tooling requires one, then merge.",
       );
-      pins("skill-data/arc-manager", "Full runs are a manager's to schedule, batched (`arc-coding`).");
+      pins(
+        "skill-data/arc-manager",
+        "Full runs are a manager's to schedule, batched (`arc-coding`).",
+        // Frank, 2026-11-24: a manager does not do the work, a fix included.
+        "A fix goes back to the worker, or a fresh one, not into your hands, unless it is a micro change.",
+      );
+      // The health review found arcs over-built: one piece of work stays a chat.
+      pins("skill-data/arc-setup", "For one piece of work, say plainly that a chat is enough and can grow later.");
       pins(
         "skill-data/arc-setup",
         "- [ ] An arc that codes in earnest (several coders, shared runners, deploys): an Ops division founded early, owning the run queue and pooled full runs, deploys and rolls, machine and runner health, and worktree and disk hygiene",
