@@ -303,6 +303,8 @@ class ProviderConcurrencyGate {
 export class ProviderUsageOrchestrator {
   private readonly states = new Map<string, AccountState>();
   private gate: ProviderConcurrencyGate;
+  /** A load has finished at least once, so its provider plugins are compiled. */
+  private loaded = false;
 
   public constructor(private readonly providerConcurrency?: number) {
     this.gate = this.createGate();
@@ -325,6 +327,16 @@ export class ProviderUsageOrchestrator {
   public reset(): void {
     this.states.clear();
     this.gate = this.createGate();
+    this.loaded = false;
+  }
+
+  /**
+   * What is held now, with no read and no wait: every account a load has
+   * seen, as `load` would project it. `warm` says a load has finished before,
+   * so another one compiles no provider plugin on the event loop.
+   */
+  public peek(now: number): { warm: boolean; providers: ProviderUsageSnapshot[] } {
+    return { warm: this.loaded, providers: [...this.states.values()].map((state) => projectState(state, now)) };
   }
 
   public async load(options: LoadAccountsOptions): Promise<UsageSummary> {
@@ -395,6 +407,7 @@ export class ProviderUsageOrchestrator {
     }
 
     await Promise.all(firstLoads);
+    this.loaded = true;
     const providers = orderedStates.map((state) => projectState(state, options.now));
     return {
       updatedAt: summaryObservedAt(providers, options.now),
