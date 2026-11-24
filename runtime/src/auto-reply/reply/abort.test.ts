@@ -553,7 +553,8 @@ describe("abort detection", () => {
       sessionOriginMocks.origins.set(harnessKey, "contact");
       const result = await runStopCommand({
         cfg,
-        sessionKey: harnessKey,
+        // The sender's own chat, so only the harness's recorded origin can refuse it: the target half.
+        sessionKey: "agent:main:main",
         from: "webchat:1",
         to: "webchat:1",
         targetSessionKey: harnessKey,

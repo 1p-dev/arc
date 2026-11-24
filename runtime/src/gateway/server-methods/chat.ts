@@ -33,6 +33,7 @@ import { appSenderFields } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { stopSubagentsForRequesterYielding } from "../../auto-reply/reply/abort.js";
+import { acpSessionStopAdminRefusal } from "../../auto-reply/reply/commands-acp/gate.js";
 import { cancelPendingFollowupRuns, isQueuedFollowupCancelledError } from "../../auto-reply/reply/queue.js";
 import { createReplyDispatcher } from "../../auto-reply/reply/reply-dispatcher.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
@@ -1045,6 +1046,13 @@ export const chatHandlers: GatewayRequestHandlers = {
 
     const ops = createChatAbortOps(context);
     const requester = resolveChatAbortRequester(client);
+    // A coding harness's turn is stopped only with operator.admin, as /stop and every /acp session action
+    // (`commands-acp/gate.ts`): nothing here or on another instance is stopped, and the refusal says where to.
+    const harnessRefusal = acpSessionStopAdminRefusal(loadConfig(), rawSessionKey, requester.isAdmin);
+    if (harnessRefusal) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessRefusal));
+      return;
+    }
     const abortQueueKey = loadSessionEntry(rawSessionKey).canonicalKey;
 
     // A REMOTE TURN HAS NOTHING LOCAL TO ABORT. In a chat with an imported
@@ -1689,6 +1697,12 @@ export const chatHandlers: GatewayRequestHandlers = {
 
     if (stopCommand) {
       const stopRequester = resolveChatAbortRequester(client);
+      // The same admin half as `chat.abort` above, for a stop typed into a harness's chat.
+      const harnessRefusal = acpSessionStopAdminRefusal(cfg, rawSessionKey, stopRequester.isAdmin);
+      if (harnessRefusal) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessRefusal));
+        return;
+      }
       // THE SECOND STOP DOOR, AND IT ASKED THE REMOTE HALF NOTHING. Typing the
       // stop command is the other way a person stops a turn, and in a chat
       // whose work is on another instance there is no local run for the abort
