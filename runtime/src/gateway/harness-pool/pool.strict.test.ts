@@ -1232,7 +1232,8 @@ describe("Claude Code's requests through Arc's endpoint to the live check's stan
       ak_one: { keyId: "ak_one", sessionKey: "agent:arc-coder:acp:one", harness: "claude" },
       ak_two: { keyId: "ak_two", sessionKey: "agent:arc-coder:acp:two", harness: "claude" },
     };
-    setHarnessPlacerForTests(spreadingPlacer().placer);
+    // Part 4's placer, as the gateway runs it (`harness-pool/place.ts`).
+    setHarnessPlacerForTests(undefined);
   });
 
   /** One request as Claude Code 2.1.328 sends it, to Arc's endpoint over HTTP. */
