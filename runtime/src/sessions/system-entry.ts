@@ -217,6 +217,13 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES. The chat draws nothing for it yet;
   // its data carries a short `uiMessage`, as a lock notice's does.
   "run-result",
+  // A gateway restart ended a coding harness's process tree while the harness
+  // was between turns, and with it the background commands, monitors and
+  // waits it had started (`gateway/harness-work-lost.ts`): nothing will report
+  // them. A turn with the harness's tools, so it checks on what it was waiting
+  // for and starts it again; listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.
+  // Its data names the commands and carries a short `uiMessage`.
+  "harness-work-lost",
   // A scheduled task failed, timed out, lost its delivery path, or recovered
   // after a run of failures. Delivered as a turn into the owner's own chat so
   // the agent says it in their language; absent from
@@ -637,6 +644,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "timer-callback": "keep", // what a scheduled callback asked for
   lock: "omit", // a lock changed hands; the locks table is the record
   "run-result": "omit", // a run reported back; its log is the record
+  "harness-work-lost": "omit", // a restart ended a harness's background work; it was told once
   "operator-request": "keep", // the operator's answer, and the chat it went to
   "a2a-pair-approved": "keep", // which peer may use which agent
   "a2a-pair-revoked": "keep",

@@ -18,6 +18,7 @@ import {
 } from "../../agents/harnesses/index.js";
 import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { recordHarnessSessionsAtStop, type StoppedHarnessSession } from "../../gateway/harness-work-lost.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -80,6 +81,8 @@ export type ArcHarnessRuntimeDeps = {
   relayDeps?: ArcMcpRelayDeps;
   sharedProcessCwd?: () => string;
   cancelGraceMs?: number;
+  /** Where the open sessions are kept as the gateway stops (`recordHarnessSessionsAtStop`); a test gives its own. */
+  recordAtStop?: (sessions: StoppedHarnessSession[]) => void;
   /** How long a steer waits for a turn the manager holds to send its prompt (`STEER_TURN_START_WAIT_MS`). */
   steerTurnStartWaitMs?: number;
   idleMs?: number;
@@ -470,6 +473,19 @@ export class ArcHarnessRuntime implements AcpRuntime {
 
   /** Ends every session and adapter process: the gateway is stopping. */
   async stop(): Promise<void> {
+    // What the restart is about to end, kept for the next boot to tell each harness between turns
+    // (`gateway/harness-work-lost.ts`). Synchronous, and never in the way of the stop.
+    try {
+      (this.deps.recordAtStop ?? recordHarnessSessionsAtStop)(
+        [...this.sessions.values()].map((session) => ({
+          sessionKey: session.plan.sessionKey,
+          harness: session.plan.definition.id,
+          inTurn: session.inTurn,
+        })),
+      );
+    } catch (error) {
+      log.warn(`evt=harness-stop-record-failed error=${error instanceof Error ? error.name : "unknown"}`);
+    }
     this.sessions.clear();
     await this.pool.stopAll();
     for (const relay of this.mcp.relays.values()) {

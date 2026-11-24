@@ -228,7 +228,8 @@ async function hasOrRepairPersistedSessionInput(params: {
   return true;
 }
 
-function resolveTranscriptPath(sessionKey: string): string | undefined {
+/** A chat's transcript file, by its key; undefined when it has none. Also read at boot (`gateway/harness-work-lost.ts`). */
+export function resolveTranscriptPath(sessionKey: string): string | undefined {
   const loaded = loadSessionEntry(sessionKey);
   const sessionId = loaded.entry?.sessionId;
   if (!sessionId) {
