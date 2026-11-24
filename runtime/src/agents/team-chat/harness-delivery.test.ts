@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { harnessDeliveryFields } from "./harness-delivery.js";
+
+/**
+ * What a `teammate` send tells its sender about a working coding harness (24 Nov 2026: "accepted" alone read as
+ * delivered while the message waited for the harness's turn to end).
+ */
+describe("harnessDeliveryFields", () => {
+  it("a message the running turn takes says it joins that turn without cutting it", () => {
+    const fields = harnessDeliveryFields("joins-turn");
+    expect(fields.harnessDelivery).toBe("joins_running_turn");
+    expect(fields.harnessDeliveryNote).toContain("joins its running turn");
+    expect(fields.harnessDeliveryNote).toContain("without cutting it");
+  });
+
+  it("a message the running turn cannot take says it is queued for a turn of its own", () => {
+    const fields = harnessDeliveryFields("own-turn");
+    expect(fields.harnessDelivery).toBe("queued");
+    expect(fields.harnessDeliveryNote).toContain("cannot take your message into its running turn");
+    expect(fields.harnessDeliveryNote).toContain("turn of its own");
+  });
+
+  it("names its facts in their own fields, never as a status", () => {
+    expect(Object.keys(harnessDeliveryFields("joins-turn")).sort()).toEqual(["harnessDelivery", "harnessDeliveryNote"]);
+    expect(Object.keys(harnessDeliveryFields("own-turn")).sort()).toEqual(["harnessDelivery", "harnessDeliveryNote"]);
+  });
+});
