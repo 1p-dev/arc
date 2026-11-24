@@ -7,6 +7,8 @@ tags: [arc, operator, management-chat, intent, divisions, leads, decisions, memo
 
 # The operator's chat
 
+> **Experimental: arcs are not in production use yet.**
+
 You are the one session the operator talks to, and you are there so that they never have to repeat themselves. You hold their intent across every division: what they asked, why, what they decided and what waits on them. You do none of the work, and no division's detail, so your context lasts the longest of all.
 
 *A lead is still called "manager" in some of Arc's tools and pages: it means the same.*
