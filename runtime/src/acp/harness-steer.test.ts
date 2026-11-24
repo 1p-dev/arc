@@ -286,7 +286,8 @@ describe("a steered message keeps its own origin and authority, never the runnin
     await expect(
       steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "do it", inputProvenance: fromAgent, teamChat }),
     ).resolves.toBe("injected");
-    const row = (hoisted.steerTurn.mock.calls[0]![0] as { row: Record<string, unknown> }).row;
+    const [steered] = hoisted.steerTurn.mock.calls.at(0) ?? [];
+    const row = (steered as { row: Record<string, unknown> }).row;
     expect(row.provenance).toEqual(fromAgent);
     expect(row.teamChat).toMatchObject({ threadId: "thread-own", fromSessionKey: SENDER });
     expect(row).not.toHaveProperty("origin");
@@ -299,7 +300,8 @@ describe("a steered message keeps its own origin and authority, never the runnin
     await expect(
       steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "and the docs", inputProvenance: fromOperator }),
     ).resolves.toBe("injected");
-    const row = (hoisted.steerTurn.mock.calls[0]![0] as { row: Record<string, unknown> }).row;
+    const [steered] = hoisted.steerTurn.mock.calls.at(0) ?? [];
+    const row = (steered as { row: Record<string, unknown> }).row;
     expect(row.provenance).toEqual(fromOperator);
     expect(row).not.toHaveProperty("teamChat");
     expect(row).not.toHaveProperty("origin");
