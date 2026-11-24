@@ -31,8 +31,8 @@ const CASES = [
   { name: "held", query: "" },
   { name: "flushed", query: "?order=flushed" },
   { name: "flushed-untagged", query: "?order=flushed&hosted=1" },
-  { name: "flushed-teammate", query: "?order=flushed" },
-  { name: "held-teammate", query: "" },
+  { name: "flushed-teammate", query: "?order=flushed&teamchat=hide" },
+  { name: "held-teammate", query: "?teamchat=hide" },
 ];
 const shoot = async (page: Page, name: string) => {
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.jpg`), type: "jpeg", quality: 55 });

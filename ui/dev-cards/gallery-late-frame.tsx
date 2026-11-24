@@ -5,7 +5,7 @@
  * `e2e/late-frame-duplicate.spec.ts` drives it. Query: `theme=dark`; `lateMs`, how long after the drain's pushes the
  * held text frame arrives (80 by default; the coalescer's window is 150); `order=flushed`, the held frame goes out
  * before the pushes (the gateway's order since #194); `hosted=1`, a chat another instance started, whose messages go
- * through the session-input door untagged as steers.
+ * through the session-input door untagged as steers; `teamchat=hide`, team-chat rows fold into the chat's marker.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect } from "react";
@@ -51,6 +51,7 @@ const gateway = createShellGateway();
 installLateFrameRuntime(gateway, SESSION_KEY, {
   lateMs: number("lateMs", 80),
   order: params.get("order") === "flushed" ? "flushed" : "held",
+  teamChatDisplay: params.get("teamchat") === "hide" ? "hide" : undefined,
 });
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
