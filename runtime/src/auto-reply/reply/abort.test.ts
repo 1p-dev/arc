@@ -182,7 +182,7 @@ describe("abort detection", () => {
           resolveSession: acpManagerMocks.resolveSession,
           cancelSession: acpManagerMocks.cancelSession,
         }) as never) as never,
-      abortEmbeddedPiRun: abortEmbeddedPiRunMock,
+      abortEmbeddedPiRun: abortEmbeddedPiRunMock as never,
       listSubagentRunsForController: subagentRegistryMocks.listSubagentRunsForRequester,
       markSubagentRunTerminated: subagentRegistryMocks.markSubagentRunTerminated,
     });
@@ -503,10 +503,13 @@ describe("abort detection", () => {
   // T-9d01c3c8537d: cancelling a harness's running turn is an /acp session action, so it meets #207's gate
   // (`commands-acp/gate.ts`): operator.admin, which only the dashboard carries. An allowed sender is not enough.
   describe("who may stop a coding harness's turn", () => {
-    const harnessKey = "agent:codex:acp:stop-gate";
+    // A key of its own per test: a refused stop leaves the harness's queued follow-up where it was.
+    let harnessKey = "";
     const harnessSessionId = "session-stop-gate";
+    let harnessCount = 0;
 
     async function harnessTurnRunning() {
+      harnessKey = `agent:codex:acp:stop-gate-${++harnessCount}`;
       const { root, cfg, storePath } = await createAbortConfig({
         sessionIdsByKey: { [harnessKey]: harnessSessionId },
       });

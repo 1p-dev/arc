@@ -3,8 +3,8 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import type { MsgContext } from "../templating.js";
-import { buildCommandTestParams } from "./commands.test-harness.js";
 import { handleAbortTrigger, handleStopCommand } from "./commands-session-abort.js";
+import { buildCommandTestParams } from "./commands.test-harness.js";
 
 // T-9d01c3c8537d: /stop and the abort words cancel a coding harness's running turn, so on a harness's session they meet
 // #207's gate (`commands-acp/gate.ts`), as every /acp session action does. Any other session keeps its old rule.
