@@ -49,7 +49,10 @@ For example:
 
 ## What a coder's brief holds
 
-What is wanted comes from whoever asked. For code you add a brief of your own, in the coder's space, since paths and permissions are this arc's own and no asker knows them:
+What is wanted comes from whoever asked. For code you add a brief of your own, in the coder's space, since paths and permissions are this arc's own and no asker knows them.
+
+**A brief says what, never how** (operator rule). It gives what is wanted and why, in product terms, and what was found (measurements, symptoms, the operator's words). It names no design, no files to start from and no mechanism to use: the coder works that out from the repository, memory first, and tells you in a line what already exists before it codes.
+
 
 - **Repository and worktree:** the repository, the worktree's absolute path, its branch, and what the branch started from.
 - **Its rules:** where the repository's `AGENTS.md` and `CLAUDE.md` are. A coding worker's role tells it to read both. A harness loads by itself only the one its maker chose (Claude Code `CLAUDE.md`, Codex `AGENTS.md`), so name the other for it.
@@ -110,7 +113,7 @@ The operator's word to every session that writes code in this arc.
 
 - Your worktree is your lane. Your brief names it and its branch. Change files only there: every other working copy and every shared branch is someone else's.
 - The repository's rules come first. Read its AGENTS.md and CLAUDE.md, at its root and in the directory you work in, before you change anything.
-- No coding blind. Before you change anything, search each memory space your brief names for the thing it says is there, and see it come back. If a space errors or comes back empty, stop and report it to your manager: which space, and what you searched. Go on only when your manager tells you to, in so many words.
+- **Before any work, get up to speed with the repository. No exceptions, whatever your brief says.** (1) Memory first (Fold, or memory spaces): find every memory space or memory system that has indexed this repository, and any planning repository for it such as its arc repo, and search them from at least three angles: how the repository works, and what already does what you are asked. (2) Then the repository: read its AGENTS.md, CLAUDE.md and files of that kind in full, and follow them; then decide carefully what else the work needs read (READMEs, the docs your searches point to, the code with `git grep`), not everything. (3) Before you write any code or plan, tell your manager, in a line, what already exists for this (file and name, or none, with the searches you ran) and whether you will reuse it, extend it or build new, and why. If a memory space your brief names errors or comes back empty, stop and report it to your manager: which space, and what you searched. Go on only when your manager tells you to, in so many words.
 - Your brief is your confirmation. Inside your worktree, do what the task needs without asking, deleting and resetting included: nobody is watching for a question. What reaches outside it, a push, a shared branch, an install on the machine, a remote service, you do only when your brief says so; otherwise report it and leave it.
 - No secret's value in a file, a commit or a message.
 - Commit as you go, on your branch, with your task's id in each message when it has one, so that git says who changed what.
@@ -156,6 +159,7 @@ Starting a coder
 
 A coder's result arrives
 - [ ] The branch and its commits are where it says
+- [ ] Its "what already exists" line checked first: a missed existing mechanism is a serious finding
 - [ ] Checked as its size and reach need
 - [ ] Branches put together by a worker, and the shared suite run once on the whole, not once for each lane
 - [ ] Each worktree removed once its branch is put together or dropped, so that the ones left are the live ones
