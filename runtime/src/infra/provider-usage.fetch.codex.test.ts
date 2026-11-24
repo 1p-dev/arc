@@ -239,6 +239,21 @@ describe("fetchCodexUsage", () => {
     expect(result.windows[1]).toMatchObject({ label: "Week", usedPercent: 100, resetAt: weeklyReset * 1000 });
   });
 
+  it("takes a reached limit's reset from its most used window, even below 100%", async () => {
+    const mockFetch = createProviderUsageFetch(async () =>
+      makeResponse(200, {
+        rate_limit: {
+          limit_reached: true,
+          primary_window: { limit_window_seconds: 18_000, used_percent: 99.6, reset_at: 1_700_000_000 },
+          secondary_window: { limit_window_seconds: 604_800, used_percent: 60, reset_at: 1_700_400_000 },
+        },
+      }),
+    );
+
+    const result = await fetchCodexUsage("token", undefined, 5000, mockFetch);
+    expect(result.limitsReached).toEqual([{ label: PROVIDER_LABELS["openai-codex"], resetAt: 1_700_000_000_000 }]);
+  });
+
   it("reports no limit reached when Codex does not say so", async () => {
     const mockFetch = createProviderUsageFetch(async () =>
       makeResponse(200, {

@@ -1,12 +1,12 @@
 /**
  * whoami shows every usage value Arc holds for the account the session runs
  * on (Frank, 23 Nov 2026: agents see every value held for a provider account,
- * usage limits included), read through the usage coordinator without forcing a
- * refresh. The account store, the usage coordinator, the cooldown store and the
- * session's usage are replaced.
+ * usage limits included): what the usage coordinator holds now, never waiting
+ * on a read, and only for the session's own account. The account store, the
+ * usage coordinator, the cooldown store and the session's usage are replaced.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { UsageSummary } from "../../infra/provider-usage.types.js";
+import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 
 const NOW = Date.now();
 const HOUR = 3_600_000;
@@ -14,12 +14,15 @@ const TOKEN = "sk-ant-oat01-FIXTUREwhoamiTOKENabcdefghijklmnop0123456789"; // se
 
 const mocks = vi.hoisted(() => ({
   loadProviderUsageSummary: vi.fn(),
+  peekProviderUsageSummary: vi.fn(),
   usageStats: {} as Record<string, unknown>,
+  sessionAccount: undefined as string | undefined,
 }));
 
 vi.mock("../../infra/provider-usage.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../infra/provider-usage.js")>()),
   loadProviderUsageSummary: mocks.loadProviderUsageSummary,
+  peekProviderUsageSummary: mocks.peekProviderUsageSummary,
 }));
 
 vi.mock("../auth-profiles/store.js", async (importOriginal) => ({
@@ -37,6 +40,7 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
       { id: "openai:default", provider: "openai", type: "api_key", source: "profile", billing: "pay_per_use" },
     ],
     accountOrder: {},
+    lastGood: { anthropic: "anthropic:sam" },
   }),
 }));
 
@@ -54,31 +58,27 @@ vi.mock("./session-effort.js", async (importOriginal) => ({
 
 vi.mock("../../sessions/context-usage.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/context-usage.js")>()),
-  getSessionContextUsage: async () => null,
+  getSessionContextUsage: async () => (mocks.sessionAccount ? { authProfileId: mocks.sessionAccount } : null),
 }));
 
 const { createWhoamiTool, createProvidersInfoTool } = await import("./whoami-tool.js");
 
-function claudeSummary(): UsageSummary {
+function claudeSnapshot(): ProviderUsageSnapshot {
   return {
-    updatedAt: NOW,
-    providers: [
-      {
-        provider: "anthropic",
-        displayName: "Claude",
-        profileId: "anthropic:sam",
-        accountId: "org-fixture-0001",
-        plan: "Claude Max 20x",
-        windows: [
-          { label: "5h", usedPercent: 42, resetAt: NOW + 2 * HOUR },
-          { label: "Week", usedPercent: 71, resetAt: NOW + 72 * HOUR },
-        ],
-        extraUsage: { enabled: true, canServe: true, usedPercent: 12, monthlyLimit: 50, currency: "USD" },
-        lastSuccessAt: NOW - 3 * HOUR,
-        stale: true,
-        refreshIssue: { message: `HTTP 429 Bearer ${TOKEN}`, observedAt: NOW - 60_000, retryAt: NOW + 15 * 60_000 },
-      },
+    provider: "anthropic",
+    displayName: "Claude",
+    profileId: "anthropic:sam",
+    accountId: "org-fixture-0001",
+    plan: "Claude Max 20x",
+    windows: [
+      { label: "5h", usedPercent: 42, resetAt: NOW + 2 * HOUR },
+      { label: "Week", usedPercent: 71, resetAt: NOW + 72 * HOUR },
     ],
+    extraUsage: { enabled: true, canServe: true, usedPercent: 12, monthlyLimit: 50, currency: "USD" },
+    lastSuccessAt: NOW - 3 * HOUR,
+    stale: true,
+    error: `HTTP 401 Authorization: Bearer ${TOKEN}`,
+    refreshIssue: { message: `HTTP 429 Bearer ${TOKEN}`, observedAt: NOW - 60_000, retryAt: NOW + 15 * 60_000 },
   };
 }
 
@@ -89,12 +89,22 @@ async function run(tool: { execute: unknown }): Promise<Record<string, unknown>>
   )) as Record<string, unknown>;
 }
 
+const SESSION = { sessionKey: "agent:main:main", modelProvider: "anthropic", modelId: "claude-fixture" };
+
+async function tick(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 5));
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   mocks.loadProviderUsageSummary.mockReset();
-  mocks.loadProviderUsageSummary.mockResolvedValue(claudeSummary());
+  // A read that never finishes: no tool may wait on it.
+  mocks.loadProviderUsageSummary.mockReturnValue(new Promise(() => {}));
+  mocks.peekProviderUsageSummary.mockReset();
+  mocks.peekProviderUsageSummary.mockReturnValue({ warm: true, providers: [claudeSnapshot()] });
   mocks.usageStats = {};
+  mocks.sessionAccount = "anthropic:sam";
 });
 
 afterEach(() => {
@@ -103,10 +113,8 @@ afterEach(() => {
 
 describe("whoami: the account's usage", () => {
   it("shows a Claude plan's 5-hour and weekly windows, extra usage, the stale reading's age and its refresh issue", async () => {
-    const result = await run(
-      createWhoamiTool({ sessionKey: "agent:main:main", modelProvider: "anthropic", modelId: "claude-fixture" }),
-    );
-    expect(result).toMatchObject({ status: "ok", accountId: "anthropic:sam" });
+    const result = await run(createWhoamiTool(SESSION));
+    expect(result).toMatchObject({ status: "ok", accountId: "anthropic:sam", accountSource: "session" });
     const usage = result.usage as Record<string, unknown>;
     expect(usage).toMatchObject({
       reported: true,
@@ -122,41 +130,53 @@ describe("whoami: the account's usage", () => {
     });
     expect(String(usage.freshness)).toContain("3h ago");
     expect((usage.refreshIssue as { message: string }).message).toContain("HTTP 429");
-    // Read through the coordinator, never forced, for this account's provider only.
-    expect(mocks.loadProviderUsageSummary).toHaveBeenCalledWith(
-      expect.not.objectContaining({ force: expect.anything() }),
-    );
+  });
+
+  it("never waits on a read, and refreshes only its own provider afterwards, never forced", async () => {
+    mocks.peekProviderUsageSummary.mockReturnValue({ warm: false, providers: [] });
+    const result = await run(createWhoamiTool(SESSION));
+    expect(result.usage).toMatchObject({ reported: false, reason: expect.stringContaining("Not read yet") });
+    await tick();
+    expect(mocks.loadProviderUsageSummary).toHaveBeenCalledTimes(1);
     expect(mocks.loadProviderUsageSummary.mock.calls[0]?.[0]).toMatchObject({ providers: ["anthropic"] });
+    expect(mocks.loadProviderUsageSummary.mock.calls[0]?.[0]?.force).toBeUndefined();
+  });
+
+  it("does not show the last-served account's usage when the session has not resolved its own", async () => {
+    mocks.sessionAccount = undefined;
+    const result = await run(createWhoamiTool(SESSION));
+    expect(result).toMatchObject({ accountId: "anthropic:sam", accountSource: "last-served" });
+    expect(result.usage).toMatchObject({ reported: false, reason: expect.stringContaining("not reported") });
+    expect(JSON.stringify(result)).not.toContain("Claude Max 20x");
   });
 
   it("shows the account's cooldown", async () => {
     mocks.usageStats = { "anthropic:sam": { usageCooldownUntil: NOW + HOUR, usageCooldownReason: "usage-meter" } };
-    const result = await run(createWhoamiTool({ modelProvider: "anthropic", modelId: "claude-fixture" }));
+    const result = await run(createWhoamiTool(SESSION));
     expect((result.usage as Record<string, unknown>).cooldown).toMatchObject({ reason: "usage-meter" });
   });
 
   it("says plainly when Arc reads no usage meter for the provider", async () => {
-    const result = await run(createWhoamiTool({ modelProvider: "openai", modelId: "gpt-fixture" }));
+    mocks.sessionAccount = "openai:default";
+    const result = await run(createWhoamiTool({ ...SESSION, modelProvider: "openai", modelId: "gpt-fixture" }));
     expect(result.usage).toEqual({ reported: false, reason: "Arc reads no usage meter for openai accounts." });
   });
 
-  it("still answers when usage cannot be read", async () => {
-    mocks.loadProviderUsageSummary.mockRejectedValue(new Error(`boom ${TOKEN}`));
-    const result = await run(createWhoamiTool({ modelProvider: "anthropic", modelId: "claude-fixture" }));
-    expect(result).toMatchObject({ status: "ok", usage: { reported: false } });
-    expect(JSON.stringify(result)).not.toContain(TOKEN);
-  });
-
-  it("leaks no token or provider account id", async () => {
-    const result = await run(createWhoamiTool({ modelProvider: "anthropic", modelId: "claude-fixture" }));
+  it("shows the provider's error and refresh issue with no token or provider account id in them", async () => {
+    const result = await run(createWhoamiTool(SESSION));
+    const usage = result.usage as { reported: boolean; error: string; refreshIssue: { message: string } };
+    expect(usage.reported).toBe(true);
+    expect(usage.error).toContain("HTTP 401");
+    expect(usage.refreshIssue.message).toContain("HTTP 429");
     const text = JSON.stringify(result);
     expect(text).not.toContain(TOKEN);
+    expect(text).not.toContain("FIXTUREwhoami");
     expect(text).not.toContain("org-fixture-0001");
   });
 });
 
 describe("providers_info: each account's usage", () => {
-  it("gives every account its usage block", async () => {
+  it("gives every account its usage block, at once", async () => {
     const result = await run(createProvidersInfoTool());
     const providers = result.providers as Array<Record<string, unknown>>;
     expect(providers.find((row) => row.id === "anthropic:sam")?.usage).toMatchObject({
@@ -165,5 +185,17 @@ describe("providers_info: each account's usage", () => {
     });
     expect(providers.find((row) => row.id === "openai:default")?.usage).toMatchObject({ reported: false });
     expect(JSON.stringify(result)).not.toContain(TOKEN);
+  });
+
+  it("starts no read on a cold coordinator, where a first read would compile provider plugins", async () => {
+    mocks.peekProviderUsageSummary.mockReturnValue({ warm: false, providers: [] });
+    const result = await run(createProvidersInfoTool());
+    const providers = result.providers as Array<Record<string, unknown>>;
+    expect(providers.find((row) => row.id === "anthropic:sam")?.usage).toMatchObject({
+      reported: false,
+      reason: expect.stringContaining("Not read yet since the gateway started"),
+    });
+    await tick();
+    expect(mocks.loadProviderUsageSummary).not.toHaveBeenCalled();
   });
 });

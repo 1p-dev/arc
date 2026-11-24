@@ -64,11 +64,6 @@ vi.mock("../../gateway/loopback/client.js", () => ({
     }),
 }));
 
-// Each account's usage is not this file's subject (providers.usage.test.ts): a real read loads every provider plugin.
-vi.mock("./account-usage-load.js", () => ({
-  loadAccountUsage: async () => () => ({ reported: false, reason: "not read in this test" }),
-}));
-
 const { createProvidersTool } = await import("./providers.js");
 
 async function run(params: Record<string, unknown>): Promise<Record<string, unknown>> {

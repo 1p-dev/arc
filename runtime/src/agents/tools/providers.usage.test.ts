@@ -11,11 +11,12 @@ const NOW = Date.parse("2026-11-23T22:00:00Z");
 const CODEX_RESET = Date.parse("2026-11-25T12:20:00Z");
 const TOKEN = "sk-FIXTUREprovidersTOKENabcdefghijklmnop0123456789"; // secret-scan-ok: a fake fixture token
 
-const mocks = vi.hoisted(() => ({ loadProviderUsageSummary: vi.fn() }));
+const mocks = vi.hoisted(() => ({ loadProviderUsageSummary: vi.fn(), peekProviderUsageSummary: vi.fn() }));
 
 vi.mock("../../infra/provider-usage.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../infra/provider-usage.js")>()),
   loadProviderUsageSummary: mocks.loadProviderUsageSummary,
+  peekProviderUsageSummary: mocks.peekProviderUsageSummary,
 }));
 
 vi.mock("../auth-profiles/store.js", async (importOriginal) => ({
@@ -87,7 +88,10 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   mocks.loadProviderUsageSummary.mockReset();
-  mocks.loadProviderUsageSummary.mockResolvedValue(summary());
+  // A read that never finishes: the list must not wait on it.
+  mocks.loadProviderUsageSummary.mockReturnValue(new Promise(() => {}));
+  mocks.peekProviderUsageSummary.mockReset();
+  mocks.peekProviderUsageSummary.mockReturnValue({ warm: true, providers: summary().providers });
 });
 
 afterEach(() => {
@@ -135,9 +139,21 @@ describe("providers list: each account's usage", () => {
     });
   });
 
-  it("reads usage through the coordinator without forcing a refresh", async () => {
+  it("answers from what is held and refreshes afterwards through the coordinator, never forced", async () => {
     await list();
+    await new Promise((resolve) => setTimeout(resolve, 5));
     expect(mocks.loadProviderUsageSummary).toHaveBeenCalledTimes(1);
     expect(mocks.loadProviderUsageSummary.mock.calls[0]?.[0]?.force).toBeUndefined();
+  });
+
+  it("never waits on a cold coordinator and starts no read there, where it would compile provider plugins", async () => {
+    mocks.peekProviderUsageSummary.mockReturnValue({ warm: false, providers: [] });
+    const accounts = await list();
+    expect(accounts.find((row) => row.id === "openai-codex:hawk")?.usage).toMatchObject({
+      reported: false,
+      reason: expect.stringContaining("Not read yet since the gateway started"),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(mocks.loadProviderUsageSummary).not.toHaveBeenCalled();
   });
 });
