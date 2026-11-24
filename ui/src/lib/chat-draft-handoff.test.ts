@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { CHAT_DRAFT_OFFERED_EVENT, joinedDraft, offerChatDraft, type ChatDraftOffered } from "./chat-draft-handoff";
+import { CHAT_DRAFT_OFFERED_EVENT, DRAFT_APP_MAX_CHARS, joinedDraft, offerChatDraft, type ChatDraftOffered } from "./chat-draft-handoff";
 import { composerDraftStorageKey, readComposerDraft, writeComposerDraft } from "./composer-drafts";
 
 /**
@@ -35,6 +35,27 @@ describe("a draft joined with offered text", () => {
     const once = joinedDraft("I think", "Yes.");
     expect(joinedDraft(once, "Yes.")).toBe(once);
     expect(joinedDraft(`${once}\n`, "Yes.")).toBe(once);
+  });
+});
+
+describe("the review of #195: alternating offers do not grow the draft", () => {
+  it("keeps one copy of each text when two are offered in turn, over and over", () => {
+    let draft = "";
+    for (let i = 0; i < 10; i += 1) draft = joinedDraft(draft, i % 2 === 0 ? "a" : "b");
+    expect(draft).toBe("a\n\nb");
+  });
+
+  it("does not add a text the person already wrote as a paragraph of their own", () => {
+    expect(joinedDraft("Hello.\n\nYes.\n\nAnd then", "Yes.")).toBe("Hello.\n\nYes.\n\nAnd then");
+  });
+
+  it("still adds a text that only appears inside a longer paragraph", () => {
+    expect(joinedDraft("I said yes.", "yes")).toBe("I said yes.\n\nyes");
+  });
+
+  it("stops adding once the draft is as long as an app may make it", () => {
+    const long = "x".repeat(DRAFT_APP_MAX_CHARS);
+    expect(joinedDraft(long, "More.")).toBe(long);
   });
 });
 

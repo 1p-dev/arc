@@ -176,6 +176,21 @@ describe("an app tab's body", () => {
     expect(panels.close.mock.calls).toEqual([["tab-app"]]);
   });
 
+  it("pops out with the tab's own chat outside the view, so the window's project cannot be the app's to choose", async () => {
+    openTab();
+    await screen.findByTestId("app-frame");
+    // The app says it shows a chat that has no row, then asks to pop out (the review's P1 scenario).
+    fromApp({ t: "view", query: "chat=agent:x:nope" });
+    fromApp({ t: "popout" });
+    const href = String(openWindow.mock.calls[0][0]);
+    const search = new URLSearchParams(href.split("?")[1]);
+    expect(search.get("Chat")).toBe(CHAT);
+    expect(search.get("chat")).toBe("agent:x:nope");
+    // The app cannot send the host's parameter itself: a view carrying it is not kept.
+    fromApp({ t: "view", query: "Chat=agent:x:nope" });
+    expect(new URLSearchParams(String(openWindow.mock.calls[0][0]).split("?")[1]).get("Chat")).toBe(CHAT);
+  });
+
   it("pops out when the app asks with { t: popout }, at the view it opened with", async () => {
     const { panels } = openTab();
     await screen.findByTestId("app-frame");
