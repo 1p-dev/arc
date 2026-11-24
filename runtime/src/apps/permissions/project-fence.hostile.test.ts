@@ -130,7 +130,9 @@ describe("a fence that cannot read the store", () => {
     };
     const answer = appProjectScope("sessions.send", { key: A_KEY, message: "hi" }, inA, failing);
     expect(answer.ok).toBe(false);
-    if (!answer.ok) expect(answer.error.details).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+    if (!answer.ok) {
+      expect(answer.error.details).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+    }
   });
 });
 

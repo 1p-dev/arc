@@ -95,7 +95,14 @@ function appClient() {
       client: { id: "player-one-app", mode: "app", displayName: "Live arc", version: "1", platform: "web" },
     },
     connId: "app-conn",
-    internal: { app: { source: "arc", name: "arc-live", scopeProjectId: "00000000-0000-0000-0000-000000000000", credential: record.credential } }, // secret-scan-ok -- the wire field, not a value
+    internal: {
+      app: {
+        source: "arc",
+        name: "arc-live",
+        scopeProjectId: "00000000-0000-0000-0000-000000000000",
+        credential: record.credential, // secret-scan-ok -- the wire field, not a value
+      },
+    },
   };
 }
 

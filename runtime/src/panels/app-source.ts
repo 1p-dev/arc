@@ -8,8 +8,8 @@
  * page or a window.
  */
 
-import { getApp } from "../apps/registry.js";
 import { APP_NAME_PATTERN } from "../apps/manifest.js";
+import { getApp } from "../apps/registry.js";
 import type { AppEntry, AppRef } from "../apps/types.js";
 import type { PanelRefusal } from "./state.js";
 import type { PanelAppSource } from "./types.js";
