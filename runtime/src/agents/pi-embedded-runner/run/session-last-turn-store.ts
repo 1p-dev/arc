@@ -3,6 +3,7 @@ import {
   getSessionEntry,
   mutateSessionStoreEntry,
   resolveStorePath,
+  type SessionAccountMoveCause,
   type SessionEntry,
   type SessionLastRequest,
   type StoredSessionLastTurn,
@@ -144,14 +145,59 @@ function movedAccountFields(
   existing: SessionEntry,
   movedFrom: string | undefined,
   servedOn: string | undefined,
-): Pick<SessionEntry, "authProfileOverride" | "authProfileOverrideSource"> | undefined {
+  move: { at: number; cause: SessionAccountMoveCause },
+): Pick<SessionEntry, "authProfileOverride" | "authProfileOverrideSource" | "authProfileMove"> | undefined {
   if (!movedFrom || !servedOn || movedFrom === servedOn) {
     return undefined;
   }
   if (existing.authProfileOverride !== movedFrom || existing.authProfileOverrideSource !== "auto") {
     return undefined;
   }
-  return { authProfileOverride: servedOn, authProfileOverrideSource: "auto" };
+  return {
+    authProfileOverride: servedOn,
+    authProfileOverrideSource: "auto",
+    authProfileMove: { from: movedFrom, to: servedOn, at: move.at, cause: move.cause },
+  };
+}
+
+/**
+ * Writes a move a compaction made on the session's row (part 6: an overflow compaction that could not run on the
+ * turn's own account and was placed on another). The same rule as a turn's move: only off the row's own placed
+ * account (`auto`), never off an account the user named. Never throws.
+ */
+export async function persistSessionAccountMove(
+  params: {
+    config: PlayerOneConfig | undefined;
+    sessionKey: string | undefined;
+    agentId?: string;
+    from: string;
+    to: string;
+    cause: SessionAccountMoveCause;
+    now?: number;
+  },
+  deps?: PersistSessionLastTurnDeps,
+): Promise<void> {
+  const sessionKey = params.sessionKey?.trim();
+  if (!sessionKey) {
+    return;
+  }
+  try {
+    await (deps?.mutateSessionStoreEntry ?? mutateSessionStoreEntry)({
+      storePath: storePathFor(params.config, sessionKey, params.agentId),
+      sessionKey,
+      mutate: (existing) => {
+        const fields = existing
+          ? movedAccountFields(existing, params.from, params.to, {
+              at: params.now ?? Date.now(),
+              cause: params.cause,
+            })
+          : undefined;
+        return existing && fields ? { ...existing, ...fields } : undefined;
+      },
+    });
+  } catch (error) {
+    log.warn(`evt=session_account_move_not_stored error=${error instanceof Error ? error.name : typeof error}`);
+  }
 }
 
 export type PersistSessionLastTurnDeps = { mutateSessionStoreEntry: typeof mutateSessionStoreEntry };
@@ -237,7 +283,10 @@ export async function persistSessionLastTurn(
         return {
           ...existing,
           lastTurn: toStoredSessionLastTurn({ turn, request, rowSkillsSnapshot: existing.skillsSnapshot }),
-          ...movedAccountFields(existing, params.accountMovedFrom, params.authProfileId),
+          ...movedAccountFields(existing, params.accountMovedFrom, params.authProfileId, {
+            at: Date.now(),
+            cause: "limit",
+          }),
         };
       },
     });

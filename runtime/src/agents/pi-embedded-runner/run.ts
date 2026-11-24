@@ -46,6 +46,7 @@ import {
   selectAuthProfile,
 } from "../auth-profiles.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
+import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
 import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
 import {
   subscribeToAuthProfileCredentialUpdates,
@@ -790,6 +791,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // Accounts already tried this run -- `selectAuthProfile` excludes these so a
             // failed/rotated-off account is never re-picked within the same run.
             const triedProfiles = new Set<string>();
+            // Accounts this run saw a genuine limit on: the move off one is kept even before its usage cooldown is
+            // written (T-b9d12684d84c).
+            const limitedProfiles = new Set<string>();
             // #732: an account that refused THIS model inside the memo window
             // starts the run already passed over, so a pinned chat stops
             // knocking on the same door every turn. When every account has
@@ -1319,6 +1323,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   exclude: triedProfiles,
                   allowCooldownProbe: cooldownProbeAvailable,
                   routableFor: "chat",
+                  // A session leaving its account goes where the placer says, not to the first free account.
+                  chooseMove: (available) =>
+                    placeMovingSession({ cfg: params.config, store: authStore, provider, among: available }),
                 });
                 announceTerminalExclusions(sel.order);
                 if (sel.profileId === undefined) {
@@ -1739,13 +1746,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       };
                     }
                   }
-                  return {
-                    ...(await attemptFailureReporter.report(failure, {
-                      verdict: verdictFromAssessment(assessment),
-                      injected: Boolean(assessment.injected),
-                    })),
-                    rescued: false as const,
-                  };
+                  const reported = await attemptFailureReporter.report(failure, {
+                    verdict: verdictFromAssessment(assessment),
+                    injected: Boolean(assessment.injected),
+                  });
+                  if (reported.genuineRateLimit && attemptProfileId && !assessment.injected) {
+                    limitedProfiles.add(attemptProfileId);
+                  }
+                  return { ...reported, rescued: false as const };
                 };
                 // #489: the OpenAI-compatible surfaces must report the model
                 // that is actually producing output, and THIS is the only moment
@@ -3037,6 +3045,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     startedOn: preferredProfileId,
                     startedOnSource: preferredSource,
                     servedOn: lastProfileId,
+                    limitedThisRun: limitedProfiles,
                   }),
                 });
 

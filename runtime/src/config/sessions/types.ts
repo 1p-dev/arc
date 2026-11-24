@@ -428,6 +428,13 @@ export type SessionEntry = {
   authProfileOverrideSource?: "auto" | "user";
   authProfileOverrideCompactionCount?: number;
   /**
+   * The session's last move between accounts of one provider (account placement, part 6): the placer's choice when
+   * its account hit a limit (`limit`), when its cache had gone cold on an account past its stop point (`cache_cold`),
+   * or when an overflow compaction could only run on another account (`overflow`). `authProfileOverride` holds the
+   * account it moved to; this says why, and from where.
+   */
+  authProfileMove?: SessionAccountMove;
+  /**
    * A harness session's account on the model endpoint, per provider (lowercased): the account its key was last served
    * on, written by the harness pool (`gateway/harness-pool/session-pin.ts`). On the row, keyed by the session, so it
    * outlives a gateway restart and a renewal of the session's key; the pool's in-memory map is only a cache of it.
@@ -1101,6 +1108,12 @@ export type SessionLastRequest = {
   /** The provider's count of the request's prompt: input, cache reads and cache writes. */
   promptTokens: number;
 };
+
+/** Why a session's account last moved (`SessionEntry.authProfileMove`). */
+export type SessionAccountMoveCause = "limit" | "cache_cold" | "overflow";
+
+/** A session's move from one account to another, and when (epoch ms). */
+export type SessionAccountMove = { from: string; to: string; at: number; cause: SessionAccountMoveCause };
 
 /**
  * The account a harness session's key is on, for one provider, and when the pool last wrote it (epoch ms). With

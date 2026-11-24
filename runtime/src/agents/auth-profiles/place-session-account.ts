@@ -22,6 +22,8 @@ import {
   DEFAULT_PLACEMENT_PROFILE,
   DEFAULT_PLACEMENT_STRATEGY,
   placeAccount,
+  type Placement,
+  type PlacementCandidate,
   type PlacementProfile,
   type PlacementStrategy,
 } from "./placer.js";
@@ -60,7 +62,7 @@ function pluginProfileOf(params: {
   });
 }
 
-function liveDeps(cfg?: PlayerOneConfig): SessionPlacementDeps {
+export function liveDeps(cfg?: PlayerOneConfig): SessionPlacementDeps {
   return {
     usageOf: heldReadingOf,
     profileOf: (params) => pluginProfileOf({ ...params, cfg }),
@@ -110,29 +112,52 @@ export function placeSessionAccount(params: {
   if (available.length === 0) {
     return order[0];
   }
-  const candidates = available.map((profileId) => {
-    const reading = deps.usageOf(profileId, now);
-    return {
-      profileId,
-      profile: deps.profileOf({ provider, profileId, store }) ?? DEFAULT_PLACEMENT_PROFILE,
-      ...(reading ? { windows: reading.windows, fresh: reading.fresh } : {}),
-      recentPlacements: deps.recent.count(profileId, now),
-    };
-  });
+  return placeAmong({ ...params, among: available, now, deps }).profileId;
+}
+
+export function candidateOf(params: {
+  store: AuthProfileStore;
+  provider: string;
+  profileId: string;
+  now: number;
+  deps: SessionPlacementDeps;
+}): PlacementCandidate {
+  const { store, provider, profileId, now, deps } = params;
+  const reading = deps.usageOf(profileId, now);
+  return {
+    profileId,
+    profile: deps.profileOf({ provider, profileId, store }) ?? DEFAULT_PLACEMENT_PROFILE,
+    ...(reading ? { windows: reading.windows, fresh: reading.fresh } : {}),
+    recentPlacements: deps.recent.count(profileId, now),
+  };
+}
+
+/** The placer over `among` (eligible, healthy, in the operator's order), recorded as placed. */
+export function placeAmong(params: {
+  cfg?: PlayerOneConfig;
+  store: AuthProfileStore;
+  provider: string;
+  among: readonly string[];
+  mayUseReserved?: boolean;
+  now: number;
+  deps: SessionPlacementDeps;
+}): Placement {
+  const { cfg, store, provider, now, deps } = params;
+  const candidates = params.among.map((profileId) => candidateOf({ store, provider, profileId, now, deps }));
   // An account the placer cannot read is weighed as full (placer.ts); ask for a reading so the next placement has one.
   if (candidates.some((c) => c.windows === undefined || c.fresh === false)) {
     deps.requestRead(provider);
   }
   const reserved = cfg?.auth?.placement?.reserve?.trim();
-  const { profileId } = placeAccount({
+  const placement = placeAccount({
     strategy: resolvePlacementStrategy(cfg),
     candidates,
     ...(reserved ? { reserve: { profileId: reserved, mayUse: params.mayUseReserved === true } } : {}),
   });
-  if (profileId) {
-    deps.recent.record(profileId, now);
+  if (placement.profileId) {
+    deps.recent.record(placement.profileId, now);
   }
-  return profileId;
+  return placement;
 }
 
 /**
@@ -204,14 +229,20 @@ export function placedAccountMovedAtLimit(params: {
   startedOn?: string;
   startedOnSource?: "auto" | "user";
   servedOn?: string;
+  /**
+   * The accounts this run itself saw a genuine limit on (the failure verdict's `genuineRateLimit`). The usage cooldown
+   * is written by an evaluation that may not cool on the first limit (a lagging meter, a burst count not yet reached),
+   * so the run's own verdict keeps the move on the first limit turn (T-b9d12684d84c).
+   */
+  limitedThisRun?: ReadonlySet<string>;
   now?: number;
 }): string | undefined {
   const { store, startedOn, servedOn } = params;
   if (params.startedOnSource !== "auto" || !startedOn || !servedOn || startedOn === servedOn) {
     return undefined;
   }
-  // A real usage cooldown only: a short throttle or a transient error moves nothing for good.
-  if (!isProfileInUsageCooldown(store, startedOn, params.now)) {
+  // A real limit only: a short throttle or a transient error moves nothing for good.
+  if (params.limitedThisRun?.has(startedOn) !== true && !isProfileInUsageCooldown(store, startedOn, params.now)) {
     return undefined;
   }
   const provider = store.profiles[startedOn]?.provider;

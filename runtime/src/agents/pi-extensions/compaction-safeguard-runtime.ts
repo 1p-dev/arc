@@ -61,8 +61,13 @@ export type CompactionSafeguardRuntimeValue = {
   cfg?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
-  /** The active candidate's account. A preference, never a lock. */
+  /** The turn's own account: the compaction runs on it (account placement, part 6). */
   authProfileId?: string;
+  /**
+   * The compaction may move to another account, through the placer: only an overflow, where the turn cannot go on
+   * without compacting. Absent, it runs on `authProfileId` or not at all.
+   */
+  compactionMayMove?: boolean;
   /**
    * The session and run this compaction belongs to.
    *
