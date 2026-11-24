@@ -15,6 +15,21 @@ describe("mergeSessionEntryPreservingLoadState", () => {
     expect(mergeSessionEntryPreservingLoadState(existing, snapshot).loadedTools).toEqual(["a", "b"]);
   });
 
+  it("keeps the live harness account pin against a run-start snapshot (the ACP turn's end, commands/agent.ts)", () => {
+    const moved = { anthropic: { profileId: "anthropic:d1", at: 4 } };
+    const live = { sessionId: "s1", updatedAt: 2, harnessAccounts: moved } as SessionEntry;
+    const snapshot = {
+      sessionId: "s1",
+      updatedAt: 1,
+      harnessAccounts: { anthropic: { profileId: "anthropic:d4", at: 2 } },
+    } as SessionEntry;
+    expect(mergeSessionEntryPreservingLoadState(live, snapshot).harnessAccounts).toEqual(moved);
+    // A pin cleared mid-turn (the account left the pool) is not put back.
+    expect(
+      mergeSessionEntryPreservingLoadState({ sessionId: "s1", updatedAt: 2 } as SessionEntry, snapshot),
+    ).not.toHaveProperty("harnessAccounts");
+  });
+
   it("keeps the live loadedSkills too", () => {
     const existing = { sessionId: "s1", updatedAt: 2, loadedSkills: ["x"] } as SessionEntry;
     const snapshot = { sessionId: "s1", updatedAt: 1, loadedSkills: [] } as SessionEntry;
@@ -279,6 +294,28 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     // A writer that puts the whole snapshot back in place of the row: the chokepoint keeps them.
     await SessionStore.mutate(storePath, KEY, () => ({ ...stale, updatedAt: 4 }) as SessionEntry);
     expect(SessionStore.get(storePath, KEY)).toMatchObject({ harnessKeys: keys, updatedAt: 4 });
+  });
+
+  it("keeps a harness session's account pin against a snapshot taken before the pool wrote or cleared it", async () => {
+    // The harness pool writes it while the session runs (`gateway/harness-pool/session-pin.ts`), through the partial
+    // update; a full-value write from an older snapshot must neither drop it, revert it nor put a cleared one back.
+    const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
+    await SessionStore.upsert(storePath, KEY, { sessionId: "harness", updatedAt: 1 } as SessionEntry);
+    const before = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({ harnessAccounts: pin, updatedAt: 2 }));
+    await SessionStore.mutate(storePath, KEY, () => ({ ...before, updatedAt: 3 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)).toMatchObject({ harnessAccounts: pin, updatedAt: 3 });
+
+    const pinned = SessionStore.get(storePath, KEY)!;
+    const moved = { anthropic: { profileId: "anthropic:d1", at: 4 } };
+    await SessionStore.update(storePath, KEY, async () => ({ harnessAccounts: moved, updatedAt: 4 }));
+    await SessionStore.mutate(storePath, KEY, () => ({ ...pinned, updatedAt: 5 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)?.harnessAccounts).toEqual(moved);
+
+    const current = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({ harnessAccounts: undefined, updatedAt: 6 }));
+    await SessionStore.mutate(storePath, KEY, () => ({ ...current, updatedAt: 7 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)?.harnessAccounts).toBeUndefined();
   });
 
   it("keeps the operator's withdrawal of an arc's go-ahead, and their approval, against the arc chat's run-end snapshot", async () => {
