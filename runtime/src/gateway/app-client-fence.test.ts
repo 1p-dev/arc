@@ -318,7 +318,7 @@ describe("events an Arc app's connection hears", () => {
     }
     expect(app.socket.send).not.toHaveBeenCalled();
     expect(operator.socket.send).toHaveBeenCalledTimes(6);
-    broadcast("arc.changed", { what: "journal" });
+    broadcast("arc.changed", { what: "journal", sessionKey: "agent:main:main" });
     expect(app.socket.send).toHaveBeenCalledTimes(1);
   });
 
@@ -326,10 +326,10 @@ describe("events an Arc app's connection hears", () => {
     const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Arc live" });
     const app = socketClient({ app: markOf(record) }, ["operator.read", "operator.write"]);
     const { broadcast, broadcastToConnIds } = createGatewayBroadcaster({ clients: new Set([app.client]) });
-    broadcast("arc.changed", { what: "journal" });
+    broadcast("arc.changed", { what: "journal", sessionKey: "agent:main:main" });
     expect(app.socket.send).toHaveBeenCalledTimes(1);
     getAppCredentialStore().revoke(record.credential);
-    broadcast("arc.changed", { what: "journal" });
+    broadcast("arc.changed", { what: "journal", sessionKey: "agent:main:main" });
     broadcast("tick", { ts: 1 });
     broadcastToConnIds("agent", { runId: "r" }, new Set([app.client.connId]));
     expect(app.socket.send).toHaveBeenCalledTimes(1);
