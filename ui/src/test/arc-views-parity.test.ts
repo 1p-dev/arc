@@ -1,0 +1,178 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { clearArcLiveGlobals, runArcLiveScripts } from "@/components/apps/arc-live.test-helpers";
+import { nameOf, needsOf, recentFromTree, stateOf, waitingOnOthersOf } from "@/components/org-popup/org-model";
+import { readSnapshot } from "@/components/org-popup/org-snapshot";
+import type { OrgSession } from "@/components/org-popup/org-types";
+import { session, waiting } from "./org-popup-fixtures";
+
+/**
+ * The organisation pop-up (TypeScript, in the UI) and the live arc app (plain script, served unbuilt) each draw "Needs
+ * you" and cannot import one another, so this runs both on one gateway: the same answers to `arc.tree`, `arc.waiting`
+ * and `arc.needs`. What the server's rule lets through (`runtime/src/arc-live/needs.ts`, which builds the answer in
+ * `arc-needs.answer.fixture.json`) is the same list in both, and the few helpers each still holds (a chat's name, what
+ * runs, the recent chats) give the same answers.
+ */
+
+const [FIXTURE_TEXT] = Object.values(
+  import.meta.glob<string>("../../../runtime/src/arc-live/arc-needs.answer.fixture.json", { query: "?raw", import: "default", eager: true }),
+);
+const NEEDS_ANSWER = JSON.parse(FIXTURE_TEXT) as { rootKey: string; items: Array<{ id: string }> };
+
+const NOW = Date.parse("2026-11-24T12:00:00Z");
+const MIN = 60_000;
+const ROOT = "agent:main:main";
+const MGR = "agent:main:subagent:mgr";
+const W1 = "agent:main:subagent:w1";
+const DIVISION = "arc-000000000000";
+const at = (minutesAgo: number) => new Date(NOW - minutesAgo * MIN).toISOString();
+
+const SESSIONS: OrgSession[] = [
+  session(ROOT, { title: "Ship the app", role: "main", state: "running", divisionId: null, divisionName: null, lastActiveAt: at(9) }),
+  session(MGR, {
+    parentKey: ROOT,
+    depth: 1,
+    label: "ui-manager",
+    role: "manager",
+    state: "running",
+    divisionId: DIVISION,
+    divisionName: "Arc UI",
+    lastActiveAt: at(20),
+    // Wrote a journal entry after it last spoke: the later of the two is when it was last active.
+    latestEntry: { id: 4, at: NOW - 2 * MIN, kind: "status", status: "waiting", taskId: "B-1", note: "Postgres or SQLite?" },
+  }),
+  session(W1, { parentKey: MGR, depth: 2, label: "login-form", role: "worker", divisionId: DIVISION, divisionName: "Arc UI", state: "done", lastActiveAt: at(5) }),
+  session("agent:main:subagent:old", { parentKey: MGR, depth: 2, label: "agent:main:subagent:old", divisionId: DIVISION, divisionName: "Arc UI", lastActiveAt: at(300) }),
+];
+const TREE = { ok: true, rootKey: ROOT, truncated: false, sessions: SESSIONS, divisions: [{ id: DIVISION, name: "Arc UI", leadKey: MGR, managerKeys: [MGR], counts: {} }] };
+
+/** What the journal says waits: a manager's major-urgency entry with choices, which an older rule took for a question. */
+const JOURNAL_WAIT = { ...waiting({ id: 9, taskId: "B-1", sessionKey: MGR, label: "ui-manager", divisionId: DIVISION, divisionName: "Arc UI", urgency: "major", note: "Postgres or SQLite?" }), options: ["Postgres", "SQLite"] };
+
+type Answers = Record<string, unknown>;
+const ok = (payload: unknown) => ({ ok: true, payload });
+
+function gateway(over: Answers = {}) {
+  const answers: Answers = {
+    "arc.tree": ok(TREE),
+    "arc.waiting": ok({ ok: true, rootKey: ROOT, truncated: false, items: [JOURNAL_WAIT] }),
+    "arc.needs": ok(NEEDS_ANSWER),
+    "journal.query": ok({ ok: true, entries: [] }),
+    ...over,
+  };
+  return { request: async (method: string) => (method in answers ? answers[method] : { ok: false, error: { message: "no" } }) as never };
+}
+
+type Card = { id: string; note: string; context: string; options: string[]; who: string; division: string; since: number; urgent: boolean };
+type AppModel = {
+  nameOf: (session?: unknown, entry?: unknown) => string;
+  needsOf: (tree: unknown, items: unknown[]) => Card[];
+  lanesOf: (tree: unknown, waiting: unknown[]) => Array<{ id: string; waits: number }>;
+  runningOf: (tree: unknown, entries: unknown[]) => Array<{ key: string }>;
+  latestChatsOf: (tree: unknown, limit: number) => Array<{ key: string }>;
+};
+type AppRead = { ok: boolean; tree: unknown; waiting: { items: unknown[] }; needs: { items: unknown[]; truncated: boolean } | null };
+
+/** The live arc app's own scripts, in the window of this test. */
+function app() {
+  runArcLiveScripts(["dom.js", "model.js", "reads.js"]);
+  const w = window as unknown as { ArcLiveModel: AppModel; ArcLiveReads: { arc: (gw: unknown, chat: string, now: number) => Promise<AppRead> } };
+  return { model: w.ArcLiveModel, reads: w.ArcLiveReads };
+}
+
+afterEach(() => clearArcLiveGlobals());
+
+/** What each view puts on a question's card, in the one shape both can be compared in. */
+async function bothViews(gw = gateway()) {
+  const { model, reads } = app();
+  const snapshot = await readSnapshot(gw.request, ROOT, NOW);
+  const read = await reads.arc(gw, ROOT, NOW);
+  return {
+    snapshot,
+    read,
+    model,
+    popup: snapshot
+      ? needsOf(snapshot).map((n) => ({ id: n.id, who: n.who, division: n.division, question: n.note || n.headline, context: n.context, options: n.options, since: n.since, urgent: n.urgency === "critical" }))
+      : null,
+    live: read.needs
+      ? model.needsOf(read.tree, read.needs.items).map((c) => ({ id: c.id, who: c.who, division: c.division, question: c.note, context: c.context || null, options: c.options, since: c.since, urgent: c.urgent }))
+      : null,
+  };
+}
+
+describe("the two Needs you views over one gateway", () => {
+  it("list the same questions, oldest first, with the same asker, words, context, choices and urgency", async () => {
+    const { popup, live } = await bothViews();
+    expect(popup?.map((q) => q.id)).toEqual(["req-ship", "req-db"]);
+    expect(live).toEqual(popup);
+    expect(popup?.[0]).toEqual({
+      id: "req-ship",
+      who: "ui-manager",
+      division: "Arc UI",
+      question: "Ship the login form?",
+      context: "I recommend Ship: the tests pass. With no answer I hold the release.",
+      options: ["Ship", "Hold"],
+      since: 1795514460000,
+      urgent: true,
+    });
+  });
+
+  it("show no journal entry as a question, however it was written, and still count it as work waiting", async () => {
+    const { popup, live, snapshot, read, model } = await bothViews();
+    expect([...popup, ...live].map((q) => q.question)).not.toContain(JOURNAL_WAIT.note);
+    expect([...popup, ...live].map((q) => q.id)).not.toContain(String(JOURNAL_WAIT.id));
+    expect(waitingOnOthersOf(snapshot).map((row) => row.sessionKey)).toEqual([MGR]);
+    expect(model.lanesOf(read.tree, read.waiting.items).find((lane) => lane.id === DIVISION)?.waits).toBe(1);
+  });
+
+  it("show the same empty list when nothing is asked", async () => {
+    const { popup, live } = await bothViews(gateway({ "arc.needs": ok({ ok: true, rootKey: ROOT, truncated: false, items: [] }) }));
+    expect(popup).toEqual([]);
+    expect(live).toEqual([]);
+  });
+
+  it("neither calls it all clear when the questions could not be read", async () => {
+    const { snapshot, read, popup, live } = await bothViews(gateway({ "arc.needs": { ok: false, error: { message: "refused" } } }));
+    expect(snapshot).toBeNull();
+    expect(read.needs).toBeNull();
+    expect([popup, live]).toEqual([null, null]);
+  });
+
+  it("name a question's asker as the tree does when the chat is in the tree, and by its label when it is not", async () => {
+    const stray = { ...NEEDS_ANSWER.items[1], id: "req-stray", sessionKey: "agent:main:subagent:gone", label: "gone-chat" };
+    const { popup, live } = await bothViews(gateway({ "arc.needs": ok({ ...NEEDS_ANSWER, items: [stray] }) }));
+    expect(popup?.map((q) => q.who)).toEqual(["gone-chat"]);
+    expect(live).toEqual(popup);
+  });
+});
+
+describe("the helpers each view still holds agree", () => {
+  it("name a chat the same way: its title, else its label, and never a machine key", () => {
+    const { model } = app();
+    const named = [
+      { title: "Ship the app", label: "x" },
+      { title: null, label: "ui-manager" },
+      { title: "", label: "" },
+      { title: null, label: "agent:main:subagent:old" },
+      { title: "agent:main:subagent:old", label: "fine" },
+    ];
+    for (const s of named) expect(model.nameOf(s), JSON.stringify(s)).toBe(nameOf(s));
+    expect(named.map((s) => nameOf(s))).toEqual(["Ship the app", "ui-manager", "Unnamed chat", "Unnamed chat", "Unnamed chat"]);
+  });
+
+  it("list the chats that spoke last the same way, counting a journal entry as speaking, and leaving out one that never did", () => {
+    const { model } = app();
+    const never = [...SESSIONS, session("agent:main:subagent:quiet", { label: "quiet", lastActiveAt: null })];
+    const live = model.latestChatsOf({ ...TREE, sessions: never }, 3).map((chat) => chat.key);
+    expect(live).toEqual(recentFromTree(never, 3).map((chat) => chat.key));
+    expect(live).toEqual([MGR, W1, ROOT]);
+  });
+
+  it("count the chats running now the same way, and a halted one does not run", () => {
+    const { model } = app();
+    const halted = [...SESSIONS, session("agent:main:subagent:halted", { label: "halted", state: "running", halted: true })];
+    const live = model.runningOf({ ...TREE, sessions: halted }, []).map((chat) => chat.key);
+    const popup = halted.filter((s) => stateOf(s) === "running").map((s) => s.key);
+    expect([...live].sort()).toEqual([...popup].sort());
+    expect([...live].sort()).toEqual([MGR, ROOT].sort());
+  });
+});
