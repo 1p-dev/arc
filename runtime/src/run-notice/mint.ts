@@ -25,7 +25,7 @@ export const RUN_NOTICE_LIMITS = {
 
 export type RunNoticeMint =
   | { ok: true; id: string; url: string; expiresAt: number }
-  | { ok: false; error: "no_public_url" | "invalid_minutes"; message: string };
+  | { ok: false; error: "no_public_address" | "invalid_params"; message: string };
 
 export type RunNoticeMintDeps = {
   now: () => number;
@@ -50,7 +50,7 @@ export function mintRunNoticeUrl(
   if (!Number.isFinite(minutes) || minutes <= 0 || minutes > RUN_NOTICE_LIMITS.maxMinutes) {
     return {
       ok: false,
-      error: "invalid_minutes",
+      error: "invalid_params",
       message: `expires_minutes must be more than 0 and at most ${RUN_NOTICE_LIMITS.maxMinutes}.`,
     };
   }
@@ -58,7 +58,7 @@ export function mintRunNoticeUrl(
   if (!base) {
     return {
       ok: false,
-      error: "no_public_url",
+      error: "no_public_address",
       message:
         "This installation has no public URL (PLAYER_ONE_PUBLIC_URL), so nothing outside it can reach a notice URL. Tell the operator; until then, wait for the run inside your turn.",
     };

@@ -60,6 +60,6 @@ describe("the run_notice tool", () => {
       "call",
       {},
     );
-    expect(details(result)).toMatchObject({ status: "error", error: "no_public_url" });
+    expect(details(result)).toMatchObject({ status: "error", error: "no_public_address" });
   });
 });

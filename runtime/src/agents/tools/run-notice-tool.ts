@@ -66,7 +66,10 @@ export function createRunNoticeTool(
         deps,
       );
       if (!minted.ok) {
-        return toolErrorResult(minted.error, minted.message);
+        // Each code by name, so the refusal census reads them where they are made.
+        return minted.error === "no_public_address"
+          ? toolErrorResult("no_public_address", minted.message)
+          : toolErrorResult("invalid_params", minted.message);
       }
       return jsonResult({
         status: "ok",

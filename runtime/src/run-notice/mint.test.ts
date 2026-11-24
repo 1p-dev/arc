@@ -58,7 +58,7 @@ describe("minting a session's run-notice URL", () => {
     const d = deps();
     expect(mintRunNoticeUrl({ sessionKey: "agent:main:main", agentId: "main", minutes }, d)).toMatchObject({
       ok: false,
-      error: "invalid_minutes",
+      error: "invalid_params",
     });
     expect(d.create).not.toHaveBeenCalled();
   });
@@ -67,7 +67,7 @@ describe("minting a session's run-notice URL", () => {
     const d = deps({ publicBaseUrl: () => null });
     expect(mintRunNoticeUrl({ sessionKey: "agent:main:main", agentId: "main" }, d)).toMatchObject({
       ok: false,
-      error: "no_public_url",
+      error: "no_public_address",
     });
     expect(d.create).not.toHaveBeenCalled();
   });
