@@ -72,6 +72,8 @@
  * - `commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`: the switches,
  *   the allowed list, `harnessTurnOutsideRefusal` and
  *   `scheduledHarnessTurnRefusal`, where a harness's prompt is delivered.
+ * - `acp/harness-steer.ts`: `harnessTurnOutsideRefusal`, so a message whose
+ *   own turn would be refused never joins a running harness turn.
  * - `auto-reply/reply/commands-acp/lifecycle.ts`: the dispatch switch, for
  *   `/acp steer`.
  * - `auto-reply/reply/commands-acp/gate.ts`: `harnessTargetRefusal`, for

@@ -305,7 +305,7 @@ async function prompt(id, params) {
     }
     update(params.sessionId, {
       sessionUpdate: "agent_message_chunk",
-      content: { type: "text", text: `steered: ${steered}` },
+      content: { type: "text", text: `steered: ${String(steered)}` },
     });
     send({ id, result: { stopReason: "end_turn" } });
     return;
