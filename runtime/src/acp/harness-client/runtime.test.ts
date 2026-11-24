@@ -13,6 +13,7 @@ import {
   KIMI_HARNESS,
   OPENCODE_HARNESS,
 } from "../../canon/harnesses/index.js";
+import type { StoppedHarnessSession } from "../../gateway/harness-work-lost.js";
 import {
   ensureHarnessSessionCredential,
   resetHarnessSessionCredentialsForTests,
@@ -58,8 +59,13 @@ type SubagentRecord = {
 };
 const subagentRecords: SubagentRecord[] = [];
 
-function makeRuntime(definitions: Record<string, HarnessDefinition>, cancelGraceMs = 400): ArcHarnessRuntime {
+function makeRuntime(
+  definitions: Record<string, HarnessDefinition>,
+  cancelGraceMs = 400,
+  recordAtStop: (sessions: StoppedHarnessSession[]) => void = () => {},
+): ArcHarnessRuntime {
   return new ArcHarnessRuntime({
+    recordAtStop,
     subagents: (params) => {
       const record: SubagentRecord = { params, messages: [], events: [], statuses: [] };
       subagentRecords.push(record);
@@ -823,6 +829,16 @@ describe("Arc's ACP client as the arc backend", () => {
 // mai, 24 Nov 2026: a gateway restart in a harness's first turn found no id stored to resume, since a session opens
 // inside its first turn and the manager read the id only after the turn ended. The turn now tells the manager the id
 // before it prompts, as this client was answered it, never as the harness says it.
+describe("what the gateway keeps as it stops", () => {
+  it("records each open session, its harness and whether a turn ran, for the next boot to tell", async () => {
+    const recorded: StoppedHarnessSession[][] = [];
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) }, 400, (sessions) => recorded.push(sessions));
+    await ensureOpen({ sessionKey: "agent:claude:acp:stop-1", agent: "claude", mode: "persistent", cwd: dir });
+    await runtime.stop();
+    expect(recorded).toEqual([[{ sessionKey: "agent:claude:acp:stop-1", harness: "claude", inTurn: false }]]);
+  });
+});
+
 describe("the id a turn's session opened on", () => {
   type Told = { sessionId: string; promptsBefore: number };
 

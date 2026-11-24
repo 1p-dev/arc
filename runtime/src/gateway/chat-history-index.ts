@@ -2686,6 +2686,7 @@ const TURN_OPENING_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "timer-callback",
   "lock",
   "run-result",
+  "harness-work-lost",
   "job-completion",
   "job-cancelled",
   "job-cancelled-stop",

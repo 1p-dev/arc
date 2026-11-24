@@ -15,7 +15,7 @@ import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.
 import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
-import { createGatewaySessionInputDeliveryService } from "../agents/session-input/gateway.js";
+import { createGatewaySessionInputDeliveryService, resolveTranscriptPath } from "../agents/session-input/gateway.js";
 import { dropQueuedSessionInputsForSession } from "../agents/session-input/store.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { sessionWakeIds } from "../agents/session-wakes.js";
@@ -129,6 +129,7 @@ import { registerAgentProjectEntityPresenceCheck } from "../projects/agent-prese
 import { onProjectsChanged } from "../projects/events.js";
 import { registerScheduledTaskProjectEntityPresenceCheck } from "../projects/scheduled-task-presence.js";
 import { installLegacyDirectResumeProbe } from "../routing/legacy-dm-resume.js";
+import { registerRunNoticeExpirySweep } from "../run-notice/expiry-job.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { startSeatKeys } from "../seat-keys/boot.js";
 import type { CommandSecretAssignment } from "../secrets/command-config.js";
@@ -181,6 +182,7 @@ import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { harnessComputerDeps } from "./harness-computer-deps.js";
 import { recordHarnessOwnTurn } from "./harness-own-turn.js";
 import { recordHarnessSubagentSession } from "./harness-subagent-session.js";
+import { tellHarnessesOfLostWork } from "./harness-work-lost.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
@@ -2568,6 +2570,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     }
     sessionInputService.start();
     if (!minimalTestGateway) {
+      // A coding harness the restart caught between turns lost the background work it had started: it is told which,
+      // once (`gateway/harness-work-lost.ts`). After the queue started, so the notice is delivered at once.
+      void tellHarnessesOfLostWork({
+        deliver: (params) => deliverSystemSessionInput(params),
+        transcriptOf: resolveTranscriptPath,
+        log: logSessionInput,
+      }).catch(() => undefined);
       // Wakes this gateway still owes from before the restart -- today only a
       // background exec's exit (#742). The producer is registered HERE rather
       // than relied on to have been imported: a handler the reload cannot find
@@ -2592,6 +2601,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // The seat keys' per-request check and sweep: the harness sessions' endpoint
       // keys, and the machine seat keys an older build left, which it ends.
       stopSeatKeys = startSeatKeys();
+      // A run-notice URL that expired with no result tells its chat (`run-notice/expiry-job.ts`).
+      registerRunNoticeExpirySweep();
       void startLockService().catch((err) =>
         logSessionInput.warn(`evt=lock-service-start-failed error=${String(err)}`),
       );

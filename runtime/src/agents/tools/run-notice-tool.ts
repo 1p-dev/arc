@@ -22,7 +22,7 @@ export const RUN_NOTICE_TOOL_NAME = "run_notice";
 const DESCRIPTION =
   "Get a one-use URL that a long run on another machine (a test runner, a build) posts its result to when it ends; the result then arrives in this chat as a notice and wakes it, even if your turn was cut short or ended. " +
   "Hand it to the run in its environment, never in a command line or a committed file: the URL is the credential. For the arc's runners: RUN_ON_NOTIFY_URL=<url> before run-on.sh, or LOCK_NOTIFY_URL=<url> before lock.sh run, or scripts/runners/notify-result.sh <url> <status> for anything else. " +
-  `The run POSTs JSON: status (${RUN_RESULT_STATUSES.join(", ")}), and optionally rc, sha, runner, seconds, log (a path), task and check (a short label of what ran). It takes one post and expires (expires_minutes, default ${RUN_NOTICE_LIMITS.defaultMinutes}).`;
+  `The run POSTs JSON: status (${RUN_RESULT_STATUSES.join(", ")}), and optionally rc, sha, runner, seconds, log (a path), task and check (a short label of what ran). It takes one post and expires (expires_minutes, default ${RUN_NOTICE_LIMITS.defaultMinutes}); if no result came by then, this chat is told.`;
 
 export const RunNoticeInput = Type.Object(
   {
