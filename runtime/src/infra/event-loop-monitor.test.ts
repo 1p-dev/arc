@@ -21,9 +21,9 @@ import {
   stopEventLoopMonitor,
 } from "./event-loop-monitor.js";
 import { recordLoopHolder, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
+import { __resetPeriodicTasksForTest, runPeriodicTask, takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
 import { __testing as queueReportTesting, recentLoopBlocks } from "./queue-metrics-report.js";
 import { __testing as queueMetricsTesting, queueEnqueued } from "./queue-metrics.js";
-import { __resetPeriodicTasksForTest, runPeriodicTask, takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
 
 // The late boot steps the blocked line names (#64), scripted like the clock.
 const lateSteps = vi.hoisted(() => ({ names: [] as string[] }));
@@ -142,7 +142,9 @@ describe("startEventLoopMonitor", () => {
     clock += EVENT_LOOP_CHECK_MS + 450;
     ticks[0]?.();
 
-    expect(log.warn).toHaveBeenCalledWith(blockedLine({ lagMs: 450, suspect: "; deepest queue: lane:main (6 waiting)" }));
+    expect(log.warn).toHaveBeenCalledWith(
+      blockedLine({ lagMs: 450, suspect: "; deepest queue: lane:main (6 waiting)" }),
+    );
     expect(recentLoopBlocks().at(-1)).toMatchObject({ lagMs: 450 });
     expect(recentLoopBlocks().at(-1)?.suspect).toContain("deepest queue: lane:main (6 waiting)");
 
