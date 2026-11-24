@@ -147,3 +147,64 @@ describe("harness chats in the default view", () => {
     expect(keys({ agentId: "main", kinds: ["chat"] })).toContain("agent:claude:acp:early");
   });
 });
+
+/**
+ * A harness agent (`arc-coder`, run on Claude Code) is an agent of its own: its chats are keyed by it
+ * (`agent:arc-coder:acp:<uuid>`), so they list under it and not under the agent whose chat started them,
+ * also after a manager takes them over (the team root stays the starter's chat). The harness's own chats
+ * above (`agent:claude:acp:*`) have no agent to list under, which is why they follow their starter.
+ */
+describe("a harness agent's chats", () => {
+  const MANAGER = "agent:manager:subagent:mgr";
+  const TYPED = "agent:arc-coder:acp:typed";
+  const ONCE = "agent:arc-coder:acp:once";
+  const LOOKALIKE = "agent:claude-reviewer:acp:typed";
+
+  beforeEach(() => {
+    start(MANAGER, { rootKey: LEAD, depth: 1, leadKey: LEAD });
+    start(TYPED, { rootKey: LEAD, depth: 2, leadKey: MANAGER }, "persistent");
+    start(ONCE, { rootKey: LEAD, depth: 1, leadKey: LEAD }, "oneshot");
+    start(LOOKALIKE, { rootKey: LEAD, depth: 1, leadKey: LEAD }, "persistent");
+  });
+
+  it("lists a chat the operator can type into under its own agent only", () => {
+    expect(keys({ agentId: "arc-coder", kinds: ["chat"] })).toEqual([TYPED]);
+    expect(keys({ agentId: "main", kinds: ["chat"] })).not.toContain(TYPED);
+    expect(keys({ agentId: "manager", kinds: ["chat"] })).not.toContain(TYPED);
+  });
+
+  it("does the same in All, and leaves the starter's own chats and the harness's chats where they were", () => {
+    expect(keys({ agentId: "arc-coder" })).toEqual([ONCE, TYPED].toSorted());
+    expect(keys({ agentId: "main" })).toEqual(
+      [LEAD, "agent:claude:acp:typed", "agent:claude:acp:one", "agent:main:subagent:two"].toSorted(),
+    );
+  });
+
+  it("keeps a one-shot task a helper of the chat that started it, and of its own agent", () => {
+    expect(keys({ agentId: "main", kinds: ["helper"] })).toEqual(
+      [ONCE, MANAGER, "agent:claude:acp:one", "agent:main:subagent:two"].toSorted(),
+    );
+    expect(keys({ agentId: "arc-coder", kinds: ["helper"] })).toEqual([ONCE]);
+  });
+
+  it("takes an agent whose id only starts with a harness id for the agent it is", () => {
+    expect(keys({ agentId: "claude-reviewer", kinds: ["chat"] })).toEqual([LOOKALIKE]);
+    expect(keys({ agentId: "main", kinds: ["chat"] })).not.toContain(LOOKALIKE);
+    expect(keys({ agentId: "claude", kinds: ["chat"] })).toEqual(["agent:claude:acp:typed"]);
+  });
+
+  it("counts, searches and marks read what it lists", () => {
+    expect(sessionIndexCount({ agentId: "main", kinds: ["chat"] })).toBe(2);
+    expect(sessionIndexCount({ agentId: "arc-coder", kinds: ["chat"] })).toBe(1);
+    const db = getPlayerOneDb();
+    db.prepare("UPDATE session_index SET title = 'harness agent task', unreadAgentCount = 1 WHERE sessionKey = ?").run(
+      TYPED,
+    );
+    expect(sessionIndexSearch("harness agent", { agentId: "main", kinds: ["chat"] })).toEqual([]);
+    expect(
+      sessionIndexSearch("harness agent", { agentId: "arc-coder", kinds: ["chat"] }).map((row) => row.sessionKey),
+    ).toEqual([TYPED]);
+    expect(sessionIndexMarkAllRead({ agentId: "main", kinds: ["chat"], dryRun: true }).count).toBe(0);
+    expect(sessionIndexMarkAllRead({ agentId: "arc-coder", kinds: ["chat"], dryRun: true }).count).toBe(1);
+  });
+});

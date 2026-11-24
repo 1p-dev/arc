@@ -730,6 +730,39 @@ describe("harness chats in the sidebar's agent scope", () => {
     expect(keysFor([])).toEqual([LEAD, "agent:claude:acp:once", "agent:claude:acp:typed"].toSorted());
     expect(keysFor(["chat"], "coder")).toEqual([]);
   });
+
+  describe("a harness agent's chat, started by main and moved under a manager", () => {
+    const MANAGER = "agent:manager:subagent:mgr";
+    const TYPED = "agent:arc-coder:acp:typed";
+    const ONCE = "agent:arc-coder:acp:once";
+
+    beforeEach(() => {
+      chat(MANAGER, 7);
+      sessionIndexSetLineage(MANAGER, { leadKey: LEAD, rootKey: LEAD, depth: 1 });
+      for (const [key, mode, minute, leadKey, depth] of [
+        [TYPED, "persistent", 6, MANAGER, 2],
+        [ONCE, "oneshot", 5, LEAD, 1],
+      ] as const) {
+        chat(key, minute, { agentId: "arc-coder" });
+        sessionIndexSetLineage(key, { leadKey, rootKey: LEAD, depth });
+        sessionIndexSetHarnessMode(key, mode);
+      }
+    });
+
+    it("is listed under its own agent, in the default view and in All", () => {
+      expect(keysFor(["chat"], "arc-coder")).toEqual([TYPED]);
+      expect(keysFor([], "arc-coder")).toEqual([ONCE, TYPED].toSorted());
+    });
+
+    it("is not listed under the agent whose chat started it, whose own chats stay as they were", () => {
+      expect(keysFor(["chat"])).toEqual([LEAD, "agent:claude:acp:typed"].toSorted());
+      expect(keysFor([])).toEqual([LEAD, "agent:claude:acp:once", "agent:claude:acp:typed"].toSorted());
+    });
+
+    it("keeps a one-shot task in the starter's Helpers view", () => {
+      expect(keysFor(["helper"])).toEqual([ONCE, MANAGER, "agent:claude:acp:once"].toSorted());
+    });
+  });
 });
 
 describe("hasSessionProjectAssignment", () => {
