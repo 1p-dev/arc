@@ -47,6 +47,8 @@ const APP_NAME = "arc-live";
 /** How long the page's own connection takes to answer a chat check, so a flood of opens lands while one is checked. */
 const CHECK_DELAY_MS = 350;
 const THEME_KEY = "gallery-app-places-theme";
+/** The side panel's width, about what Arc gives a panel beside a wide chat. */
+const PANEL_WIDTH = 560;
 
 const params = new URLSearchParams(window.location.search);
 const themeParam = params.get("theme");
@@ -221,7 +223,8 @@ function PanelPlace() {
     <div className="flex h-dvh w-full bg-background text-foreground">
       <NavProbe />
       <MainPane />
-      <div className="h-full w-[560px] shrink-0" data-gallery-panel>
+      {/* An inline width: Tailwind reads only `src/`, so a class that no component there uses is never generated here. */}
+      <div className="h-full shrink-0" style={{ width: PANEL_WIDTH }} data-gallery-panel>
         {tabs.length ? (
           <PanelHost panels={panels} sessionKey={ROOT_CHAT} />
         ) : (

@@ -98,7 +98,11 @@ async function shot(page, name) {
 
 // ---- the runtime's side --------------------------------------------------------------------------------------------
 
-const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu"] });
+// The gallery's pages and the app's files are fulfilled by routes, which Chrome treats as a public address, so its
+// local network checks block them from the loopback dev server (vite's socket, "ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_
+// CHECKS"). A dev machine's Chrome does not ask for that permission; the checks are off for this browser only.
+const LOCAL_NETWORK_CHECKS = ["LocalNetworkAccessChecks", "BlockInsecurePrivateNetworkRequests", "PrivateNetworkAccessSendPreflights"];
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu", `--disable-features=${LOCAL_NETWORK_CHECKS.join(",")}`] });
 
 /** A browser context with the runtime's side wired: the app's files, the window's address and the app's socket. */
 async function openContext(label) {
@@ -194,12 +198,16 @@ async function goto(page, url) {
   }
 }
 
-/** The app's frame in a place, once the app is connected and has drawn its lanes. */
-async function appFrame(page, place) {
+/**
+ * The app's frame in a place, once the app is connected and has drawn its lanes. A tab other than Now has its lanes
+ * hidden, so a window opened at one waits for the tab instead (`tab`, the tab's id).
+ */
+async function appFrame(page, place, tab = "now") {
   const handle = await page.waitForSelector(`[data-app-place="${place}"] iframe`, { timeout: 60_000 });
   const frame = await handle.contentFrame();
   check(frame, "the frame has no document");
-  await frame.waitForSelector(".lane", { timeout: 30_000 });
+  if (tab === "now") await frame.waitForSelector(".lane", { timeout: 30_000 });
+  else await frame.waitForSelector(`#tab-${tab}[aria-selected="true"]`, { timeout: 30_000 });
   await frame.waitForFunction(() => document.getElementById("live")?.dataset.status === "connected", null, { timeout: 15_000 });
   return { handle, frame };
 }
@@ -346,7 +354,7 @@ for (const theme of ["light", "dark"]) {
     check(at.searchParams.get("chat") === ROOT && at.searchParams.get("tab") === "organization", `the window's view is ${at.search}`);
     await page.waitForSelector("[data-gallery-no-tabs]", { timeout: 5000 });
     check((await page.locator("[data-app-view]").count()) === 0, "the tab's app is still there: it was copied, not moved");
-    ({ frame: popupFrame } = await appFrame(popup, "window"));
+    ({ frame: popupFrame } = await appFrame(popup, "window", "organization"));
     const shown = await popupFrame.evaluate(() => document.querySelector('[role="tab"][aria-selected="true"]')?.id ?? null);
     check(shown === "tab-organization", `the window shows ${shown}`);
     await sleep(300);
