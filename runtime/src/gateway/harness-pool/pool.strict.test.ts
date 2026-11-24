@@ -1030,6 +1030,50 @@ describe("a harness session's account, placed at its first request and kept (acc
     expect(world.rows.get("agent:arc-coder:acp:one")?.anthropic?.conversation).toBe(SESSION_B);
   });
 
+  it("keeps a session on the account part 3's row pinned before conversations: the first conversation adopts it", async () => {
+    // The deploy that ships part 5 finds rows that part 3 wrote, with no conversation, and every Claude Code
+    // request now names one (review of #199, P2).
+    const { placer, calls } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    world.rows.set("agent:arc-coder:acp:one", { anthropic: { profileId: "anthropic-b" } });
+    const upstream = stubUpstream({});
+
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+    await call("messages", claudeCode(SESSION_A, "ak_one"));
+
+    expect(upstream.accounts).toEqual(["anthropic-b", "anthropic-b"]);
+    expect(calls).toHaveLength(0);
+    expect(world.rows.get("agent:arc-coder:acp:one")?.anthropic).toEqual({
+      profileId: "anthropic-b",
+      conversation: SESSION_A,
+    });
+  });
+
+  it("places at most four conversations of one key: a fifth new id is served on the session's account", async () => {
+    // A rotating or forged id cannot keep calling the placer and rewriting the row (review of #199, P3).
+    const { placer, calls } = spreadingPlacer();
+    setHarnessPlacerForTests(placer);
+    const upstream = stubUpstream({});
+    const ids = ["c1", "c2", "c3", "c4"].map((n) => `${n}-5c589462-0b7e-4f0e-9d0a-6b1f2c3d4e5f`);
+    for (const id of ids) {
+      await call("messages", claudeCode(id, "ak_one"));
+    }
+    expect(calls).toHaveLength(4);
+    const written = world.pinned.length;
+    const rowAccount = world.rows.get("agent:arc-coder:acp:one")?.anthropic?.profileId;
+
+    for (const n of [5, 6, 7]) {
+      await call("messages", claudeCode(`c${n}-5c589462-0b7e-4f0e-9d0a-6b1f2c3d4e5f`, "ak_one"));
+    }
+
+    expect(calls).toHaveLength(4);
+    expect(world.pinned).toHaveLength(written);
+    expect(upstream.accounts.slice(4)).toEqual([rowAccount, rowAccount, rowAccount]);
+    // The four it holds keep their own accounts.
+    await call("messages", claudeCode(ids[0], "ak_one"));
+    expect(upstream.accounts.at(-1)).toBe(upstream.accounts[0]);
+  });
+
   it("serves as today when the placer names nothing: the list's first usable account", async () => {
     const upstream = stubUpstream({});
     await call("messages", claudeCode(SESSION_A, "ak_one"));
