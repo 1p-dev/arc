@@ -3,32 +3,47 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OrgPopupBody from "@/components/org-popup/OrgPopupBody";
-import { forgetAllAnswered } from "@/components/org-popup/answered-store";
-import type { OrgSession, OrgWaitingItem } from "@/components/org-popup/org-types";
+import type { OrgNeedItem, OrgSession, OrgWaitingItem } from "@/components/org-popup/org-types";
 import { GatewayContext } from "@/gateway/store";
-import { ADA, ARCM, MAI, NOW, SESSIONS, UIM, ask, plain, session } from "./org-popup-fixtures";
+import { ADA, ARCM, MAI, NOW, SESSIONS, UIM, need, session, waiting } from "./org-popup-fixtures";
 
-const mocks = vi.hoisted(() => ({ openChat: vi.fn(), prefill: vi.fn() }));
+const mocks = vi.hoisted(() => ({ openChat: vi.fn() }));
 vi.mock("@/hooks/useOpenChat", () => ({ useOpenChat: () => mocks.openChat }));
-vi.mock("@/lib/composer-prefill", () => ({ prefillComposer: mocks.prefill }));
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [{ id: "main", name: "Mia" }] }));
 vi.mock("@/gateway/hooks", async (original) => ({ ...(await original<object>()), useGatewayStatus: () => ({ status: "connected", error: null }) }));
 // Rows appear and leave at once, so a test reads the list the moment it changes.
 vi.mock("framer-motion", async (original) => ({ ...(await original<typeof import("framer-motion")>()), useReducedMotion: () => true }));
 
-type World = { sessions: OrgSession[]; waiting: OrgWaitingItem[] };
+type World = { sessions: OrgSession[]; waiting: OrgWaitingItem[]; needs: OrgNeedItem[] };
+
+const QUESTION = { what: "session", sessionKey: ARCM, reason: "question" };
 
 function world(initial: World) {
   let current = initial;
+  let refuseAnswersWith: string | null = null;
   const listeners = new Set<(payload: unknown) => void>();
-  const sent: Array<Record<string, unknown>> = [];
+  const announce = (payload: unknown) => {
+    for (const listener of listeners) listener(payload);
+  };
+  /** What reached `operator.respondToRequest`, and anything else that would have put words in a chat. */
+  const answers: Array<Record<string, unknown>> = [];
+  const chatSends: Array<Record<string, unknown>> = [];
   const gw = {
     status: "connected",
     request: vi.fn(async (method: string, params: Record<string, unknown>) => {
       if (method === "arc.tree") return { ok: true, payload: { ok: true, rootKey: MAI, sessions: current.sessions, divisions: [{ id: "ui", name: "Arc UI" }], truncated: false } };
       if (method === "arc.waiting") return { ok: true, payload: { ok: true, items: current.waiting, truncated: false } };
+      if (method === "arc.needs") return { ok: true, payload: { ok: true, rootKey: MAI, items: current.needs, truncated: false } };
+      if (method === "operator.respondToRequest") {
+        answers.push(params);
+        if (refuseAnswersWith) return { ok: false, payload: { ok: false, sourceHandled: false, error: refuseAnswersWith } };
+        // As the runtime does: the request leaves the list, and the asking chat's change is announced.
+        current = { ...current, needs: current.needs.filter((item) => item.id !== params.requestId) };
+        announce(QUESTION);
+        return { ok: true, payload: { ok: true, sourceHandled: true, request: { id: params.requestId, status: "answered" } } };
+      }
       if (method === "chat.send") {
-        sent.push(params);
+        chatSends.push(params);
         return { ok: true, payload: {} };
       }
       return { ok: false, error: { message: "unknown" } };
@@ -40,16 +55,20 @@ function world(initial: World) {
   };
   return {
     gw,
-    sent,
+    answers,
+    chatSends,
+    refuseAnswers: (error: string) => {
+      refuseAnswersWith = error;
+    },
     /** The arc changes and the gateway says so. */
-    change: (next: World) => {
+    change: (next: World, payload: unknown = { what: "journal", rootKey: MAI, sessionKey: ARCM }) => {
       current = next;
-      for (const listener of listeners) listener({ what: "journal", rootKey: MAI, sessionKey: ARCM });
+      announce(payload);
     },
   };
 }
 
-function mount(initial: World = { sessions: SESSIONS, waiting: [ask()] }, onClose = vi.fn()) {
+function mount(initial: World = { sessions: SESSIONS, waiting: [], needs: [need()] }, onClose = vi.fn()) {
   const w = world(initial);
   const view = render(
     <MemoryRouter>
@@ -65,40 +84,93 @@ const treeNames = () => screen.getAllByTestId("org-tree-row").map((row) => row.q
 const needTitles = () => screen.queryAllByTestId("org-need").map((card) => card.querySelector("h4")?.textContent);
 
 beforeEach(() => {
-  forgetAllAnswered();
   mocks.openChat.mockClear();
-  mocks.prefill.mockClear();
 });
 afterEach(cleanup);
 
 describe("the organisation pop-up", () => {
-  it("shows what needs you with its choices, the recent chats, the tree, and the totals", async () => {
+  it("shows what you are asked with its context and choices, the recent chats, the tree, and the totals", async () => {
     mount();
-    expect(await screen.findByText("Waits on Sam: merge #178")).toBeTruthy();
-    // A question for the person is hard to undo (urgency major or above), so each choice is answered in the chat.
-    expect(screen.getByText("Hard to undo, so you answer in the chat.")).toBeTruthy();
-    // One per choice, and the one beside the free-answer box.
-    expect(screen.getAllByRole("button", { name: "Answer in the chat" })).toHaveLength(3);
-    expect(screen.getByText("Merge")).toBeTruthy();
-    expect(screen.getByText("Hold")).toBeTruthy();
-    expect(screen.getByText(/Default: Hold by/)).toBeTruthy();
+    expect(await screen.findByText("Merge #178 into main?")).toBeTruthy();
+    expect(screen.getByTestId("org-need-context").textContent).toBe("I recommend Merge: the tests pass on afl. With no answer by 22:00 I hold the release.");
+    // One tap per choice, and a box beside them.
+    expect(screen.getByRole("button", { name: "Merge" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hold" })).toBeTruthy();
+    expect(screen.getByLabelText(/Your answer to/)).toBeTruthy();
     expect(screen.getAllByTestId("org-recent-row").length).toBeGreaterThan(0);
     // The chat's own lead chain is open, so the person sees where they are.
     expect(screen.getAllByTestId("org-tree-row").length).toBe(4);
+    expect(screen.getByText("Needs you · 1")).toBeTruthy();
     expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 1 needs you · 1 failed");
     expect(screen.getByRole("button", { name: /Open full map/ })).toBeTruthy();
   });
 
-  it("a hard-to-undo question has no one-tap buttons: each choice opens the chat with the answer typed, and nothing is sent", async () => {
-    const { sent, onClose } = mount();
-    await screen.findByText("Hard to undo, so you answer in the chat.");
-    expect(screen.queryByRole("button", { name: "Merge" })).toBeNull();
-    const [first] = screen.getAllByRole("button", { name: "Answer in the chat" });
-    fireEvent.click(first);
-    expect(mocks.prefill).toHaveBeenCalledWith(ARCM, 'Answer to "Waits on Sam: merge #178": Merge');
+  it("a tap on a choice answers through operator.respondToRequest with the request's id, via in-app, and sends nothing into any chat", async () => {
+    const { answers, chatSends } = mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Hold" }));
+    expect((await screen.findByTestId("org-need-answered")).textContent).toContain("Answered: Hold");
+    expect(answers).toEqual([{ requestId: "req-1", answer: "Hold", via: "in-app" }]);
+    expect(chatSends).toEqual([]);
+    expect(mocks.openChat).not.toHaveBeenCalled();
+  });
+
+  it("the box answers the same way, in the person's own words", async () => {
+    const { answers } = mount();
+    const box = await screen.findByLabelText(/Your answer to/);
+    fireEvent.change(box, { target: { value: " Merge after lunch " } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect((await screen.findByTestId("org-need-answered")).textContent).toContain("Answered: Merge after lunch");
+    expect(answers).toEqual([{ requestId: "req-1", answer: "Merge after lunch", via: "in-app" }]);
+  });
+
+  it("an answered card stays, saying Answered, after the runtime stops listing the question, and no longer counts as needing you", async () => {
+    const { gw } = mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Merge" }));
+    await screen.findByTestId("org-need-answered");
+    // The answer announces a question change, and the next read no longer lists the request.
+    const needsReads = () => gw.request.mock.calls.filter(([method]) => method === "arc.needs").length;
+    await waitFor(() => expect(needsReads()).toBeGreaterThan(1), { timeout: 4000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 1 failed");
+    expect(screen.getByTestId("org-need-answered").textContent).toContain("Answered: Merge");
+    expect(screen.getByText("Needs you")).toBeTruthy();
+    expect(screen.queryByText(/Needs you ·/)).toBeNull();
+  }, 10_000);
+
+  it("a question that cannot be answered any more says why in the card's words", async () => {
+    const { refuseAnswers, answers } = mount();
+    refuseAnswers("already_answered");
+    fireEvent.click(await screen.findByRole("button", { name: "Merge" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("This question has been answered already."));
+    expect(screen.queryByTestId("org-need-answered")).toBeNull();
+    expect(answers).toHaveLength(1);
+    refuseAnswers("already_timed_out");
+    fireEvent.click(screen.getByRole("button", { name: "Hold" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("This question is not waiting any more."));
+  });
+
+  it("an answer goes to the request of the card tapped, and to no other", async () => {
+    const first = need({ id: "req-1", question: "Merge #178 into main?", since: NOW - 10 * 60_000 });
+    const second = need({ id: "req-2", question: "Release v0.4.12 to tenants?", options: ["Release now", "Wait"], since: NOW - 5 * 60_000, urgency: "critical", sessionKey: UIM });
+    const { answers } = mount({ sessions: SESSIONS, waiting: [], needs: [second, first] });
+    await screen.findByText("Release v0.4.12 to tenants?");
+    expect(needTitles()).toEqual(["Merge #178 into main?", "Release v0.4.12 to tenants?"]);
+    const card = screen.getAllByTestId("org-need")[1];
+    fireEvent.click(within(card).getByRole("button", { name: "Wait" }));
+    await within(card).findByTestId("org-need-answered");
+    expect(answers).toEqual([{ requestId: "req-2", answer: "Wait", via: "in-app" }]);
+    // The other card was not touched.
+    expect(within(screen.getAllByTestId("org-need")[0]).getByRole("button", { name: "Merge" })).toBeTruthy();
+  });
+
+  it("Open on a card opens the asking chat and closes the pop-up", async () => {
+    const { onClose } = mount();
+    await screen.findByTestId("org-need");
+    fireEvent.click(within(screen.getByTestId("org-need")).getByRole("button", { name: "Open" }));
     expect(mocks.openChat).toHaveBeenCalledWith(ARCM);
     expect(onClose).toHaveBeenCalled();
-    expect(sent).toHaveLength(0);
   });
 
   it("a click on a row opens its chat and closes the pop-up", async () => {
@@ -110,7 +182,7 @@ describe("the organisation pop-up", () => {
   });
 
   it("the chevron opens and closes the sessions under a row", async () => {
-    mount({ sessions: [SESSIONS[0], { ...SESSIONS[1], parentKey: MAI }, { ...SESSIONS[2], parentKey: ARCM }], waiting: [] });
+    mount({ sessions: [SESSIONS[0], { ...SESSIONS[1], parentKey: MAI }, { ...SESSIONS[2], parentKey: ARCM }], waiting: [], needs: [] });
     await screen.findAllByTestId("org-tree-row");
     expect(screen.getAllByTestId("org-tree-row")).toHaveLength(3);
     fireEvent.click(screen.getByRole("button", { name: "Hide the team of Mai" }));
@@ -146,12 +218,12 @@ describe("the organisation pop-up", () => {
 
 const notes = (count: number, over: Partial<OrgWaitingItem> = {}) =>
   Array.from({ length: count }, (_, i) =>
-    plain({ id: 100 + i, taskId: `P-${i}`, headline: `Sam away until the morning (${i})`, since: NOW - i * 1000, urgency: i % 2 ? "major" : "routine", ...over }),
+    waiting({ id: 100 + i, taskId: `P-${i}`, headline: `Sam away until the morning (${i})`, since: NOW - i * 1000, urgency: i % 2 ? "major" : "routine", ...over }),
   );
 
 describe("what waits, and for whom", () => {
-  it("fifty plain waiting entries are not questions: no Needs you, no answer box, and a closed Waiting on others that the footer agrees with", async () => {
-    const { onClose } = mount({ sessions: SESSIONS, waiting: notes(50) });
+  it("fifty waiting journal entries are not questions: no Needs you, no answer box, and a closed Waiting on others that the footer agrees with", async () => {
+    const { onClose } = mount({ sessions: SESSIONS, waiting: notes(50), needs: [] });
     const toggle = await screen.findByRole("button", { name: /Waiting on others/ });
     expect(screen.queryByText(/^Needs you/)).toBeNull();
     expect(screen.queryAllByTestId("org-need")).toHaveLength(0);
@@ -164,58 +236,78 @@ describe("what waits, and for whom", () => {
     const rows = await screen.findAllByTestId("org-waiting-row");
     expect(rows).toHaveLength(50);
     expect(screen.queryByLabelText(/Your answer to/)).toBeNull();
-    expect(screen.queryByRole("button", { name: /^(Send|Answer in the chat)$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Send$/ })).toBeNull();
     fireEvent.click(rows[0]);
     expect(mocks.openChat).toHaveBeenCalledWith(ARCM);
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("a question shows in Needs you with the plain entries beside it under Waiting on others, and the footer counts both", async () => {
-    mount({ sessions: SESSIONS, waiting: [ask(), ...notes(3)] });
+  it("a waiting entry that carries options, a recommendation and a default, from a manager at major urgency, is under Waiting on others and not in Needs you", async () => {
+    const entry = { ...waiting({ taskId: "T-q", sessionKey: UIM, urgency: "major", headline: "Merge #178 into main?" }), options: ["Merge", "Hold"], recommendation: "Merge", default: "Hold" };
+    mount({ sessions: SESSIONS, waiting: [entry], needs: [] });
+    const toggle = await screen.findByRole("button", { name: /Waiting on others/ });
+    expect(screen.queryAllByTestId("org-need")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Merge" })).toBeNull();
+    fireEvent.click(toggle);
+    expect((await screen.findByTestId("org-waiting-row")).textContent).toContain("Merge #178 into main?");
+  });
+
+  it("a question shows in Needs you with the journal's waiting entries beside it under Waiting on others, and the footer counts both", async () => {
+    mount({ sessions: SESSIONS, waiting: notes(3), needs: [need()] });
     await screen.findByTestId("org-need");
-    expect(needTitles()).toEqual(["Waits on Sam: merge #178"]);
+    expect(needTitles()).toEqual(["Merge #178 into main?"]);
     expect(screen.getByText("Needs you · 1")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Waiting on others/ }).textContent).toBe("Waiting on others · 3");
     expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 1 needs you · 3 waiting · 1 failed");
   });
 
-  it("an entry nobody can close is shown nowhere: no task id, or a session that has ended", async () => {
+  it("a waiting entry nobody can close is shown nowhere: no task id, or a session that has ended; a question from that session still shows", async () => {
     const sessions = SESSIONS.map((one) => (one.key === UIM ? { ...one, state: "killed" } : one));
     mount({
       sessions,
-      waiting: [ask({ id: 1, taskId: null }), plain({ id: 2, taskId: null }), ask({ id: 3, taskId: "T-u", sessionKey: UIM }), plain({ id: 4, taskId: "T-v", sessionKey: UIM })],
+      waiting: [waiting({ id: 1, taskId: null }), waiting({ id: 4, taskId: "T-v", sessionKey: UIM })],
+      needs: [need({ sessionKey: UIM })],
     });
     await screen.findAllByTestId("org-tree-row");
-    expect(screen.queryAllByTestId("org-need")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /Waiting on others/ })).toBeNull();
-    expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 2 failed");
+    expect(screen.getAllByTestId("org-need")).toHaveLength(1);
+    expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 1 needs you · 2 failed");
+  });
+
+  it("a question whose text is markup shows as text", async () => {
+    const markup = '<img src=x onerror="alert(1)"> **Merge** [x](javascript:alert(1))';
+    mount({ sessions: SESSIONS, waiting: [], needs: [need({ question: markup, context: `<b>${markup}</b>` })] });
+    const card = await screen.findByTestId("org-need");
+    expect(card.querySelector("img, strong, b, a, script")).toBeNull();
+    expect(screen.getByTestId("org-need-context").textContent).toBe(`<b>${markup}</b>`);
+    expect(card.textContent).toContain("<img src=x onerror=");
   });
 });
 
 describe("the screen never moves under input", () => {
-  const arrival = ask({ id: 9, taskId: "T-9", since: 1, headline: "A newer question arrives", options: ["Yes", "No"] });
+  const arrival = need({ id: "req-9", since: 1, question: "A newer question arrives", options: ["Yes", "No"] });
 
   it("a first read that arrives under the pointer shows at once: nothing is held until there is something to hold", async () => {
     mount();
     fireEvent.pointerEnter(screen.getByTestId("org-popup-body"));
-    expect(await screen.findByText("Waits on Sam: merge #178")).toBeTruthy();
+    expect(await screen.findByText("Merge #178 into main?")).toBeTruthy();
   });
 
   it("while a text box has focus a live update waits, and the typed answer and the order stay put; on blur it applies", async () => {
     const { change } = mount();
-    await screen.findByText("Waits on Sam: merge #178");
+    await screen.findByText("Merge #178 into main?");
     const box = screen.getByLabelText(/Your answer to/) as HTMLInputElement;
     act(() => box.focus());
     fireEvent.change(box, { target: { value: "Merge after the" } });
     const before = needTitles();
 
-    change({ sessions: SESSIONS, waiting: [arrival, ask()] });
+    change({ sessions: SESSIONS, waiting: [], needs: [arrival, need()] }, QUESTION);
     await waitFor(() => expect(screen.getByTestId("org-popup-summary").textContent).toBe("New activity, shown when you finish"), { timeout: 4000 });
     expect(needTitles()).toEqual(before);
-    expect((screen.getByLabelText(/Your answer to Waits/) as HTMLInputElement).value).toBe("Merge after the");
+    expect((screen.getByLabelText(/Your answer to Merge/) as HTMLInputElement).value).toBe("Merge after the");
 
     act(() => box.blur());
-    await waitFor(() => expect(needTitles()).toEqual(["A newer question arrives", "Waits on Sam: merge #178"]));
+    await waitFor(() => expect(needTitles()).toEqual(["A newer question arrives", "Merge #178 into main?"]));
     expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 2 need you · 1 failed");
   }, 10_000);
 
@@ -225,7 +317,7 @@ describe("the screen never moves under input", () => {
     const search = screen.getByLabelText("Search the organisation") as HTMLInputElement;
     act(() => search.focus());
     fireEvent.change(search, { target: { value: "lint" } });
-    change({ sessions: SESSIONS, waiting: [arrival, ask()] });
+    change({ sessions: SESSIONS, waiting: [], needs: [arrival, need()] }, QUESTION);
     await waitFor(() => expect(screen.getByTestId("org-popup-summary").textContent).toBe("New activity, shown when you finish"), { timeout: 4000 });
     fireEvent.keyDown(search, { key: "Escape" });
     await waitFor(() => expect(needTitles()).toContain("A newer question arrives"));
@@ -239,7 +331,7 @@ describe("the screen never moves under input", () => {
     fireEvent.change(search, { target: { value: "lint" } });
     expect(await screen.findAllByTestId("org-search-row")).toHaveLength(1);
 
-    change({ sessions: [...SESSIONS, session("agent:coder:chat:two", { title: "Hawk", parentKey: UIM, depth: 4, statusLine: "Lint again" })], waiting: [] });
+    change({ sessions: [...SESSIONS, session("agent:coder:chat:two", { title: "Hawk", parentKey: UIM, depth: 4, statusLine: "Lint again" })], waiting: [], needs: [] });
     await waitFor(() => expect(screen.getByTestId("org-popup-summary").textContent).toBe("New activity, shown when you finish"), { timeout: 4000 });
     expect(screen.getAllByTestId("org-search-row")).toHaveLength(1);
 
@@ -252,9 +344,9 @@ describe("the screen never moves under input", () => {
     await screen.findByTestId("org-need");
     const body = screen.getByTestId("org-popup-body");
     fireEvent.pointerEnter(body);
-    change({ sessions: SESSIONS, waiting: [] });
+    change({ sessions: SESSIONS, waiting: [], needs: [] }, QUESTION);
     await waitFor(() => expect(screen.getByTestId("org-popup-summary").textContent).toBe("New activity, shown when you finish"), { timeout: 4000 });
-    expect(needTitles()).toEqual(["Waits on Sam: merge #178"]);
+    expect(needTitles()).toEqual(["Merge #178 into main?"]);
     fireEvent.pointerLeave(body);
     await waitFor(() => expect(needTitles()).toEqual([]));
   }, 10_000);
@@ -263,6 +355,7 @@ describe("the screen never moves under input", () => {
     const siblings = (first: number, second: number): World => ({
       sessions: [SESSIONS[0], { ...SESSIONS[first], parentKey: MAI }, { ...SESSIONS[second], parentKey: MAI }],
       waiting: [],
+      needs: [],
     });
     const { change } = mount(siblings(1, 2));
     await screen.findAllByTestId("org-tree-row");
