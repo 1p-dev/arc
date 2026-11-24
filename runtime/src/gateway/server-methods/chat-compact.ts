@@ -71,16 +71,20 @@ export type ChatCompactAnswer =
 function compactionAccount(params: {
   cfg: PlayerOneConfig;
   entry: SessionEntry;
-  provider: string;
+  provider: string | undefined;
   agentDir: string;
 }): string | undefined {
-  const account = resolveSessionAccount(params.entry, params.provider);
+  const { provider } = params;
+  const account = resolveSessionAccount(params.entry, provider);
   if (!account || account.source === "override-user" || account.source === "override-auto") {
     return account?.profileId;
   }
+  if (!provider) {
+    return undefined;
+  }
   try {
     const store = ensureAuthProfileStore(params.agentDir);
-    const order = resolveAuthProfileOrder({ cfg: params.cfg, store, provider: params.provider, routableFor: "chat" });
+    const order = resolveAuthProfileOrder({ cfg: params.cfg, store, provider, routableFor: "chat" });
     return order.includes(account.profileId) && !isProfileInCooldown(store, account.profileId)
       ? account.profileId
       : undefined;
