@@ -1,5 +1,6 @@
 import { redactSensitiveText } from "../logging/redact.js";
 import { HEADLINE_MAX_CHARS, normalizeHeadline } from "../shared/headline.js";
+import { hasControlOrInvisibleCharacter } from "../shared/text/control-characters.js";
 import { hasJournalControlCharacter } from "./control-characters.js";
 
 /**
@@ -15,10 +16,27 @@ const refuse = (field: string, message: string): Refusal => ({ ok: false, field,
 /** Tab, line feed, vertical tab, form feed, carriage return and NEL: folded to a space (`shared/headline.ts`). */
 const FOLDED: ReadonlySet<number> = new Set([0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x85]);
 
+/** The text with the folded whitespace taken out, for the checks that would refuse it. */
+function withoutFolded(text: string): string {
+  return Array.from(text, (character) => (FOLDED.has(character.codePointAt(0)!) ? "" : character)).join("");
+}
+
+/** What the writer is told when the headline did not fit: cut, or nothing left of it. */
+function cutWarning(normalized: { headline: string | null; cut: boolean }): string | null {
+  if (!normalized.cut) {
+    return null;
+  }
+  return normalized.headline === null
+    ? `The headline's first character alone is longer than ${HEADLINE_MAX_CHARS} characters, so no headline was written. Keep a headline to a few plain words.`
+    : `The headline was longer than ${HEADLINE_MAX_CHARS} characters, so it was written cut to fit. Keep a headline to a few plain words.`;
+}
+
 /**
  * A headline is free text another agent or the operator reads, so it is held
  * as a note is: bounded before anything copies it, masked whole before it is
- * cut, and refused for a control character. Line breaks and tabs are folded
+ * cut, and refused for a control character or one that draws differently
+ * from what it says (a bidi override, a zero-width or tag character:
+ * `shared/text/control-characters.ts`). Line breaks and tabs are folded
  * to spaces rather than refused (`shared/headline.ts`), and past its limit it
  * is cut, as a note is, with the writer told.
  */
@@ -39,14 +57,15 @@ export function parseHeadlineField(
   if (hasJournalControlCharacter(raw, FOLDED)) {
     return refuse("headline", "headline contains a control character.");
   }
+  if (hasControlOrInvisibleCharacter(withoutFolded(raw))) {
+    return refuse("headline", "headline contains an invisible or bidi control character.");
+  }
   const normalized = normalizeHeadline(redactSensitiveText(raw));
   return {
     ok: true,
     value: {
       headline: normalized.headline,
-      warning: normalized.cut
-        ? `The headline was longer than ${HEADLINE_MAX_CHARS} characters, so it was written cut to fit. Keep a headline to a few plain words.`
-        : null,
+      warning: cutWarning(normalized),
     },
   };
 }
