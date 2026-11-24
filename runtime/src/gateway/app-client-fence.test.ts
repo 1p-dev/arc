@@ -217,6 +217,7 @@ describe("an Arc app's parameters at the gate", () => {
     "chat.appendMessage": { payload: { error: APP_METHOD_REFUSED_CODE } },
     agent: { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
     "panels.open": { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
+    "chat.send": { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
   };
 
   it("lists the agent's words, a turn's system prompt and session overrides, where a turn runs, and an app opening an app", () => {
@@ -225,9 +226,62 @@ describe("an Arc app's parameters at the gate", () => {
     );
     expect(listed).toEqual({
       "chat.appendMessage": { role: ["assistant"], extraSystemPrompt: "any", sessionOverrides: "any" },
-      agent: { extraSystemPrompt: "any", sessionOverrides: "any", sessionId: "any", to: "any" },
+      agent: {
+        extraSystemPrompt: "any",
+        sessionOverrides: "any",
+        sessionId: "any",
+        // Every field that says where the reply goes, or whether it leaves the chat.
+        to: "any",
+        replyTo: "any",
+        channel: "any",
+        replyChannel: "any",
+        accountId: "any",
+        replyAccountId: "any",
+        threadId: "any",
+        groupId: "any",
+        groupChannel: "any",
+        groupSpace: "any",
+        deliver: "any",
+        bestEffortDeliver: "any",
+      },
+      "chat.send": { deliver: "any" },
       "panels.open": { kind: ["app"] },
     });
+  });
+
+  it("refuses every delivery field on agent and chat.send: the person's agent is never made to reply outside the chat", async () => {
+    const { client } = appClient();
+    const sessionKey = "agent:main:main";
+    for (const params of [
+      // The review's three cases: replyTo is read before to, and the route comes from replyChannel or channel.
+      { deliver: true, replyChannel: "telegram", replyTo: "+15550100" },
+      { deliver: true, channel: "whatsapp", replyTo: "+15550100" },
+      { deliver: true, replyChannel: "telegram", replyAccountId: "work", replyTo: "@someone" },
+      { channel: "telegram", to: "+15550100" },
+      { replyTo: "+15550100" },
+      { replyChannel: "telegram" },
+      { accountId: "work" },
+      { replyAccountId: "work" },
+      { threadId: "t-1" },
+      { groupId: "g-1" },
+      { groupChannel: "telegram" },
+      { groupSpace: "s-1" },
+      { deliver: true },
+      { deliver: false },
+      { bestEffortDeliver: true },
+    ]) {
+      const result = await call("agent", client, { message: "hi", sessionKey, ...params });
+      expect(result.reached, `agent ${JSON.stringify(params)}`).toBe(false);
+      expect(result.error?.details, `agent ${JSON.stringify(params)}`).toEqual({ code: APP_METHOD_REFUSED_CODE });
+    }
+    // The message to a chat of its own, with no delivery field, still reaches the handler.
+    expect((await call("agent", client, { message: "hi", sessionKey })).reached).toBe(true);
+    for (const deliver of [true, false]) {
+      const sent = await call("chat.send", client, { sessionKey, message: "hi", idempotencyKey: "i-1", deliver });
+      expect(sent.reached, `chat.send deliver ${deliver}`).toBe(false);
+      expect(sent.error?.details).toEqual({ code: APP_METHOD_REFUSED_CODE });
+    }
+    expect((await call("chat.send", client, { sessionKey, message: "hi", idempotencyKey: "i-1" })).reached).toBe(true);
   });
 
   it("refuses each listed parameter before the handler, with the method's own answer", async () => {
