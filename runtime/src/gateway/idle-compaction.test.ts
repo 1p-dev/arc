@@ -266,7 +266,7 @@ describe("the check when it fires", () => {
     timer.observer.turnEnded({ sessionKey: CHAT });
     await advanceTo(STARTED_AT + 54 * MINUTE_MS);
     expect(compact).toHaveBeenCalledTimes(1);
-    expect(compact.mock.calls[0]?.[0].route.authProfileId).toBe("anthropic:work");
+    expect(compact.mock.calls[0]?.[0]?.route.authProfileId).toBe("anthropic:work");
   });
 
   it("skips a session compacted since its last request, and asks the service nothing", async () => {

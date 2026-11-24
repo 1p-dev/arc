@@ -21,9 +21,7 @@ const state = vi.hoisted(() => ({
   accounts: [] as string[],
   failing: new Set<string>(),
   servedOn: undefined as string | undefined,
-  rotation: undefined as
-    | { stayOnPreferred?: boolean; preferredProfileId?: string; hasChooseMove: boolean }
-    | undefined,
+  rotation: undefined as { stayOnPreferred?: boolean; preferredProfileId?: string; hasChooseMove: boolean } | undefined,
 }));
 
 vi.mock("../auth-profile-rotation.js", async (importOriginal) => ({
@@ -227,7 +225,6 @@ function modelFor(provider: string, id: string): Model<Api> {
     cost: { ...LISTED },
   };
 }
-
 
 async function compact(params: { mayMove?: boolean; accounts: string[]; failing?: string[] }) {
   const sessionManager = stubSessionManager();

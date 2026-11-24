@@ -276,7 +276,13 @@ describe("the account a session moved to", () => {
 
     const named = store(row({ authProfileOverride: "anthropic:d2", authProfileOverrideSource: "user" }));
     await persistSessionAccountMove(
-      { config: undefined, sessionKey: "agent:main:chat:one", from: "anthropic:d2", to: "anthropic:d1", cause: "overflow" },
+      {
+        config: undefined,
+        sessionKey: "agent:main:chat:one",
+        from: "anthropic:d2",
+        to: "anthropic:d1",
+        cause: "overflow",
+      },
       named,
     );
     expect(named.row()?.authProfileOverride).toBe("anthropic:d2");

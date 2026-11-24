@@ -15,8 +15,8 @@ import { extractKeywords, isQueryStopWordToken } from "../../search/query-expans
 import { readStampedTurnNo } from "../../sessions/external-user-input.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
 import { runWithAuthProfileRotation } from "../auth-profile-rotation.js";
-import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
   PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS,
   PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS,
@@ -47,6 +47,7 @@ import {
 import { collectTextContentBlocks } from "../content-blocks.js";
 import { isProviderKeyFromEnvironment } from "../model-auth-env.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
+import { persistSessionAccountMove } from "../pi-embedded-runner/run/session-last-turn-store.js";
 import { signInDestinationRefusal } from "../providers/sign-in-destination.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
 import {
@@ -56,7 +57,6 @@ import {
 } from "../session-transcript-repair.js";
 import { isRedeliveredContextMessage } from "../system-message-context.js";
 import { testHarnessContextHeaders } from "../test-harness/stream-wrapper.js";
-import { persistSessionAccountMove } from "../pi-embedded-runner/run/session-last-turn-store.js";
 import { resolveCompactionInstructions } from "./compaction-instructions.js";
 import { recordCompactionRefusal } from "./compaction-refusal.js";
 import { getCompactionSafeguardRuntime, type CompactionSafeguardRuntimeValue } from "./compaction-safeguard-runtime.js";

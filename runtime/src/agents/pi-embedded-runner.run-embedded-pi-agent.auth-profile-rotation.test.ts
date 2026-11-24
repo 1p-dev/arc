@@ -1583,7 +1583,8 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
         runId: "run:first-limit",
       });
 
-      expect(usageStats["openai:p1"]?.usageCooldownUntil).toBeUndefined();
+      const p1 = usageStats["openai:p1"] as { usageCooldownUntil?: number } | undefined;
+      expect(p1?.usageCooldownUntil).toBeUndefined();
       expect(placementSpies.placedAccountMovedAtLimit.mock.results[0]?.value).toBe("openai:p1");
       expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]).toMatchObject({
         authProfileId: "openai:p2",

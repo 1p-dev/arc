@@ -324,6 +324,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
       profileId = rescueRetryProfileId;
       rescueRetryProfileId = undefined;
     } else {
+      const selectionStore = store;
       const selection = selectAuthProfile({
         cfg: params.cfg,
         store,
@@ -336,7 +337,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         // (a user's pin, or an account the walk admitted): a choice already made,
         // so the rotation keeps it even when it is kept out of automatic use.
         ...(params.preferredProfileId ? { preferredSource: "user" as const } : {}),
-        ...(chooseMove ? { chooseMove: (available: readonly string[]) => chooseMove(available, store) } : {}),
+        ...(chooseMove ? { chooseMove: (available: readonly string[]) => chooseMove(available, selectionStore) } : {}),
         now: params.now?.(),
       });
       const selected = selection.profileId;
