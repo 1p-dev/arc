@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { createJobListTool } from "../../agents/tools/jobs/job-list.js";
 import { createJobStatusTool } from "../../agents/tools/jobs/job-status.js";
 import { createWorkerListTool } from "../../agents/tools/jobs/workers.js";
-import { type AppMarkedClient, isAppClient } from "../../apps/permissions/index.js";
+import { type AppMarkedClient, appTurnIsOutside } from "../../apps/permissions/index.js";
 import {
   claimConversationForRun,
   clearAllConversationLocks,
@@ -1180,12 +1180,13 @@ export function gatewayRuntimeParams(
   client?: AppMarkedClient,
 ): Record<string, unknown> {
   const { __grantValidated: _bridgeOnly, __startedByApp: _runtimeOnly, ...rest } = params ?? {};
-  // An app's connection, as the connect handler marked it (`client.internal.app`), never as the caller says.
-  return isAppClient(client) ? { ...rest, __startedByApp: true } : rest;
+  // An app whose turns are outside (`appTurnIsOutside`), as the connect handler marked it (`client.internal.app`), never
+  // as the caller says. This installation's own apps act as the owner, so their runs start as the operator's do.
+  return appTurnIsOutside(client) ? { ...rest, __startedByApp: true } : rest;
 }
 
 /**
- * The origin that caps a run's build maker (`flow_runs.starterOrigin`): `api` for a run an app starts, the parent's
+ * The origin that caps a run's build maker (`flow_runs.starterOrigin`): `api` for a run an outside app starts, the parent's
  * cap for a child run, none otherwise.
  */
 export function flowRunStarterOrigin(params: Record<string, unknown>): MessageOrigin | null {

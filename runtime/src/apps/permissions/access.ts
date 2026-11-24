@@ -22,9 +22,21 @@ export function appHoldsFullAccess(_app: AppConnectionMark): boolean {
 }
 
 /**
+ * Is this one of this installation's own apps: Arc's own, or a project's? Every app is, today. When apps downloaded
+ * from somewhere else exist, this is where they answer no, from their install record, and their per-app permissions
+ * are read in its place (Frank, 24 Nov 2026, 23:02: such apps will be outside by default). Not built.
+ */
+export function appIsThisInstallations(_app: AppConnectionMark): boolean {
+  return true;
+}
+
+/**
  * May this app's request act as the owner: the session's sticky owner stamp, the owner-only tools, `/approve`,
- * `/config` and `/exec`, a steer into a running turn that may be the owner's? False in layer 1, for every app.
+ * `/config` and `/exec`, a steer into a running turn that may be the owner's, and an inside origin? Yes for this
+ * installation's own apps: an app's chat is the operator talking, as their own UI is (Frank, 24 Nov 2026, 23:02-23:03:
+ * "if the app has a chat ability - or can send messages it's the operator talking"). The one owner of that answer:
+ * `sender.ts` derives every app sender field from it.
  */
 export function appActsAsOwner(app: AppConnectionMark): boolean {
-  return appHoldsFullAccess(app);
+  return appIsThisInstallations(app) || appHoldsFullAccess(app);
 }

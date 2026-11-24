@@ -45,7 +45,7 @@ export const APP_REFUSED_PARAMS: Readonly<Record<string, AppParamRule>> = {
     answer: CHAT_APPEND_ANSWER,
   },
   // The same two, as `chat.appendMessage` refuses them, and any provenance: where a message came from is the
-  // runtime's to stamp, and an app's is always the app's (`sender.ts`, `ARC_APP_INPUT_PROVENANCE`).
+  // runtime's to stamp, and an app's is always the app's (`sender.ts`, `appInputProvenance`).
   agent: {
     refused: { extraSystemPrompt: "any", sessionOverrides: "any", inputProvenance: "any" },
     answer: { in: "error", message: "an app sends a message, never a system prompt, session overrides or provenance" },

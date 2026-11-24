@@ -1,24 +1,35 @@
 /**
- * An Arc app's turn is outside on every door it can reach (Frank, 24 Nov 2026; T-inside-rule, trust point 4). The
- * runtime stamps it from the connection's server-side mark (`client.internal.app`), never from anything the app sends:
- * the turn it starts now (`agent`, `chat.send`) and the row it queues (`chat.appendMessage`) carry the app's outside
- * origin, and the gate refuses any provenance the app states.
+ * An app on this installation is the operator (Frank, 24 Nov 2026, 23:02-23:03: "if the app has a chat ability - or can
+ * send messages it's the operator talking"): its turns are the operator's, inside, with owner authority, exactly as the
+ * UI connection's are (`appActsAsOwner`). The runtime stamps the turn from the connection's server-side mark
+ * (`client.internal.app`), never from anything the app sends: the turn it starts now (`agent`, `chat.send`) and the row
+ * it queues (`chat.appendMessage`) carry the operator's origin, and the gate still refuses any provenance the app
+ * states. An app that does not act as the owner (a downloaded app, later) would be outside: `appTurnOrigin` decides it.
  */
 
 import { describe, expect, it } from "vitest";
-import { isInsideOrigin, resolveTurnOrigin } from "../../sessions/message-origin.js";
-import { ARC_APP_INPUT_PROVENANCE, ARC_APP_TURN_ORIGIN, appParamsRefusal, appSenderFields } from "./index.js";
+import { resolveTurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
+import { appActsAsOwner, appInputProvenance, appParamsRefusal, appProvenanceMayCommand, appSenderFields } from "./index.js";
 
 const APP_CLIENT = { internal: { app: { source: "arc" as const, name: "arc-live", credential: `appcred_${"0".repeat(32)}` } } };
 const OPERATOR_CLIENT = { internal: undefined };
 
 describe("an Arc app's turn origin", () => {
-  it("is the app's outside origin, on the turn it starts now and on the row it queues", () => {
+  it("is the operator's origin, with owner authority, on the turn it starts now and on the row it queues", () => {
+    expect(appActsAsOwner(APP_CLIENT.internal.app)).toBe(true);
     const fields = appSenderFields(APP_CLIENT);
-    expect(fields.turnProvenance).toEqual({ kind: "external_user", sourceChannel: "arc-app", origin: "api" });
-    expect(fields.queuedInput.inputProvenance).toEqual(ARC_APP_INPUT_PROVENANCE);
-    expect(ARC_APP_INPUT_PROVENANCE.origin).toBe(ARC_APP_TURN_ORIGIN);
-    expect(isInsideOrigin(ARC_APP_TURN_ORIGIN)).toBe(false);
+    expect(fields.turnProvenance).toEqual({ kind: "external_user", sourceChannel: "arc-app", origin: "operator" });
+    expect(fields.queuedInput.inputProvenance).toEqual(appInputProvenance(APP_CLIENT.internal.app));
+    // The connection carries owner authority as the UI's does, and its text may be a command, now or queued.
+    expect(fields.ownerConnection).toEqual({ ownerApp: true });
+    expect(fields.messageContext).toEqual({});
+    expect(fields.textMayCommand).toBe(true);
+    expect(appProvenanceMayCommand(fields.queuedInput.inputProvenance)).toBe(true);
+  });
+
+  it("a queued app row that does not carry the operator's origin may not command", () => {
+    expect(appProvenanceMayCommand({ kind: "external_user", sourceChannel: "arc-app", origin: "api" })).toBe(false);
+    expect(appProvenanceMayCommand({ kind: "external_user", sourceChannel: "arc-app" })).toBe(false);
   });
 
   it("control: anybody else's connection gets no app provenance", () => {
@@ -27,17 +38,17 @@ describe("an Arc app's turn origin", () => {
     expect(fields.queuedInput).toEqual({});
   });
 
-  it("stays outside as the turn resolves: the stamp is the turn's, and never inside", () => {
+  it("is inside as the turn resolves: the stamp is the turn's, on a message and a system entry alike", () => {
     for (const systemEntry of [false, true]) {
       const turn = resolveTurnOrigin({
-        messageOrigin: ARC_APP_TURN_ORIGIN,
+        messageOrigin: appInputProvenance(APP_CLIENT.internal.app).origin,
         fromAnotherSession: false,
         systemEntry,
-        lastTurnOrigin: "operator",
+        lastTurnOrigin: "contact",
         entry: { senderIsOwner: true, ownerAuthoritySource: "connection" },
       });
-      expect(turn.origin, `systemEntry=${systemEntry}`).toBe("api");
-      expect(isInsideOrigin(turn.origin)).toBe(false);
+      expect(turn.origin, `systemEntry=${systemEntry}`).toBe("operator");
+      expect(turnIsInside(turn)).toBe(true);
     }
   });
 

@@ -1,41 +1,47 @@
 /**
- * What an app's message carries so that no turn it starts acts as the owner, unless the app does (`appActsAsOwner`,
- * `access.ts`). One helper for every door that starts a turn, so the owner resolver, the reply pipeline's message
- * context, the command check and the runner's steer rule all derive from that one answer.
+ * What an app's message carries. One helper for every door that starts a turn (`agent`, `chat.send`, a row
+ * `chat.appendMessage` queues, a flow run), so the owner resolver, the reply pipeline's message context, the command
+ * check, the runner's steer rule and the turn's origin all derive from one answer: whether the app acts as the owner
+ * (`appActsAsOwner`, `access.ts`). This installation's own apps do (Frank, 24 Nov 2026, 23:02-23:03): their turns are
+ * the operator's, inside, exactly as the operator's own UI connection's are. An app that does not (none today; a
+ * downloaded app later) gets none of that, and its turns are outside.
+ *
+ * Either way the runtime stamps the turn from the connection's server-side mark (`client.internal.app`), never from
+ * anything the app sends: an app may not state its own provenance (`param-rules.ts`).
  */
-
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { appActsAsOwner } from "./access.js";
+import type { AppConnectionMark } from "../app-credential.js";
 import { appConnectionOf, type AppMarkedClient } from "./identity.js";
 
 /** The channel an Arc app's own message is filed under: not the person's web chat, and never the owner's. */
 export const ARC_APP_SOURCE_CHANNEL = "arc-app";
 
 /**
- * The origin every turn an Arc app starts carries (`sessions/message-origin.ts`): `api`, an app on this instance that
- * is not the operator, which is outside. The runtime stamps it from the connection's server-side mark
- * (`client.internal.app`), never from anything the app sends, on every door an app can start a turn by: `agent`,
- * `chat.send` and a row `chat.appendMessage` queues. So it is the turn's origin wherever the turn goes next, and a
- * turn an app starts never reaches a coding harness or the paired computer (Frank, 24 Nov 2026: Arc apps are outside).
+ * The origin every turn an Arc app starts carries (`sessions/message-origin.ts`), stamped by the runtime from the
+ * connection's mark on every door an app can start a turn by. So it is the turn's origin wherever the turn goes next:
+ * `operator`, inside, for an app that acts as the owner; `api`, outside, for one that does not.
  */
-export const ARC_APP_TURN_ORIGIN = "api" as const;
+export function appTurnOrigin(app: AppConnectionMark): "operator" | "api" {
+  return appActsAsOwner(app) ? "operator" : "api";
+}
 
 /**
  * The provenance every message an app sends carries: an external user's, filed under the app's own channel, with the
- * app's outside origin stamped. A row an app queues (`chat.appendMessage` with `startTurn`) runs later on the
- * runtime's synthetic client, where the app's mark is gone, so the row itself says whose it is: an external user's,
- * which the session owner resolver never lends the session's stamp (`agents/session-owner-authority.ts`), and an
- * outside origin, which no later hop rewrites.
+ * app's origin stamped. A row an app queues (`chat.appendMessage` with `startTurn`) runs later on the runtime's
+ * synthetic client, where the app's mark is gone, so the row itself says whose it is, and its origin, which no later
+ * hop rewrites.
  */
-export const ARC_APP_INPUT_PROVENANCE = {
-  kind: "external_user",
-  sourceChannel: ARC_APP_SOURCE_CHANNEL,
-  origin: ARC_APP_TURN_ORIGIN,
-} as const;
+export function appInputProvenance(app: AppConnectionMark) {
+  return { kind: "external_user", sourceChannel: ARC_APP_SOURCE_CHANNEL, origin: appTurnOrigin(app) } as const;
+}
 
 export type AppSenderFields = {
-  /** Spread into the session owner resolver's connection: `fromApp` comes before the session's stamp. */
-  ownerConnection: { fromApp?: true };
+  /**
+   * Spread into the session owner resolver's connection: `ownerApp` makes the connection carry owner authority, as the
+   * operator's UI connection does; `fromApp` comes before the session's stamp and refuses it.
+   */
+  ownerConnection: { fromApp?: true; ownerApp?: true };
   /**
    * Spread last into the reply pipeline's message context (`auto-reply/templating.ts`): never a command, never the
    * session's stamp, and `SenderIsApp`, which the command check (`auto-reply/command-auth.ts`) and the runner's steer
@@ -43,7 +49,7 @@ export type AppSenderFields = {
    */
   messageContext: { CommandAuthorized?: false; SessionOwnerAuthority?: undefined; SenderIsApp?: true };
   /** Spread into a row queued for a later turn, which runs where the connection's mark is gone. */
-  queuedInput: { inputProvenance?: typeof ARC_APP_INPUT_PROVENANCE };
+  queuedInput: { inputProvenance?: ReturnType<typeof appInputProvenance> };
   /**
    * The provenance a turn the app starts now runs with (`agent`, `chat.send`), in place of any default: the app's
    * channel and its outside origin. Undefined for anyone else's connection.
@@ -60,24 +66,42 @@ export type AppSenderFields = {
 /**
  * Whether a turn's declared provenance lets its text be a command. A row an app queued (`chat.appendMessage` with
  * `startTurn`) runs later on the runtime's own client, where the app's mark is gone, so its provenance is what still
- * says it was an app's: such a turn's text is never a command or an inline directive.
+ * says whose it was: an app that acts as the owner stamped it `operator`, and its text may command as the operator's
+ * does; any other app's row never may.
  */
 export function appProvenanceMayCommand(provenance: unknown): boolean {
-  const value = provenance as { kind?: unknown; sourceChannel?: unknown } | null | undefined;
-  return !(value?.kind === ARC_APP_INPUT_PROVENANCE.kind && value.sourceChannel === ARC_APP_SOURCE_CHANNEL);
+  const value = provenance as { kind?: unknown; sourceChannel?: unknown; origin?: unknown } | null | undefined;
+  return !(value?.kind === "external_user" && value.sourceChannel === ARC_APP_SOURCE_CHANNEL && value.origin !== "operator");
 }
 
-/** Empty for anyone else's connection and for an app that acts as the owner. */
+/** Empty for anyone else's connection. */
 export function appSenderFields(client: AppMarkedClient): AppSenderFields {
   const app = appConnectionOf(client);
-  if (!app || appActsAsOwner(app)) {
+  if (!app) {
     return { ownerConnection: {}, messageContext: {}, queuedInput: {}, turnProvenance: undefined, textMayCommand: true };
+  }
+  if (appActsAsOwner(app)) {
+    // The operator talking, as through their own UI: the connection carries owner authority, the message context is
+    // the operator's, and the turn and any row it queues carry the operator's origin.
+    return {
+      ownerConnection: { ownerApp: true },
+      messageContext: {},
+      queuedInput: { inputProvenance: appInputProvenance(app) },
+      turnProvenance: { ...appInputProvenance(app) },
+      textMayCommand: true,
+    };
   }
   return {
     ownerConnection: { fromApp: true },
     messageContext: { CommandAuthorized: false, SessionOwnerAuthority: undefined, SenderIsApp: true },
-    queuedInput: { inputProvenance: ARC_APP_INPUT_PROVENANCE },
-    turnProvenance: { ...ARC_APP_INPUT_PROVENANCE },
+    queuedInput: { inputProvenance: appInputProvenance(app) },
+    turnProvenance: { ...appInputProvenance(app) },
     textMayCommand: false,
   };
+}
+
+/** Whether a turn this connection starts is outside: an app that does not act as the owner (`appTurnOrigin`). */
+export function appTurnIsOutside(client: AppMarkedClient): boolean {
+  const app = appConnectionOf(client);
+  return app !== undefined && appTurnOrigin(app) !== "operator";
 }

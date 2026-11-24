@@ -70,7 +70,7 @@ vi.mock("../server-methods.js", () => ({
 }));
 
 const { getAppCredentialStore } = await import("../../apps/app-credential.js");
-const { ARC_APP_INPUT_PROVENANCE } = await import("../../apps/permissions/index.js");
+const { ARC_APP_SOURCE_CHANNEL } = await import("../../apps/permissions/index.js");
 const { withPluginRuntimeGatewayRequestScope } = await import("../../plugins/runtime/gateway-request-scope.js");
 const { runGatewaySubagentFromSessionInput } = await import("../server-plugins.js");
 const { chatAppendHandlers } = await import("./chat-append.js");
@@ -207,7 +207,12 @@ describe("an Arc app's queued message", () => {
     expect(answer).toMatchObject({ ok: true, payload: { ok: true } });
     expect(queued).toHaveLength(1);
     const row = queued[0] ?? {};
-    expect((row.input as { inputProvenance?: unknown } | undefined)?.inputProvenance).toEqual(ARC_APP_INPUT_PROVENANCE);
+    // This installation's app is the operator: the row carries the operator's origin (Frank, 24 Nov 2026, 23:02).
+    expect((row.input as { inputProvenance?: unknown } | undefined)?.inputProvenance).toEqual({
+      kind: "external_user",
+      sourceChannel: ARC_APP_SOURCE_CHANNEL,
+      origin: "operator",
+    });
 
     const run = await dispatchQueuedRow(row);
     expect(run.senderIsOwner).toBe(false);
