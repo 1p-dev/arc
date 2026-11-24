@@ -120,7 +120,7 @@ describe("a method on no list, through the gate", () => {
       const result = await call("teams.update", { ...params });
       expect(result.reached, JSON.stringify(params)).toBe(false);
       expect(result.ok, JSON.stringify(params)).toBe(false);
-      expect(result.error?.details, JSON.stringify(params)).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+      expect(result.error?.details, JSON.stringify(params)).toEqual({ code: APP_METHOD_REFUSED_CODE });
     }
   });
 
