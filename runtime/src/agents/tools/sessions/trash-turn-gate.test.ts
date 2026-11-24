@@ -40,22 +40,29 @@ type Ctx = Parameters<typeof trashTurnRefusal>[0];
 type Execute = (id: string, params: Record<string, unknown>) => Promise<unknown>;
 
 /** Each Trash tool, with a call that reaches the gateway once the gate lets it through. */
-const TOOLS: ReadonlyArray<{ name: string; build: (ctx: Ctx) => { execute: unknown }; params: Record<string, unknown> }> =
-  [
-    { name: "oc_sessions_delete", build: createSessionsDeleteTool, params: { key: "agent:main:aa:victim" } },
-    {
-      name: "oc_sessions_restore_from_trash",
-      build: createSessionsRestoreFromTrashTool,
-      params: { key: "agent:main:aa:victim" },
-    },
-    { name: "oc_sessions_batch", build: createSessionsBatchTool, params: { ops: [{ do: "delete", key: "agent:main:aa:victim" }] } },
-    {
-      name: "oc_sessions_recover_all",
-      build: createSessionsRecoverAllTool,
-      params: { phase: "delete", actions: [{ do: "delete", key: "agent:main:aa:victim" }] },
-    },
-    { name: "trash", build: createTrashTool, params: { action: "restore", keys: ["agent:main:aa:victim"] } },
-  ];
+const TOOLS: ReadonlyArray<{
+  name: string;
+  build: (ctx: Ctx) => { execute: unknown };
+  params: Record<string, unknown>;
+}> = [
+  { name: "oc_sessions_delete", build: createSessionsDeleteTool, params: { key: "agent:main:aa:victim" } },
+  {
+    name: "oc_sessions_restore_from_trash",
+    build: createSessionsRestoreFromTrashTool,
+    params: { key: "agent:main:aa:victim" },
+  },
+  {
+    name: "oc_sessions_batch",
+    build: createSessionsBatchTool,
+    params: { ops: [{ do: "delete", key: "agent:main:aa:victim" }] },
+  },
+  {
+    name: "oc_sessions_recover_all",
+    build: createSessionsRecoverAllTool,
+    params: { phase: "delete", actions: [{ do: "delete", key: "agent:main:aa:victim" }] },
+  },
+  { name: "trash", build: createTrashTool, params: { action: "restore", keys: ["agent:main:aa:victim"] } },
+];
 
 const MAIN_CHAT = "agent:main:main";
 const turn = (origin: TurnOrigin, sessionKey = MAIN_CHAT, agentId = "main"): Ctx => ({
@@ -67,11 +74,23 @@ const turn = (origin: TurnOrigin, sessionKey = MAIN_CHAT, agentId = "main"): Ctx
 /** Outside turns as main's inside rule sees them. Hook and API turns pass on main until #208 replaces the rule. */
 const OUTSIDE: ReadonlyArray<[string, Ctx, string]> = [
   ["a contact's DM", turn({ origin: "contact", passedOn: false }, "agent:main:telegram:direct:555"), "operator_only"],
-  ["a stranger in a group chat", turn({ origin: "contact", passedOn: false }, "agent:main:telegram:group:-100"), "operator_only"],
+  [
+    "a stranger in a group chat",
+    turn({ origin: "contact", passedOn: false }, "agent:main:telegram:group:-100"),
+    "operator_only",
+  ],
   ["another instance's turn", turn({ origin: "remote", passedOn: false }), "operator_only"],
   ["work passed on with no origin", turn({ passedOn: true }), "operator_only"],
-  ["the operator's words in a chat another instance hosts", turn({ origin: "operator", passedOn: false }, "agent:main:hosted:x"), "operator_only"],
-  ["a sandboxed agent", turn({ origin: "operator", passedOn: false }, "agent:public-bot:main", "public-bot"), "sandboxed_agent"],
+  [
+    "the operator's words in a chat another instance hosts",
+    turn({ origin: "operator", passedOn: false }, "agent:main:hosted:x"),
+    "operator_only",
+  ],
+  [
+    "a sandboxed agent",
+    turn({ origin: "operator", passedOn: false }, "agent:public-bot:main", "public-bot"),
+    "sandboxed_agent",
+  ],
   ["a call that names no chat", { agentId: "main" }, "operator_only"],
   ["a call with no caller", { sessionKey: MAIN_CHAT }, "caller_identity_required"],
 ];

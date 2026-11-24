@@ -47,7 +47,10 @@ export function trashTurnRefusal(ctx: TrashTurnContext): TrashTurnRefusal | null
   const turn = ctx.operatorDeviceTurn ?? { sessionKey, agentId };
   if (!turn.sessionKey?.trim() && !turn.runId?.trim() && !turn.origin) {
     // `resolveOperatorDeviceDenial` answers a turn-less catalogue build as allowed; a call is never that.
-    return refusal("operator_only", "The Trash is reached from a chat; this call names none. Nothing was read or changed.");
+    return refusal(
+      "operator_only",
+      "The Trash is reached from a chat; this call names none. Nothing was read or changed.",
+    );
   }
   const denial = resolveOperatorDeviceDenial(turn);
   if (denial) {

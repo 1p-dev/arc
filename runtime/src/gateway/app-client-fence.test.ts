@@ -138,14 +138,21 @@ describe("an Arc app's connection at the method gate", () => {
     for (const scopes of [APP_CREDENTIAL_SCOPES, ["operator.admin"]] as const) {
       const { client } = appClient(scopes);
       for (const [method, params] of [
-        ["node.invoke", { nodeId: "sidekick-1", command: "system.run", params: { command: ["id"] }, idempotencyKey: "k" }],
+        [
+          "node.invoke",
+          { nodeId: "sidekick-1", command: "system.run", params: { command: ["id"] }, idempotencyKey: "k" },
+        ],
         ["browser.request", { method: "GET", path: "/tabs" }],
         ["node.pending.enqueue", { nodeId: "sidekick-1", type: "location.request" }],
       ] as const) {
         const result = await call(method, client, { ...params });
         expect(result.reached, method).toBe(false);
         expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
-        const operator: GatewayClient = { ...client, connect: { ...client.connect, scopes: ["operator.write"] }, internal: undefined };
+        const operator: GatewayClient = {
+          ...client,
+          connect: { ...client.connect, scopes: ["operator.write"] },
+          internal: undefined,
+        };
         expect((await call(method, operator, { ...params })).reached, `${method} from the operator's page`).toBe(true);
       }
     }
