@@ -589,7 +589,8 @@ describe("arc skill routes", () => {
         "- Give a running helper no new instructions; they go into the next helper's brief",
         "- Each helper gets its own worktree, changes only its own files and does not merge; you put the branches together.",
         // Frank, 2026-11-20: parallel lanes rerunning the same tests overdo it; batch them.
-        "**Batch the heavy tests when lanes run side by side.**",
+        // Frank, 2026-11-24 09:30: a manager schedules the batched full runs (below).
+        "**Full runs are batched, and a manager schedules them, never a coder,**",
         "run the shared suite once on the branches put together, not once for each.",
       );
     });
@@ -1029,6 +1030,22 @@ describe("arc skill routes", () => {
         "- **Checks are sized as `arc-manager` says:** a small, contained change gets its own surface's checks and one look. Work others build on is checked by a session that did not write it",
         "- [ ] Checked as its size and reach need\n",
       );
+    });
+  });
+
+  // Frank, 2026-11-24 09:30-09:32 (T-4593c808f68f): rather than five runs in a queue, the
+  // waiting changes are pooled into one full run that everyone watches; a manager does it.
+  describe("full runs are batched by a manager", () => {
+    it("has a manager, never a coder, pool the waiting changes into one full run", () => {
+      pins(
+        "skill-data/arc-coding",
+        "**Full runs are batched, and a manager schedules them, never a coder,** periodically and when needed.",
+        "A coder runs only its light checks, then waits for the next batch.",
+        "The manager pools the waiting changes into one full run on main plus those changes, and everyone watches that one run; on a failure, the batch is split to find the cause.",
+        "A newer push replaces its older queued entry, and a result for the same version is reused.",
+        "One manager owns the queue for an installation, so areas don't line up runs back to back.",
+      );
+      pins("skill-data/arc-manager", "Full runs are a manager's to schedule, batched (`arc-coding`).");
     });
   });
 
