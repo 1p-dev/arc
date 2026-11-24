@@ -135,4 +135,14 @@ describe("events an app scoped to project A hears", () => {
     broadcast("sessions.changed", { sessionKey: A_KEY, phase: "message" });
     expect(app.socket.send).toHaveBeenCalledTimes(1);
   });
+
+  it("never an agent event with no session key, or projects.updated; the person hears both", () => {
+    const app = socketClient({ app: appMark() });
+    const operator = socketClient(undefined);
+    const { broadcast } = createGatewayBroadcaster({ clients: new Set([app.client, operator.client]) });
+    broadcast("agent", { runId: "r-1", stream: "assistant" });
+    broadcast("projects.updated", { projectId: PROJECT_A });
+    expect(app.socket.send).not.toHaveBeenCalled();
+    expect(operator.socket.send).toHaveBeenCalledTimes(2);
+  });
 });
