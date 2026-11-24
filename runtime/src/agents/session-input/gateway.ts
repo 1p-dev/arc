@@ -62,6 +62,7 @@ import {
   type SessionInputDeliveryStatusParams,
   type SessionInputRunAuthority,
 } from "./types.js";
+import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
 
 const TRANSCRIPT_IDENTITY_TAIL_BYTES = 1024 * 1024;
 const WAIT_SLICE_MS = 30_000;
@@ -101,6 +102,11 @@ function assertSessionInputAgentAvailable(params: {
 }
 
 function readTranscriptTail(file: string): string {
+  // Synchronous file reads of up to the tail size on the loop: a named holder.
+  return recordLoopHolderAround(() => "fs:session-input:transcript-tail", () => readTranscriptTailSync(file));
+}
+
+function readTranscriptTailSync(file: string): string {
   const size = fs.statSync(file).size;
   if (size <= TRANSCRIPT_IDENTITY_TAIL_BYTES) {
     return readTranscriptFileSync(file);
@@ -386,7 +392,23 @@ export function createGatewaySessionInputDeliveryService(params: {
   completeAttachmentPreparation?: typeof completeWorkspaceAttachmentPreparation;
   failAttachmentPreparation?: typeof failWorkspaceAttachmentPreparation;
 }) {
-  const store = params.store ?? createSessionInputQueueStore(getPlayerOneDb());
+  // Every statement of this store is synchronous on the loop, outside the
+  // write slot (queues.md section 4e): each is a named loop holder, so a block
+  // one of them causes says which.
+  const store =
+    params.store ??
+    holdLoopForMethods(createSessionInputQueueStore(getPlayerOneDb()), "sqlite:session-input", [
+      "enqueue",
+      "claimReadyHeads",
+      "countReadyHeads",
+      "claimForInterrupt",
+      "releaseClaim",
+      "extendLease",
+      "recordFailure",
+      "finish",
+      "cancel",
+      "countQueued",
+    ]);
   const engramAdmissions = new Map<string, object>();
   // Last refusal reason logged per delivery, so the retry's every-two-seconds
   // refusals during one long model turn do not each cost an info line.

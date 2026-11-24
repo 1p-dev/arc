@@ -290,6 +290,7 @@ import { buildToolCallRecoveryDelivery } from "./tool-call-recovery.js";
 import { recordSessionTurn } from "./usage-db/session-turns.js";
 import { installSystemUsageRecording } from "./usage-db/system-usage.js";
 import { reportWatchdogRestart } from "./watchdog-restart-notices.js";
+import { recordLoopHolderAround } from "../infra/loop-holders.js";
 
 export { __resetModelCatalogCacheForTest } from "./server-model-catalog.js";
 
@@ -1785,10 +1786,15 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           return;
         }
         const messageSeq = update.messageSeq;
-        const sessionRow = loadGatewaySessionRow(sessionKey, {
-          includeRelationships: false,
-          includeTranscriptUsageFallback: false,
-        });
+        // Synchronous on every transcript append with a subscriber: a named holder.
+        const sessionRow = recordLoopHolderAround(
+          () => "session-row:transcript-append",
+          () =>
+            loadGatewaySessionRow(sessionKey, {
+              includeRelationships: false,
+              includeTranscriptUsageFallback: false,
+            }),
+        );
         const liveUsage = sessionRow
           ? liveSessionUsage.observe({
               sessionKey,

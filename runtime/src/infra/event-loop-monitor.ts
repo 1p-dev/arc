@@ -28,6 +28,8 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { observeBootLoopLag } from "./boot-cpu-profiler.js";
 import { openLateBootStepNames } from "./boot-profiler.js";
 import { type LoopHolderActivity, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
+import { maybeRollQueueReport, recordLoopBlock } from "./queue-metrics-report.js";
+import { deepestQueue } from "./queue-metrics.js";
 import { takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
 
 /** How often the monitor samples the loop. */
@@ -134,7 +136,7 @@ function describeHolder(holder: LoopHolderActivity | null): string {
   if (!holder) {
     return "";
   }
-  return `; busiest synchronous section: ${holder.name} (${holder.holds} hold(s), ${holder.ms}ms)`;
+  return `; busiest synchronous section: ${holder.name} (${holder.holds} hold(s), ${Math.round(holder.ms)}ms)`;
 }
 
 /**
@@ -179,6 +181,18 @@ function describeLateSteps(names: string[]): string {
 }
 
 /**
+ * The queue holding the most items when the loop came back. Context, like the
+ * periodic clause: a deep queue during a block is what the block cost, and the
+ * queue that waited is often what a person saw stall (`infra/queue-metrics.ts`).
+ */
+function describeDeepestQueue(queue: { name: string; depth: number } | null): string {
+  if (!queue) {
+    return "";
+  }
+  return `; deepest queue: ${queue.name} (${queue.depth} waiting)`;
+}
+
+/**
  * How much CPU this process actually burned in the window it blocked in.
  *
  * The two maps above are recorded at exactly two turn-time call sites, so most
@@ -214,7 +228,7 @@ function describeCpu(params: { userMs: number; systemMs: number; windowMs: numbe
  * Start the lag monitor. Idempotent: a second call while one is running is a
  * no-op, so a reload keeps the monitor it already has instead of adding one.
  */
-export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
+export function startEventLoopMonitor(log: Pick<PluginLogger, "warn" | "info">): void {
   if (state.handle) {
     return;
   }
@@ -276,9 +290,13 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
       // for the window to record. Where the window records one, its clause
       // already names every open step, late ones included.
       const late = boot === "" ? describeLateSteps(openLateBootStepNames()) : "";
-      const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${describePeriodic(periodicTasks)}${boot}${late}`;
+      const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${describePeriodic(periodicTasks)}${describeDeepestQueue(deepestQueue())}${boot}${late}`;
       log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms${suspect})`);
+      recordLoopBlock({ endedAtMs: now, lagMs: lag, suspect: suspect.replace(/^; /, "") });
     }
+    // The queue and websocket minute (queue-metrics-report.ts): one
+    // subtraction on a tick that is not due.
+    maybeRollQueueReport(now, log);
   }, EVENT_LOOP_CHECK_MS);
   // Never the reason a process stays alive.
   handle.unref?.();

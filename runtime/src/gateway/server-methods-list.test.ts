@@ -599,6 +599,7 @@ const ADVERTISED = [
   "surface.presence",
   "system-event",
   "system-presence",
+  "system.queues.status",
   "system.resources.cleanup.request",
   "system.resources.cpuTestOverride.clear",
   "system.resources.cpuTestOverride.set",

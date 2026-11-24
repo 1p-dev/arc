@@ -503,6 +503,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // behind. The record goes when the run starts or ends.
   // A compaction-only run is not a turn: the chat shows compaction its own way,
   // and it never emits the lifecycle start that would clear the record.
+  // What holds or waits on a lane, in the lane snapshot and lines
+  // (process/command-queue.ts): ids only, never content.
+  const laneSource = `${params.compactOnly ? "compaction" : "turn"}@${params.sessionKey ?? params.sessionId}#${params.runId.slice(0, 8)}`;
   const queuedIn = (lane: string) => (info: LaneQueuedInfo) => {
     if (!params.compactOnly) {
       noteRunQueued({ runId: params.runId, sessionKey: params.sessionKey, sessionId: params.sessionId, lane, info });
@@ -3203,7 +3206,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
         ),
         // The global lane is where a turn waits behind other sessions' runs:
         // `main` is a few wide and FIFO (protocol test 3: 82 s behind four).
-        { onQueued: queuedIn(globalLane) },
+        { onQueued: queuedIn(globalLane), source: laneSource },
       );
       if (!terminalLifecycleObserved) {
         const terminalError = resolveResolvedRunTerminalError(queuedResult, lastAttemptError);
@@ -3246,6 +3249,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
       // scheduled run whose job timed out or was stopped while it waited
       // (cron/isolated-agent/run.ts).
       signal: params.withdrawSignal,
+      source: laneSource,
     },
   ).finally(() => {
     clearRunQueued(params.runId);

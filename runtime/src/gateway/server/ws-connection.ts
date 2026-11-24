@@ -14,6 +14,7 @@ import { getHandshakeTimeoutMs } from "../server-constants.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "../server-methods/types.js";
 import { formatError } from "../server-utils.js";
 import { logWs } from "../ws-log.js";
+import { closeWsConnectionStats, countWsFrameOut, openWsConnectionStats, recordWsFlush, recordWsSend } from "../../infra/ws-metrics.js";
 import { getHealthVersion, incrementPresenceVersion } from "./health-state.js";
 import { broadcastPresenceSnapshot } from "./presence-events.js";
 import { attachGatewayWsMessageHandler, type WsOriginCheckMetrics } from "./ws-connection/message-handler.js";
@@ -153,9 +154,26 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       }
     };
 
-    const send = (obj: unknown) => {
+    // Allocated once per connection; null past the tracking cap.
+    const wsStats = openWsConnectionStats(connId, "pending");
+
+    // `method` is set for a response, and times it: serialization plus the hand
+    // to `ws` on every send, and to the write callback on one send in
+    // FLUSH_SAMPLE_EVERY (ws-metrics.ts says why only one).
+    const send = (obj: unknown, method?: string) => {
       try {
-        socket.send(JSON.stringify(obj));
+        const startedAt = performance.now();
+        const frame = JSON.stringify(obj);
+        const sampleFlush = countWsFrameOut(wsStats, frame.length, socket.bufferedAmount);
+        if (method !== undefined && sampleFlush) {
+          const handedAt = performance.now();
+          socket.send(frame, () => recordWsFlush(method, performance.now() - handedAt));
+        } else {
+          socket.send(frame);
+        }
+        if (method !== undefined) {
+          recordWsSend(method, performance.now() - startedAt);
+        }
       } catch {
         /* ignore */
       }
@@ -193,6 +211,7 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       Boolean(userAgent?.toLowerCase().includes("swiftpm-testing-helper") && isLoopbackAddress(remote));
 
     socket.once("close", (code, reason) => {
+      closeWsConnectionStats(wsStats);
       const durationMs = Date.now() - openedAt;
       const logForwardedFor = sanitizeLogValue(forwardedFor);
       const logOrigin = sanitizeLogValue(requestOrigin);
@@ -309,6 +328,10 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       setClient: (next) => {
         client = next;
         clients.add(next);
+        if (wsStats) {
+          wsStats.client = truncateUtf16Safe(next.connect.client?.id ?? "unknown", 64);
+          next.wsStats = wsStats;
+        }
       },
       setHandshakeState: (next) => {
         handshakeState = next;

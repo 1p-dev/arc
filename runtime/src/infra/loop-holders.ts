@@ -95,3 +95,29 @@ export function takeBusiestLoopHolderSinceLastRead(): LoopHolderActivity | null 
   state.holders.clear();
   return best;
 }
+
+/**
+ * Charge every call of the named synchronous methods of `target` to
+ * `<prefix>:<method>`, in place, and return `target`. For a store whose every
+ * statement is synchronous on the loop (node:sqlite), so a block that one of
+ * them caused names the statement rather than nobody. Two clock reads per call.
+ */
+export function holdLoopForMethods<T extends object>(target: T, prefix: string, methods: readonly (keyof T & string)[]): T {
+  for (const method of methods) {
+    const original = target[method];
+    if (typeof original !== "function") {
+      continue;
+    }
+    const name = `${prefix}:${method}`;
+    const wrapped = function (this: unknown, ...args: unknown[]): unknown {
+      const startedAt = Date.now();
+      try {
+        return (original as (...a: unknown[]) => unknown).apply(this, args);
+      } finally {
+        recordLoopHolder(name, Date.now() - startedAt);
+      }
+    };
+    (target as Record<string, unknown>)[method] = wrapped;
+  }
+  return target;
+}

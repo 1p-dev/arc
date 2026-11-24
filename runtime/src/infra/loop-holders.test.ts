@@ -10,7 +10,12 @@
  */
 
 import { beforeEach, describe, expect, it } from "vitest";
-import { recordLoopHolder, recordLoopHolderAround, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
+import {
+  holdLoopForMethods,
+  recordLoopHolder,
+  recordLoopHolderAround,
+  takeBusiestLoopHolderSinceLastRead,
+} from "./loop-holders.js";
 
 beforeEach(() => {
   takeBusiestLoopHolderSinceLastRead();
@@ -71,5 +76,43 @@ describe("loop holders", () => {
     expect(busiest?.name).toBe("system-entry:whole-file:header_not_current");
     expect(busiest?.holds).toBe(1);
     expect(busiest?.ms).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe("holdLoopForMethods", () => {
+  it("charges each wrapped call to its method, keeps this and the result, and leaves others alone", () => {
+    const store = {
+      rows: 3,
+      count(this: { rows: number }): number {
+        const until = Date.now() + 2;
+        while (Date.now() < until) {
+          // hold the loop for a measurable moment
+        }
+        return this.rows;
+      },
+      untouched(): string {
+        return "same";
+      },
+    };
+    const original = store.untouched;
+    holdLoopForMethods(store, "sqlite:test", ["count"]);
+    expect(store.count()).toBe(3);
+    expect(store.untouched).toBe(original);
+    expect(takeBusiestLoopHolderSinceLastRead()).toMatchObject({ name: "sqlite:test:count", holds: 1 });
+  });
+
+  it("still records a call that throws, and rethrows it", () => {
+    const store = {
+      fail(): never {
+        const until = Date.now() + 2;
+        while (Date.now() < until) {
+          // hold
+        }
+        throw new Error("SQLITE_BUSY");
+      },
+    };
+    holdLoopForMethods(store, "sqlite:test", ["fail"]);
+    expect(() => store.fail()).toThrow("SQLITE_BUSY");
+    expect(takeBusiestLoopHolderSinceLastRead()?.name).toBe("sqlite:test:fail");
   });
 });

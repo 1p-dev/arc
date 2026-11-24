@@ -108,6 +108,7 @@ import {
   shouldSkipBackendSelfPairing,
 } from "./handshake-auth-helpers.js";
 import { isUnauthorizedRoleError, UnauthorizedFloodGuard } from "./unauthorized-flood-guard.js";
+import { recordWsHandler } from "../../../infra/ws-metrics.js";
 
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
 
@@ -153,6 +154,23 @@ function resolvePinnedClientMetadata(params: {
   };
 }
 
+
+/**
+ * The name a request's timings are kept under: its method when the gateway
+ * serves it, else `unknown`. A client choosing names must not be able to fill
+ * the capped method map and push real methods into `other`. The set is built
+ * once per method list, not per request or per connection.
+ */
+const knownMethodSets = new WeakMap<string[], Set<string>>();
+function knownMethodName(method: string, gatewayMethods: string[], extraHandlers: GatewayRequestHandlers): string {
+  let known = knownMethodSets.get(gatewayMethods);
+  if (!known) {
+    known = new Set(gatewayMethods);
+    knownMethodSets.set(gatewayMethods, known);
+  }
+  return known.has(method) || Object.hasOwn(extraHandlers, method) ? method : "unknown";
+}
+
 export function attachGatewayWsMessageHandler(params: {
   socket: WebSocket;
   upgradeReq: IncomingMessage;
@@ -174,7 +192,8 @@ export function attachGatewayWsMessageHandler(params: {
   events: string[];
   extraHandlers: GatewayRequestHandlers;
   buildRequestContext: () => GatewayRequestContext;
-  send: (obj: unknown) => void;
+  /** `method` marks a response, for its timings (`gateway/ws-metrics.ts`). */
+  send: (obj: unknown, method?: string) => void;
   close: (code?: number, reason?: string) => void;
   isClosed: () => boolean;
   clearHandshakeTimer: () => void;
@@ -283,6 +302,7 @@ export function attachGatewayWsMessageHandler(params: {
     if (isClosed()) {
       return;
     }
+    const receivedAt = performance.now();
 
     const preauthPayloadBytes = !getClient() ? getRawDataByteLength(data) : undefined;
     if (preauthPayloadBytes !== undefined && preauthPayloadBytes > MAX_PREAUTH_PAYLOAD_BYTES) {
@@ -1365,8 +1385,10 @@ export function attachGatewayWsMessageHandler(params: {
       }
       const req = parsed;
       logWs("in", "req", { connId, id: req.id, method: req.method });
+      const metricMethod = knownMethodName(req.method, gatewayMethods, extraHandlers);
       const respond = (ok: boolean, payload?: unknown, error?: ErrorShape, meta?: Record<string, unknown>) => {
-        send({ type: "res", id: req.id, ok, payload, error });
+        recordWsHandler(metricMethod, performance.now() - receivedAt, ok);
+        send({ type: "res", id: req.id, ok, payload, error }, metricMethod);
         const unauthorizedRoleError = isUnauthorizedRoleError(error);
         let logMeta = meta;
         if (unauthorizedRoleError) {

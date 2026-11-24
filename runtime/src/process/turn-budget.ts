@@ -1,5 +1,10 @@
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { queueEnqueued, queueFinished, queueStarted } from "../infra/queue-metrics.js";
+
+/** Queue-metrics series (infra/queue-metrics.ts). */
+export const TURN_SLOT_INTERACTIVE_SERIES = "turn-slot:interactive";
+export const TURN_SLOT_BACKGROUND_SERIES = "turn-slot:background";
 
 /**
  * Global turn budget (#223): one place that bounds how many turn loops
@@ -274,10 +279,17 @@ export function withTurnSlot<T>(request: TurnSlotRequest | null, task: () => Pro
     return task;
   }
   return async () => {
+    // Counters only (infra/queue-metrics.ts): the wait for a slot, and the turn's time holding it.
+    const series = request.class === "interactive" ? TURN_SLOT_INTERACTIVE_SERIES : TURN_SLOT_BACKGROUND_SERIES;
+    const enqueuedAt = Date.now();
+    queueEnqueued(series);
     const release = await acquireTurnSlot(request);
+    const startedAt = Date.now();
+    queueStarted(series, startedAt - enqueuedAt);
     try {
       return await task();
     } finally {
+      queueFinished(series, Date.now() - startedAt);
       release();
     }
   };

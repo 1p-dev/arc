@@ -8,6 +8,7 @@ import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import { isSessionWriteLockTimeoutError } from "../session-write-lock.js";
 import type { MidTurnSteerWithdrawal } from "../steering-pending.js";
 import type { SessionInputQueueStore } from "./store.js";
+import { queueEnqueued, queueFinished, queueStarted, registerQueueDepthProvider } from "../../infra/queue-metrics.js";
 import {
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
@@ -47,6 +48,9 @@ const DEFAULT_DEAD_LETTER_TIMEOUT_MS = 10_000;
  * message in the meantime still supersedes it.
  */
 const LOCK_RETRY_DELAY_MS = 30_000;
+/** Queue-metrics series names (infra/queue-metrics.ts). */
+export const SESSION_INPUT_QUEUE_SERIES = "session-input";
+export const SESSION_INPUT_INTERRUPT_SERIES = "session-input:interrupt";
 /** The receipt prune's cadence, as a job on the gateway's maintenance scheduler (#13). */
 export const RECEIPT_PRUNE_INTERVAL_MS = 24 * 60 * 60_000;
 const MAX_USER_ATTACHMENTS = 20;
@@ -506,6 +510,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const isGatewayDraining = deps.isGatewayDraining ?? (() => false);
 
   let started = false;
+  let unregisterDepthProvider: (() => void) | undefined;
   let stopped = false;
   let draining = false;
   let pollTimer: NodeJS.Timeout | undefined;
@@ -580,6 +585,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         kickInterrupt(result.deliveryId, normalized.sessionKey);
       }
       kick();
+    }
+    if (result.status === "queued") {
+      queueEnqueued(SESSION_INPUT_QUEUE_SERIES);
     }
     if (result.status === "queued" && isGatewayDraining()) {
       // Accepted, and not claimed until the next process starts the queue.
@@ -1182,8 +1190,17 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     const chainLink = new Promise<void>((resolve) => {
       releaseChain = resolve;
     });
+    // Counters only (infra/queue-metrics.ts): the wait is this worker's time
+    // behind the session's earlier interrupt workers, the run its own time.
+    const chainedAt = now();
+    let workerStartedAt = chainedAt;
+    queueEnqueued(SESSION_INPUT_INTERRUPT_SERIES);
     const task = (previous ?? Promise.resolve())
-      .then(() => processInterrupt(deliveryId, () => releaseChain()))
+      .then(() => {
+        workerStartedAt = now();
+        queueStarted(SESSION_INPUT_INTERRUPT_SERIES, workerStartedAt - chainedAt);
+        return processInterrupt(deliveryId, () => releaseChain());
+      })
       .catch((error) => {
         deps.logger.warn(
           `session input interrupt worker failed unexpectedly: deliveryId=${deliveryId} ${errorText(error)}`,
@@ -1198,6 +1215,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         }
       })
       .finally(() => {
+        queueFinished(SESSION_INPUT_INTERRUPT_SERIES, now() - workerStartedAt);
         // A worker that never pushed (refused, armed then expired, cancelled,
         // stopped) releases its link here instead.
         releaseChain();
@@ -1294,6 +1312,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         excludeSessionKeys: [...inFlightSessions, ...heldByHalt()],
       });
       for (const item of claimed) {
+        // Counters only (infra/queue-metrics.ts): the row's wait from its
+        // enqueue to this claim, and its worker's time to the finally below.
+        const claimedAt = now();
+        queueStarted(SESSION_INPUT_QUEUE_SERIES, claimedAt - item.createdAt);
         inFlightSessions.add(item.sessionKey);
         capacityHeld.add(item.deliveryId);
         // A fresh claim means we are no longer idle-blocked; let the next block
@@ -1306,6 +1328,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             );
           })
           .finally(() => {
+            queueFinished(SESSION_INPUT_QUEUE_SERIES, now() - claimedAt);
             inFlight.delete(item.deliveryId);
             inFlightSessions.delete(item.sessionKey);
             // Belt-and-braces: an item that ended before it ever dispatched
@@ -1402,6 +1425,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       }
       started = true;
       stopped = false;
+      // The queue's true depth is its rows in 1p.db, read only when the queue
+      // windows are (once a minute, and per system.queues.status).
+      unregisterDepthProvider?.();
+      unregisterDepthProvider = registerQueueDepthProvider(SESSION_INPUT_QUEUE_SERIES, () => deps.store.countQueued());
       pollTimer = setInterval(() => void drainNow(), pollMs);
       pollTimer.unref?.();
       // The prune is maintenance, not dispatch: a job on the gateway's
@@ -1430,6 +1457,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
     stop(): void {
       stopped = true;
+      unregisterDepthProvider?.();
+      unregisterDepthProvider = undefined;
       if (pollTimer) {
         clearInterval(pollTimer);
       }

@@ -6,6 +6,10 @@ import { resolveStateDir } from "../../config/paths.js";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeTeamChatMessageDescriptor, type TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
+import { queueEnqueued, queueFinished, queueStarted } from "../../infra/queue-metrics.js";
+
+/** Queue-metrics series (infra/queue-metrics.ts): every team-chat thread lock together. */
+export const TEAM_CHAT_THREAD_SERIES = "team-chat-thread";
 
 const log = createSubsystemLogger("team-chat-threads");
 const SCHEMA_VERSION = 4;
@@ -479,10 +483,17 @@ export async function withTeamChatThreadLock<T>(threadId: string, operation: () 
   });
   const tail = previous.then(() => current);
   threadQueues.set(threadId, tail);
+  // Counters only (infra/queue-metrics.ts): a send's wait behind the earlier
+  // sends on its thread, and how long it then holds the thread.
+  const enqueuedAt = Date.now();
+  queueEnqueued(TEAM_CHAT_THREAD_SERIES);
   await previous;
+  const startedAt = Date.now();
+  queueStarted(TEAM_CHAT_THREAD_SERIES, startedAt - enqueuedAt);
   try {
     return await operation();
   } finally {
+    queueFinished(TEAM_CHAT_THREAD_SERIES, Date.now() - startedAt);
     release?.();
     if (threadQueues.get(threadId) === tail) {
       threadQueues.delete(threadId);

@@ -1994,7 +1994,11 @@ export async function compactEmbeddedPiSession(
   const sessionLane = resolveSessionLane(params.sessionKey?.trim() || params.sessionId);
   const globalLane = resolveGlobalLane(params.lane);
   const enqueueGlobal = params.enqueue ?? ((task, opts) => enqueueCommandInLane(globalLane, task, opts));
-  return enqueueCommandInLane(sessionLane, () =>
+  // What holds the lane, for the lane snapshot (process/command-queue.ts): ids only.
+  const laneSource = `compaction@${params.sessionKey ?? params.sessionId}#${(params.runId ?? params.sessionId).slice(0, 8)}`;
+  return enqueueCommandInLane(
+    sessionLane,
+    () =>
     enqueueGlobal(async () => {
       const { sessionAgentId } = resolveSessionAgentIds({
         sessionKey: params.sessionKey,
@@ -2212,7 +2216,8 @@ export async function compactEmbeddedPiSession(
         await engineSessionLock?.release();
         await contextEngine.dispose?.();
       }
-    }),
+    }, { source: laneSource }),
+    { source: laneSource },
   );
 }
 

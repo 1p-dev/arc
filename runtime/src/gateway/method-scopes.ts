@@ -215,6 +215,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "system.resources.status",
     "system.resources.history",
     "system.resources.events",
+    // Queue, websocket and event-loop windows (infra/queue-metrics.ts).
+    "system.queues.status",
     // The Background Tasks page's rows (#69). Its controls are ADMIN below.
     "maintenance.tasks.list",
     "engram.coordinator.status",
