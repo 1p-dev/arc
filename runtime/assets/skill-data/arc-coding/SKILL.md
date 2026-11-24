@@ -159,7 +159,7 @@ Starting a coder
 
 A coder's result arrives
 - [ ] The branch and its commits are where it says
-- [ ] Its "what already exists" line checked first: a missed existing mechanism is a serious finding
+- [ ] The coder's session spot-checked first: did it search memory before it wrote code, and name what already exists? A missed existing mechanism is a serious finding
 - [ ] Checked as its size and reach need
 - [ ] Branches put together by a worker, and the shared suite run once on the whole, not once for each lane
 - [ ] Each worktree removed once its branch is put together or dropped, so that the ones left are the live ones
