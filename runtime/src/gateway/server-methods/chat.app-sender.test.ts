@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { appConnectionMark } from "../server/ws-connection/app-credential-connect.js";
 import type { GatewayRequestContext } from "./types.js";
 
 /**
@@ -95,7 +96,8 @@ function appClient() {
       client: { id: "player-one-app", mode: "app", displayName: "Live arc", version: "1", platform: "web" },
     },
     connId: "app-conn",
-    internal: { app: { source: "arc", name: "arc-live", credential: record.credential } }, // secret-scan-ok -- the wire field, not a value
+    // The mark the connect handler sets, from the credential an owner's device minted.
+    internal: { app: appConnectionMark(record) },
   };
 }
 
