@@ -7,6 +7,8 @@ import {
   type MessageEntryFacts,
   type MessageOrigin,
   type TurnOriginFacts,
+  turnIsInside,
+  turnProvenanceStamp,
 } from "./message-origin.js";
 
 // Every message carries one origin, set where it enters and never rewritten
@@ -126,6 +128,35 @@ describe("a turn's origin", () => {
 
   it("records nothing for a turn with no origin, and the origin of any other", () => {
     expect(originToRecord({ passedOn: true })).toBeUndefined();
+    expect(originToRecord({ origin: "operator", passedOn: false })).toBe("operator");
+  });
+});
+
+describe("an unknown turn never becomes inside one hop on", () => {
+  const marked = [
+    { origin: "operator", passedOn: false, doorDefault: true },
+    { origin: "operator", passedOn: false, unreadable: true },
+  ] as const;
+
+  for (const turn of marked) {
+    const mark = "doorDefault" in turn ? "doorDefault" : "unreadable";
+    it(`a ${mark} operator turn stamps and records no origin, so the next turn is outside`, () => {
+      expect(turnIsInside(turn)).toBe(false);
+      expect(turnProvenanceStamp(turn).origin).toBeUndefined();
+      expect(originToRecord(turn)).toBeUndefined();
+      const next = resolveTurnOrigin({
+        messageOrigin: turnProvenanceStamp(turn).origin,
+        fromAnotherSession: true,
+        systemEntry: false,
+        entry: { provenanceKind: "inter_session" },
+      });
+      expect(turnIsInside(next)).toBe(false);
+    });
+  }
+
+  it("an outside origin with a mark is kept, and an unmarked operator turn passes the operator's on", () => {
+    expect(turnProvenanceStamp({ origin: "contact", passedOn: false, doorDefault: true }).origin).toBe("contact");
+    expect(turnProvenanceStamp({ origin: "operator", passedOn: false }).origin).toBe("operator");
     expect(originToRecord({ origin: "operator", passedOn: false })).toBe("operator");
   });
 });

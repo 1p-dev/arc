@@ -205,9 +205,14 @@ export type TurnOrigin = {
  * turn: its origin and the scheduled jobs it descends from with their maker
  * stamps, copied, never recomputed. Every send that stamps a message from its
  * sending turn spreads this, so none is dropped on the way.
+ *
+ * A turn the inside rule refuses for its marks (`unreadable`, `doorDefault`) passes on no inside origin: the message
+ * carries none, which is outside, so an unknown turn never becomes inside one hop on. An outside origin is kept.
  */
 export function turnProvenanceStamp(turn: TurnOrigin | undefined): { origin?: MessageOrigin } & ScheduledJobsStamp {
-  return { ...originStamp(turn?.origin), ...scheduledJobsStamp(turn) };
+  const unproven = turn?.unreadable === true || turn?.doorDefault === true;
+  const origin = unproven && isInsideOrigin(turn?.origin) ? undefined : turn?.origin;
+  return { ...originStamp(origin), ...scheduledJobsStamp(turn) };
 }
 
 /**
@@ -305,8 +310,9 @@ export function narrowStatedOrigin(stated: TurnOrigin, held: TurnOrigin): TurnOr
  * already carries its own session's and job's. A turn with no origin records
  * none: it is outside for its own turn only, and the work it starts is judged
  * by the messages that start each of its turns (a message with no origin
- * among them, outside too).
+ * among them, outside too). A turn the inside rule refuses for its marks records no inside origin, as it stamps none
+ * (`turnProvenanceStamp`).
  */
 export function originToRecord(startingTurn: TurnOrigin): MessageOrigin | undefined {
-  return startingTurn.origin;
+  return turnProvenanceStamp(startingTurn).origin;
 }
