@@ -1,0 +1,151 @@
+/**
+ * The provider account a session is on, from its own row: the one reader of it.
+ *
+ * Account placement (part 3) puts every session's account on record. In order:
+ *   1. the row's override (`authProfileOverride`): the operator's pick (source `user`), or the runtime's (`auto`,
+ *      which is also what an override with no source is);
+ *   2. a harness session's pin for the provider (`harnessAccounts`, written by the harness pool), which outlives a
+ *      restart and a key renewal;
+ *   3. the account the session's last measured request went out on (`lastTurn.request.authProfileId`), which every
+ *      run writes at its end, spawned sessions included; with a provider named, only a request to that provider.
+ *
+ * whoami, the session list and the separate compactor read it here; the placer writes the override. Pure: it reads
+ * the row it is given, and values of the wrong shape (an older build's, a hand edit) count as absent.
+ */
+
+import type { SessionHarnessAccount } from "../config/sessions/types.js";
+
+export type SessionAccountSource = "override-user" | "override-auto" | "harness-pin" | "last-turn";
+
+export type SessionAccount = { profileId: string; source: SessionAccountSource };
+
+const SOURCES: ReadonlySet<string> = new Set<SessionAccountSource>([
+  "override-user",
+  "override-auto",
+  "harness-pin",
+  "last-turn",
+]);
+
+/** The row's fields this reads; typed loosely because a session meta read carries them as `unknown`. */
+export type SessionAccountRow = {
+  sessionId?: unknown;
+  authProfileOverride?: unknown;
+  authProfileOverrideSource?: unknown;
+  harnessAccounts?: unknown;
+  lastTurn?: unknown;
+};
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The row's harness pins that are well formed, by lowercased provider. */
+export function harnessAccountsOf(row: SessionAccountRow | undefined): Record<string, SessionHarnessAccount> {
+  const out: Record<string, SessionHarnessAccount> = {};
+  if (!isRecord(row?.harnessAccounts)) {
+    return out;
+  }
+  for (const [provider, value] of Object.entries(row.harnessAccounts)) {
+    const key = provider.trim().toLowerCase();
+    if (!key || !isRecord(value)) {
+      continue;
+    }
+    const profileId = text(value.profileId);
+    if (profileId && typeof value.at === "number" && Number.isFinite(value.at)) {
+      out[key] = { profileId, at: value.at };
+    }
+  }
+  return out;
+}
+
+/**
+ * The row's pins with one provider's set to `account`, or removed when it is undefined. Undefined when none is left,
+ * so the field goes from the row rather than staying as an empty object.
+ */
+export function withHarnessAccount(
+  row: SessionAccountRow | undefined,
+  provider: string,
+  account: SessionHarnessAccount | undefined,
+): Record<string, SessionHarnessAccount> | undefined {
+  const next = harnessAccountsOf(row);
+  const key = provider.trim().toLowerCase();
+  if (account) {
+    next[key] = account;
+  } else {
+    delete next[key];
+  }
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+function harnessPin(row: SessionAccountRow, provider: string | undefined): string | undefined {
+  const pins = harnessAccountsOf(row);
+  if (provider) {
+    return pins[provider.trim().toLowerCase()]?.profileId;
+  }
+  // No provider named: the pin written last is the one the session's key was most recently served on.
+  let latest: SessionHarnessAccount | undefined;
+  for (const pin of Object.values(pins)) {
+    if (!latest || pin.at > latest.at) {
+      latest = pin;
+    }
+  }
+  return latest?.profileId;
+}
+
+/**
+ * The last request's account: only for the row's current transcript (a reset can keep the old `lastTurn`), and with
+ * a provider named, only when the request went to that provider.
+ */
+function lastRequestAccount(row: SessionAccountRow, provider: string | undefined): string | undefined {
+  const turn = row.lastTurn;
+  if (!isRecord(turn) || !isRecord(turn.request)) {
+    return undefined;
+  }
+  const sessionId = text(row.sessionId);
+  if (sessionId && text(turn.sessionId) !== sessionId) {
+    return undefined;
+  }
+  if (provider && text(turn.request.provider)?.toLowerCase() !== provider.trim().toLowerCase()) {
+    return undefined;
+  }
+  return text(turn.request.authProfileId);
+}
+
+/** The account the session is on, and where the row says so; undefined when the row records none. */
+export function resolveSessionAccount(
+  row: SessionAccountRow | undefined,
+  provider?: string | null,
+): SessionAccount | undefined {
+  if (!row) {
+    return undefined;
+  }
+  const override = text(row.authProfileOverride);
+  if (override) {
+    return {
+      profileId: override,
+      source: row.authProfileOverrideSource === "user" ? "override-user" : "override-auto",
+    };
+  }
+  const pinned = harnessPin(row, provider ?? undefined);
+  if (pinned) {
+    return { profileId: pinned, source: "harness-pin" };
+  }
+  const last = lastRequestAccount(row, provider ?? undefined);
+  return last ? { profileId: last, source: "last-turn" } : undefined;
+}
+
+/** A `SessionAccount` read back from a wire row (the gateway's session list); undefined for any other shape. */
+export function readSessionAccount(value: unknown): SessionAccount | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const profileId = text(value.profileId);
+  const source = value.source;
+  return profileId && typeof source === "string" && SOURCES.has(source)
+    ? { profileId, source: source as SessionAccountSource }
+    : undefined;
+}
