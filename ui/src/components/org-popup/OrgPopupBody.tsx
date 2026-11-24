@@ -11,8 +11,9 @@ import { OrgRow, OrgRows } from "./OrgMotion";
 import { OrgSearchResults } from "./OrgSearchResults";
 import { OrgTreeRows } from "./OrgTreeRows";
 import { RecentRows } from "./RecentRows";
+import { WaitingOnOthers } from "./WaitingOnOthers";
 import { fullMapPath } from "./org-links";
-import { buildTree, needsOf, searchSnapshot, totalsLine } from "./org-model";
+import { buildTree, needsOf, searchSnapshot, summaryLine, waitingOnOthersOf } from "./org-model";
 import { flattenOpen, initiallyOpen } from "./org-tree";
 import { useHeldValue } from "./useHeldValue";
 import { useOrgActions } from "./useOrgActions";
@@ -55,6 +56,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
   );
   const tree = useMemo(() => buildTree(shown?.sessions ?? []), [shown]);
   const needs = useMemo(() => (shown ? needsOf(shown) : []), [shown]);
+  const others = useMemo(() => (shown ? waitingOnOthersOf(shown) : []), [shown]);
   const open = useMemo(() => openKeys ?? initiallyOpen(tree, sessionKey), [openKeys, tree, sessionKey]);
   const rows = useMemo(() => flattenOpen(tree, open), [tree, open]);
   const q = query.trim();
@@ -140,6 +142,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
               </section>
             ) : null}
             <RecentRows recent={shown.recent} now={now} agentOf={agentOf} onOpen={actions.open} />
+            <WaitingOnOthers rows={others} more={shown.waitingTruncated} now={now} onOpen={actions.open} />
             <section aria-label={shown.inArc ? "Organisation" : "This chat's team"}>
               <h3 className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {shown.inArc ? "Organisation" : "This chat's team"}
@@ -154,7 +157,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
 
       <div className="flex shrink-0 items-center gap-2.5 border-t border-[hsl(var(--divider))] px-3 py-2.5">
         <span data-testid="org-popup-summary" className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground">
-          {pending ? "New activity, shown when you finish" : shown ? totalsLine(shown.sessions) : ""}
+          {pending ? "New activity, shown when you finish" : shown ? summaryLine(shown.sessions, needs.length, others.length, shown.waitingTruncated) : ""}
         </span>
         <Button type="button" size="sm" className="h-8 shrink-0 px-3 text-[13px]" onClick={fullMap}>
           <Layers aria-hidden /> Open full map

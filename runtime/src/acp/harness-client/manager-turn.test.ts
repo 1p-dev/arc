@@ -11,7 +11,11 @@ import { CLAUDE_HARNESS, type HarnessDefinition, KIMI_HARNESS } from "../../cano
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
 import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
-import { handOverHash, type HarnessSessionStart } from "../control-plane/manager.hand-over-meta.js";
+import {
+  HAND_OVER_RESENT_LEAD,
+  handOverHash,
+  type HarnessSessionStart,
+} from "../control-plane/manager.hand-over-meta.js";
 import { AcpSessionManager } from "../control-plane/manager.js";
 import type { AcpSessionManagerDeps } from "../control-plane/manager.types.js";
 import type { AcpRuntimeEvent } from "../runtime/types.js";
@@ -25,6 +29,8 @@ const HAND_OVER = "# You are robin, an Arc agent running on Claude Code";
 let dir: string;
 let logPath: string;
 let runtime: ArcHarnessRuntime;
+/** A client as a gateway starts one: a restart's new gateway gets a new one, as `runtime`. */
+let newClient: () => ArcHarnessRuntime;
 
 function logged(method: string): Array<{ pid: number; params: Record<string, unknown> }> {
   return fs
@@ -118,10 +124,12 @@ beforeEach(() => {
     ...KIMI_HARNESS,
     acp: { ...KIMI_HARNESS.acp, command: `${process.execPath} ${FAKE_AGENT} --log ${logPath}` },
   };
-  runtime = new ArcHarnessRuntime({
-    definitionOf: (agent) => (agent === "claude" ? definition : agent === "kimi" ? firstPrompt : undefined),
-    sharedProcessCwd: () => dir,
-  });
+  newClient = () =>
+    new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "claude" ? definition : agent === "kimi" ? firstPrompt : undefined),
+      sharedProcessCwd: () => dir,
+    });
+  runtime = newClient();
 });
 
 afterEach(async () => {
@@ -235,4 +243,64 @@ describe("a harness agent's session through the manager on Arc's client", () => 
     expect(again).toContainEqual(expect.objectContaining({ type: "text_delta", text: "echo: again" }));
     expect(logged("session/resume").length + logged("session/load").length).toBe(1);
   });
+});
+
+// mai, 24 Nov 2026: three harnesses cut by a gateway restart during their first turn came back on a new conversation
+// with none of their brief, since the session opens inside that turn and its id was stored only after a turn ended.
+describe("a harness cut by a gateway restart during its first turn", () => {
+  /** Runs a first turn that the gateway's going cuts, and answers the meta the store held then, and the old client. */
+  async function cutFirstTurn(agent: "claude" | "kimi", start: HarnessSessionStart) {
+    const first = managerOn(start);
+    await first.manager.initializeSession({ cfg, sessionKey: KEY, agent, mode: "persistent" });
+    void first.manager
+      .runTurn({ cfg, sessionKey: KEY, text: "#hang the brief's work", mode: "prompt", requestId: "r-cut" })
+      .catch(() => undefined);
+    await vi.waitFor(() => expect(fs.existsSync(logPath) ? logged("session/prompt") : []).toHaveLength(1));
+    const atRestart = structuredClone(first.meta());
+    // The gateway restarts: a new client, and a new manager on the row as it was. The old client's adapter is left
+    // as a dead gateway leaves it, and stopped only after the test.
+    const old = runtime;
+    runtime = newClient();
+    return { atRestart, old };
+  }
+
+  for (const agent of ["claude", "kimi"] as const) {
+    it(`resumes the conversation its first turn opened (${agent})`, async () => {
+      const home = path.join(dir, agent);
+      fs.mkdirSync(home);
+      const start: HarnessSessionStart = {
+        cwd: home,
+        additionalDirectories: [],
+        readOnly: false,
+        handOver: { text: HAND_OVER, hash: handOverHash(HAND_OVER) },
+      };
+      const { atRestart, old } = await cutFirstTurn(agent, start);
+      try {
+        const opened = logged("session/new")[0];
+        const sessionId = `s-${opened?.pid}-1`;
+        expect(atRestart?.identity).toMatchObject({ state: "resolved", acpxSessionId: sessionId });
+
+        const after = managerOn(start, atRestart);
+        const events = await runTurn(after.manager, "resume your interrupted task");
+
+        expect(events).toContainEqual(expect.objectContaining({ type: "done" }));
+        expect(logged("session/resume").map((entry) => entry.params.sessionId)).toEqual([sessionId]);
+        expect(logged("session/new")).toHaveLength(1);
+        const blocks = (logged("session/prompt")[1]?.params.prompt ?? []) as Array<{ text?: string }>;
+        const resumedPrompt = blocks.map((block) => block.text ?? "").join("\n");
+        if (agent === "claude") {
+          // Its hand-over is its session's system prompt, which the resumed session holds: nothing is sent again.
+          expect(resumedPrompt).not.toContain(HAND_OVER);
+        } else {
+          // A hand-over that leads the first prompt is sent again, said to be the same one, not a new task.
+          expect(resumedPrompt.indexOf(HAND_OVER_RESENT_LEAD)).toBe(0);
+          expect(resumedPrompt.indexOf(HAND_OVER)).toBeGreaterThan(0);
+          expect(resumedPrompt).not.toContain("Your instructions have changed");
+          expect(after.meta()?.handOverPending).toBeUndefined();
+        }
+      } finally {
+        await old.stop();
+      }
+    });
+  }
 });

@@ -6,6 +6,7 @@ import {
   ChevronDown,
   HardDrive,
   Info,
+  Layers,
   ListOrdered,
   MemoryStick,
   type LucideIcon,
@@ -53,6 +54,9 @@ import {
   type PressureState,
 } from "@/monitors/system-resources";
 import { Notice, NoticeText } from "@/components/ui/notice";
+import { SubSection } from "@/components/system-resources/SubSection";
+import { QueuesCard } from "@/components/system-queues/QueuesCard";
+import { useSystemQueues } from "@/monitors/useSystemQueues";
 
 /**
  * /admin/resources — the resource monitor page (#138 phase 1).
@@ -326,39 +330,6 @@ function SectionHeader({
       {actions ? (
         <div className="flex flex-wrap items-center gap-2 md:ml-auto md:mt-1">{actions}</div>
       ) : null}
-    </div>
-  );
-}
-
-/**
- * A block within a section. Its heading sits flush with the section header's
- * icon tile, so every heading on the page shares one left edge and only the
- * type size marks the level. Padding belongs to the cards inside, never to
- * this wrapper.
- */
-function SubSection({
-  title,
-  description,
-  actions,
-  children,
-}: {
-  title: string;
-  description?: string;
-  actions?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-        {actions}
-      </div>
-      {description ? (
-        <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-          {description}
-        </p>
-      ) : null}
-      <div className="mt-3">{children}</div>
     </div>
   );
 }
@@ -752,6 +723,7 @@ function StorageCleanupPanel() {
 const RESOURCE_SECTION_IDS = new Set([
   "memory",
   "cpu",
+  "queues",
   "disk",
   "browser-processes",
   "top-processes",
@@ -829,7 +801,8 @@ const SYSTEM_ASSIST_DEF = defineAssist({
       "The agent can inspect the same live resource and ownership-safe browser diagnostics, explain " +
       "runtime memory and command reservations, and read recent cleanup events. The charts remain a " +
       "visual page view. Monitoring and browser cleanup run automatically. The one action here is Clean " +
-      "up storage, which asks the operator's agent to do the work rather than deleting anything itself.",
+      "up storage, which asks the operator's agent to do the work rather than deleting anything itself. The " +
+      "Queues section is read-only and has no agent tool yet.",
   },
   summary:
     "The Resources page: the machine's live resource monitor. Memory used against the machine's limit, " +
@@ -838,7 +811,9 @@ const SYSTEM_ASSIST_DEF = defineAssist({
     "outside Player One's own folders) plus a Clean up storage button that hands the job to the operator's agent, " +
     "managed Chrome runtime and tab state, agent use and the ownership-proved " +
     "browser process footprint, the processes using the most memory, Player One's own runtime split, and " +
-    "protected command memory. The header gauge links straight to each detailed section.",
+    "protected command memory, and a Queues section with the runtime's central queues (depth, wait and run " +
+    "times over the last minute), the websocket's busiest methods and broadcasts, the busy command lanes and the " +
+    "latest event-loop stalls. The header gauge links straight to each detailed section.",
   context:
     "The `ui-system` skill is the page layer. For a live reading or a recommendation while the operator " +
     "is elsewhere, the `resource_status` tool returns the live snapshot, managed-browser lifecycle, " +
@@ -859,6 +834,7 @@ export default function SystemResources() {
   const { status } = useGatewayStatus();
   const features = useFeatures();
   const { data } = useSystemResources();
+  const queues = useSystemQueues();
 
   const [rangeKey, setRangeKey] = useState<RangeKey>("1h");
   const range = RANGES.find((r) => r.key === rangeKey) ?? RANGES[0];
@@ -1492,6 +1468,31 @@ export default function SystemResources() {
             )}
           </div>
         </section>
+
+        {/* Queues: the central queues and the websocket, polled while shown.
+            Not drawn against a runtime that predates system.queues.status. */}
+        {queues.capable ? (
+          <section
+            id="queues"
+            aria-labelledby="queues-heading"
+            tabIndex={-1}
+            className={resourceSectionClassName("queues", highlightedSectionId)}
+          >
+            <SectionHeader
+              id="queues-heading"
+              icon={Layers}
+              title="Queues"
+              description="Where work waits inside Player One: how deep each queue is and how long its items wait and run, what the websocket spends per request and per broadcast, which command lanes are busy, and the latest stalls of the event loop."
+            />
+            <QueuesCard
+              status={queues.status}
+              error={queues.error}
+              stale={queues.stale}
+              receivedAtMs={queues.receivedAtMs}
+              className={SECTION_BODY_CLASS}
+            />
+          </section>
+        ) : null}
 
         {/* Disk (#138 Phase 5: live snapshot, display + alert only) */}
         <section

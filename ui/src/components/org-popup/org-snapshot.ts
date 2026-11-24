@@ -1,5 +1,5 @@
 import { recentFromTree } from "./org-model";
-import type { OrgRecent, OrgSession, OrgSnapshot, OrgState, OrgTreeRead, OrgWaitingItem } from "./org-types";
+import { WAITING_LIMIT, type OrgRecent, type OrgSession, type OrgSnapshot, type OrgState, type OrgTreeRead, type OrgWaitingItem } from "./org-types";
 
 /**
  * One read of what the pop-up shows. In an arc that is `arc.tree` and
@@ -15,7 +15,6 @@ export type Envelope = { ok?: boolean; payload?: unknown; error?: { message?: st
 export type Request = (method: string, params: Record<string, unknown>) => Promise<Envelope>;
 
 const TREE_LIMIT = 300;
-const WAITING_LIMIT = 50;
 const RECENT_IN_ARC = 4;
 const RECENT_OUTSIDE = 6;
 
@@ -116,6 +115,7 @@ export async function readSnapshot(request: Request, sessionKey: string, now: nu
     waiting,
     recent,
     truncated: tree.truncated || waitingAnswer?.truncated === true,
+    waitingTruncated: waitingAnswer?.truncated === true,
     at: now,
   };
 }

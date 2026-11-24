@@ -3,6 +3,13 @@ import type { WebSocket, WebSocketServer } from "ws";
 import { resolveCanvasHostUrl } from "../../infra/canvas-host-url.js";
 import { markDevicePairingDisconnected } from "../../infra/device-pairing.js";
 import { upsertPresence } from "../../infra/system-presence.js";
+import {
+  closeWsConnectionStats,
+  countWsFrameOut,
+  openWsConnectionStats,
+  recordWsFlush,
+  recordWsSend,
+} from "../../infra/ws-metrics.js";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { isWebchatClient } from "../../utils/message-channel.js";
@@ -153,11 +160,46 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       }
     };
 
-    const send = (obj: unknown) => {
+    // Allocated once per connection; null past the tracking cap.
+    const wsStats = openWsConnectionStats(connId, "pending");
+
+    // `method` is set for a response, and times it: serialization plus the hand
+    // to `ws` on every send, and to the write callback on one send in
+    // FLUSH_SAMPLE_EVERY (ws-metrics.ts says why only one).
+    // The recorders each sit in their own try: a throw in a measurement must
+    // never skip the send itself.
+    const send = (obj: unknown, method?: string) => {
+      const startedAt = performance.now();
+      let sampleFlush = false;
       try {
-        socket.send(JSON.stringify(obj));
+        const frame = JSON.stringify(obj);
+        try {
+          // Every frame counts toward the connection; only a response times its flush.
+          sampleFlush = countWsFrameOut(wsStats, frame.length, socket.bufferedAmount) && method !== undefined;
+        } catch {
+          sampleFlush = false;
+        }
+        if (method !== undefined && sampleFlush) {
+          const handedAt = performance.now();
+          socket.send(frame, () => {
+            try {
+              recordWsFlush(method, performance.now() - handedAt);
+            } catch {
+              /* a measurement only */
+            }
+          });
+        } else {
+          socket.send(frame);
+        }
       } catch {
         /* ignore */
+      }
+      if (method !== undefined) {
+        try {
+          recordWsSend(method, performance.now() - startedAt);
+        } catch {
+          /* a measurement only */
+        }
       }
     };
 
@@ -193,6 +235,7 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       Boolean(userAgent?.toLowerCase().includes("swiftpm-testing-helper") && isLoopbackAddress(remote));
 
     socket.once("close", (code, reason) => {
+      closeWsConnectionStats(wsStats);
       const durationMs = Date.now() - openedAt;
       const logForwardedFor = sanitizeLogValue(forwardedFor);
       const logOrigin = sanitizeLogValue(requestOrigin);
@@ -309,6 +352,10 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       setClient: (next) => {
         client = next;
         clients.add(next);
+        if (wsStats) {
+          wsStats.client = truncateUtf16Safe(next.connect.client?.id ?? "unknown", 64);
+          next.wsStats = wsStats;
+        }
       },
       setHandshakeState: (next) => {
         handshakeState = next;

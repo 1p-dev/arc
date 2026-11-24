@@ -22,6 +22,19 @@ describe("reading the pop-up's snapshot", () => {
     expect(request).not.toHaveBeenCalledWith("session_index.list", expect.anything());
   });
 
+  it("asks for as many waiting entries as it may, so notes cannot push a question past the cut, and says when even that cut the list", async () => {
+    const answer = (truncated: boolean) =>
+      requests({
+        "arc.tree": ok({ ok: true, rootKey: MAI, sessions: SESSIONS, divisions: [{ id: "ui", name: "Arc UI" }], truncated: false }),
+        "arc.waiting": ok({ ok: true, items: [waiting()], truncated }),
+      });
+    const request = answer(true);
+    const read = await readSnapshot(request, MAI, NOW);
+    expect(request).toHaveBeenCalledWith("arc.waiting", { sessionKey: MAI, limit: 200 });
+    expect(read).toMatchObject({ waitingTruncated: true, truncated: true });
+    expect(await readSnapshot(answer(false), MAI, NOW)).toMatchObject({ waitingTruncated: false, truncated: false });
+  });
+
   it("outside an arc: the chat's own team and the session index's recent chats", async () => {
     const lone = SESSIONS.map((s) => ({ ...s, divisionId: null, divisionName: null }));
     const request = requests({

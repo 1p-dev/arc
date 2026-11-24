@@ -578,6 +578,17 @@ describe("arc skill routes", () => {
     // Frank, 2026-11-20: from a coordinator's way of running coding lanes, the parts that fit Arc.
     it("settles shared dependencies first, researches from several angles, checks a plan's facts, and gives a harness the coordinator's habits", () => {
       pins("skill-data/arc-manager", "**Settle what two parts both depend on before either starts,**");
+      // Frank, 2026-11-24 11:49: wait till an operator has explained what they want, and confirm before any brief.
+      pins(
+        "skill-data/arc-manager",
+        "an operator describing something new may still be planning, so wait until they finish, play back your reading in a line or two, and brief nobody until they say yes",
+      );
+      // Frank, 2026-11-24 11:58: the checklist before compaction, in his words.
+      pins(
+        "skill-data/arc-manager",
+        "Before compaction\n- [ ] Note trimmed to a page: live state only, past entries cut",
+        "- [ ] The journal says what you're waiting on, and until when",
+      );
       pins(
         "skill-data/arc-common",
         "from a few angles and not one query: your memory, your brief's spaces, the code and its links, and whether someone has done it already",
@@ -589,7 +600,8 @@ describe("arc skill routes", () => {
         "- Give a running helper no new instructions; they go into the next helper's brief",
         "- Each helper gets its own worktree, changes only its own files and does not merge; you put the branches together.",
         // Frank, 2026-11-20: parallel lanes rerunning the same tests overdo it; batch them.
-        "**Batch the heavy tests when lanes run side by side.**",
+        // Frank, 2026-11-24 09:30: a manager schedules the batched full runs (below).
+        "**Full runs are batched, and a manager schedules them, never a coder,**",
         "run the shared suite once on the branches put together, not once for each.",
       );
     });
@@ -1028,6 +1040,34 @@ describe("arc skill routes", () => {
         "skill-data/arc-coding",
         "- **Checks are sized as `arc-manager` says:** a small, contained change gets its own surface's checks and one look. Work others build on is checked by a session that did not write it",
         "- [ ] Checked as its size and reach need\n",
+      );
+    });
+  });
+
+  // Frank, 2026-11-24 09:30-09:32 (T-4593c808f68f): rather than five runs in a queue, the
+  // waiting changes are pooled into one full run that everyone watches; a manager does it.
+  describe("full runs are batched by a manager", () => {
+    it("has a manager, never a coder, pool the waiting changes into one full run", () => {
+      pins(
+        "skill-data/arc-coding",
+        "**Full runs are batched, and a manager schedules them, never a coder,** periodically and when needed.",
+        "A coder runs only its light checks, then waits for the next batch.",
+        "The manager pools the waiting changes into one full run on main plus those changes, and everyone watches that one run; on a failure, the batch is split to find the cause.",
+        "A newer push replaces its older queued entry, and a result for the same version is reused.",
+        "One manager owns the queue for an installation, so areas don't line up runs back to back: Ops, where the arc has it (`arc-setup`), whom coders and area managers ask for a run slot or a deploy, never starting their own.",
+        "A skill, doc, directive or other non-code change gets no run and no test suite: a read, a format or build check only if the repo's tooling requires one, then merge.",
+      );
+      pins(
+        "skill-data/arc-manager",
+        "Full runs are a manager's to schedule, batched (`arc-coding`).",
+        // Frank, 2026-11-24: a manager does not do the work, a fix included.
+        "A fix goes back to the worker, or a fresh one, not into your hands, unless it is a micro change.",
+      );
+      // The health review found arcs over-built: one piece of work stays a chat.
+      pins("skill-data/arc-setup", "For one piece of work, say plainly that a chat is enough and can grow later.");
+      pins(
+        "skill-data/arc-setup",
+        "- [ ] An arc that codes in earnest (several coders, shared runners, deploys): an Ops division founded early, owning the run queue and pooled full runs, deploys and rolls, machine and runner health, and worktree and disk hygiene",
       );
     });
   });
