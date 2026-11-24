@@ -147,16 +147,17 @@ describe("a waiting entry's answer choices", () => {
  * as a name is (`shared/text/control-characters.ts`).
  */
 describe("a headline or option label that draws differently from what it says", () => {
-  const RLO = "‮";
-  const ZWSP = "​";
+  const RLO = "\u202E";
+  const ZWSP = "\u200B";
   // Tag characters spelling `rm -rf`: invisible, but a model reads them as ASCII.
   const TAGS = Array.from("rm -rf", (c) => String.fromCodePoint(0xe0000 + c.codePointAt(0)!)).join("");
   const hidden = [
     ["a bidi override", `Merge ${RLO}dlo`],
-    ["a bidi isolate", "Merge ⁦x⁩"],
+    ["a bidi isolate", "Merge \u2066x\u2069"],
     ["a zero-width space", `Merge${ZWSP}`],
-    ["a word joiner", "Mer⁠ge"],
-    ["a byte-order mark", "﻿Merge"],
+    ["a word joiner", "Mer\u2060ge"],
+    // Inside the text: a leading one is trimmed away with the whitespace, so nothing hidden is stored.
+    ["a byte-order mark", "Mer\uFEFFge"],
     ["tag characters", `Ready for review${TAGS}`],
   ] as const;
 
@@ -177,7 +178,7 @@ describe("a headline or option label that draws differently from what it says", 
   });
 
   it("keeps what names keep: a joiner in an emoji, a region's flag, a directional mark", () => {
-    const kept = ["Family 👨‍👩‍👧 trip", "Go 🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}", "שלום‏ ok"];
+    const kept = ["Family 👨\u200D👩\u200D👧 trip", "Go 🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}", "שלום\u200F ok"];
     for (const text of kept) {
       expect(write({ headline: text }), text).toMatchObject({ ok: true, value: { headline: text } });
       expect(waiting({ options: [text, "Close"] }), text).toMatchObject({ ok: true });
