@@ -50,6 +50,11 @@ async function rows() {
 }
 
 async function pick(name) {
+  // The picker leaves out the agent already picked (the row above it shows that one), so a scope that already reads
+  // as `name` needs no click.
+  const label = (await page.locator("[data-sidebar-agent-switcher]").textContent()) ?? "";
+  report.scopeBeforePick = [...(report.scopeBeforePick ?? []), `${name}: ${label.trim()}`];
+  if (label.includes(name)) return;
   await page.locator("[data-sidebar-agent-switcher]").click();
   await page.locator("[data-sidebar-agent-picker]").getByRole("button", { name, exact: true }).click();
   await page.waitForFunction((label) => document.querySelector("[data-sidebar-agent-switcher]")?.textContent?.includes(label), name);
