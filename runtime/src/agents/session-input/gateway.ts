@@ -28,6 +28,7 @@ import {
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/types.js";
 import { isGatewayDraining } from "../../process/command-queue.js";
+import { oneLimitWidth } from "../../process/turn-budget.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
 import { turnProvenanceStamp } from "../../sessions/message-origin.js";
@@ -424,6 +425,8 @@ export function createGatewaySessionInputDeliveryService(params: {
   const service = createSessionInputDeliveryService({
     store,
     logger: params.logger,
+    // As wide as the one turn limit, read at every drain; 2 under "lanes".
+    maxConcurrent: oneLimitWidth,
     isGatewayDraining,
     preHalt: createGatewayPreHaltGuard(),
     hasPersisted: async (item) => {

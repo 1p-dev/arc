@@ -497,6 +497,18 @@ export function oneLimitBackgroundCap(): number | null {
   return state.operatorFirst ? backgroundCap() : null;
 }
 
+/**
+ * The one limit's width for the session-input queue's dispatch (Frank, 24 Nov
+ * 2026, 12:54): under the one limit it hands over as many inputs at once as
+ * the limit allows turns to run, so its fixed 2 no longer holds teammate
+ * messages back; null under "lanes", where it keeps its 2. Dispatch only
+ * starts a turn: the turn still waits here for a slot, so nothing is counted
+ * twice.
+ */
+export function oneLimitWidth(): number | null {
+  return state.operatorFirst ? state.budget : null;
+}
+
 /** Whether operator messages go first: the one turn limit is on (`turnLimitMode` "global"). */
 export function isTurnLimitOperatorFirst(): boolean {
   return state.operatorFirst;
