@@ -7,6 +7,7 @@ import {
   segmentMayRecursivelyForceDelete,
 } from "../../canon/exec-permission-modes.js";
 import type { ExecCommandSegment } from "../../infra/exec-approvals-analysis.js";
+import { blankShellData } from "./data-regions.js";
 import { looselyDeletesRecursively } from "./loose-delete-scan.js";
 import { pinnedToPlainDelete } from "./pinned-arguments.js";
 import { ATTACHED_REDIRECT, BARE_REDIRECT, FIND_EXEC_ACTIONS, programPlaces } from "./program-places.js";
@@ -44,7 +45,13 @@ function aliasesMayDelete(command: string): boolean {
 }
 
 function matchesRecursiveForceDelete(line: ConfirmLine): boolean {
-  if (mentionsRecursiveForceDelete(line.command) || aliasesMayDelete(line.command)) {
+  // The text scans read the line with its data blanked: a grep's quoted
+  // pattern, a here-document a non-shell interpreter only reads as data
+  // (data-regions.ts). Until 2026-11-23 `grep -rn "rm -rf" src` and a python
+  // here-document writing "rm -rf build" into JSON were recursive forced
+  // deletes. The parsed segments below are judged from the parse as before.
+  const text = blankShellData(line.command);
+  if (mentionsRecursiveForceDelete(text) || aliasesMayDelete(line.command)) {
     return true;
   }
   const segments = line.segments ?? [];
@@ -80,15 +87,31 @@ function matchesRecursiveForceDelete(line: ConfirmLine): boolean {
   const heredocToRunner = segments.some(
     (segment) => segment.heredoc === true && runsProgram(segment, (word) => runsCode(programNameOf(word))),
   );
-  if ((line.segments === null || programDynamic || heredocToRunner) && looselyDeletesRecursively(line.command)) {
+  if ((line.segments === null || programDynamic || heredocToRunner) && looselyDeletesRecursively(text)) {
     return true;
   }
   // Code handed to a shell or an interpreter (`bash -c "rm -f $X zz"`) is one
-  // word to the parse; the loose scan reads it as code.
+  // word to the parse; the loose scan reads it as code, data blanked where the
+  // segment is found in the line.
   return segments.some(
     (segment) =>
-      runsProgram(segment, (word) => runsCode(programNameOf(word))) && looselyDeletesRecursively(segment.raw),
+      runsProgram(segment, (word) => runsCode(programNameOf(word))) &&
+      looselyDeletesRecursively(blankedRaw(line.command, text, segment.raw)),
   );
+}
+
+/**
+ * A segment's raw text as it reads in the blanked line. The parse records no
+ * offset for a segment, and its raw text drops backslash-newlines, so the place
+ * is taken only when the raw text occurs exactly once in the line; otherwise
+ * the segment is read as it is, unblanked (a missed clear, never a missed hold).
+ */
+function blankedRaw(command: string, text: string, raw: string): string {
+  const at = command.indexOf(raw);
+  if (at < 0 || command.indexOf(raw, at + 1) >= 0) {
+    return raw;
+  }
+  return text.slice(at, at + raw.length);
 }
 
 /** A word with its quotes and escapes taken out, for judging flags and program names. */

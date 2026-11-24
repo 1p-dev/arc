@@ -19,6 +19,7 @@ export function installSystemUsageRecording(): void {
         // By Agent breakdown, where an opaque id would not.
         subjectId: report.purpose,
         model: report.model,
+        ...(report.sessionKey ? { sessionKey: report.sessionKey } : {}),
         tokens: {
           input: report.inputTokens,
           output: report.outputTokens,

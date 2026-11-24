@@ -31,6 +31,7 @@ export {
   shouldVerifyRequesterSpawnedSessionVisibility,
 } from "./sessions-resolution.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
+import type { SessionAccount } from "../../sessions/session-account.js";
 import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import { sanitizeUserFacingText } from "../pi-embedded-helpers.js";
 import {
@@ -78,6 +79,8 @@ export type SessionListRow = {
   lastChannel?: string;
   lastTo?: string;
   lastAccountId?: string;
+  /** The provider account the session is on, and where its row says so (`sessions/session-account.ts`). */
+  providerAccount?: SessionAccount;
   transcriptPath?: string;
   messages?: unknown[];
   /** A public sandboxed agent's chat, listed on request with its words fenced. */

@@ -9,7 +9,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resetRunTurnOriginsForTest } from "../turn-origin.js";
 
-const hosted = vi.hoisted(() => ({ chats: new Set<string>() }));
+const hosted = vi.hoisted(() => ({ chats: new Set<string>(), acpRows: new Set<string>() }));
+
+// The rows the ACP session manager reads (`acp/control-plane/manager.core.ts`, `resolveSession`): a row with ACP meta is
+// a harness to it, whatever its key looks like.
+vi.mock("../../acp/runtime/session-meta.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../acp/runtime/session-meta.js")>()),
+  readAcpSessionEntry: (params: { sessionKey: string }) =>
+    hosted.acpRows.has(params.sessionKey)
+      ? { sessionKey: params.sessionKey, acp: { backend: "acpx", agent: "claude", mode: "persistent" } }
+      : null,
+}));
 
 vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../a2a/conversation/hosted-turn.js")>()),
@@ -33,6 +43,7 @@ const operator = { origin: "operator" as const, passedOn: false };
 
 afterEach(() => {
   hosted.chats.clear();
+  hosted.acpRows.clear();
   resetRunTurnOriginsForTest();
 });
 
@@ -87,6 +98,17 @@ describe("a message to a coding harness", async () => {
       sender: { sessionKey: hostedChat, sandboxed: false, origin: operator },
     });
     expect(refusal).toContain("may not message a coding harness");
+  });
+
+  // The reviewer's nit on PR #186: the manager drives any row with ACP meta, so that is what makes a harness here too.
+  it("is refused from a contact's turn to a session with ACP meta, though its key is not an ACP key", async () => {
+    hosted.acpRows.add("agent:worker:task-1");
+    const refusal = await harnessTargetRefusal({
+      cfg,
+      targetSessionKey: "agent:worker:task-1",
+      sender: { sessionKey: SENDER, sandboxed: false, origin: { origin: "contact", passedOn: false } },
+    });
+    expect(refusal).toContain("only a turn from inside this installation");
   });
 
   it("is left to the other checks when the target is no harness", async () => {

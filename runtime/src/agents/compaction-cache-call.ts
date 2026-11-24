@@ -36,6 +36,9 @@ export type CompactionCacheCallFailure =
   | "no_heading"
   | "attempts_exhausted";
 
+/** The token figures of the attempt that wrote the summary, for the line that says the compaction was made. */
+export type CompactionCallUsage = { input: number; output: number; cacheRead: number; cacheWrite: number };
+
 export type CompactionCacheCallResult =
   | {
       ok: true;
@@ -45,6 +48,7 @@ export type CompactionCacheCallResult =
       firstKeptMessage: AgentMessage;
       prefixTokens: number;
       attempts: number;
+      usage: CompactionCallUsage;
     }
   | { ok: false; reason: CompactionCacheCallFailure; attempts: number };
 
@@ -65,7 +69,7 @@ export type CacheCallAgent = Pick<
 >;
 
 type AttemptOutcome =
-  | { kind: "summary"; text: string }
+  | { kind: "summary"; text: string; usage: CompactionCallUsage }
   | { kind: "tool_call"; reply: AssistantMessage }
   | { kind: "more_room"; refusal?: { observedTokens?: number; limitTokens?: number } }
   | { kind: "failed"; reason: CompactionCacheCallFailure; shape?: string };
@@ -148,12 +152,22 @@ async function sendOnce(params: {
   return await stream.result();
 }
 
-function reportUsage(message: AssistantMessage): void {
+function usageOf(message: AssistantMessage): CompactionCallUsage {
+  return {
+    input: message.usage?.input ?? 0, // secret-scan-ok: token count
+    output: message.usage?.output ?? 0, // secret-scan-ok: token count
+    cacheRead: message.usage?.cacheRead ?? 0, // secret-scan-ok: token count
+    cacheWrite: message.usage?.cacheWrite ?? 0, // secret-scan-ok: token count
+  };
+}
+
+function reportUsage(message: AssistantMessage, sessionKey: string | undefined): void {
   const usage = message.usage;
   if (!usage) {
     return;
   }
   reportSystemUsage({
+    ...(sessionKey ? { sessionKey } : {}),
     purpose: "compaction",
     model: message.model,
     inputTokens: usage.input ?? 0, // secret-scan-ok: token count
@@ -183,7 +197,7 @@ function readOutcome(message: AssistantMessage): AttemptOutcome {
   }
   const decoded = decodePlayerOneCompactionResponse(extractAssistantText(message));
   return decoded.ok
-    ? { kind: "summary", text: decoded.text }
+    ? { kind: "summary", text: decoded.text, usage: usageOf(message) }
     : { kind: "failed", reason: "no_heading", shape: describeReplyShape(extractAssistantText(message)) };
 }
 
@@ -206,6 +220,8 @@ export async function runCompactionCacheCall(params: {
   wholeRequestOptions?: Pick<SimpleStreamOptions, "transport">;
   signal: AbortSignal;
   now?: () => number;
+  /** The session the call compacts: its usage is recorded under this key. */
+  sessionKey?: string;
 }): Promise<CompactionCacheCallResult> {
   const now = params.now ?? Date.now;
   const messages = params.agent.state.messages;
@@ -249,7 +265,7 @@ export async function runCompactionCacheCall(params: {
         wholeRequestOptions: params.wholeRequestOptions,
         signal: params.signal,
       });
-      reportUsage(reply);
+      reportUsage(reply, params.sessionKey);
       outcome = readOutcome(reply);
     } catch (error) {
       outcome = { kind: "failed", reason: params.signal.aborted ? "aborted" : "call_failed" };
@@ -277,6 +293,7 @@ export async function runCompactionCacheCall(params: {
         firstKeptMessage: messages[cut.cutIndex],
         prefixTokens: cut.prefixTokens, // secret-scan-ok -- token count
         attempts: attempt,
+        usage: outcome.usage,
       };
     }
     if (outcome.kind === "failed") {

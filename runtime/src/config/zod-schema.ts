@@ -391,6 +391,13 @@ export const PlayerOneSchema = z
           )
           .optional(),
         order: z.record(z.string(), z.array(z.string())).optional(),
+        placement: z
+          .object({
+            strategy: z.union([z.literal("spread"), z.literal("fill"), z.literal("reserve")]).optional(),
+            reserve: z.string().optional(),
+          })
+          .strict()
+          .optional(),
         cooldowns: z
           .object({
             billingBackoffHours: z.number().positive().optional(),

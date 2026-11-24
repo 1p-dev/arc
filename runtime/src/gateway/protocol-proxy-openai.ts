@@ -1008,6 +1008,7 @@ export async function handleProtocolProxyResponsesRequest(
           provider: requested.provider,
           cfg: opts.cfg,
           ...(caller ? { caller } : {}),
+          request: { headers: req.headers, body },
         })
       : undefined;
     const keeps = pool?.caller
