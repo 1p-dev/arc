@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayRequestError } from "@/gateway/requestError";
 import type { ResponseFrame } from "@/gateway/types";
 import { createAppConnectionHost } from "./app-connection-host";
-import type { AppPortMessage, AppStatus } from "./app-frame-protocol";
+import type { AppContext, AppPortMessage, AppStatus } from "./app-frame-protocol";
 import type { PortLike } from "./app-relay";
 import type { AppSocket, AppSocketOptions } from "./app-socket";
 import { APPS_SESSION_RENEW, type AppSession } from "./app-session";
@@ -15,6 +15,15 @@ const SESSION: AppSession = {
   instanceId: "d".repeat(32),
   src: `/__files__/app_${"d".repeat(32)}/`,
   expiresAt: T0 + 15 * MINUTE,
+};
+
+const CONTEXT: AppContext = {
+  projectId: "proj-a",
+  agentId: "main",
+  sessionKey: "agent:main:main",
+  person: { id: "contact-1", name: "Frank" },
+  theme: "light",
+  locale: "en-GB",
 };
 
 function fakeSocket() {
@@ -55,7 +64,7 @@ function setup(uiAnswer: () => Promise<ResponseFrame> = async () => ({ type: "re
   const fake = fakeSocket();
   const uiRequest = vi.fn(uiAnswer);
   const onEnded = vi.fn();
-  const host = createAppConnectionHost({ session: SESSION, socketUrl: "wss://arc.example.com/ws", uiRequest, onEnded, openSocket: fake.open });
+  const host = createAppConnectionHost({ session: SESSION, socketUrl: "wss://arc.example.com/ws", uiRequest, onEnded, openSocket: fake.open, context: CONTEXT });
   return { ...fake, uiRequest, onEnded, host };
 }
 
@@ -80,14 +89,14 @@ describe("the host that holds an open app's connection", () => {
     const h = setup();
     const port = fakePort();
     h.host.attachPort(port);
-    expect(port.sent).toEqual([{ t: "status", status: "connecting" }]);
+    expect(port.sent.filter((m) => m.t === "status")).toEqual([{ t: "status", status: "connecting" }]);
     port.deliver({ t: "req", id: "1", method: "arc.waiting", params: { sessionKey: "agent:main:main" } });
     port.deliver({ t: "req", id: "2", method: "connect", params: {} });
     port.deliver({ t: "req", id: "3", method: "apps.session.mint", params: { source: "arc", name: "arc-live" } });
     port.deliver({ t: "req", id: "4", method: "apps.session.renew", params: { credential: CREDENTIAL } });
     await vi.advanceTimersByTimeAsync(0);
     expect(h.socket.request).toHaveBeenCalledTimes(1);
-    expect(h.socket.request).toHaveBeenCalledWith("arc.waiting", { sessionKey: "agent:main:main" });
+    expect(h.socket.request).toHaveBeenCalledWith("arc.waiting", { sessionKey: "agent:main:main" }, "proj-a");
     expect(h.uiRequest).not.toHaveBeenCalled();
     expect(port.sent.filter((m) => m.t === "res").map((m) => [m.t === "res" && m.id, m.t === "res" && m.ok])).toEqual([
       ["2", false],
@@ -104,7 +113,7 @@ describe("the host that holds an open app's connection", () => {
     h.host.attachPort(port);
     h.options().onStatus("connected", { final: false });
     h.options().onEvent("arc.changed", { what: "journal" }, 9);
-    expect(port.sent.slice(1)).toEqual([
+    expect(port.sent.slice(3)).toEqual([
       { t: "status", status: "connected" },
       { t: "evt", event: "arc.changed", payload: { what: "journal" }, seq: 9 },
     ]);
@@ -187,7 +196,7 @@ describe("the host that holds an open app's connection", () => {
 });
 
 describe("Arc's look, as the host tells the frame", () => {
-  function themed(theme?: "light" | "dark", relay?: Parameters<typeof createAppConnectionHost>[0]["relay"]) {
+  function themed(theme: "light" | "dark" = "light", relay?: Parameters<typeof createAppConnectionHost>[0]["relay"]) {
     const fake = fakeSocket();
     const host = createAppConnectionHost({
       session: SESSION,
@@ -195,30 +204,22 @@ describe("Arc's look, as the host tells the frame", () => {
       uiRequest: vi.fn(async (): Promise<ResponseFrame> => ({ type: "res", id: "r", ok: true, payload: {} })),
       onEnded: vi.fn(),
       openSocket: fake.open,
-      theme,
+      context: { ...CONTEXT, theme },
       relay,
     });
     return { ...fake, host };
   }
   const themes = (port: ReturnType<typeof fakePort>) => port.sent.filter((m) => m.t === "theme");
 
-  it("tells the frame the theme when its port attaches, before the status", () => {
+  it("tells the frame the theme when its port attaches, before the context and the status", () => {
     const h = themed("dark");
     const port = fakePort();
     h.host.attachPort(port);
     expect(port.sent).toEqual([
       { t: "theme", mode: "dark" },
+      { t: "context", context: { ...CONTEXT, theme: "dark" } },
       { t: "status", status: "connecting" },
     ]);
-  });
-
-  it("tells it nothing about a theme when it was given none, until one is set", () => {
-    const h = themed();
-    const port = fakePort();
-    h.host.attachPort(port);
-    expect(port.sent).toEqual([{ t: "status", status: "connecting" }]);
-    h.host.setTheme("light");
-    expect(themes(port)).toEqual([{ t: "theme", mode: "light" }]);
   });
 
   it("tells the frame each change, and never the same mode twice in a row", () => {
@@ -243,6 +244,7 @@ describe("Arc's look, as the host tells the frame", () => {
     h.host.attachPort(port);
     expect(port.sent).toEqual([
       { t: "theme", mode: "dark" },
+      { t: "context", context: { ...CONTEXT, theme: "dark" } },
       { t: "status", status: "connecting" },
     ]);
   });
@@ -271,6 +273,122 @@ describe("Arc's look, as the host tells the frame", () => {
     expect(onOpen.mock.calls).toEqual([[{ kind: "agent", ref: "arc-coder" }]]);
     expect(onView.mock.calls).toEqual([["tab=organization"]]);
     expect(onPopout).toHaveBeenCalledTimes(1);
+    expect(h.socket.request).not.toHaveBeenCalled();
+  });
+});
+
+describe("the page context the host gives an app (Frank, 24 Nov 2026)", () => {
+  const sentContexts = (port: ReturnType<typeof fakePort>) => port.sent.filter((m) => m.t === "context");
+  const gatewayContextCalls = (h: ReturnType<typeof setup>) => h.socket.request.mock.calls.filter(([method]) => method === "apps.session.context");
+
+  it("gives the frame the whole snapshot when its port attaches", () => {
+    const h = setup();
+    const port = fakePort();
+    h.host.attachPort(port);
+    expect(sentContexts(port)).toEqual([{ t: "context", context: CONTEXT }]);
+  });
+
+  it("stamps every request with the host's project, from the first", async () => {
+    const h = setup();
+    const port = fakePort();
+    h.host.attachPort(port);
+    port.deliver({ t: "req", id: "1", method: "arc.tree", params: { sessionKey: "agent:main:main" } });
+    port.deliver({ t: "req", id: "2", method: "journal.query", params: {} });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.socket.request.mock.calls).toEqual([
+      ["arc.tree", { sessionKey: "agent:main:main" }, "proj-a"],
+      ["journal.query", {}, "proj-a"],
+    ]);
+  });
+
+  it("tells the gateway the project when the connection comes up, and again each time it reconnects", () => {
+    const h = setup();
+    h.host.attachPort(fakePort());
+    expect(gatewayContextCalls(h)).toEqual([]);
+    h.socket.status = "connected";
+    h.options().onStatus("connected", { final: false });
+    h.options().onStatus("connecting", { final: false });
+    h.options().onStatus("connected", { final: false });
+    expect(gatewayContextCalls(h)).toEqual([
+      ["apps.session.context", {}, "proj-a"],
+      ["apps.session.context", {}, "proj-a"],
+    ]);
+  });
+
+  it("on a project switch tells the gateway first, then the frame, and the next request carries the new project", async () => {
+    const h = setup();
+    const port = fakePort();
+    h.host.attachPort(port);
+    h.socket.status = "connected";
+    h.host.setContext({ ...CONTEXT, projectId: "proj-b" });
+    expect(h.socket.request.mock.calls).toEqual([["apps.session.context", {}, "proj-b"]]);
+    expect(sentContexts(port).at(-1)).toEqual({ t: "context", context: { ...CONTEXT, projectId: "proj-b" } });
+    port.deliver({ t: "req", id: "9", method: "arc.tree", params: { sessionKey: "agent:main:main" } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.socket.request.mock.calls.at(-1)).toEqual(["arc.tree", { sessionKey: "agent:main:main" }, "proj-b"]);
+  });
+
+  it("tells the frame a change of agent or chat without telling the gateway a project that did not change", () => {
+    const h = setup();
+    const port = fakePort();
+    h.host.attachPort(port);
+    h.socket.status = "connected";
+    h.host.setContext({ ...CONTEXT, sessionKey: "agent:main:other", agentId: "main" });
+    h.host.setContext({ ...CONTEXT, sessionKey: "agent:main:other", agentId: "main" });
+    expect(sentContexts(port)).toHaveLength(2);
+    expect(gatewayContextCalls(h)).toEqual([]);
+  });
+
+  it("keeps a switch made before the port attaches: the first context is the new one, and the stamp too", async () => {
+    const h = setup();
+    h.host.setContext({ ...CONTEXT, projectId: "proj-c" });
+    const port = fakePort();
+    h.host.attachPort(port);
+    expect(sentContexts(port)).toEqual([{ t: "context", context: { ...CONTEXT, projectId: "proj-c" } }]);
+    port.deliver({ t: "req", id: "1", method: "arc.tree", params: {} });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.socket.request.mock.calls.at(-1)).toEqual(["arc.tree", {}, "proj-c"]);
+  });
+
+  it("never lets the app set the project: a project on its message, or in its params, changes nothing", async () => {
+    const h = setup();
+    const port = fakePort();
+    h.host.attachPort(port);
+    port.deliver({ t: "req", id: "1", method: "arc.tree", params: { sessionKey: "agent:main:main" }, project: "proj-evil" });
+    port.deliver({ t: "req", id: "2", method: "journal.query", params: { project: "proj-evil", projectId: "proj-evil" } });
+    port.deliver({ t: "context", context: { ...CONTEXT, projectId: "proj-evil" } });
+    port.deliver({ t: "req", id: "3", method: "arc.tree", params: {}, context: { projectId: "proj-evil" } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.socket.request.mock.calls).toEqual([
+      ["arc.tree", { sessionKey: "agent:main:main" }, "proj-a"],
+      // A handler's own parameter is the app's word, passed on unchanged; the gateway's fence refuses another project there.
+      ["journal.query", { project: "proj-evil", projectId: "proj-evil" }, "proj-a"],
+      ["arc.tree", {}, "proj-a"],
+    ]);
+    expect(sentContexts(port)).toEqual([{ t: "context", context: CONTEXT }]);
+  });
+
+  it("refuses the app the gateway's context method, however it is spelt: only the host tells the gateway", async () => {
+    const h = setup();
+    const port = fakePort();
+    h.host.attachPort(port);
+    for (const method of ["apps.session.context", "Apps.Session.Context", " apps.session.context"]) {
+      port.deliver({ t: "req", id: method, method, params: { projectId: "proj-evil" } });
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.socket.request).not.toHaveBeenCalled();
+    expect(port.sent.filter((m) => m.t === "res").every((m) => m.t === "res" && !m.ok)).toBe(true);
+  });
+
+  it("tells a closed frame nothing and the gateway nothing", () => {
+    const h = setup();
+    const port = fakePort();
+    h.host.attachPort(port);
+    h.host.dispose();
+    h.socket.request.mockClear();
+    const before = port.sent.length;
+    h.host.setContext({ ...CONTEXT, projectId: "proj-b" });
+    expect(port.sent).toHaveLength(before);
     expect(h.socket.request).not.toHaveBeenCalled();
   });
 });

@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { APP_CONNECTED, APP_INSTANCE_META, APP_PORT_KINDS, APP_READY, APP_STATUSES, APP_THEME_MODES } from "./app-frame-protocol";
+import { APP_CONNECTED, APP_INSTANCE_META, APP_PORT_KINDS, APP_READY, APP_STATUSES, APP_THEME_MODES, type AppContext } from "./app-frame-protocol";
 
 /**
  * The frame SDK (`runtime/assets/apps/sdk.js`) and this page speak one protocol and cannot import each other, so the
  * SDK is run here, in a window of its own, against the page's names: what it posts and what it answers to.
  */
+
+const DTS = Object.values(
+  import.meta.glob<string>("../../../../runtime/assets/apps/sdk.d.ts", { query: "?raw", import: "default", eager: true }),
+);
 
 const SDK = Object.values(
   import.meta.glob<string>("../../../../runtime/assets/apps/sdk.js", { query: "?raw", import: "default", eager: true }),
@@ -42,7 +46,12 @@ function runSdk(options: { framed?: boolean; meta?: string | null; prefersDark?:
   new Function("window", "document", SDK[0])(win, doc);
   const port = { postMessage: vi.fn(), onmessage: null as null | ((event: { data: unknown }) => void) };
   const message = (event: unknown) => [...listeners].forEach((fn) => fn(event));
-  const playerOne = win.PlayerOne as { connect: () => Promise<Gateway>; instanceId: string };
+  const playerOne = win.PlayerOne as {
+    connect: () => Promise<Gateway>;
+    instanceId: string;
+    context: () => AppContext | null;
+    onContextChange: (fn: (context: AppContext) => void) => () => void;
+  };
   return { parent, port, message, playerOne, listeners, themes };
 }
 
@@ -207,5 +216,91 @@ describe("the frame SDK speaks the page's frame protocol", () => {
     expect(heard).toEqual([]);
     expect(sdk.themes).toEqual(["light"]);
     expect(gw.theme).toBeNull();
+  });
+});
+
+const CONTEXT: AppContext = {
+  projectId: "proj-a",
+  agentId: "main",
+  sessionKey: "agent:main:main",
+  person: { id: "contact-1", name: "Frank" },
+  theme: "dark",
+  locale: "en-GB",
+};
+
+describe("the frame SDK's page context", () => {
+  it("is null until the page sends one, and reads the whole snapshot after", async () => {
+    const { sdk } = await connected();
+    expect(sdk.playerOne.context()).toBeNull();
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.context, context: CONTEXT } });
+    expect(sdk.playerOne.context()).toEqual(CONTEXT);
+  });
+
+  it("is there before connect resolves for an app that asks first, and tells a subscriber each change but not at subscribe", async () => {
+    const sdk = runSdk();
+    const heard: AppContext[] = [];
+    sdk.playerOne.onContextChange((context) => heard.push(context));
+    sdk.message({ source: sdk.parent, data: { type: APP_CONNECTED, instanceId: ID }, ports: [sdk.port] });
+    expect(heard).toEqual([]);
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.context, context: CONTEXT } });
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.context, context: { ...CONTEXT, projectId: "proj-b" } } });
+    expect(heard.map((c) => c.projectId)).toEqual(["proj-a", "proj-b"]);
+    expect(sdk.playerOne.context()?.projectId).toBe("proj-b");
+  });
+
+  it("returns an unsubscribe, and ignores a listener that is not a function", async () => {
+    const { sdk } = await connected();
+    const heard: string[] = [];
+    const off = sdk.playerOne.onContextChange((context) => heard.push(context.projectId));
+    expect(sdk.playerOne.onContextChange(42 as never)).toBeTypeOf("function");
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.context, context: CONTEXT } });
+    off();
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.context, context: { ...CONTEXT, projectId: "proj-b" } } });
+    expect(heard).toEqual(["proj-a"]);
+  });
+
+  it("hands out copies: an app that changes what it was given changes nothing for the next reader", async () => {
+    const { sdk } = await connected();
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.context, context: CONTEXT } });
+    const first = sdk.playerOne.context() as AppContext;
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(() => {
+      (first as { projectId: string }).projectId = "proj-evil";
+    }).toThrow();
+    expect(sdk.playerOne.context()?.projectId).toBe("proj-a");
+  });
+
+  it("ignores a context that is not a snapshot", async () => {
+    const { sdk } = await connected();
+    const heard: unknown[] = [];
+    sdk.playerOne.onContextChange((context) => heard.push(context));
+    for (const context of [null, undefined, 1, "proj-a", [], {}, { projectId: "" }, { projectId: 7 }]) {
+      sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.context, context } });
+    }
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.context } });
+    expect(heard).toEqual([]);
+    expect(sdk.playerOne.context()).toBeNull();
+  });
+
+  it("stamps nothing: a request is exactly { t, id, method, params }, whatever the context holds", async () => {
+    const { sdk, gw } = await connected();
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.context, context: CONTEXT } });
+    void gw.request("arc.tree", { sessionKey: "agent:main:main" });
+    const req = sdk.port.postMessage.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(Object.keys(req).sort()).toEqual(["id", "method", "params", "t"]);
+  });
+
+  it("is named, with every other SDK method, by the typed d.ts that ships beside it", () => {
+    expect(DTS).toHaveLength(1);
+    const dts = DTS[0];
+    for (const name of [
+      "connect", "request", "on", "onStatus", "onTheme", "open", "openChat", "setView", "popout",
+      "context", "onContextChange", "ContextSnapshot", "instanceId", "theme", "status",
+    ]) {
+      expect(dts, name).toMatch(new RegExp(`\\b${name}\\b`));
+    }
+    for (const field of ["projectId", "agentId", "sessionKey", "person", "theme", "locale"]) {
+      expect(dts, `ContextSnapshot.${field}`).toMatch(new RegExp(`\\b${field}\\b`));
+    }
   });
 });
