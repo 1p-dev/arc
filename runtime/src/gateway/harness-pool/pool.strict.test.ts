@@ -1178,9 +1178,10 @@ describe("Claude Code's requests through Arc's endpoint to the live check's stan
           sessionId = undefined;
         }
         const account = tag(String(req.headers.authorization ?? ""));
+        const prompt = body.messages?.at(-1)?.content;
         logged.push({
           account: accountOfTag.get(account) ?? account,
-          label: String(body.messages?.at(-1)?.content ?? ""),
+          label: typeof prompt === "string" ? prompt : "",
           ...(sessionId ? { sessionId } : {}),
           // Claude Code's own headers, if any reached the upstream.
           harnessHeaders: Object.keys(req.headers).filter((name) => name.startsWith("x-claude-code-")),
