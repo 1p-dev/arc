@@ -1,27 +1,41 @@
 /**
- * The turn number the transcript stamps on a reply is a check on whether two replies are one turn (`continues` in
- * `build-thread-layout.ts`), and it has to know when a new number is expected. A message between agents wakes the
- * agent, so the reply to a message the agent asked for may carry a turn of its own, and the check must not cut an
- * exchange at its messages. A message nobody asked for, however, starts a turn that has nothing to do with the one
- * before it, however long before it ended.
+ * The turn number the runtime stamps (`entryLocators[].turnNo`) is on the operator's own row and on a message between
+ * agents that comes in, because both wake the agent. It is never on a reply. So the turn a block belongs to is told
+ * by the row that opened it, and an incoming message with a turn the block never had starts a new one (`startsTurn`),
+ * unless the agent asked for it: the answer to a message the agent sent comes numbered as a turn of its own, and the
+ * exchange must not be cut at its answers. A message nobody asked for, however, starts a turn that has nothing to do
+ * with the one before it, however long before it ended.
  *
- * `sent`: the agent has messaged a teammate (an outgoing message, or a reply that only did that) and waits.
- * `answered`: a message has come back, so the next reply is the reply to it and may be numbered as a turn of its own.
- * `none`: neither; a new number on the next reply is a new turn.
+ * `asked`: the messages the agent has sent that no message has answered yet. A fan-out is several at once, and each
+ * answer settles one.
+ * `calls`: those of them a reply only sent (`teammateStep`) and no card has recorded yet. The card of a message is the
+ * same message, so it is not counted twice.
  */
 import type { RowClass } from "./classify-row";
 
-export type Exchange = "none" | "sent" | "answered";
+export type Exchange = { asked: number; calls: number };
+
+export const NO_EXCHANGE: Exchange = { asked: 0, calls: 0 };
 
 /** The exchange after a row joined the turn. */
 export function nextExchange(state: Exchange, cls: RowClass): Exchange {
   if (cls.kind === "team") {
-    if (cls.outgoing) return "sent";
-    return state === "sent" ? "answered" : state;
+    if (cls.outgoing) {
+      return state.calls > 0 ? { asked: state.asked, calls: state.calls - 1 } : { asked: state.asked + 1, calls: state.calls };
+    }
+    const asked = Math.max(0, state.asked - 1);
+    return { asked, calls: Math.min(state.calls, asked) };
   }
-  if (cls.kind === "reply") {
-    if (cls.teammateStep) return "sent";
-    return state === "answered" ? "none" : state;
-  }
+  if (cls.kind === "reply" && cls.teammateStep) return { asked: state.asked + 1, calls: state.calls + 1 };
   return state;
+}
+
+/**
+ * Whether an incoming message starts a new turn: nobody asked for it, and the turn it carries is not one the block
+ * opened with. Where either side has no turn (the operator's row just sent, a message not yet in the transcript) it
+ * is position that decides, so it does not.
+ */
+export function startsTurn(state: Exchange, opened: readonly number[], incoming: readonly number[]): boolean {
+  if (state.asked > 0 || opened.length === 0 || incoming.length === 0) return false;
+  return !incoming.some((turnNo) => opened.includes(turnNo));
 }

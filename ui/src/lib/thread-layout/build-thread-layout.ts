@@ -5,16 +5,17 @@
  *
  * A turn is a run of rows by one author: replies, the messages between agents they sent and received, and the rows
  * drawn as nothing. The operator's own row, a row that is not part of the conversation, and a reply of another author
- * (a failed attempt, an imported or scheduled reply, a voice line included) end it. Adjacency is the rule: the turn
- * number the transcript stamps on a reply is only a check (`continues`, `turn-stamp.ts`), so the live reply (no seq
- * yet) and a team-chat preview (no seq) fall in by position. The layout reads what the thread holds and dedupes nothing: a duplicated tail is a turn
- * with one piece more, never a second stack of footers.
+ * (a failed attempt, an imported or scheduled reply, a voice line included) end it. So does a message from a teammate
+ * that nobody asked for, by the turn the runtime stamped on it (`continues`, `turn-stamp.ts`). Adjacency is the rule
+ * for everything else: a reply carries no turn, so the live reply (no seq yet) and a team-chat preview (no seq) fall
+ * in by position. The layout reads what the thread holds and dedupes nothing: a duplicated tail is a turn with one
+ * piece more, never a second stack of footers.
  */
 import { classifyRow, turnNumbersOf, type RowClass } from "./classify-row";
 import { MODE_RULES } from "./mode-rules";
 import { threadHasOtherParticipant } from "./names";
 import { drawTurn, type DraftPiece } from "./turn-block";
-import { nextExchange, type Exchange } from "./turn-stamp";
+import { NO_EXCHANGE, nextExchange, startsTurn, type Exchange } from "./turn-stamp";
 import { sumTurnFooter } from "./turn-footer";
 import type { LayoutContext, LayoutRow, RowPlan, ThreadBlock, ThreadLayout } from "./types";
 
@@ -39,22 +40,23 @@ function showBlock(row: LayoutRow, cls: RowClass): ThreadBlock {
   };
 }
 
-type Draft = { authorKey: string | null; pieces: DraftPiece[]; exchange: Exchange };
+type Draft = {
+  authorKey: string | null;
+  pieces: DraftPiece[];
+  exchange: Exchange;
+  /** The turns the row that opened the block carried: the operator's, or the first incoming message's. */
+  opened: readonly number[];
+};
 
 /**
- * Whether a reply continues the turn: the same author and, where the transcript stamped it and the turn's last reply,
- * the same turn. The stamp is only a check, and not on the reply to a message the agent asked for (`turn-stamp.ts`):
- * a message between agents between two replies does not let replies of different turns join, unless it is the answer
- * to the agent's own. Adjacency decides everything else.
+ * Whether a row continues the turn. A reply, if it is the same author's. An incoming message, unless nobody asked for
+ * it and it comes with a turn the block did not open with (`startsTurn`): it is the answer to the agent's own message
+ * otherwise. Adjacency decides everything else.
  */
-function continues(draft: Draft, row: LayoutRow, authorKey: string): boolean {
-  if (draft.authorKey !== null && draft.authorKey !== authorKey) return false;
-  if (draft.exchange === "answered") return true;
-  const before = [...draft.pieces].reverse().find((piece) => piece.cls.kind === "reply");
-  if (!before) return true;
-  const was = turnNumbersOf(before.row);
-  const now = turnNumbersOf(row);
-  return was.length === 0 || now.length === 0 || now.some((turnNo) => was.includes(turnNo));
+function continues(draft: Draft, row: LayoutRow, cls: RowClass): boolean {
+  if (cls.kind === "reply") return draft.authorKey === null || draft.authorKey === cls.authorKey;
+  if (cls.kind === "team" && !cls.outgoing) return !startsTurn(draft.exchange, draft.opened, turnNumbersOf(row));
+  return true;
 }
 
 export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext): ThreadLayout {
@@ -70,6 +72,8 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
   const namesNeeded =
     !MODE_RULES[mode].hideObviousNames || ctx.namesSticky === true || threadHasOtherParticipant(rows, classes, ctx.ownAgentId);
   let draft: Draft | null = null;
+  /** The turns the operator's last row carried, for the block that follows it. */
+  let opening: readonly number[] = [];
   const close = () => {
     if (!draft) return;
     const id = draft.pieces[0].row.id;
@@ -92,10 +96,15 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
       } else {
         blocks.push({ kind: "other", rowId: row.id });
       }
+      opening = cls.kind === "user" ? turnNumbersOf(row) : [];
       return;
     }
-    if (cls.kind === "reply" && draft && !continues(draft, row, cls.authorKey)) close();
-    draft ??= { authorKey: null, pieces: [], exchange: "none" };
+    if (draft && !continues(draft, row, cls)) close();
+    if (!draft) {
+      const opened = opening.length > 0 ? opening : cls.kind === "team" && !cls.outgoing ? turnNumbersOf(row) : [];
+      draft = { authorKey: null, pieces: [], exchange: NO_EXCHANGE, opened };
+      opening = [];
+    }
     if (cls.kind === "reply") draft.authorKey ??= cls.authorKey;
     draft.pieces.push({ row, cls });
     draft.exchange = nextExchange(draft.exchange, cls);
