@@ -8,7 +8,9 @@
 import { describe, expect, it } from "vitest";
 import {
   HARNESS_JOURNAL_SEARCH_BRIEF,
+  HARNESS_SAVE_MEMORY_BRIEF,
   HARNESS_TURN_ENDS_BRIEF,
+  HARNESS_WORKSPACE_FILES_BRIEF,
   harnessManagerBrief,
   MANAGER_RESPOND_BRIEF,
   NO_MANAGER_MCP_BRIEF,
@@ -41,19 +43,54 @@ describe("a harness session's first prompt", () => {
       handOver: HAND_OVER,
       managerName: "lc-manager",
       connected: true,
-      arcSkill: "# Working in an arc, as a harness",
+      arcSkill: "# Working in an arc",
     });
     expect(prompt.startsWith(HAND_OVER)).toBe(true);
     // The skill itself, carried: no path to read on a disk the harness may not share.
-    expect(prompt).toContain("<arc-harness skill>\n# Working in an arc, as a harness\n</arc-harness skill>");
+    expect(prompt).toContain("<arc-worker skill>\n# Working in an arc\n</arc-worker skill>");
     expect(prompt).not.toContain("SKILL.md");
+  });
+
+  // Arc skills redesign, 24 Nov 2026: a harness in an arc is a worker, and `arc-worker` is the same for every kind
+  // of worker, so what is particular to a harness stays in its own lines, ahead of the skill.
+  it("gives an arc harness its harness lines and then its role skill, arc-worker, last", () => {
+    const prompt = withHarnessFirstPromptBrief("Fix the parser.", {
+      managerName: "lc-manager",
+      connected: true,
+      arcSkill: "# Working in an arc",
+    });
+    const at = (text: string) => prompt.indexOf(text);
+    for (const line of [harnessManagerBrief("lc-manager"), MANAGER_RESPOND_BRIEF, HARNESS_SAVE_MEMORY_BRIEF]) {
+      expect(at(line)).toBeGreaterThanOrEqual(0);
+      expect(at(line)).toBeLessThan(at("<arc-worker skill>"));
+    }
+    expect(prompt).toContain("your manager is your lead");
+  });
+
+  it("gives no worker skill to a harness nobody started: the operator's own chat is no worker", () => {
+    const prompt = withHarnessFirstPromptBrief("Hello.", {
+      managerName: undefined,
+      connected: true,
+      arcSkill: "# Working in an arc",
+    });
+    expect(prompt).not.toContain("arc-worker");
+  });
+
+  it("tells a connected harness to save what it learned to the space named for it, with save_memory listed", () => {
+    expect(HARNESS_SAVE_MEMORY_BRIEF).toContain("`save_memory`, already in your tool list");
+    expect(HARNESS_SAVE_MEMORY_BRIEF).toContain('save_memory({ target_slug: "<its ref>" })');
+    expect(HARNESS_SAVE_MEMORY_BRIEF).toContain("save there only what its code does not say");
+    const connected = withHarnessFirstPromptBrief("Fix it.", { managerName: "lc-manager", connected: true });
+    expect(connected.split(HARNESS_SAVE_MEMORY_BRIEF)).toHaveLength(2);
+    const without = withHarnessFirstPromptBrief("Fix it.", { managerName: "lc-manager", connected: false });
+    expect(without).not.toContain(HARNESS_SAVE_MEMORY_BRIEF);
   });
 
   it("leads a chat with no manager too, ahead of that a turn is its whole run and that it has no one to report to", () => {
     expect(
       withHarnessFirstPromptBrief("Hello.", { handOver: HAND_OVER, managerName: undefined, connected: true }),
     ).toBe(
-      `${HAND_OVER}\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n${HARNESS_JOURNAL_SEARCH_BRIEF}\n\nHello.`,
+      `${HAND_OVER}\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n${HARNESS_JOURNAL_SEARCH_BRIEF} ${HARNESS_WORKSPACE_FILES_BRIEF} ${HARNESS_SAVE_MEMORY_BRIEF}\n\nHello.`,
     );
     // Not connected: nothing about the MCP's tools, and that its reply is its report.
     expect(
@@ -71,7 +108,7 @@ describe("a harness session's first prompt", () => {
     expect(connected.indexOf(MANAGER_RESPOND_BRIEF)).toBeLessThan(connected.indexOf(HARNESS_JOURNAL_SEARCH_BRIEF));
     const without = withHarnessFirstPromptBrief("Fix it.", { managerName: "lc-manager", connected: false });
     expect(without).toBe(`${harnessManagerBrief("lc-manager")}\n${NO_PLAYER_ONE_MCP_BRIEF}\n\nFix it.`);
-    for (const tool of ["manager_respond", "journal", "context_search", "teammate"]) {
+    for (const tool of ["manager_respond", "journal", "context_search", "teammate", "save_memory"]) {
       expect(without).not.toContain(tool);
     }
   });

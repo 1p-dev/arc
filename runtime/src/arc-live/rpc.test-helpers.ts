@@ -1,5 +1,4 @@
 import type { SessionTeamRow } from "../chat-catalog/session-team.js";
-import type { SessionEntry } from "../config/sessions/types.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../gateway/protocol/client-info.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { entry, memoryJournal } from "../journal/journal.test-helpers.js";
@@ -8,7 +7,7 @@ import type { ArcLiveDeps } from "./deps.js";
 
 /**
  * A small arc for the live arc's method tests: main at the top, a manager
- * leading arc-ui with a record keeper and a worker under it, as the team tree
+ * leading arc-ui with a specialist and a worker under it, as the team tree
  * returns them, and a journal on its own in-memory database.
  */
 
@@ -82,12 +81,6 @@ export async function liveDeps(
         ? { rootKey: KEYS.main, rows, truncated: options.truncated ?? false }
         : { rootKey: sessionKey, rows: [], truncated: false };
     },
-    loadEntries: (keys) =>
-      Object.fromEntries(
-        keys
-          .filter((key) => key === KEYS.rk)
-          .map((key) => [key, { sessionId: "s", updatedAt: 1, loadedSkills: ["arc-record-keeper"] } as SessionEntry]),
-      ),
     journalDb: () => db,
   };
   return { deps, asked };

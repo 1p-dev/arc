@@ -17,7 +17,6 @@ import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { invalidRequest, readRequestParams, readSessionKeyParam } from "../gateway/server-methods/request-params.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { defaultArcLiveDeps, type ArcLiveDeps } from "./deps.js";
-import { RECORD_KEEPER_SKILL } from "./divisions.js";
 import { readLatestEntries, readWaitingEntries } from "./journal-reads.js";
 import { buildArcTree } from "./tree.js";
 import { buildWaitingItems } from "./waiting.js";
@@ -91,12 +90,7 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
           return unknownSession(respond);
         }
         const keys = tree.rows.map((row) => row.key);
-        const entries = live.loadEntries(keys);
-        const answer = buildArcTree({
-          tree,
-          latest: readLatestEntries(live.journalDb(), keys),
-          isRecordKeeper: (key) => entries[key]?.loadedSkills?.includes(RECORD_KEEPER_SKILL) === true,
-        });
+        const answer = buildArcTree({ tree, latest: readLatestEntries(live.journalDb(), keys) });
         respond(true, { ok: true, ...answer });
       },
       ARC_LIVE_METHODS.tree,

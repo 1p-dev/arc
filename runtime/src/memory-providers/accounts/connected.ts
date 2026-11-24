@@ -270,7 +270,10 @@ export function listConnectAgainMemories(): ConnectAgainMemoryView[] {
 /**
  * The connected memories a save from this agent in this project may go to:
  * attached so agents may update it in the project, a project above or every
- * project (the same links and the same rule search reads), used by itself
+ * project (the same links and the same rule search reads), or a repository
+ * space attached there at all, since its writers file their notes in the
+ * repository and never through the link (Frank, 24 Nov 2026: `save_memory({})`
+ * shows the repository spaces, attached `use`), used by itself
  * (`use`: its account's switch, a migrated space's card or another payer; one
  * waiting for a pick is not offered), kept by a provider that declares how it
  * takes saves, and never for a sandboxed agent. `save_memory`'s route orders
@@ -291,7 +294,10 @@ export async function connectedSaveMemories(
   return listConnectedMemories().flatMap((memory): RouteMemory[] => {
     const save = connectedSpaceSaveSystem(memory);
     const policy = memorySystemScopePolicy(policies, memory.id);
-    const writes = (policy.projectLinked && policy.projectWrite) || (policy.global && policy.globalWrite);
+    const writes =
+      memory.kind === "repository"
+        ? policy.projectLinked || policy.global
+        : (policy.projectLinked && policy.projectWrite) || (policy.global && policy.globalWrite);
     if (!save || !memory.takesSaves || !writes || memory.use === "when-picked") {
       return [];
     }

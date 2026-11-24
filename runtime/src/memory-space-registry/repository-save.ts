@@ -17,6 +17,23 @@ import type { SaveSystem } from "../memory-save/types.js";
 /** The platform skill a writer follows to save to a repository space. */
 export const REPOSITORY_MEMORY_SKILL = "repository-memory";
 
+const REPOSITORY_SYSTEM_PREFIX = "repository:";
+
+/**
+ * How repository memory works, said once wherever the spaces a save may go to
+ * are listed (`save_memory({})`, one repository space's guide, and the MCP's
+ * `memory_spaces`): the repository is its own index, so a note holds only what
+ * its code doesn't (Frank, 24 Nov 2026: "repos are indexed by themselves: save
+ * only what the code doesn't hold").
+ */
+export const REPOSITORY_MEMORY_NOTE =
+  "A repository's memory space is indexed from the repository itself: its code, its docs and its engram folder are searched as they are pushed. So save to one only what its code does not hold (what was tried, why, a trap, a decision), as a note in the repository's own engram folder, never a copy of its code or docs.";
+
+/** Whether a save system is a repository's (`repositorySaveSystem`). */
+export function isRepositorySaveSystem(system: { id: string }): boolean {
+  return system.id.startsWith(REPOSITORY_SYSTEM_PREFIX);
+}
+
 /** How to save to this space when it is a repository space, else undefined. */
 export function repositorySaveSystem(space: { kind?: string; repository?: RepositoryFacts }): SaveSystem | undefined {
   if (space.kind !== "repository" || !space.repository) {
@@ -27,7 +44,7 @@ export function repositorySaveSystem(space: { kind?: string; repository?: Reposi
   // The branch in full, so a push to it can never be read as one to a tag (`repository-facts.ts`).
   const target = branch ? `\`refs/heads/${branch}\`` : "the branch its Fold Community project indexes";
   return {
-    id: `repository:${name}${branch ? `@${branch}` : ""}`,
+    id: `${REPOSITORY_SYSTEM_PREFIX}${name}${branch ? `@${branch}` : ""}`,
     name: `the ${name} repository's engram`,
     outside: true,
     how: `Load the \`${REPOSITORY_MEMORY_SKILL}\` skill and follow it: in your own checkout of ${name}, file the note in the repository's engram folder, commit only paths inside it, then rebase and push to ${target}, never forced. With no checkout of it, file the note to its engram inbox through a harness that has one, or tell the operator.`,

@@ -30,7 +30,7 @@ import { pinHandOver } from "./pins-service.js";
  */
 
 const KEY = "agent:main:subagent:worker";
-const SKILLS = ["arc-manager", "arc-common"] as const;
+const SKILLS = ["arc-lead", "arc-worker"] as const;
 
 let tempRoot = "";
 let workspace = "";
@@ -164,11 +164,11 @@ afterEach(() => {
 describe("a pinned skill reaches the chat once", () => {
   it("a skill pinned and never loaded by hand is given at the next run, as before", async () => {
     const chat: Chat = { results: [] };
-    await pin("arc-manager");
+    await pin("arc-lead");
     // The run in progress when it was pinned does not carry it; the next does.
     const next = await startRun(chat);
-    expect(next.prompt.has("arc-manager")).toBe(true);
-    expect(next.copies("arc-manager")).toBe(1);
+    expect(next.prompt.has("arc-lead")).toBe(true);
+    expect(next.copies("arc-lead")).toBe(1);
   });
 
   it("a skill loaded by hand and then pinned is not given again by the pin", async () => {
@@ -179,7 +179,7 @@ describe("a pinned skill reaches the chat once", () => {
       expect(first.copies(name)).toBe(1);
       await pin(name);
     }
-    expect(first.copies("arc-manager")).toBe(1);
+    expect(first.copies("arc-lead")).toBe(1);
 
     const next = await startRun(chat);
     for (const name of SKILLS) {
@@ -191,43 +191,43 @@ describe("a pinned skill reaches the chat once", () => {
   it("a skill pinned and then loaded in the same run is delivered once, by the load", async () => {
     const chat: Chat = { results: [] };
     const first = await startRun(chat);
-    await pin("arc-manager");
+    await pin("arc-lead");
     // Pinned, but this run's prompt was built before: the text is not in the window yet.
-    expect(first.copies("arc-manager")).toBe(0);
-    const loaded = await first.load({ skill: "arc-manager" });
-    expect(loaded).toContain("# arc-manager body");
-    expect(first.copies("arc-manager")).toBe(1);
+    expect(first.copies("arc-lead")).toBe(0);
+    const loaded = await first.load({ skill: "arc-lead" });
+    expect(loaded).toContain("# arc-lead body");
+    expect(first.copies("arc-lead")).toBe(1);
 
     const next = await startRun(chat);
-    expect(next.prompt.has("arc-manager")).toBe(false);
-    expect(next.copies("arc-manager")).toBe(1);
+    expect(next.prompt.has("arc-lead")).toBe(false);
+    expect(next.copies("arc-lead")).toBe(1);
   });
 
   it("a skill pinned in an earlier run is not loaded again by hand: it is in the prompt", async () => {
     const chat: Chat = { results: [] };
-    await pin("arc-manager");
+    await pin("arc-lead");
     const next = await startRun(chat);
-    expect(next.copies("arc-manager")).toBe(1);
+    expect(next.copies("arc-lead")).toBe(1);
 
-    const loaded = await next.load({ skills: ["arc-manager", "arc-common"] });
-    expect(loaded).not.toContain("# arc-manager body");
-    expect(loaded).toContain("# arc-common body");
-    expect(loaded).toContain("skipped, pinned to this session and already in your prompt: arc-manager");
-    expect(next.copies("arc-manager")).toBe(1);
-    expect(next.copies("arc-common")).toBe(1);
+    const loaded = await next.load({ skills: ["arc-lead", "arc-worker"] });
+    expect(loaded).not.toContain("# arc-lead body");
+    expect(loaded).toContain("# arc-worker body");
+    expect(loaded).toContain("skipped, pinned to this session and already in your prompt: arc-lead");
+    expect(next.copies("arc-lead")).toBe(1);
+    expect(next.copies("arc-worker")).toBe(1);
   });
 
   it("a skill unpinned during the run is still in that run's prompt, so a load skips it", async () => {
     const chat: Chat = { results: [] };
-    await pin("arc-manager");
+    await pin("arc-lead");
     const run = await startRun(chat);
     await SessionStore.update(storePath, KEY, async () => ({ loadedSkills: [] }));
-    const loaded = await run.load({ skill: "arc-manager" });
-    expect(loaded).not.toContain("# arc-manager body");
-    expect(run.copies("arc-manager")).toBe(1);
+    const loaded = await run.load({ skill: "arc-lead" });
+    expect(loaded).not.toContain("# arc-lead body");
+    expect(run.copies("arc-lead")).toBe(1);
     // The next run's prompt is built without it.
     const next = await startRun(chat);
-    expect(next.prompt.has("arc-manager")).toBe(false);
+    expect(next.prompt.has("arc-lead")).toBe(false);
   });
 
   describe("an agent whose prompt carries no loaded skills", () => {
@@ -254,10 +254,10 @@ describe("a pinned skill reaches the chat once", () => {
     ])("a pinned skill is delivered by a load when the agent has %s", async (_case, change) => {
       configure(change);
       const chat: Chat = { results: [] };
-      await pin("arc-manager");
+      await pin("arc-lead");
       const run = await startRun(chat);
-      const loaded = await run.load({ skill: "arc-manager" });
-      expect(loaded).toContain("# arc-manager body");
+      const loaded = await run.load({ skill: "arc-lead" });
+      expect(loaded).toContain("# arc-lead body");
     });
 
     it("knows which prompt configs carry them", () => {
@@ -280,7 +280,7 @@ describe("a pinned skill reaches the chat once", () => {
         await pin(name);
       }
       const during = await startRun(chat);
-      expect(during.copies("arc-manager")).toBe(1);
+      expect(during.copies("arc-lead")).toBe(1);
 
       await compact(chat);
 
@@ -290,70 +290,70 @@ describe("a pinned skill reaches the chat once", () => {
         expect(after.copies(name), name).toBe(1);
       }
       // And a load by hand now adds nothing: the prompt has it again.
-      const loaded = await after.load({ skill: "arc-manager" });
-      expect(loaded).not.toContain("# arc-manager body");
-      expect(after.copies("arc-manager")).toBe(1);
+      const loaded = await after.load({ skill: "arc-lead" });
+      expect(loaded).not.toContain("# arc-lead body");
+      expect(after.copies("arc-lead")).toBe(1);
     });
 
     it("a compaction inside the run leaves the run's prompt as it was, so a load there is delivered", async () => {
       const chat: Chat = { results: [] };
       const first = await startRun(chat);
-      await first.load({ skill: "arc-manager" });
-      await pin("arc-manager");
+      await first.load({ skill: "arc-lead" });
+      await pin("arc-lead");
       // The next run's prompt leaves it out: the chat holds the text.
       const run = await startRun(chat);
-      expect(run.copies("arc-manager")).toBe(1);
+      expect(run.copies("arc-lead")).toBe(1);
 
       // A compaction lands mid-run and drops that text; the prompt was built before it.
       await compact(chat);
-      expect(run.copies("arc-manager")).toBe(0);
-      const loaded = await run.load({ skill: "arc-manager" });
-      expect(loaded).toContain("# arc-manager body");
-      expect(run.copies("arc-manager")).toBe(1);
+      expect(run.copies("arc-lead")).toBe(0);
+      const loaded = await run.load({ skill: "arc-lead" });
+      expect(loaded).toContain("# arc-lead body");
+      expect(run.copies("arc-lead")).toBe(1);
     });
   });
 
   it("a skill edited since the chat took it is carried again, with its new text", async () => {
     const chat: Chat = { results: [] };
     const first = await startRun(chat);
-    await first.load({ skill: "arc-manager" });
-    await pin("arc-manager");
-    place("arc-manager", "# arc-manager body\n\nThe rule that changed, with a few more words in it.\n");
+    await first.load({ skill: "arc-lead" });
+    await pin("arc-lead");
+    place("arc-lead", "# arc-lead body\n\nThe rule that changed, with a few more words in it.\n");
     clearWorkspaceSkillScanCache();
 
     const next = await startRun(chat);
-    expect(next.prompt.has("arc-manager")).toBe(true);
-    expect(next.promptText("arc-manager")).toContain("The rule that changed");
+    expect(next.prompt.has("arc-lead")).toBe(true);
+    expect(next.promptText("arc-lead")).toContain("The rule that changed");
   });
 
   describe("skills_load with persistent, which keeps a skill as a pin does", () => {
     it("keeps a skill the chat already holds without sending it again", async () => {
       const chat: Chat = { results: [] };
       const first = await startRun(chat);
-      await first.load({ skill: "arc-manager" });
+      await first.load({ skill: "arc-lead" });
       expect(SessionStore.get(storePath, KEY)?.loadedSkills ?? []).toEqual([]);
 
-      const kept = await first.load({ skill: "arc-manager", persistent: true });
-      expect(kept).not.toContain("# arc-manager body");
+      const kept = await first.load({ skill: "arc-lead", persistent: true });
+      expect(kept).not.toContain("# arc-lead body");
       expect(kept).toContain("already in this chat in full");
-      expect(first.copies("arc-manager")).toBe(1);
-      expect(SessionStore.get(storePath, KEY)?.loadedSkills).toEqual(["arc-manager"]);
+      expect(first.copies("arc-lead")).toBe(1);
+      expect(SessionStore.get(storePath, KEY)?.loadedSkills).toEqual(["arc-lead"]);
 
       const next = await startRun(chat);
-      expect(next.copies("arc-manager")).toBe(1);
+      expect(next.copies("arc-lead")).toBe(1);
       await compact(chat);
       const after = await startRun(chat);
-      expect(after.copies("arc-manager")).toBe(1);
-      expect(after.prompt.has("arc-manager")).toBe(true);
+      expect(after.copies("arc-lead")).toBe(1);
+      expect(after.prompt.has("arc-lead")).toBe(true);
     });
 
     it("on a first load delivers the text and keeps it, and the next prompt does not repeat it", async () => {
       const chat: Chat = { results: [] };
       const first = await startRun(chat);
-      const loaded = await first.load({ skill: "arc-common", persistent: true });
-      expect(loaded).toContain("# arc-common body");
+      const loaded = await first.load({ skill: "arc-worker", persistent: true });
+      expect(loaded).toContain("# arc-worker body");
       const next = await startRun(chat);
-      expect(next.copies("arc-common")).toBe(1);
+      expect(next.copies("arc-worker")).toBe(1);
     });
   });
 
@@ -371,69 +371,69 @@ describe("a pinned skill reaches the chat once", () => {
     });
 
     it("pinned now pins the skill it became, and nothing more beside that skill", async () => {
-      await pin("arc-common");
       await pin("arc-worker");
+      await pin("arc-common");
 
-      expect(held()).toEqual(["arc-common"]);
+      expect(held()).toEqual(["arc-worker"]);
     });
 
     it("held from before the rename gives way when the skill it became is pinned", async () => {
-      await loadSkill("main", KEY, "arc-worker");
+      await loadSkill("main", KEY, "arc-common");
 
-      await pin("arc-common");
+      await pin("arc-worker");
 
-      expect(held()).toEqual(["arc-common"]);
+      expect(held()).toEqual(["arc-worker"]);
     });
 
     it("named beside its successor by a start is weighed and pinned as one skill", async () => {
       // Twice this is past the 150 KB a session may hold; once it is not.
-      place("arc-common", `# arc-common body\n\n${"A line of the shared skill.\n".repeat(3_000)}`);
+      place("arc-worker", `# arc-worker body\n\n${"A line of the shared skill.\n".repeat(3_000)}`);
 
-      const added = await pinHandOver(ctx(), { skills: ["arc-worker", "arc-common", "arc-deep-dive"] });
+      const added = await pinHandOver(ctx(), { skills: ["arc-common", "arc-worker", "arc-harness"] });
 
       expect(added, JSON.stringify(added)).toMatchObject({ ok: true });
-      expect(held()).toEqual(["arc-common"]);
+      expect(held()).toEqual(["arc-worker"]);
     });
 
     it("held from before the rename is given as the skill it became, and a load of that skill sends nothing more", async () => {
-      await loadSkill("main", KEY, "arc-worker");
+      await loadSkill("main", KEY, "arc-common");
       const chat: Chat = { results: [] };
 
       const run = await startRun(chat);
-      expect(run.prompt.has("arc-worker")).toBe(false);
-      expect(run.copies("arc-common")).toBe(1);
-      const loaded = await run.load({ skill: "arc-common" });
-      expect(loaded).not.toContain("# arc-common body");
-      expect(run.copies("arc-common")).toBe(1);
+      expect(run.prompt.has("arc-common")).toBe(false);
+      expect(run.copies("arc-worker")).toBe(1);
+      const loaded = await run.load({ skill: "arc-worker" });
+      expect(loaded).not.toContain("# arc-worker body");
+      expect(run.copies("arc-worker")).toBe(1);
     });
 
     it("loaded by hand while the prompt carries the skill it became sends nothing more", async () => {
-      await pin("arc-manager");
+      await pin("arc-lead");
       const chat: Chat = { results: [] };
 
       const run = await startRun(chat);
-      const loaded = await run.load({ skill: "arc-hand-down" });
+      const loaded = await run.load({ skill: "arc-manager" });
 
-      expect(loaded).not.toContain("# arc-manager body");
-      expect(run.copies("arc-manager")).toBe(1);
+      expect(loaded).not.toContain("# arc-lead body");
+      expect(run.copies("arc-lead")).toBe(1);
     });
 
     it("named twice over in one load gives the skill they became once", async () => {
       const chat: Chat = { results: [] };
 
       const run = await startRun(chat);
-      const loaded = await run.load({ skills: ["arc-worker", "arc-deep-dive", "arc-common"] });
+      const loaded = await run.load({ skills: ["arc-common", "arc-harness", "arc-worker"] });
 
-      expect(loaded.split("# arc-common body")).toHaveLength(2);
+      expect(loaded.split("# arc-worker body")).toHaveLength(2);
       expect(loaded).not.toContain("missed:");
     });
 
     it("is the operator's own skill while one still answers to it", async () => {
-      place("arc-worker");
-      await pin("arc-worker");
+      place("arc-common");
+      await pin("arc-common");
 
-      expect(held()).toEqual(["arc-worker"]);
-      expect((await startRun({ results: [] })).prompt.has("arc-worker")).toBe(true);
+      expect(held()).toEqual(["arc-common"]);
+      expect((await startRun({ results: [] })).prompt.has("arc-common")).toBe(true);
     });
   });
 });
