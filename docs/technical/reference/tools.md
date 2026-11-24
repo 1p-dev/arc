@@ -185,6 +185,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `run_complete` | Mark a run as done with a summary and report downstream runs unblocked by completion. | deferred | `coordinator-control`, `job-runs` | coordinator, main | - |
 | `run_create` | Create a planned run for a job without starting execution. | deferred | `job-runs` | coordinator, main | - |
 | `run_start` | Start a planned or pending run. | deferred | `job-runs` | coordinator, main | - |
+| `run_notice` | Get a one-use URL that a long run on another machine (a test runner, a build) posts its result to when it ends; the result then arrives in this chat as a notice and wakes it, even if your turn was cut short or ended. | deferred | - | coordinator, main, worker | - |
 | `sandbox_agent_edit` | Single writer for a sandboxed agent's content from its owner: replace ROLE.md or AGENTS.md, add or remove KNOWLEDGE/*.md files, and stop sharing workspaces. | deferred | - | main | - |
 | `sandbox_memory_search` | Semantic search across the memory systems / knowledge bases you have been granted read access to. | deferred | - | sandbox | floor |
 | `sandbox_search` | Search YOUR OWN workspace for text in file names and file contents. | deferred | - | sandbox | floor |

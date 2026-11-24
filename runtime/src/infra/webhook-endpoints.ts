@@ -27,7 +27,7 @@ import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchest
 // Types
 // ---------------------------------------------------------------------------
 
-export type WebhookEndpointKind = "flow_trigger" | "agent_turn" | "notify" | "one_shot";
+export type WebhookEndpointKind = "flow_trigger" | "agent_turn" | "notify" | "one_shot" | "session_notice";
 
 export type WebhookEndpointSource = "config" | "flow_build" | "runtime" | "agent" | "plugin";
 
