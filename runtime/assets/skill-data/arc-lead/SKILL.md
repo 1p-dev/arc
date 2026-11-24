@@ -21,6 +21,7 @@ You hold one division's intent. Intent is what people want and why, in their own
 
 ## Your workers
 
+- **Size the work to the worker.** A harness (such as Claude Code or Codex) runs its own subagents and can be trusted with a large body of work; an agent session takes one job at a time, splitting it with subagents if it chooses.
 - **Start a worker** with its directive (its ground), its memory list, and the model and effort the operator's rules name; otherwise leave it to routing.
 - **A big item** gets a short plan first: the worker writes it in the division's folder, and you check it against the intent before the work goes on.
 - **A worker that dies or misses its deadline:** ask it once where it stands; if nothing comes back, start a fresh one on the same ground from its note and the record.
