@@ -13,20 +13,28 @@ const buildSessionLookup = (sessionKey: string): ReturnType<typeof loadSessionEn
 
 /**
  * What each session's row records of its latest turn, as the session question reads it (`sessionQuestionOrigin`,
- * `readSessionRecordedTurnOrigin`). The real callers are chats that drove the computer: an inside turn ran exec or
- * nodes there, and production wrote that turn's start with its origin on the row as it started (`run.ts:464`,
- * `persistSessionTurnStart`). An announcement holds no run, so the row is all it reads. A key in `noOrigin` is a row
- * that records none, which is outside and is never told.
+ * `noticeOriginFor`). The real callers are chats that drove the computer: an inside turn ran exec or nodes there, and
+ * production wrote that turn's start with its origin and turn-start id on the row as it started (`run.ts:464`,
+ * `persistSessionTurnStart`), and the same id on its message in the transcript. An announcement holds no run, so the
+ * row and the transcript's latest turn are all it reads. A key in `noOrigin` is a row that records none, and one in
+ * `staleStart` a row whose start is not the transcript's latest turn: both are outside and never told.
  */
-const rows = vi.hoisted(() => ({ noOrigin: new Set<string>() }));
+const rows = vi.hoisted(() => ({ noOrigin: new Set<string>(), staleStart: new Set<string>() }));
 vi.mock("../config/sessions/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config/sessions/store.js")>()),
   resolveSessionEntryByKey: (_storePath: string, sessionKey: string) => ({
     key: sessionKey,
     entry: rows.noOrigin.has(sessionKey)
       ? { sessionId: `sid-${sessionKey}` }
-      : { sessionId: `sid-${sessionKey}`, lastTurnStart: { sessionId: `sid-${sessionKey}`, origin: "operator" } },
+      : {
+          sessionId: `sid-${sessionKey}`,
+          lastTurnStart: { sessionId: `sid-${sessionKey}`, turnStartId: `ts-${sessionKey}`, origin: "operator" },
+        },
   }),
+}));
+vi.mock("../sessions/turn-start-transcript.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../sessions/turn-start-transcript.js")>()),
+  readSessionTurnStartIsLatest: (sessionKey: string) => !rows.noOrigin.has(sessionKey) && !rows.staleStart.has(sessionKey),
 }));
 
 vi.mock("./system-entry.js", async (importOriginal) => ({
@@ -147,6 +155,23 @@ describe("sidekick mode change entries", () => {
     });
     expect(announced?.sessionKeys).toEqual(["agent:main:recent"]);
     rows.noOrigin.clear();
+  });
+
+  // The #208 re-check, finding 3: one reader of a session's latest turn. A row whose recorded start is not the
+  // transcript's latest turn (a failed start write, or a pre-roll row) is outside here too, as it is for a turn.
+  it("tells no chat whose recorded start is not its transcript's latest turn", () => {
+    installNode({ nodeId: NODE_ID, displayName: "host.example.com", caps: ["sidekick.mode:full-access"] });
+    rows.staleStart.add("agent:main:stale");
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:stale", now: NOW - 5 * 60_000 });
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:recent", now: NOW - 4 * 60_000 });
+    const announced = announceSidekickModeChange({
+      nodeId: NODE_ID,
+      mode: "observe",
+      previousMode: "full-access",
+      now: NOW,
+    });
+    expect(announced?.sessionKeys).toEqual(["agent:main:recent"]);
+    rows.staleStart.clear();
   });
 
   it("writes the entry into a session that used the computer recently, and not into an old one", () => {

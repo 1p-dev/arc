@@ -55,13 +55,9 @@ export { turnIsInside };
 import { type ExternalDirectChat, externalDirectChatOf } from "../../../sessions/external-direct-chat.js";
 import { resolveRootSessionKey } from "../../../sessions/root-session-key.js";
 import { deriveSessionChatType, isAcpSessionKey, isSubagentSessionKey } from "../../../sessions/session-key-utils.js";
-import {
-  readSessionOrigin,
-  readSessionRecordedTurnOrigin,
-  readSessionSharedChat,
-} from "../../../sessions/session-origin.js";
+import { readSessionSharedChat } from "../../../sessions/session-origin.js";
 import { resolveAgentLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
-import { readRunTurnOrigin } from "../../turn-origin.js";
+import { noticeOriginFor, readRunTurnOrigin } from "../../turn-origin.js";
 import type { AnyAgentTool } from "../common.js";
 import { PlatformRefusalError } from "../tool-refusal.js";
 import type { OperatorDeviceDenial } from "./operator-device-denials.js";
@@ -126,25 +122,19 @@ export function deviceDenialForOrigin(turn: TurnOrigin, telephonyTurn?: boolean)
 
 /**
  * A question about a session with no turn named (which chats a Sidekick
- * announcement may reach): answered from the origin its row RECORDS, the one
- * it was started with or else its latest turn's (`readSessionRecordedTurnOrigin`).
- * A session started by an outside turn is that turn's. A row that records no
- * origin is outside, whatever its door or owner authority (T-inside-rule,
- * trust 08:18). A store that will not read refuses.
+ * announcement may reach): answered as a runtime notice to it would be
+ * (`noticeOriginFor`, the one reader of a session's latest turn): the more
+ * outside of the origin it was started with and its latest turn's, read by
+ * turn-start id after a restart. A row that records no origin is outside,
+ * whatever its door or owner authority (T-inside-rule, trust 08:18), and so is
+ * one whose latest turn had none, or whose store will not read.
  */
 function sessionQuestionOrigin(sessionKey: string | undefined): TurnOrigin {
-  if (!sessionKey) {
+  const origin = noticeOriginFor(sessionKey);
+  if (origin === undefined) {
     return { passedOn: true };
   }
-  try {
-    const origin = readSessionOrigin(sessionKey) ?? readSessionRecordedTurnOrigin(sessionKey);
-    if (origin === undefined) {
-      return { passedOn: true };
-    }
-    return origin === "operator" ? { origin: "operator", passedOn: false } : { origin, passedOn: true };
-  } catch {
-    return { passedOn: true };
-  }
+  return origin === "operator" ? { origin: "operator", passedOn: false } : { origin, passedOn: true };
 }
 
 /** A key that names a group or channel chat (`deriveSessionChatType`). */

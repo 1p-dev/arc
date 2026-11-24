@@ -47,12 +47,21 @@ vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
 }));
 // No chat here records an origin of its own (`sessions/session-origin.ts`). The operator's chat records its latest
 // turn's start with the operator's origin, as every turn writes it before any tool runs (`run.ts`,
-// `persistSessionTurnStart`): what a question with no run (an announcement) reads (T-inside-rule).
+// `persistSessionTurnStart`), and that start is its transcript's latest turn (`turn-start-transcript.ts`): what a
+// question with no run (an announcement) reads, through `noticeOriginFor` (T-inside-rule).
+const { OPERATOR_CHAT } = vi.hoisted(() => ({ OPERATOR_CHAT: "agent:main:aa:0b0e4a52-2f8c-4b4c-9d56-1a3c3c1d8f00" }));
 vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
   readSessionOrigin: () => undefined,
-  readSessionRecordedTurnOrigin: (sessionKey: string) =>
-    sessionKey === "agent:main:aa:0b0e4a52-2f8c-4b4c-9d56-1a3c3c1d8f00" ? "operator" : undefined,
+  readSessionNoticeOrigin: () => undefined,
+  readSessionLastTurnRecorded: (sessionKey: string) => sessionKey === OPERATOR_CHAT,
+  readSessionLastTurnOrigin: (sessionKey: string) => (sessionKey === OPERATOR_CHAT ? "operator" : undefined),
+  readSessionLastTurnScheduledJobs: () => ({}),
+  readSessionScheduledJobs: () => ({}),
+}));
+vi.mock("../../sessions/turn-start-transcript.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/turn-start-transcript.js")>()),
+  readSessionTurnStartIsLatest: (sessionKey: string) => sessionKey === OPERATOR_CHAT,
 }));
 vi.mock("../../jobs/store/job-origin.js", () => ({
   readJobOriginForSession: () => undefined,

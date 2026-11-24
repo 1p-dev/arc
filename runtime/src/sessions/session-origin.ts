@@ -108,18 +108,6 @@ export function readSessionOrigin(sessionKey: string): MessageOrigin | undefined
   return originOfSessionRow(sessionKey, readSessionRow(sessionKey));
 }
 
-/** Pure. The origin of the last turn a row records (its `lastTurn`, for its current transcript), if any. */
-export function lastTurnOriginOfSessionRow(entry: Record<string, unknown> | undefined): MessageOrigin | undefined {
-  const stored = entry?.lastTurn as
-    | { sessionId?: unknown; turn?: { inputProvenance?: { origin?: unknown }; messageOrigin?: unknown } }
-    | undefined;
-  if (!stored || stored.sessionId !== entry?.sessionId) {
-    return undefined;
-  }
-  const origin = stored.turn?.inputProvenance?.origin ?? stored.turn?.messageOrigin;
-  return isMessageOrigin(origin) ? origin : undefined;
-}
-
 /**
  * Pure. The origin a row gives the work its session created (a message it
  * queued, a timer or job it set): the origin it was started with, and nothing
@@ -133,17 +121,6 @@ export function creatorOriginOfSessionRow(
   entry: Record<string, unknown> | undefined,
 ): MessageOrigin | undefined {
   return originOfSessionRow(sessionKey, entry);
-}
-
-/**
- * The origin of the latest turn a session's row records: the start of its latest turn (`lastTurnStart`), else the
- * last turn that ended with a measured reply (`lastTurn`). For a question about a session with no turn named (which
- * chats a Sidekick announcement may reach), never for the work a session creates. Throws as the store throws.
- */
-export function readSessionRecordedTurnOrigin(sessionKey: string): MessageOrigin | undefined {
-  const entry = readSessionRow(sessionKey);
-  const start = lastTurnStartOfSessionRow(entry);
-  return start ? start.origin : lastTurnOriginOfSessionRow(entry);
 }
 
 /** The origin a session's row gives the work it created (`creatorOriginOfSessionRow`). */
