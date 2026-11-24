@@ -38,18 +38,33 @@ export function rejectNonOwnerCommand(params: HandleCommandsParams, commandLabel
   return { shouldContinue: false };
 }
 
+type GatewayClientScopeGate = {
+  label: string;
+  allowedScopes: string[];
+  missingText: string;
+};
+
+/** Only on the internal channel; any other channel passes untouched. */
 export function requireGatewayClientScopeForInternalChannel(
   params: HandleCommandsParams,
-  config: {
-    label: string;
-    allowedScopes: string[];
-    missingText: string;
-  },
+  config: GatewayClientScopeGate,
 ): CommandHandlerResult | null {
   if (!isInternalMessageChannel(params.command.channel)) {
     return null;
   }
-  const scopes = params.ctx.GatewayClientScopes ?? [];
+  return requireGatewayClientScope(params, config);
+}
+
+/**
+ * On every channel. Client scopes count only on the platform's own internal
+ * channel (as `command-auth.ts` reads them): a message that arrived over a
+ * messaging channel has none, so it is refused, whatever its context carries.
+ */
+export function requireGatewayClientScope(
+  params: HandleCommandsParams,
+  config: GatewayClientScopeGate,
+): CommandHandlerResult | null {
+  const scopes = isInternalMessageChannel(params.command.channel) ? (params.ctx.GatewayClientScopes ?? []) : [];
   if (config.allowedScopes.some((scope) => scopes.includes(scope))) {
     return null;
   }

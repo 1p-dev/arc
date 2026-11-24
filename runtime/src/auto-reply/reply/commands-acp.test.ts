@@ -4,7 +4,9 @@ import { setDefaultChannelPluginRegistryForTests } from "../../commands/channel-
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
+import { buildMcpHarnessRemoteAuthor, MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
+import type { MsgContext } from "../templating.js";
 
 const hoisted = vi.hoisted(() => {
   const callGatewayMock = vi.fn();
@@ -29,7 +31,10 @@ const hoisted = vi.hoisted(() => {
   const setModeMock = vi.fn();
   const setConfigOptionMock = vi.fn();
   const doctorMock = vi.fn();
+  // Session rows the origin readers see, by key: an origin, or "unreadable" for a row that will not read.
+  const sessionOrigins = new Map<string, string>();
   return {
+    sessionOrigins,
     callGatewayMock,
     requireAcpRuntimeBackendMock,
     getAcpRuntimeBackendMock,
@@ -69,6 +74,20 @@ function createAcpCommandSessionBindingService() {
     unbind: (input: unknown) => hoisted.sessionBindingUnbindMock(input),
   };
 }
+
+vi.mock("../../sessions/session-origin.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../sessions/session-origin.js")>();
+  return {
+    ...actual,
+    readSessionOrigin: (sessionKey: string) => {
+      const stated = hoisted.sessionOrigins.get(sessionKey);
+      if (stated === "unreadable") {
+        throw new Error("session store unreadable");
+      }
+      return stated ?? actual.readSessionOrigin(sessionKey);
+    },
+  };
+});
 
 vi.mock("../../gateway/call.js", () => ({
   callGateway: (args: unknown) => hoisted.callGatewayMock(args),
@@ -125,6 +144,7 @@ vi.mock("../../../extensions/discord/src/monitor/gateway-plugin.js", () => ({
 }));
 
 const { handleAcpCommand } = await import("./commands-acp.js");
+const { handleAcpSteerAction } = await import("./commands-acp/lifecycle.js");
 const { buildCommandTestParams } = await import("./commands-spawn.test-harness.js");
 const { __testing: acpManagerTesting } = await import("../../acp/control-plane/manager.js");
 const { __testing: acpResetTargetTesting } = await import("./acp-reset-target.js");
@@ -367,6 +387,51 @@ async function runInternalAcpCommand(params: { commandBody: string; scopes: stri
   return handleAcpCommand(commandParams, true);
 }
 
+// Steering drives an unsandboxed harness, so it needs operator.admin on every channel and meets the floor every door
+// that delivers a harness's prompt meets (`agents/harness-permissions/drive.ts`, `harnessTurnOutsideRefusal`).
+function createInternalSteerParams(options?: {
+  scopes?: string[];
+  senderIsOwner?: boolean;
+  inputProvenance?: MsgContext["InputProvenance"];
+  instruction?: string;
+  cfg?: PlayerOneConfig;
+}) {
+  const params = buildCommandTestParams(
+    `/acp steer --session ${defaultAcpSessionKey} ${options?.instruction ?? "tighten logging"}`,
+    options?.cfg ?? baseCfg,
+    {
+      Provider: INTERNAL_MESSAGE_CHANNEL,
+      Surface: INTERNAL_MESSAGE_CHANNEL,
+      OriginatingChannel: INTERNAL_MESSAGE_CHANNEL,
+      OriginatingTo: "webchat:conversation-1",
+      GatewayClientScopes: options?.scopes ?? ["operator.admin"],
+      ...(options?.inputProvenance ? { InputProvenance: options.inputProvenance } : {}),
+    },
+  );
+  params.command.channel = INTERNAL_MESSAGE_CHANNEL;
+  params.command.senderId = "user-1";
+  params.command.senderIsOwner = options?.senderIsOwner ?? true;
+  params.command.ownerAuthoritySource = params.command.senderIsOwner ? "connection" : "none";
+  return params;
+}
+
+function mockSteerTarget() {
+  hoisted.callGatewayMock.mockImplementation(async (request: { method?: string }) => {
+    if (request.method === "sessions.resolve") {
+      return { key: defaultAcpSessionKey };
+    }
+    return { ok: true };
+  });
+  hoisted.readAcpSessionEntryMock.mockReturnValue(createAcpSessionEntry());
+  hoisted.runTurnMock.mockImplementation(async function* () {
+    yield { type: "text_delta", text: "Applied steering." };
+    yield { type: "done" };
+  });
+}
+
+// The opening every refusal of `harnessTargetRefusal` past the sandbox shares (`agents/harness-permissions/drive.ts`).
+const OUTSIDE_REFUSAL = "A coding harness runs on this machine with full access to its folder";
+
 describe("/acp command", () => {
   beforeEach(() => {
     setDefaultChannelPluginRegistryForTests();
@@ -374,6 +439,7 @@ describe("/acp command", () => {
     acpResetTargetTesting.setDepsForTest({
       getSessionBindingService: () => createAcpCommandSessionBindingService() as never,
     });
+    hoisted.sessionOrigins.clear();
     hoisted.listAcpSessionEntriesMock.mockReset().mockResolvedValue([]);
     hoisted.callGatewayMock.mockReset().mockResolvedValue({ ok: true });
     hoisted.readAcpSessionEntryMock.mockReset().mockReturnValue(null);
@@ -624,7 +690,7 @@ describe("/acp command", () => {
       yield { type: "done" };
     });
 
-    const result = await runDiscordAcpCommand(`/acp steer --session ${defaultAcpSessionKey} tighten logging`);
+    const result = await handleAcpCommand(createInternalSteerParams(), true);
 
     expect(hoisted.runTurnMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -666,14 +732,15 @@ describe("/acp command", () => {
       yield { type: "done" };
     });
 
-    await runDiscordAcpCommand(`/acp steer --session ${defaultAcpSessionKey} tighten logging`);
+    await handleAcpCommand(createInternalSteerParams(), true);
 
     expect(during).toEqual(["outside"]);
     expect(readHarnessReportTurn(defaultAcpSessionKey).origin).toBeUndefined();
     resetHarnessTurnOriginsForTests();
   });
 
-  it("resolves bound Telegram topic ACP sessions for /acp steer without explicit target", async () => {
+  // A Telegram topic's steer is a messaging channel's: refused before its bound session is driven (Frank, 23 Nov 2026).
+  it("refuses /acp steer from a bound Telegram topic, though it names its session", async () => {
     hoisted.sessionBindingResolveByConversationMock.mockImplementation(
       (ref: { channel?: string; accountId?: string; conversationId?: string }) =>
         ref.channel === "telegram" && ref.accountId === "default" && ref.conversationId === "-1003841603622:topic:498"
@@ -695,15 +762,8 @@ describe("/acp command", () => {
 
     const result = await runTelegramAcpCommand("/acp steer use npm to view package diver");
 
-    expect(hoisted.runTurnMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        cfg: baseCfg,
-        mode: "steer",
-        sessionKey: defaultAcpSessionKey,
-        text: "use npm to view package diver",
-      }),
-    );
-    expect(result?.reply?.text).toContain("Viewed diver package.");
+    expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+    expect(result?.reply?.text).toContain("operator.admin");
   });
 
   it("blocks /acp steer when ACP dispatch is disabled by policy", async () => {
@@ -714,9 +774,145 @@ describe("/acp command", () => {
         dispatch: { enabled: false },
       },
     } satisfies PlayerOneConfig;
-    const result = await runDiscordAcpCommand("/acp steer tighten logging", cfg);
+    const result = await handleAcpCommand(createInternalSteerParams({ cfg }), true);
     expect(result?.reply?.text).toContain("ACP dispatch is disabled by policy");
     expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+  });
+
+  describe("who may steer a harness", () => {
+    it("refuses a steer from an authorised sender on an external channel, and the harness gets nothing", async () => {
+      mockSteerTarget();
+      const result = await runDiscordAcpCommand(`/acp steer --session ${defaultAcpSessionKey} tighten logging`);
+      expect(result?.shouldContinue).toBe(false);
+      expect(result?.reply?.text).toContain("operator.admin");
+      expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+    });
+
+    it("does not count admin scopes an external channel's context carries", async () => {
+      mockSteerTarget();
+      const params = createDiscordParams(`/acp steer --session ${defaultAcpSessionKey} tighten logging`);
+      params.ctx.GatewayClientScopes = ["operator.admin"];
+      params.command.senderIsOwner = true;
+      const result = await handleAcpCommand(params, true);
+      expect(result?.reply?.text).toContain("operator.admin");
+      expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses a steer on the internal channel without operator.admin", async () => {
+      mockSteerTarget();
+      const result = await handleAcpCommand(createInternalSteerParams({ scopes: ["operator.write"] }), true);
+      expect(result?.reply?.text).toContain("operator.admin");
+      expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses an external contact's steer at the harness door, with the check a message meets", async () => {
+      mockSteerTarget();
+      // Past the command's gate, as any other caller of the steer would be: the floor in the steer itself refuses it.
+      const params = createDiscordParams(`/acp steer --session ${defaultAcpSessionKey} tighten logging`);
+      params.command.senderIsOwner = false;
+      params.command.ownerAuthoritySource = "none";
+      const result = await handleAcpSteerAction(params, ["--session", defaultAcpSessionKey, "tighten", "logging"]);
+      expect(result.reply?.text).toContain(OUTSIDE_REFUSAL);
+      expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+    });
+
+    // A harness's teammate send and its MCP report, as their doors deliver them: no client scopes, and stamped with
+    // the turn they speak from, which may be the operator's. The admin gate refuses them.
+    it.each([
+      [
+        "a harness's teammate send",
+        { kind: "inter_session", sourceSessionKey: "agent:claude:acp:other", sourceTool: "teammate" },
+      ],
+      [
+        "a harness's MCP report",
+        {
+          kind: "remote_peer",
+          sourceChannel: MCP_HARNESS_CHANNEL,
+          remoteAuthor: buildMcpHarnessRemoteAuthor({ keyId: "agent:claude:acp:other", displayName: "Wren" }),
+        },
+      ],
+    ] as const)("refuses a steer that arrives as %s, stamped as the operator's", async (_label, provenance) => {
+      mockSteerTarget();
+      const result = await handleAcpCommand(
+        createInternalSteerParams({ scopes: [], inputProvenance: { ...provenance, origin: "operator" } }),
+        true,
+      );
+      expect(result?.reply?.text).toContain("operator.admin");
+      expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+    });
+
+    // And past the admin gate (a context that claims admin scopes), the floor refuses one nothing stamped.
+    it.each([
+      [
+        "a harness's teammate send",
+        { kind: "inter_session", sourceSessionKey: "agent:claude:acp:other", sourceTool: "teammate" },
+      ],
+      [
+        "a harness's MCP report",
+        {
+          kind: "remote_peer",
+          sourceChannel: MCP_HARNESS_CHANNEL,
+          remoteAuthor: buildMcpHarnessRemoteAuthor({ keyId: "agent:claude:acp:other", displayName: "Wren" }),
+        },
+      ],
+    ] as const)(
+      "refuses a steer that arrives as %s with no stamp, even with admin scopes",
+      async (_label, provenance) => {
+        mockSteerTarget();
+        const result = await handleAcpCommand(createInternalSteerParams({ inputProvenance: { ...provenance } }), true);
+        expect(result?.reply?.text).toContain(OUTSIDE_REFUSAL);
+        expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+      },
+    );
+
+    // The turn as the harness will read it: its session's own recorded origin, as a message to it is judged.
+    it("refuses the operator's steer to a harness whose session a contact started", async () => {
+      mockSteerTarget();
+      hoisted.sessionOrigins.set(defaultAcpSessionKey, "contact");
+      const result = await handleAcpCommand(createInternalSteerParams(), true);
+      expect(result?.reply?.text).toContain(OUTSIDE_REFUSAL);
+      expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["the harness session's row", defaultAcpSessionKey],
+      ["the steering chat's row", "agent:main:main"],
+    ])("refuses the steer when %s cannot be read", async (_label, unreadableKey) => {
+      mockSteerTarget();
+      hoisted.sessionOrigins.set(unreadableKey, "unreadable");
+      const result = await handleAcpCommand(createInternalSteerParams(), true);
+      expect(result?.reply?.text).toContain(OUTSIDE_REFUSAL);
+      expect(hoisted.runTurnMock).not.toHaveBeenCalled();
+    });
+
+    it("lets the operator steer from the internal channel with operator.admin", async () => {
+      mockSteerTarget();
+      const result = await handleAcpCommand(createInternalSteerParams(), true);
+      expect(hoisted.runTurnMock).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: "steer", sessionKey: defaultAcpSessionKey, text: "tighten logging" }),
+      );
+      expect(result?.reply?.text).toContain("Applied steering.");
+    });
+
+    // Proves the checks only: a timer's callback text is not run as a /acp command in practice.
+    it("passes both checks for a steer stamped by an operator-written timer", async () => {
+      mockSteerTarget();
+      const result = await handleAcpCommand(
+        createInternalSteerParams({
+          inputProvenance: {
+            kind: "internal_system",
+            origin: "operator",
+            scheduledJobs: ["timer-1"],
+            scheduledJobMakers: {
+              "timer-1": { writtenBy: "operator", makerSessionKey: "agent:main:main", timer: true },
+            },
+          },
+        }),
+        true,
+      );
+      expect(hoisted.runTurnMock).toHaveBeenCalledWith(expect.objectContaining({ mode: "steer" }));
+      expect(result?.reply?.text).toContain("Applied steering.");
+    });
   });
 
   it("closes an ACP session, unbinds thread targets, and clears metadata", async () => {

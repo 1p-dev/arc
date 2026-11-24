@@ -4,6 +4,7 @@ import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { isProfileInCooldown } from "../auth-profiles/usage.js";
 import { normalizeProviderId } from "../model-selection.js";
+import { placeSessionAccount } from "./place-session-account.js";
 
 let sessionStoreRuntimePromise: Promise<typeof import("../../config/sessions/store.runtime.js")> | undefined;
 
@@ -143,13 +144,17 @@ export async function resolveSessionAuthProfileOverride(params: {
     return current;
   }
 
+  // A session with no account, or whose account is cooled, is placed (placer.ts):
+  // by default on the account with the most room, not the first in the order.
+  // The operator's own chat may take an account kept back under `reserve`.
+  const place = () => placeSessionAccount({ cfg, store, provider, mayUseReserved: true }) ?? pickFirstAvailable();
   let next = current;
   if (isNewSession) {
-    next = current ? pickNextAvailable(current) : pickFirstAvailable();
+    next = current ? pickNextAvailable(current) : place();
   } else if (current && compactionCount > storedCompaction) {
     next = pickNextAvailable(current);
   } else if (!current || isProfileInCooldown(store, current)) {
-    next = pickFirstAvailable();
+    next = place();
   }
 
   if (!next) {

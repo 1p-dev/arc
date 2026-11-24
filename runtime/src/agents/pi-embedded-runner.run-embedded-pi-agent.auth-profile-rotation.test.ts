@@ -28,6 +28,36 @@ import {
 
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
+// Pass-through spies on what the runner hands the session's row at the turn's
+// end, and on the placer's verdict it hands over. Both delegate to the real
+// modules, so every other case here runs as before. vi.mock survives the
+// harness's vi.resetModules, and its factory runs again for the fresh graph.
+type PlacedAccountMovedAtLimit = typeof import("./auth-profiles/place-session-account.js").placedAccountMovedAtLimit;
+type PersistSessionLastTurnParams = Parameters<
+  typeof import("./pi-embedded-runner/run/session-last-turn-store.js").persistSessionLastTurn
+>[0];
+const placementSpies = vi.hoisted(() => ({
+  placedAccountMovedAtLimit: vi.fn<PlacedAccountMovedAtLimit>(),
+  persistSessionLastTurn: vi.fn<(params: PersistSessionLastTurnParams) => void>(),
+}));
+
+vi.mock("./auth-profiles/place-session-account.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./auth-profiles/place-session-account.js")>();
+  placementSpies.placedAccountMovedAtLimit.mockImplementation(actual.placedAccountMovedAtLimit);
+  return { ...actual, placedAccountMovedAtLimit: placementSpies.placedAccountMovedAtLimit };
+});
+
+vi.mock("./pi-embedded-runner/run/session-last-turn-store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./pi-embedded-runner/run/session-last-turn-store.js")>();
+  return {
+    ...actual,
+    persistSessionLastTurn: async (params: PersistSessionLastTurnParams) => {
+      placementSpies.persistSessionLastTurn(params);
+      return await actual.persistSessionLastTurn(params);
+    },
+  };
+});
+
 const REVOKED_OAUTH_ERROR = "Encountered invalidated oauth token for user, failing request";
 
 let _runEmbeddedPiAgent: typeof import("./pi-embedded-runner/run.js").runEmbeddedPiAgent;
@@ -1499,6 +1529,60 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       expect(typeof usageStats["openai:p1"]?.lastUsed).toBe("number");
       expect(typeof usageStats["openai:p3"]?.lastUsed).toBe("number");
       expect(usageStats["openai:p2"]?.cooldownUntil).toBe(now + 60 * 60 * 1000);
+    });
+  });
+
+  describe("the placed account a run moved off at a limit", () => {
+    // The verdict itself (a usage cooldown on the account it started on) is
+    // place-session-account.test.ts's; here the runner must ask it with what the
+    // run started and served on, and hand its answer to the session's row.
+    beforeEach(() => {
+      placementSpies.placedAccountMovedAtLimit.mockClear();
+      placementSpies.persistSessionLastTurn.mockClear();
+    });
+
+    it("hands the row the placed account it left and the one it served on, when it moved at a limit", async () => {
+      placementSpies.placedAccountMovedAtLimit.mockReturnValueOnce("openai:p1");
+      await runAutoPinnedRotationCase({
+        errorMessage: "rate limit",
+        sessionKey: "agent:test:placed-moved",
+        runId: "run:placed-moved",
+      });
+
+      expect(placementSpies.placedAccountMovedAtLimit).toHaveBeenCalledTimes(1);
+      expect(placementSpies.placedAccountMovedAtLimit.mock.calls[0]?.[0]).toMatchObject({
+        startedOn: "openai:p1",
+        startedOnSource: "auto",
+        servedOn: "openai:p2",
+      });
+      expect(placementSpies.persistSessionLastTurn).toHaveBeenCalledTimes(1);
+      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]).toMatchObject({
+        authProfileId: "openai:p2",
+        accountMovedFrom: "openai:p1",
+      });
+    });
+
+    it("hands the row no account moved from, when the run served on the account it started on", async () => {
+      await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+        await writeAuthStore(agentDir);
+        mockSingleSuccessfulAttempt();
+        await runAutoPinnedOpenAiTurn({
+          agentDir,
+          workspaceDir,
+          sessionKey: "agent:test:placed-kept",
+          runId: "run:placed-kept",
+        });
+      });
+
+      expect(placementSpies.placedAccountMovedAtLimit.mock.calls[0]?.[0]).toMatchObject({
+        startedOn: "openai:p1",
+        startedOnSource: "auto",
+        servedOn: "openai:p1",
+      });
+      expect(placementSpies.persistSessionLastTurn).toHaveBeenCalledTimes(1);
+      const persisted = placementSpies.persistSessionLastTurn.mock.calls[0]?.[0];
+      expect(persisted?.authProfileId).toBe("openai:p1");
+      expect(persisted?.accountMovedFrom).toBeUndefined();
     });
   });
 });

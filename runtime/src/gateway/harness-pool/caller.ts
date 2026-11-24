@@ -18,6 +18,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessOfSeat } from "../../seat-keys/harness-session-seat.js";
 import { readSeatKeyRow } from "../../seat-keys/store.js";
 import type { SeatKeyRow } from "../../seat-keys/types.js";
+import { harnessAccountsOf } from "../../sessions/session-account.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
@@ -36,6 +37,11 @@ export type HarnessCaller = {
   projectId?: string;
   /** The session's row says it is waiting for an account to come back (`acp.waiting`, `acp/harness-wait.ts`). */
   waitingUntil?: number;
+  /**
+   * The account the session's row says its key is on, by lowercased provider (`harnessAccounts`, `session-pin.ts`):
+   * what the pool falls back on when its in-memory sticky has none, after a restart or a key renewal.
+   */
+  accounts?: Record<string, string>;
 };
 
 export type HarnessCallerDeps = {
@@ -73,6 +79,9 @@ export function resolveHarnessCaller(
     }
     const harness = entry?.acp?.agent?.trim().toLowerCase() || seatHarness;
     const waiting = harnessWaitOf(seat.sessionKey, entry?.acp);
+    const accounts = Object.fromEntries(
+      Object.entries(harnessAccountsOf(entry)).map(([provider, pin]) => [provider, pin.profileId]),
+    );
     const position = {
       ...(entry?.arcTeam ? { arcTeam: entry.arcTeam } : {}),
       ...(entry?.role ? { role: entry.role } : {}),
@@ -85,6 +94,7 @@ export function resolveHarnessCaller(
       ...(Object.keys(position).length > 0 ? { position } : {}),
       ...(seat.projectId ? { projectId: seat.projectId } : {}),
       ...(waiting ? { waitingUntil: waiting.until } : {}),
+      ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
     };
   } catch (error) {
     log.warn(`evt=harness-caller-unresolved key=${keyId} error=${String(error)}`);

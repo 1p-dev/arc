@@ -637,3 +637,23 @@ describe("single-pass v2 compaction", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the session the compactor call is made for", () => {
+  it("is handed to the call, so its usage is recorded under that session", async () => {
+    const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async ({ request }) =>
+      carrierResult(summaryForEnvelope(request.userMessage)),
+    );
+    __testing.setRunPlayerOneCompactorCallForTest(run);
+    try {
+      await summarizeInStagesV2({
+        ...baseParams([markedUser("entry-u-0", 0, "ask")]),
+        sessionKey: "agent:main:aa:chat",
+      });
+      await summarizeInStagesV2(baseParams([markedUser("entry-u-1", 1, "ask")]));
+    } finally {
+      __testing.setRunPlayerOneCompactorCallForTest();
+    }
+
+    expect(run.mock.calls.map(([params]) => params.sessionKey)).toEqual(["agent:main:aa:chat", undefined]);
+  });
+});

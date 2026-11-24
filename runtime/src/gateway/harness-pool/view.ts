@@ -25,6 +25,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionAcpWaiting, SessionEntry } from "../../config/sessions/types.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { harnessAccountsOf } from "../../sessions/session-account.js";
 import { readHarnessPoolList } from "./list-store.js";
 import { type HarnessListedAccount, usableListedAccounts } from "./list.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
@@ -180,10 +181,13 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     .map(({ sessionKey, entry, acp }): HarnessPoolSession => {
       const keys = readOr("seat-keys", harness, [], () => deps.seatKeysOf(sessionKey));
       // An account that left the pool is not one the session is on: the pool drops it on the key's next request.
+      const pins = harnessAccountsOf(entry);
       const accounts = pools.flatMap(({ provider, accounts: inPool }) => {
-        const profileId = keys
-          .map((keyId) => stickyAccountOf(keyId, provider))
-          .find((id) => id !== undefined && inPool.some((account) => account.profileId === id));
+        // The key's account in memory, else the one the session's row records (it outlives a restart).
+        const profileId = [
+          ...keys.map((keyId) => stickyAccountOf(keyId, provider)),
+          pins[provider.toLowerCase()]?.profileId,
+        ].find((id) => id !== undefined && inPool.some((account) => account.profileId === id));
         return profileId ? [{ provider, profileId }] : [];
       });
       const waiting = harnessWaitOf(sessionKey, acp);

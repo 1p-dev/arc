@@ -88,6 +88,22 @@ describe("resolving a request's harness from its key", () => {
     expect(caller?.waitingUntil).toBe(99);
   });
 
+  it("carries the account the session's row pins for each provider, which outlives the key", () => {
+    const caller = resolveHarnessCaller(
+      "ak_seat1",
+      deps([seat()], {
+        "agent:main:acp:claude-7": {
+          acp: { agent: "claude" } as never,
+          harnessAccounts: { anthropic: { profileId: "anthropic:d4", at: 5 }, junk: { profileId: "" } as never },
+        },
+      }),
+    );
+    expect(caller?.accounts).toEqual({ anthropic: "anthropic:d4" });
+    expect(resolveHarnessCaller("ak_seat1", deps([seat()], { "agent:main:acp:claude-7": {} }))?.accounts).toBe(
+      undefined,
+    );
+  });
+
   it("resolves nothing for a key that is not a seat key, for a seat that ended, or for no key", () => {
     expect(resolveHarnessCaller("ak_ordinary", deps([seat()], {}))).toBeUndefined();
     expect(resolveHarnessCaller("ak_seat1", deps([seat({ endedAt: 5 })], {}))).toBeUndefined();

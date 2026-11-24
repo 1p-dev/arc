@@ -5,7 +5,8 @@
  * for the harness the request's key names; a seat's key that is not a harness session's reads the routing system's
  * placement for chat. What this module adds is only what a harness needs on top of a chat turn's choice:
  *
- *  - sticky: the key keeps the account it is on while that account is in the pool and usable (`sticky.ts`);
+ *  - sticky: the key keeps the account it is on while that account is in the pool and usable (`sticky.ts`), and the
+ *    session's row records it (`session-pin.ts`), so a restart or a key renewal does not move the session;
  *  - at a limit, the option on the rule for scope `harness:<name>` (`limit-option.ts`): `fallover` walks on to the next
  *    account, `wait` stays on the account, and answers a window its provider stated with that window's reset;
  *  - when no account can serve until one returns, a clean limit answer (`answer.ts`), and the session recorded as
@@ -31,6 +32,7 @@ import { readHarnessOnLimit } from "./limit-option.js";
 import { pluginFamilyReader, readHarnessPoolList } from "./list-store.js";
 import { harnessPoolList, usableListedAccounts } from "./list.js";
 import type { AccountRest } from "./resting.js";
+import { clearSessionAccount, recordSessionAccount } from "./session-pin.js";
 import { firstToReturn, readPoolStanding, type PoolStanding } from "./standing.js";
 import { forgetStickyAccount, rememberStickyAccount, stickyAccountOf } from "./sticky.js";
 import { clearSessionWaiting, recordSessionWaiting } from "./waiting.js";
@@ -141,11 +143,37 @@ export function openHarnessPool(params: {
     const waits = onLimit === "wait";
     // A non-limit refusal takes an account out of this walk. Only its standing says whether it is resting.
     const refusedHere = new Set<string>();
-    let sticky = stickyAccountOf(caller.keyId, provider);
-    // An account that left the pool (the operator parked it, its sign-in is dead, it was removed) does not come back
-    // with time: the key does not stay on it, and a waiting harness does not wait for it.
-    if (sticky && standing()?.accounts.some((account) => account.profileId === sticky) !== true) {
+    // The key's account in memory, else the one the session's row records: a restart and a key renewal lose the
+    // first, never the second (`session-pin.ts`).
+    // `pinned` is what the row says: as the request read it, then as this request last wrote it.
+    let pinned = caller.accounts?.[provider.toLowerCase()];
+    let sticky = stickyAccountOf(caller.keyId, provider) ?? pinned;
+    // The session is on this account: the key keeps it in memory, and the row says so when it changed.
+    const stayOn = (profileId: string) => {
+      rememberStickyAccount(caller.keyId, provider, profileId);
+      if (pinned !== profileId) {
+        pinned = profileId;
+        void recordSessionAccount({ sessionKey: caller.sessionKey, provider, profileId });
+      }
+    };
+    // The session leaves this account: the next request takes the order's first usable one.
+    const leave = (profileId: string) => {
       forgetStickyAccount(caller.keyId, provider);
+      if (pinned === profileId) {
+        pinned = undefined;
+        void clearSessionAccount({ sessionKey: caller.sessionKey, provider, profileId });
+      }
+    };
+    // An account that left the pool (the operator parked it, its sign-in is dead, it was removed) does not come back
+    // with time: the key does not stay on it, and a waiting harness does not wait for it. A standing that cannot be
+    // read says nothing of the kind: this request prefers no account, as before, and the row's record stays.
+    const inPool = sticky ? standing()?.accounts.some((account) => account.profileId === sticky) : undefined;
+    if (sticky && inPool !== true) {
+      if (inPool === false) {
+        leave(sticky);
+      } else {
+        forgetStickyAccount(caller.keyId, provider);
+      }
       sticky = undefined;
     }
     return {
@@ -165,22 +193,22 @@ export function openHarnessPool(params: {
         }
         // The session stays on this account. Resting until a reset its provider stated, its next request is answered
         // without a call; resting on the runtime's inference, or not at all, the provider's own refusal is the answer.
-        rememberStickyAccount(caller.keyId, provider, profileId);
+        stayOn(profileId);
         return rest && isProviderStatedUsageWindowReason(rest.reason)
           ? { answer: limitOf(provider, "account", rest) }
           : {};
       },
       accountRefused: (profileId) => {
         refusedHere.add(profileId);
-        if (stickyAccountOf(caller.keyId, provider) === profileId) {
-          forgetStickyAccount(caller.keyId, provider);
+        if ((stickyAccountOf(caller.keyId, provider) ?? pinned) === profileId) {
+          leave(profileId);
         }
       },
       served: async (profileId) => {
         if (!profileId) {
           return;
         }
-        rememberStickyAccount(caller.keyId, provider, profileId);
+        stayOn(profileId);
         if (caller.waitingUntil !== undefined) {
           await clearSessionWaiting({ sessionKey: caller.sessionKey, until: caller.waitingUntil, cfg });
         }
