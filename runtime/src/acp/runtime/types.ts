@@ -1,5 +1,12 @@
 export type AcpRuntimePromptMode = "prompt" | "steer";
 
+/**
+ * What became of a message steered into a session's running turn (`AcpRuntime.steer`): `injected` joined the turn,
+ * which goes on; `no-turn` found none running, so nothing was taken; `unsupported` is an agent that offers no steering;
+ * `failed` is an agent that refused or broke. Only `injected` consumed the message.
+ */
+export type AcpSteerOutcome = "injected" | "no-turn" | "unsupported" | "failed";
+
 export type AcpRuntimeSessionMode = "persistent" | "oneshot";
 
 export type AcpSessionUpdateTag =
@@ -280,6 +287,15 @@ export interface AcpRuntime {
   deliversSystemPrompt?(input: { agent: string }): boolean;
 
   cancel(input: { handle: AcpRuntimeHandle; reason?: string }): Promise<void>;
+
+  /**
+   * Adds `text` to the session's running turn without cutting it, where the agent offers that. Never starts a turn:
+   * with none running the answer is `no-turn` and the caller prompts as usual.
+   */
+  steer?(input: { handle: AcpRuntimeHandle; text: string }): Promise<AcpSteerOutcome>;
+
+  /** Whether `steer` can reach the session's agent now: an open session whose agent offers steering. */
+  offersSteering?(input: { handle: AcpRuntimeHandle }): boolean;
 
   close(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void>;
 }

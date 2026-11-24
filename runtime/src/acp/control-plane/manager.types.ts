@@ -110,6 +110,17 @@ export type AcpRunTurnInput = {
    * set), not as it was when the turn was queued.
    */
   skipTurn?: () => boolean;
+  /**
+   * When the prompt's message was queued, for a prompt the durable input queue delivers: it cuts only a running turn
+   * that started before then (cancel and send), and waits behind a newer one, which it never cuts. Absent, the prompt
+   * cuts whatever turn runs, as a message sent now does.
+   */
+  queuedAt?: number;
+  /**
+   * Called when a message is steered into this turn as it runs (`AcpSessionManager.steerTurn`), with the user row to
+   * write for it, so the turn's own transcript writer writes it in place, between what the turn wrote before and after.
+   */
+  onSteered?: (row: Record<string, unknown>) => Promise<void> | void;
 };
 
 export type AcpCloseSessionInput = {
@@ -168,6 +179,10 @@ export type ActiveTurnState = {
   cancelPromise?: Promise<void>;
   /** Set when a newer prompt or a cancel aborted this turn (the settled hook reports it), with the newer prompt's sender. */
   cancelState?: { cancelled: boolean; supersededBy?: string };
+  /** When the turn took the session, for a queued prompt that cuts only an older turn (`AcpRunTurnInput.queuedAt`). */
+  startedAt: number;
+  /** The turn's writer for a message steered into it (`AcpRunTurnInput.onSteered`). */
+  onSteered?: (row: Record<string, unknown>) => Promise<void> | void;
 };
 
 export type TurnLatencyStats = {

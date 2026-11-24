@@ -1,0 +1,337 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlayerOneConfig } from "../config/config.js";
+import type { InputProvenance } from "../sessions/input-provenance.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
+import type { TeamChatRunContext } from "../sessions/team-chat.js";
+
+/**
+ * The one door that adds a message to a coding harness's running turn (`harness-steer.ts`): what it refuses before
+ * anything is sent, what the running turn is handed when it does steer, and what a sender is told in advance.
+ */
+
+const hoisted = vi.hoisted(() => {
+  const resolveSession = vi.fn();
+  const hasRunningTurn = vi.fn();
+  const runningTurnOffersSteering = vi.fn();
+  const steerTurn = vi.fn();
+  return {
+    resolveSession,
+    hasRunningTurn,
+    runningTurnOffersSteering,
+    steerTurn,
+    manager: { resolveSession, hasRunningTurn, runningTurnOffersSteering, steerTurn },
+    readTurnOrigin: vi.fn(),
+    readHarnessTurnOrigin: vi.fn(),
+    harnessTurnOutsideRefusal: vi.fn(),
+    advanceTeamChatTurnChain: vi.fn(),
+    readAcpSessionEntry: vi.fn(),
+  };
+});
+
+vi.mock("./control-plane/manager.js", () => ({
+  getAcpSessionManager: () => hoisted.manager,
+}));
+vi.mock("./control-plane/harness-turn-origin.js", () => ({
+  readHarnessTurnOrigin: hoisted.readHarnessTurnOrigin,
+}));
+vi.mock("../agents/turn-origin.js", () => ({
+  readTurnOrigin: hoisted.readTurnOrigin,
+}));
+vi.mock("../agents/harness-permissions/drive.js", () => ({
+  harnessTurnOutsideRefusal: hoisted.harnessTurnOutsideRefusal,
+}));
+vi.mock("../sessions/team-chat-turn-chain.js", () => ({
+  advanceTeamChatTurnChain: hoisted.advanceTeamChatTurnChain,
+}));
+vi.mock("./runtime/session-meta.js", () => ({
+  readAcpSessionEntry: hoisted.readAcpSessionEntry,
+}));
+vi.mock("../agents/current-time.js", () => ({
+  buildAgentRequestTimeContext: () => "Current time: test",
+}));
+vi.mock("../agents/prompt/operator-section.js", () => ({
+  operatorTimeZoneForTurn: () => "UTC",
+}));
+
+const { harnessDeliveryOutlook, steerIntoHarnessTurn } = await import("./harness-steer.js");
+
+const cfg = {} as PlayerOneConfig;
+const HARNESS = "agent:claude:acp:11111111-1111-1111-1111-111111111111";
+const SENDER = "agent:main:subagent:helper";
+const OPERATOR: TurnOrigin = { origin: "operator", passedOn: false };
+
+function readyHarness(): void {
+  hoisted.resolveSession.mockReturnValue({ kind: "ready", sessionKey: HARNESS, meta: { agent: "claude" } });
+  hoisted.hasRunningTurn.mockReturnValue(true);
+  hoisted.runningTurnOffersSteering.mockReturnValue(true);
+  hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: OPERATOR });
+  hoisted.readTurnOrigin.mockReturnValue(OPERATOR);
+  hoisted.harnessTurnOutsideRefusal.mockReturnValue(undefined);
+  hoisted.steerTurn.mockResolvedValue("injected");
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  hoisted.readAcpSessionEntry.mockReturnValue(undefined);
+  readyHarness();
+});
+
+describe("steerIntoHarnessTurn", () => {
+  it("a session that is no ready harness is not-harness", async () => {
+    hoisted.resolveSession.mockReturnValue({ kind: "none", sessionKey: HARNESS });
+    await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "hi" })).resolves.toBe("not-harness");
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("a harness with no running turn is no-turn", async () => {
+    hoisted.hasRunningTurn.mockReturnValue(false);
+    await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "hi" })).resolves.toBe("no-turn");
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("a running turn that offers no steering is unsupported, and nothing is sent to it", async () => {
+    hoisted.runningTurnOffersSteering.mockReturnValue(false);
+    await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "hi" })).resolves.toBe("unsupported");
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("a message of another origin than the running turn's is origin-differs", async () => {
+    hoisted.readTurnOrigin.mockReturnValue({ origin: "contact", passedOn: false });
+    await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "hi" })).resolves.toBe("origin-differs");
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("a message from other scheduled jobs than the running turn's is origin-differs", async () => {
+    hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: { ...OPERATOR, scheduledJobs: ["a"] } });
+    hoisted.readTurnOrigin.mockReturnValue({ ...OPERATOR, scheduledJobs: ["b"] });
+    await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "hi" })).resolves.toBe("origin-differs");
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("the same scheduled jobs in another order count as the same origin", async () => {
+    hoisted.readHarnessTurnOrigin.mockReturnValue({
+      runId: "run-1",
+      origin: { ...OPERATOR, scheduledJobs: ["a", "b"] },
+    });
+    hoisted.readTurnOrigin.mockReturnValue({ ...OPERATOR, scheduledJobs: ["b", "a"] });
+    await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "hi" })).resolves.toBe("injected");
+  });
+
+  it("a message whose own turn would be refused as outside is origin-differs", async () => {
+    hoisted.harnessTurnOutsideRefusal.mockReturnValue("refused: outside");
+    await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "hi" })).resolves.toBe("origin-differs");
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("a running turn nobody recorded (no run id) is origin-differs", async () => {
+    hoisted.readHarnessTurnOrigin.mockReturnValue({ origin: OPERATOR });
+    await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "hi" })).resolves.toBe("origin-differs");
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("an operator message is handed to the running turn as sent, under a time line, with a row carrying its client id", async () => {
+    const result = await steerIntoHarnessTurn({
+      cfg,
+      sessionKey: HARNESS,
+      text: "also check the tests",
+      clientMessageId: "client-1",
+    });
+
+    expect(result).toBe("injected");
+    expect(hoisted.steerTurn).toHaveBeenCalledTimes(1);
+    const call = hoisted.steerTurn.mock.calls[0]?.[0] as {
+      sessionKey: string;
+      text: string;
+      row: Record<string, unknown>;
+    };
+    expect(call.sessionKey).toBe(HARNESS);
+    expect(call.text).toBe("Current time: test\n\nalso check the tests");
+    expect(call.row).toMatchObject({
+      role: "user",
+      content: "also check the tests",
+      clientMessageId: "client-1",
+      idempotencyKey: "client-1",
+    });
+  });
+
+  it("a teammate's message is handed over with its team-chat guidance, its row stamped and its chain advanced", async () => {
+    const provenance: InputProvenance = { kind: "inter_session", sourceSessionKey: SENDER, sourceTool: "teammate" };
+    const chain = { id: "chain-1", hop: 2 };
+    const teamChat: TeamChatRunContext = {
+      record: {
+        threadId: "thread-1",
+        replyId: "reply-1",
+        fromAgentId: "main",
+        fromSessionKey: SENDER,
+        toAgentId: "claude",
+        toSessionKey: HARNESS,
+        deliveryMode: "wake",
+        direction: "incoming",
+        chain,
+      },
+    };
+
+    const result = await steerIntoHarnessTurn({
+      cfg,
+      sessionKey: HARNESS,
+      text: "the build is green",
+      clientMessageId: "delivery-1",
+      inputProvenance: provenance,
+      teamChat,
+    });
+
+    expect(result).toBe("injected");
+    const call = hoisted.steerTurn.mock.calls[0]?.[0] as { text: string; row: Record<string, unknown> };
+    expect(call.text).toContain("the build is green");
+    expect(call.text).toContain(`fromSessionKey=${SENDER}`);
+    expect(call.text).toContain("[How to answer this message]");
+    expect(call.row).toMatchObject({
+      role: "user",
+      content: "the build is green",
+      clientMessageId: "delivery-1",
+      provenance,
+      teamChat: { threadId: "thread-1", direction: "incoming", fromSessionKey: SENDER },
+    });
+    expect(hoisted.advanceTeamChatTurnChain).toHaveBeenCalledWith(HARNESS, chain);
+  });
+
+  it("a steer the harness did not take advances no chain", async () => {
+    hoisted.steerTurn.mockResolvedValue("failed");
+    const provenance: InputProvenance = { kind: "inter_session", sourceSessionKey: SENDER, chain: { id: "c", hop: 1 } };
+    await expect(
+      steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "hi", inputProvenance: provenance }),
+    ).resolves.toBe("failed");
+    expect(hoisted.advanceTeamChatTurnChain).not.toHaveBeenCalled();
+  });
+});
+
+describe("a steered message keeps its own origin and authority, never the running turn's", () => {
+  const fromAgent: InputProvenance = { kind: "inter_session", sourceSessionKey: SENDER, sourceTool: "teammate" };
+  const fromOperator: InputProvenance = { kind: "external_user", sourceChannel: "webchat" };
+  const AGENT_TURN: TurnOrigin = { origin: "api", passedOn: true };
+
+  /** Each message's own origin, read from its own provenance: an agent's is passed on, the operator's is not. */
+  function originsByProvenance(): void {
+    hoisted.readTurnOrigin.mockImplementation((params: { inputProvenance?: InputProvenance }) =>
+      params.inputProvenance?.kind === "inter_session" ? AGENT_TURN : OPERATOR,
+    );
+  }
+
+  it("an agent's message into a turn the operator started is origin-differs, and nothing is sent", async () => {
+    originsByProvenance();
+    hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: OPERATOR });
+
+    await expect(
+      steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "do it", inputProvenance: fromAgent }),
+    ).resolves.toBe("origin-differs");
+    expect(hoisted.readTurnOrigin).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionKey: HARNESS, inputProvenance: fromAgent }),
+    );
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("the operator's message into a turn an agent started is origin-differs, and nothing is sent", async () => {
+    originsByProvenance();
+    hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: AGENT_TURN });
+
+    await expect(
+      steerIntoHarnessTurn({
+        cfg,
+        sessionKey: HARNESS,
+        text: "stop that",
+        inputProvenance: fromOperator,
+        senderIsOwner: true,
+        messageChannel: "webchat",
+      }),
+    ).resolves.toBe("origin-differs");
+    // Judged as its own turn would be: its provenance, owner standing and channel, as a user's message.
+    expect(hoisted.readTurnOrigin).toHaveBeenCalledWith(
+      expect.objectContaining({
+        inputProvenance: fromOperator,
+        senderIsOwner: true,
+        messageChannel: "webchat",
+        trigger: "user",
+      }),
+    );
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("an input whose own turn would be refused as outside is origin-differs, whatever the running turn's origin", async () => {
+    originsByProvenance();
+    hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: AGENT_TURN });
+    hoisted.harnessTurnOutsideRefusal.mockReturnValue("outside turns may not drive this harness");
+
+    await expect(
+      steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "do it", inputProvenance: fromAgent }),
+    ).resolves.toBe("origin-differs");
+    expect(hoisted.harnessTurnOutsideRefusal).toHaveBeenCalledWith(HARNESS, AGENT_TURN);
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("an injected agent's message keeps its inter_session provenance and its own team-chat record", async () => {
+    originsByProvenance();
+    hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: AGENT_TURN });
+    const teamChat: TeamChatRunContext = {
+      record: {
+        threadId: "thread-own",
+        fromAgentId: "main",
+        fromSessionKey: SENDER,
+        toAgentId: "claude",
+        toSessionKey: HARNESS,
+        deliveryMode: "wake",
+        direction: "incoming",
+      },
+    };
+
+    await expect(
+      steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "do it", inputProvenance: fromAgent, teamChat }),
+    ).resolves.toBe("injected");
+    const row = (hoisted.steerTurn.mock.calls[0]?.[0] as { row: Record<string, unknown> }).row;
+    expect(row.provenance).toEqual(fromAgent);
+    expect(row.teamChat).toMatchObject({ threadId: "thread-own", fromSessionKey: SENDER });
+    expect(row).not.toHaveProperty("origin");
+  });
+
+  it("an injected operator's message keeps its external_user provenance and carries no team-chat record", async () => {
+    originsByProvenance();
+    hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: OPERATOR });
+
+    await expect(
+      steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "and the docs", inputProvenance: fromOperator }),
+    ).resolves.toBe("injected");
+    const row = (hoisted.steerTurn.mock.calls[0]?.[0] as { row: Record<string, unknown> }).row;
+    expect(row.provenance).toEqual(fromOperator);
+    expect(row).not.toHaveProperty("teamChat");
+    expect(row).not.toHaveProperty("origin");
+  });
+});
+
+describe("harnessDeliveryOutlook", () => {
+  const outlook = () => harnessDeliveryOutlook({ cfg, sessionKey: HARNESS });
+
+  it("a running turn that can take the message joins it", () => {
+    expect(outlook()).toBe("joins-turn");
+  });
+
+  it("a running turn without steering means a turn of its own", () => {
+    hoisted.runningTurnOffersSteering.mockReturnValue(false);
+    expect(outlook()).toBe("own-turn");
+  });
+
+  it("a running turn of another origin means a turn of its own", () => {
+    hoisted.readTurnOrigin.mockReturnValue({ origin: "contact", passedOn: false });
+    expect(outlook()).toBe("own-turn");
+  });
+
+  it("an idle harness or no harness says nothing", () => {
+    hoisted.hasRunningTurn.mockReturnValue(false);
+    expect(outlook()).toBeUndefined();
+    hoisted.resolveSession.mockReturnValue({ kind: "none", sessionKey: HARNESS });
+    expect(outlook()).toBeUndefined();
+  });
+
+  it("only reads the gate: nothing is sent", () => {
+    outlook();
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+});

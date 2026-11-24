@@ -10,11 +10,7 @@
 import { withHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "../acp/harness-heartbeat.js";
-import {
-  buildHarnessManagerInputText,
-  inputFromHarnessManager,
-  teamChatFromHarnessManager,
-} from "../acp/harness-manager.js";
+import { buildHarnessInputText } from "../acp/harness-input-text.js";
 import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/harness-system-notice.js";
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
@@ -122,7 +118,6 @@ import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
 import { isSkillsSnapshotStale, resolveAgentSkillsSnapshotForRun } from "../agents/skills/session-snapshot-policy.js";
 import { normalizeSpawnedRunMetadata } from "../agents/spawned-context.js";
-import { harnessTeammateTool } from "../agents/team-chat/reply-tool.js";
 import { resolveAgentTimeoutMs } from "../agents/timeout.js";
 import { readTurnOrigin } from "../agents/turn-origin.js";
 import { ensureAgentWorkspace } from "../agents/workspace.js";
@@ -209,12 +204,7 @@ import {
   holdTeamChatTurnChain,
   takeQueuedTeamChatChain,
 } from "../sessions/team-chat-turn-chain.js";
-import {
-  buildTeamChatInboundSystemContext,
-  buildTeamChatModelText,
-  type TeamChatRecord,
-  type TeamChatReplyTool,
-} from "../sessions/team-chat.js";
+import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/message-channel.js";
@@ -473,22 +463,6 @@ function harnessTurnCut(params: { supersededBy?: string; signal?: AbortSignal })
   return signal?.aborted && isOperatorStopAbortReason(readAbortReason(signal.reason))
     ? { by: "operator", why: "stop" }
     : undefined;
-}
-
-/**
- * A teammate's message as a harness reads it: the message with its sender and metadata, then the reply route and
- * rules an embedded agent reads in its hidden guidance entry (`buildTeamChatInboundSystemContext`), in the same words.
- * A harness keeps no Arc entries of its own, so they ride the prompt. Nothing is sent back for it: it answers with the
- * tool named here, or not at all.
- */
-function buildHarnessTeamChatPrompt(
-  body: string,
-  record: TeamChatRecord,
-  options: { fromManager?: string; replyTool: TeamChatReplyTool },
-): string {
-  const text = buildTeamChatModelText(body, record, { fromManager: options.fromManager });
-  const guidance = buildTeamChatInboundSystemContext(record, options.replyTool);
-  return guidance ? `${text}\n\n[How to answer this message] ${guidance}` : text;
 }
 
 function runAgentAttempt(params: {
@@ -1512,22 +1486,18 @@ async function agentCommandInternalAdmitted(
           throw new Error(scheduledRefusal);
         }
 
-        // A message from the session that started this harness is tagged as
-        // its manager's, its start's directive included, so the harness acts
-        // on it (`acp/harness-manager.ts`); anyone else's keeps the teammate tag.
-        const managerOutsideTeamChat = opts.teamChat
-          ? undefined
-          : inputFromHarnessManager({ entry: sessionEntry, provenance: opts.inputProvenance });
+        // A teammate's message with its reply route, the manager's tagged as
+        // its manager's, anyone else's as sent: the one builder a steered
+        // message uses too (`acp/harness-input-text.ts`).
         const acpPrompt = systemEntries
           ? buildHarnessSystemNoticeText(systemEntries)
-          : opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)
-            ? buildHarnessTeamChatPrompt(body, opts.teamChat.record, {
-                fromManager: teamChatFromHarnessManager({ entry: sessionEntry, record: opts.teamChat.record }),
-                replyTool: harnessTeammateTool(sessionAgentId),
-              })
-            : managerOutsideTeamChat
-              ? buildHarnessManagerInputText(body, managerOutsideTeamChat)
-              : body;
+          : buildHarnessInputText({
+              body,
+              sessionEntry,
+              sessionAgentId,
+              ...(opts.teamChat ? { teamChat: opts.teamChat } : {}),
+              ...(opts.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
+            });
         const timedPrompt = buildAgentTurnPromptWithTimeContext({
           requestSystemContext,
           prompt: acpPrompt,
@@ -1567,6 +1537,10 @@ async function agentCommandInternalAdmitted(
               requestId: runId,
               signal: opts.abortSignal,
               ...(sentBy ? { sentBy } : {}),
+              // A queued message cuts only a turn older than itself (`AcpRunTurnInput.queuedAt`).
+              ...(opts.queuedAt !== undefined ? { queuedAt: opts.queuedAt } : {}),
+              // A message steered into this turn is written by this turn's writer, in place.
+              onSteered: (row) => turnTranscript.writeSteered(row),
               skipTurn,
               onEvent: (event) => {
                 if (event.type === "done") {

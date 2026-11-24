@@ -31,6 +31,7 @@ import type {
   AcpRuntimeHandle,
   AcpRuntimeStatus,
   AcpRuntimeTurnInput,
+  AcpSteerOutcome,
 } from "../runtime/types.js";
 import { classifyAgentCommand, describeAdapterFetchFailure } from "./adapter-source.js";
 import { ArcMcpRelaySockets } from "./arc-mcp-relay-socket.js";
@@ -45,12 +46,23 @@ import { HarnessConnectionPool } from "./pool.js";
 import { removeRemoteHarnessAgentHomes } from "./remote-agent-homes.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { findConfigOption, sessionEfforts, sessionModels } from "./session-state.js";
+import { adapterOffersSteering, HARNESS_STEER_METHOD, readSteerOutcome, steerRequestParams } from "./steering.js";
 import { LocalProcessTransport } from "./transport-local.js";
 import type { AcpTransport } from "./transport.js";
 import { describeHarnessFailure, isHarnessControlRejection } from "./turn-failure.js";
 import { runHarnessTurn } from "./turn.js";
 
 const log = createSubsystemLogger("harness-client");
+
+/** How long a steer waits for a turn the manager holds to send its prompt (opening a session can take seconds). */
+const STEER_TURN_START_WAIT_MS = 10_000;
+
+async function waitForTurnStart(session: HarnessLiveSession, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!session.inTurn && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
 
 export const ARC_ACP_BACKEND_ID = "arc";
 
@@ -68,6 +80,8 @@ export type ArcHarnessRuntimeDeps = {
   relayDeps?: ArcMcpRelayDeps;
   sharedProcessCwd?: () => string;
   cancelGraceMs?: number;
+  /** How long a steer waits for a turn the manager holds to send its prompt (`STEER_TURN_START_WAIT_MS`). */
+  steerTurnStartWaitMs?: number;
   idleMs?: number;
   /** How a paired computer is reached (the gateway's node registry); none reaches no computer. */
   computer?: HarnessComputerDeps;
@@ -412,6 +426,39 @@ export class ArcHarnessRuntime implements AcpRuntime {
 
   async cancel(input: { handle: AcpRuntimeHandle; reason?: string }): Promise<void> {
     await this.sessions.get(input.handle.sessionKey)?.notify("session/cancel");
+  }
+
+  offersSteering(input: { handle: AcpRuntimeHandle }): boolean {
+    const connection = this.sessions.get(input.handle.sessionKey)?.connection;
+    return Boolean(connection?.alive && adapterOffersSteering(connection.initialize));
+  }
+
+  /** Adds `text` to the session's running turn over `_session/steering`, where its adapter offers it (`steering.ts`). */
+  async steer(input: { handle: AcpRuntimeHandle; text: string }): Promise<AcpSteerOutcome> {
+    const session = this.sessions.get(input.handle.sessionKey);
+    // The manager asks only while it holds a running turn, which it registers before the session has opened and sent
+    // its prompt: a steer in that window waits for the prompt to go rather than finding no turn, which would send the
+    // message as a prompt that cuts the turn just starting.
+    if (session && !session.inTurn) {
+      await waitForTurnStart(session, this.deps.steerTurnStartWaitMs ?? STEER_TURN_START_WAIT_MS);
+    }
+    if (!session?.inTurn) {
+      return "no-turn";
+    }
+    if (!this.offersSteering(input)) {
+      return "unsupported";
+    }
+    try {
+      return readSteerOutcome(await session.request(HARNESS_STEER_METHOD, steerRequestParams(input.text)));
+    } catch (error) {
+      // The code only: an adapter's error may quote the message, and message content never reaches a log.
+      const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+      log.warn(
+        `evt=harness-steer-failed session=${input.handle.sessionKey} harness=${session.plan.definition.id} ` +
+          `code=${typeof code === "number" || typeof code === "string" ? code : "none"}`,
+      );
+      return "failed";
+    }
   }
 
   async close(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void> {

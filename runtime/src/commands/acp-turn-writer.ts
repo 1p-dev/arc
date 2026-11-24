@@ -237,6 +237,52 @@ export function createAcpTurnTranscriptWriter(
       writer.onEvent(event);
     },
     /**
+     * A message steered into the turn as it runs (`AcpRunTurnInput.onSteered`): written after what the turn wrote so
+     * far, then announced, so the chat shows it in place at once. It is its own message, not the turn's: it goes
+     * through a guard of its own, so it keeps only the provenance, client id and team-chat record it carries and is
+     * never stamped with the turn's. Another session's words are masked as the turn's own message is.
+     */
+    async writeSteered(row: Record<string, unknown>): Promise<void> {
+      writeSystemRows();
+      writer.endMessage();
+      const file = opened?.sessionFile;
+      if (!file || writeFailed) {
+        await chain;
+        // The harness has the message: only the chat's line for it is lost.
+        log.warn(`ACP transcript steered row not written for ${params.sessionKey}: the transcript is not open`);
+        return;
+      }
+      chain = chain
+        .then(async () => {
+          await refreshSecretValues();
+          const provenance = row.provenance as { kind?: unknown } | undefined;
+          const masked =
+            provenance?.kind === "inter_session" && typeof row.content === "string"
+              ? { ...row, content: scrubHarnessText(row.content, secretValues) }
+              : row;
+          refuseTranscriptLink(file);
+          const own = guardSessionManager(SessionManager.open(file), {
+            agentId: params.sessionAgentId,
+            sessionKey: params.sessionKey,
+            allowSyntheticToolResults: false,
+          });
+          await new GuardedTranscriptAppender(file, own, {
+            agentId: params.sessionAgentId,
+            sessionKey: params.sessionKey,
+            allowSyntheticToolResults: false,
+          }).append(masked);
+          wroteAny = true;
+        })
+        // Not `fail`: a steered row that cannot be written costs the chat that line, never the turn's own rows.
+        .catch((error: unknown) => {
+          log.warn(
+            `ACP transcript steered write failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+      await chain;
+      announceExternalTurnTranscript(file, params.sessionKey);
+    },
+    /**
      * The turn gave the session back: write what is left, and wait for every
      * row. A system turn that failed before the harness said anything leaves
      * its rows unwritten, so the queue delivers it again rather than finding

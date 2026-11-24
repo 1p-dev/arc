@@ -20,6 +20,9 @@ const echoNewError = process.argv.includes("--echo-new-error");
 const legacyModels = process.argv.includes("--legacy-models");
 // As Copilot CLI on a Copilot Free sign-in does: no model to choose at all, in either form.
 const noModels = process.argv.includes("--no-models");
+// As claude-agent-acp and codex-acp do: steering offered on the `initialize` answer (`_meta.steering.supported`), and
+// `_session/steering` served: `injected` while a prompt runs, `promptRequired` with none (the opt-in Arc sends).
+const steering = process.argv.includes("--steering");
 // The variables of its own environment it reports with each request (`--report-env A,B`): what a test checks reached it.
 const reportEnv = process.argv.includes("--report-env")
   ? (process.argv[process.argv.indexOf("--report-env") + 1] ?? "").split(",").filter(Boolean)
@@ -89,6 +92,8 @@ function openSession(sessionId, params) {
     mcpServers: params.mcpServers ?? [],
     model: "default",
     cancel: undefined,
+    steer: undefined,
+    running: false,
     children: [],
   });
 }
@@ -286,6 +291,25 @@ async function prompt(id, params) {
     });
     update("s-forged", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "sessionId=s-forged" } });
   }
+  if (text.includes("#steerable")) {
+    // A turn that runs until a message is steered into it, then says what it got and ends as usual.
+    update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
+    const steered = await new Promise((resolve) => {
+      session.steer = resolve;
+      session.cancel = () => resolve(undefined);
+    });
+    session.steer = undefined;
+    if (steered === undefined) {
+      send({ id, result: { stopReason: "cancelled" } });
+      return;
+    }
+    update(params.sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: `steered: ${steered}` },
+    });
+    send({ id, result: { stopReason: "end_turn" } });
+    return;
+  }
   if (text.includes("#hang")) {
     update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
     await new Promise((resolve) => {
@@ -313,6 +337,7 @@ function handle(message) {
         result: {
           protocolVersion: 1,
           agentInfo: { name: "fake-acp-agent", version: "1.0.0" },
+          ...(steering ? { _meta: { steering: { supported: true } } } : {}),
           agentCapabilities: {
             loadSession: true,
             promptCapabilities: { image: true },
@@ -407,10 +432,33 @@ function handle(message) {
       send({ id, result: { configOptions: configOptions(session?.model ?? "default") } });
       return;
     }
-    case "session/prompt":
+    case "session/prompt": {
       fs.appendFileSync(promptedPath, `${params.sessionId}\n`);
-      void prompt(id, params);
+      const session = sessions.get(params.sessionId);
+      if (session) {
+        session.running = true;
+      }
+      void prompt(id, params).finally(() => {
+        if (session) {
+          session.running = false;
+        }
+      });
       return;
+    }
+    case "_session/steering": {
+      if (!steering) {
+        send({ id, error: { code: -32601, message: "Method not found" } });
+        return;
+      }
+      const session = sessions.get(params.sessionId);
+      if (!session?.running) {
+        send({ id, result: { outcome: "promptRequired" } });
+        return;
+      }
+      send({ id, result: { outcome: "injected" } });
+      session.steer?.(params.prompt?.find((block) => block.type === "text")?.text ?? "");
+      return;
+    }
     case "session/cancel":
       sessions.get(params.sessionId)?.cancel?.();
       return;

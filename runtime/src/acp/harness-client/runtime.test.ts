@@ -79,6 +79,8 @@ function makeRuntime(definitions: Record<string, HarnessDefinition>, cancelGrace
     // Arc's MCP door is the gateway's own; a bridged session here asks for no catalogue of it.
     relayDeps: { catalogue: async () => undefined },
     cancelGraceMs,
+    // A steer waits this long for a turn to send its prompt; short, so a steer with no turn answers quickly.
+    steerTurnStartWaitMs: 1_000,
     idleMs: 50,
   });
 }
@@ -1013,5 +1015,99 @@ describe("a harness's own subagents as sessions", () => {
     });
     await turn(gemini, "hello");
     expect(logged("initialize").at(-1)?.params.clientCapabilities).not.toHaveProperty("subagents");
+  });
+});
+
+// 24 Nov 2026: a message for a harness whose turn runs is steered into that turn (`_session/steering`, `steering.ts`)
+// rather than cancelling it and sending again.
+describe("steering a message into a running turn", () => {
+  async function untilPrompted(count: number): Promise<void> {
+    for (let tries = 0; logged("session/prompt").length < count; tries++) {
+      if (tries > 200) {
+        throw new Error("the prompt never reached the adapter");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+
+  it("is injected into a running turn of an adapter that offers it, and the turn goes on to end as usual, not cancelled", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--steering") });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:steer",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    expect(runtime.offersSteering({ handle })).toBe(true);
+    const running = turn(handle, "#steerable");
+    await untilPrompted(1);
+
+    expect(await runtime.steer({ handle, text: "also this" })).toBe("injected");
+
+    const events = await running;
+    expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", text: "steered: also this" }));
+    expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(logged("session/cancel")).toEqual([]);
+    expect(logged("_session/steering").map((entry) => entry.params)).toEqual([
+      {
+        sessionId: handle.backendSessionId,
+        prompt: [{ type: "text", text: "also this" }],
+        _meta: { steering: { idleBehavior: "promptRequired" } },
+      },
+    ]);
+    expect(logged("session/prompt")).toHaveLength(1);
+  });
+
+  it("waits for a turn that is still opening to send its prompt, then joins it rather than finding no turn", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--steering") });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:steer-opening",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    // No wait for the prompt: the steer arrives while the turn is still being sent.
+    const running = turn(handle, "#steerable");
+    const steered = runtime.steer({ handle, text: "early" });
+
+    expect(await steered).toBe("injected");
+    const events = await running;
+    expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", text: "steered: early" }));
+    expect(logged("session/cancel")).toEqual([]);
+  });
+
+  it("finds no turn when none runs, and sends the adapter nothing", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--steering") });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:steer-idle",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    await turn(handle, "hello");
+
+    expect(await runtime.steer({ handle, text: "late" })).toBe("no-turn");
+    expect(logged("_session/steering")).toEqual([]);
+    expect(logged("session/prompt")).toHaveLength(1);
+  });
+
+  it("is unsupported by an adapter that does not offer it, which is sent nothing", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:steer-none",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    expect(runtime.offersSteering({ handle })).toBe(false);
+    const stop = new AbortController();
+    const running = turn(handle, "#hang", stop.signal);
+    await untilPrompted(1);
+
+    expect(await runtime.steer({ handle, text: "also this" })).toBe("unsupported");
+    expect(logged("_session/steering")).toEqual([]);
+
+    stop.abort();
+    expect((await running).at(-1)).toEqual({ type: "done", stopReason: "cancelled" });
   });
 });

@@ -373,6 +373,15 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
         sink.append(userMessage);
       }
     },
+    /**
+     * End the turn's message so far, as a call ends it, for a message steered into the running turn
+     * (`AcpSessionManager.steerTurn`): the steered message is written next, between what the harness said before it
+     * and after it.
+     */
+    endMessage(): void {
+      flushSegment();
+      wholeTurn.markBoundary();
+    },
     onEvent(event: AcpRuntimeEvent): void {
       if (event.type === "text_delta") {
         onTextEvent(event);

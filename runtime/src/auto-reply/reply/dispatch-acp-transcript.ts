@@ -20,6 +20,8 @@ export function openDispatchTranscript(params: {
   /** Keys the turn's user message; `chat.send` writes the message under the same one, so it is written once. */
   runId: string;
   userText: string;
+  /** The page's id for the message (`chat.send`'s idempotency key), stamped on its row: the page's delivery proof. */
+  clientMessageId?: string;
   inputProvenance?: InputProvenance;
   turnModel: () => Promise<{ provider: string; model: string } | undefined>;
 }) {
@@ -38,6 +40,7 @@ export function openDispatchTranscript(params: {
     sessionAgentId: resolveAgentIdFromSessionKey(params.sessionKey),
     sessionCwd: resolveAcpSessionCwd(entry.acp) ?? "",
     userText: params.userText,
+    ...(params.clientMessageId ? { clientMessageId: params.clientMessageId } : {}),
     ...(params.inputProvenance ? { inputProvenance: params.inputProvenance } : {}),
     turnModel: params.turnModel,
   });
