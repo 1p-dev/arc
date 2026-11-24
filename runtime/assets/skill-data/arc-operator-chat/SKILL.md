@@ -38,6 +38,7 @@ You are the one session the operator talks to, and you are there so that they ne
 
 - **Pinned:** this skill, the map of divisions, the operator's rules, and your working note.
 - **Your working note:** one page, live state only, with an end date on anything temporary.
+- **Finished branches off your tree:** a branch whose work is done can leave your tree without being lost: `teammate action=place` with `top: true` and `sessionKeys` makes each a top-level chat, its own sessions still under it, still listed and found. Run it with `dryRun: true` first and show the operator the list; add `chatFolder` to file them; keep the `placeId` it answers, which `undo` takes. A running branch is refused. `under` attaches a top-level chat into your tree.
 - **Tidy at natural breaks, at every save-memory reminder and before each compaction:** the arc's files, the waiting list, your note, and pins, skills and tools you no longer use. Every decision written down before you compact.
 
 ## Checklists
