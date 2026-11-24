@@ -127,25 +127,24 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
         const wantY = cy * zoom + sizer.offsetTop + room.current.top - toY;
         viewport.scrollLeft = wantX;
         viewport.scrollTop = wantY;
-        const shortX = wantX - viewport.scrollLeft;
-        const shortY = wantY - viewport.scrollTop;
-        const lacksX = Math.abs(shortX) > SCROLL_TOLERANCE_PX;
-        const lacksY = Math.abs(shortY) > SCROLL_TOLERANCE_PX;
-        if (!lacksX && !lacksY) break;
+        const lacksX = Math.abs(wantX - viewport.scrollLeft) > SCROLL_TOLERANCE_PX;
+        const lacksY = Math.abs(wantY - viewport.scrollTop) > SCROLL_TOLERANCE_PX;
+        if ((!lacksX && !lacksY) || pass === MAX_PLACE_PASSES - 1) break;
         // First place the axis from its start, since a picture smaller than the box is centred by auto margins and
-        // that centre is not where the room is measured from; if it still falls short, add the room it falls short by:
-        // before the picture for a scroll below 0 (it moves the picture on, so the scroll becomes 0), after it for a
-        // scroll past the end (it lengthens the content).
+        // that centre is not where the room is measured from. If it still falls short, add room: before the picture for
+        // a scroll below 0 (it moves the picture on, so the scroll becomes 0), after it for a scroll past the end, by
+        // what the content lacks to reach it. That is measured from where the content ends, not from the scroll the
+        // browser allowed: a picture smaller than the box has no scroll range, and the allowed scroll says nothing then.
         const grown = { ...room.current };
         if (lacksX) {
           if (!placed.current.x) placed.current = { ...placed.current, x: true };
-          else if (shortX < 0) grown.left -= shortX;
-          else grown.right += shortX;
+          else if (wantX < 0) grown.left -= wantX;
+          else grown.right += Math.max(0, wantX - (sizer.offsetLeft + sizer.offsetWidth - viewport.clientWidth));
         }
         if (lacksY) {
           if (!placed.current.y) placed.current = { ...placed.current, y: true };
-          else if (shortY < 0) grown.top -= shortY;
-          else grown.bottom += shortY;
+          else if (wantY < 0) grown.top -= wantY;
+          else grown.bottom += Math.max(0, wantY - (sizer.offsetTop + sizer.offsetHeight - viewport.clientHeight));
         }
         room.current = grown;
       }
