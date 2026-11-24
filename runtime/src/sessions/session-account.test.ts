@@ -102,6 +102,14 @@ describe("the harness pin on the row", () => {
         } as never,
       }),
     ).toEqual({ anthropic: { profileId: "anthropic:d4", at: 5 } });
+    expect(
+      harnessAccountsOf({
+        harnessAccounts: {
+          anthropic: { profileId: "d1", at: 5, conversation: "c-a" },
+          openai: { profileId: "c1", at: 6, conversation: 42 },
+        } as never,
+      }),
+    ).toEqual({ anthropic: { profileId: "d1", at: 5, conversation: "c-a" }, openai: { profileId: "c1", at: 6 } });
     expect(harnessAccountsOf({ harnessAccounts: [] as never })).toEqual({});
     expect(harnessAccountsOf(undefined)).toEqual({});
   });

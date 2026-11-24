@@ -99,6 +99,17 @@ describe("resolving a request's harness from its key", () => {
       }),
     );
     expect(caller?.accounts).toEqual({ anthropic: "anthropic:d4" });
+    expect(caller?.accountConversations).toBeUndefined();
+    const withConversation = resolveHarnessCaller(
+      "ak_seat1",
+      deps([seat()], {
+        "agent:main:acp:claude-7": {
+          acp: { agent: "claude" } as never,
+          harnessAccounts: { anthropic: { profileId: "anthropic:d4", at: 5, conversation: "c-a" } },
+        },
+      }),
+    );
+    expect(withConversation?.accountConversations).toEqual({ anthropic: "c-a" });
     expect(resolveHarnessCaller("ak_seat1", deps([seat()], { "agent:main:acp:claude-7": {} }))?.accounts).toBe(
       undefined,
     );

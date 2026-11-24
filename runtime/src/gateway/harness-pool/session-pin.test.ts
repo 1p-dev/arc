@@ -51,6 +51,35 @@ describe("the harness pool's account on the session row", () => {
     });
   });
 
+  it("records the harness conversation a pin was made for, and writes again when the conversation changes", async () => {
+    await recordSessionAccount({
+      sessionKey: "k",
+      provider: "anthropic",
+      profileId: "d1",
+      conversation: "c-a",
+      now: 5,
+    });
+    expect(store.entry?.harnessAccounts).toEqual({ anthropic: { profileId: "d1", at: 5, conversation: "c-a" } });
+    // The same account and conversation: nothing to write.
+    await recordSessionAccount({
+      sessionKey: "k",
+      provider: "anthropic",
+      profileId: "d1",
+      conversation: "c-a",
+      now: 9,
+    });
+    expect(store.entry?.harnessAccounts?.anthropic?.at).toBe(5);
+    // The same account for another conversation of the key: the row says which.
+    await recordSessionAccount({
+      sessionKey: "k",
+      provider: "anthropic",
+      profileId: "d1",
+      conversation: "c-b",
+      now: 9,
+    });
+    expect(store.entry?.harnessAccounts).toEqual({ anthropic: { profileId: "d1", at: 9, conversation: "c-b" } });
+  });
+
   it("clears only the account it was asked to clear", async () => {
     store.entry = {
       ...store.entry,
