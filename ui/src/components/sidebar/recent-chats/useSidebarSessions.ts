@@ -220,7 +220,7 @@ export function useSidebarSessions(
           ? ((pinnedRes.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [])
           : []) as SessionIndexListRow[];
         const visible = (rows: SessionIndexListRow[]) =>
-          rows.filter((r) => rowVisible(r.sessionKey, r.agentId));
+          rows.filter((r) => rowVisible(r.sessionKey, r.agentId, r.chatKind));
         const refreshedHead = visible(recentRows).map(rowToSidebarSession);
         const nextPinned = pinnedRows
           .filter((r) => isSidebarAgentVisible(r.sessionKey, r.agentId))
@@ -262,7 +262,7 @@ export function useSidebarSessions(
                       folderResultKey(page),
                       {
                         sessions: (page.sessions ?? [])
-                          .filter((row) => rowVisible(row.sessionKey, row.agentId))
+                          .filter((row) => rowVisible(row.sessionKey, row.agentId, row.chatKind))
                           .map(rowToSidebarSession),
                         nextCursor: page.nextCursor ?? null,
                       },
@@ -353,7 +353,7 @@ export function useSidebarSessions(
       if (!response.ok || !response.payload) throw new Error("folder page unavailable");
       const payload = response.payload as SidebarChatPagePayload;
       const added = (payload.sessions ?? [])
-        .filter((row) => rowVisible(row.sessionKey, row.agentId))
+        .filter((row) => rowVisible(row.sessionKey, row.agentId, row.chatKind))
         .map(rowToSidebarSession);
       const current = sessionsRef.current;
       const known = new Set(current.map((row) => row.key));

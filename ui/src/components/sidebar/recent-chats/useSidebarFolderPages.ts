@@ -158,7 +158,7 @@ export function useSidebarFolderPages({
       }
       const payload = response.payload as SidebarChatPagePayload;
       const added = (payload.sessions ?? [])
-        .filter((row) => sidebarRowVisibility(sidebarChatsListFilter(filter).kinds)(row.sessionKey, row.agentId))
+        .filter((row) => sidebarRowVisibility(sidebarChatsListFilter(filter).kinds)(row.sessionKey, row.agentId, row.chatKind))
         .map(rowToSidebarSession);
       const previousRows = append ? (pagesRef.current[folderId]?.sessions ?? []) : [];
       const known = new Set(previousRows.map((row) => row.key));

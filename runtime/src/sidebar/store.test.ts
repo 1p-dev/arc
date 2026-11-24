@@ -274,6 +274,12 @@ describe("sidebar chat pages", () => {
     chat("agent:main:subagent:a2a-visible", 4, { unread: 3 });
     chat("agent:main:aa:read", 3);
     chat("agent:main:aa:unread", 2, { unread: 4 });
+    // A `:subagent:` key hides only below a lead, so the hidden helper has one.
+    sessionIndexSetLineage("agent:main:subagent:hidden", {
+      leadKey: "agent:main:aa:read",
+      rootKey: "agent:main:aa:read",
+      depth: 1,
+    });
 
     const page = listSidebarChats({
       projectId: PROJECT_ID,
@@ -315,6 +321,40 @@ describe("sidebar chat pages", () => {
     expect(page.sessions.map((row) => row.sessionKey)).toEqual([
       "agent:passthrough:aa:operator-chat",
       "agent:main:aa:ordinary",
+    ]);
+  });
+
+  // Operator ruling, 24 Nov 2026: a detached helper keeps its `:subagent:` key
+  // but is re-rooted as a top-level chat (no lead, depth 0). The All view hides
+  // a `:subagent:` row only while it sits below a lead; the infrastructure
+  // fragments still hide by key alone, lineage or not.
+  it("hides a :subagent: key only below a lead, so a detached top-level helper shows in All", () => {
+    const lead = "agent:main:aa:lead";
+    const helper = "agent:main:subagent:5a1d0f9e-below-lead";
+    const detached = "agent:main:subagent:0c3b7d2a-detached";
+    const cron = "agent:main:cron:nightly:run:2026-11-24";
+    const flow = "agent:main:flowdown:run-1";
+    chat(lead, 9);
+    chat(helper, 8);
+    chat(detached, 7);
+    chat(cron, 6);
+    chat(flow, 5);
+    sessionIndexSetLineage(helper, { leadKey: lead, rootKey: lead, depth: 1 });
+    sessionIndexSetLineage(detached, { leadKey: null, rootKey: detached, depth: 0 });
+    // Lineage on an infrastructure row must not lift its key hide.
+    sessionIndexSetLineage(cron, { leadKey: null, rootKey: cron, depth: 0 });
+
+    const page = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      excludeAgentIds: [],
+      excludeSessionKeyContains: [":subagent:", ":flowdown:", ":cron:", "agent:passthrough:"],
+      allowSessionKeyContains: [":subagent:a2a-", ":subagent:job-", "agent:passthrough:aa:"],
+    });
+
+    expect(page.sessions.map((row) => [row.sessionKey, row.chatKind])).toEqual([
+      [lead, "chat"],
+      [detached, "chat"],
     ]);
   });
 
