@@ -44,6 +44,14 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
   }),
 }));
 
+// whoami answers with usage only for the session's own account (sessions/session-account.ts, #200): the test
+// session's row names `mocks.sessionAccount` as its chosen account, or none when it is unset.
+vi.mock("../../sessions/session-files.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/session-files.js")>()),
+  loadSessionMeta: async () =>
+    mocks.sessionAccount ? { authProfileOverride: mocks.sessionAccount, authProfileOverrideSource: "user" } : {},
+}));
+
 vi.mock("../auth-profiles/account-identity.js", () => ({ backfillAccountProfiles: async () => undefined }));
 
 vi.mock("./model-routing-status.js", async (importOriginal) => ({

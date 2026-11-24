@@ -44,6 +44,13 @@ vi.mock("../auth-profiles/store.js", async (importOriginal) => ({
   loadAuthProfileStoreForRuntime: () => ({ version: 1, profiles: {}, usageStats: {} }),
 }));
 
+// whoami answers with usage only for the session's own account (sessions/session-account.ts, #200): give the
+// test session one, so the cold-coordinator case reaches the "Not read yet" path rather than the guess path.
+vi.mock("../../sessions/session-files.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/session-files.js")>()),
+  loadSessionMeta: async () => ({ authProfileOverride: "openai-codex:sam", authProfileOverrideSource: "user" }),
+}));
+
 vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../auth-profiles/onboard-status.js")>()),
   checkOnboardStatus: () => ({
