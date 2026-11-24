@@ -4645,6 +4645,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 turnTransport: compactionCacheCallTurnTransport,
                 signal: runAbortController.signal,
                 runId: params.runId,
+                sessionKey: params.sessionKey,
                 setCallInFlight: (inFlight) => {
                   compactionCacheCallInFlight = inFlight;
                 },

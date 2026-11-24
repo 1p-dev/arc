@@ -230,3 +230,59 @@ describe("the stored record", () => {
     await expect(persistSessionLastTurn({ run: run(), sessionIdUsed: "s-1", reply }, failing)).resolves.toBeUndefined();
   });
 });
+
+describe("the account a session moved to", () => {
+  const moved = { ...reply };
+
+  it("becomes the session's account when a turn moved off its placed account at a limit", async () => {
+    const target = store(row({ authProfileOverride: "anthropic:d2", authProfileOverrideSource: "auto" }));
+
+    await persistSessionLastTurn(
+      {
+        run: run(),
+        sessionIdUsed: "s-1",
+        reply: moved,
+        authProfileId: "anthropic:d4",
+        accountMovedFrom: "anthropic:d2",
+      },
+      target,
+    );
+
+    // So the next turn starts on d4, and does not go back to d2 when d2 clears.
+    expect(target.row()).toMatchObject({ authProfileOverride: "anthropic:d4", authProfileOverrideSource: "auto" });
+  });
+
+  it("never replaces an account the user named, which recovers when its limit clears", async () => {
+    const target = store(row({ authProfileOverride: "anthropic:d2", authProfileOverrideSource: "user" }));
+
+    await persistSessionLastTurn(
+      {
+        run: run(),
+        sessionIdUsed: "s-1",
+        reply: moved,
+        authProfileId: "anthropic:d4",
+        accountMovedFrom: "anthropic:d2",
+      },
+      target,
+    );
+
+    expect(target.row()).toMatchObject({ authProfileOverride: "anthropic:d2", authProfileOverrideSource: "user" });
+  });
+
+  it("leaves a row whose account changed during the turn", async () => {
+    const target = store(row({ authProfileOverride: "anthropic:d1", authProfileOverrideSource: "auto" }));
+
+    await persistSessionLastTurn(
+      {
+        run: run(),
+        sessionIdUsed: "s-1",
+        reply: moved,
+        authProfileId: "anthropic:d4",
+        accountMovedFrom: "anthropic:d2",
+      },
+      target,
+    );
+
+    expect(target.row()?.authProfileOverride).toBe("anthropic:d1");
+  });
+});

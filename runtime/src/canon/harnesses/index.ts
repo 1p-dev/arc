@@ -35,6 +35,7 @@ export type {
   HarnessNoticeKind,
   HarnessProcess,
   HarnessReach,
+  HarnessSessionIdSource,
   HarnessSettingDelivery,
 } from "./types.js";
 
