@@ -18,7 +18,7 @@ export type AppRefusedParam = "any" | readonly (string | boolean)[];
 
 /**
  * How the method answers the refusal, kept as each method answered it before the table: in the payload, the way
- * `chat.appendMessage` and `memory_accounts.*` answer every refusal, or as a request error.
+ * `chat.appendMessage` answers every refusal, or as a request error.
  */
 export type AppRefusalAnswer = { in: "payload"; code: string; message: string } | { in: "error"; message: string };
 
@@ -59,16 +59,6 @@ export const APP_REFUSED_PARAMS: Readonly<Record<string, AppParamRule>> = {
   "panels.open": {
     refused: { kind: ["app"] },
     answer: { in: "error", message: "an app does not open an app; the person opens it, or their agent" },
-  },
-  // Making an account's memories automatic can bill, and `confirm` is the page's yes to that: the person's own (the
-  // design review of 21 Nov 2026). An app may still move an account to when-picked.
-  "memory_accounts.set_place": {
-    refused: { confirm: [true], place: ["automatic"] },
-    answer: {
-      in: "payload",
-      code: "operator_only",
-      message: "Only the operator makes a memory account automatic or confirms it, on the Accounts page.",
-    },
   },
 };
 

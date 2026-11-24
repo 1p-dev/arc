@@ -11,7 +11,10 @@
  *   layer 1. Layer 3's full-access permission is read there and nowhere else: it will turn on the owner's turns, admin
  *   and the approvals and pairing groups together. `APP_ACT_METHODS` names the methods that start agent work, which
  *   layer 3's access levels gate; in layer 1 every app holds act.
- * - `method-fence.ts`: the methods an app is refused whatever its scopes, and its credential live on every call.
+ * - `allowed-methods.ts`: the methods an app may call, and how the project fence places each. Every other method is
+ *   refused at the gate (the PR 195 review, P1).
+ * - `method-fence.ts`: the gate on that list, the methods an app is refused whatever its scopes, and its credential
+ *   live on every call.
  * - `param-rules.ts`: the parameters an app is refused on a method it may call, as a table (`APP_REFUSED_PARAMS`).
  * - `event-fence.ts`: the broadcast events an app hears.
  * - `project-fence.ts`: project scope (decision D-eb4868af24c2, 23 Nov 2026). The sessions, projects and jobs an
@@ -58,6 +61,7 @@
  */
 
 export { APP_ACT_METHODS, APP_CREDENTIAL_SCOPES, appActsAsOwner } from "./access.js";
+export { APP_ALLOWED_METHODS, type AppMethodPlacement } from "./allowed-methods.js";
 export { appHearsEvent } from "./event-fence.js";
 export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
 export {

@@ -4,15 +4,22 @@
  * (`scopeProjectId`), and the gate asks `appProjectScope` once per app request, after the parameter table
  * (`handleGatewayRequest`); the broadcaster asks `appHearsPayload` once per event an app would hear.
  *
+ * - Only the methods on `APP_ALLOWED_METHODS` reach here (`method-fence.ts`), and the table says how each is placed:
+ *   a method that acts on a chat must name one in a parameter its handler reads, one that reads across chats or jobs
+ *   is pinned to the app's project, and a job is named. A request the fence cannot place is refused, never left to a
+ *   handler's default.
  * - A session the request names, under any of the names below, must be filed in the app's project. A key is looked
  *   up as sent and as the session store reads it (folded, a bare alias given its agent), and both must be in the
  *   project. A key with no row maps to the Default Project, so a new key is the Default Project's, and a crafted
- *   spelling of another project's key is refused whichever project the app is in.
+ *   spelling of another project's key is refused whichever project the app is in. A session id names a chat by no
+ *   key, so it is refused on every method.
  * - A project the request names (`projectId`, `project`) must be the app's own id, exactly: never a name, never
  *   `all`, never null.
- * - The reads that cover every project when they name none are pinned to the app's own (`APP_PROJECT_PINS`): the
- *   gate hands the handler the parameters with the project put in, so leaving it out reads only the app's project.
- * - `agent` names its session: an agent id alone resolves the agent's main session, wherever it is filed.
+ * - The reads that cover every project when they name none are pinned to the app's own (`APP_PROJECT_PINS`, from
+ *   the table): the gate hands the handler the parameters with the project put in, so leaving it out reads only the
+ *   app's project.
+ * - `agent` names its session (`sessionKey`): an agent id alone resolves the agent's main session, wherever it is
+ *   filed.
  * - A job a `job.*` call names (`jobId`) must be linked to the app's project.
  * - An event whose payload names a session (`sessionKey`) reaches the app only for a session in its project.
  *
@@ -23,6 +30,7 @@
 import { ErrorCodes, errorShape } from "../../gateway/protocol/schema/error-codes.js";
 import type { ErrorShape } from "../../gateway/protocol/schema/types.js";
 import type { AppConnectionMark } from "../app-credential.js";
+import { APP_ALLOWED_METHODS } from "./allowed-methods.js";
 import { appConnectionOf, type AppMarkedClient } from "./identity.js";
 
 export const APP_OUTSIDE_PROJECT_CODE = "app_outside_project";
@@ -43,6 +51,8 @@ export type AppProjectScope = { ok: true; params?: Record<string, unknown> } | {
 /** Parameters that name a session on every method. */
 const SESSION_KEY_PARAMS: readonly string[] = [
   "sessionKey",
+  // `key` is the other spelling of `sessionKey` on most handlers (`session-key-param.ts`), whatever the family.
+  "key",
   "rootKey",
   "sourceSessionKey",
   "targetSessionKey",
@@ -55,34 +65,28 @@ const SESSION_KEY_PARAMS: readonly string[] = [
   "toSessionKey",
 ];
 
-/** Lists of session keys on every method (`session_index.archiveMany`, `session_index.counts`). */
-const SESSION_KEY_LIST_PARAMS: readonly string[] = ["sessionKeys"];
+/** Lists of session keys on every method (`session_index.archiveMany`, `session_index.counts`, `sessions.*`). */
+const SESSION_KEY_LIST_PARAMS: readonly string[] = ["sessionKeys", "keys"];
 
-/**
- * Names that are a session key only in one family. `session_index.*` and `trash.*` take `key` as an alias of
- * `sessionKey` (`gateway/server-methods/session-key-param.ts`), and `trash.move` names chats in `items[]` too.
- */
+/** Names that are a session key only in one family: `sessions.*` names its parent, and `trash.move` names chats in `items[]`. */
 const SESSION_KEY_FAMILIES: ReadonlyArray<{
   prefix: string;
   names: readonly string[];
   lists: readonly string[];
   items: readonly string[];
 }> = [
-  { prefix: "sessions.", names: ["key", "spawnedBy"], lists: ["keys"], items: [] },
-  { prefix: "session_index.", names: ["key"], lists: [], items: [] },
-  { prefix: "trash.", names: ["key"], lists: [], items: ["items"] },
+  { prefix: "sessions.", names: ["spawnedBy"], lists: [], items: [] },
+  { prefix: "trash.", names: [], lists: [], items: ["items"] },
 ];
 
 const PROJECT_PARAMS: readonly string[] = ["projectId", "project"];
 
-/** Reads that cover every project when they name none, and the parameter that names one. */
-export const APP_PROJECT_PINS: Readonly<Record<string, "project" | "projectId">> = {
-  "journal.query": "project",
-  "session_index.list": "projectId",
-  "job.list": "projectId",
-  // Not a read, but a chat an app starts is filed in the app's project rather than the Default Project.
-  "sessions.create": "projectId",
-};
+/** Reads that cover every project when they name none, and the parameter that names one: the table's `pinned`. */
+export const APP_PROJECT_PINS: Readonly<Record<string, "project" | "projectId">> = Object.fromEntries(
+  Object.entries(APP_ALLOWED_METHODS).flatMap(([method, placed]) =>
+    typeof placed === "object" && "pinned" in placed ? [[method, placed.pinned] as const] : [],
+  ),
+);
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
@@ -128,8 +132,15 @@ function refusalOf(
   app: AppConnectionMark,
   lookup: AppProjectLookup,
 ): AppProjectScope | null {
-  if (method === "agent" && !isText(sent.sessionKey)) {
-    return outside("agent names the session it sends to (sessionKey); an agent id alone reaches its main session");
+  if (sent.sessionId !== undefined) {
+    return outside("a session id names a chat by no key; name it by key");
+  }
+  const placed = Object.hasOwn(APP_ALLOWED_METHODS, method) ? APP_ALLOWED_METHODS[method] : undefined;
+  if (placed && typeof placed === "object" && "chat" in placed && !placed.chat.some((name) => isText(sent[name]))) {
+    return outside(`${method} names the chat it acts on (${placed.chat.join(" or ")}); with none, a default would pick one`);
+  }
+  if (placed === "job" && !isText(sent.jobId)) {
+    return outside(`${method} names the job it acts on (jobId)`);
   }
   for (const name of PROJECT_PARAMS) {
     if (sent[name] !== undefined && sent[name] !== app.scopeProjectId) {

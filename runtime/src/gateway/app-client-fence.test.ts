@@ -63,10 +63,26 @@ async function call(method: string, client: GatewayClient, params?: Record<strin
 }
 
 describe("an Arc app's connection at the method gate", () => {
-  it("reaches read and write methods as the person: no allow-list", async () => {
+  it("reaches the methods on its allow-list, naming a chat of its project", async () => {
     const { client } = appClient();
-    for (const method of ["arc.tree", "arc.waiting", "chat.history", "chat.send", "sessions.send", "apps.list"]) {
-      expect(await call(method, client), method).toMatchObject({ ok: true, reached: true });
+    const chat = "agent:main:main";
+    for (const [method, params] of [
+      ["arc.tree", { sessionKey: chat }],
+      ["arc.waiting", { sessionKey: chat }],
+      ["chat.history", { sessionKey: chat }],
+      ["chat.send", { sessionKey: chat }],
+      ["sessions.send", { key: chat }],
+    ] as const) {
+      expect(await call(method, client, { ...params }), method).toMatchObject({ ok: true, reached: true });
+    }
+  });
+
+  it("is refused every other method, apps.list included: an app has no allow-list to stretch", async () => {
+    const { client } = appClient();
+    for (const method of ["apps.list", "sessions.list", "job.clear", "project.link", "memory_accounts.set_place"]) {
+      const result = await call(method, client, {});
+      expect(result.reached, method).toBe(false);
+      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
     }
   });
 
@@ -156,7 +172,7 @@ describe("an Arc app's connection at the method gate", () => {
     expect((await call("someplugin.anything", operator)).reached).toBe(true);
   });
 
-  it("is closed by scope from everything admin: permissions, exec approvals, keys, secrets, config", async () => {
+  it("is refused everything admin, whatever its scopes: permissions, exec approvals, keys, secrets, config", async () => {
     const { client } = appClient();
     for (const method of [
       "permission.request.resolve",
@@ -173,7 +189,7 @@ describe("an Arc app's connection at the method gate", () => {
     ]) {
       const result = await call(method, client);
       expect(result.reached, method).toBe(false);
-      expect(result.error?.message, method).toBe("missing scope: operator.admin");
+      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
     }
   });
 
@@ -213,10 +229,9 @@ describe("an Arc app's parameters at the gate", () => {
     "chat.appendMessage": { payload: { error: APP_METHOD_REFUSED_CODE } },
     agent: { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
     "panels.open": { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
-    "memory_accounts.set_place": { payload: { error: "operator_only" } },
   };
 
-  it("lists the agent's words, a turn's system prompt and session overrides, where a turn runs, an app opening an app, and a memory account's billing yes", () => {
+  it("lists the agent's words, a turn's system prompt and session overrides, where a turn runs, and an app opening an app", () => {
     const listed = Object.fromEntries(
       Object.entries(APP_REFUSED_PARAMS).map(([method, rule]) => [method, rule.refused]),
     );
@@ -224,7 +239,6 @@ describe("an Arc app's parameters at the gate", () => {
       "chat.appendMessage": { role: ["assistant"], extraSystemPrompt: "any", sessionOverrides: "any" },
       agent: { extraSystemPrompt: "any", sessionOverrides: "any", sessionId: "any", to: "any" },
       "panels.open": { kind: ["app"] },
-      "memory_accounts.set_place": { confirm: [true], place: ["automatic"] },
     });
   });
 
@@ -253,9 +267,8 @@ describe("an Arc app's parameters at the gate", () => {
       }
     }
     for (const [method, params] of [
-      ["chat.appendMessage", { role: "user", message: "hi" }],
+      ["chat.appendMessage", { role: "user", message: "hi", sessionKey: "agent:main:main" }],
       ["agent", { message: "hi", sessionKey: "agent:main:main" }],
-      ["memory_accounts.set_place", { id: "acct-1", place: "when-picked", confirm: false }],
     ] as const) {
       expect((await call(method, client, { ...params })).reached, method).toBe(true);
     }
