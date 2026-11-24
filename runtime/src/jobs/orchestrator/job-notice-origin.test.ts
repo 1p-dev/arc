@@ -102,7 +102,11 @@ const sites: Array<[string, () => Promise<RunParams>]> = [
       await bubbleAttentionToCaller(
         (await getJob(JOB_ID))!,
         run,
-        { headline: "The coordinator could not be resumed.", reason: "Resume budget exhausted.", recommendedActions: [] },
+        {
+          headline: "The coordinator could not be resumed.",
+          reason: "Resume budget exhausted.",
+          recommendedActions: [],
+        },
         log,
       );
       expect(run).toHaveBeenCalledTimes(1);

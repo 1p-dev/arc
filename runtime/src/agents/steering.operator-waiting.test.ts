@@ -87,7 +87,12 @@ function steer(
     // (#208: a steer with no inside stamp is outside, and queues as a turn of its own).
     inputProvenance:
       source === "inter_session"
-        ? { kind: "inter_session", sourceSessionKey: teammate.fromSessionKey, sourceTool: "teammate", origin: "operator" }
+        ? {
+            kind: "inter_session",
+            sourceSessionKey: teammate.fromSessionKey,
+            sourceTool: "teammate",
+            origin: "operator",
+          }
         : { kind: "external_user", origin: "operator" },
     onRejected: (reason) => refused.push(reason),
     ...(opts.nextRun ? { nextRun: { sessionKey: SESSION_KEY, onArmed: opts.onArmed } } : {}),

@@ -177,9 +177,9 @@ describe("a coding harness's own session", () => {
       resolveOperatorDeviceDenial({ sessionKey: HARNESS, origin: { passedOn: true }, harnessOwnAsk: true }),
     ).toBeDefined();
     // The flag lifts only the harness-session refusal: another session asking with it is judged as before.
-    expect(
-      resolveOperatorDeviceDenial({ sessionKey: HOSTED, origin: OPERATOR, harnessOwnAsk: true }),
-    ).toBe("hosted-chat");
+    expect(resolveOperatorDeviceDenial({ sessionKey: HOSTED, origin: OPERATOR, harnessOwnAsk: true })).toBe(
+      "hosted-chat",
+    );
   });
 });
 

@@ -59,11 +59,11 @@ import { type TurnOrigin, turnIsInside } from "../../../sessions/message-origin.
 
 // The origin half of the inside rule; its owner is the origin module.
 export { turnIsInside };
+import { isAcpSessionKey } from "../../../sessions/session-key-utils.js";
 import { resolveAgentLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 import { noticeOriginFor, readRunTurnOrigin } from "../../turn-origin.js";
 import type { AnyAgentTool } from "../common.js";
 import { PlatformRefusalError } from "../tool-refusal.js";
-import { isAcpSessionKey } from "../../../sessions/session-key-utils.js";
 import {
   chatIsHosted,
   defaultInsideRuleDeps,
