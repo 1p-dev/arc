@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "../agents/pi-embedded-runner/lanes.js";
+import { TURN_LIMIT_MODES } from "../config/turn-limit-mode.js";
 import { applyGatewayLaneConcurrency } from "../gateway/server-lanes.js";
 import { enqueueCommandInLane, resetAllLanes, setCommandLaneConcurrency } from "./command-queue.js";
 import { CommandLane } from "./lanes.js";
@@ -223,7 +224,7 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
 });
 
 describe("the isolation lanes keep their widths under both modes", () => {
-  it.each(["global", "lanes"] as const)(
+  it.each(TURN_LIMIT_MODES)(
     "under %s: cron 1, engram 8, a2a-open 4, nested 1, a chat's own lane 1",
     async (turnLimitMode) => {
       applyGatewayLaneConcurrency({ agents: { defaults: { turnLimitMode, maxConcurrentTurns: 64 } } });

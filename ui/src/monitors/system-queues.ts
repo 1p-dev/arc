@@ -1,3 +1,5 @@
+import type { TurnLimitMode } from "@/lib/turn-limit";
+
 // ---------------------------------------------------------------------------
 // Types (mirror the runtime wire shapes -- the UI redeclares, no shared
 // package). Canonical sources: runtime/src/infra/window-sampler.ts
@@ -104,7 +106,7 @@ export interface LoopBlock {
  * turns waiting, the operator's own among them, since those go first.
  */
 export interface TurnsStatus {
-  mode: "global" | "lanes";
+  mode: TurnLimitMode;
   /** Null when no limit binds (lanes mode with none set). */
   limit: number | null;
   /** Slots kept for operator messages under the one limit. Optional for older runtimes. */

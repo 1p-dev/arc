@@ -4,6 +4,7 @@ import type {
   CompactionSummarySetting,
   CompactionTriggerSetting,
 } from "./compaction-settings.js";
+import type { TurnLimitMode } from "./turn-limit-mode.js";
 import type { AgentModelConfig, AgentSandboxConfig } from "./types.agents-shared.js";
 import type {
   BlockStreamingChunkConfig,
@@ -313,7 +314,7 @@ export type AgentDefaultsConfig = {
    * lane widths bind and turns queue first in, first out. The off switch for
    * the one limit, by config alone; hot-reloads.
    */
-  turnLimitMode?: "global" | "lanes";
+  turnLimitMode?: TurnLimitMode;
   /** Sub-agent defaults (spawned via sessions_spawn). */
   subagents?: {
     /** Max concurrent sub-agent runs (global lane: "subagent"). Default: 15. */

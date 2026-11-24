@@ -1,4 +1,5 @@
 import { A2A_OPEN_DEFAULT_LANE_WIDTH } from "../a2a/open/types.js";
+import { DEFAULT_TURN_LIMIT_MODE, type TurnLimitMode } from "./turn-limit-mode.js";
 import {
   TURN_BUDGET_MIN,
   TURN_BUDGET_PER_CORE,
@@ -106,10 +107,6 @@ export function resolveMaxConcurrentTurns(
 // messages first in that queue and in each chat's lane comes with operator
 // recognition, separately (#224b). `turnLimitMode: "lanes"`
 // puts the older behaviour back by config alone.
-
-export type TurnLimitMode = "global" | "lanes";
-
-export const DEFAULT_TURN_LIMIT_MODE: TurnLimitMode = "global";
 
 /**
  * Width of `main` and `subagent` under the one limit: wide enough never to

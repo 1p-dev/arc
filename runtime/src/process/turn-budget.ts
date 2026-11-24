@@ -1,3 +1,4 @@
+import type { TurnLimitMode } from "../config/turn-limit-mode.js";
 import { queueEnqueued, queueFinished, queueStarted } from "../infra/queue-metrics.js";
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -85,7 +86,7 @@ export interface TurnWaiterInfo {
 
 export interface TurnBudgetSnapshot {
   /** "global": the budget is the one limit and operator messages go first; "lanes": the older budget. */
-  mode: "global" | "lanes";
+  mode: TurnLimitMode;
   /** Null: no budget — static lane widths are the only bound. */
   budget: number | null;
   /** Slots kept free for interactive turns while background work queues. */
@@ -108,7 +109,7 @@ type Waiter = {
 const TURN_BUDGET_STATE_KEY = Symbol.for("player-one.turnBudgetState");
 
 const state = resolveGlobalSingleton(TURN_BUDGET_STATE_KEY, () => ({
-  mode: "lanes" as "global" | "lanes",
+  mode: "lanes" as TurnLimitMode,
   operatorFirst: false,
   reservedOperator: 0,
   executingOperator: 0,
@@ -239,7 +240,7 @@ export function configureTurnBudget(opts: {
   reservedInteractive?: number;
   /** Slots only operator messages may take (the one limit); 0 under "lanes". */
   reservedOperator?: number;
-  mode?: "global" | "lanes";
+  mode?: TurnLimitMode;
   operatorFirst?: boolean;
 }): void {
   const budget =
@@ -460,7 +461,7 @@ export function getTurnBudgetSnapshot(): TurnBudgetSnapshot {
 
 /** How full the one limit is, for `system.queues.status` and the resource status tool: counts only, no keys. */
 export type TurnLimitSummary = {
-  mode: "global" | "lanes";
+  mode: TurnLimitMode;
   limit: number | null;
   reservedInteractive: number;
   reservedOperator: number;

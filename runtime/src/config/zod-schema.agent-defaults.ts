@@ -5,6 +5,7 @@ import {
   COMPACTION_SUMMARY_TOKENS_RANGE,
   COMPACTION_TRIGGER_PERCENT_RANGE,
 } from "./compaction-settings.js";
+import { TURN_LIMIT_MODES } from "./turn-limit-mode.js";
 import { SentrySchema, AgentSandboxSchema, AgentModelSchema } from "./zod-schema.agent-runtime.js";
 import {
   BlockStreamingChunkSchema,
@@ -173,7 +174,7 @@ export const AgentDefaultsSchema = z
         'The one limit on turns running at once, of every kind (chat, manager, worker, cron, engram). Written once at first start from the machine\'s memory and cores, then kept as set. Under turnLimitMode "lanes", unset means derived from the CPU limit (8 per core, floor 4).',
       ),
     turnLimitMode: z
-      .enum(["global", "lanes"])
+      .enum(TURN_LIMIT_MODES)
       .optional()
       .describe(
         '"global" (default): maxConcurrentTurns is the one limit, the main and subagent lane widths no longer bind, and every turn waits in one queue. "lanes": the older per-lane widths bind, first in, first out.',
