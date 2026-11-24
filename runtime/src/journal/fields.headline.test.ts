@@ -178,7 +178,11 @@ describe("a headline or option label that draws differently from what it says", 
   });
 
   it("keeps what names keep: a joiner in an emoji, a region's flag, a directional mark", () => {
-    const kept = ["Family 👨\u200D👩\u200D👧 trip", "Go 🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}", "שלום\u200F ok"];
+    const kept = [
+      "Family 👨\u200D👩\u200D👧 trip",
+      "Go 🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}",
+      "שלום\u200F ok",
+    ];
     for (const text of kept) {
       expect(write({ headline: text }), text).toMatchObject({ ok: true, value: { headline: text } });
       expect(waiting({ options: [text, "Close"] }), text).toMatchObject({ ok: true });
