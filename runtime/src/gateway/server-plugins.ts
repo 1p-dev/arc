@@ -605,6 +605,8 @@ function createGatewaySubagentRuntime(options?: {
     runAuthority?: "owner";
     modelOverrideAuthorized?: true;
     ownerTurnAuthorized?: true;
+    /** When the row was queued: a harness turn it starts cuts only an older turn (`AcpRunTurnInput.queuedAt`). */
+    queuedAt?: number;
   };
 }): PluginRuntime["subagent"] {
   const getSessionMessages: PluginRuntime["subagent"]["getSessionMessages"] = async (params) => {
@@ -821,6 +823,7 @@ function createGatewaySubagentRuntime(options?: {
           ...(params.lane && { lane: params.lane }),
           ...(params.idempotencyKey && { idempotencyKey: params.idempotencyKey }),
           ...(params.clientMessageId && { clientMessageId: params.clientMessageId }),
+          ...(options?.sessionInputRow?.queuedAt !== undefined && { queuedAt: options.sessionInputRow.queuedAt }),
           ...(params.routing && { routing: params.routing }),
           ...(params.inputSystemEntry && { inputSystemEntry: params.inputSystemEntry }),
           ...(params.inputSystemEntries && { inputSystemEntries: params.inputSystemEntries }),
@@ -902,11 +905,13 @@ export async function runGatewaySubagentFromSessionInput(
   runAuthority?: "owner",
   modelOverrideAuthorized?: true,
   ownerTurnAuthorized?: true,
+  queuedAt?: number,
 ): Promise<SubagentRunResult> {
   const sessionInputRow = {
     ...(runAuthority ? { runAuthority } : {}),
     ...(modelOverrideAuthorized ? { modelOverrideAuthorized: true as const } : {}),
     ...(ownerTurnAuthorized ? { ownerTurnAuthorized: true as const } : {}),
+    ...(queuedAt !== undefined ? { queuedAt } : {}),
   };
   return await createGatewaySubagentRuntime({ sessionInputRow }).run(params);
 }

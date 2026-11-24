@@ -519,6 +519,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       inputSystemEntries?: InputSystemEntry[];
       suppressAssistantDisplay?: boolean;
       clientMessageId?: string;
+      queuedAt?: number;
       idempotencyKey: string;
       timeout?: number;
       bestEffortDeliver?: boolean;
@@ -1881,6 +1882,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         inputSystemEntries: request.inputSystemEntries,
         suppressAssistantDisplay: request.suppressAssistantDisplay,
         clientMessageId,
+        ...(request.queuedAt !== undefined ? { queuedAt: request.queuedAt } : {}),
         inputProvenance,
         engramAdmission,
         teamChat: teamChat

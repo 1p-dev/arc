@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { steerIntoHarnessTurn } from "../acp/harness-steer.js";
 import { clearSessionQueues } from "../auto-reply/reply/queue.js";
 import {
   describeRunStatus,
@@ -1377,7 +1378,8 @@ export async function steerControlledSubagentRun(params: {
       runId: string;
       sessionKey: string;
       sessionId?: string;
-      mode: "restart";
+      /** `restart`: the run was cut and started again on the message; `joined`: a harness took it into its running turn. */
+      mode: "restart" | "joined";
       label: string;
       text: string;
     }
@@ -1432,6 +1434,26 @@ export async function steerControlledSubagentRun(params: {
       };
     }
     steerRateLimit.set(rateKey, now);
+  }
+
+  // A coding harness takes the message into its running turn, never cut (`acp/harness-steer.ts`): what the turn was
+  // doing goes on, its subagents and running commands included. One that cannot is restarted on it, as before.
+  const joined = await steerIntoHarnessTurn({
+    cfg: params.cfg,
+    sessionKey: params.entry.childSessionKey,
+    text: params.message,
+    clientMessageId: `steer:${crypto.randomUUID()}`,
+    inputProvenance: controllerInputProvenance(params.controller),
+  });
+  if (joined === "injected") {
+    return {
+      status: "accepted",
+      runId: params.entry.runId,
+      sessionKey: params.entry.childSessionKey,
+      mode: "joined",
+      label: resolveSubagentLabel(params.entry),
+      text: `steered ${resolveSubagentLabel(params.entry)}: the message joined its running turn.`,
+    };
   }
 
   markSubagentRunForSteerRestart(params.entry.runId);

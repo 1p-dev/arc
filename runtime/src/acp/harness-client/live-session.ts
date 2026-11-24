@@ -277,6 +277,11 @@ export class HarnessLiveSession {
     return this.opened?.connection;
   }
 
+  /** Whether one of Arc's turns runs on it now: its sink is set from the turn's prompt to its end (`turn.ts`). */
+  get inTurn(): boolean {
+    return this.sink !== undefined;
+  }
+
   get sessionState(): HarnessSessionState {
     return this.state;
   }
