@@ -53,13 +53,14 @@ function tallyOf(
  * The footer is drawn by the last reply with something to read; a turn with none has its last reply draw it alone.
  * A reply with nothing to read is folded into the footer, unless it is the reply being produced now: its progress line
  * is what the operator watches. A message between agents draws as its card once the turn is open, and a closed turn
- * holds them behind its tally.
+ * holds them behind its tally: a chip beside the footer, or, where the turn has no footer to hold one, a line before
+ * its first message.
  */
 export function drawTurn(
   draft: readonly DraftPiece[],
   authorId: string,
   ownAgentId: string | null | undefined,
-  open: boolean,
+  { open, namesNeeded }: { open: boolean; namesNeeded: boolean },
 ): { block: TurnBlock; plans: Map<string, RowPlan> } {
   const id = draft[0].row.id;
   const pieces = draft.map(pieceOf);
@@ -69,6 +70,14 @@ export function drawTurn(
   const footer: TurnFooter | null = bearer ? sumTurnFooter(replies, bearer.id) : null;
   const team = tallyOf(id, draft, ownAgentId, open);
   const merged = replies.length > 1;
+  // The chip stands beside the footer's row, which has no footer to stand beside while the reply is only starting (its
+  // progress line is all there is, `AssistantMessage`'s `starting` branch): the line in the flow stands for the
+  // messages until it has words, and the chip, then, with its footer.
+  const starting = bearer !== undefined && bearer.isRunning === true && kindOf(bearer.id) === "steps";
+  const chipRowId = bearer && !starting ? bearer.id : undefined;
+  // The chat's own agent is plain; a failed attempt is its too.
+  const plain = authorId === `agent:${ownAgentId ?? ""}` || authorId.startsWith("failed:");
+  const showName = namesNeeded || !plain;
 
   const plans = new Map<string, RowPlan>();
   for (const { row, cls } of draft) {
@@ -77,13 +86,19 @@ export function drawTurn(
       const bears = row.id === bearer?.id;
       const footerKind = bears ? (merged ? "turn" : "own") : "none";
       const drawn = kindOf(row.id) === "body" || bears || row.isRunning === true;
-      plan = { draw: drawn ? "row" : "none", footer: footerKind, ...(bears && merged && footer ? { turn: footer } : {}) };
+      plan = {
+        draw: drawn ? "row" : "none",
+        footer: footerKind,
+        ...(bears && merged && footer ? { turn: footer } : {}),
+        ...(row.id === chipRowId && team ? { chip: team } : {}),
+        ...(showName ? {} : { showName: false as const }),
+      };
     } else {
       // A message between agents, or a row drawn as nothing, sits behind the tally while the turn is closed.
-      plan = { draw: team && !open ? "none" : "row", footer: "none" };
+      plan = { draw: team && !open ? "none" : "row", footer: "none", ...(team && open ? { reveal: true as const } : {}) };
+      if (team && !chipRowId && row.id === team.lineRowId) plan = { ...plan, line: team };
     }
-    if (team && row.id === team.lineRowId) plan = { ...plan, line: team };
     plans.set(row.id, plan);
   }
-  return { block: { kind: "turn", id, authorId, pieces, footer, team }, plans };
+  return { block: { kind: "turn", id, authorId, showName, pieces, footer, team }, plans };
 }

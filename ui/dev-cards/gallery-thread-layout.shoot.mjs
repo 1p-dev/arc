@@ -7,8 +7,10 @@
  * It writes `<label>-<mode>-<theme>-<view>.png` for compact and hide, the theme(s) in `THEMES` (default `light`), a
  * desktop page (1280 wide) and a phone (390 wide), and, per shot, counts what the thread drew: the footers, the rows
  * with a footer and nothing else (`data-reply-steps-only`) and the team-chat lines or markers, so what the pictures show
- * can be read as numbers. `SHOTS=mode:theme:view,...` takes only some; `OPEN=1` also opens the team-chat line first
- * (`-open` shots). The browser is Playwright's own Chromium (`npx playwright install chromium`).
+ * can be read as numbers, and, for the chip, its box, its footer's box and the height of the message with and without it
+ * (it is out of the flow, so they are the same). `SHOTS=mode:theme:view,...` takes only some; `OPEN=1` also opens the
+ * team-chat chip first (`-open` shots); `THREAD=solo` shoots the chat with nobody but the operator and the agent (no
+ * chip: `WAIT=[data-message-id]` waits for a message instead); the names left out are counted as `names`. The browser is Playwright's own Chromium (`npx playwright install chromium`).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -38,7 +40,7 @@ async function shoot(mode, theme, view, open) {
   page.on("console", (message) => {
     if (message.type() === "error") result.consoleErrors.push(message.text().slice(0, 300));
   });
-  const query = new URLSearchParams({ mode, theme, ...Object.fromEntries(extra) });
+  const query = new URLSearchParams({ mode, theme, ...(process.env.THREAD ? { thread: process.env.THREAD } : {}), ...Object.fromEntries(extra) });
   for (let attempt = 0; attempt < 30; attempt += 1) {
     try {
       await page.goto(`${base}/dev-cards/gallery-thread-layout.html?${query}`, { waitUntil: "load", timeout: 60_000 });
@@ -48,7 +50,7 @@ async function shoot(mode, theme, view, open) {
       await sleep(2000);
     }
   }
-  await page.waitForSelector("[data-team-chat-run]", { timeout: 60_000 });
+  await page.waitForSelector(process.env.WAIT ?? "[data-team-chat-run]", { timeout: 60_000 });
   await sleep(900);
   if (open) {
     await page.locator("[data-team-chat-run]").first().click();
@@ -61,7 +63,23 @@ async function shoot(mode, theme, view, open) {
     teamChatLines: document.querySelectorAll("[data-team-chat-run]").length,
     lineLabels: [...document.querySelectorAll("[data-team-chat-run]")].map((el) => el.getAttribute("aria-label")),
     footerTexts: [...document.querySelectorAll("[data-progress-slot]")].map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim()),
+    // The names over messages: the operator's and the agent's. Each is a link or a bold line of text.
+    names: [...document.querySelectorAll("button[title^='Open '][title$=\"'s page\"], .text-xs.font-semibold")].map((el) => (el.textContent ?? "").trim()).filter(Boolean),
   }));
+  const rect = (r) => (r ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } : null);
+  const box = async (selector) => rect(await page.locator(selector).first().boundingBox().catch(() => null));
+  result.counts[key].chip = await box("[data-team-chat-chip]");
+  result.counts[key].footer = await box("[data-progress-slot]");
+  result.counts[key].heights = await page.evaluate(() => {
+    const slot = document.querySelector("[data-team-chat-chip-slot]");
+    const host = slot?.closest("[data-progress-slot]")?.parentElement;
+    if (!slot || !host) return null;
+    const withChip = host.getBoundingClientRect().height;
+    slot.style.display = "none";
+    const without = host.getBoundingClientRect().height;
+    slot.style.display = "";
+    return { withChip, without };
+  });
   await page.screenshot({ path: path.join(out, `${label}-${key}.png`) });
   await context.close();
 }

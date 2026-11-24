@@ -2,7 +2,8 @@
  * Thread layout gallery: an agent's turn split by messages between agents, in the real `Thread`, over the shell
  * gallery's stand-in gateway, in the mode `?mode=show|compact|hide` (the operator card's teamChatDisplay) and the
  * theme `?theme=dark`. `?thread=steps` (default) is the turn of the report: replies with only a `tools_load` between
- * the messages, then the answer; `?thread=reply` has the agent say a line first. Nothing here ships.
+ * the messages, then the answer; `?thread=reply` has the agent say a line first; `?thread=solo` is the operator and the
+ * agent and nobody else, where no name is needed. Nothing here ships.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, type ReactNode } from "react";
@@ -65,7 +66,8 @@ const meta = (id: string, turnNo: number | undefined, extra: Record<string, unkn
   return { custom: { transcriptSeqs: [seq], entryLocators: [{ entryId: `entry-${id}`, ...(turnNo === undefined ? {} : { turnNo }) }], ...extra } };
 };
 const at = (i: number) => new Date(t0 + i * 4000);
-const reply = (cost: ReturnType<typeof usage>) => ({ model: MODEL, provider: "anthropic", usage: cost, usageAccounting: ACCOUNTING });
+// The agent that wrote it: the gallery's composer has no agent of its own, so a reply names it, as a transcript row does.
+const reply = (cost: ReturnType<typeof usage>) => ({ model: MODEL, provider: "anthropic", usage: cost, usageAccounting: ACCOUNTING, agentId: "main" });
 const loadStep = (id: string) => [
   { type: "reasoning" as const, text: "Load the teammate tool first." },
   { type: "tool-call" as const, toolCallId: `${id}-tl`, toolName: "tools_load", args: { name: "teammate" }, argsText: "{}", result: "ok" },
@@ -96,7 +98,13 @@ const TEAMMATE = assistant(2, "a2", [{ type: "tool-call", toolCallId: "a2-tm", t
 const ANSWER = assistant(8, "a5", [{ type: "text", text: "Reviewer approved with two nits; summary: the branch is sound, the two nits are a missing null check in the loader and a stale comment, and it merges once they are fixed." }], usage(500, 130, 21_000));
 const thread = params.get("thread") ?? "steps";
 const MESSAGES: ThreadMessageLike[] =
-  thread === "reply"
+  thread === "solo"
+    ? [
+        ASK,
+        assistant(1, "a1", loadStep("a1"), usage(380, 45, 11_000)),
+        assistant(2, "a2", [{ type: "text", text: "Nobody else is in this chat, so no name sits over this reply or over the message above it." }], usage(450, 90, 15_000)),
+      ]
+    : thread === "reply"
     ? [
         ASK,
         assistant(1, "a1", [{ type: "text", text: "On it: I'll ask the reviewer to look at the branch, and come back with a summary." }], usage(400, 60, 12_000)),

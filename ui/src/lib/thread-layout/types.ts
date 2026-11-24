@@ -28,6 +28,11 @@ export type LayoutContext = {
   ownAgentId?: string | null;
   /** The turns the operator has opened, by `ThreadBlock` `turn.id`. */
   open?: ReadonlySet<string>;
+  /**
+   * Names have shown in this chat before (the caller remembers): they stay. The rows are only what the chat has loaded,
+   * and the runtime does not say who else takes part, so a name that came with an older page must not go again.
+   */
+  namesSticky?: boolean;
 };
 
 /** One row of a turn, by what it is to the turn. */
@@ -72,14 +77,16 @@ export type TeamTally = {
 };
 
 export type ThreadBlock =
-  /** The operator's own row. */
-  | { kind: "user"; rowId: string }
+  /** The operator's own row, or any other user row that is not between agents. */
+  | { kind: "user"; rowId: string; showName: boolean }
   /** A run of rows by one author, between two rows that end it, drawn with one footer. */
   | {
       kind: "turn";
       /** The head piece's row id: it holds as pieces join, so a new piece extends the same turn. */
       id: string;
       authorId: string;
+      /** The agent's name over its replies: left out where it is plain who speaks (`names.ts`). */
+      showName: boolean;
       pieces: TurnPiece[];
       footer: TurnFooter | null;
       team: TeamTally | null;
@@ -96,13 +103,21 @@ export type RowPlan = {
   /** `own`: the row's own footer; `turn`: the turn's summed footer; `none`: no footer. */
   footer: "own" | "turn" | "none";
   turn?: TurnFooter;
-  /** The line (or marker) that stands before this row. */
+  /** The turn's messages between agents, as a chip in the gutter beside this row's footer (the row that draws it). */
+  chip?: TeamTally;
+  /** The turn's messages between agents, as a line (or marker) before this row: a turn with no footer to hold a chip. */
   line?: TeamTally;
+  /** The name over this row: left out (`false`) where it is plain who speaks. Absent: shown. */
+  showName?: false;
+  /** A message between agents drawn because its turn is open: it fades in as it is added, so the change can be followed. */
+  reveal?: true;
 };
 
 export type ThreadLayout = {
   /** The mode the rows were laid out in: `show` for an exempt chat. */
   mode: TeamChatDisplayMode;
+  /** Whether names show over the operator's words and the chat's own agent's: someone else takes part, or they showed before. */
+  namesNeeded: boolean;
   blocks: ThreadBlock[];
   /** Every row that does not draw as it always did, by row id; empty in `show`. */
   plans: ReadonlyMap<string, RowPlan>;
