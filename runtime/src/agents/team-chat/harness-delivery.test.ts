@@ -21,7 +21,13 @@ describe("harnessDeliveryFields", () => {
   });
 
   it("names its facts in their own fields, never as a status", () => {
-    expect(Object.keys(harnessDeliveryFields("joins-turn")).sort()).toEqual(["harnessDelivery", "harnessDeliveryNote"]);
-    expect(Object.keys(harnessDeliveryFields("own-turn")).sort()).toEqual(["harnessDelivery", "harnessDeliveryNote"]);
+    expect(Object.keys(harnessDeliveryFields("joins-turn")).toSorted()).toEqual([
+      "harnessDelivery",
+      "harnessDeliveryNote",
+    ]);
+    expect(Object.keys(harnessDeliveryFields("own-turn")).toSorted()).toEqual([
+      "harnessDelivery",
+      "harnessDeliveryNote",
+    ]);
   });
 });
