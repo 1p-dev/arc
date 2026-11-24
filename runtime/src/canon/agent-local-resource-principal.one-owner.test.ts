@@ -219,6 +219,8 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/operator-notes.ts",
   "agents/tools/operator/notify.ts",
   "agents/tools/policy/allowlist.ts",
+  // The inside rule's session half: a sandboxed or public agent's session neither drives nor passes inside on (#208).
+  "agents/tools/policy/inside-session.ts",
   "agents/tools/policy/operator-tool-grant.ts",
   "agents/tools/policy/operator-devices.ts",
   "agents/tools/registry/former-group-dynamic-tools.ts",
