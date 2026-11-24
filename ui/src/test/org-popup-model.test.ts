@@ -122,7 +122,7 @@ describe("the org pop-up's model", () => {
     ];
     const others = waitingOnOthersOf(snapshot({ waiting: entries }));
     expect(others.map((row) => row.id)).toEqual([`${ADA}|T-new`, `${ARCM}|T-old`]);
-    expect(others[0]).toMatchObject({ who: "Ada", headline: "Lint failed. Needs the runner.", block: true, sessionKey: ADA });
+    expect(others[0]).toMatchObject({ who: "Ada", headline: "Lint failed.", block: true, sessionKey: ADA });
     expect(others[1]).toMatchObject({ who: "Arc manager", division: "Management", headline: "Frank away from 01:50", urgency: "notable", block: false });
     expect(needsOf(snapshot({ waiting: entries })).map((n) => n.taskId)).toEqual(["T-question"]);
   });
