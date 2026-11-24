@@ -15,7 +15,13 @@
  *   query }` to say what the app shows now, as a query its own address would carry (`app-view.ts`), so a reload, a
  *   tab and a pop-out come back to it; and `{ t: "popout" }` to move the app to a window of its own (a panel tab
  *   only). Host to frame: `{ t: "res", id, ok, payload, error }`, `{ t: "evt", event, payload, seq }`, `{ t: "status",
- *   status }` and `{ t: "theme", mode }`, Arc's own light or dark, on connect and on every change.
+ *   status }`, `{ t: "theme", mode }`, Arc's own light or dark, on connect and on every change, and `{ t: "context",
+ *   context }`, the page's context (`AppContext`: project, agent, chat, person, theme, locale), whole, on connect and
+ *   on every change.
+ * - The project an app works in is the host's word, never the app's. The host stamps `project` on every request it
+ *   sends on the app's own connection (the field is on the gateway's request frame, `app-socket.ts`), and tells the
+ *   gateway the project on connect and on every switch (`apps.session.context`, which the relay refuses an app). The
+ *   frame's `req` has no such field: whatever else it carries is dropped.
  */
 
 export const APP_INSTANCE_META = "player-one-app-instance";
@@ -32,7 +38,11 @@ export const APP_PORT_KINDS = {
   view: "view",
   popout: "popout",
   theme: "theme",
+  context: "context",
 } as const;
+
+/** The gateway's own method for the host to say which project the person is in; never relayed for an app. */
+export const APP_SESSION_CONTEXT = "apps.session.context";
 
 /** The two looks Arc wears; the host tells the frame which, so an app follows Arc's choice and not only the browser's. */
 export const APP_THEME_MODES = ["light", "dark"] as const;
@@ -52,6 +62,21 @@ export const APP_HOST_ERRORS = {
   tooManyRequests: "too_many_requests",
 } as const;
 
+/**
+ * What an app is told about the page it is in, the same context Arc's own UI has (Frank, 24 Nov 2026): the project the
+ * person works in (the picker's, which an app follows when the person switches), the agent and the chat the page is
+ * on, the signed-in person, Arc's look and the browser's language. The host sends the whole snapshot on connect and
+ * on every change; an app reads it with `PlayerOne.context()` and hears changes with `PlayerOne.onContextChange`.
+ */
+export type AppContext = {
+  projectId: string;
+  agentId: string | null;
+  sessionKey: string | null;
+  person: { id: string; name: string } | null;
+  theme: AppThemeMode;
+  locale: string;
+};
+
 export type AppPortError = { code: string; message: string };
 
 export type AppPortRequest = { t: "req"; id: string | number; method: string; params?: Record<string, unknown> };
@@ -60,4 +85,5 @@ export type AppPortMessage =
   | { t: "res"; id: string | number; ok: boolean; payload?: unknown; error?: AppPortError }
   | { t: "evt"; event: string; payload: unknown; seq?: number }
   | { t: "status"; status: AppStatus }
-  | { t: "theme"; mode: AppThemeMode };
+  | { t: "theme"; mode: AppThemeMode }
+  | { t: "context"; context: AppContext };

@@ -62,6 +62,7 @@ export function AppTabBody({ tab, panels, sessionKey }: { tab: PanelTab; panels:
             name={name}
             place="panel"
             projectId={projectId}
+            chat={sessionKey ?? null}
             initialQuery={initialQuery}
             onOpen={(ask) => openInThisWindow(ask, navigate)}
             onView={onView}

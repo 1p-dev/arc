@@ -56,6 +56,7 @@ function AppPageBody({ name, search }: { name: string; search: string }) {
               name={name}
               place="page"
               projectId={projectId}
+              chat={new URLSearchParams(search).get("chat")}
               initialQuery={search}
               onOpen={(ask) => openInThisWindow(ask, navigate)}
               onState={onState}

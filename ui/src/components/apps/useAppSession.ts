@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useTheme } from "next-themes";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { isAppName } from "@/lib/app-routes";
 import { createAppConnectionHost, type AppConnectionHost } from "./app-connection-host";
 import { createAppOpener, pageOpenCheck, type AppOpenAsk } from "./app-open";
 import { mintAppSession, type AppSession, type UiRequest } from "./app-session";
-import { appThemeMode } from "./app-view";
 import { getArcApp, type ArcAppView } from "./apps-registry-api";
+import { useAppContext } from "./useAppContext";
 
 export type AppSessionState =
   | { status: "loading" }
@@ -28,6 +27,8 @@ export type AppSessionOptions = {
   place: AppShownPlace;
   /** The project the app is opened in: the one it reaches, and the one whose chats it may open. */
   projectId: string;
+  /** The chat the host opens the app beside or for (a tab's chat, a window's host chat, a page's `?chat=`), if any. */
+  chat?: string | null;
   /** Opens what the app asked for, once the page's own connection has allowed it. */
   onOpen: (ask: AppOpenAsk) => void;
   /** The app says what it shows now (`app-view.ts`). */
@@ -43,23 +44,24 @@ export type AppSessionOptions = {
  *
  * It starts once the page's own connection first comes up and is kept through a blip of it: the app's connection has
  * its own reconnect, and a session the runtime no longer knows ends the app with a reason. `reopen` mints a new
- * session and a new frame. Nothing else does: a new theme is told to the frame over its port, and the callbacks are
- * read through refs, so the frame is never reloaded or resized under the person's input (operator, 23 Nov 2026).
+ * session and a new frame. Nothing else does: a new theme, a project the person switches to, another chat or a new
+ * language is told to the frame as its context over its port (`useAppContext`, `app-connection-host.ts`), and the
+ * callbacks are read through refs, so the frame is never reloaded or resized under the person's input (operator,
+ * 23 Nov 2026).
  */
 export function useAppSession(options: AppSessionOptions): { state: AppSessionState; reopen: () => void } {
   const { name, place, projectId } = options;
   const gateway = useGateway();
   const { status } = useGatewayStatus();
-  const { resolvedTheme } = useTheme();
-  const theme = appThemeMode(resolvedTheme);
+  const context = useAppContext({ projectId, chat: options.chat ?? null });
   const [everConnected, setEverConnected] = useState(status === "connected");
   if (status === "connected" && !everConnected) setEverConnected(true);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<AppSessionState>({ status: "loading" });
-  // The callbacks and the theme outlive renders: the host reads the latest, set after each render.
-  const latest = useRef({ options, theme });
+  // The callbacks and the context outlive renders: the host reads the latest, set after each render.
+  const latest = useRef({ options, context });
   useEffect(() => {
-    latest.current = { options, theme };
+    latest.current = { options, context };
   });
 
   useEffect(() => {
@@ -88,7 +90,7 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
           session,
           socketUrl: gateway.socketUrl,
           uiRequest,
-          theme: latest.current.theme,
+          context: latest.current.context,
           onEnded: (message) => {
             if (!cancelled) setState({ status: "ended", app, message });
           },
@@ -115,8 +117,8 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
 
   const host = state.status === "ready" ? state.host : null;
   useEffect(() => {
-    host?.setTheme(theme);
-  }, [host, theme]);
+    host?.setContext(context);
+  }, [host, context]);
 
   const reopen = useCallback(() => setAttempt((n) => n + 1), []);
   return { state, reopen };

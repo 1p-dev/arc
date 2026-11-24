@@ -37,6 +37,7 @@ export default function AppWindowPage() {
             name={name}
             place="window"
             projectId={projectId}
+            chat={hostChat}
             initialQuery={view}
             onOpen={(ask) => openFromAppWindow(ask)}
             // The address follows the view without a navigation, which would open the app again.
