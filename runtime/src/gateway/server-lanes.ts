@@ -18,8 +18,9 @@ const log = createSubsystemLogger("gateway/lanes");
 
 /**
  * The CPU limit is static for the container's lifetime, so read it once.
- * Null (no quota, cpu.max=max, non-Linux dev boxes) fails open: the derived
- * turn budget is disabled and the static lane widths stay the only bound.
+ * Null (no quota, cpu.max=max, non-Linux dev boxes) fails open under
+ * "lanes": the derived turn budget is disabled and the static lane widths
+ * stay the only bound.
  * The memory limit and the machine's own figures, for the one limit's first
  * guess (config/turn-limit-table.ts), are read with it.
  */

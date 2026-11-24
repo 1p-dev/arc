@@ -6,7 +6,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 /** Queue-metrics series (infra/queue-metrics.ts). */
 export const TURN_SLOT_INTERACTIVE_SERIES = "turn-slot:interactive";
 export const TURN_SLOT_BACKGROUND_SERIES = "turn-slot:background";
-/** The operator's own messages under the one limit: the wait Frank watches on mai. */
+/** The operator's own messages under the one limit; empty until the runner marks them (#224b). */
 export const TURN_SLOT_OPERATOR_SERIES = "turn-slot:operator";
 
 /**
@@ -30,7 +30,8 @@ export const TURN_SLOT_OPERATOR_SERIES = "turn-slot:operator";
  * runner marks the operator's own messages once it recognises them (#224b).
  * It still takes a free slot: it reorders, it never overloads.
  *
- * FAIL OPEN: a null budget disables slot counting completely (the static
+ * FAIL OPEN (only under "lanes": the one limit always has a budget): a null
+ * budget disables slot counting completely (the static
  * lane widths remain the only bound), and background holds apply even with
  * a null budget so "pause background work" works on every box. Waiters are
  * FIFO within their class; releasing a slot, widening the budget or clearing
@@ -85,13 +86,16 @@ export interface TurnWaiterInfo {
 }
 
 export interface TurnBudgetSnapshot {
-  /** "global": the budget is the one limit and operator messages go first; "lanes": the older budget. */
+  /**
+   * "global": the budget is the one limit, operator messages first once #224b
+   * marks them; "lanes": the older budget.
+   */
   mode: TurnLimitMode;
-  /** Null: no budget — static lane widths are the only bound. */
+  /** Null (under "lanes" only): no budget — static lane widths are the only bound. */
   budget: number | null;
   /** Slots kept free for interactive turns while background work queues. */
   reservedInteractive: number;
-  /** Slots only the operator's own messages may take (the one limit). */
+  /** Slots only the operator's own messages may take (the one limit); 0 until #224b passes a reservation. */
   reservedOperator: number;
   executing: { total: number; interactive: number; background: number };
   waiting: TurnWaiterInfo[];
@@ -512,7 +516,7 @@ export function oneLimitWidth(): number | null {
   return state.operatorFirst ? state.budget : null;
 }
 
-/** Whether operator messages go first: the one turn limit is on (`turnLimitMode` "global"). */
+/** Whether the one turn limit is on (`turnLimitMode` "global"), which arms operator-first for #224b. */
 export function isTurnLimitOperatorFirst(): boolean {
   return state.operatorFirst;
 }

@@ -17,12 +17,14 @@ export const DEFAULT_SUBAGENT_MAX_CONCURRENT = 15;
 // a leaf (cannot spawn further) -- the loop-guard that bounds spawn recursion.
 // Raised from 1 to 3 so spawned helpers can themselves spawn a bounded tree (the
 // "spawning is for all agents" decision), then to 8 for deeper orchestration.
-// Recursion still terminates, and DEFAULT_SUBAGENT_MAX_CONCURRENT remains the
-// throttle on how much of any tree runs at once.
+// Recursion still terminates, and the turn limit (under "lanes", the subagent
+// lane's DEFAULT_SUBAGENT_MAX_CONCURRENT) remains the throttle on how much of
+// any tree runs at once.
 export const DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH = 8;
 
 // Maximum active children one requester session may hold at a time. Bounds
-// fan-out per agent; the global subagent lane still caps concurrent execution.
+// fan-out per agent; the turn limit (under "lanes", the subagent lane) still
+// caps concurrent execution.
 export const DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT = 12;
 
 export function resolveAgentMaxConcurrent(cfg?: PlayerOneConfig): number {
@@ -51,19 +53,22 @@ export const DEFAULT_CRON_MAX_CONCURRENT = 1;
 
 // ── Global turn budget (#223) ───────────────────────────────────────────────
 // One executing turn loop = one slot, whatever kind of agent holds it (chat,
-// subagent, worker, teammate, cron, engram). The budget is derived from the
-// container's CPU allocation: turns are LLM-latency-bound, so oversubscription
-// is correct, but the Zoe storm showed 21+ loops on one core is far past the
-// knee (94% CPU, 72% throttled). Enforced by src/process/turn-budget.ts at the
-// global-lane seam in runEmbeddedPiAgent. Its per-core rate and floor,
-// TURN_BUDGET_PER_CORE and TURN_BUDGET_MIN, are the one turn limit's table's
-// too, and live there (config/turn-limit-table.ts).
+// subagent, worker, teammate, cron, engram). Under "lanes" the budget is
+// derived from the container's CPU allocation, as below; under the one limit
+// it is set once from memory and cores (turn-limit-table.ts). Turns are
+// LLM-latency-bound, so oversubscription is correct, but the Zoe storm showed
+// 21+ loops on one core is far past the knee (94% CPU, 72% throttled).
+// Enforced by src/process/turn-budget.ts at the global-lane seam in
+// runEmbeddedPiAgent. Its per-core rate and floor, TURN_BUDGET_PER_CORE and
+// TURN_BUDGET_MIN, are the one turn limit's table's too, and live there
+// (config/turn-limit-table.ts).
 
 /**
- * Derivation only ever narrows: at or above the static lane-width sum the
- * budget is moot. The sum counts every lane `applyGatewayLaneConcurrency`
- * registers, the public links' visitor lane included, so a four-core box (32)
- * gets a budget two below the 34 turns its lanes could otherwise run.
+ * Under "lanes" only. Derivation only ever narrows: at or above the static
+ * lane-width sum the budget is moot. The sum counts every lane
+ * `applyGatewayLaneConcurrency` registers, the public links' visitor lane
+ * included, so a four-core box (32) gets a budget two below the 34 turns its
+ * lanes could otherwise run.
  */
 export const TURN_BUDGET_STATIC_SUM =
   DEFAULT_AGENT_MAX_CONCURRENT +
@@ -76,9 +81,10 @@ export const TURN_BUDGET_STATIC_SUM =
 export const TURN_BUDGET_RESERVED_INTERACTIVE = 2;
 
 /**
- * Resolve the global concurrent-turn budget. Explicit config wins; otherwise
- * derive from the CPU limit; a null/unknown CPU limit fails open to null
- * (no budget — the static lane widths remain the only bound).
+ * The budget under "lanes" (resolveTurnLimit below picks the mode).
+ * Explicit config wins; otherwise derive from the CPU limit; a null/unknown
+ * CPU limit fails open to null (no budget — the static lane widths remain the
+ * only bound).
  */
 export function resolveMaxConcurrentTurns(
   cfg: PlayerOneConfig | undefined,
@@ -110,8 +116,9 @@ export function resolveMaxConcurrentTurns(
 
 /**
  * Width of `main` and `subagent` under the one limit: wide enough never to
- * bind, so every turn waits in the turn budget's queue, where the operator
- * goes first, and not in a lane's first-in, first-out queue. A turn waiting
+ * bind, so every turn waits in the turn budget's queue, chat ahead of
+ * background work (and the operator first, once #224b marks operator turns),
+ * not in a lane's first-in, first-out queue. A turn waiting
  * there holds nothing heavy: its slot is taken before the turn body runs.
  */
 export const OPEN_LANE_WIDTH = 1024;

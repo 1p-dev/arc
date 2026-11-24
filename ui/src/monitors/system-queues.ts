@@ -103,13 +103,13 @@ export interface LoopBlock {
 
 /**
  * The one turn limit, live (`agents.defaults.maxConcurrentTurns` and `turnLimitMode`): turns running against it and
- * turns waiting, the operator's own among them, since those go first.
+ * turns waiting, the operator's own among them once the runtime marks them (#224b), since those go first.
  */
 export interface TurnsStatus {
   mode: TurnLimitMode;
   /** Null when no limit binds (lanes mode with none set). */
   limit: number | null;
-  /** Slots kept for operator messages under the one limit. Optional for older runtimes. */
+  /** Slots kept for operator messages under the one limit (0 until #224b). Optional for older runtimes. */
   reservedOperator?: number;
   reservedInteractive?: number;
   executing: { total: number; interactive: number; background: number };
