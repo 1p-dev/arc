@@ -216,7 +216,6 @@ import { createGatewayCloseHandler } from "./server-close.js";
 import { buildGatewayCronService } from "./server-cron.js";
 import { startGatewayDiscovery } from "./server-discovery-runtime.js";
 import { applyGatewayLaneConcurrency, readTurnLimitMachine } from "./server-lanes.js";
-import { seedTurnLimitOnFirstStart } from "./turn-limit-seed.js";
 import { startGatewayMaintenanceTimers } from "./server-maintenance.js";
 import { GATEWAY_EVENTS, listGatewayMethods } from "./server-methods-list.js";
 import { coreGatewayHandlers, handleGatewayRequest } from "./server-methods.js";
@@ -246,6 +245,7 @@ import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
 import { wireAppsChangedEvents } from "./server/apps-events.js";
 import { wireArcChangedEvents } from "./server/arc-events.js";
+import { wireContactsChangedEvents } from "./server/contacts-events.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Player One's HTTP surface as core routes (chunk 23, R1).
@@ -255,7 +255,6 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
-import { wireContactsChangedEvents } from "./server/contacts-events.js";
 import {
   getHealthCache,
   getHealthVersion,
@@ -289,6 +288,7 @@ import { installStoreFailureNotices } from "./store-failure-notices.js";
 import { startStuckReplyEvents } from "./stuck-reply-events.js";
 import { appendSystemEntryInSessionLane } from "./system-entry.js";
 import { buildToolCallRecoveryDelivery } from "./tool-call-recovery.js";
+import { seedTurnLimitOnFirstStart } from "./turn-limit-seed.js";
 import { recordSessionTurn } from "./usage-db/session-turns.js";
 import { installSystemUsageRecording } from "./usage-db/system-usage.js";
 import { reportWatchdogRestart } from "./watchdog-restart-notices.js";

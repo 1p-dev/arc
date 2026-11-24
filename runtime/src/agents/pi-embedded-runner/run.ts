@@ -121,8 +121,8 @@ import {
 import { providerDisplayName } from "../providers/provider-issue.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
-import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { isOperatorMessageTurn } from "../turn-operator.js";
+import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";

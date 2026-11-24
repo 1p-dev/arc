@@ -30,11 +30,14 @@ describe("the one turn limit's first guess: memory and cores in, turns out", () 
     expect(turnLimitFromMachine({ memoryBytes: null, cores: null })).toBe(TURN_LIMIT_FLOOR);
   });
 
-  it("never seeds below an existing install's explicit main width, so its chat capacity does not shrink", () => {
-    const machine = { memoryBytes: 1.5 * GB, cores: 2 };
-    expect(seedTurnLimit({}, machine)).toBe(6);
-    expect(seedTurnLimit({ agents: { defaults: { maxConcurrent: 12 } } }, machine)).toBe(12);
-    expect(seedTurnLimit({ agents: { defaults: { maxConcurrent: 4 } } }, machine)).toBe(6);
+  it("seeds from the machine alone, never from an existing install's old lane widths", () => {
+    const machine = { memoryBytes: 8 * GB, cores: 8 };
+    expect(seedTurnLimit({}, machine)).toBe(32);
+    // mai on 24 Nov 2026: main and subagent at 1000 for Frank's live test.
+    expect(
+      seedTurnLimit({ agents: { defaults: { maxConcurrent: 1000, subagents: { maxConcurrent: 1000 } } } }, machine),
+    ).toBe(32);
+    expect(seedTurnLimit({ agents: { defaults: { maxConcurrent: 4 } } }, machine)).toBe(32);
   });
 });
 

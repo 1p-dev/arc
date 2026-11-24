@@ -5,6 +5,8 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 /** Queue-metrics series (infra/queue-metrics.ts). */
 export const TURN_SLOT_INTERACTIVE_SERIES = "turn-slot:interactive";
 export const TURN_SLOT_BACKGROUND_SERIES = "turn-slot:background";
+/** The operator's own messages under the one limit: the wait Frank watches on mai. */
+export const TURN_SLOT_OPERATOR_SERIES = "turn-slot:operator";
 
 /**
  * Global turn budget (#223): one place that bounds how many turn loops
@@ -380,7 +382,12 @@ export function withTurnSlot<T>(request: TurnSlotRequest | null, task: () => Pro
   }
   return async () => {
     // Counters only (infra/queue-metrics.ts): the wait for a slot, and the turn's time holding it.
-    const series = request.class === "interactive" ? TURN_SLOT_INTERACTIVE_SERIES : TURN_SLOT_BACKGROUND_SERIES;
+    const series =
+      request.operator === true && state.operatorFirst
+        ? TURN_SLOT_OPERATOR_SERIES
+        : request.class === "interactive"
+          ? TURN_SLOT_INTERACTIVE_SERIES
+          : TURN_SLOT_BACKGROUND_SERIES;
     const enqueuedAt = Date.now();
     queueEnqueued(series);
     const release = await acquireTurnSlot(request);
@@ -478,6 +485,16 @@ export function summariseTurnBudget(snapshot: TurnBudgetSnapshot): TurnLimitSumm
     full: snapshot.budget === null ? null : Math.round((snapshot.executing.total / snapshot.budget) * 100) / 100,
     holds: snapshot.holds.map((hold) => hold.key),
   };
+}
+
+/**
+ * Under the one limit, the most background turns that may run at once; null
+ * under "lanes" or with no budget. The load governor narrows the opened-up
+ * `subagent` lane from this rather than from its nominal width, so conserve
+ * still halves background work (infra/resource-governor.ts).
+ */
+export function oneLimitBackgroundCap(): number | null {
+  return state.operatorFirst ? backgroundCap() : null;
 }
 
 /** Whether operator messages go first: the one turn limit is on (`turnLimitMode` "global"). */

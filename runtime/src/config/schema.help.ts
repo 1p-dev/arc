@@ -934,6 +934,14 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.humanDelay.mode": 'Delay style for block replies ("off", "natural", "custom").',
   "agents.defaults.humanDelay.minMs": "Minimum delay in ms for custom humanDelay (default: 800).",
   "agents.defaults.humanDelay.maxMs": "Maximum delay in ms for custom humanDelay (default: 2500).",
+  "agents.defaults.maxConcurrentTurns":
+    'The one limit on turns running at once, of every kind (chat, manager, worker, cron, engram, a visitor\'s). Set once at first start to one turn per 256 MiB of the memory the gateway may use (its cgroup limit, else RAM), at most 8 per core, from 4 to 64, and kept as set after; a restart never recomputes it. Under turnLimitMode "global" 2 of the slots are kept for operator messages. Hot-reloads. Lower it when the gateway\'s memory grows or it freezes under load; raise it when messages wait for whole turns. Under turnLimitMode "lanes", unset means derived from the CPU limit (8 per core, at least 4).',
+  "agents.defaults.turnLimitMode":
+    'Which limit binds turns: "global" (default) makes agents.defaults.maxConcurrentTurns the one limit, opens up the main and subagent lane widths, and lets operator messages go ahead of every waiting agent or system turn, with 2 slots kept for them; "lanes" restores the older per-lane widths (agents.defaults.maxConcurrent, agents.defaults.subagents.maxConcurrent), first in, first out. Use "lanes" as the off switch for the one limit; hot-reloads.',
+  "agents.defaults.maxConcurrent":
+    'Width of the main lane (default: 6). Binds only when agents.defaults.turnLimitMode is "lanes"; under the one turn limit (the default) agents.defaults.maxConcurrentTurns is the limit instead.',
+  "agents.defaults.subagents.maxConcurrent":
+    'Width of the subagent lane for spawned subagent runs (default: 15). Binds only when agents.defaults.turnLimitMode is "lanes"; under the one turn limit (the default) agents.defaults.maxConcurrentTurns is the limit instead.',
   commands:
     "Controls chat command surfaces, owner gating, and elevated command access behavior across providers. Keep defaults unless you need stricter operator controls or broader command availability.",
   "commands.native":

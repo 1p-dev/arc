@@ -134,15 +134,12 @@ function configuredTurnLimit(cfg?: PlayerOneConfig): number | null {
 
 /**
  * Pure. The limit a first start writes: the table's guess for the machine,
- * but never below an existing install's explicit `main` width, so the chat
- * capacity its operator set does not shrink when this ships.
+ * and nothing else. An existing install's old lane widths are not a guide:
+ * mai had `main` at 4, then 12, then 1000 for a live test on 24 Nov 2026, and
+ * under the one limit they no longer bind at all.
  */
-export function seedTurnLimit(cfg: PlayerOneConfig | undefined, machine: TurnLimitMachine): number {
-  const table = turnLimitFromMachine(machine);
-  const mainWidth = cfg?.agents?.defaults?.maxConcurrent;
-  return typeof mainWidth === "number" && Number.isFinite(mainWidth) && mainWidth > table
-    ? Math.floor(mainWidth)
-    : table;
+export function seedTurnLimit(_cfg: PlayerOneConfig | undefined, machine: TurnLimitMachine): number {
+  return turnLimitFromMachine(machine);
 }
 
 /** Pure. Whether a start finds no limit to keep, and so writes one: only under the one limit. */

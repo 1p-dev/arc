@@ -53,7 +53,8 @@ function turnBudgetPayload(nowMs: number) {
     waitingCounts: summary.waiting,
     // What new agent work would wait behind: everything already waiting for a
     // slot, since an agent's turn never jumps the queue.
-    newWorkWouldWait: snapshot.budget !== null && (summary.waiting.total > 0 || snapshot.executing.total >= snapshot.budget),
+    newWorkWouldWait:
+      snapshot.budget !== null && (summary.waiting.total > 0 || snapshot.executing.total >= snapshot.budget),
     reservedInteractive: snapshot.reservedInteractive,
     executing: snapshot.executing,
     backgroundHeld: snapshot.backgroundHeld,

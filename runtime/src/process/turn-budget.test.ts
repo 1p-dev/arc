@@ -293,8 +293,17 @@ describe("the one turn limit: the operator first", () => {
   });
 
   it("keeps two slots for operator messages and queues them ahead of every other waiter, in their own order", async () => {
-    configureTurnBudget({ budget: 4, reservedInteractive: 2, reservedOperator: 2, mode: "global", operatorFirst: true });
-    const agents = await Promise.all([acquireTurnSlot({ class: "interactive" }), acquireTurnSlot({ class: "interactive" })]);
+    configureTurnBudget({
+      budget: 4,
+      reservedInteractive: 2,
+      reservedOperator: 2,
+      mode: "global",
+      operatorFirst: true,
+    });
+    const agents = await Promise.all([
+      acquireTurnSlot({ class: "interactive" }),
+      acquireTurnSlot({ class: "interactive" }),
+    ]);
     // The third agent turn waits: the last two slots are the operator's.
     let thirdStarted = false;
     const third = acquireTurnSlot({ class: "interactive", runId: "agent-3" }).then((release) => {
@@ -334,7 +343,10 @@ describe("the one turn limit: the operator first", () => {
   it('ignores the operator flag under "lanes": no reservation, no jump', async () => {
     configureTurnBudget({ budget: 2, reservedOperator: 2, mode: "lanes", operatorFirst: false });
     expect(getTurnBudgetSnapshot().reservedOperator).toBe(0);
-    const held = await Promise.all([acquireTurnSlot({ class: "interactive" }), acquireTurnSlot({ class: "interactive" })]);
+    const held = await Promise.all([
+      acquireTurnSlot({ class: "interactive" }),
+      acquireTurnSlot({ class: "interactive" }),
+    ]);
     void acquireTurnSlot({ class: "interactive", runId: "agent" });
     void acquireTurnSlot({ class: "interactive", operator: true, runId: "op" });
     expect(getTurnBudgetSnapshot().waiting.map((w) => w.runId)).toEqual(["agent", "op"]);

@@ -28,8 +28,6 @@ import {
  * in a slot kept for the operator, ahead of every waiting manager.
  */
 
-type Turn = { chat: string; id: string; operator: boolean };
-
 let started: string[];
 let enders: Map<string, () => void>;
 let done: Promise<unknown>[];
@@ -98,7 +96,7 @@ beforeEach(() => {
 afterEach(async () => {
   // End everything still running, then whatever that lets start.
   for (let guard = 0; guard < 100 && enders.size > 0; guard += 1) {
-    for (const id of [...enders.keys()]) {
+    for (const id of enders.keys()) {
       await end(id);
     }
   }
@@ -230,29 +228,32 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
 });
 
 describe("the isolation lanes keep their widths under both modes", () => {
-  it.each(["global", "lanes"] as const)("under %s: cron 1, engram 8, a2a-open 4, nested 1, a chat's own lane 1", async (turnLimitMode) => {
-    applyGatewayLaneConcurrency({ agents: { defaults: { turnLimitMode, maxConcurrentTurns: 64 } } });
-    const widthOf = async (lane: string): Promise<number> => {
-      let count = 0;
-      let open!: () => void;
-      const gate = new Promise<void>((resolve) => {
-        open = resolve;
-      });
-      const tasks = Array.from({ length: 12 }, () =>
-        enqueueCommandInLane(lane, async () => {
-          count += 1;
-          await gate;
-        }),
-      );
-      const counted = count;
-      open();
-      await Promise.all(tasks);
-      return counted;
-    };
-    expect(await widthOf(CommandLane.Cron)).toBe(1);
-    expect(await widthOf(CommandLane.Engram)).toBe(8);
-    expect(await widthOf(CommandLane.Open)).toBe(4);
-    expect(await widthOf(CommandLane.Nested)).toBe(1);
-    expect(await widthOf(resolveSessionLane("agent:main:main"))).toBe(1);
-  });
+  it.each(["global", "lanes"] as const)(
+    "under %s: cron 1, engram 8, a2a-open 4, nested 1, a chat's own lane 1",
+    async (turnLimitMode) => {
+      applyGatewayLaneConcurrency({ agents: { defaults: { turnLimitMode, maxConcurrentTurns: 64 } } });
+      const widthOf = async (lane: string): Promise<number> => {
+        let count = 0;
+        let open!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          open = resolve;
+        });
+        const tasks = Array.from({ length: 12 }, () =>
+          enqueueCommandInLane(lane, async () => {
+            count += 1;
+            await gate;
+          }),
+        );
+        const counted = count;
+        open();
+        await Promise.all(tasks);
+        return counted;
+      };
+      expect(await widthOf(CommandLane.Cron)).toBe(1);
+      expect(await widthOf(CommandLane.Engram)).toBe(8);
+      expect(await widthOf(CommandLane.Open)).toBe(4);
+      expect(await widthOf(CommandLane.Nested)).toBe(1);
+      expect(await widthOf(resolveSessionLane("agent:main:main"))).toBe(1);
+    },
+  );
 });

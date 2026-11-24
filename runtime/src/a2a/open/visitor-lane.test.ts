@@ -309,27 +309,30 @@ describe("a public link's visitors have a lane of their own", () => {
     // (TURN_LIMIT_RESERVED_OPERATOR) and one interactive is kept, so one does.
     ["lanes" as const, 2],
     ["global" as const, 1],
-  ])("keeps the reserved turn slots the operator's under %s: a visitor's turn is background work", async (turnLimitMode, visitorsStarted) => {
-    // Were a visitor interactive, four of them would hold all four and the
-    // operator would wait; were the lane exempt from the budget, all four would start.
-    applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 4, turnLimitMode } } });
+  ])(
+    "keeps the reserved turn slots the operator's under %s: a visitor's turn is background work",
+    async (turnLimitMode, visitorsStarted) => {
+      // Were a visitor interactive, four of them would hold all four and the
+      // operator would wait; were the lane exempt from the budget, all four would start.
+      applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 4, turnLimitMode } } });
 
-    const visitors: HostedChat[] = [];
-    for (let index = 0; index < A2A_OPEN_DEFAULT_LANE_WIDTH; index += 1) {
-      visitors.push(await hostedChat(link.grantId));
-    }
-    for (const visitor of visitors) {
-      await says(visitor, "visitor");
-    }
-    await dispatched(visitors.length);
-    const operatorChat = `agent:${OPERATOR_AGENT}:main`;
-    await operatorSays(operatorChat);
-    await dispatched(visitors.length + 1);
+      const visitors: HostedChat[] = [];
+      for (let index = 0; index < A2A_OPEN_DEFAULT_LANE_WIDTH; index += 1) {
+        visitors.push(await hostedChat(link.grantId));
+      }
+      for (const visitor of visitors) {
+        await says(visitor, "visitor");
+      }
+      await dispatched(visitors.length);
+      const operatorChat = `agent:${OPERATOR_AGENT}:main`;
+      await operatorSays(operatorChat);
+      await dispatched(visitors.length + 1);
 
-    // The property first, then the count that says why it held.
-    expect(started, "the operator's turn got a slot").toContain(operatorChat);
-    expect(started.filter((chat) => chat !== operatorChat)).toHaveLength(visitorsStarted);
-  });
+      // The property first, then the count that says why it held.
+      expect(started, "the operator's turn got a slot").toContain(operatorChat);
+      expect(started.filter((chat) => chat !== operatorChat)).toHaveLength(visitorsStarted);
+    },
+  );
 
   it("names the lane for a visitor's chat only: a paired peer's conversation and a local chat keep the lane they had", async () => {
     applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 64 } } });

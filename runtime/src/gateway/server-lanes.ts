@@ -7,8 +7,8 @@ import {
   TURN_LIMIT_RESERVED_OPERATOR,
   resolveTurnLimit,
 } from "../config/agent-limits.js";
-import type { TurnLimitMachine } from "../config/turn-limit-table.js";
 import type { loadConfig } from "../config/config.js";
+import type { TurnLimitMachine } from "../config/turn-limit-table.js";
 import { CgroupReader } from "../infra/resource-cgroup.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { setCommandLaneConcurrency } from "../process/command-queue.js";
