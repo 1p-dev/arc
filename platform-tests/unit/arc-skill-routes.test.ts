@@ -432,7 +432,7 @@ describe("arc skill routes", () => {
         "The brief is not yours to carry: whoever asked gives it first-hand.",
         "**One look before a medium task starts, for clashes only,**",
         "**One confirm at the end, against the written outcome,**",
-        "Your division's directive may ask for more structure, and where it does, the directive wins.",
+        "where your directive asks for more, it wins.",
       );
     });
 
@@ -702,11 +702,11 @@ describe("arc skill routes", () => {
         "skill-data/arc-reorg",
         "**A running session is handed on, never stopped and started again,**",
         "To put it into a division that exists, name that division as `arcDivision` and leave `under` out, and a worker joins under the division's first manager, its lead; with none live the move is refused, so start one first.",
-        "A move that puts a session where it already is changes nothing and answers `already_there`.",
         "A new id as `arcDivision`, with `role` set to `manager`, founds a division that the moved session leads",
-        "the fewest levels are the default",
         "a new level has its reason in the journal",
       );
+      // The brake on levels lives in arc-manager, which every manager carries beside arc-reorg.
+      pins("skill-data/arc-manager", "**Add a level only with a reason,** noted in the journal: agents hire in seconds and tend to over-organize");
     });
 
     // The several-managers build (69591a8ea2..3b76e804ad): a manager is added from above, with the role named.
@@ -964,6 +964,67 @@ describe("arc skill routes", () => {
         "Its first prompt already sends it to `arc-harness`, the basics of the arc for any harness, so you do not.",
         "More work in the same area goes to the same harness, and a new area gets a new one.",
       );
+    });
+  });
+
+  // Frank, 2026-11-24 08:05 and 08:07 (T-4593c808f68f): after a compaction the
+  // management chat researched before routing. A manager's directive and role win
+  // over the base loop; it searches to decide or find the owner, and hands research on.
+  describe("a manager routes, and its role wins over the base loop", () => {
+    it("puts the directive and the role above the search-first habit, near the top of arc-manager", () => {
+      const rule =
+        "**Your directive and your role win over the base loop's habits of searching first and doing the work yourself, and over whatever your history did:** search as much as you need to decide or to find the owner, and hand any form of research to a worker, in the asker's words.";
+      pins("skill-data/arc-manager", rule, "- [ ] Your directive re-read before you act, what you are doing held against it, and the habits of the last stretch dropped");
+      const text = read("skill-data/arc-manager");
+      expect(text.indexOf(rule)).toBeLessThan(text.indexOf("## The work of every day"));
+      expect(text).not.toContain("one lookup");
+    });
+
+    it("has nano-loop defer to arc-manager on where a manager's searching stops", () => {
+      pins("skill-data/nano-loop", "A manager in an arc: `arc-manager` says where your searching stops.");
+    });
+
+    it("keeps the rule general: no code, logs or files named in it", () => {
+      const text = read("skill-data/arc-manager");
+      const start = text.indexOf("**Your directive and your role win");
+      const sentence = text.slice(start, text.indexOf("\n", start));
+      expect(sentence).not.toMatch(/\b(code|logs?|files?|grep)\b/i);
+    });
+
+    it("has each division's line in the map name the parts it owns, so routing takes a glance", () => {
+      pins("skill-data/arc-manager", "each division's line naming the parts of the work it owns, so routing takes a glance and no search.");
+      pins(
+        "skill-data/arc-reorg",
+        "- [ ] Its line in `ARC.md` (its id, repo, memory space and room) and in the `management-team.md` above it, each naming the parts of the work it owns",
+        "`ARC.md` and both managers' `management-team.md` true afterwards, down to the parts each division owns",
+      );
+    });
+  });
+
+  // Frank, 2026-11-23 23:11-23:13 (D-f919ef8bc69f, T-2f49aab43d14): a send waits for a
+  // harness's step to end, a steer cuts it off, and a stop is done only when the
+  // session itself says so.
+  describe("a harness is stopped or redirected by steer", () => {
+    it("stops a harness with a steer, and no skill says never to", () => {
+      pins(
+        "skill-data/arc-recovery",
+        "A harness is stopped or redirected with `oc_subagents` `steer`, which cuts its step off; a message waits for the step to end",
+      );
+      pins("skill-data/arc-coding", "A send reaches it between steps; to stop or redirect it mid-step, `oc_subagents` `steer` cuts the step off.");
+      for (const skill of ["arc-recovery", "arc-coding", "arc-manager", "arc-common", "arc-harness"]) {
+        expect(read(`skill-data/${skill}`), skill).not.toMatch(/never a steer|cuts that turn and is sent at once/);
+      }
+    });
+
+    it("counts a stop as done only once the session's own transcript or journal says so", () => {
+      pins("skill-data/arc-recovery", "a stop done only once the session's own transcript (`oc_sessions_history`) or journal says so, never on your send");
+      pins("skill-data/arc-manager", "A stop is done only once the session's own transcript or journal confirms it.");
+      pins("skill-data/arc-coding", "A stop or halt counts only once its own transcript or journal confirms it.");
+    });
+
+    it("tells every session and every harness that a steer is a stop", () => {
+      pins("skill-data/arc-common", "Told to stop, by a message or a steer\n");
+      pins("skill-data/arc-harness", "- **Told to stop,** by a message or a steer:");
     });
   });
 });
