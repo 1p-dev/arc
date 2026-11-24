@@ -77,7 +77,8 @@ describe("the app page", () => {
     expect(frame.tagName).toBe("IFRAME");
     expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?chat=agent%3Amain%3Amain`);
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-downloads");
-    expect(screen.getByRole("heading", { name: "Live arc" })).toBeInTheDocument();
+    // The heading follows the frame by one effect (the page learns the app's title from the frame's state), so wait.
+    expect(await screen.findByRole("heading", { name: "Live arc" })).toBeInTheDocument();
     expect(gw.request.mock.calls).toEqual([
       // The chat the page names says which project the app opens in, before the app is read.
       ["session_index.get", { sessionKey: "agent:main:main" }],
