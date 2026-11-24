@@ -60,12 +60,14 @@ import {
 } from "./identity-reconcile-policy.js";
 import {
   carryHandOver,
+  HAND_OVER_RESENT_LEAD,
   handOverLead,
   handOverOnOpen,
   type HarnessSessionStart,
   harnessEnsureInputs,
 } from "./manager.hand-over-meta.js";
 import { reconcileManagerRuntimeSessionIdentifiers } from "./manager.identity-reconcile.js";
+import { metaWithOpenedSession } from "./manager.opened-session.js";
 import { applyManagerRuntimeControls, resolveManagerRuntimeCapabilities } from "./manager.runtime-controls.js";
 import {
   type AcpCloseSessionInput,
@@ -1232,6 +1234,7 @@ export class AcpSessionManager {
     let sawTurnOutput = false;
     let sawRuntimeEvent = false;
     let skipPostTurnCleanup = false;
+    let resumedSession = false;
     try {
       const ensured = await this.ensureRuntimeHandle({
         cfg: input.cfg,
@@ -1242,6 +1245,7 @@ export class AcpSessionManager {
       runtime = ensured.runtime;
       handle = ensured.handle;
       meta = ensured.meta;
+      resumedSession = ensured.resumed;
       // A fresh harness session's first turn leads with the install's
       // host rules; its own history carries them from then on. Read
       // after the ensure, which marks a resume that fell back to another
@@ -1332,9 +1336,16 @@ export class AcpSessionManager {
         for await (const event of runtime.runTurn({
           handle,
           text: handOver
-            ? `${handOverLead({ text: handOver.text, replacesEarlier: Boolean(meta.handOverHash) })}\n\n${task}`
+            ? `${handOverLead({
+                text: handOver.text,
+                replacesEarlier: Boolean(meta.handOverHash),
+                // A resumed session whose hand-over never settled (its first turn was cut): it holds this one already.
+                resent: resumedSession && !meta.handOverHash,
+              })}\n\n${task}`
             : carriesOperatorPrompt
-              ? prependHostRules(
+              ? // A resumed session whose first turn was cut holds this brief already: it is said to be the same one.
+                (resumedSession ? `${HAND_OVER_RESENT_LEAD}\n\n` : "") +
+                prependHostRules(
                   withHarnessFirstPromptBrief(task, {
                     managerName: this.harnessManagerNameOf(input.cfg, sessionKey),
                     connected: connectedToPlayerOneMcp,
@@ -1348,6 +1359,27 @@ export class AcpSessionManager {
           mode: input.mode,
           requestId: input.requestId,
           signal: combinedSignal,
+          // Stored before the prompt goes, so a restart inside this turn resumes the conversation it starts. A oneshot
+          // session closes after its turn and is never resumed, as the post-turn reconcile skips it too.
+          ...(meta.mode === "oneshot"
+            ? {}
+            : {
+                onSessionOpened: async ({ sessionId }: { sessionId: string }) => {
+                  try {
+                    await this.writeSessionMeta({
+                      cfg: input.cfg,
+                      sessionKey,
+                      mutate: (current) => metaWithOpenedSession({ current, sessionId, now: Date.now() }),
+                      failOnError: true,
+                    });
+                  } catch (error) {
+                    // The turn goes on; only a restart inside it would now open a new conversation.
+                    log.warn(
+                      `evt=harness-session-id-not-stored session=${sessionKey} error=${JSON.stringify(String(error).slice(0, 300))}`,
+                    );
+                  }
+                },
+              }),
         })) {
           // A runtime that never started the turn (aborted before its
           // prompt was spawned) streams nothing at all.
@@ -1918,7 +1950,13 @@ export class AcpSessionManager {
     meta: SessionAcpMeta;
     /** A turn's: at boot, wait for the backend (`requireBackend`). */
     backendWait?: { signal?: AbortSignal };
-  }): Promise<{ runtime: AcpRuntime; handle: AcpRuntimeHandle; meta: SessionAcpMeta }> {
+  }): Promise<{
+    runtime: AcpRuntime;
+    handle: AcpRuntimeHandle;
+    meta: SessionAcpMeta;
+    /** It opened again on the stored harness session, which holds the conversation so far. */
+    resumed: boolean;
+  }> {
     const agent = params.meta.agent?.trim() || resolveAcpAgentFromSessionKey(params.sessionKey, "main");
     const mode = params.meta.mode;
     const runtimeOptions = resolveRuntimeOptionsFromMeta(params.meta);
@@ -1945,6 +1983,7 @@ export class AcpSessionManager {
           runtime: cached.runtime,
           handle: cached.handle,
           meta: params.meta,
+          resumed: cached.resumed === true,
         };
       }
       this.clearCachedRuntimeState(params.sessionKey);
@@ -2013,6 +2052,7 @@ export class AcpSessionManager {
       ensured = await ensureSession();
     }
 
+    const resumed = persistedResumeSessionId !== undefined && failedResumeSessionId === undefined;
     const now = Date.now();
     const effectiveCwd = normalizeText(ensured.cwd) ?? cwd ?? start.cwd;
     const nextRuntimeOptions = normalizeRuntimeOptions({
@@ -2049,7 +2089,7 @@ export class AcpSessionManager {
         ? handOverOnOpen({
             start,
             delivered,
-            resumed: persistedResumeSessionId !== undefined && failedResumeSessionId === undefined,
+            resumed,
             previous: previousMeta,
           })
         : operatorPromptOnEnsure({
@@ -2091,11 +2131,13 @@ export class AcpSessionManager {
       mode,
       cwd: effectiveCwd,
       appliedControlSignature: undefined,
+      resumed,
     });
     return {
       runtime,
       handle: nextHandle,
       meta: nextMeta,
+      resumed,
     };
   }
 

@@ -578,6 +578,17 @@ describe("arc skill routes", () => {
     // Frank, 2026-11-20: from a coordinator's way of running coding lanes, the parts that fit Arc.
     it("settles shared dependencies first, researches from several angles, checks a plan's facts, and gives a harness the coordinator's habits", () => {
       pins("skill-data/arc-manager", "**Settle what two parts both depend on before either starts,**");
+      // Frank, 2026-11-24 11:49: wait till an operator has explained what they want, and confirm before any brief.
+      pins(
+        "skill-data/arc-manager",
+        "an operator describing something new may still be planning, so wait until they finish, play back your reading in a line or two, and brief nobody until they say yes",
+      );
+      // Frank, 2026-11-24 11:58: the checklist before compaction, in his words.
+      pins(
+        "skill-data/arc-manager",
+        "Before compaction\n- [ ] Note trimmed to a page: live state only, past entries cut",
+        "- [ ] The journal says what you're waiting on, and until when",
+      );
       pins(
         "skill-data/arc-common",
         "from a few angles and not one query: your memory, your brief's spaces, the code and its links, and whether someone has done it already",

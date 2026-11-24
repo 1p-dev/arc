@@ -9,8 +9,9 @@
  * answers the next read with it and announces `arc.changed`), `sent` is what reached the asking chat, and
  * `reads` counts the `arc.tree` reads made.
  *
- * Query parameters: `open=0` leaves the pop-up closed on load; `empty=1` starts the arc with nothing waiting;
- * `theme=dark` wears the dark theme.
+ * Query parameters: `open=0` leaves the pop-up closed on load; `empty=1` starts the arc with no question waiting;
+ * `plain=N` adds N plain waiting entries (agents' own notes, with none of the question fields, as the journal holds
+ * many); `theme=dark` wears the dark theme.
  */
 /* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
 import { StrictMode, useState, useSyncExternalStore } from "react";
@@ -59,15 +60,24 @@ function waiting(id: number, over: Partial<OrgWaitingItem>): OrgWaitingItem {
 
 const WAITS: OrgWaitingItem[] = [
   waiting(1, {
-    headline: "Waits on Sam: merge #178", since: NOW - 4 * 60_000,
+    headline: "Waits on Sam: merge #178", urgency: "major", since: NOW - 4 * 60_000,
     note: "Compaction cache reuse is green and checked by Hawk. The merge is not undoable once the tenants roll.\nTests ran on afl, 41 files.",
     options: ["Merge", "Hold"], recommendation: "Merge", default: "Hold", defaultBy: new Date(NOW + 3_600_000).toISOString(),
   }),
   waiting(2, { headline: "Release v0.4.12 to tenants?", urgency: "major", since: NOW - 12 * 60_000, note: "Going live is hard to undo.", options: ["Release now", "Wait for Sam's go"], recommendation: "Wait for Sam's go" }),
 ];
 
+/** Agents' own notes: waiting, some at every urgency, from managers and workers, none with a choice to answer. */
+const NOTE_WRITERS = [ARCM, UIM, ADA];
+const NOTES: OrgWaitingItem[] = Array.from({ length: Math.min(Number(PARAMS.get("plain")) || 0, 200) }, (_, i) =>
+  waiting(100 + i, {
+    headline: `Sam away until the morning (${i + 1})`, note: "Sam is away until the morning, so this waits.",
+    urgency: (["major", "routine", "notable"] as const)[i % 3], sessionKey: NOTE_WRITERS[i % 3], since: NOW - (i + 1) * 3_600_000,
+  }),
+);
+
 type World = { sessions: OrgSession[]; waiting: OrgWaitingItem[] };
-let world: World = { sessions: SESSIONS, waiting: PARAMS.get("empty") === "1" ? [] : WAITS };
+let world: World = { sessions: SESSIONS, waiting: [...(PARAMS.get("empty") === "1" ? [] : WAITS), ...NOTES] };
 const sent: Array<{ sessionKey: string; message: string }> = [];
 const sentListeners = new Set<() => void>();
 const changeListeners = new Set<(payload: unknown) => void>();
@@ -120,7 +130,7 @@ declare global {
 window.orgGallery = {
   update: announce,
   addQuestion: (headline) =>
-    announce({ waiting: [waiting(9, { headline, since: NOW - 30 * 60_000, note: "", options: ["Yes", "No"] }), ...world.waiting] }),
+    announce({ waiting: [waiting(9, { headline, urgency: "major", since: NOW - 30 * 60_000, note: "", options: ["Yes", "No"] }), ...world.waiting] }),
   removeQuestion: (headline) => announce({ waiting: world.waiting.filter((item) => item.headline !== headline) }),
   setAdaLine: (line) => announce({ sessions: world.sessions.map((s) => (s.key === ADA ? { ...s, statusLine: line } : s)) }),
   swapRows: () => {
