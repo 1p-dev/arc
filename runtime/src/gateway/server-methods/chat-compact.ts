@@ -3,6 +3,7 @@ import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { resolveAuthProfileOrder } from "../../agents/auth-profiles/order.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import {
+  type CompactorFallbackResult,
   liveSessionCompactionDeps,
   requestSessionCompaction,
   type SessionCompactionOutcome,
@@ -62,50 +63,62 @@ export type ChatCompactAnswer =
   | { ok: true; key: string; status: "started"; episodeId: string };
 
 /**
- * The account the separate compactor names: the session's own (`sessions/session-account.ts`), so a spawned session,
- * which has no override, does not compact on whichever account is first free. A named account skips the order and its
- * cooldowns (`getApiKeyForModel`), so one the session only recorded (its pin, its last request) is named only while
- * it is still in the order and not resting; otherwise none is, and the compactor picks as it always did. An override
- * is the session's chosen account and is passed as it always was.
+ * The account the separate compactor runs on: the session's own (`sessions/session-account.ts`), so a spawned session,
+ * which has no override, does not compact on whichever account is first free. Compaction never moves a session to
+ * another account by itself (plan item 7; Otto, 24 Nov 2026: agents call it too, not only the operator). So an account
+ * the session only recorded (its harness pin, its last request) that is resting or out of the order is a skip,
+ * `account_unavailable`, as idle compaction skips (`run/compact-only.ts`): a named account would skip the order and its
+ * cooldowns (`getApiKeyForModel`), and naming none would take a sibling with the whole context uncached. An override is
+ * the session's chosen account and is passed as it always was; a session with no account on record has no cache
+ * anywhere, and the compactor picks as before.
  */
 function compactionAccount(params: {
   cfg: PlayerOneConfig;
   entry: SessionEntry;
   provider: string | undefined;
   agentDir: string;
-}): string | undefined {
+}): { profileId?: string } | { skip: "account_unavailable" } {
   const { provider } = params;
   const account = resolveSessionAccount(params.entry, provider);
-  if (!account || account.source === "override-user" || account.source === "override-auto") {
-    return account?.profileId;
+  if (!account) {
+    return {};
+  }
+  if (account.source === "override-user" || account.source === "override-auto") {
+    return { profileId: account.profileId };
   }
   if (!provider) {
-    return undefined;
+    return { skip: "account_unavailable" };
   }
   try {
     const store = ensureAuthProfileStore(params.agentDir);
     const order = resolveAuthProfileOrder({ cfg: params.cfg, store, provider, routableFor: "chat" });
     return order.includes(account.profileId) && !isProfileInCooldown(store, account.profileId)
-      ? account.profileId
-      : undefined;
+      ? { profileId: account.profileId }
+      : { skip: "account_unavailable" };
   } catch (error) {
     log.warn(`evt=chat_compact_account_unread error=${error instanceof Error ? error.name : typeof error}`);
-    return undefined;
+    return { skip: "account_unavailable" };
   }
 }
 
 /** The separate compactor for this session, as `/compact` calls it, from the session's own record. */
-function compactWithSeparateCompactor(params: {
+async function compactWithSeparateCompactor(params: {
   cfg: PlayerOneConfig;
   sessionKey: string;
   agentId: string;
   entry: SessionEntry & { sessionId: string };
   sessionFile: string;
   episodeId: string;
-}) {
+}): Promise<CompactorFallbackResult> {
   const { cfg, entry, agentId } = params;
   const model = resolveSessionModelRef(cfg, entry, agentId);
-  return compactEmbeddedPiSession({
+  const agentDir = resolveAgentDir(cfg, agentId);
+  const account = compactionAccount({ cfg, entry, provider: model.provider, agentDir });
+  if ("skip" in account) {
+    log.info(`evt=chat_compact_skipped reason=${account.skip} episode=${params.episodeId}`);
+    return { ok: false, compacted: false, reason: account.skip };
+  }
+  const result = await compactEmbeddedPiSession({
     sessionId: entry.sessionId,
     sessionKey: params.sessionKey,
     allowGatewaySubagentBinding: true,
@@ -115,12 +128,12 @@ function compactWithSeparateCompactor(params: {
     spawnedBy: entry.spawnedBy,
     sessionFile: params.sessionFile,
     workspaceDir: resolveAgentWorkspaceDir(cfg, agentId),
-    agentDir: resolveAgentDir(cfg, agentId),
+    agentDir,
     config: cfg,
     skillsSnapshot: entry.skillsSnapshot,
     provider: model.provider,
     model: model.model,
-    authProfileId: compactionAccount({ cfg, entry, provider: model.provider, agentDir: resolveAgentDir(cfg, agentId) }),
+    authProfileId: account.profileId,
     thinkLevel: normalizeThinkLevel(entry.thinkingLevel),
     trigger: "manual",
     // The operator's own request, on a connection the method's scope admitted.
@@ -129,6 +142,12 @@ function compactWithSeparateCompactor(params: {
     // The executor writes the episode's `requested` entry when it starts.
     requestSource: "user",
   });
+  return {
+    ok: result.ok,
+    compacted: result.ok && result.compacted,
+    ...(result.result?.tokensAfter !== undefined ? { tokensAfter: result.result.tokensAfter } : {}),
+    ...(result.reason ? { reason: result.reason } : {}),
+  };
 }
 
 export const chatCompactHandlers: GatewayRequestHandlers = {
@@ -169,22 +188,15 @@ export const chatCompactHandlers: GatewayRequestHandlers = {
       }
     };
     const deps = liveSessionCompactionDeps({
-      fallback: async (episodeId) => {
-        const result = await compactWithSeparateCompactor({
+      fallback: (episodeId) =>
+        compactWithSeparateCompactor({
           cfg,
           sessionKey: canonicalKey,
           agentId,
           entry: { ...entry, sessionId },
           sessionFile,
           episodeId,
-        });
-        return {
-          ok: result.ok,
-          compacted: result.ok && result.compacted,
-          ...(result.result?.tokensAfter !== undefined ? { tokensAfter: result.result.tokensAfter } : {}),
-          ...(result.reason ? { reason: result.reason } : {}),
-        };
-      },
+        }),
       // A compaction like any other: whatever counts them (context_search
       // tells a session how to read its results again after one) sees it.
       onCompacted: async () => {
