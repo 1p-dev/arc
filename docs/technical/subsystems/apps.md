@@ -78,7 +78,7 @@ The fence is `apps/permissions/project-fence.ts`, asked once per app request in 
 
 Not on the list, because the fence cannot place them: `sessions.list`, `trash.list` and `sidebar.chats.list` (every project's chats, `allProjects` included), `search.query` and `job.operatorInbox` (no project to pin), `job.clear` (every project's jobs), `project.link`, `project.unlink` and `session_index.setProjects` (moving an entity between projects is not an app's to do), `memory_accounts.*` (account-wide), `apps.list` and `projects.*`. To let an app call one, give it a placement in the table and a test that an app in another project cannot use it. `allowed-methods.test.ts` holds the table to classified methods the gate does not refuse by name.
 
-An event whose payload names a `sessionKey` (`sessions.changed`, `arc.changed`, a chat's events) reaches an app connection only for a session in its project.
+An event whose payload names a `sessionKey` (`sessions.changed`, `arc.changed`, a chat's events) reaches an app connection only for a session in its project. An event about a chat that names none (an `agent` event with no `sessionKey`, for one) reaches no app, and neither does `projects.updated`, which names entities of any project and no chat; a tick or a health beat still reaches every app.
 
 Not fenced yet: `ui.cards.get` by `uiId` alone (`panels.*` name their chat by `sessionKey`, so they are fenced), and per-entity ids other than `jobId` (a flow, a team, a scheduled task); neither is on the list above. A brand-new session key is the Default Project's, so an app scoped to another project cannot name one; it creates a chat with `sessions.create` and no `key`.
 

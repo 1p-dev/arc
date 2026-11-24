@@ -21,7 +21,8 @@
  * - `agent` names its session (`sessionKey`): an agent id alone resolves the agent's main session, wherever it is
  *   filed.
  * - A job a `job.*` call names (`jobId`) must be linked to the app's project.
- * - An event whose payload names a session (`sessionKey`) reaches the app only for a session in its project.
+ * - An event whose payload names a session (`sessionKey`) reaches the app only for a session in its project, an event
+ *   about a chat that names none reaches no app, and neither does `projects.updated`.
  *
  * Pure: the session, key and job lookups are deps (`AppProjectLookup`), which the gateway builds from the project
  * and session stores (`gateway/app-project-lookup.ts`), so this folder stays a leaf.
@@ -183,13 +184,42 @@ export function appProjectScope(
 }
 
 /**
- * Does the app hear an event with this payload: yes unless it names a session (`sessionKey`) outside the app's
- * project. A lookup that throws answers no, so one bad read cannot stop the broadcast to every other connection.
+ * Events about a chat: the payload must name it (`sessionKey`), or the event cannot be placed in a project and no app
+ * hears it. `arc.changed` always names the session a change is about, so the shipped app keeps its live updates.
  */
-export function appHearsPayload(app: AppConnectionMark, payload: unknown, lookup: AppProjectLookup): boolean {
+const CHAT_EVENTS: ReadonlySet<string> = new Set([
+  "agent",
+  "chat",
+  "session.message",
+  "session.tool",
+  "session.participants.changed",
+  "ui.cards.changed",
+  "panels.changed",
+  "sessions.changed",
+  "arc.changed",
+]);
+
+/** Events that name entities of any project and no chat: the project fence cannot place them, so no app hears them. */
+const UNPLACED_EVENTS: ReadonlySet<string> = new Set(["projects.updated"]);
+
+/**
+ * Does the app hear an event with this payload: yes unless it names a session (`sessionKey`) outside the app's
+ * project. Given the event's name, an event about a chat that names none, and an event nothing can place
+ * (`projects.updated`), are heard by no app. A lookup that throws answers no, so one bad read cannot stop the
+ * broadcast to every other connection.
+ */
+export function appHearsPayload(
+  app: AppConnectionMark,
+  payload: unknown,
+  lookup: AppProjectLookup,
+  event?: string,
+): boolean {
+  if (event !== undefined && UNPLACED_EVENTS.has(event)) {
+    return false;
+  }
   const sessionKey = payload && typeof payload === "object" ? (payload as { sessionKey?: unknown }).sessionKey : undefined;
   if (!isText(sessionKey)) {
-    return true;
+    return event === undefined || !CHAT_EVENTS.has(event);
   }
   try {
     return appSessionInProject(app, sessionKey, lookup);
