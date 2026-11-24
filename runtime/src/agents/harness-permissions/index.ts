@@ -75,7 +75,8 @@
  * - `auto-reply/reply/commands-acp/lifecycle.ts`: the dispatch switch, for
  *   `/acp steer`.
  * - `auto-reply/reply/commands-acp/gate.ts`: `harnessTargetRefusal`, for
- *   every `/acp` action that names a session.
+ *   every `/acp` action that names a session, and `isHarnessSession`, for
+ *   `/stop` and the abort words on a harness's turn.
  * - `agents/team-chat/target.ts`: `harnessTargetRefusal`, for every send.
  * - `gateway/harness-heartbeat.ts`: the dispatch switch.
  * - `acp/harness-client/connection.ts`: `decideHarnessPermission`.
@@ -125,7 +126,12 @@ export {
   type HarnessComputerPlan,
   type HarnessComputerVerdict,
 } from "./computer.js";
-export { type HarnessTargetSender, harnessTargetRefusal, harnessTurnOutsideRefusal } from "./drive.js";
+export {
+  type HarnessTargetSender,
+  harnessTargetRefusal,
+  harnessTurnOutsideRefusal,
+  isHarnessSession,
+} from "./drive.js";
 export {
   mayHaveOwnMcpServers,
   mcpServerNeedsSecret,

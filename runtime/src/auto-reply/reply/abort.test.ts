@@ -24,6 +24,18 @@ import { __testing as queueCleanupTesting } from "./queue/cleanup.js";
 import { initSessionState } from "./session.js";
 import { buildTestCtx } from "./test-ctx.js";
 
+// What a harness session's row says of where it started: nothing recorded unless a test states it, so the stop gate's
+// target half reads the stopping turn's own origin (`agents/harness-permissions/drive.ts`, `harnessTargetRefusal`).
+const sessionOriginMocks = vi.hoisted(() => ({ origins: new Map<string, string>() }));
+vi.mock("../../sessions/session-origin.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../sessions/session-origin.js")>();
+  return {
+    ...actual,
+    readSessionOrigin: (sessionKey: string) => sessionOriginMocks.origins.get(sessionKey),
+    readSessionScheduledJobs: () => ({}),
+  };
+});
+
 vi.mock("../../agents/pi-embedded.js", () => ({
   abortEmbeddedPiRun: vi.fn().mockReturnValue(true),
   resolveEmbeddedSessionLane: (key: string) => `session:${key.trim() || "main"}`,
@@ -99,15 +111,21 @@ describe("abort detection", () => {
     targetSessionKey?: string;
     messageSid?: string;
     timestamp?: number;
+    /** The channel the stop arrives on: Telegram unless a test says otherwise. */
+    channel?: string;
+    scopes?: string[];
   }) {
+    const channel = params.channel ?? "telegram";
     return tryFastAbortFromMessage({
       ctx: buildTestCtx({
         CommandBody: "/stop",
         RawBody: "/stop",
         CommandAuthorized: true,
         SessionKey: params.sessionKey,
-        Provider: "telegram",
-        Surface: "telegram",
+        Provider: channel,
+        Surface: channel,
+        OriginatingChannel: channel,
+        ...(params.scopes ? { GatewayClientScopes: params.scopes } : {}),
         From: params.from,
         To: params.to,
         ...(params.targetSessionKey ? { CommandTargetSessionKey: params.targetSessionKey } : {}),
@@ -151,6 +169,8 @@ describe("abort detection", () => {
     );
   }
 
+  const abortEmbeddedPiRunMock = vi.fn((_sessionId: string) => true);
+
   function expectSessionLaneCleared(sessionKey: string) {
     expect(commandQueueMocks.clearCommandLane).toHaveBeenCalledWith(`session:${sessionKey}`);
   }
@@ -162,7 +182,7 @@ describe("abort detection", () => {
           resolveSession: acpManagerMocks.resolveSession,
           cancelSession: acpManagerMocks.cancelSession,
         }) as never) as never,
-      abortEmbeddedPiRun: () => true,
+      abortEmbeddedPiRun: abortEmbeddedPiRunMock,
       listSubagentRunsForController: subagentRegistryMocks.listSubagentRunsForRequester,
       markSubagentRunTerminated: subagentRegistryMocks.markSubagentRunTerminated,
     });
@@ -174,6 +194,8 @@ describe("abort detection", () => {
   });
 
   afterEach(() => {
+    sessionOriginMocks.origins.clear();
+    abortEmbeddedPiRunMock.mockClear();
     resetAbortMemoryForTest();
     abortTesting.resetDepsForTests();
     queueCleanupTesting.resetDepsForTests();
@@ -419,7 +441,7 @@ describe("abort detection", () => {
     expectSessionLaneCleared(sessionKey);
   });
 
-  it("plain-language stop on ACP-bound session triggers ACP cancel", async () => {
+  it("the operator's stop from the dashboard on an ACP-bound session triggers ACP cancel", async () => {
     const sessionKey = "agent:codex:acp:test-1";
     const sessionId = "session-123";
     const { cfg } = await createAbortConfig({
@@ -437,6 +459,8 @@ describe("abort detection", () => {
       from: "telegram:123",
       to: "telegram:123",
       targetSessionKey: sessionKey,
+      channel: "webchat",
+      scopes: ["operator.admin"],
     });
 
     expect(result.handled).toBe(true);
@@ -467,11 +491,107 @@ describe("abort detection", () => {
       from: "telegram:123",
       to: "telegram:123",
       targetSessionKey: sessionKey,
+      channel: "webchat",
+      scopes: ["operator.admin"],
     });
 
     expect(result.handled).toBe(true);
     expect(getFollowupQueueDepth(sessionKey)).toBe(0);
     expectSessionLaneCleared(sessionKey);
+  });
+
+  // T-9d01c3c8537d: cancelling a harness's running turn is an /acp session action, so it meets #207's gate
+  // (`commands-acp/gate.ts`): operator.admin, which only the dashboard carries. An allowed sender is not enough.
+  describe("who may stop a coding harness's turn", () => {
+    const harnessKey = "agent:codex:acp:stop-gate";
+    const harnessSessionId = "session-stop-gate";
+
+    async function harnessTurnRunning() {
+      const { root, cfg, storePath } = await createAbortConfig({
+        sessionIdsByKey: { [harnessKey]: harnessSessionId },
+      });
+      enqueueQueuedFollowupRun({ root, cfg, sessionId: harnessSessionId, sessionKey: harnessKey });
+      acpManagerMocks.resolveSession.mockReturnValue({ kind: "ready", sessionKey: harnessKey, meta: {} as never });
+      commandQueueMocks.clearCommandLane.mockClear();
+      return { cfg, storePath };
+    }
+
+    function expectHarnessStillRunning(storePath: string) {
+      expect(acpManagerMocks.cancelSession).not.toHaveBeenCalled();
+      expect(abortEmbeddedPiRunMock).not.toHaveBeenCalled();
+      expect(commandQueueMocks.clearCommandLane).not.toHaveBeenCalled();
+      expect(getFollowupQueueDepth(harnessKey)).toBe(1);
+      expect(loadSessionStore(storePath, "test")[harnessKey]?.abortedLastRun).toBeUndefined();
+    }
+
+    it.each([
+      ["an allowlisted Telegram contact", { channel: "telegram" }],
+      ["a Telegram context that carries admin scopes", { channel: "telegram", scopes: ["operator.admin"] }],
+      ["a write-only dashboard client", { channel: "webchat", scopes: ["operator.write"] }],
+    ] as const)("refuses %s, and the harness keeps running", async (_label, sender) => {
+      const { cfg, storePath } = await harnessTurnRunning();
+      const result = await runStopCommand({
+        cfg,
+        sessionKey: harnessKey,
+        from: "telegram:123",
+        to: "telegram:123",
+        targetSessionKey: harnessKey,
+        channel: sender.channel,
+        ...("scopes" in sender ? { scopes: [...sender.scopes] } : {}),
+      });
+      expect(result).toMatchObject({ handled: true, aborted: false });
+      expect(result.refusal).toMatch(/^To stop a coding harness's turn, open its chat on the dashboard/);
+      expect(result.refusal).toContain("operator.admin");
+      expectHarnessStillRunning(storePath);
+    });
+
+    it("refuses the operator's stop when the harness's session was started from outside", async () => {
+      const { cfg, storePath } = await harnessTurnRunning();
+      sessionOriginMocks.origins.set(harnessKey, "contact");
+      const result = await runStopCommand({
+        cfg,
+        sessionKey: harnessKey,
+        from: "webchat:1",
+        to: "webchat:1",
+        targetSessionKey: harnessKey,
+        channel: "webchat",
+        scopes: ["operator.admin"],
+      });
+      expect(result.refusal).toMatch(/^To stop a coding harness's turn/);
+      expectHarnessStillRunning(storePath);
+    });
+
+    it("lets the operator stop it from the dashboard", async () => {
+      const { cfg } = await harnessTurnRunning();
+      const result = await runStopCommand({
+        cfg,
+        sessionKey: harnessKey,
+        from: "webchat:1",
+        to: "webchat:1",
+        targetSessionKey: harnessKey,
+        channel: "webchat",
+        scopes: ["operator.admin"],
+      });
+      expect(result).toMatchObject({ handled: true, aborted: true });
+      expect(result.refusal).toBeUndefined();
+      expect(acpManagerMocks.cancelSession).toHaveBeenCalledWith({ cfg, sessionKey: harnessKey, reason: "fast-abort" });
+      expect(getFollowupQueueDepth(harnessKey)).toBe(0);
+    });
+
+    it("leaves an allowed Telegram sender's stop on an ordinary agent's turn as it was", async () => {
+      const sessionKey = "agent:main:telegram:direct:123";
+      const { cfg } = await createAbortConfig({ sessionIdsByKey: { [sessionKey]: "session-ordinary" } });
+      const result = await runStopCommand({
+        cfg,
+        sessionKey,
+        from: "telegram:123",
+        to: "telegram:123",
+        targetSessionKey: sessionKey,
+      });
+      expect(result).toMatchObject({ handled: true, aborted: true });
+      expect(result.refusal).toBeUndefined();
+      expect(abortEmbeddedPiRunMock).toHaveBeenCalledWith("session-ordinary");
+    });
   });
 
   it("persists abort cutoff metadata on /stop when command and target session match", async () => {
