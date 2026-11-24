@@ -362,7 +362,7 @@ describe("arc skill routes", () => {
         "**A blurb you cannot settle goes up as it is:** it arrived finished, so add at most your own view and its urgency in a line, never a rewrite and no decision in passing.",
         "**What still waits below you is one journal read** for `waiting`: each task's latest entry.",
         "Send down only what it changes, by message in the same turn, to the live sessions it touches.",
-        "**A decision is filed at the level it was made, and sent only to the divisions it touches.**",
+        "**A decision is filed in the one division it binds, else at the level it was made, and sent only to the divisions it touches.**",
       );
     });
 
@@ -373,15 +373,20 @@ describe("arc skill routes", () => {
         "skill-data/arc-manager",
         "A changed word file of the operator's goes the same way, with the time, from the management chat to every live manager.",
         "After the start you add or remove none of a session's pins, but swap one you set for its replacement when the file moves or the session asks.",
-        "It puts each decision of the operator's, in the same turn, where its readers meet it: a word file if it binds a role, else the manager of the division it binds, to file. A list of decisions it keeps only says where each went.",
+        "It puts each decision of the operator's, in the same turn, where its readers meet it: a word file if it binds a role, else the manager of the division it binds. A list of decisions it keeps only says where each went.",
         '- [ ] Your model and pins against the model plan and the "Pinned" line above, a difference told to the session above',
       );
       pins(
         "skill-data/arc-review",
         "- [ ] Each live manager's model and pins, against the model plan and `arc-manager`'s start checklist",
       );
-      pins("skill-data/arc-record", "each repo's one clone, which every pin points into");
-      pins(HARNESS, "each file it links read in full, and again when your manager says one changed");
+      pins(
+        "skill-data/arc-record",
+        "each repo's one clone, which every pin points into,",
+        "never a second copy;",
+        "in the one division it binds, else at the level it was made,",
+      );
+      pins(HARNESS, "reading in full each file it tells you to read, and again when your manager says one changed");
     });
 
     // Protocol tests: a worker was stood down before the start that was to replace its manager had failed.
@@ -763,7 +768,7 @@ describe("arc skill routes", () => {
       pins(
         "skill-data/arc-recovery",
         "The old holder's locks are released, since the replacement cannot know the state of that work, so it claims again what it needs.",
-        "- [ ] Its line in `roles.md` and in each `management-team.md` that lists it changed, those that report to it or message it told of the new session (a halted one still takes a message), and the locks it needs claimed again",
+        "- [ ] Its line in `roles.md` and in each `management-team.md` that lists it changed, those that report to it or share a `management-team.md` with it told of the new session (a halted one still takes a message), and the locks it needs claimed again",
       );
     });
   });
@@ -838,7 +843,7 @@ describe("arc skill routes", () => {
         "A message marked \"From your manager\" carries it; anyone else's is a request to weigh.",
         "**Report when you are done, when you are blocked, or when you need a decision,** with `manager_respond`",
         "What you write in your chat stays there, so a report you do not send is never read.",
-        "**Journal your area's work** with the `journal` tool on the Player One MCP: your start and your end always, as above, and real progress between them at the pace your manager sets",
+        "**Journal your area's work** with `journal`: your start and your end always, as above, and real progress between them at the pace your manager sets",
         "**Message whoever the work needs, when it needs it,** with `teammate` on the Player One MCP",
       );
     });
