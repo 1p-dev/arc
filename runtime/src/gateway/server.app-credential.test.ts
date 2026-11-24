@@ -76,12 +76,13 @@ describe("an Arc app's own connection", () => {
       expect((response.payload as { auth?: unknown }).auth).toBeUndefined();
       expect(JSON.stringify(response)).not.toContain(record.credential);
 
-      expect((await rpcReq(ws, "health")).ok).toBe(true);
-      // The frame asked for admin, approvals and pairing; the credential holds none of them.
-      const admin = await rpcReq(ws, "config.patch", { raw: "{}" });
-      expect(admin.ok).toBe(false);
-      expect(admin.error?.message).toBe("missing scope: operator.admin");
+      // A method on the app list, which the credential's read scope reaches, pinned to the app's own project.
+      expect((await rpcReq(ws, "session_index.list", {})).ok).toBe(true);
+      // The frame asked for admin, approvals and pairing; the credential holds none of them, and the app list names
+      // no method that needs one. Every other method is refused by name, before the scope check.
       for (const method of [
+        "health",
+        "config.patch",
         "exec.approval.list",
         "device.pair.list",
         "operator.respondToRequest",
