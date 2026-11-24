@@ -170,24 +170,33 @@ describe("chat.compact", () => {
       compactEmbeddedPiSession.mockClear();
       await call({ sessionKey: SESSION_KEY });
       const deps = requestSessionCompaction.mock.calls.at(-1)?.[1] as { fallback: (id: string) => Promise<unknown> };
-      await deps.fallback("cmp-2");
+      const result = await deps.fallback("cmp-2");
       const args = compactEmbeddedPiSession.mock.calls[0]?.[0] as { authProfileId?: string } | undefined;
-      return args?.authProfileId;
+      return { ran: compactEmbeddedPiSession.mock.calls.length > 0, account: args?.authProfileId, result };
     };
 
     // A spawned session has no override: before, the compactor took the first free account.
-    expect(await fallbackAccount({ lastTurn })).toBe("anthropic:d2");
-    expect(await fallbackAccount({ lastTurn, authProfileOverride: "anthropic:d4" })).toBe("anthropic:d4");
-    expect(await fallbackAccount({})).toBeUndefined();
+    expect(await fallbackAccount({ lastTurn })).toMatchObject({ ran: true, account: "anthropic:d2" });
+    expect(await fallbackAccount({ lastTurn, authProfileOverride: "anthropic:d4" })).toMatchObject({
+      ran: true,
+      account: "anthropic:d4",
+    });
+    // No account on record: no cache anywhere, so any account is the session's first.
+    expect(await fallbackAccount({})).toMatchObject({ ran: true, account: undefined });
 
-    // A recorded account that can no longer serve (resting, or gone from the order) is not named: the compactor picks
-    // as it did before. An override is passed as it always was.
+    // A recorded account that can no longer serve (resting, or gone from the order): the compaction is skipped with a
+    // reason and never moves to a sibling account (Otto, 24 Nov: compaction never changes account by itself).
+    const skipped = { ran: false, result: { ok: false, compacted: false, reason: "account_unavailable" } };
     accounts.cooled = ["anthropic:d2"];
-    expect(await fallbackAccount({ lastTurn })).toBeUndefined();
+    expect(await fallbackAccount({ lastTurn })).toMatchObject(skipped);
     accounts.cooled = [];
     accounts.order = ["anthropic:d4"];
-    expect(await fallbackAccount({ lastTurn })).toBeUndefined();
-    expect(await fallbackAccount({ lastTurn, authProfileOverride: "anthropic:gone" })).toBe("anthropic:gone");
+    expect(await fallbackAccount({ lastTurn })).toMatchObject(skipped);
+    // The session's chosen account is passed as it always was.
+    expect(await fallbackAccount({ lastTurn, authProfileOverride: "anthropic:gone" })).toMatchObject({
+      ran: true,
+      account: "anthropic:gone",
+    });
     accounts.order = ["anthropic:d2", "anthropic:d4"];
   });
 });

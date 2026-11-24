@@ -15,6 +15,21 @@ describe("mergeSessionEntryPreservingLoadState", () => {
     expect(mergeSessionEntryPreservingLoadState(existing, snapshot).loadedTools).toEqual(["a", "b"]);
   });
 
+  it("keeps the live harness account pin against a run-start snapshot (the ACP turn's end, commands/agent.ts)", () => {
+    const moved = { anthropic: { profileId: "anthropic:d1", at: 4 } };
+    const live = { sessionId: "s1", updatedAt: 2, harnessAccounts: moved } as SessionEntry;
+    const snapshot = {
+      sessionId: "s1",
+      updatedAt: 1,
+      harnessAccounts: { anthropic: { profileId: "anthropic:d4", at: 2 } },
+    } as SessionEntry;
+    expect(mergeSessionEntryPreservingLoadState(live, snapshot).harnessAccounts).toEqual(moved);
+    // A pin cleared mid-turn (the account left the pool) is not put back.
+    expect(
+      mergeSessionEntryPreservingLoadState({ sessionId: "s1", updatedAt: 2 } as SessionEntry, snapshot),
+    ).not.toHaveProperty("harnessAccounts");
+  });
+
   it("keeps the live loadedSkills too", () => {
     const existing = { sessionId: "s1", updatedAt: 2, loadedSkills: ["x"] } as SessionEntry;
     const snapshot = { sessionId: "s1", updatedAt: 1, loadedSkills: [] } as SessionEntry;

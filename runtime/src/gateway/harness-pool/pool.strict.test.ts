@@ -769,12 +769,19 @@ describe("a harness session's account, on its session row", () => {
     expect(world.pinned).toEqual([{ sessionKey: SESSION, provider: "anthropic", profileId: undefined }]);
   });
 
-  it("keeps the row's account when the pool's standing cannot be read", () => {
+  it("keeps the row's account when the pool's standing cannot be read, and the next request goes back to it", async () => {
+    const upstream = stubUpstream({});
+    world.store = makeStore({ order: { anthropic: ["anthropic-a", "anthropic-b"] } });
     world.caller = { ...world.caller, accounts: { anthropic: "anthropic-b" } };
     world.standingFails = true;
     openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic" });
     world.standingFails = false;
+    // The unread standing cleared nothing on the row...
     expect(world.pinned).toEqual([]);
+    // ...so the next request, after a restart, still lands on the session's account though the order puts a first.
+    forgetStickyAccountsForTests();
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
   });
 
   it("clears the row of an account it recorded in the same request, once that account refuses", () => {
