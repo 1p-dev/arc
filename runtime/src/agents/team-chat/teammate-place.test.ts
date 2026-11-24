@@ -214,7 +214,7 @@ describe("teammate action=place, detaching", () => {
     expect(isSessionAncestor({ ancestorKey: A, sessionKey: WORKER })).toBe(false);
     expect(isSessionAncestor({ ancestorKey: TOP, sessionKey: HELPER })).toBe(false);
     expect(row(A)?.childSessionKeys ?? []).not.toContain(WORKER);
-    expect(getSubagentRunByChildSessionKey(WORKER)).toBeUndefined();
+    expect(getSubagentRunByChildSessionKey(WORKER)).toBeNull();
     // Still listed among the top-level chats, and found by search.
     expect(sessionIndexGet(WORKER)).toMatchObject({ leadKey: null, rootKey: WORKER, depth: 0, chatKind: "chat" });
     expect(sessionIndexGet(HELPER)).toMatchObject({ leadKey: WORKER, rootKey: WORKER, depth: 1 });
@@ -273,7 +273,7 @@ describe("teammate action=place, detaching", () => {
     ]);
     expect(result.placeId).toBeUndefined();
     expect(places()).toEqual(before);
-    expect(getSubagentRunByChildSessionKey(WORKER)).toBeDefined();
+    expect(getSubagentRunByChildSessionKey(WORKER)).not.toBeNull();
     expect(readChatFolders(getSessionProjectId(TOP)).folders).toEqual([]);
   });
 

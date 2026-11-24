@@ -140,7 +140,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "start, in an arc: the division it joins; left out, the one you lead, else your own. A new id founds a division the new session leads as its manager (a manager or the main chat only); start its manager before its members. move: its new division; left out, the one under leads. reparent: the division. place, attaching: its division; left out, the one under leads.",
+        "start, in an arc: the division it joins; left out, the one you lead, else your own. A new id founds a division the new session leads as its manager (a manager or the main chat only); start its manager before its members. move: its new division; left out, the one under leads. reparent: the division.",
     }),
   ),
   role: Type.Optional(
@@ -148,7 +148,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "start, move and place (attaching). Its role in a word or two, such as manager, worker or specialist. In an arc only a manager leads; worker by default.",
+        "start and move. Its role in a word or two, such as manager, worker or specialist. In an arc only a manager leads; worker by default.",
     }),
   ),
   team: Type.Optional(
@@ -162,38 +162,35 @@ const TeammateToolSchema = Type.Object({
   under: Type.Optional(
     Type.String({
       minLength: 1,
-      description:
-        "move and reparent: its new manager, by sessionKey or label; left out, you. place: attach under this lead, you or one below you (top chat only).",
+      description: "move and reparent: its new manager, by sessionKey or label; left out, you. place: the lead to attach under.",
     }),
   ),
   sessionKeys: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       maxItems: 200,
-      description: "place: the sessions to place in one batch, by key or label (up to 200).",
+      description: "place: a batch of up to 200 sessions.",
     }),
   ),
   top: Type.Optional(
     Type.Boolean({
-      description:
-        "place: true detaches each session, with all below it, from its lead, so it becomes a top-level chat. Only a finished branch: one that runs, or has a session below it that runs, is refused.",
+      description: "place: detach each, with its branch, to the top.",
     }),
   ),
   dryRun: Type.Optional(
-    Type.Boolean({ description: "place: list what would move and why any would not, and change nothing." }),
+    Type.Boolean({ description: "place: list only, change nothing." }),
   ),
   undo: Type.Optional(
     Type.String({
       minLength: 1,
       maxLength: 64,
-      description: "place: the placeId a batch answered; puts each of its sessions back where it was.",
+      description: "place: a batch's placeId, to put it back.",
     }),
   ),
   chatFolder: Type.Optional(
     Type.String({
       minLength: 1,
       maxLength: 512,
-      description:
-        "place: a chat folder of this Project, by id or exact name (made when none has it), that the placed sessions are filed into in the same step.",
+      description: "place: a chat folder, by id or name, to file them in.",
     }),
   ),
   folder: Type.Optional(
@@ -241,10 +238,10 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     label: "Teammate",
     name: "teammate",
     description:
-      "Message another agent session: start a chat, send, move a running session to another manager, reparent a division, or place sessions at the top or under a lead. action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or label.\n" +
+      "Message another agent session: start a chat, send, move a running session to another manager, or reparent a division. action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or label.\n" +
       "action=move: hand a running session below you to another manager without restarting it, when work changes hands.\n" +
       "action=reparent: give a division a new parent; its managers and all below move.\n" +
-      "action=place: top: true detaches finished sessions (sessionKeys), each with its branch, into top-level chats; under attaches top-level chats under a lead; dryRun lists, chatFolder files them, undo puts a batch back.\n" +
+      "action=place: take finished sessions off your tree as top-level chats (top), or attach a top-level chat (under, top chat only).\n" +
       "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. A coding harness answers with teammate when it chooses to, or not at all: nothing relays its reply. To a busy coding harness, harnessDelivery says whether it joined the running turn. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
     // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields
