@@ -38,6 +38,22 @@ function deferred<T>() {
 }
 
 describe("ProviderUsageOrchestrator", () => {
+  it("peeks at what it holds without reading, and is warm for each provider a finished load covered", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    expect(orchestrator.peek(start)).toEqual({ warmProviders: [], providers: [] });
+    const auth = anthropic("anthropic:a");
+    const read = vi.fn(async () => snapshot(auth, 30));
+    await orchestrator.load({ auths: [auth], now: start, read });
+    const held = orchestrator.peek(start + minute);
+    expect(held.warmProviders).toEqual(["anthropic"]);
+    expect(held.providers).toEqual([
+      expect.objectContaining({ profileId: "anthropic:a", windows: [{ label: "Current", usedPercent: 30 }] }),
+    ]);
+    expect(read).toHaveBeenCalledTimes(1);
+    orchestrator.peek(start + 60 * minute);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["kimi", "moonshot"] as const)("uses a five-minute, single-flight policy for %s", (provider) => {
     expect(PROVIDER_USAGE_POLICIES[provider]).toEqual({
       enabled: true,

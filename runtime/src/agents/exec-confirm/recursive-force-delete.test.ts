@@ -311,6 +311,137 @@ const OLDER_GAPS = [
   "shopt -s expand_aliases\nalias rm='rm -r'\nrm -f old.log zz",
 ];
 
+/**
+ * Lines that only carry the text of a delete as data (T-8048b4f2041e, 20 to
+ * 23 Nov 2026): a grep pattern, and a here-document fed to an interpreter
+ * that only writes text. Each was refused as a recursive forced delete.
+ */
+const DATA_ONLY = [
+  // Bram, 23 Nov: a read-only grep whose pattern holds the text.
+  'grep -rn "rm -rf" runtime/src | head',
+  "grep -rn 'rm -rf' runtime/src | head -20",
+  // Daedalus, 23 Nov: a grep for delete calls in a deploy script.
+  'grep -nE "rm -rf|rm -f|unlink" scripts/deploy/deploy-remote.sh',
+  "sudo grep -n --regexp='rm -rf /' /etc/cron.d/backup",
+  "rg -n 'rm -rf [a-z]' scripts",
+  // mc, 23 Nov: a python here-document that appends text naming `rm -f "$f"`.
+  [
+    "python3 - <<'PY'",
+    'p = "notes.md"',
+    'with open(p, "a") as fh:',
+    "    fh.write('Clean up with: for f in /tmp/x.*; do rm -f \"$f\"; done\\n')",
+    "PY",
+  ].join("\n"),
+  // T-8048b4f2041e, 20 Nov: a python here-document writing JSON whose data holds "rm -rf".
+  [
+    "python3 - <<'PY'",
+    "import json",
+    'steps = {"clean": "rm -rf build", "make": "make all"}',
+    'json.dump(steps, open("plan.json", "w"), indent=2)',
+    "PY",
+  ].join("\n"),
+  ["python3 <<'PY'", "with open('notes.md', 'a') as fh: fh.write('rm -rf build is done by make clean\\n')", "PY"].join(
+    "\n",
+  ),
+];
+
+/**
+ * Bodies that only carry the text but are not read as data, on purpose (the
+ * review of #180, 23 Nov): a python body that reads a file or does anything
+ * beyond binding and writing literals, and every language but python. A
+ * missed clear is safe; a missed hold is not.
+ */
+const DATA_STILL_HELD = [
+  [
+    "node - <<'JS'",
+    "const fs = require('fs');",
+    "fs.writeFileSync('a.json', JSON.stringify({ cmd: 'rm -rf dist' }));",
+    "JS",
+  ].join("\n"),
+  // A comparison over a runbook's text (main, 23 Nov): it reads a file.
+  ["python3 <<'PY'", 'a = "rm -rf /tmp/build\\nmake"', 'print(a == open("runbook.txt").read())', "PY"].join("\n"),
+];
+
+/**
+ * The same text where it does run: handed to a shell, piped to one, or run by
+ * the interpreter. These must stay recursive forced deletes.
+ */
+const DATA_THAT_RUNS = [
+  "python3 - <<'PY'\nimport os\nos.system(\"rm -rf build\")\nPY",
+  "python3 - <<'PY'\nimport subprocess\nsubprocess.run(\"rm -rf build\", shell=True)\nPY",
+  "python3 - <<'PY'\nimport os\ngetattr(os, 'sys' + 'tem')('rm -rf build')\nPY",
+  "python3 - <<'PY' | sh\nprint('rm -rf build')\nPY",
+  "python3 - <<'PY' > run.sh && bash run.sh\nprint('rm -rf build')\nPY",
+  "python3 - <<PY\nprint('$(rm -rf build)')\nPY",
+  "perl <<'PL'\n`rm -rf build`;\nPL",
+  "node <<'JS'\nrequire('child_process').execSync('rm -rf dist');\nJS",
+  "lua <<'L'\nos['exe' .. 'cute']('rm -rf build')\nL",
+  "php <<'P'\n<?php $f = 'sys' . 'tem'; $f('rm -rf build');\nP",
+  'bash -c "rm -rf $X"',
+  'grep -rn "rm -rf" src; rm -rf build',
+  'grep "rm -rf $(rm -rf build)" notes.txt',
+  'grep -c "x" <<< "$(rm -rf build)"',
+  'grep "rm -rf build" notes.txt | sh',
+  "grep() { eval \"$1\"; }; grep 'rm -rf build'",
+  "alias grep=eval; grep 'rm -rf build'",
+  "echo 'rm -rf build' | sh",
+  "bash -c 'grep -n \"x\" f; rm -rf build'",
+  // The interpreter reads the body as input to code that runs it.
+  "python3 -c \"import os, sys; os.system(sys.stdin.read())\" <<'PY'\nrm -rf build\nPY",
+  "python3 run_stdin.py <<'PY'\nrm -rf build\nPY",
+  "node -e \"require('child_process').execSync(require('fs').readFileSync(0, 'utf8'))\" <<'JS'\nrm -rf dist\nJS",
+  // The line writes the text to a script, or hands it on to a program that runs it.
+  "python3 - <<'PY' > run.sh && chmod +x run.sh && ./run.sh\nprint('rm -rf build')\nPY",
+  "grep -h 'rm -rf build' notes > run.sh; ./run.sh",
+  "grep 'rm -rf build' notes | awk '{ system($0) }'",
+  "grep 'rm -rf build' notes | sed -n 'e'",
+  "grep 'rm -rf build' notes > Makefile; make",
+  "grep 'rm -rf build' notes | sort --compress-program=sh",
+  // A call by a built name the body check once missed.
+  "ruby <<'R'\n1.public_send('sys' + 'tem', 'rm -rf build')\nR",
+  "python3 - <<'PY'\nimport os\nf = vars(os)['sys' + 'tem']\nf('rm -rf build')\nPY",
+  "lua <<'L'\nlocal f = os['exe' .. 'cute']\nf('rm -rf build')\nL",
+  "php <<'P'\n<?php array_map('sys'.'tem', array('rm -rf build'));\nP",
+  'osascript <<\'A\'\ntell application "Terminal" to do script "rm -rf build"\nA',
+  // A launcher that runs its words or its input (the self-review of 23 Nov).
+  "python3 - <<'PY' > out.txt; xargs env < out.txt\nprint('rm -rf build')\nPY",
+  "watch -n1 grep -h 'x; rm -rf build' notes",
+  "env -S 'sh -s' python3 - <<'PY'\nrm -rf build\nPY",
+  "grep -h 'rm -rf build' notes | env -S 'sh -s' cat",
+  "grep -h 'rm -rf build' notes | sort -S 1K --compress-prog=sh",
+  "printf -v PATH %s ./bin; grep 'rm -rf build' f",
+  // Where the lexer and bash once read the line differently.
+  "python3 - <<$'PY'\nprint(1)\nPY\nrm -rf build",
+  "python3 - <<'P\\Y'\nprint(1)\nP\\Y\nrm -rf build <(:)\nPY",
+  "grep -h 'rm -rf build' notes \\>| sh",
+  "grep -h 'rm -rf build' notes $'\\'' | sh #'",
+  "python3 - <<'PY'\r\nprint(1)\r\nPY\r\nrm -rf build <(:)\r\n",
+  // Standard-library routes to a command that the old body check, a list of
+  // ways to run one, did not name (the review of #180, 23 Nov).
+  "python3 - <<'PY'\nimport code\ncode.InteractiveInterpreter().runsource(\"import os; os.sy\" \"stem('rm -rf build')\")\nPY",
+  "python3 - <<'PY'\nimport pdb\npdb.run(\"import os; os.sy\" \"stem('rm -rf build')\")\nPY",
+  // bash joins `P\` and `Y` into the delimiter of an unquoted body, so the
+  // last two lines run (checked in bash with rm swapped for a printer).
+  "python3 - <<PY\nprint('x')\nP\\\nY\nrm -rf build\nPY",
+];
+
+/**
+ * The two shapes the operator decided on 2026-10-30 stay asked about
+ * (engram/inbox/2026-10-30-exec-confirm-rm-f-pinned-variable.md): a value from
+ * outside the line, and one from a command substitution. Ops' plain
+ * `rm -f "$f"` on a temp file (20 Nov) is held for the same reason when the
+ * line does not pin `$f`.
+ */
+const DECIDED_TO_ASK = [
+  'rm -f "$HOME/x"',
+  'T=$(mktemp); rm -f "$T"',
+  'f=$(mktemp); printf ok > "$f"; rm -f "$f"',
+  'rm -f "$f"',
+  // Ops' line of 20 Nov 2026 (11:14 Malta), its path made generic: the
+  // `T=$(mktemp); rm -f "$T"` shape, so it stays asked about.
+  "R=/srv/runners; f=$(mktemp); { echo 'runner=$1'; echo 'case \"$runner\" in'; sed -n 38,39p $R/run-on.sh; echo 'esac'; echo 'echo \"dry pick $runner: $cands\"'; } > $f; bash $f full; bash $f light; rm -f $f",
+];
+
 describe("a recursive forced delete, for the agent-confirm gate", () => {
   it("does not read the mai lookup as a delete, the loose scan included", () => {
     expect(looselyDeletesRecursively(WEB_LOOKUP)).toBe(false);
@@ -330,6 +461,22 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
   });
 
   it.each(OLDER_GAPS)("flags %j, which it once missed", (command) => {
+    expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it.each(DATA_ONLY)("does not flag %j, which only carries the text of a delete", (command) => {
+    expect(judged(command)).toEqual({ parsed: false, refused: false });
+  });
+
+  it.each(DATA_STILL_HELD)("still flags %j, which is not read as data", (command) => {
+    expect(judged(command).refused).toBe(true);
+  });
+
+  it.each(DATA_THAT_RUNS)("flags %j, where the text runs", (command) => {
+    expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it.each(DECIDED_TO_ASK)("still flags %j (operator decisions, 2026-10-30)", (command) => {
     expect(judged(command)).toEqual({ parsed: true, refused: true });
   });
 });

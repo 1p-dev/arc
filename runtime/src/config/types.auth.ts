@@ -13,6 +13,16 @@ export type AuthProfileConfig = {
 export type AuthConfig = {
   profiles?: Record<string, AuthProfileConfig>;
   order?: Record<string, string[]>;
+  /**
+   * How a new session's account is chosen among a provider's accounts (the placer,
+   * agents/auth-profiles/placer.ts). Default: spread.
+   */
+  placement?: {
+    /** spread: the most room left, weighted by plan. fill: the order first. reserve: spread, keeping one account. */
+    strategy?: "spread" | "fill" | "reserve";
+    /** Reserve only: the account kept for managers' sessions and the operator's chats while the others have room. */
+    reserve?: string;
+  };
   cooldowns?: {
     /** Default billing backoff (hours). Default: 5. */
     billingBackoffHours?: number;

@@ -337,9 +337,26 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
   return { updatedAt: summary.updatedAt, providers };
 }
 
+/**
+ * The usage held now, with no read and no wait: for a caller that must not
+ * block on a first read (a cold read compiles provider plugins synchronously).
+ * `warmProviders` are those a finished load has covered.
+ */
+export function peekProviderUsageSummary(now = Date.now()): {
+  warmProviders: UsageProviderId[];
+  providers: ProviderUsageSnapshot[];
+} {
+  return providerUsageOrchestrator.peek(now);
+}
+
 /** Mark matching usage state stale without bypassing its request floor or backoff. */
 export function invalidateProviderUsageSummaryCache(target?: ProviderUsageInvalidationTarget): void {
   providerUsageOrchestrator.invalidate(target);
+}
+
+/** The latest held snapshot of every account read so far, starting no read (`ProviderUsageOrchestrator.peekSnapshots`). */
+export function peekProviderUsageSnapshots(now = Date.now()): ProviderUsageSnapshot[] {
+  return providerUsageOrchestrator.peekSnapshots(now);
 }
 
 /** Test isolation only. Production invalidation deliberately retains request deadlines. */
