@@ -737,7 +737,7 @@ describe("harness chats in the sidebar's agent scope", () => {
     const ONCE = "agent:arc-coder:acp:once";
 
     beforeEach(() => {
-      chat(MANAGER, 7);
+      chat(MANAGER, 7, { agentId: "manager" });
       sessionIndexSetLineage(MANAGER, { leadKey: LEAD, rootKey: LEAD, depth: 1 });
       for (const [key, mode, minute, leadKey, depth] of [
         [TYPED, "persistent", 6, MANAGER, 2],
