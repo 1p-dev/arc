@@ -340,9 +340,12 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
 /**
  * The usage held now, with no read and no wait: for a caller that must not
  * block on a first read (a cold read compiles provider plugins synchronously).
- * `warm` says a load has finished before.
+ * `warmProviders` are those a finished load has covered.
  */
-export function peekProviderUsageSummary(now = Date.now()): { warm: boolean; providers: ProviderUsageSnapshot[] } {
+export function peekProviderUsageSummary(now = Date.now()): {
+  warmProviders: UsageProviderId[];
+  providers: ProviderUsageSnapshot[];
+} {
   return providerUsageOrchestrator.peek(now);
 }
 

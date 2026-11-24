@@ -9,10 +9,11 @@
  * per-provider concurrency hold and accounts read in parallel where those
  * allow. A cold read compiles provider plugins synchronously and blocks the
  * event loop (`gateway/server-methods/usage.ts` skips its first call for that
- * reason), so a background read starts only for a provider the caller names
- * (whoami's own, whose plugin the turn has loaded) or, for every account, once
- * the coordinator has finished a load before. The cooldown comes from the auth
- * store, the same bounded read `cooldowns.list` makes.
+ * reason), and plugins are cached per provider, so a tool's refresh reads only
+ * providers a finished load has already covered (the header's usage panel,
+ * session_status, a cooldown check). A tool never compiles a provider cold;
+ * an account of a cold provider says it is not read yet. The cooldown comes
+ * from the auth store, the same bounded read `cooldowns.list` makes.
  */
 
 import {
@@ -67,12 +68,9 @@ function findSnapshot(
 }
 
 /** Refresh what is due after the tool has answered; a failure only costs the next answer its freshness. */
-function refreshLater(providers: UsageProviderId[] | undefined): void {
+function refreshLater(providers: UsageProviderId[]): void {
   setTimeout(() => {
-    loadProviderUsageSummary({
-      timeoutMs: USAGE_READ_TIMEOUT_MS,
-      ...(providers ? { providers } : {}),
-    }).catch((error: unknown) => {
+    loadProviderUsageSummary({ timeoutMs: USAGE_READ_TIMEOUT_MS, providers }).catch((error: unknown) => {
       log.warn(`evt=account_usage_refresh_failed error=${error instanceof Error ? error.name : "unknown"}`);
     });
   }, 0);
@@ -81,32 +79,30 @@ function refreshLater(providers: UsageProviderId[] | undefined): void {
 /**
  * The usage held now, without waiting, and a lookup from an account row
  * (`id`, `provider`) to its entry. `refresh` names the providers whose due
- * reads may start after the answer; "all" starts them for every account once
- * the coordinator is warm.
+ * reads may start after the answer ("all": every provider), of which only
+ * the warm ones are read.
  */
 export function readAccountUsage(opts: { refresh: string[] | "all"; now?: number }): AccountUsageLookup {
   const now = opts.now ?? Date.now();
-  let held: { warm: boolean; providers: ProviderUsageSnapshot[] } = { warm: false, providers: [] };
+  let held: { warmProviders: UsageProviderId[]; providers: ProviderUsageSnapshot[] } = {
+    warmProviders: [],
+    providers: [],
+  };
   try {
     held = peekProviderUsageSummary(now);
   } catch {
     // Nothing held is shown as not read yet.
   }
-  if (opts.refresh === "all") {
-    if (held.warm) {
-      refreshLater(undefined);
-    }
-  } else {
-    const providers = [
-      ...new Set(
-        opts.refresh
+  const warm = new Set(held.warmProviders);
+  const wanted =
+    opts.refresh === "all"
+      ? held.warmProviders
+      : opts.refresh
           .map((provider) => resolveUsageProviderId(provider))
-          .filter((id): id is UsageProviderId => id !== undefined),
-      ),
-    ];
-    if (providers.length > 0) {
-      refreshLater(providers);
-    }
+          .filter((id): id is UsageProviderId => id !== undefined);
+  const due = [...new Set(wanted)].filter((provider) => warm.has(provider));
+  if (due.length > 0) {
+    refreshLater(due);
   }
   const cooldowns = cooldownsByProfile();
   return (account) => {
@@ -120,9 +116,9 @@ export function readAccountUsage(opts: { refresh: string[] | "all"; now?: number
     if (!snapshot) {
       return {
         reported: false,
-        reason: held.warm
+        reason: warm.has(usageProvider)
           ? "Not read yet: Arc holds no reading for this account and reads it when its turn is due. Ask again in a minute."
-          : "Not read yet since the gateway started: the usage meters load once the header's usage panel, session_status or whoami first reads them.",
+          : "Not read yet: Arc has not read this provider's usage since the gateway started, and reads it once the header's usage panel or session_status first does.",
       };
     }
     const key = snapshot.profileId ?? profileId;
