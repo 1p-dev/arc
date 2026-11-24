@@ -29,7 +29,8 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => {
       return rows.session.get(sessionKey);
     },
     noticeOriginForSession: (sessionKey: string | undefined) => (sessionKey ? rows.session.get(sessionKey) : undefined),
-    readSessionNoticeOrigin: (sessionKey: string | undefined) => (sessionKey ? rows.session.get(sessionKey) : undefined),
+    readSessionNoticeOrigin: (sessionKey: string | undefined) =>
+      sessionKey ? rows.session.get(sessionKey) : undefined,
     readSessionLastTurnOrigin: (sessionKey: string) => rows.lastTurn.get(sessionKey)?.origin,
     readSessionScheduledJobs: (sessionKey: string) => ({ scheduledJobs: rows.sessionJobs.get(sessionKey) }),
     readSessionLastTurnScheduledJobs: (sessionKey: string) => ({

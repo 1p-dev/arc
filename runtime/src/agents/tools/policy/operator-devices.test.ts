@@ -34,7 +34,11 @@ vi.mock("../../../sessions/session-origin.js", async (importOriginal) => {
     return sessionOriginOf.get(sessionKey);
   };
   // The session question reads a session's record through `readSessionNoticeOrigin` (`noticeOriginFor`).
-  return { ...(await importOriginal<Record<string, unknown>>()), readSessionOrigin, readSessionNoticeOrigin: readSessionOrigin };
+  return {
+    ...(await importOriginal<Record<string, unknown>>()),
+    readSessionOrigin,
+    readSessionNoticeOrigin: readSessionOrigin,
+  };
 });
 
 vi.mock("../../policy/local-resource-principal.js", async (importOriginal) => ({
