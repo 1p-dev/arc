@@ -10,6 +10,7 @@ import {
   resolveCompactorReasoningLevel,
   runPlayerOneCompactorCall,
 } from "./compactor-call.js";
+import { setSystemUsageSink, type SystemUsageReport } from "./usage-sink.js";
 
 const model = {
   id: "compactor",
@@ -370,5 +371,37 @@ describe("hard output cap versus soft target", () => {
         sourceTokens: 31_000,
       }),
     ).toBe(10_000);
+  });
+});
+
+describe("the compactor call's usage", () => {
+  const send = (sessionKey?: string) =>
+    runPlayerOneCompactorCall({
+      model,
+      request: buildPlayerOneCompactorRequest({
+        systemInstruction: "summarise",
+        userEnvelope: "content",
+        estimatedFixedInputTokens: 100,
+        estimatedSourceInputTokens: 1_000,
+      }),
+      signal: new AbortController().signal,
+      contextWindowTokens: 32_000,
+      complete: async () => response("summary"),
+      ...(sessionKey ? { sessionKey } : {}),
+    });
+
+  it("is reported under the session's key, and without one for a call made for none", async () => {
+    const reports: SystemUsageReport[] = [];
+    setSystemUsageSink((report) => reports.push(report));
+    try {
+      await send("agent:main:aa:chat");
+      await send();
+    } finally {
+      setSystemUsageSink(null);
+    }
+
+    expect(reports).toHaveLength(2);
+    expect(reports[0]).toMatchObject({ purpose: "compaction", sessionKey: "agent:main:aa:chat", inputTokens: 4_000 });
+    expect(reports[1]).not.toHaveProperty("sessionKey");
   });
 });

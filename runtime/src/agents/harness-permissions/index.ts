@@ -74,6 +74,8 @@
  *   `scheduledHarnessTurnRefusal`, where a harness's prompt is delivered.
  * - `auto-reply/reply/commands-acp/lifecycle.ts`: the dispatch switch, for
  *   `/acp steer`.
+ * - `auto-reply/reply/commands-acp/gate.ts`: `harnessTargetRefusal`, for
+ *   every `/acp` action that names a session.
  * - `agents/team-chat/target.ts`: `harnessTargetRefusal`, for every send.
  * - `gateway/harness-heartbeat.ts`: the dispatch switch.
  * - `acp/harness-client/connection.ts`: `decideHarnessPermission`.

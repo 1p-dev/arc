@@ -45,6 +45,7 @@ import {
   selectAuthProfile,
 } from "../auth-profiles.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
+import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
 import {
   subscribeToAuthProfileCredentialUpdates,
   type AuthProfileCredentialUpdate,
@@ -3009,6 +3010,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   sessionIdUsed,
                   reply: lastAssistant,
                   authProfileId: lastProfileId,
+                  // The placed account, when the run moved off it at a limit: the
+                  // session keeps the account it moved to, and never goes back.
+                  accountMovedFrom: placedAccountMovedAtLimit({
+                    store: authStore,
+                    startedOn: preferredProfileId,
+                    startedOnSource: preferredSource,
+                    servedOn: lastProfileId,
+                  }),
                 });
 
                 const payloads = params.suppressAssistantDisplay

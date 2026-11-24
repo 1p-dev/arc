@@ -159,6 +159,8 @@ export async function runPlayerOneCompactorCall(params: {
    */
   enforceSourcePreflight?: boolean;
   complete?: CompleteSimpleLike;
+  /** The session being compacted: the call's usage is recorded under it. */
+  sessionKey?: string;
 }): Promise<PlayerOneCompactorCallResult> {
   const budget = resolveCompactorInputBudget({
     contextWindowTokens: params.contextWindowTokens,
@@ -317,6 +319,7 @@ export async function runPlayerOneCompactorCall(params: {
   // this it spends invisibly: every usage figure the platform showed excluded
   // it. Reported, never thrown from -- see usage-sink.ts.
   reportSystemUsage({
+    ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
     purpose: "compaction",
     model: params.model.id,
     inputTokens: response.usage?.input ?? 0, // secret-scan-ok: token count

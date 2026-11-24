@@ -480,6 +480,32 @@ export type ProviderAccountLimit =
   | { kind: "unstated" };
 
 /**
+ * What the placer is told about one of the provider's accounts (account placement, part 4): the plan facts the auth
+ * store already holds for it, from the account's sign-in identity. Never a credential.
+ */
+export type ProviderPlacementProfileContext = {
+  provider: string;
+  profileId: string;
+  /** The provider's own plan code, such as `max` or `pro`. */
+  plan?: string;
+  planLabel?: string;
+  /** The provider's rate tier, such as `default_claude_max_20x`. */
+  rateTier?: string;
+};
+
+/**
+ * What one of the provider's plans is worth to the placer (`agents/auth-profiles/placer.ts`), which knows nothing about
+ * any provider in particular: its capacity relative to the provider's largest plan (`weight`, that one is 1), the
+ * percent of a counted window at which the account takes no new session (`stopNewAt`), and the usage window labels
+ * that count, the primary first (`windows`, as the provider's usage snapshot labels them).
+ */
+export type ProviderPlacementProfile = {
+  weight: number;
+  stopNewAt: number;
+  windows: readonly string[];
+};
+
+/**
  * Provider-owned auth-doctor hint input.
  *
  * Called when OAuth refresh fails and Player One wants a provider-specific repair
@@ -979,6 +1005,12 @@ export type ProviderPlugin = {
    * this provider words in its own way: the runtime's generic reading of a rate limit then applies.
    */
   readAccountLimit?: (ctx: ProviderAccountLimitContext) => ProviderAccountLimit | null | undefined;
+  /**
+   * Provider-owned placement profile: what the account's plan is worth when the placer chooses the account a new
+   * session starts on. Return nothing for an account with no known plan: the placer then reads it as weight 1, a stop
+   * at 90% and the snapshot's first account-wide window only.
+   */
+  placementProfile?: (ctx: ProviderPlacementProfileContext) => ProviderPlacementProfile | null | undefined;
   /**
    * The coding harnesses of the provider's own family, by the name their routing scope uses (`claude` for Claude
    * Code, `codex` for Codex). A plan account of this provider (one that cannot bill, such as a sign-in to a

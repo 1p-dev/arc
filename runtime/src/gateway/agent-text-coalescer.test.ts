@@ -434,3 +434,49 @@ describe("createAgentTextCoalescer", () => {
     expect(delivered.map((event) => event.data.delta).join("")).toBe(text);
   });
 });
+
+describe("flushSession", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("sends what every run of that session holds, and nothing of another session's runs", () => {
+    const coalescer = createAgentTextCoalescer();
+    const delivered: AgentTextEventPayload[] = [];
+    const deliver = (event: AgentTextEventPayload) => delivered.push(event);
+    const a1 = { runId: "run-a1", sessionKey: "agent:main:a" };
+    const a2 = { runId: "run-a2", sessionKey: "agent:main:a" };
+    const b = { runId: "run-b", sessionKey: "agent:main:b" };
+    for (const run of [a1, a2, b]) {
+      coalescer.push(textEvent({ ...run, seq: 1, text: "Hi", delta: "Hi" }), deliver);
+      coalescer.push(textEvent({ ...run, seq: 2, text: "Hi there", delta: " there" }), deliver);
+    }
+    expect(delivered.map((event) => `${event.runId}:${event.seq}`)).toEqual(["run-a1:1", "run-a2:1", "run-b:1"]);
+
+    coalescer.flushSession("agent:main:a");
+
+    expect(delivered.slice(3).map((event) => `${event.runId}:${event.seq}`)).toEqual(["run-a1:2", "run-a2:2"]);
+    expect(coalescer.pendingRunCount()).toBe(1);
+
+    vi.advanceTimersByTime(AGENT_TEXT_WINDOW_MS);
+    // Session B's held text kept its own window and went out on its own timer.
+    expect(delivered.slice(5).map((event) => `${event.runId}:${event.seq}`)).toEqual(["run-b:2"]);
+  });
+
+  it("sends nothing when nothing is held", () => {
+    const coalescer = createAgentTextCoalescer();
+    const delivered: AgentTextEventPayload[] = [];
+    const deliver = (event: AgentTextEventPayload) => delivered.push(event);
+    coalescer.push(textEvent({ runId: "run-a", sessionKey: "agent:main:a", seq: 1, text: "Hi" }), deliver);
+    expect(delivered).toHaveLength(1);
+
+    coalescer.flushSession("agent:main:a");
+    coalescer.flushSession("agent:main:unknown");
+
+    expect(delivered).toHaveLength(1);
+  });
+});
