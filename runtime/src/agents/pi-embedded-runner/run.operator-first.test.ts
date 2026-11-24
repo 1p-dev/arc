@@ -3,7 +3,6 @@ import { configureTurnBudget, resetTurnBudgetForTests, type TurnSlotRequest } fr
 import type { ReadTurnOrigin } from "../turn-origin.js";
 import { STARTING_MESSAGES, type StartingMessage } from "./operator-run.fixture.js";
 import { makeAttemptResult } from "./run.overflow-compaction.fixture.js";
-import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import {
   loadRunOverflowCompactionHarness,
   mockedEnqueueCommandInLane,
@@ -11,6 +10,7 @@ import {
   overflowBaseRunParams,
   resetRunOverflowCompactionHarnessMocks,
 } from "./run.overflow-compaction.harness.js";
+import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 
 let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
 let heldOrigin: ReadTurnOrigin = { passedOn: false };
@@ -67,7 +67,9 @@ describe("runEmbeddedPiAgent puts the operator's own message first (#224b)", () 
     heldOrigin = message.turn;
     // The facts are the runner's own params; the fixture types them loosely.
     await runEmbeddedPiAgent({ ...overflowBaseRunParams, ...(message.run as Partial<RunEmbeddedPiAgentParams>) });
-    const sessionCall = (mockedEnqueueCommandInLane.mock.calls as unknown[][]).find(([lane]) => lane === "session-lane");
+    const sessionCall = (mockedEnqueueCommandInLane.mock.calls as unknown[][]).find(
+      ([lane]) => lane === "session-lane",
+    );
     return {
       sessionLane: (sessionCall?.[2] as { operator?: boolean } | undefined)?.operator,
       slot: slotRequests.at(-1)?.operator,
