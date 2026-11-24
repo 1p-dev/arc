@@ -8,11 +8,11 @@ import {
   type ArcPlaceRecord,
   type ArcPlaceRecordEntry,
 } from "../../sessions/arc-place-log.js";
-import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import { isSessionRunQueued } from "../pi-embedded-runner/queued-runs.js";
+import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import { isSubagentSessionRunActive, purgeSubagentRunsForSession } from "../subagent-registry.js";
-import { fileInChatFolder } from "./teammate-place-folder.js";
 import { tellMovedSession } from "./teammate-move.js";
+import { fileInChatFolder } from "./teammate-place-folder.js";
 
 const log = createSubsystemLogger("agents/team-chat");
 
@@ -103,7 +103,10 @@ export async function finishBatch(params: {
 }): Promise<TeammatePlaceResult> {
   const { results, entries } = params;
   const placedKeys = entries.map((entry) => entry.sessionKey);
-  const refused = results.filter((result) => !["detached", "attached", "would_detach", "would_attach", "already_top", "comes_with"].includes(result.status)).length;
+  const refused = results.filter(
+    (result) =>
+      !["detached", "attached", "would_detach", "would_attach", "already_top", "comes_with"].includes(result.status),
+  ).length;
   const answer: Extract<TeammatePlaceResult, { status: "placed" | "dry_run" }> = {
     status: params.dryRun ? "dry_run" : "placed",
     mode: params.mode,
@@ -130,8 +133,11 @@ export async function finishBatch(params: {
   await writeArcPlaceRecord(record);
   answer.placeId = record.placeId;
   if (params.chatFolder) {
-    answer.chatFolder = fileInChatFolder({ callerKey: params.callerKey, sessionKeys: placedKeys, folder: params.chatFolder });
+    answer.chatFolder = fileInChatFolder({
+      callerKey: params.callerKey,
+      sessionKeys: placedKeys,
+      folder: params.chatFolder,
+    });
   }
   return answer;
 }
-

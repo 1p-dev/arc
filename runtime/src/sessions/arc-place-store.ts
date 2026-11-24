@@ -6,12 +6,7 @@ import { closedManager, notAdoptable } from "./arc-adopt-closed.js";
 import { adoptArcSession } from "./arc-adopt-store.js";
 import type { ArcAdoptRefusal } from "./arc-adopt.js";
 import { dropChildLink, readArcBranch, type ArcBranchNode, type ArcMoveDone } from "./arc-move-store.js";
-import {
-  decideArcAttachAuthority,
-  decideArcDetach,
-  type ArcDetachPlan,
-  type ArcPlaceRefusal,
-} from "./arc-place.js";
+import { decideArcAttachAuthority, decideArcDetach, type ArcDetachPlan, type ArcPlaceRefusal } from "./arc-place.js";
 import { readArcTeamEntryFromStore } from "./arc-team-store.js";
 import { forgetRootSessionKeys } from "./root-session-key.js";
 import { isA2aSessionKeyShape } from "./session-key-utils.js";

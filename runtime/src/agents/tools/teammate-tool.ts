@@ -162,7 +162,8 @@ const TeammateToolSchema = Type.Object({
   under: Type.Optional(
     Type.String({
       minLength: 1,
-      description: "move and reparent: its new manager, by sessionKey or label; left out, you. place: the lead to attach under.",
+      description:
+        "move and reparent: its new manager, by sessionKey or label; left out, you. place: the lead to attach under.",
     }),
   ),
   sessionKeys: Type.Optional(
@@ -176,9 +177,7 @@ const TeammateToolSchema = Type.Object({
       description: "place: detach each, with its branch, to the top.",
     }),
   ),
-  dryRun: Type.Optional(
-    Type.Boolean({ description: "place: list only, change nothing." }),
-  ),
+  dryRun: Type.Optional(Type.Boolean({ description: "place: list only, change nothing." })),
   undo: Type.Optional(
     Type.String({
       minLength: 1,

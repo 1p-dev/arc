@@ -193,7 +193,13 @@ describe("teammate action=place, detaching", () => {
       placed: 1,
       refused: 0,
       results: [
-        { sessionKey: WORKER, status: "detached", below: 1, from: { manager: A, division: "div-a" }, to: { manager: null } },
+        {
+          sessionKey: WORKER,
+          status: "detached",
+          below: 1,
+          from: { manager: A, division: "div-a" },
+          to: { manager: null },
+        },
       ],
     });
     // Its place is the detached mark; who started it, its division and role stay.
@@ -312,7 +318,13 @@ describe("teammate action=place, detaching", () => {
       undoes: detached.placeId,
       results: [{ sessionKey: WORKER, status: "attached", to: { manager: A, division: "div-a" } }],
     });
-    expect(row(WORKER)).toMatchObject({ reportsTo: A, arcTeam: "div-a", role: "worker", spawnDepth: 2, rootSessionKey: TOP });
+    expect(row(WORKER)).toMatchObject({
+      reportsTo: A,
+      arcTeam: "div-a",
+      role: "worker",
+      spawnDepth: 2,
+      rootSessionKey: TOP,
+    });
     expect(row(HELPER)).toMatchObject({ spawnDepth: 3, rootSessionKey: TOP });
     expect(isSessionAncestor({ ancestorKey: A, sessionKey: HELPER })).toBe(true);
     expect(row(A)?.childSessionKeys).toContain(WORKER);

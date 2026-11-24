@@ -10,8 +10,13 @@ import {
 import { attachArcSession, detachArcSession } from "../../sessions/arc-place-store.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
-import { finishBatch, followArcDetach, type PlaceItemResult, type TeammatePlaceResult } from "./teammate-place-batch.js";
 import { followArcMove } from "./teammate-move.js";
+import {
+  finishBatch,
+  followArcDetach,
+  type PlaceItemResult,
+  type TeammatePlaceResult,
+} from "./teammate-place-batch.js";
 
 /**
  * `teammate action=place` with `undo`: put each session of a batch back where

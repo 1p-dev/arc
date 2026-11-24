@@ -3,6 +3,8 @@ import { runArcMoveSerially } from "../../sessions/arc-move-store.js";
 import { detachedEntry, type ArcPlaceRecordEntry } from "../../sessions/arc-place-log.js";
 import { attachArcSession, detachArcSession } from "../../sessions/arc-place-store.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
+import type { AgentChatRuntimeOptions } from "./target.js";
+import { followArcMove, resolveNamed, turnRefusalOf } from "./teammate-move.js";
 import {
   finishBatch,
   followArcDetach,
@@ -12,8 +14,6 @@ import {
   type TeammatePlaceResult,
 } from "./teammate-place-batch.js";
 import { undoArcPlace } from "./teammate-place-undo.js";
-import { followArcMove, resolveNamed, turnRefusalOf } from "./teammate-move.js";
-import type { AgentChatRuntimeOptions } from "./target.js";
 
 /**
  * `teammate action=place`: detach sessions from their lead, each with its whole
@@ -129,7 +129,9 @@ async function detachBatch(params: {
   // The topmost go first, and one comes with its ancestor only when that ancestor was detached.
   const aboveOf = new Map<string, string>();
   for (const sessionKey of params.keys) {
-    const above = params.keys.find((other) => other !== sessionKey && isSessionAncestor({ ancestorKey: other, sessionKey }));
+    const above = params.keys.find(
+      (other) => other !== sessionKey && isSessionAncestor({ ancestorKey: other, sessionKey }),
+    );
     if (above) {
       aboveOf.set(sessionKey, above);
     }
@@ -141,7 +143,11 @@ async function detachBatch(params: {
       (other) => placed.has(other) && isSessionAncestor({ ancestorKey: other, sessionKey }),
     );
     if (above) {
-      params.results.push({ sessionKey, status: "comes_with", error: `It stays under ${above}, which the batch detaches.` });
+      params.results.push({
+        sessionKey,
+        status: "comes_with",
+        error: `It stays under ${above}, which the batch detaches.`,
+      });
       continue;
     }
     const detached = await runArcMoveSerially(() =>
