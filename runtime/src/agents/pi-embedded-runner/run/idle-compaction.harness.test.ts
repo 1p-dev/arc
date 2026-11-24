@@ -225,10 +225,11 @@ describe("idle compaction on a real Pi session", () => {
       }),
     });
 
-    // The Telegram chat is the operator's own direct chat, as the gateway's owner check says at start
-    // (`gateway/server.impl.ts`). Without it every external direct chat is a contact's: the inside rule then hides the
-    // Sidekick entries there, and a run that only compacts declines a history it is shown less of (#208).
-    registerChannelChatOwnerCheck((chat) => chat.channel === "telegram" && chat.peerId === "4242");
+    // No owner check is registered (the gateway registers it at start, `gateway/server.impl.ts`), so the Telegram
+    // direct chat counts as a contact's: the inside rule refuses it the devices and hides Sidekick entries from it.
+    // It still compacts while idle, as on main, since its history holds no such entry to hide (Mai, 24 Nov 21:25:
+    // compaction follows the settings rule, not the inside rule; `attemptHistoryHidesEntries`).
+    registerChannelChatOwnerCheck(() => false);
 
     let current = fakeClockTimer();
     stopTimer = installIdleCompactionTimer(current.timer);

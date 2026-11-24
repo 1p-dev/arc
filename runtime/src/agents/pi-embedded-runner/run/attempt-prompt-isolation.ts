@@ -134,6 +134,17 @@ export function resolveAttemptHistoryForTurn<T>(params: { messages: T[]; sidekic
   return params.sidekickEntriesHidden ? withoutOperatorDeviceEntries(params.messages) : params.messages;
 }
 
+/**
+ * Whether this turn is shown less than its session's whole history: entries about the operator's paired devices are
+ * hidden from it (`resolveAttemptHistoryForTurn`) AND the history holds some. A compaction call reuses the whole
+ * transcript's cache, so it is held back only then, never for a session whose turns may not reach the devices but
+ * whose history holds no such entry: since the inside rule (#208) those sessions are written none, and they compact
+ * as they did before (a hook's, a scheduled job's or an app's session, a group, a contact's chat).
+ */
+export function attemptHistoryHidesEntries(params: { messages: unknown[]; sidekickEntriesHidden: boolean }): boolean {
+  return params.sidekickEntriesHidden && resolveAttemptHistoryForTurn(params) !== params.messages;
+}
+
 type TranscriptEntryWriterParams = Parameters<typeof appendSystemEntryToSessionManager>[0];
 
 /**
