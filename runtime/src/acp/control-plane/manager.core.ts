@@ -1356,14 +1356,27 @@ export class AcpSessionManager {
           mode: input.mode,
           requestId: input.requestId,
           signal: combinedSignal,
-          // Stored before the prompt goes, so a restart inside this turn resumes the conversation it starts.
-          onSessionOpened: async ({ sessionId }) => {
-            await this.writeSessionMeta({
-              cfg: input.cfg,
-              sessionKey,
-              mutate: (current) => metaWithOpenedSession({ current, sessionId, now: Date.now() }),
-            });
-          },
+          // Stored before the prompt goes, so a restart inside this turn resumes the conversation it starts. A oneshot
+          // session closes after its turn and is never resumed, as the post-turn reconcile skips it too.
+          ...(meta.mode === "oneshot"
+            ? {}
+            : {
+                onSessionOpened: async ({ sessionId }: { sessionId: string }) => {
+                  try {
+                    await this.writeSessionMeta({
+                      cfg: input.cfg,
+                      sessionKey,
+                      mutate: (current) => metaWithOpenedSession({ current, sessionId, now: Date.now() }),
+                      failOnError: true,
+                    });
+                  } catch (error) {
+                    // The turn goes on; only a restart inside it would now open a new conversation.
+                    log.warn(
+                      `evt=harness-session-id-not-stored session=${sessionKey} error=${JSON.stringify(String(error).slice(0, 300))}`,
+                    );
+                  }
+                },
+              }),
         })) {
           // A runtime that never started the turn (aborted before its
           // prompt was spawned) streams nothing at all.

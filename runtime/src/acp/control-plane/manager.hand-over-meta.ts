@@ -61,7 +61,7 @@ export function handOverOnOpen(params: {
 }
 
 /** The line that leads a hand-over sent again, unchanged, into a session resumed after its first turn was cut off. */
-export const HAND_OVER_RESENT_LEAD = `${buildHarnessSystemNoticeMarker("hand-over-resent")}\n\nThis session was resumed after its first turn was cut off, so your instructions follow again exactly as they were given. They are not a new task: carry on with the work they set, checking what you already did.`;
+export const HAND_OVER_RESENT_LEAD = `${buildHarnessSystemNoticeMarker("hand-over-resent")}\n\nThis session's first turn was cut off before it finished, so your instructions are sent again below. Where this conversation already holds them, they are not a new task: carry on with the work they set, checking what you already did.`;
 
 /**
  * What a turn that carries a pending hand-over leads with: the whole of it, said to replace the earlier one on a

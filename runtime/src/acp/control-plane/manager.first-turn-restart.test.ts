@@ -156,7 +156,7 @@ describe("a harness session's id is stored as its session opens", () => {
     expect(runtime.ensureSession.mock.calls.at(-1)?.[0].resumeSessionId).toBe("conv-1");
   });
 
-  it("stores the new id when a turn's session opened afresh in place of one it could not resume", async () => {
+  it("stores the new id when a later turn's session opened on another one", async () => {
     const runtime = useRuntime();
     const manager = new AcpSessionManager();
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
@@ -185,14 +185,27 @@ describe("a harness session's id is stored as its session opens", () => {
     runtime.plans.push({ opensAs: "conv-1", cut: true });
     const opened = runtime.nextOpened();
     const writesBefore = hoisted.writes.length;
+    // A rewrite would stamp a later time than turn 1's.
+    const clock = vi.spyOn(Date, "now").mockReturnValue((stamp ?? 0) + 60_000);
     void turn(manager, "second");
     await opened;
+    clock.mockRestore();
 
     // The turn's own state writes carry the identity as it was; none rewrites it.
     const after = hoisted.writes.slice(writesBefore);
     expect(after.length).toBeGreaterThan(0);
     expect(after.every((meta) => meta.identity?.lastUpdatedAt === stamp)).toBe(true);
     expect(storedId()).toBe("conv-1");
+  });
+
+  it("stores no id for a oneshot session, which closes after its turn and is never resumed", async () => {
+    const runtime = useRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "oneshot" });
+    runtime.plans.push({ opensAs: "conv-1" });
+    await turn(manager, "once");
+
+    expect(storedId()).toBeUndefined();
   });
 
   it("opens a harness cut before its session opened fresh at the next turn, since it holds nothing to resume", async () => {

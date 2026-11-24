@@ -818,8 +818,6 @@ describe("Arc's ACP client as the arc backend", () => {
   });
 });
 
-// Frank, 21 Nov: a Claude Code session woken by another session's message ran a turn Arc never showed. What a session
-// says between Arc's prompts is a turn of its own, recorded; what it replays as it opens again is its history.
 // mai, 24 Nov 2026: a gateway restart in a harness's first turn found no id stored to resume, since a session opens
 // inside its first turn and the manager read the id only after the turn ended. The turn now tells the manager the id
 // before it prompts, as this client was answered it, never as the harness says it.
@@ -898,6 +896,8 @@ describe("the id a turn's session opened on", () => {
   });
 });
 
+// Frank, 21 Nov: a Claude Code session woken by another session's message ran a turn Arc never showed. What a session
+// says between Arc's prompts is a turn of its own, recorded; what it replays as it opens again is its history.
 describe("a turn the harness starts on its own", () => {
   async function waitFor(check: () => boolean): Promise<void> {
     for (let i = 0; i < 100 && !check(); i++) {
