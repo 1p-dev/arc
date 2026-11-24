@@ -51,7 +51,7 @@ const text = (value: string) => [{ type: "text", text: value }];
 export function installLateFrameRuntime(
   gateway: GatewayClient,
   sessionKey: string,
-  options: { lateMs: number; order: "held" | "flushed" },
+  options: { lateMs: number; order: "held" | "flushed"; teamChatDisplay?: "hide" | "compact" },
 ): LateFrameControl {
   const log: LateFrameControl["log"] = [];
   const note = (what: string) => log.push({ at: Math.round(performance.now()), what });
@@ -151,6 +151,11 @@ export function installLateFrameRuntime(
       }
       case "chat.deliveryStatus":
         return reply(method, { status: "processed" });
+      case "contacts.operator.get":
+        return reply(method, {
+          identity: { contactId: "contact-ada", handle: "ada", displayName: "Ada Example", name: "Ada Example" },
+          teamChatDisplay: options.teamChatDisplay ?? "show",
+        });
       case "chat.abort":
         return reply(method, { aborted: true, cancelled: true });
       default:
@@ -160,7 +165,7 @@ export function installLateFrameRuntime(
 
   // Pi drains the message at the reply's end: both durable rows, then the coalescer's held frame (or, flushed, the
   // held frame and then the rows).
-  function drain(message: string, clientMessageId: string) {
+  function drain(message: string, clientMessageId: string, extra: Row = {}) {
     const sendHeld = () => {
       note("held text frame");
       heldFrame?.();
@@ -168,7 +173,7 @@ export function installLateFrameRuntime(
     };
     if (options.order === "flushed") sendHeld();
     push(row("assistant", "a-reply", nextSeq(), text(LATE_FRAME_REPLY)));
-    push(row("user", "u-steer", nextSeq(), text(message), { clientMessageId }));
+    push({ ...row("user", "u-steer", nextSeq(), text(message), { clientMessageId }), ...extra });
     if (options.order === "flushed") {
       window.setTimeout(goOn, 4_000);
       return;
@@ -220,7 +225,18 @@ export function installLateFrameRuntime(
 
   const inject = (message: string) => {
     note(`teammate ${message}`);
-    drain(message, "teammate:toolu_example");
+    // A team-chat record, so the row folds into the chat's team-chat marker as a teammate's message does.
+    drain(message, "teammate:toolu_example", {
+      teamChat: {
+        threadId: "thread-late-frame",
+        fromAgentId: "arc-orchestration-manager",
+        fromSessionKey: "agent:arc-orchestration-manager:subagent:late-frame",
+        toAgentId: "main",
+        toSessionKey: sessionKey,
+        deliveryMode: "wake",
+        direction: "incoming",
+      },
+    });
   };
   const control: LateFrameControl = { turn, inject, log };
   (window as unknown as { __lateFrame: LateFrameControl }).__lateFrame = control;
