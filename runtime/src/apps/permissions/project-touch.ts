@@ -1,7 +1,8 @@
 /**
- * What an app's request touches, read from its values and not from the names they travel under. A handler reads its
- * chat, its job or its project under whatever name it likes, and a method nobody has looked at reads them under names
- * no table lists, so the project fence (`project-fence.ts`) walks every value of the request, at any depth:
+ * What an app's request names, read from its values and not from the names they travel under. The method registry
+ * decides what a call may do (`gateway/method-project-scope.ts`); this only refuses, and never lets a call through:
+ * a call whose request names, anywhere and under any name, another project's chat, project or entity is refused. The
+ * project fence (`project-fence.ts`) walks every value of the request, at any depth:
  *
  * - a string shaped like a session key (`agent:<id>:...`) is a chat, whichever parameter carries it, and so is a
  *   field whose name is one (a map keyed by chat);
