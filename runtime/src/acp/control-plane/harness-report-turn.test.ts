@@ -37,8 +37,7 @@ vi.mock("../../jobs/store/job-origin.js", () => ({
   readJobScheduledJobsForSession: () => ({}),
 }));
 
-const { holdHarnessTurnOrigin, readHarnessReportTurn, resetHarnessTurnOriginsForTests } =
-  await import("./harness-turn-origin.js");
+const { holdHarnessTurnOrigin, resetHarnessTurnOriginsForTests } = await import("./harness-turn-origin.js");
 const { reportTurnFor, resetRunTurnOriginsForTest } = await import("../../agents/turn-origin.js");
 const { resetSessionLastTurnsForTests } = await import("../../agents/pi-embedded-runner/run/session-last-turn.js");
 const { harnessSessionActor } = await import("../../mcp-server/session-actor.js");

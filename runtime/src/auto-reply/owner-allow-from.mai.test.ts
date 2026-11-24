@@ -126,7 +126,12 @@ describe("the channel count is the plugin loader's, env-configured channels incl
 
   it("telegram:555000123 names Frank on Telegram, and nobody elsewhere, whatever the env adds", () => {
     const raw = MAI.commands?.ownerAllowFrom;
-    for (const extra of [{}, { TELEGRAM_BOT_TOKEN: "x" }, { DISCORD_BOT_TOKEN: "d", SIGNAL_ACCOUNT: "+1" }]) {
+    const extras: Array<Record<string, string>> = [
+      {},
+      { TELEGRAM_BOT_TOKEN: "x" },
+      { DISCORD_BOT_TOKEN: "d", SIGNAL_ACCOUNT: "+1" },
+    ];
+    for (const extra of extras) {
       const configuredChannels = configuredMessagingChannels(MAI, envWith(extra));
       expect(ownerEntriesForChannel({ raw, providerId: "telegram", configuredChannels })).toEqual(["555000123"]);
       for (const provider of ["whatsapp", "discord", "signal"]) {

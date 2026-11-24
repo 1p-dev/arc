@@ -127,7 +127,7 @@ async function doors(sessionKey: string, run: Omit<Run, "sessionKey">) {
       { cfg, targetSessionKey: HARNESS, sender: { sessionKey, sandboxed: false, origin: turn } },
       { readTarget: () => ({ origin: "operator" }), scheduled: scheduledDeps },
     );
-    const exec = resolveOperatorDeviceDenial({ sessionKey, runId, byInsideRule: true });
+    const exec = resolveOperatorDeviceDenial({ sessionKey, runId, turnAct: true });
     return { turn, start, startScheduled, send, exec };
   } finally {
     release();

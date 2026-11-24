@@ -3,8 +3,8 @@ import { stampInputProvenanceOrigin } from "../sessions/input-provenance.js";
 import {
   isInsideOrigin,
   MESSAGE_ORIGINS,
-  originReachesOperatorDevices,
   type TurnOrigin,
+  turnIsInside,
 } from "../sessions/message-origin.js";
 
 // A turn's origin is read once when its run starts and held for the run
@@ -254,11 +254,13 @@ describe("the two rules, from one stamp", () => {
     ]),
   ];
 
+  // One predicate (Bram's ruling 2 on #208): a turn's origin reaches the devices exactly when the inside rule's turn
+  // half says it is inside. A hook, a scheduled job with no inside maker and an API client do not.
   it("agree: inside reaches the devices; a contact's, another instance's and an unstamped turn do neither", () => {
     for (const each of turns) {
       const inside = isInsideOrigin(each.origin);
       const reaches = deviceDenialForOrigin(each) === undefined;
-      expect(reaches).toBe(originReachesOperatorDevices(each.origin));
+      expect(reaches).toBe(turnIsInside(each));
       if (inside) {
         expect(reaches).toBe(true);
       }
@@ -292,6 +294,11 @@ describe("the two rules, from one stamp", () => {
     expect(deviceDenialForOrigin({ origin: "remote", passedOn: false })).toBe("hosted-chat");
     expect(deviceDenialForOrigin({ origin: "contact", passedOn: true })).toBe("passed-on");
     expect(deviceDenialForOrigin({ passedOn: true })).toBe("passed-on");
+    for (const origin of ["hook", "cron", "api"] as const) {
+      expect(deviceDenialForOrigin({ origin, passedOn: false })).toBe("outside-entry");
+    }
+    expect(deviceDenialForOrigin({ origin: "operator", passedOn: false, doorDefault: true })).toBe("passed-on");
+    expect(deviceDenialForOrigin({ origin: "operator", passedOn: false, unreadable: true })).toBe("passed-on");
   });
 });
 

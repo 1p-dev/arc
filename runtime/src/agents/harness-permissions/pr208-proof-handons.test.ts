@@ -179,7 +179,7 @@ async function doors(sessionKey: string, held: { runId: string; turn: TurnOrigin
     } as InputProvenance,
   });
   const door = harnessTurnOutsideRefusal(HARNESS, delivered, { driverSessionKey: sessionKey });
-  const exec = resolveOperatorDeviceDenial({ sessionKey, runId: held.runId, byInsideRule: true });
+  const exec = resolveOperatorDeviceDenial({ sessionKey, runId: held.runId, turnAct: true });
   return { start, send, door, exec, drives: insideTurnDrives({ sessionKey, turn: held.turn }) };
 }
 

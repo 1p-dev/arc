@@ -6,7 +6,7 @@
  * included, is refused by default.
  *
  * The outside cases are the reviewer's stated proofs (review/pr208-proofs @ ab3675db07). Its second assertion read the
- * gate without `byInsideRule`; here it reads the check the nodes tool's call actually meets
+ * gate without `turnAct`; here it reads the check the nodes tool's call actually meets
  * (`withOperatorDeviceCheckAtCall` with `nodesCallReachesComputer`, as `player-one-tools.ts` wraps it).
  */
 import { describe, expect, it, vi } from "vitest";
@@ -65,7 +65,7 @@ const call = (tool: AnyAgentTool, params: Record<string, unknown>) =>
 describe("system.run on the paired computer through the nodes tool", () => {
   for (const [name, origin] of outside) {
     it(`${name}: the inside rule refuses exec on the paired computer`, () => {
-      expect(resolveOperatorDeviceDenial({ sessionKey: SESSION, origin, byInsideRule: true })).toBeDefined();
+      expect(resolveOperatorDeviceDenial({ sessionKey: SESSION, origin, turnAct: true })).toBeDefined();
     });
     it(`${name}: and so does the nodes tool's run, invoke and input, before anything reaches the computer`, async () => {
       const { reached, tool } = wrappedNodes(SESSION, origin);

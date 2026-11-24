@@ -173,7 +173,7 @@ export async function harnessTargetRefusal(
   const denial = resolveOperatorDeviceDenial({
     sessionKey: sender.sessionKey,
     origin: sender.origin,
-    byInsideRule: true,
+    turnAct: true,
   });
   if (denial) {
     return `This session may not message a coding harness, because ${describeOperatorDeviceDenial(denial)}. Nothing was sent.`;

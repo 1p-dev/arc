@@ -426,7 +426,7 @@ async function resolveBrowserNodeTarget(params: {
   // turn that is not theirs never gets one, and naming one is refused.
   const deviceRefusal = resolveOperatorDeviceRefusal(
     // The operator's own browser on a paired device is PC reach: the inside rule decides (`insideTurnDrives`).
-    { ...(params.operatorDeviceTurn ?? { sessionKey: params.agentSessionKey }), byInsideRule: true },
+    { ...(params.operatorDeviceTurn ?? { sessionKey: params.agentSessionKey }), turnAct: true },
     "browser",
   );
   if (deviceRefusal) {
@@ -475,7 +475,7 @@ async function listBrowserTargets(params: {
   const cfg = browserToolDeps.loadConfig();
   const nodesConsidered =
     !params.managedOnly &&
-    !resolveOperatorDeviceRefusal({ ...params.operatorDeviceTurn, byInsideRule: true }, "browser") &&
+    !resolveOperatorDeviceRefusal({ ...params.operatorDeviceTurn, turnAct: true }, "browser") &&
     (cfg.gateway?.nodes?.browser?.mode ?? "auto") !== "off";
   const nodes = nodesConsidered
     ? (await browserToolDeps.listNodes({}).catch(() => [])).filter((node) => node.connected && isBrowserNode(node))
@@ -1096,7 +1096,7 @@ export function createBrowserTool(opts?: {
         // when it asked for one.
         const deviceRefusal =
           target === "node"
-            ? resolveOperatorDeviceRefusal({ ...operatorDeviceTurn, byInsideRule: true }, "browser")
+            ? resolveOperatorDeviceRefusal({ ...operatorDeviceTurn, turnAct: true }, "browser")
             : undefined;
         throw new PlatformRefusalError(
           deviceRefusal ??

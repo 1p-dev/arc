@@ -47,7 +47,7 @@ describe("a followup re-run with no provenance (item 16)", () => {
   ])("reaches nothing: %s", (_name, owner) => {
     const turn = followup(owner);
     expect(turn.origin).not.toBe("operator");
-    expect(resolveOperatorDeviceDenial({ sessionKey: SESSION, origin: turn, byInsideRule: true })).toBeDefined();
+    expect(resolveOperatorDeviceDenial({ sessionKey: SESSION, origin: turn, turnAct: true })).toBeDefined();
   });
 
   it("control: the operator's own queued message, by the owner check, is the operator's", () => {

@@ -15,13 +15,13 @@
  * A turn's origin is the stamp of the message that started it, and a message
  * one session sends another carries the stamp of the turn that sent it. So a
  * turn descended from a contact's turn is a contact's, however many sessions
- * the work passed through. Three rules read it and nothing else: whether a turn
- * is from inside this installation (`agents/tools/inside-turn.ts`: pins,
- * compaction settings and the tools offered to an empty decision), whether
- * it may reach the operator's paired devices, and whether it may drive coding
- * harnesses and exec on the paired computer (the inside rule, `insideTurnDrives`,
- * both in `agents/tools/policy/operator-devices.ts`). A message with no stamp is
- * outside.
+ * the work passed through. Two rules read it and nothing else: whether a turn
+ * may change what stays in its session (`agents/pins/turn-origin-is-operator.ts`:
+ * pins, compaction settings and the tools offered to an empty decision; never
+ * for reach), and the inside rule, `insideTurnDrives`
+ * (`agents/tools/policy/operator-devices.ts`): whether it may drive coding
+ * harnesses or reach the operator's paired devices by any surface. A message
+ * with no stamp is outside.
  *
  * INSIDE IS ONLY EVER `operator`. The operator's origin is stamped at their own
  * doors and copied onto everything an inside turn sends, starts or schedules,
@@ -69,16 +69,6 @@ export function isInsideOrigin(origin: MessageOrigin | undefined): boolean {
  */
 export function turnIsInside(turn: TurnOrigin): boolean {
   return turn.unreadable !== true && turn.doorDefault !== true && turn.origin === "operator";
-}
-
-/**
- * Whether a turn of this origin may reach the operator's paired devices: the
- * operator's, and this instance's own hooks, scheduled jobs and API clients,
- * which reached them before the stamp existed. A contact, another instance and
- * an unstamped turn may not.
- */
-export function originReachesOperatorDevices(origin: MessageOrigin | undefined): boolean {
-  return origin === "operator" || origin === "hook" || origin === "cron" || origin === "api";
 }
 
 /** The facts a door knows about a message entering a session, as a run receives them. */

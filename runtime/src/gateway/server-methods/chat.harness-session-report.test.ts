@@ -42,7 +42,7 @@ const { resolveSessionStorePathForAcp } = await import("../../acp/runtime/sessio
 const { harnessTargetRefusal } = await import("../../agents/harness-permissions/index.js");
 const { createGatewaySessionInputDeliveryService } = await import("../../agents/session-input/gateway.js");
 const { createSessionInputQueueStore } = await import("../../agents/session-input/store.js");
-const { readTurnOrigin } = await import("../../agents/turn-origin.js");
+const { readTurnOrigin, resetRunTurnOriginsForTest } = await import("../../agents/turn-origin.js");
 const { closeChatCatalogDbForTests, recordExternalUserActivity, setChatCatalogDbPathForTests } =
   await import("../../chat-catalog/store.js");
 const { loadConfig } = await import("../../config/config.js");
@@ -164,6 +164,8 @@ afterEach(() => {
   service?.stop();
   service = undefined;
   resetHarnessTurnOriginsForTests();
+  // And the runs a report reads (`reportTurnFor`), so no test's settled turn is the next one's.
+  resetRunTurnOriginsForTest();
   turnChainTesting.reset();
   resetHarnessSessionCredentialsForTests();
   closeOrchestrationDb();

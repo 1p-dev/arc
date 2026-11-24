@@ -155,7 +155,7 @@ async function doors(sessionKey: string, run: Omit<Run, "sessionKey">) {
       } as InputProvenance,
     });
     const door = harnessTurnOutsideRefusal(HARNESS, delivered, { driverSessionKey: sessionKey });
-    const exec = resolveOperatorDeviceDenial({ sessionKey, runId, byInsideRule: true });
+    const exec = resolveOperatorDeviceDenial({ sessionKey, runId, turnAct: true });
     return { turn, start, create, send, door, exec };
   } finally {
     release();
@@ -467,11 +467,16 @@ describe("nothing defaults to inside (trust, 08:18)", () => {
   it("a session question with no turn: a row with no recorded origin is outside, whatever its door", () => {
     store.rows.set(MC, { sessionId: "s-mc-new", ownerAuthority: true });
     expect(resolveOperatorDeviceDenial({ sessionKey: MC })).toBeDefined();
+    // A pre-roll row records only `lastTurn`, with no turn-start id: outside here as it is for a turn (the #208
+    // re-check, finding 3: one reader of a session's latest turn, `noticeOriginFor`).
     store.rows.set(MC, {
       sessionId: "s-mc",
       ownerAuthority: true,
       lastTurn: { sessionId: "s-mc", turn: { inputProvenance: { kind: "external_user", origin: "operator" } } },
     });
+    expect(resolveOperatorDeviceDenial({ sessionKey: MC })).toBeDefined();
+    // Control: the operator's latest turn start, the transcript's latest turn by id.
+    store.rows.set(MC, { sessionId: "s-mc", ownerAuthority: true, lastTurnStart: lastTurnStart("s-mc", "operator") });
     expect(resolveOperatorDeviceDenial({ sessionKey: MC })).toBeUndefined();
   });
 

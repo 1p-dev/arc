@@ -166,6 +166,6 @@ describe("a row an agent created, with no origin of its own, has none", () => {
     expect(turn.origin).toBe("operator");
     // The session question takes no door's origin either (trust, 08:18).
     expect(resolveOperatorDeviceDenial({ sessionKey: OPERATOR_CHAT })).toBeDefined();
-    expect(resolveOperatorDeviceDenial({ sessionKey: OPERATOR_CHAT, origin: turn, byInsideRule: true })).toBeDefined();
+    expect(resolveOperatorDeviceDenial({ sessionKey: OPERATOR_CHAT, origin: turn, turnAct: true })).toBeDefined();
   });
 });

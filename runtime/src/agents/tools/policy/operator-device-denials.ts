@@ -10,6 +10,7 @@ export const OPERATOR_DEVICE_DENIALS = [
   "phone-caller",
   "channel-stranger",
   "outside-entry",
+  "shared-chat",
 ] as const;
 
 export type OperatorDeviceDenial = (typeof OPERATOR_DEVICE_DENIALS)[number];

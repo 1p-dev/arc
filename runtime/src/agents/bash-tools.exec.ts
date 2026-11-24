@@ -693,7 +693,7 @@ export function createExecTool(
         const deviceRefusal = resolveOperatorDeviceRefusal(
           {
             ...(defaults?.operatorDeviceTurn ?? { sessionKey: defaults?.sessionKey, agentId: defaults?.agentId }),
-            byInsideRule: true,
+            turnAct: true,
           },
           "computer",
         );
