@@ -61,6 +61,12 @@ export const OWNER_ONLY_TOOL_NAME_FALLBACKS: ReadonlySet<string> = new Set<strin
   // Every agent's deleted chats in every project, their restore, and the card to
   // empty them: the operator's own, from a turn the operator is driving.
   "trash",
+  // The old session-recovery tools that trash, restore or delete chats, as `trash` does (`trash-turn-gate.ts`).
+  // Normalised names: `oc_sessions_delete` and the rest register with the prefix.
+  "sessions_delete",
+  "sessions_restore_from_trash",
+  "sessions_batch",
+  "sessions_recover_all",
 ]);
 
 const learnedOwnerOnlyToolNames = resolveGlobalSingleton(

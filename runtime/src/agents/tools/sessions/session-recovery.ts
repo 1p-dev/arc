@@ -41,6 +41,7 @@ import { readTranscript } from "../../../sessions/transcript-read.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { getTrashItem } from "../../../trash/store.js";
 import { runDeleteOp, runRestoreFromTrashOp, sessionDeleteMode, type SessionDeleteMode } from "./trash-ops.js";
+import { trashTurnRefusal, type TrashTurnContext } from "./trash-turn-gate.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -323,9 +324,11 @@ interface BatchOpResult {
 
 const BATCH_MAX_OPS = 100;
 
-export function createSessionsBatchTool() {
+/** Owner-only, and refused at call to any turn but an inside one (`trash-turn-gate.ts`), as the `trash` tool is. */
+export function createSessionsBatchTool(ctx: TrashTurnContext) {
   return {
     name: "oc_sessions_batch",
+    ownerOnly: true,
     label: "Session Recovery Batch",
     description: `Run up to ${BATCH_MAX_OPS} manually reviewed session-recovery operations on one gateway connection. Start catalogue-drift work with an oc_session_index_repair dry-run. Use typed Trash restore/delete for removed chats; never derive destructive operations from the retired divergence scanners. Each operation runs sequentially and failures do not stop the batch. Supported operations are "repoint" (swap an existing entry's sessionId), "adopt" (create an entry from an existing JSONL), and "delete" (move to Trash by default; set \`mode: "permanent"\` only for explicit irreversible deletion). A delete with a wrong or truncated key returns \`not_found\`. Use the dedicated rename and repoint flow for "restore_from_archive" operations.`,
     parameters: {
@@ -356,6 +359,10 @@ export function createSessionsBatchTool() {
       required: ["ops"],
     },
     async execute(_id: string, params: Record<string, unknown>) {
+      const refused = trashTurnRefusal(ctx);
+      if (refused) {
+        return refused;
+      }
       const ops = Array.isArray(params.ops) ? (params.ops as BatchOp[]) : [];
       if (ops.length === 0) {
         return err("missing_argument", "Pass `ops` (an array of operations).");
@@ -475,9 +482,11 @@ interface RecoverableAction {
 
 const RECOVER_ALL_HARD_CAP = 5_000;
 
-export function createSessionsRecoverAllTool() {
+/** Owner-only, and refused at call to any turn but an inside one (`trash-turn-gate.ts`), as the `trash` tool is. */
+export function createSessionsRecoverAllTool(ctx: TrashTurnContext) {
   return {
     name: "oc_sessions_recover_all",
+    ownerOnly: true,
     label: "Recover All Sessions (one call)",
     description: `Apply a manually reviewed legacy recovery action list in one call. For current catalogue drift, start with an oc_session_index_repair dry-run; for removed chats, use typed Trash restore/delete. Do not source actions from the retired divergence scanners. This tool splits work into ${BATCH_MAX_OPS}-op chunks on one gateway connection. Filters by \`phase\`: "auto" (default) handles repoint + adopt, "delete" uses reversible Trash deletion unless an action explicitly requests permanent mode, and "all" runs both. \`restore_from_archive\` actions are always skipped; use the dedicated tool for those.`,
     parameters: {
@@ -517,6 +526,10 @@ export function createSessionsRecoverAllTool() {
       required: ["actions"],
     },
     async execute(_id: string, params: Record<string, unknown>) {
+      const refused = trashTurnRefusal(ctx);
+      if (refused) {
+        return refused;
+      }
       const actions = Array.isArray(params.actions) ? (params.actions as RecoverableAction[]) : [];
       const phaseRaw = typeof params.phase === "string" ? params.phase : "auto";
       const phase: "auto" | "delete" | "all" = phaseRaw === "delete" || phaseRaw === "all" ? phaseRaw : "auto";
@@ -897,9 +910,11 @@ export function createSessionsRestoreFromArchiveTool() {
 // oc_sessions_delete -- TEMPORARY-#74-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 
-export function createSessionsDeleteTool() {
+/** Owner-only, and refused at call to any turn but an inside one (`trash-turn-gate.ts`), as the `trash` tool is. */
+export function createSessionsDeleteTool(ctx: TrashTurnContext) {
   return {
     name: "oc_sessions_delete",
+    ownerOnly: true,
     label: "Trash or Permanently Delete Chat",
     description:
       'Move a chat and every linked child chat to the global Trash, or permanently delete the complete subtree\'s runtime entries, captured transcript generations, typed Trash records, parent links and chat-catalogue rows. `mode` defaults to `trash`, which is reversible and preserves live transcripts. Use `mode: "permanent"` only when the operator explicitly wants irreversible deletion. Use `mode: "force_permanent"` only when the operator explicitly asks to remove a broken typed Trash record that normal permanent deletion refused. It purges only the immutable trashed generations and preserves a different current generation at the same key. If the entire requested tree is authoritatively absent, the tool verifies `sessions.delete` for every exact runtime identity and returns `alreadyAbsent: true` without creating a Trash marker. Permission, database and filesystem uncertainty remain errors. Never edit `sessions.db`, `1p.db` or transcript files by hand.',
@@ -920,6 +935,10 @@ export function createSessionsDeleteTool() {
       required: ["key"],
     },
     async execute(_id: string, params: Record<string, unknown>) {
+      const refused = trashTurnRefusal(ctx);
+      if (refused) {
+        return refused;
+      }
       const key = typeof params.key === "string" ? params.key.trim() : "";
       const mode = sessionDeleteMode(params.mode);
       if (
@@ -970,9 +989,11 @@ export function createSessionsDeleteTool() {
 // oc_sessions_restore_from_trash
 // ---------------------------------------------------------------------------
 
-export function createSessionsRestoreFromTrashTool() {
+/** Owner-only, and refused at call to any turn but an inside one (`trash-turn-gate.ts`), as the `trash` tool is. */
+export function createSessionsRestoreFromTrashTool(ctx: TrashTurnContext) {
   return {
     name: "oc_sessions_restore_from_trash",
+    ownerOnly: true,
     label: "Restore Chat From Trash",
     description:
       "Restore a chat and every linked child chat from the global Trash. The tool uses the immutable Trash proof for each chat, restores the captured current transcript generation and parent link through the gateway, then removes the complete Trash subtree only after every member is verified. It refuses generation conflicts and incomplete child restoration.",
@@ -987,6 +1008,10 @@ export function createSessionsRestoreFromTrashTool() {
       required: ["key"],
     },
     async execute(_id: string, params: Record<string, unknown>) {
+      const refused = trashTurnRefusal(ctx);
+      if (refused) {
+        return refused;
+      }
       const key = typeof params.key === "string" ? params.key.trim() : "";
       if (!key) {
         return err("missing_argument", "Pass `key` (the trashed chat's sessionKey).");
