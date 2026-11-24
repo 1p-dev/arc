@@ -52,7 +52,7 @@ What went up to the operator: one ask down, one line back. Everything between st
 
 ## Rounds
 
-Work moves in named rounds, one division at a time, so it ships in batches and doesn't spiral; `arc-lead` says how. In code, a round is one branch and pull request per repository.
+Work moves in rounds, so it ships in batches and doesn't spiral. A round is a named batch of items in one division ("Venue shortlist, 24 Nov"). The lead decides whether each new item joins this round or the next, closes a round once too many big or unrelated things land in it, and tells the operator's chat when it is done. The next can start while one finishes: a round is for order, never a bottleneck. In code, a round is one branch and pull request per repository.
 
 ## Where things live
 
