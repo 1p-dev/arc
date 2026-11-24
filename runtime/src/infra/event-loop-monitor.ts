@@ -28,9 +28,9 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { observeBootLoopLag } from "./boot-cpu-profiler.js";
 import { openLateBootStepNames } from "./boot-profiler.js";
 import { type LoopHolderActivity, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
+import { takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
 import { maybeRollQueueReport, recordLoopBlock } from "./queue-metrics-report.js";
 import { deepestQueue } from "./queue-metrics.js";
-import { takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
 
 /** How often the monitor samples the loop. */
 export const EVENT_LOOP_CHECK_MS = 200;

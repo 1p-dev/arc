@@ -28,6 +28,7 @@ import { sidekickComputerName } from "../../../infra/sidekick-node-prompt.js";
 import { recordRemoteNodeInfo, refreshRemoteNodeBins } from "../../../infra/skills-remote.js";
 import { upsertPresence } from "../../../infra/system-presence.js";
 import { loadVoiceWakeConfig } from "../../../infra/voicewake.js";
+import { recordWsHandler } from "../../../infra/ws-metrics.js";
 import { rawDataToString } from "../../../infra/ws.js";
 import type { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { getPlayerOneBuildInfo } from "../../../platform/build-info.js";
@@ -108,7 +109,6 @@ import {
   shouldSkipBackendSelfPairing,
 } from "./handshake-auth-helpers.js";
 import { isUnauthorizedRoleError, UnauthorizedFloodGuard } from "./unauthorized-flood-guard.js";
-import { recordWsHandler } from "../../../infra/ws-metrics.js";
 
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
 
@@ -153,7 +153,6 @@ function resolvePinnedClientMetadata(params: {
     pinnedDeviceFamily: hasPinnedDeviceFamily ? params.pairedDeviceFamily : undefined,
   };
 }
-
 
 /**
  * The name a request's timings are kept under: its method when the gateway

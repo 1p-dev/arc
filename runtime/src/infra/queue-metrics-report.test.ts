@@ -47,7 +47,7 @@ describe("queue report", () => {
     expect(lines[1]).toContain("evt=queue-window queue=lane:main depth=2 depthMax=3");
     expect(lines[2]).toContain("evt=ws-method-window method=chat.send count=1 errors=0");
     expect(lines[3]).toContain("evt=ws-fanout-window event=sessions.changed events=1");
-    expect(closed     expect(formatWindowLines(closed!)).toHaveLength(4);    expect(formatWindowLines(closed!)).toHaveLength(4); formatWindowLines(closed)).toHaveLength(4);
+    expect(closed ? formatWindowLines(closed) : []).toHaveLength(4);
   });
 
   it("keeps only the newest blocks", () => {

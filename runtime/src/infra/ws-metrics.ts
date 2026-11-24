@@ -138,7 +138,13 @@ export function recordWsFlush(method: string, flushMs: number): void {
   methodSeries(method).flush.add(flushMs);
 }
 
-export function recordWsFanout(event: string, recipients: number, costMs: number, dropped: number, slowClosed: number): void {
+export function recordWsFanout(
+  event: string,
+  recipients: number,
+  costMs: number,
+  dropped: number,
+  slowClosed: number,
+): void {
   const s = eventSeries(event);
   s.recipients.add(recipients);
   s.cost.add(costMs);
@@ -217,7 +223,13 @@ export function readWsWindows(): WsWindows {
   const connections = [...state.connections]
     .sort((a, b) => b.bufferedHigh - a.bufferedHigh || b.bytesOut - a.bytesOut)
     .slice(0, 10)
-    .map(({ connId, client, msgsOut, bytesOut, bufferedHigh }) => ({ connId, client, msgsOut, bytesOut, bufferedHigh }));
+    .map(({ connId, client, msgsOut, bytesOut, bufferedHigh }) => ({
+      connId,
+      client,
+      msgsOut,
+      bytesOut,
+      bufferedHigh,
+    }));
   return { methods, events, connections, connectionCount: state.connections.size };
 }
 

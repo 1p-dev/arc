@@ -102,7 +102,11 @@ export function takeBusiestLoopHolderSinceLastRead(): LoopHolderActivity | null 
  * statement is synchronous on the loop (node:sqlite), so a block that one of
  * them caused names the statement rather than nobody. Two clock reads per call.
  */
-export function holdLoopForMethods<T extends object>(target: T, prefix: string, methods: readonly (keyof T & string)[]): T {
+export function holdLoopForMethods<T extends object>(
+  target: T,
+  prefix: string,
+  methods: readonly (keyof T & string)[],
+): T {
   for (const method of methods) {
     const original = target[method];
     if (typeof original !== "function") {

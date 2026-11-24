@@ -4,9 +4,9 @@ import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../../config/paths.js";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
+import { queueEnqueued, queueFinished, queueStarted } from "../../infra/queue-metrics.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeTeamChatMessageDescriptor, type TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
-import { queueEnqueued, queueFinished, queueStarted } from "../../infra/queue-metrics.js";
 
 /** Queue-metrics series (infra/queue-metrics.ts): every team-chat thread lock together. */
 export const TEAM_CHAT_THREAD_SERIES = "team-chat-thread";

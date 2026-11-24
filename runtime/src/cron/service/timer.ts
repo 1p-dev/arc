@@ -3,6 +3,7 @@ import { TIMER_CALLBACK_LATE_AFTER_MS } from "../../agents/session-input/timer-c
 import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { runPeriodicTask } from "../../infra/periodic-tasks.js";
+import { queueEnqueued, queueFinished, queueStarted } from "../../infra/queue-metrics.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
@@ -37,7 +38,6 @@ import { unlinkScheduledTaskFromProjects } from "./project-membership.js";
 import type { CronEvent, CronServiceState } from "./state.js";
 import { ensureLoaded, persist } from "./store.js";
 import { resolveCronJobTimeoutMs, timeoutErrorMessage } from "./timeout-policy.js";
-import { queueEnqueued, queueFinished, queueStarted } from "../../infra/queue-metrics.js";
 
 /** Queue-metrics series (infra/queue-metrics.ts): scheduled jobs, due time to start. */
 export const CRON_QUEUE_SERIES = "cron";

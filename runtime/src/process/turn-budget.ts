@@ -1,6 +1,6 @@
+import { queueEnqueued, queueFinished, queueStarted } from "../infra/queue-metrics.js";
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { queueEnqueued, queueFinished, queueStarted } from "../infra/queue-metrics.js";
 
 /** Queue-metrics series (infra/queue-metrics.ts). */
 export const TURN_SLOT_INTERACTIVE_SERIES = "turn-slot:interactive";

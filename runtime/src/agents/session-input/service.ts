@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { formatValidationErrors, validateSessionOverrides } from "../../gateway/protocol/index.js";
+import { queueEnqueued, queueFinished, queueStarted, registerQueueDepthProvider } from "../../infra/queue-metrics.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js";
 import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
@@ -8,7 +9,6 @@ import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import { isSessionWriteLockTimeoutError } from "../session-write-lock.js";
 import type { MidTurnSteerWithdrawal } from "../steering-pending.js";
 import type { SessionInputQueueStore } from "./store.js";
-import { queueEnqueued, queueFinished, queueStarted, registerQueueDepthProvider } from "../../infra/queue-metrics.js";
 import {
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,

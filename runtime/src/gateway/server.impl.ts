@@ -74,6 +74,7 @@ import { isExecApprovalChatOperatorSender } from "../infra/exec-approval-chat-ap
 import { configureExecApprovalChat } from "../infra/exec-approval-chat.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
+import { recordLoopHolderAround } from "../infra/loop-holders.js";
 import { getMachineDisplayName } from "../infra/machine-name.js";
 import { ensurePlayerOneCliOnPath } from "../infra/path-env.js";
 import { detectPluginInstallPathIssue, formatPluginInstallPathIssue } from "../infra/plugin-install-path-warnings.js";
@@ -244,7 +245,6 @@ import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
 import { wireAppsChangedEvents } from "./server/apps-events.js";
 import { wireArcChangedEvents } from "./server/arc-events.js";
-import { wireContactsChangedEvents } from "./server/contacts-events.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Player One's HTTP surface as core routes (chunk 23, R1).
@@ -254,6 +254,7 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
+import { wireContactsChangedEvents } from "./server/contacts-events.js";
 import {
   getHealthCache,
   getHealthVersion,
@@ -290,7 +291,6 @@ import { buildToolCallRecoveryDelivery } from "./tool-call-recovery.js";
 import { recordSessionTurn } from "./usage-db/session-turns.js";
 import { installSystemUsageRecording } from "./usage-db/system-usage.js";
 import { reportWatchdogRestart } from "./watchdog-restart-notices.js";
-import { recordLoopHolderAround } from "../infra/loop-holders.js";
 
 export { __resetModelCatalogCacheForTest } from "./server-model-catalog.js";
 

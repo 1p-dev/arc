@@ -3,6 +3,13 @@ import type { WebSocket, WebSocketServer } from "ws";
 import { resolveCanvasHostUrl } from "../../infra/canvas-host-url.js";
 import { markDevicePairingDisconnected } from "../../infra/device-pairing.js";
 import { upsertPresence } from "../../infra/system-presence.js";
+import {
+  closeWsConnectionStats,
+  countWsFrameOut,
+  openWsConnectionStats,
+  recordWsFlush,
+  recordWsSend,
+} from "../../infra/ws-metrics.js";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { isWebchatClient } from "../../utils/message-channel.js";
@@ -14,7 +21,6 @@ import { getHandshakeTimeoutMs } from "../server-constants.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "../server-methods/types.js";
 import { formatError } from "../server-utils.js";
 import { logWs } from "../ws-log.js";
-import { closeWsConnectionStats, countWsFrameOut, openWsConnectionStats, recordWsFlush, recordWsSend } from "../../infra/ws-metrics.js";
 import { getHealthVersion, incrementPresenceVersion } from "./health-state.js";
 import { broadcastPresenceSnapshot } from "./presence-events.js";
 import { attachGatewayWsMessageHandler, type WsOriginCheckMetrics } from "./ws-connection/message-handler.js";

@@ -19,6 +19,7 @@ import { ensureSessionInputTarget } from "../../gateway/session-input-target.js"
 import { liftSessionHalt, resolveTurnSenderSession } from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
+import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
 import {
   completeWorkspaceAttachmentPreparation,
   failWorkspaceAttachmentPreparation,
@@ -62,7 +63,6 @@ import {
   type SessionInputDeliveryStatusParams,
   type SessionInputRunAuthority,
 } from "./types.js";
-import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
 
 const TRANSCRIPT_IDENTITY_TAIL_BYTES = 1024 * 1024;
 const WAIT_SLICE_MS = 30_000;
@@ -103,7 +103,10 @@ function assertSessionInputAgentAvailable(params: {
 
 function readTranscriptTail(file: string): string {
   // Synchronous file reads of up to the tail size on the loop: a named holder.
-  return recordLoopHolderAround(() => "fs:session-input:transcript-tail", () => readTranscriptTailSync(file));
+  return recordLoopHolderAround(
+    () => "fs:session-input:transcript-tail",
+    () => readTranscriptTailSync(file),
+  );
 }
 
 function readTranscriptTailSync(file: string): string {

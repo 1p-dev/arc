@@ -90,9 +90,7 @@ describe("holdLoopForMethods", () => {
         }
         return this.rows;
       },
-      untouched(): string {
-        return "same";
-      },
+      untouched: (): string => "same",
     };
     const original = store.untouched;
     holdLoopForMethods(store, "sqlite:test", ["count"]);

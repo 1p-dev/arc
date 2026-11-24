@@ -1,8 +1,8 @@
 import type { WebSocket } from "ws";
 import type { AppConnectionMark } from "../../apps/app-credential.js";
+import type { WsConnectionStats } from "../../infra/ws-metrics.js";
 import type { LocalRuntimeGatewayCapabilityMetadata } from "../local-runtime-capability.js";
 import type { ConnectParams } from "../protocol/index.js";
-import type { WsConnectionStats } from "../../infra/ws-metrics.js";
 
 export type GatewayWsClient = {
   socket: WebSocket;

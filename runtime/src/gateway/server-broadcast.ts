@@ -1,12 +1,12 @@
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { APPS_CHANGED_EVENT } from "../apps/events.js";
 import { appConnectionOf, appHearsEvent } from "../apps/permissions/index.js";
+import { recordLoopHolder } from "../infra/loop-holders.js";
+import { countWsFrameOut, recordWsFanout } from "../infra/ws-metrics.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { MAX_BUFFERED_BYTES } from "./server-constants.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
 import { logWs, shouldLogWs, summarizeAgentEventForWsLog } from "./ws-log.js";
-import { recordLoopHolder } from "../infra/loop-holders.js";
-import { countWsFrameOut, recordWsFanout } from "../infra/ws-metrics.js";
 
 const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   "exec.approval.requested": [APPROVALS_SCOPE],
