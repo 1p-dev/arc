@@ -2,8 +2,8 @@
  * The agents list gallery: the real desktop sidebar (`Sidebar.tsx` and its chat list) over a stand-in gateway whose
  * agents are Mai, a harness agent (Ada, on Claude Code) and the seeded Claude Code, and whose `sidebar.chats.list`
  * answers are rows the REAL runtime query returned for the picked agent (`zz-agents-list-fixture.json`, written by a
- * throwaway test that seeds an in-memory catalogue with `listSidebarChats`: Mai's chats, and Ada's Claude Code chats
- * started by Mai's chat and moved under a manager). The picker therefore shows what the runtime lists, at the commit
+ * throwaway test that seeds an in-memory catalogue with `listSidebarChats`: Mai's chats, Ada's Claude Code chats
+ * started by Mai's chat and moved under a manager, and one chat of the seeded Claude Code started by Mai's chat). The picker therefore shows what the runtime lists, at the commit
  * the fixture was made on. Everything else answers as the shell galleries' stand-in does. Nothing here ships; it sits
  * outside the app's entry graph and is served by `vite` from `ui/` at `/dev-cards/gallery-agents-list.html`, shot by
  * `gallery-agents-list.shoot.mjs`.

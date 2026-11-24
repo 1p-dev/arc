@@ -710,24 +710,29 @@ describe("harness chats in the sidebar's agent scope", () => {
     }
   });
 
-  it("lists a harness chat the operator can type into in the agent's default view, with its kind", () => {
-    expect(keysFor(["chat"])).toEqual([LEAD, "agent:claude:acp:typed"].toSorted());
+  it("lists a harness chat the operator can type into under its own agent, with its kind", () => {
+    expect(keysFor(["chat"], "claude")).toEqual(["agent:claude:acp:typed"]);
     const typed = listSidebarChats({
       projectId: PROJECT_ID,
       folder: null,
-      agentId: "main",
+      agentId: "claude",
       kinds: ["chat"],
     }).sessions.find((row) => row.sessionKey === "agent:claude:acp:typed");
     expect(typed?.chatKind).toBe("chat");
   });
 
-  it("keeps a one-shot harness task in the agent's Helpers view and out of the default one", () => {
-    expect(keysFor(["helper"])).toEqual(["agent:claude:acp:once"]);
-    expect(keysFor(["chat"])).not.toContain("agent:claude:acp:once");
+  it("does not list it under the agent whose chat started it", () => {
+    expect(keysFor(["chat"])).toEqual([LEAD]);
   });
 
-  it("holds both in All, and leaves another agent's view alone", () => {
-    expect(keysFor([])).toEqual([LEAD, "agent:claude:acp:once", "agent:claude:acp:typed"].toSorted());
+  it("keeps a one-shot harness task in the starter's Helpers view and out of the default one", () => {
+    expect(keysFor(["helper"])).toEqual(["agent:claude:acp:once"]);
+    expect(keysFor(["chat"], "claude")).not.toContain("agent:claude:acp:once");
+  });
+
+  it("holds both in All under their own agent, and leaves another agent's view alone", () => {
+    expect(keysFor([], "claude")).toEqual(["agent:claude:acp:once", "agent:claude:acp:typed"].toSorted());
+    expect(keysFor([])).toEqual([LEAD]);
     expect(keysFor(["chat"], "coder")).toEqual([]);
   });
 
@@ -755,8 +760,8 @@ describe("harness chats in the sidebar's agent scope", () => {
     });
 
     it("is not listed under the agent whose chat started it, whose own chats stay as they were", () => {
-      expect(keysFor(["chat"])).toEqual([LEAD, "agent:claude:acp:typed"].toSorted());
-      expect(keysFor([])).toEqual([LEAD, "agent:claude:acp:once", "agent:claude:acp:typed"].toSorted());
+      expect(keysFor(["chat"])).toEqual([LEAD]);
+      expect(keysFor([])).toEqual([LEAD]);
     });
 
     it("keeps a one-shot task in the starter's Helpers view", () => {
