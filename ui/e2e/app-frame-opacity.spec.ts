@@ -82,11 +82,12 @@ type Found = Record<string, { ok: boolean; value?: string; error?: string }>;
 type Heard = { from: string; origin: string; data: { type?: string; found?: Found } };
 
 /** A page that serves the hosts and the probe's documents, and records every request and socket the browser makes. */
-async function serve(page: Page, hosts: Record<string, string>) {
+async function serve(page: Page, hosts: Record<string, string>, options: { popups?: boolean } = {}) {
   const seen = { requested: [] as string[], sockets: [] as string[], errors: [] as string[] };
   page.on("pageerror", (error) => seen.errors.push(String(error)));
   page.on("websocket", (socket) => seen.sockets.push(socket.url()));
-  await page.context().route(`${ORIGIN}/**`, async (route) => {
+  // A window the page opens is another page of the context: only a context route reaches it.
+  await (options.popups ? page.context() : page).route(`${ORIGIN}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (SECRET_PATHS.includes(url.pathname)) {
       seen.requested.push(url.pathname);
@@ -196,7 +197,7 @@ test("in a window a tab popped out to, the app cannot read or navigate the Arc w
   const seen = await serve(page, {
     "/": `<!doctype html><html><head><title>Arc main window</title></head><body><button id="pop" onclick="window.open('/window', '_blank')">pop out</button></body></html>`,
     "/window": HOST(FRAMES.app, false),
-  });
+  }, { popups: true });
   await page.goto(`${ORIGIN}/`);
   const [popup] = await Promise.all([context.waitForEvent("page"), page.click("#pop")]);
   await popup.waitForLoadState("load");
