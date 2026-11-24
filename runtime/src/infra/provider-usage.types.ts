@@ -48,6 +48,13 @@ export type ProviderUsageExtraUsage = {
   decimalPlaces?: number;
 };
 
+export type ProviderUsageLimitReached = {
+  /** Which limit, as its windows are labelled ("Codex", "Code review", a named limit). */
+  label: string;
+  /** Reset of the limit's most used window (the one at its limit), when the provider gives one. */
+  resetAt?: number;
+};
+
 export type ProviderUsageRefreshIssue = {
   message: string;
   /** Time the failed refresh completed. */
@@ -98,6 +105,12 @@ export type ProviderUsageSnapshot = {
    * is still being served, so the usage cooldown must not bench it.
    */
   extraUsage?: ProviderUsageExtraUsage;
+  /**
+   * Limits the provider itself says are reached (Codex's `limit_reached`), with
+   * when the full window behind each lifts, when the provider reports one.
+   * Absent when the provider reports no such flag.
+   */
+  limitsReached?: ProviderUsageLimitReached[];
   // Per-account cooldown is NOT carried here: it is owned by the cooldown
   // subsystem and reaches the header via the cooldown RPCs (keyed by profileId).
   // The chip joins cooldown to this snapshot by `profileId`.

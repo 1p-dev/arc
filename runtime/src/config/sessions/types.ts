@@ -427,6 +427,13 @@ export type SessionEntry = {
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   authProfileOverrideCompactionCount?: number;
+  /**
+   * A harness session's account on the model endpoint, per provider (lowercased): the account its key was last served
+   * on, written by the harness pool (`gateway/harness-pool/session-pin.ts`). On the row, keyed by the session, so it
+   * outlives a gateway restart and a renewal of the session's key; the pool's in-memory map is only a cache of it.
+   * `sessions/session-account.ts` is its one reader.
+   */
+  harnessAccounts?: Record<string, SessionHarnessAccount>;
   groupActivation?: "mention" | "always";
   groupActivationNeedsSystemIntro?: boolean;
   sendPolicy?: "allow" | "deny";
@@ -1088,6 +1095,13 @@ export type SessionLastRequest = {
   /** The provider's count of the request's prompt: input, cache reads and cache writes. */
   promptTokens: number;
 };
+
+/**
+ * The account a harness session's key is on, for one provider, and when the pool last wrote it (epoch ms). With
+ * `conversation`, the harness's own conversation id the pin was made for (account placement part 5: Claude Code's
+ * session id); absent for a harness pinned by its key alone (Codex, and every harness whose id is not proven).
+ */
+export type SessionHarnessAccount = { profileId: string; at: number; conversation?: string };
 
 /**
  * A session's last measured turn as its row stores it. `turn` is the run's

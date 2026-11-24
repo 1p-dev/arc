@@ -3049,7 +3049,8 @@ export function useChatSync(
   // Every read of the chat's settings, a history read or a settings refresh,
   // takes a generation when it is sent, and applies only if no newer one has
   // applied since: the newest read that answers with settings wins, whichever
-  // lands first, and a read that applies nothing leaves the others alone.
+  // lands first, and a read that applies nothing, or only placeholders for
+  // settings it could not read, leaves the others alone.
   const sessionSettingsReadSeqRef = useRef(0);
   const lastAppliedSettingsGenRef = useRef(0);
   // The chat whose settings are on screen, so a read that cannot say what they
@@ -4013,10 +4014,12 @@ export function useChatSync(
       // Update session-level model override from server, unless a settings
       // read sent after this one has already applied, or this read
       // could not say what the settings are (see `settingsUnknown`) and the
-      // settings on screen are this chat's own.
+      // settings on screen are this chat's own. Only real settings move the
+      // bar: placeholders leave it, so an older read with the real ones that
+      // lands after them still applies.
       const settingsCurrent = settingsGeneration > lastAppliedSettingsGenRef.current;
       if (settingsCurrent && (!result.settingsUnknown || settingsKeyRef.current !== key)) {
-        lastAppliedSettingsGenRef.current = settingsGeneration;
+        if (!result.settingsUnknown) lastAppliedSettingsGenRef.current = settingsGeneration;
         if (settingsReReadTimerRef.current) clearTimeout(settingsReReadTimerRef.current);
         settingsReReadTimerRef.current = null;
         settingsKeyRef.current = result.settingsUnknown ? null : key;

@@ -1543,6 +1543,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
             variant: preparation.isSplitTurn ? "split_turn" : undefined,
             continuityHints: retainedTrailContinuityHint,
             expectedNonce: shortCompactionMarkerNonce(operationId),
+            ...(runtime?.sessionKey ? { sessionKey: runtime.sessionKey } : {}),
             sourceUntrusted: runtime?.compactorSourceUntrusted === true,
           }),
       });

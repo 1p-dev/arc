@@ -72,11 +72,14 @@ const CHECKPOINT = [
 ].join("\n");
 
 const seenCosts: unknown[] = [];
+const seenSessionKeys: Array<string | undefined> = [];
 
 beforeEach(() => {
   seenCosts.length = 0;
+  seenSessionKeys.length = 0;
   __testing.setSummarizeInStagesV2ForTest(async (params) => {
     seenCosts.push((params.model as Model<Api>).cost);
+    seenSessionKeys.push(params.sessionKey);
     if (seenCosts.length === 1 && state.accounts.length > 1) {
       throw new Error("401 invalid api key");
     }
@@ -196,7 +199,7 @@ function compactionEvent() {
   };
 }
 
-async function compactUnder(params: { runModel: Model<Api> | undefined; accounts: string[] }) {
+async function compactUnder(params: { runModel: Model<Api> | undefined; accounts: string[]; sessionKey?: string }) {
   const plan = fixtureModel("plan-priced");
   const sessionManager = stubSessionManager();
   const listed = { ...modelFor(plan.provider, plan.id), cost: { ...LISTED } };
@@ -206,6 +209,7 @@ async function compactUnder(params: { runModel: Model<Api> | undefined; accounts
     agentDir: "/tmp/agent",
     authProfileId: params.accounts[0],
     activeOperationId: "test-operation",
+    ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
   });
   state.accounts = params.accounts;
   const ctx = {
@@ -278,5 +282,28 @@ describe("the compaction safeguard prices each account it compacts under", () =>
     const costs = await compactUnder({ runModel: undefined, accounts: [`${plan.provider}:flat`] });
 
     expect(costs).toEqual([ZERO]);
+  });
+});
+
+describe("the session the compaction safeguard summarizes for", () => {
+  useFixtureCatalogue();
+
+  beforeEach(() => {
+    const plan = fixtureModel("plan-priced");
+    state.store = {
+      version: 1,
+      profiles: {
+        [`${plan.provider}:flat`]: { type: "api_key", provider: plan.provider, metadata: accountPlanMetadata(true) },
+      } as AuthProfileStore["profiles"],
+    };
+  });
+
+  it("hands the run's session key to the summary, so the compactor's usage is recorded under it", async () => {
+    const plan = fixtureModel("plan-priced");
+    const runModel = { ...modelFor(plan.provider, plan.id), cost: { ...ZERO } };
+
+    await compactUnder({ runModel, accounts: [`${plan.provider}:flat`], sessionKey: "agent:main:aa:chat" });
+
+    expect(seenSessionKeys).toEqual(["agent:main:aa:chat"]);
   });
 });

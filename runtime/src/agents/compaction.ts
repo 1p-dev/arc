@@ -376,6 +376,7 @@ async function runV2CompactorPass(params: {
   checkpointOutputAllowanceTokens?: number;
   reportOutputAllowanceTokens?: number;
   enforceSourcePreflight?: boolean;
+  sessionKey?: string;
 }) {
   const userEnvelope = renderPlayerOneCompactionRequestEnvelope({
     previousSummary: params.previousSummary,
@@ -409,6 +410,7 @@ async function runV2CompactorPass(params: {
     checkpointOutputAllowanceTokens: params.checkpointOutputAllowanceTokens, // secret-scan-ok: token budget
     reportOutputAllowanceTokens: params.reportOutputAllowanceTokens, // secret-scan-ok: token budget
     enforceSourcePreflight: params.enforceSourcePreflight,
+    ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
   });
   if (result.summaryNotSmaller) {
     log.warn(
@@ -483,6 +485,8 @@ export async function summarizeInStagesV2(params: {
   reportOutputAllowanceTokens?: number;
   parts?: number;
   minMessagesForSplit?: number;
+  /** The session being compacted: each compactor call's usage is recorded under it. */
+  sessionKey?: string;
 }): Promise<PlayerOneCompactionArtifacts> {
   const variant = params.variant ?? (params.previousSummary ? "update" : "initial");
   const instructionBlocks =
@@ -631,6 +635,7 @@ export async function summarizeInStagesV2(params: {
           checkpointOutputAllowanceTokens: maxOutputTokens, // secret-scan-ok -- token budget
           reportOutputAllowanceTokens: params.reportOutputAllowanceTokens, // secret-scan-ok -- token budget
           enforceSourcePreflight: untrusted,
+          ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
         });
         if (!decoded.ok) {
           throw new CompactionCheckpointInvalidError([`checkpoint_decode_${decoded.reason}`]);

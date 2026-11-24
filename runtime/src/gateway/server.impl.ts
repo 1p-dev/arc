@@ -163,6 +163,7 @@ import { getVaultService } from "../vault/runtime.js";
 import { runSetupWizard } from "../wizard/setup.js";
 import { beginGatewayInstance, recoverInterruptedRuns, registerGatewayRestartRecoveryRun } from "./active-runs.js";
 import { listActiveSessionRuns } from "./active-session-runs.js";
+import { createAgentTextCoalescer } from "./agent-text-coalescer.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
 import { type BootJobs, createBootJobs } from "./boot-jobs.js";
 import { startChannelHealthMonitor } from "./channel-health-monitor.js";
@@ -1562,6 +1563,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     }));
   }
 
+  // Shared by the agent frames and the transcript listener below: a durable
+  // row flushes its session's held text so the text reaches the wire first.
+  const agentTextCoalescer = createAgentTextCoalescer();
   const agentUnsub = minimalTestGateway
     ? null
     : onAgentEvent(
@@ -1575,6 +1579,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           clearAgentRunContext,
           toolEventRecipients,
           sessionEventSubscribers,
+          agentTextCoalescer,
           onMalformedToolCallFailure: ({ runId, sessionKey, malformedToolCall, runContext }) => {
             const delivery = buildToolCallRecoveryDelivery({
               runId,
@@ -1752,6 +1757,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         if (!sessionKey || !hasDurableMessage) {
           return;
         }
+        // A run's text is held for up to one coalescing window. Its own reply
+        // row, or a mid-turn message's row, must not overtake that text, or the
+        // chat shows the reply twice until the late frame lands. This reorders
+        // delivery only: steering and queueing are decided elsewhere.
+        agentTextCoalescer.flushSession(sessionKey);
         const traceMessage = update.message as {
           role?: unknown;
           timestamp?: unknown;

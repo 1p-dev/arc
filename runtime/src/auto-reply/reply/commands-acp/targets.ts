@@ -3,6 +3,7 @@ import { resolveEffectiveResetTargetSessionKey } from "../acp-reset-target.js";
 import { resolveRequesterSessionKey } from "../commands-subagents/shared.js";
 import type { HandleCommandsParams } from "../commands-types.js";
 import { resolveAcpCommandBindingContext } from "./context.js";
+import { acpSessionTargetRefusal } from "./gate.js";
 import { SESSION_ID_RE } from "./shared.js";
 
 async function resolveSessionKeyByToken(token: string): Promise<string | null> {
@@ -51,10 +52,33 @@ export function resolveBoundAcpThreadSessionKey(params: HandleCommandsParams): s
   });
 }
 
+type AcpTargetResolution = { ok: true; sessionKey: string } | { ok: false; error: string };
+
+/**
+ * The session an /acp action acts on, once the sending turn may act on it (`gate.ts`, `acpSessionTargetRefusal`).
+ * Every action that names a session resolves it here, so none acts on a harness the check refuses.
+ */
 export async function resolveAcpTargetSessionKey(params: {
   commandParams: HandleCommandsParams;
   token?: string;
-}): Promise<{ ok: true; sessionKey: string } | { ok: false; error: string }> {
+}): Promise<AcpTargetResolution> {
+  const target = await resolveAcpTargetSessionKeyUnchecked(params);
+  if (!target.ok) {
+    return target;
+  }
+  try {
+    const refused = await acpSessionTargetRefusal(params.commandParams, target.sessionKey);
+    return refused ? { ok: false, error: refused } : target;
+  } catch {
+    // Fail closed: a check that cannot answer lets nothing act on the session.
+    return { ok: false, error: `Could not check who may act on ${target.sessionKey}, so nothing was done.` };
+  }
+}
+
+async function resolveAcpTargetSessionKeyUnchecked(params: {
+  commandParams: HandleCommandsParams;
+  token?: string;
+}): Promise<AcpTargetResolution> {
   const token = params.token?.trim() || "";
   if (token) {
     const resolved = await resolveSessionKeyByToken(token);

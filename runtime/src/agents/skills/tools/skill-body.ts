@@ -181,10 +181,13 @@ export function formatSkillBody(params: {
   afterSource?: string;
   keepFrontmatter?: boolean;
   ownerOnly?: boolean;
+  /** Leave out the source line, for a reader that cannot open the file it names (a harness on a paired computer). */
+  omitSource?: boolean;
 }): string {
   const { limitSkillNoteForLoad, name, hit, notes } = params;
   const body = params.keepFrontmatter ? hit.content : stripFrontmatter(hit.content);
-  const head = `${formatResolvedSkillSource(hit)}${params.afterSource ?? ""}\n\n${body}`;
+  const source = params.omitSource ? "" : `${formatResolvedSkillSource(hit)}${params.afterSource ?? ""}\n\n`;
+  const head = `${source}${body}`;
   return appendNoteSections(
     head,
     body,
