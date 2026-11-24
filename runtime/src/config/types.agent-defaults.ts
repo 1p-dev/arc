@@ -291,15 +291,29 @@ export type AgentDefaultsConfig = {
      */
     includeReasoning?: boolean;
   };
-  /** Max concurrent agent runs across all conversations (main lane width). Default: 6. */
+  /**
+   * Width of the `main` lane. Binds only when `turnLimitMode` is "lanes";
+   * under the one turn limit (the default) the lane is opened up and
+   * `maxConcurrentTurns` is the limit. Default: 6.
+   */
   maxConcurrent?: number;
   /**
-   * Global cap on concurrently-executing turn loops of every kind (chat,
-   * subagent, worker, cron, engram). Unset: derived from the container's CPU
-   * limit (8 per core, floor 4); unknown CPU limit means no budget beyond the
-   * static lane widths. Set low (e.g. 2) to exercise queueing in testing.
+   * The one limit on turns running at once, of every kind (chat, manager,
+   * worker, cron, engram, a visitor's). Written once at first start from the
+   * machine's memory and cores (config/turn-limit-table.ts) and kept as set
+   * after: a restart never recomputes it. Hot-reloads. Under `turnLimitMode`
+   * "lanes" it is the older optional budget: unset, it is derived from the
+   * CPU limit (8 per core, floor 4), or none.
    */
   maxConcurrentTurns?: number;
+  /**
+   * "global" (default): `maxConcurrentTurns` is the one limit, the `main` and
+   * `subagent` lane widths no longer bind, and an operator message goes ahead
+   * of every agent or system turn waiting. "lanes": the older behaviour, the
+   * lane widths bind and turns queue first in, first out. The off switch for
+   * the one limit, by config alone; hot-reloads.
+   */
+  turnLimitMode?: "global" | "lanes";
   /** Sub-agent defaults (spawned via sessions_spawn). */
   subagents?: {
     /** Max concurrent sub-agent runs (global lane: "subagent"). Default: 15. */

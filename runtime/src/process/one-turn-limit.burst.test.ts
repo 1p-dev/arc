@@ -1,0 +1,258 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "../agents/pi-embedded-runner/lanes.js";
+import { applyGatewayLaneConcurrency } from "../gateway/server-lanes.js";
+import { enqueueCommandInLane, resetAllLanes, setCommandLaneConcurrency } from "./command-queue.js";
+import { CommandLane } from "./lanes.js";
+import {
+  getTurnBudgetSnapshot,
+  isTurnLimitOperatorFirst,
+  resetTurnBudgetForTests,
+  withTurnSlot,
+} from "./turn-budget.js";
+
+/**
+ * The 24 Nov 2026 burst, in process: twenty manager chats busy at once, a
+ * limit of twelve, and the operator writing to several chats.
+ *
+ * WHAT IS REAL: the command queue, the turn budget, the widths and budget the
+ * gateway applies (`applyGatewayLaneConcurrency`) and the runner's own lane
+ * and class resolution. `turn` does what `runEmbeddedPiAgent` does with a run
+ * (pi-embedded-runner/run.ts, at "const result = await enqueueSession("): the
+ * chat's own lane, then the global lane, then a turn slot of that lane's
+ * class, with the operator flag on both the chat lane and the slot when the
+ * one limit is on. Each turn body waits until the test ends it.
+ *
+ * Under "lanes" (the older behaviour, what mai ran that morning) the
+ * operator's message waits behind the managers' turns in `main`, first in,
+ * first out: that arm is the red case. Under the one limit it starts at once,
+ * in a slot kept for the operator, ahead of every waiting manager.
+ */
+
+type Turn = { chat: string; id: string; operator: boolean };
+
+let started: string[];
+let enders: Map<string, () => void>;
+let done: Promise<unknown>[];
+
+function turn(chat: string, id: string, opts: { operator?: boolean; lane?: string } = {}): void {
+  const operator = opts.operator === true && isTurnLimitOperatorFirst();
+  const globalLane = resolveGlobalLane(opts.lane);
+  const turnClass = turnClassForRun(opts.lane, globalLane);
+  const body = () =>
+    new Promise<void>((resolve) => {
+      started.push(id);
+      enders.set(id, resolve);
+    });
+  done.push(
+    enqueueCommandInLane(
+      resolveSessionLane(chat),
+      () =>
+        enqueueCommandInLane(
+          globalLane,
+          withTurnSlot(
+            turnClass ? { class: turnClass, lane: globalLane, sessionKey: chat, runId: id, operator } : null,
+            body,
+          ),
+        ),
+      operator ? { operator: true } : undefined,
+    ),
+  );
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+async function end(id: string): Promise<void> {
+  const ender = enders.get(id);
+  if (!ender) {
+    throw new Error(`${id} is not running`);
+  }
+  enders.delete(id);
+  ender();
+  await settle();
+}
+
+const MANAGERS = 20;
+const manager = (i: number) => `agent:manager-${i}:main`;
+
+async function burst(): Promise<void> {
+  for (let i = 0; i < MANAGERS; i += 1) {
+    turn(manager(i), `m${i}`);
+  }
+  // A second turn queued in a busy manager's own chat.
+  turn(manager(0), "m0-second");
+  await settle();
+}
+
+beforeEach(() => {
+  resetAllLanes();
+  resetTurnBudgetForTests();
+  started = [];
+  enders = new Map();
+  done = [];
+});
+
+afterEach(async () => {
+  // End everything still running, then whatever that lets start.
+  for (let guard = 0; guard < 100 && enders.size > 0; guard += 1) {
+    for (const id of [...enders.keys()]) {
+      await end(id);
+    }
+  }
+  await Promise.all(done);
+  resetTurnBudgetForTests();
+  for (const lane of [CommandLane.Main, CommandLane.Subagent]) {
+    setCommandLaneConcurrency(lane, 1);
+  }
+});
+
+describe("20 managers at width 12, the operator writing to several chats", () => {
+  it('RED under "lanes" (the older behaviour): the operator waits behind the managers, first in, first out', async () => {
+    // mai that morning, at the width it was raised to: twelve wide, and a
+    // budget far above it so the lane is the only bound, as on mai.
+    applyGatewayLaneConcurrency({
+      agents: { defaults: { turnLimitMode: "lanes", maxConcurrent: 12, maxConcurrentTurns: 64 } },
+    });
+    await burst();
+    expect(started).toHaveLength(12);
+
+    turn("agent:main:main", "op-main", { operator: true });
+    await settle();
+    expect(started, "the operator's turn waits: the lane is full").not.toContain("op-main");
+
+    // A manager ends: the next MANAGER in line takes the slot, not the operator.
+    await end("m5");
+    expect(started.at(-1)).toBe("m12");
+    expect(started).not.toContain("op-main");
+  });
+
+  it("starts the operator's turns at once under the one limit, in their own order, ahead of every waiting manager", async () => {
+    applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 12 } } });
+    expect(getTurnBudgetSnapshot()).toMatchObject({ mode: "global", budget: 12, reservedOperator: 2 });
+    await burst();
+    // Ten managers run (two slots are the operator's), ten wait for a slot.
+    expect(started).toHaveLength(10);
+    expect(getTurnBudgetSnapshot().waiting).toHaveLength(10);
+
+    // Two idle chats: both start at once, in the operator's reserved slots.
+    turn("agent:main:main", "op-main", { operator: true });
+    turn("agent:arc-manager:main", "op-arc", { operator: true });
+    await settle();
+    expect(started.slice(-2)).toEqual(["op-main", "op-arc"]);
+
+    // A third, to another idle chat, with every slot now full: it waits, but
+    // first in line, ahead of the ten managers already waiting.
+    turn("agent:ops:main", "op-ops", { operator: true });
+    // And a fourth, into a manager chat whose turn is running and which has a
+    // manager's turn queued behind it: it goes ahead of that queued turn.
+    turn(manager(0), "op-m0", { operator: true });
+    await settle();
+    const waiting = getTurnBudgetSnapshot().waiting;
+    expect(waiting[0]).toMatchObject({ runId: "op-ops", operator: true, position: 1 });
+
+    // A manager ends: the operator's waiting turn takes the slot, not m10.
+    await end("m5");
+    expect(started.at(-1)).toBe("op-ops");
+    expect(started).not.toContain("m10");
+
+    // m0 ends. Its freed slot goes to m10, the next manager waiting for a
+    // slot, since nothing of the operator's waits for one at that moment; m0's
+    // chat lane then runs its next turn, the operator's, not m0-second, which
+    // waits for a slot ahead of every manager.
+    await end("m0");
+    expect(started.at(-1)).toBe("m10");
+    expect(started).not.toContain("m0-second");
+    expect(getTurnBudgetSnapshot().waiting[0]).toMatchObject({ runId: "op-m0", operator: true });
+    await end("op-main");
+    expect(started.at(-1)).toBe("op-m0");
+    expect(started).not.toContain("m0-second");
+
+    // Then the managers, in the order they came.
+    await end("m6");
+    expect(started.at(-1)).toBe("m11");
+  });
+
+  it("never deadlocks a parent waiting on its child at a FULL limit: the child's nested turn takes no slot", async () => {
+    applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 4 } } });
+    // Every slot a turn may take is held (2 agent turns, 2 operator turns).
+    turn("agent:a:main", "a");
+    turn("agent:b:main", "b");
+    turn("agent:op1:main", "op1", { operator: true });
+    turn("agent:op2:main", "op2", { operator: true });
+    await settle();
+    expect(getTurnBudgetSnapshot().executing.total).toBe(4);
+
+    // A running turn calls another agent and waits for it (agents/tools/agent-step.ts:
+    // the nested lane). Counting the child would wait forever on the parent's own slot.
+    let childRan = false;
+    const child = enqueueCommandInLane(
+      resolveGlobalLane(CommandLane.Nested),
+      withTurnSlot(
+        (() => {
+          const cls = turnClassForRun(CommandLane.Nested, CommandLane.Nested);
+          return cls ? { class: cls } : null;
+        })(),
+        async () => {
+          childRan = true;
+        },
+      ),
+    );
+    await vi.waitFor(() => expect(childRan).toBe(true), { timeout: 2_000 });
+    await child;
+  });
+
+  it("applies a changed limit on a hot reload, without a restart", async () => {
+    applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 6 } } });
+    await burst();
+    expect(started).toHaveLength(4);
+    applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 12 } } });
+    await settle();
+    expect(started).toHaveLength(10);
+    // And the off switch, by config alone: "lanes" takes the operator's
+    // reservation away and puts the main lane's width back. A narrower lane
+    // never evicts what already entered it, so the turns that were waiting for
+    // a slot all start under the older, larger budget: switching off under
+    // load lets the queue run (the undo plan says so).
+    applyGatewayLaneConcurrency({
+      agents: { defaults: { turnLimitMode: "lanes", maxConcurrent: 12, maxConcurrentTurns: 64 } },
+    });
+    await settle();
+    expect(getTurnBudgetSnapshot()).toMatchObject({ mode: "lanes", reservedOperator: 0 });
+    expect(started).toHaveLength(MANAGERS);
+    // A turn that comes after it waits in the main lane again, twelve wide.
+    turn("agent:late:main", "late");
+    await settle();
+    expect(started).not.toContain("late");
+  });
+});
+
+describe("the isolation lanes keep their widths under both modes", () => {
+  it.each(["global", "lanes"] as const)("under %s: cron 1, engram 8, a2a-open 4, nested 1, a chat's own lane 1", async (turnLimitMode) => {
+    applyGatewayLaneConcurrency({ agents: { defaults: { turnLimitMode, maxConcurrentTurns: 64 } } });
+    const widthOf = async (lane: string): Promise<number> => {
+      let count = 0;
+      let open!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const tasks = Array.from({ length: 12 }, () =>
+        enqueueCommandInLane(lane, async () => {
+          count += 1;
+          await gate;
+        }),
+      );
+      const counted = count;
+      open();
+      await Promise.all(tasks);
+      return counted;
+    };
+    expect(await widthOf(CommandLane.Cron)).toBe(1);
+    expect(await widthOf(CommandLane.Engram)).toBe(8);
+    expect(await widthOf(CommandLane.Open)).toBe(4);
+    expect(await widthOf(CommandLane.Nested)).toBe(1);
+    expect(await widthOf(resolveSessionLane("agent:main:main"))).toBe(1);
+  });
+});

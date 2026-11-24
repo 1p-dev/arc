@@ -22,7 +22,7 @@ import {
 } from "../../plugins/provider-runtime.js";
 import type { PluginHookBeforeAgentStartResult } from "../../plugins/types.js";
 import { CommandLaneWithdrawnError, enqueueCommandInLane, type LaneQueuedInfo } from "../../process/command-queue.js";
-import { withTurnSlot } from "../../process/turn-budget.js";
+import { isTurnLimitOperatorFirst, withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
 import { addHandedOverRunCost } from "../../sessions/run-cost.js";
@@ -122,6 +122,7 @@ import { providerDisplayName } from "../providers/provider-issue.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
+import { isOperatorMessageTurn } from "../turn-operator.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
@@ -495,6 +496,20 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // Every kind of agent work funnels through here — chat, subagent, worker,
   // teammate, cron, engram — so one budget bounds them all.
   const turnClass = turnClassForRun(params.lane, globalLane);
+  // The operator's own message goes first under the one turn limit, in this
+  // chat's own lane and in the limit's queue (agents/turn-operator.ts). A
+  // message steered into a running turn never comes here: it joins that turn
+  // at its next tool seam and takes no slot.
+  const operatorTurn =
+    isTurnLimitOperatorFirst() &&
+    isOperatorMessageTurn({
+      origin: turnOrigin,
+      inputProvenance: params.inputProvenance,
+      inputSystemEntry: params.inputSystemEntry,
+      inputSystemEntries: params.inputSystemEntries,
+      trigger: params.trigger,
+      compactOnly: params.compactOnly !== undefined,
+    });
   const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey);
   // The operator's own words, for a tool that checks an agent was told to choose a model (agents/agent-model-choice.ts).
   const releaseOperatorText = holdRunOperatorText(params.runId, operatorTextOfRun(params));
@@ -524,6 +539,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 sessionKey: params.sessionKey,
                 lane: globalLane,
                 runId: params.runId,
+                ...(operatorTurn ? { operator: true } : {}),
               }
             : null,
           async (): Promise<EmbeddedPiRunResult> => {
@@ -3250,6 +3266,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
       // (cron/isolated-agent/run.ts).
       signal: params.withdrawSignal,
       source: laneSource,
+      ...(operatorTurn ? { operator: true } : {}),
     },
   ).finally(() => {
     clearRunQueued(params.runId);

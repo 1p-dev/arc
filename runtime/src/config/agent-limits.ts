@@ -1,4 +1,5 @@
 import { A2A_OPEN_DEFAULT_LANE_WIDTH } from "../a2a/open/types.js";
+import { type TurnLimitMachine, turnLimitFromMachine } from "./turn-limit-table.js";
 import type { PlayerOneConfig } from "./types.js";
 
 export const DEFAULT_AGENT_MAX_CONCURRENT = 6;
@@ -73,6 +74,13 @@ export const TURN_BUDGET_STATIC_SUM =
 export const TURN_BUDGET_RESERVED_INTERACTIVE = 2;
 
 /**
+ * Turn slots only the operator's own messages may take, under the one limit:
+ * going first alone would still wait out a whole agent turn when every slot
+ * is busy, so two are kept free for them (the planner's design, 24 Nov 2026).
+ */
+export const TURN_LIMIT_RESERVED_OPERATOR = 2;
+
+/**
  * Resolve the global concurrent-turn budget. Explicit config wins; otherwise
  * derive from the CPU limit; a null/unknown CPU limit fails open to null
  * (no budget — the static lane widths remain the only bound).
@@ -93,4 +101,96 @@ export function resolveMaxConcurrentTurns(
     return null;
   }
   return Math.max(TURN_BUDGET_MIN, derived);
+}
+
+// ── The one turn limit (24 Nov 2026) ────────────────────────────────────────
+// Frank's messages waited minutes on mai behind managers' turns on the `main`
+// lane, first in, first out. Under the one limit the turn budget above is THE
+// limit on turns running at once, `main` and `subagent` are opened up so they
+// never bind, and an operator message goes ahead of agent and system work
+// (process/turn-budget.ts, process/command-queue.ts). `turnLimitMode: "lanes"`
+// puts the older behaviour back by config alone.
+
+export type TurnLimitMode = "global" | "lanes";
+
+export const DEFAULT_TURN_LIMIT_MODE: TurnLimitMode = "global";
+
+/**
+ * Width of `main` and `subagent` under the one limit: wide enough never to
+ * bind, so every turn waits in the turn budget's queue, where the operator
+ * goes first, and not in a lane's first-in, first-out queue. A turn waiting
+ * there holds nothing heavy: its slot is taken before the turn body runs.
+ */
+export const OPEN_LANE_WIDTH = 1024;
+
+export function resolveTurnLimitMode(cfg?: PlayerOneConfig): TurnLimitMode {
+  return cfg?.agents?.defaults?.turnLimitMode === "lanes" ? "lanes" : DEFAULT_TURN_LIMIT_MODE;
+}
+
+function configuredTurnLimit(cfg?: PlayerOneConfig): number | null {
+  const raw = cfg?.agents?.defaults?.maxConcurrentTurns;
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.max(1, Math.floor(raw)) : null;
+}
+
+/**
+ * Pure. The limit a first start writes: the table's guess for the machine,
+ * but never below an existing install's explicit `main` width, so the chat
+ * capacity its operator set does not shrink when this ships.
+ */
+export function seedTurnLimit(cfg: PlayerOneConfig | undefined, machine: TurnLimitMachine): number {
+  const table = turnLimitFromMachine(machine);
+  const mainWidth = cfg?.agents?.defaults?.maxConcurrent;
+  return typeof mainWidth === "number" && Number.isFinite(mainWidth) && mainWidth > table
+    ? Math.floor(mainWidth)
+    : table;
+}
+
+/** Pure. Whether a start finds no limit to keep, and so writes one: only under the one limit. */
+export function turnLimitNeedsSeed(cfg?: PlayerOneConfig): boolean {
+  return resolveTurnLimitMode(cfg) === "global" && configuredTurnLimit(cfg) === null;
+}
+
+export type TurnLimitResolution = {
+  mode: TurnLimitMode;
+  /** The limit on turns running at once; null only under "lanes" with none set or derived. */
+  limit: number | null;
+  /** Widths for `main` and `subagent`. */
+  mainWidth: number;
+  subagentWidth: number;
+  /** Operator messages go ahead of agent and system work. */
+  operatorFirst: boolean;
+  /** Where the limit came from, for the boot line. */
+  source: "configured" | "seed" | "derived" | "none";
+};
+
+/**
+ * Pure. Every concurrency number the gateway applies at boot and on reload.
+ * Under "global" a configured limit is kept as it is; with none (the first
+ * start, before its write lands) the seed applies in memory.
+ */
+export function resolveTurnLimit(
+  cfg: PlayerOneConfig | undefined,
+  machine: TurnLimitMachine & { cpuLimit: number | null },
+): TurnLimitResolution {
+  const mode = resolveTurnLimitMode(cfg);
+  if (mode === "lanes") {
+    const limit = resolveMaxConcurrentTurns(cfg, machine.cpuLimit);
+    return {
+      mode,
+      limit,
+      mainWidth: resolveAgentMaxConcurrent(cfg),
+      subagentWidth: resolveSubagentMaxConcurrent(cfg),
+      operatorFirst: false,
+      source: limit === null ? "none" : configuredTurnLimit(cfg) !== null ? "configured" : "derived",
+    };
+  }
+  const configured = configuredTurnLimit(cfg);
+  return {
+    mode,
+    limit: configured ?? seedTurnLimit(cfg, machine),
+    mainWidth: OPEN_LANE_WIDTH,
+    subagentWidth: OPEN_LANE_WIDTH,
+    operatorFirst: true,
+    source: configured !== null ? "configured" : "seed",
+  };
 }

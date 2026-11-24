@@ -215,7 +215,8 @@ import {
 import { createGatewayCloseHandler } from "./server-close.js";
 import { buildGatewayCronService } from "./server-cron.js";
 import { startGatewayDiscovery } from "./server-discovery-runtime.js";
-import { applyGatewayLaneConcurrency } from "./server-lanes.js";
+import { applyGatewayLaneConcurrency, readTurnLimitMachine } from "./server-lanes.js";
+import { seedTurnLimitOnFirstStart } from "./turn-limit-seed.js";
 import { startGatewayMaintenanceTimers } from "./server-maintenance.js";
 import { GATEWAY_EVENTS, listGatewayMethods } from "./server-methods-list.js";
 import { coreGatewayHandlers, handleGatewayRequest } from "./server-methods.js";
@@ -1428,6 +1429,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   };
   const hasMobileNodeConnected = () => hasConnectedMobileNode(nodeRegistry);
   applyGatewayLaneConcurrency(cfgAtStart);
+  // The one turn limit's first start writes the limit to config, once
+  // (turn-limit-seed.ts); it already applies in memory from the line above.
+  if (!minimalTestGateway) {
+    bootJobs.start("turn-limit-seed", (signal) =>
+      seedTurnLimitOnFirstStart({ machine: readTurnLimitMachine(), log, signal }),
+    );
+  }
 
   let cronState = buildGatewayCronService({
     cfg: cfgAtStart,

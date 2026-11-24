@@ -80,6 +80,8 @@ type QueueEntry = {
   /** Unhooks the withdrawal AbortSignal listener; set only when a signal was passed. */
   detachAbort?: () => void;
   source?: string;
+  /** The operator's own message: see EnqueueCommandOptions.operator. */
+  operator?: boolean;
 };
 
 export type EnqueueCommandOptions = {
@@ -131,6 +133,15 @@ export type EnqueueCommandOptions = {
    * before queueing.
    */
   signal?: AbortSignal;
+  /**
+   * The operator's own message (the one turn limit, 24 Nov 2026): the task
+   * goes in just after the last operator task waiting in this lane, ahead of
+   * every agent or system task waiting there. Operator tasks keep their own
+   * order. Width is unchanged and a running task is never interrupted: it
+   * takes the next free slot. The caller decides; the runner sets it only
+   * under the one limit (agents/turn-operator.ts).
+   */
+  operator?: boolean;
 };
 
 type LaneState = {
@@ -572,6 +583,7 @@ export function enqueueCommandInLane<T>(
       onWait: opts?.onWait,
       onQueued: opts?.onQueued,
       source: opts?.source,
+      operator: opts?.operator === true,
     };
     const signal = opts?.signal;
     if (signal) {
@@ -589,7 +601,16 @@ export function enqueueCommandInLane<T>(
       signal.addEventListener("abort", onAbort, { once: true });
       entry.detachAbort = () => signal.removeEventListener("abort", onAbort);
     }
-    state.queue.push(entry);
+    if (entry.operator) {
+      const firstOther = state.queue.findIndex((queued) => !queued.operator);
+      if (firstOther === -1) {
+        state.queue.push(entry);
+      } else {
+        state.queue.splice(firstOther, 0, entry);
+      }
+    } else {
+      state.queue.push(entry);
+    }
     queueEnqueued(laneSeriesName(cleaned));
     logLaneEnqueue(cleaned, getLaneDepth(state), entry.source);
     drainLane(cleaned);

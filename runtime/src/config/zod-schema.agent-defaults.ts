@@ -170,7 +170,13 @@ export const AgentDefaultsSchema = z
       .positive()
       .optional()
       .describe(
-        "Global cap on concurrently-executing turn loops of every kind (chat, subagent, worker, cron, engram). Unset: derived from the CPU limit (8 per core, floor 4).",
+        "The one limit on turns running at once, of every kind (chat, manager, worker, cron, engram). Written once at first start from the machine's memory and cores, then kept as set. Under turnLimitMode \"lanes\", unset means derived from the CPU limit (8 per core, floor 4).",
+      ),
+    turnLimitMode: z
+      .enum(["global", "lanes"])
+      .optional()
+      .describe(
+        "\"global\" (default): maxConcurrentTurns is the one limit, the main and subagent lane widths no longer bind, and operator messages go first. \"lanes\": the older per-lane widths bind, first in, first out.",
       ),
     subagents: z
       .object({
