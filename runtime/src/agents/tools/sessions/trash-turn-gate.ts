@@ -1,7 +1,8 @@
 /**
  * Who may reach the Trash and delete chats from a tool: the one gate the `trash` tool and the old session-recovery
- * tools that trash, restore or delete chats (`oc_sessions_delete`, `oc_sessions_restore_from_trash`,
- * `oc_sessions_batch`, `oc_sessions_recover_all`) all ask, so they answer alike.
+ * tools that trash, restore, delete or rewire chats (`oc_sessions_delete`, `oc_sessions_restore_from_trash`,
+ * `oc_sessions_batch`, `oc_sessions_recover_all`, and `oc_sessions_repoint` and `oc_sessions_adopt`, which point a
+ * chat at another transcript or create one from a file) all ask, so they answer alike.
  *
  * The Trash is the whole instance's, every agent's deleted chats in every project, and moving a running harness's chat
  * there ends its turn. So only the operator, the installation's own agents and the jobs they wrote reach it (Frank's

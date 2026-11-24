@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TurnOrigin } from "../../../sessions/message-origin.js";
 
 /**
- * Who reaches the Trash from a tool: the `trash` tool and the old session-recovery tools that trash, restore or delete
- * chats ask one gate, on the turn's own facts, with the real inside rule (`resolveOperatorDeviceDenial`). A contact's
+ * Who reaches the Trash from a tool: the `trash` tool and the old session-recovery tools that trash, restore, delete
+ * or rewire chats ask one gate, on the turn's own facts, with the real inside rule (`resolveOperatorDeviceDenial`). A contact's
  * DM, a group chat's stranger, another instance's chat, work passed on from any of them and a sandboxed agent are
  * refused before anything reaches the gateway; the operator's own chat goes through. Only the hosted-chat store, the
  * agent principal table and the gateway are doubled.
@@ -28,9 +28,11 @@ vi.mock("../../policy/local-resource-principal.js", async (importOriginal) => ({
 
 const { applyOwnerOnlyToolPolicy } = await import("../../tool-policy.js");
 const {
+  createSessionsAdoptTool,
   createSessionsBatchTool,
   createSessionsDeleteTool,
   createSessionsRecoverAllTool,
+  createSessionsRepointTool,
   createSessionsRestoreFromTrashTool,
 } = await import("./session-recovery.js");
 const { createTrashTool } = await import("./trash-tool.js");
@@ -60,6 +62,16 @@ const TOOLS: ReadonlyArray<{
     name: "oc_sessions_recover_all",
     build: createSessionsRecoverAllTool,
     params: { phase: "delete", actions: [{ do: "delete", key: "agent:main:aa:victim" }] },
+  },
+  {
+    name: "oc_sessions_repoint",
+    build: createSessionsRepointTool,
+    params: { key: "agent:main:aa:victim", sessionId: "other-generation" },
+  },
+  {
+    name: "oc_sessions_adopt",
+    build: createSessionsAdoptTool,
+    params: { key: "agent:main:aa:victim", sessionId: "planted-generation" },
   },
   { name: "trash", build: createTrashTool, params: { action: "restore", keys: ["agent:main:aa:victim"] } },
 ];
@@ -125,7 +137,7 @@ describe("the Trash tools' turn gate", () => {
     }
   });
 
-  it("offers the recovery tools that trash or delete chats only to the owner, as the trash tool is", () => {
+  it("offers the recovery tools that trash, delete or rewire chats only to the owner, as the trash tool is", () => {
     const ctx = turn({ origin: "operator", passedOn: false });
     const built = TOOLS.map((tool) => tool.build(ctx) as unknown as { name: string; ownerOnly?: boolean });
     for (const tool of built) {
