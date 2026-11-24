@@ -7,6 +7,8 @@ import { resolvePluginCacheInputs } from "./roots.js";
 import type {
   ProviderAccountLimit,
   ProviderAccountLimitContext,
+  ProviderPlacementProfile,
+  ProviderPlacementProfileContext,
   ProviderAuthDoctorHintContext,
   ProviderAugmentModelCatalogContext,
   ProviderBuildMissingAuthMessageContext,
@@ -338,6 +340,17 @@ export function readProviderAccountLimitWithPlugin(params: {
   context: ProviderAccountLimitContext;
 }): ProviderAccountLimit | undefined {
   return resolveProviderRuntimePlugin(params)?.readAccountLimit?.(params.context) ?? undefined;
+}
+
+/** What the provider's own plugin says one of its accounts' plans is worth to the placer; nothing when it has no reading. */
+export function readProviderPlacementProfileWithPlugin(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+  context: ProviderPlacementProfileContext;
+}): ProviderPlacementProfile | undefined {
+  return resolveProviderRuntimePlugin(params)?.placementProfile?.(params.context) ?? undefined;
 }
 
 /** The coding harnesses whose account pools the provider's plan accounts join by themselves (its plugin's `familyHarnesses`). */

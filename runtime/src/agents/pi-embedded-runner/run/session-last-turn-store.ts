@@ -133,6 +133,25 @@ function storePathFor(config: PlayerOneConfig | undefined, sessionKey: string, a
   return resolveStorePath(config?.session?.store, { agentId: sessionAgentId });
 }
 
+/**
+ * Pure. The row's account after a turn that moved off it at a limit: the account that served, as the placer's own
+ * choice. Nothing when the row's account is not marked as the placer's own (`auto`): one the user named (a pin yields
+ * at a limit and recovers when it clears), or an older row with no source, left as it was; or when the row's account is no longer the one the run started on (changed during the turn).
+ */
+function movedAccountFields(
+  existing: SessionEntry,
+  movedFrom: string | undefined,
+  servedOn: string | undefined,
+): Pick<SessionEntry, "authProfileOverride" | "authProfileOverrideSource"> | undefined {
+  if (!movedFrom || !servedOn || movedFrom === servedOn) {
+    return undefined;
+  }
+  if (existing.authProfileOverride !== movedFrom || existing.authProfileOverrideSource !== "auto") {
+    return undefined;
+  }
+  return { authProfileOverride: servedOn, authProfileOverrideSource: "auto" };
+}
+
 export type PersistSessionLastTurnDeps = { mutateSessionStoreEntry: typeof mutateSessionStoreEntry };
 
 /**
@@ -149,6 +168,12 @@ export async function persistSessionLastTurn(
     reply: MeasuredReply | undefined;
     /** The account the last request went out on. */
     authProfileId?: string;
+    /**
+     * The session's placed account the run started on, when the run yielded from it at a limit and served on
+     * `authProfileId`, another account of the same provider. That account becomes the session's, so the next turn
+     * starts there and does not move back when the old one clears.
+     */
+    accountMovedFrom?: string;
   },
   deps?: PersistSessionLastTurnDeps,
 ): Promise<void> {
@@ -173,6 +198,7 @@ export async function persistSessionLastTurn(
         return {
           ...existing,
           lastTurn: toStoredSessionLastTurn({ turn, request, rowSkillsSnapshot: existing.skillsSnapshot }),
+          ...movedAccountFields(existing, params.accountMovedFrom, params.authProfileId),
         };
       },
     });

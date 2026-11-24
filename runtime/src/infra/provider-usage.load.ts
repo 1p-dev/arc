@@ -342,6 +342,11 @@ export function invalidateProviderUsageSummaryCache(target?: ProviderUsageInvali
   providerUsageOrchestrator.invalidate(target);
 }
 
+/** The latest held snapshot of every account read so far, starting no read (`ProviderUsageOrchestrator.peek`). */
+export function peekProviderUsageSnapshots(now = Date.now()): ProviderUsageSnapshot[] {
+  return providerUsageOrchestrator.peek(now);
+}
+
 /** Test isolation only. Production invalidation deliberately retains request deadlines. */
 export function resetProviderUsageSummaryCacheForTests(): void {
   providerUsageOrchestrator.reset();

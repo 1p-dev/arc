@@ -321,6 +321,14 @@ export class ProviderUsageOrchestrator {
     }
   }
 
+  /**
+   * Every account's latest snapshot as `load` projects it, starting no read and waiting for none: for a reader that
+   * must not add a request of its own (the account placer), and takes what the scheduled reads already hold.
+   */
+  public peek(now: number): ProviderUsageSnapshot[] {
+    return [...this.states.values()].map((state) => projectState(state, now));
+  }
+
   /** Test isolation only. Production invalidation must retain policy deadlines. */
   public reset(): void {
     this.states.clear();
