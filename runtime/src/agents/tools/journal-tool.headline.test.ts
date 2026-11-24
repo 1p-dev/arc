@@ -72,7 +72,11 @@ describe("the journal tool's headline and choices", () => {
 
   it("asks for a headline in its description", () => {
     expect(JOURNAL_TOOL_DESCRIPTION).toMatch(/headline/);
-    expect(JOURNAL_TOOL_DESCRIPTION).toMatch(/urgency major/);
+  });
+
+  it("promises nothing the runtime does not keep, and leaves the choices to their parameters (#188 review, P3)", () => {
+    expect(JOURNAL_TOOL_DESCRIPTION).not.toMatch(/one tap/);
+    expect(JOURNAL_TOOL_DESCRIPTION).not.toMatch(/recommendation/);
   });
 
   it("the harness's journal on the MCP takes the same new arguments", () => {

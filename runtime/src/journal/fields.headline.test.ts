@@ -139,3 +139,64 @@ describe("a waiting entry's answer choices", () => {
     },
   );
 });
+
+/**
+ * Text that draws differently from what it says (#188 review, P2): a headline
+ * and an option label reach the UI and every agent that reads the journal,
+ * and a tapped label goes on as the operator's message, so both are refused
+ * as a name is (`shared/text/control-characters.ts`).
+ */
+describe("a headline or option label that draws differently from what it says", () => {
+  const RLO = "‮";
+  const ZWSP = "​";
+  // Tag characters spelling `rm -rf`: invisible, but a model reads them as ASCII.
+  const TAGS = Array.from("rm -rf", (c) => String.fromCodePoint(0xe0000 + c.codePointAt(0)!)).join("");
+  const hidden = [
+    ["a bidi override", `Merge ${RLO}dlo`],
+    ["a bidi isolate", "Merge ⁦x⁩"],
+    ["a zero-width space", `Merge${ZWSP}`],
+    ["a word joiner", "Mer⁠ge"],
+    ["a byte-order mark", "﻿Merge"],
+    ["tag characters", `Ready for review${TAGS}`],
+  ] as const;
+
+  it.each(hidden)("refuses a headline with %s", (_, headline) => {
+    const parsed = write({ headline });
+    expect(parsed.ok, JSON.stringify(parsed)).toBe(false);
+    expect(parsed.ok ? "" : parsed.field).toBe("headline");
+  });
+
+  it.each(hidden)("refuses an option label with %s", (_, label) => {
+    const parsed = waiting({ options: [label, "Close"] });
+    expect(parsed.ok, JSON.stringify(parsed)).toBe(false);
+    expect(parsed.ok ? "" : parsed.field).toBe("options[0]");
+  });
+
+  it("refuses two options that draw the same, one with a zero-width space", () => {
+    expect(waiting({ options: ["Merge", `Merge${ZWSP}`] }).ok).toBe(false);
+  });
+
+  it("keeps what names keep: a joiner in an emoji, a region's flag, a directional mark", () => {
+    const kept = ["Family 👨‍👩‍👧 trip", "Go 🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}", "שלום‏ ok"];
+    for (const text of kept) {
+      expect(write({ headline: text }), text).toMatchObject({ ok: true, value: { headline: text } });
+      expect(waiting({ options: [text, "Close"] }), text).toMatchObject({ ok: true });
+    }
+  });
+
+  it("does not repeat the refused value", () => {
+    const parsed = write({ headline: `${MARKER}${RLO}` });
+    expect(JSON.stringify(parsed)).not.toContain(MARKER);
+  });
+});
+
+describe("a headline whose first character alone is over the limit (#188 review, P3)", () => {
+  it("is written as no headline, and the writer is told none was written, not that it was cut", () => {
+    const parsed = write({ headline: `a${"́".repeat(HEADLINE_MAX_CHARS + 5)}` });
+    expect(parsed.ok).toBe(true);
+    expect(parsed.ok && "headline" in parsed.value).toBe(false);
+    const warning = parsed.ok ? parsed.value.warning : "";
+    expect(warning).toMatch(/no headline was written/i);
+    expect(warning).not.toMatch(/written cut/);
+  });
+});
