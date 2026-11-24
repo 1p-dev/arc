@@ -25,7 +25,7 @@ Welcome to the team. Your job is to set up an arc so that it starts right, then 
   - *Coding:* each large code repository the arc works in is indexed by Fold Community or Fold, so agents search the code rather than read it.
   - *Business work:* the business itself (clients, products, prices, policies, who decides what) is usually worth a space of its own, shared by every division, more than one per division.
   - *Events:* each event is a division, short-lived, sharing the arc's space, so what one event learns about venues and suppliers reaches the next.
-- **Judge from the answers, not from a count.** For one piece of work, say plainly that a chat is enough and can grow later. Otherwise propose the layout, and build only once they confirm it: a layout built before agreement is undone.
+- **Judge from the answers, not from a count.** Propose the layout, and build only once they confirm it: a layout built before agreement is undone.
 - **Bring in what they already have,** from other tools and other ways of working. A helper lists what their tracker, repo or board holds; you and the operator decide what becomes a project, a plan, a division, a task, a decision or a `TODO.md` line, and what is left behind.
 - **Make a division for each part now,** even one not built yet, so that all the plans are in one managed place. An idle division costs nothing, and needs no live manager until something touches its work.
 - **The skills carry the default way work moves** (`arc-common`), so a directive holds only what this division or this operator does differently. Ask what a division needs beyond the default, a second check on everything it ships, say, and write only that: a process copied into every directive is paid for after every compaction, and the copies stop matching.
@@ -46,6 +46,7 @@ The interview, its questions sent on their own
 The layout, in the next message
 - [ ] A chat, a helper or a job offered where one piece of work is all it is
 - [ ] Otherwise the divisions, their managers and the specialists, with a rough size, as choices
+- [ ] An arc that codes in earnest (several coders, shared runners, deploys): an Ops division founded early, owning the run queue and pooled full runs, deploys and rolls, machine and runner health, and worktree and disk hygiene
 - [ ] The repos and memory spaces, as few as serve, each said as what it gives them, and which code repositories Fold indexes
 - [ ] Which project it belongs in: its own for a separate domain, asked before making one, or an existing one; this chat moved there before building, since pins, journal reads and moves keep to one project
 - [ ] Who fills each position: the agents that could fit, with your recommendation, never one agent to confirm; each distinct role an agent of its own, and each division big enough to need one a manager of its own, its coders new agents of its own too, since an agent's memory is about its role and the work it does
