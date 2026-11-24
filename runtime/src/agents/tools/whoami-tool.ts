@@ -25,6 +25,7 @@ import { backfillAccountProfiles } from "../auth-profiles/account-identity.js";
 import { checkOnboardStatus, type OnboardStatus, type ProviderInfo } from "../auth-profiles/onboard-status.js";
 import { autoChoiceWords } from "../auto-model/precedence.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
+import { readAccountUsage } from "./account-usage-load.js";
 import {
   automaticRoutingStatus,
   findRoutingUnavailable,
@@ -94,7 +95,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
     name: "whoami",
     label: "Who am I (model + account)",
     description:
-      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, whether automatic routing currently skips that model, what Arc chose for this chat and by which route (`auto`), the session's effort (thinking) level and fast-mode toggle, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org), and how that account bills (`billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra; providers action=used_for says what else it is used for). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
+      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, whether automatic routing currently skips that model, what Arc chose for this chat and by which route (`auto`), the session's effort (thinking) level and fast-mode toggle, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org), and how that account bills (`billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra; providers action=used_for says what else it is used for), and every usage value Arc holds for that account (`usage`: each limit window such as 5h and Week with its used percent, reset time and whether it blocks the whole account, limits the provider says are reached, extra usage, balance, when it was read and whether it is stale, the latest refresh issue, and any cooldown; a value the provider does not give reads 'not reported'). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>, ctx?: any) {
       try {
@@ -155,6 +156,17 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
               (x) => x.provider.toLowerCase() === provider.toLowerCase() && x.source === "profile",
             ).length
           : 0;
+        // Every usage value held for the account, only when it is this session's own: the last-served account or a
+        // first match can be another session's, and its figures would answer for the wrong account.
+        const accountUsage = !match
+          ? null
+          : accountSource === "session"
+            ? readAccountUsage({ refresh: [match.provider] })(match)
+            : {
+                reported: false as const,
+                reason:
+                  "not reported: this session has not resolved its own account yet, so the account shown is a guess and its usage could be another session's. providers action=list shows every account's usage.",
+              };
 
         const notes: string[] = [];
         if (!model) {
@@ -225,6 +237,9 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
             : null,
           accountSource,
           providerAccountCount,
+          // Every usage value Arc holds for this account: each window (used share, reset, whether it blocks the
+          // whole account), limits reached, extra usage, balance, the reading's age, a refresh issue, the cooldown.
+          usage: accountUsage,
           note: notes.length > 0 ? notes.join(" ") : undefined,
         });
       } catch (e) {
@@ -239,11 +254,12 @@ export function createProvidersInfoTool() {
     name: "providers_info",
     label: "Providers + accounts",
     description:
-      "List every configured model provider on this instance and the signed-in account behind each OAuth subscription -- the raw onboard.status data (email, branded plan, org, rate tier, and the full per-provider `details` bag). Use to see what providers/accounts exist, or to read a field that whoami's summary omits. No params.",
+      "List every configured model provider on this instance and the signed-in account behind each OAuth subscription -- the raw onboard.status data (email, branded plan, org, rate tier, and the full per-provider `details` bag), and each account's `usage`: every usage value Arc holds for it, as whoami's `usage` (limit windows with used percent and reset, limits reached, extra usage, balance, the reading's age, refresh issue, cooldown; 'not reported' where the provider gives no value). Use to see what providers/accounts exist, or to read a field that whoami's summary omits. No params.",
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>) {
       try {
         const status = await loadProviderStatus();
+        const usageOf = readAccountUsage({ refresh: "all" });
         // Enrich each provider with the friendly names the UI pickers use
         // (brand + vendor + product title) so the agent can choose how to refer
         // to it -- "Claude" vs "Anthropic" vs "Claude Code".
@@ -258,6 +274,7 @@ export function createProvidersInfoTool() {
             vendor: d.vendor ?? null, // company, e.g. "Anthropic"
             productTitle: d.productTitle ?? null, // product, e.g. "Claude Code"
             current, // true = the last account that served a request for this provider
+            usage: usageOf(p), // every usage value Arc holds for this account, as whoami's `usage`
           };
         });
         return ok({
