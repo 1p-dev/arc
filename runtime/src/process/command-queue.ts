@@ -439,7 +439,7 @@ function drainLane(lane: string) {
             `lane wait exceeded: lane=${lane} waitedMs=${waitedMs} queueAhead=${state.queue.length} source=${entry.source ?? "-"}`,
           );
         }
-        logLaneDequeue(lane, waitedMs, state.queue.length);
+        logLaneDequeue(lane, waitedMs, state.queue.length, entry.source);
         const taskId = queueState.nextTaskId++;
         const taskGeneration = state.generation;
         state.activeTaskIds.add(taskId);
@@ -591,7 +591,7 @@ export function enqueueCommandInLane<T>(
     }
     state.queue.push(entry);
     queueEnqueued(laneSeriesName(cleaned));
-    logLaneEnqueue(cleaned, getLaneDepth(state));
+    logLaneEnqueue(cleaned, getLaneDepth(state), entry.source);
     drainLane(cleaned);
     // Fire the live queued signal only if the synchronous drain did not start
     // the task. drainLane pumps synchronously, so "still in the queue here"

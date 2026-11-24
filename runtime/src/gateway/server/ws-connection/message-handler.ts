@@ -28,7 +28,7 @@ import { sidekickComputerName } from "../../../infra/sidekick-node-prompt.js";
 import { recordRemoteNodeInfo, refreshRemoteNodeBins } from "../../../infra/skills-remote.js";
 import { upsertPresence } from "../../../infra/system-presence.js";
 import { loadVoiceWakeConfig } from "../../../infra/voicewake.js";
-import { recordWsHandler } from "../../../infra/ws-metrics.js";
+import { recordWsHandler, shouldLogSlowWsCall } from "../../../infra/ws-metrics.js";
 import { rawDataToString } from "../../../infra/ws.js";
 import type { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { getPlayerOneBuildInfo } from "../../../platform/build-info.js";
@@ -1386,7 +1386,13 @@ export function attachGatewayWsMessageHandler(params: {
       logWs("in", "req", { connId, id: req.id, method: req.method });
       const metricMethod = knownMethodName(req.method, gatewayMethods, extraHandlers);
       const respond = (ok: boolean, payload?: unknown, error?: ErrorShape, meta?: Record<string, unknown>) => {
-        recordWsHandler(metricMethod, performance.now() - receivedAt, ok);
+        const handlerMs = performance.now() - receivedAt;
+        recordWsHandler(metricMethod, handlerMs, ok);
+        if (shouldLogSlowWsCall(handlerMs)) {
+          logGateway.info(
+            `[queues] lvl=info evt=ws-slow-call method=${metricMethod} handlerMs=${Math.round(handlerMs)} ok=${ok} conn=${connId.slice(0, 8)} id=${String(req.id).slice(0, 64)}`,
+          );
+        }
         send({ type: "res", id: req.id, ok, payload, error }, metricMethod);
         const unauthorizedRoleError = isUnauthorizedRoleError(error);
         let logMeta = meta;

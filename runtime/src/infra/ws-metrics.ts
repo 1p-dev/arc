@@ -30,6 +30,10 @@ import { WindowSampler, type WindowSummary } from "./window-sampler.js";
 export const MAX_WS_METHOD_SERIES = 96;
 export const MAX_WS_EVENT_SERIES = 64;
 export const MAX_WS_TRACKED_CONNECTIONS = 512;
+/** A request whose handler took this long gets a line of its own (`evt=ws-slow-call`). */
+export const SLOW_WS_CALL_MS = 1_000;
+/** At most this many slow-call lines per window; the rest are counted. */
+export const MAX_SLOW_CALL_LINES_PER_WINDOW = 120;
 /** One send in this many, per connection, carries a write callback. A power of two. */
 export const FLUSH_SAMPLE_EVERY = 32;
 
@@ -77,12 +81,16 @@ export type WsEventWindow = {
 export type WsConnectionWindow = Omit<WsConnectionStats, "sends">;
 
 type WsMetricsState = {
+  slowCallLines: number;
+  slowCallsSuppressed: number;
   methods: Map<string, MethodSeries>;
   events: Map<string, EventSeries>;
   connections: Set<WsConnectionStats>;
 };
 
 const state = resolveGlobalSingleton<WsMetricsState>(Symbol.for("player-one.infra.ws-metrics"), () => ({
+  slowCallLines: 0,
+  slowCallsSuppressed: 0,
   methods: new Map(),
   events: new Map(),
   connections: new Set(),
@@ -128,6 +136,23 @@ export function recordWsHandler(method: string, handlerMs: number, ok: boolean):
   if (!ok) {
     s.errors += 1;
   }
+}
+
+/**
+ * Whether a request this slow gets its own line. Per-call evidence for the
+ * slow outliers (session_group.get took up to 16 s on mai, 24 Nov 2026), within
+ * a per-window budget so a stall cannot flood the log: past it they are counted.
+ */
+export function shouldLogSlowWsCall(handlerMs: number): boolean {
+  if (handlerMs < SLOW_WS_CALL_MS) {
+    return false;
+  }
+  if (state.slowCallLines >= MAX_SLOW_CALL_LINES_PER_WINDOW) {
+    state.slowCallsSuppressed += 1;
+    return false;
+  }
+  state.slowCallLines += 1;
+  return true;
 }
 
 export function recordWsSend(method: string, sendMs: number): void {
@@ -198,6 +223,8 @@ export type WsWindows = {
   /** The connections with the deepest backlog first, at most ten. */
   connections: WsConnectionWindow[];
   connectionCount: number;
+  /** Slow calls past the line budget, not logged one by one. */
+  slowCallsSuppressed: number;
 };
 
 /** The current window, every list in a stable order (by name; connections by backlog). */
@@ -230,12 +257,20 @@ export function readWsWindows(): WsWindows {
       bytesOut,
       bufferedHigh,
     }));
-  return { methods, events, connections, connectionCount: state.connections.size };
+  return {
+    methods,
+    events,
+    connections,
+    connectionCount: state.connections.size,
+    slowCallsSuppressed: state.slowCallsSuppressed,
+  };
 }
 
 /** Close the window and start the next. Connections stay tracked; their counts restart. */
 export function rollWsWindows(): WsWindows {
   const closed = readWsWindows();
+  state.slowCallLines = 0;
+  state.slowCallsSuppressed = 0;
   for (const s of state.methods.values()) {
     s.errors = 0;
     s.handler.reset();
@@ -261,5 +296,7 @@ export const __testing = {
     state.methods.clear();
     state.events.clear();
     state.connections.clear();
+    state.slowCallLines = 0;
+    state.slowCallsSuppressed = 0;
   },
 };

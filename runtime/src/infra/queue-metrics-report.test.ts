@@ -50,6 +50,35 @@ describe("queue report", () => {
     expect(closed ? formatWindowLines(closed) : []).toHaveLength(4);
   });
 
+  it("lists a busy lane's holders and waiters with their ages", () => {
+    const lines = formatWindowLines({
+      startedAtMs: 0,
+      endedAtMs: QUEUE_REPORT_WINDOW_MS,
+      queues: [],
+      ws: { methods: [], events: [], connections: [], connectionCount: 0, slowCallsSuppressed: 0 },
+      lanes: [
+        {
+          lane: "main",
+          queued: 2,
+          active: 2,
+          maxConcurrent: 12,
+          oldestWaitMs: 4_000,
+          holders: [
+            { source: "turn@agent:ops:main#1a2b3c4d", heldMs: 90_000 },
+            { source: "compaction@agent:fold:main#5e6f7a8b", heldMs: 150_000 },
+          ],
+          waiters: [
+            { source: "turn@agent:main:main#9c0d1e2f", waitedMs: 4_000 },
+            { source: "-", waitedMs: 10 },
+          ],
+        },
+      ],
+    });
+    expect(lines).toEqual([
+      "evt=lane-window lane=main active=2/12 queued=2 oldestWaitMs=4000 holders=turn@agent:ops:main#1a2b3c4d:90000,compaction@agent:fold:main#5e6f7a8b:150000 waiters=turn@agent:main:main#9c0d1e2f:4000,-:10",
+    ]);
+  });
+
   it("keeps only the newest blocks", () => {
     for (let i = 0; i < RECENT_BLOCKS_KEPT + 5; i += 1) {
       recordLoopBlock({ endedAtMs: i, lagMs: 300, suspect: "cpu" });

@@ -14,6 +14,7 @@
  * count, and nothing at all for a quiet minute.
  */
 
+import { type CommandLaneSnapshot, snapshotCommandLanes } from "../process/command-queue.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { type QueueWindow, rollQueueWindows } from "./queue-metrics.js";
 import type { WindowSummary } from "./window-sampler.js";
@@ -32,6 +33,8 @@ export type ClosedWindow = {
   endedAtMs: number;
   queues: QueueWindow[];
   ws: WsWindows;
+  /** The busy lanes as the window closed: who held each and who waited. */
+  lanes: CommandLaneSnapshot[];
 };
 
 type ReportState = {
@@ -98,10 +101,17 @@ export function formatWindowLines(window: ClosedWindow): string[] {
       `evt=ws-fanout-window event=${e.event} events=${e.recipients.count} recipients="${fmt(e.recipients)}" costMs="${fmt(e.costMs)}" dropped=${e.dropped} slowClosed=${e.slowClosed}`,
     );
   }
+  for (const lane of window.lanes) {
+    const holders = lane.holders.map((h) => `${h.source}:${h.heldMs}`).join(",");
+    const waiters = lane.waiters.map((w) => `${w.source}:${w.waitedMs}`).join(",");
+    lines.push(
+      `evt=lane-window lane=${lane.lane} active=${lane.active}/${lane.maxConcurrent} queued=${lane.queued} oldestWaitMs=${lane.oldestWaitMs} holders=${holders || "-"} waiters=${waiters || "-"}`,
+    );
+  }
   const worst = window.ws.connections[0];
   if (worst && (worst.msgsOut > 0 || worst.bufferedHigh > 0)) {
     lines.push(
-      `evt=ws-connections-window connections=${window.ws.connectionCount} worstConn=${worst.connId.slice(0, 8)} client=${worst.client} msgsOut=${worst.msgsOut} bytesOut=${worst.bytesOut} bufferedHigh=${worst.bufferedHigh}`,
+      `evt=ws-connections-window connections=${window.ws.connectionCount} worstConn=${worst.connId.slice(0, 8)} client=${worst.client} msgsOut=${worst.msgsOut} bytesOut=${worst.bytesOut} bufferedHigh=${worst.bufferedHigh} slowCallsSuppressed=${window.ws.slowCallsSuppressed}`,
     );
   }
   return lines;
@@ -120,6 +130,7 @@ export function maybeRollQueueReport(nowMs: number, log: { info: (line: string) 
     endedAtMs: nowMs,
     queues: rollQueueWindows(),
     ws: rollWsWindows(),
+    lanes: snapshotCommandLanes(20, nowMs),
   };
   state.windowStartedAtMs = nowMs;
   state.last = closed;

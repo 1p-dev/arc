@@ -12,6 +12,7 @@ import {
   closeWsConnectionStats,
   countWsFrameOut,
   FLUSH_SAMPLE_EVERY,
+  MAX_SLOW_CALL_LINES_PER_WINDOW,
   MAX_WS_METHOD_SERIES,
   MAX_WS_TRACKED_CONNECTIONS,
   openWsConnectionStats,
@@ -21,6 +22,8 @@ import {
   recordWsHandler,
   recordWsSend,
   rollWsWindows,
+  shouldLogSlowWsCall,
+  SLOW_WS_CALL_MS,
 } from "./ws-metrics.js";
 
 beforeEach(() => {
@@ -99,6 +102,21 @@ function fakeClient(i: number, bufferedAmount = 0) {
   } as GatewayWsClient;
   return { client, socket };
 }
+
+describe("slow calls", () => {
+  it("gives a slow call its own line within a per-window budget, and counts the rest", () => {
+    expect(shouldLogSlowWsCall(SLOW_WS_CALL_MS - 1)).toBe(false);
+    let logged = 0;
+    for (let i = 0; i < MAX_SLOW_CALL_LINES_PER_WINDOW + 30; i += 1) {
+      if (shouldLogSlowWsCall(16_000)) {
+        logged += 1;
+      }
+    }
+    expect(logged).toBe(MAX_SLOW_CALL_LINES_PER_WINDOW);
+    expect(rollWsWindows().slowCallsSuppressed).toBe(30);
+    expect(shouldLogSlowWsCall(16_000)).toBe(true);
+  });
+});
 
 describe("broadcast fan-out under a burst", () => {
   it("counts every recipient, never takes a write callback, and stays cheap per send", () => {
