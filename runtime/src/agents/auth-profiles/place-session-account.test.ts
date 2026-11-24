@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import type { UsageWindow } from "../../infra/provider-usage.types.js";
+import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import {
   ensureSessionAccount,
   placedAccountMovedAtLimit,
   placeSessionAccount,
+  readingOf,
   type SessionPlacementDeps,
 } from "./place-session-account.js";
 import { RecentPlacements } from "./placement-recent.js";
@@ -34,10 +35,13 @@ function store(over: Partial<AuthProfileStore> = {}): AuthProfileStore {
 
 function deps(usage: Record<string, number> = {}, recent = new RecentPlacements()): SessionPlacementDeps {
   return {
-    usageOf: (profileId): UsageWindow[] | undefined =>
-      profileId in usage ? [{ label: "5h", usedPercent: usage[profileId], accountWide: true }] : undefined,
+    usageOf: (profileId) =>
+      profileId in usage
+        ? { windows: [{ label: "5h", usedPercent: usage[profileId], accountWide: true }], fresh: true }
+        : undefined,
     profileOf: () => ({ weight: 1, stopNewAt: 90, windows: ["5h"] }),
     recent,
+    requestRead: () => {},
   };
 }
 
@@ -173,6 +177,19 @@ describe("placedAccountMovedAtLimit", () => {
     ).toBe("anthropic:d2");
   });
 
+  it("is nothing for a rotation that only throttled the account for a moment, not a usage cooldown", () => {
+    const throttled = store({ usageStats: { "anthropic:d2": { cooldownUntil: NOW + 60_000 } } });
+    expect(
+      placedAccountMovedAtLimit({
+        store: throttled,
+        startedOn: "anthropic:d2",
+        startedOnSource: "auto",
+        servedOn: "anthropic:d4",
+        now: NOW,
+      }),
+    ).toBeUndefined();
+  });
+
   it("is nothing for a rotation off a healthy account, a user's pin, or no move", () => {
     const base = { startedOn: "anthropic:d2", servedOn: "anthropic:d4", now: NOW };
     expect(placedAccountMovedAtLimit({ ...base, store: store(), startedOnSource: "auto" })).toBeUndefined();
@@ -207,4 +224,48 @@ it("writes no account stored under another spelling of the provider, which the a
     ensureSessionAccount({ entry: row, store: aliased, provider: "anthropic", now: NOW, deps: deps() }),
   ).toBeUndefined();
   expect(row.authProfileOverride).toBeUndefined();
+});
+
+describe("the held reading", () => {
+  const snapshot = (over: Partial<ProviderUsageSnapshot> = {}): ProviderUsageSnapshot => ({
+    provider: "anthropic",
+    displayName: "Claude",
+    profileId: "anthropic:d2",
+    windows: [{ label: "5h", usedPercent: 40, resetAt: NOW + HOUR, accountWide: true }],
+    lastSuccessAt: NOW - 60_000,
+    ...over,
+  });
+
+  it("is fresh when read lately with no issue", () => {
+    expect(readingOf(snapshot(), NOW)).toEqual({ windows: snapshot().windows, fresh: true });
+  });
+
+  it("is not fresh when flagged stale, when its refresh failed, or when its last read is old", () => {
+    expect(readingOf(snapshot({ stale: true }), NOW)?.fresh).toBe(false);
+    expect(readingOf(snapshot({ refreshIssue: { message: "HTTP 429", observedAt: NOW } }), NOW)?.fresh).toBe(false);
+    expect(readingOf(snapshot({ lastSuccessAt: NOW - 3 * HOUR }), NOW)?.fresh).toBe(false);
+    expect(readingOf(snapshot({ lastSuccessAt: undefined }), NOW)?.fresh).toBe(false);
+  });
+
+  it("is nothing for an account never read, or read only as an error", () => {
+    expect(readingOf(undefined, NOW)).toBeUndefined();
+    expect(readingOf(snapshot({ windows: [], error: "HTTP 401" }), NOW)).toBeUndefined();
+  });
+
+  it("reads a window that has reset since as empty", () => {
+    const reset = snapshot({ windows: [{ label: "5h", usedPercent: 99, resetAt: NOW - 1, accountWide: true }] });
+    expect(readingOf(reset, NOW)?.windows[0]?.usedPercent).toBe(0);
+  });
+});
+
+describe("placing asks for a read of accounts it cannot read", () => {
+  it("asks, without waiting, for each account with no fresh reading, and never for a fresh one", () => {
+    const asked: string[] = [];
+    const shared = { ...deps({ "anthropic:d2": 30 }), requestRead: (provider: string) => asked.push(provider) };
+    placeSessionAccount({ store: store(), provider: "anthropic", now: NOW, deps: shared });
+    expect(asked).toEqual(["anthropic"]);
+    const allRead = { ...deps({ "anthropic:d2": 30, "anthropic:d4": 30, "anthropic:d1": 30 }), requestRead: (provider: string) => asked.push(provider) };
+    placeSessionAccount({ store: store(), provider: "anthropic", now: NOW, deps: allRead });
+    expect(asked).toEqual(["anthropic"]);
+  });
 });

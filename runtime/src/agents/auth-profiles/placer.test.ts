@@ -112,10 +112,7 @@ describe("spread", () => {
     expect(chosen.profileId).toBe("a:next");
   });
 
-  it("reads an account with no snapshot as unused, and a provider with no profile on its primary window only", () => {
-    const unread = candidate("a:unread", { windows: undefined });
-    const read = candidate("a:read", { windows: windows(5) });
-    expect(placeAccount({ strategy: "spread", candidates: [read, unread] }).profileId).toBe("a:unread");
+  it("counts a provider with no profile on its first account-wide window only", () => {
     const noProfile = placeAccount({
       strategy: "spread",
       candidates: [
@@ -169,4 +166,52 @@ describe("reserve", () => {
 
 it("places nothing when there is no account", () => {
   expect(placeAccount({ strategy: "spread", candidates: [] })).toEqual({ profileId: undefined, allPastStop: false });
+});
+
+describe("an account with no usable reading never looks emptiest", () => {
+  it("an unread Max beside accounts at 60% does not take the next placement, nor more than its share", () => {
+    const accounts = [
+      candidate("a:unread", { windows: undefined }),
+      candidate("a:d2", { windows: windows(60) }),
+      candidate("a:d4", { windows: windows(60) }),
+    ];
+    const placed = placeMany("spread", accounts, 9);
+    expect(placed[0]).not.toBe("a:unread");
+    expect(placed.filter((id) => id === "a:unread").length).toBeLessThanOrEqual(3);
+  });
+
+  it("an unread Pro beside a Max at 60% takes nothing: it is assumed as full, and it is worth less", () => {
+    const placed = placeMany(
+      "spread",
+      [candidate("a:pro", { profile: PRO, windows: undefined }), candidate("a:max", { windows: windows(60) })],
+      9,
+    );
+    expect(placed).not.toContain("a:pro");
+  });
+
+  it("an unread account takes the stop point of the figure it is assumed at", () => {
+    // Assumed as full as the fullest read account (80%): past a Pro-sized 75% stop, so it is out.
+    const pro = candidate("a:pro", { profile: { ...PRO, weight: 1 }, windows: undefined });
+    const max = candidate("a:max", { windows: windows(80) });
+    expect(placeAccount({ strategy: "spread", candidates: [pro, max] }).profileId).toBe("a:max");
+  });
+
+  it("a stale reading counts as at least as full as the fullest fresh one, or its own last reading if higher", () => {
+    const stale = candidate("a:stale", { windows: windows(10), fresh: false });
+    const fresh = candidate("a:fresh", { windows: windows(50) });
+    expect(placeAccount({ strategy: "spread", candidates: [stale, fresh] }).profileId).toBe("a:fresh");
+    // Its own last reading, when higher, is what it is taken at: 95% is past the 90% stop.
+    const staleFull = candidate("a:stale-full", { windows: windows(95), fresh: false });
+    const freshLow = candidate("a:fresh-low", { windows: windows(85) });
+    expect(placeAccount({ strategy: "spread", candidates: [staleFull, freshLow] }).profileId).toBe("a:fresh-low");
+  });
+
+  it("with no account read at all, spread goes by the order with the placement bump, never piling on one", () => {
+    const placed = placeMany(
+      "spread",
+      [candidate("a:d2", { windows: undefined }), candidate("a:d4", { windows: undefined }), candidate("a:d1", { windows: undefined })],
+      6,
+    );
+    expect(placed).toEqual(["a:d2", "a:d4", "a:d1", "a:d2", "a:d4", "a:d1"]);
+  });
 });
