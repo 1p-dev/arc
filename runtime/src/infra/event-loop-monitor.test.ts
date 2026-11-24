@@ -21,6 +21,8 @@ import {
   stopEventLoopMonitor,
 } from "./event-loop-monitor.js";
 import { recordLoopHolder, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
+import { __testing as queueReportTesting, recentLoopBlocks } from "./queue-metrics-report.js";
+import { __testing as queueMetricsTesting, queueEnqueued } from "./queue-metrics.js";
 import { __resetPeriodicTasksForTest, runPeriodicTask, takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
 
 // The late boot steps the blocked line names (#64), scripted like the clock.
@@ -38,7 +40,7 @@ let clock: number;
 /** Scripted like the clock, in MICROSECONDS, because `process.cpuUsage()` is. */
 let cpuUserUs: number;
 let cpuSystemUs: number;
-const log = { warn: vi.fn() };
+const log = { warn: vi.fn(), info: vi.fn() };
 
 /**
  * The expected line. Composed rather than written out, because the CPU clause is
@@ -128,6 +130,27 @@ describe("startEventLoopMonitor", () => {
 
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect(log.warn).toHaveBeenCalledWith(blockedLine({ lagMs: 700 }));
+  });
+
+  it("names the deepest queue, keeps the block for system.queues.status, and rolls the minute report", () => {
+    queueMetricsTesting.reset();
+    queueReportTesting.reset(clock);
+    queueEnqueued("lane:main", 6);
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.();
+    clock += EVENT_LOOP_CHECK_MS + 450;
+    ticks[0]?.();
+
+    expect(log.warn).toHaveBeenCalledWith(blockedLine({ lagMs: 450, suspect: "; deepest queue: lane:main (6 waiting)" }));
+    expect(recentLoopBlocks().at(-1)).toMatchObject({ lagMs: 450 });
+    expect(recentLoopBlocks().at(-1)?.suspect).toContain("deepest queue: lane:main (6 waiting)");
+
+    expect(log.info).not.toHaveBeenCalled();
+    clock += 60_000;
+    ticks[0]?.();
+    expect(log.info).toHaveBeenCalledWith(expect.stringContaining("evt=queue-window queue=lane:main depth=6"));
+    queueMetricsTesting.reset();
   });
 
   it("names the busiest lane of the window it blocked in", async () => {
