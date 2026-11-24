@@ -249,6 +249,26 @@ describe("the check when it fires", () => {
     });
   });
 
+  it("skips with account_changed when the session moved account since its last request, and nothing leaves", async () => {
+    const { timer, rows, compact, advanceTo } = harness({ [CHAT]: row() });
+    timer.observer.turnEnded({ sessionKey: CHAT });
+    // The placer moved the quiet session (or the operator switched it) after its last request on anthropic:work.
+    rows.set(CHAT, { ...row(), authProfileOverride: "anthropic:home", authProfileOverrideSource: "auto" });
+    await advanceTo(STARTED_AT + 54 * MINUTE_MS);
+    expect(compact).not.toHaveBeenCalled();
+    expect(timer.checks(CHAT).lastCheck).toMatchObject({ outcome: "skipped", reason: "account_changed" });
+  });
+
+  it("compacts when the session's account is still the one its last request went out on", async () => {
+    const { timer, compact, advanceTo } = harness({
+      [CHAT]: row({ authProfileOverride: "anthropic:work", authProfileOverrideSource: "auto" }),
+    });
+    timer.observer.turnEnded({ sessionKey: CHAT });
+    await advanceTo(STARTED_AT + 54 * MINUTE_MS);
+    expect(compact).toHaveBeenCalledTimes(1);
+    expect(compact.mock.calls[0]?.[0].route.authProfileId).toBe("anthropic:work");
+  });
+
   it("skips a session compacted since its last request, and asks the service nothing", async () => {
     const { timer, compact, compactedSince, advanceTo } = harness({ [CHAT]: row() });
     compactedSince.mockReturnValue(true);

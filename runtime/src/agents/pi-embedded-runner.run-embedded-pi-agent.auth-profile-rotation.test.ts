@@ -47,6 +47,15 @@ vi.mock("./auth-profiles/place-session-account.js", async (importOriginal) => {
   return { ...actual, placedAccountMovedAtLimit: placementSpies.placedAccountMovedAtLimit };
 });
 
+type PlaceMovingSession = typeof import("./auth-profiles/place-moving-session.js").placeMovingSession;
+const moverSpies = vi.hoisted(() => ({ placeMovingSession: vi.fn<PlaceMovingSession>() }));
+
+vi.mock("./auth-profiles/place-moving-session.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./auth-profiles/place-moving-session.js")>();
+  moverSpies.placeMovingSession.mockImplementation(actual.placeMovingSession);
+  return { ...actual, placeMovingSession: moverSpies.placeMovingSession };
+});
+
 vi.mock("./pi-embedded-runner/run/session-last-turn-store.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./pi-embedded-runner/run/session-last-turn-store.js")>();
   return {
@@ -1559,6 +1568,49 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]).toMatchObject({
         authProfileId: "openai:p2",
         accountMovedFrom: "openai:p1",
+      });
+    });
+
+    it("keeps the move on the first limit turn, before any usage cooldown is written (T-b9d12684d84c)", async () => {
+      // The real verdict, end to end: one genuine limit is below the burst the
+      // generic cooldown needs, so the store holds no usage cooldown when the
+      // turn ends. The run's own verdict still keeps the move.
+      const { resetRateLimitLogForTests } = await import("./cooldown/rate-limit-log.js");
+      resetRateLimitLogForTests();
+      const { usageStats } = await runAutoPinnedRotationCase({
+        errorMessage: "429 rate limit exceeded",
+        sessionKey: "agent:test:first-limit",
+        runId: "run:first-limit",
+      });
+
+      expect(usageStats["openai:p1"]?.usageCooldownUntil).toBeUndefined();
+      expect(placementSpies.placedAccountMovedAtLimit.mock.results[0]?.value).toBe("openai:p1");
+      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]).toMatchObject({
+        authProfileId: "openai:p2",
+        accountMovedFrom: "openai:p1",
+      });
+    });
+
+    it("keeps no move for a rotation on a failure that is not a limit", async () => {
+      await runAutoPinnedRotationCase({
+        errorMessage: "403 terminated",
+        sessionKey: "agent:test:not-a-limit",
+        runId: "run:not-a-limit",
+      });
+      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]?.accountMovedFrom).toBeUndefined();
+    });
+
+    it("asks the placer where to go when the run leaves its account", async () => {
+      moverSpies.placeMovingSession.mockClear();
+      await runAutoPinnedRotationCase({
+        errorMessage: "429 rate limit exceeded",
+        sessionKey: "agent:test:placer-asked",
+        runId: "run:placer-asked",
+      });
+      expect(moverSpies.placeMovingSession).toHaveBeenCalled();
+      expect(moverSpies.placeMovingSession.mock.calls.at(-1)?.[0]).toMatchObject({
+        provider: "openai",
+        among: ["openai:p2"],
       });
     });
 
