@@ -170,7 +170,7 @@ export const HARNESS_TURN_ENDS_BRIEF =
 export const OPERATOR_MAY_NOT_BE_WATCHING_BRIEF =
   "The operator may not be watching this chat, so never wait for them to answer here: send every question and report to your manager.";
 
-/** Who its manager is, that the operator may not be watching, and that nothing wakes it after its turn: what a harness outside an arc is told. */
+/** Who its manager is, that the operator may not be watching, and that nothing wakes it after its turn: what every harness another session started is told, in an arc or not. */
 export function harnessManagerBrief(managerName: string): string {
   return `${harnessManagerIdentityBrief(managerName)} ${OPERATOR_MAY_NOT_BE_WATCHING_BRIEF} ${HARNESS_TURN_ENDS_BRIEF}`;
 }
