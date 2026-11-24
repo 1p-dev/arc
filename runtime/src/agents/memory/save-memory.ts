@@ -46,6 +46,7 @@ import { saveRoute, spaceDescription, writeScopeLabel } from "../../memory-save/
 import type { RouteFacts, RouteMemory, SaveLocation, SaveRoute } from "../../memory-save/types.js";
 import { memorySpaceCard, type MemorySpaceCard } from "../../memory-space-registry/card.js";
 import { descriptionBesideSteps, isProviderDescription } from "../../memory-space-registry/describe.js";
+import { quotedInput } from "../../memory-space-registry/refusal.js";
 import { listInstanceMemorySpaces, listMemorySpaces } from "../../memory-space-registry/registry.js";
 import { isRepositorySaveSystem, REPOSITORY_MEMORY_NOTE } from "../../memory-space-registry/repository-save.js";
 import { resolveMemorySpaceRef } from "../../memory-space-registry/resolve-ref.js";
@@ -239,7 +240,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
         // server) that this project may update, each under its provider's own
         // save system. Never a reason to fail the tool: without them the route
         // is the Memory Spaces' alone.
-        const memories = await import("../../memory-providers/accounts/connected.js")
+        const memories = await import("../../memory-providers/accounts/save-rule.js")
           .then(({ connectedSaveMemories }) => connectedSaveMemories(agentId, projectId))
           .catch(() => []);
         const views = instanceViews();
@@ -269,13 +270,26 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
           }
           const row = getMemorySystem(targetSlug);
           if (!row) {
+            // A connected memory this caller can see but may not save to is
+            // refused by its ref, with the reason the save rule gave
+            // (`save-rule.ts`); one it cannot see reads as an unknown name.
+            const refused = await import("../../memory-providers/accounts/save-rule.js")
+              .then(({ connectedSaveRefusal }) => connectedSaveRefusal(targetSlug, agentId, projectId))
+              .catch(() => null);
+            if (refused) {
+              return err("write_access_denied", refused);
+            }
             const writable = routeOf(instanceSpaces()).locations;
-            const writableList = writable.length
-              ? writable.map((location) => `\`${location.space}\``).join(", ")
+            const writableNames = [
+              ...writable.map((location) => `\`${location.space}\``),
+              ...memories.map((memory) => `\`${memory.ref ?? memory.space}\``),
+            ];
+            const writableList = writableNames.length
+              ? writableNames.join(", ")
               : "(none — ask the operator to grant access via the Memories UI)";
             return err(
               "system_not_found",
-              `No memory system with slug "${targetSlug}". Writable to you: ${writableList}.`,
+              `No memory system named ${quotedInput(targetSlugInput)}. Writable to you: ${writableList}.`,
             );
           }
           // This is write guidance, so read-only `use` must not reveal a path
