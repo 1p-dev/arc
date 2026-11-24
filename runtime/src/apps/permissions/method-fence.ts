@@ -1,9 +1,9 @@
 /**
- * What an Arc app's connection may call: the methods on `APP_ALLOWED_METHODS` (`allowed-methods.ts`) and nothing
- * else. An app reaches the gateway as the person who opened it (decision 1 of 21 Nov 2026), but only through that
- * list, since the fence cannot place any other method in a project (the PR 195 review, P1; D-eb4868af24c2: an app in
- * project B never reaches project A). Beside it, a short list of what only the person's own hand does, which no
- * entry may ever name (`allowed-methods.test.ts` holds the two apart):
+ * What an Arc app's connection may not call, whatever its scopes say. An app reaches the gateway as the person who
+ * opened it (decision 1 of 21 Nov 2026: no method allow-list), so this is a short list of what only the person's own
+ * hand does, and of what has no project scope (`unscoped-methods.ts`). Everything else is let through only by the
+ * project fence (`project-fence.ts`): what the call names must be the app's own project's (the PR 195 review, P1;
+ * D-eb4868af24c2: an app in project B never reaches project A).
  *
  * - The credential must still be live on every call, as a local runtime capability is: a revoked, expired or
  *   removed app's socket answers nothing even before it is closed.
@@ -21,8 +21,7 @@
  *   the owner's run authority for the next sentry run; `voice.event` writes a runtime notice into any chat and is
  *   the voice bot's; `webhook.register` and `webhook.setEnabled`, like `webhook.create`, open a public endpoint.
  * - Any method nobody has classified: those default to the write scope (`method-scopes.ts`), so every plugin
- *   method would reach an app unreviewed (`voicecall.initiate` spends money). An app is deny-by-default for them,
- *   as for every classified method not on the list.
+ *   method would reach an app unreviewed (`voicecall.initiate` spends money). An app is deny-by-default for them.
  */
 
 import { isApprovalMethod, isGatewayMethodClassified, isPairingMethod } from "../../gateway/method-scopes.js";
@@ -30,7 +29,7 @@ import { ErrorCodes, errorShape } from "../../gateway/protocol/schema/error-code
 import type { ErrorShape } from "../../gateway/protocol/schema/types.js";
 import type { AppConnectionMark, AppCredentialStore } from "../app-credential.js";
 import { appHoldsFullAccess } from "./access.js";
-import { APP_ALLOWED_METHODS } from "./allowed-methods.js";
+import { APP_UNSCOPED_METHODS, APP_UNSCOPED_PREFIXES } from "./unscoped-methods.js";
 
 /** Methods only the person's own connection calls. The approvals and pairing groups are refused by group. */
 export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
@@ -74,8 +73,9 @@ export function appMethodRefusal(
   }
   const consentGroup = !appHoldsFullAccess(app) && (isApprovalMethod(method) || isPairingMethod(method));
   if (
-    !Object.hasOwn(APP_ALLOWED_METHODS, method) ||
     !isGatewayMethodClassified(method) ||
+    APP_UNSCOPED_METHODS.has(method) ||
+    APP_UNSCOPED_PREFIXES.some((prefix) => method.startsWith(prefix)) ||
     consentGroup ||
     APP_REFUSED_METHODS.has(method) ||
     APP_REFUSED_PREFIXES.some((prefix) => method.startsWith(prefix))

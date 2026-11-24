@@ -6,13 +6,15 @@
  * - A session's project is its row in `session_projects`, the Default Project when it has none.
  * - The canonical key is the one `loadSessionEntry` reads (`resolveSessionStoreKey`), so the fence checks the session
  *   a handler will reach and not only the spelling it was sent.
+ * - An id the fence reads out of a request's values is placed by the link table: the projects that link an entity of
+ *   any type under it (`entityProjects`), and whether it is a project's own id (`isProject`).
  * - A job is in a project when the project links it. The project store throws for a project it no longer holds (the
  *   app's own was deleted after it opened), and that job is not in it.
  */
 
 import type { AppProjectLookup } from "../apps/permissions/index.js";
 import { loadConfig } from "../config/config.js";
-import { getProjectLink, getSessionProjectId } from "../projects/store.js";
+import { getProject, getProjectLink, getSessionProjectId, listProjectIdsLinkingEntityId } from "../projects/store.js";
 import { resolveSessionStoreKey } from "./session-utils.lookup.js";
 
 function jobInProject(jobId: string, projectId: string): boolean {
@@ -24,8 +26,19 @@ function jobInProject(jobId: string, projectId: string): boolean {
   }
 }
 
+function isProject(value: string): boolean {
+  try {
+    return getProject(value) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export const appProjectLookup: AppProjectLookup = {
   projectOfSession: getSessionProjectId,
   canonicalSessionKey: (sessionKey) => resolveSessionStoreKey({ cfg: loadConfig(), sessionKey }),
   jobInProject,
+  // A read that fails is no answer: it throws, and the fence refuses the call.
+  entityProjects: listProjectIdsLinkingEntityId,
+  isProject,
 };

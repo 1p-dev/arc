@@ -4,10 +4,11 @@
  * (`scopeProjectId`), and the gate asks `appProjectScope` once per app request, after the parameter table
  * (`handleGatewayRequest`); the broadcaster asks `appHearsPayload` once per event an app would hear.
  *
- * - Only the methods on `APP_ALLOWED_METHODS` reach here (`method-fence.ts`), and the table says how each is placed:
- *   a method that acts on a chat must name one in a parameter its handler reads, one that reads across chats or jobs
- *   is pinned to the app's project, and a job is named. A request the fence cannot place is refused, never left to a
- *   handler's default.
+ * - There is no method list: whatever method an app calls, the fence resolves what the request touches, by the names
+ *   it travels under and by its values (`project-touch.ts`), and every session, project, job and linked entity it
+ *   names must be the app's own. A call that names nothing the fence can place in the app's project is refused: an
+ *   unknown or new method is safe by default. The few methods with no project scope are refused at the gate
+ *   (`unscoped-methods.ts`).
  * - A session the request names, under any of the names below, must be filed in the app's project. A key is looked
  *   up as sent and as the session store reads it (folded, a bare alias given its agent), and both must be in the
  *   project. A key with no row maps to the Default Project, so a new key is the Default Project's, and a crafted
@@ -15,9 +16,12 @@
  *   key, so it is refused on every method.
  * - A project the request names (`projectId`, `project`) must be the app's own id, exactly: never a name, never
  *   `all`, never null.
- * - The reads that cover every project when they name none are pinned to the app's own (`APP_PROJECT_PINS`, from
- *   the table): the gate hands the handler the parameters with the project put in, so leaving it out reads only the
- *   app's project.
+ * - The reads that cover every project when they name none are pinned to the app's own (`APP_PROJECT_PINS`): the gate
+ *   hands the handler the parameters with the project put in, so leaving it out reads only the app's project. The
+ *   pin counts as naming the app's project.
+ * - A string shaped like a session key is a chat, and an id-shaped string that the link table or the project store
+ *   holds is that entity, wherever in the request it sits, under any name. A flag that asks for every project
+ *   (`allProjects`) is refused. A request too large to read whole is refused.
  * - `agent` names its session (`sessionKey`): an agent id alone resolves the agent's main session, wherever it is
  *   filed.
  * - A job a `job.*` call names (`jobId`) must be linked to the app's project.
@@ -31,8 +35,8 @@
 import { ErrorCodes, errorShape } from "../../gateway/protocol/schema/error-codes.js";
 import type { ErrorShape } from "../../gateway/protocol/schema/types.js";
 import type { AppConnectionMark } from "../app-credential.js";
-import { APP_ALLOWED_METHODS } from "./allowed-methods.js";
 import { appConnectionOf, type AppMarkedClient } from "./identity.js";
+import { readTouches } from "./project-touch.js";
 
 export const APP_OUTSIDE_PROJECT_CODE = "app_outside_project";
 
@@ -44,6 +48,13 @@ export type AppProjectLookup = {
   canonicalSessionKey: (sessionKey: string) => string;
   /** Is this job linked to this project. */
   jobInProject: (jobId: string, projectId: string) => boolean;
+  /**
+   * The projects that link an entity of any type under this id (a job, flow, team, agent...); none when no project
+   * does. Absent from a stand-in lookup, which then places no id by value.
+   */
+  entityProjects?: (entityId: string) => readonly string[];
+  /** Is this the id of a project the store holds. Absent from a stand-in lookup. */
+  isProject?: (value: string) => boolean;
 };
 
 /** The gate's answer: refused, or allowed with the parameters to hand the handler when the fence pinned a project. */
@@ -82,12 +93,15 @@ const SESSION_KEY_FAMILIES: ReadonlyArray<{
 
 const PROJECT_PARAMS: readonly string[] = ["projectId", "project"];
 
-/** Reads that cover every project when they name none, and the parameter that names one: the table's `pinned`. */
-export const APP_PROJECT_PINS: Readonly<Record<string, "project" | "projectId">> = Object.fromEntries(
-  Object.entries(APP_ALLOWED_METHODS).flatMap(([method, placed]) =>
-    typeof placed === "object" && "pinned" in placed ? [[method, placed.pinned] as const] : [],
-  ),
-);
+/** Reads that cover every project when they name none, and the parameter that names one. */
+export const APP_PROJECT_PINS: Readonly<Record<string, "project" | "projectId">> = {
+  "journal.query": "project",
+  "session_index.list": "projectId",
+  "session_index.search": "projectId",
+  "job.list": "projectId",
+  // Not a read, but a chat an app starts is filed in the app's project rather than the Default Project.
+  "sessions.create": "projectId",
+};
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
@@ -127,34 +141,77 @@ function outside(what: string): AppProjectScope {
   };
 }
 
-function refusalOf(
+/** Where an id-shaped string in a request stands: the app's project's, another's, or nobody's the stores know. */
+function placeId(id: string, app: AppConnectionMark, lookup: AppProjectLookup): "own" | "other" | "none" {
+  if (lookup.isProject?.(id)) {
+    return id === app.scopeProjectId ? "own" : "other";
+  }
+  const linked = lookup.entityProjects?.(id) ?? [];
+  if (linked.length === 0) {
+    return "none";
+  }
+  return linked.includes(app.scopeProjectId) ? "own" : "other";
+}
+
+/** A refusal, or how many things the request names that the fence placed in the app's project. */
+function placeRequest(
   method: string,
+  params: unknown,
   sent: Record<string, unknown>,
   app: AppConnectionMark,
   lookup: AppProjectLookup,
-): AppProjectScope | null {
+): { refusal: AppProjectScope } | { placed: number } {
+  const refuse = (what: string) => ({ refusal: outside(what) });
   if (sent.sessionId !== undefined) {
-    return outside("a session id names a chat by no key; name it by key");
+    return refuse("a session id names a chat by no key; name it by key");
   }
-  const placed = Object.hasOwn(APP_ALLOWED_METHODS, method) ? APP_ALLOWED_METHODS[method] : undefined;
-  if (placed && typeof placed === "object" && "chat" in placed && !placed.chat.some((name) => isText(sent[name]))) {
-    return outside(`${method} names the chat it acts on (${placed.chat.join(" or ")}); with none, a default would pick one`);
+  if (method === "agent" && !isText(sent.sessionKey)) {
+    return refuse("agent names the session it sends to (sessionKey); an agent id alone reaches its main session");
   }
-  if (placed === "job" && !isText(sent.jobId)) {
-    return outside(`${method} names the job it acts on (jobId)`);
-  }
+  let placed = 0;
   for (const name of PROJECT_PARAMS) {
-    if (sent[name] !== undefined && sent[name] !== app.scopeProjectId) {
-      return outside(`${name} names another project`);
+    if (sent[name] !== undefined) {
+      if (sent[name] !== app.scopeProjectId) {
+        return refuse(`${name} names another project`);
+      }
+      placed += 1;
     }
   }
-  if (sessionKeysNamed(method, sent).some((key) => !appSessionInProject(app, key, lookup))) {
-    return outside("the session is in another project");
+  const named = sessionKeysNamed(method, sent);
+  if (named.some((key) => !appSessionInProject(app, key, lookup))) {
+    return refuse("the session is in another project");
   }
-  if (method.startsWith("job.") && isText(sent.jobId) && !lookup.jobInProject(sent.jobId.trim(), app.scopeProjectId)) {
-    return outside("the job is in another project");
+  placed += named.length;
+  if (method.startsWith("job.") && isText(sent.jobId)) {
+    if (!lookup.jobInProject(sent.jobId.trim(), app.scopeProjectId)) {
+      return refuse("the job is in another project");
+    }
+    placed += 1;
   }
-  return null;
+  // What the request names by its values, under any name and at any depth (`project-touch.ts`).
+  const touches = readTouches(params);
+  if (touches.tooLarge) {
+    return refuse("the request is too large to check");
+  }
+  if (touches.widened) {
+    return refuse("the request asks for every project");
+  }
+  for (const key of touches.sessionKeys) {
+    if (!appSessionInProject(app, key, lookup)) {
+      return refuse("the session is in another project");
+    }
+    placed += 1;
+  }
+  for (const id of touches.ids) {
+    const where = placeId(id, app, lookup);
+    if (where === "other") {
+      return refuse("the request names another project's resource");
+    }
+    if (where === "own") {
+      placed += 1;
+    }
+  }
+  return { placed };
 }
 
 /** The gate's answer for an app's request by the projects it names; allowed for any other connection. */
@@ -169,17 +226,21 @@ export function appProjectScope(
     return { ok: true };
   }
   const sent = params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
-  let refusal: AppProjectScope | null;
+  let placed: { refusal: AppProjectScope } | { placed: number };
   try {
-    refusal = refusalOf(method, sent, app, lookup);
+    placed = placeRequest(method, params, sent, app, lookup);
   } catch {
     // A store read that fails is no answer, and no answer is a refusal: the fence fails closed.
     return outside("the project could not be checked");
   }
-  if (refusal) {
-    return refusal;
+  if ("refusal" in placed) {
+    return placed.refusal;
   }
   const pin = Object.hasOwn(APP_PROJECT_PINS, method) ? APP_PROJECT_PINS[method] : undefined;
+  if (placed.placed === 0 && !pin) {
+    // A new method, or a known one asked for nothing: what it touches cannot be placed in the app's project.
+    return outside("the call names nothing the fence can place in the app's project");
+  }
   return pin && sent[pin] === undefined ? { ok: true, params: { ...sent, [pin]: app.scopeProjectId } } : { ok: true };
 }
 

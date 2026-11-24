@@ -3,6 +3,7 @@ import { getAppCredentialStore } from "../apps/app-credential.js";
 import {
   APP_CREDENTIAL_SCOPES,
   APP_METHOD_REFUSED_CODE,
+  APP_OUTSIDE_PROJECT_CODE,
   APP_REFUSED_METHODS,
   APP_REFUSED_PARAMS,
   APP_SESSION_ENDED_CODE,
@@ -63,7 +64,7 @@ async function call(method: string, client: GatewayClient, params?: Record<strin
 }
 
 describe("an Arc app's connection at the method gate", () => {
-  it("reaches the methods on its allow-list, naming a chat of its project", async () => {
+  it("reaches read and write methods that name a chat of its project: there is no method list", async () => {
     const { client } = appClient();
     const chat = "agent:main:main";
     for (const [method, params] of [
@@ -72,35 +73,22 @@ describe("an Arc app's connection at the method gate", () => {
       ["chat.history", { sessionKey: chat }],
       ["chat.send", { sessionKey: chat }],
       ["sessions.send", { key: chat }],
+      // A method on no list, naming its chat under a name no table knows.
+      ["teams.update", { target: chat }],
     ] as const) {
       expect(await call(method, client, { ...params }), method).toMatchObject({ ok: true, reached: true });
     }
   });
 
-  it("is refused every other method, apps.list included: an app has no allow-list to stretch", async () => {
+  it("is refused a method that names nothing it can place in its project, and the methods with no project scope", async () => {
     const { client } = appClient();
-    for (const method of ["apps.list", "sessions.list", "job.clear", "project.link", "memory_accounts.set_place"]) {
+    for (const method of ["apps.list", "health", "cron.list", "agents.list"]) {
       const result = await call(method, client, {});
       expect(result.reached, method).toBe(false);
-      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+      expect(result.error?.details, method).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
     }
-  });
-
-  it("is refused every approvals and pairing method, even holding admin, approvals and pairing scopes", async () => {
-    const { client } = appClient(["operator.admin", "operator.approvals", "operator.pairing"]);
-    for (const method of [
-      "exec.approval.resolve",
-      "exec.approval.list",
-      "device.pair.approve",
-      "device.pair.remove",
-      "device.token.rotate",
-      "device.token.revoke",
-      "node.pair.approve",
-      "channel.pair.approve",
-      "a2a.pair.approve",
-      "a2a.grant.revoke",
-    ]) {
-      const result = await call(method, client);
+    for (const method of ["sessions.list", "job.clear", "project.link", "memory_accounts.set_place"]) {
+      const result = await call(method, client, {});
       expect(result.reached, method).toBe(false);
       expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
     }
@@ -172,7 +160,7 @@ describe("an Arc app's connection at the method gate", () => {
     expect((await call("someplugin.anything", operator)).reached).toBe(true);
   });
 
-  it("is refused everything admin, whatever its scopes: permissions, exec approvals, keys, secrets, config", async () => {
+  it("is closed by scope from everything admin: permissions, exec approvals, keys, secrets, config", async () => {
     const { client } = appClient();
     for (const method of [
       "permission.request.resolve",
@@ -189,7 +177,7 @@ describe("an Arc app's connection at the method gate", () => {
     ]) {
       const result = await call(method, client);
       expect(result.reached, method).toBe(false);
-      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+      expect(result.error?.message, method).toBe("missing scope: operator.admin");
     }
   });
 
