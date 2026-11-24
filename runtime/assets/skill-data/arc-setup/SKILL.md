@@ -46,6 +46,7 @@ The interview, its questions sent on their own
 The layout, in the next message
 - [ ] A chat, a helper or a job offered where one piece of work is all it is
 - [ ] Otherwise the divisions, their managers and the specialists, with a rough size, as choices
+- [ ] An arc that codes in earnest (several coders, shared runners, deploys): an Ops division founded early, owning the run queue and pooled full runs, deploys and rolls, machine and runner health, and worktree and disk hygiene
 - [ ] The repos and memory spaces, as few as serve, each said as what it gives them, and which code repositories Fold indexes
 - [ ] Which project it belongs in: its own for a separate domain, asked before making one, or an existing one; this chat moved there before building, since pins, journal reads and moves keep to one project
 - [ ] Who fills each position: the agents that could fit, with your recommendation, never one agent to confirm; each distinct role an agent of its own, and each division big enough to need one a manager of its own, its coders new agents of its own too, since an agent's memory is about its role and the work it does
