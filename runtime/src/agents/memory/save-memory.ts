@@ -139,11 +139,12 @@ function targetSlugOf(input: string, memories: readonly RouteMemory[]): string {
 }
 
 /**
- * What a `target_slug` that names none of the instance's own spaces gets, when
- * it is (or could be) a connected memory: a refusal naming a memory the caller
- * can see and why it takes no save, or a note for the unknown-name answer when
- * the caller is offered no connected memory at all, which names none
- * (`save-refusal.ts`). `sourceId` is what `targetSlugOf` gave.
+ * What a `target_slug` that names none of the instance's own spaces gets: a
+ * refusal naming a connected memory the caller can see and why it takes no
+ * save, or null for the unknown-name answer (`save-refusal.ts`). `sourceId` is
+ * what `targetSlugOf` gave. The same lookups run for every name and every
+ * caller, a closed one included, so the work done does not depend on whether
+ * the name is real.
  */
 async function connectedAnswerOf(
   sourceId: string,
@@ -304,7 +305,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
             // may not save to is refused by its ref and why, never as a missing
             // system under its source's old-style id (T-179ebcb758ad).
             const answer = await connectedAnswerOf(targetSlug, { agentId, projectId, policies }).catch(() => null);
-            if (answer && "refused" in answer) {
+            if (answer) {
               return err("write_access_denied", answer.refused);
             }
             const writable = routeOf(instanceSpaces()).locations;
@@ -317,7 +318,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
               : "(none — ask the operator to grant access via the Memories UI)";
             return err(
               "system_not_found",
-              `No memory system named ${quotedInput(targetSlugInput)}. Writable to you: ${writableList}.${answer && "note" in answer ? ` ${answer.note}` : ""}`,
+              `No memory system named ${quotedInput(targetSlugInput)}. Writable to you: ${writableList}.`,
             );
           }
           // This is write guidance, so read-only `use` must not reveal a path

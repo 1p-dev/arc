@@ -5,10 +5,11 @@
  * branch and the `repository-memory` skill, and its ref (or an older name)
  * as `target_slug` gives its save line. Linked with use, it is refused as
  * `write_access_denied` naming the space by its ref and saying why, never
- * `system_not_found` with an old-style `manual-fold:` slug. A caller offered no connected memory at
- * all (a sandbox, no agent identity, links that could not be read), or a
- * memory not linked to its project, gets the unknown-name answer, with one
- * fixed line that names no memory where it is the caller (review of #223).
+ * `system_not_found` with an old-style `manual-fold:` slug. A caller offered
+ * no connected memory at all (a sandbox, no agent identity, links that could
+ * not be read), and a memory not linked to its project, get exactly the
+ * answer a made-up name of the same shape gets, byte for byte (review of #223,
+ * Trust's bar).
  * Only the network, the vault, the agent's sandbox check and, in one test,
  * the links' read are stood in for.
  */
@@ -86,6 +87,8 @@ const { ensureContextSourceStoreReady } = await import("../../context-sources/se
 const { saveStoredMemoryAccount } = await import("../../memory-providers/accounts/store.js");
 const { connectMemory } = await import("../../memory-providers/accounts/memories.js");
 const { createSaveMemoryTool } = await import("./save-memory.js");
+const { listSources } = await import("../../context-sources/service.js");
+const { foldSourceTag } = await import("../../search/sources/refs.js");
 
 let scratch = "";
 
@@ -138,6 +141,21 @@ async function save(projectId: string, params: Record<string, unknown>, agentId:
 
 type Refusal = { status: string; error: string; message: string };
 
+/** The legacy `fold:<slug>` tag of the memory's source, as `target_slug` takes it. */
+function tagOf(sourceId: string): string {
+  const source = listSources().find((entry) => entry.id === sourceId);
+  if (!source) {
+    throw new Error(`no source ${sourceId}`);
+  }
+  return foldSourceTag(source);
+}
+
+/** A name of the same shape as `name` that names nothing here. */
+function lookalike(name: string): string {
+  const swapped = name.replace(/[0-9a-f]/g, (c) => (c === "0" ? "1" : "0"));
+  return swapped === name ? `${name}x` : swapped;
+}
+
 describe("save_memory and a repository space linked with manage", () => {
   it("lists it in the answer to {} with its repository, its branch and the repository-memory skill", async () => {
     const { project, memory } = await repositoryLinked("update");
@@ -175,38 +193,48 @@ describe("save_memory and a repository space it may not write", () => {
     expect(listed.error).toBe("no_writable_systems");
   });
 
-  it("answers one not linked to the caller's project as an unknown name", async () => {
+  /** The answer to `name` and to a made-up name of its shape, each with its name taken out, as text. */
+  async function bothAnswers(projectId: string, name: string, agentId?: string | null) {
+    const fake = lookalike(name);
+    expect(fake).not.toBe(name);
+    const real = JSON.stringify(await save(projectId, { target_slug: name }, agentId));
+    const none = JSON.stringify(await save(projectId, { target_slug: fake }, agentId));
+    return { real: real.replaceAll(name, "<name>"), none: none.replaceAll(fake, "<name>") };
+  }
+
+  it("answers every name of one linked to another project exactly as a made-up name", async () => {
     const { project, memory } = await repositoryLinked("update", false);
-    const refusal = (await save(project.id, { target_slug: memory.ref })) as Refusal;
-    expect(refusal.error).toBe("system_not_found");
-    expect(refusal.message).not.toContain("manual-fold:");
-    expect(refusal.message).not.toMatch(/linked/);
+    for (const name of [memory.ref, memory.sourceId, memory.id, tagOf(memory.sourceId)]) {
+      const { real, none } = await bothAnswers(project.id, name);
+      expect(real, name).toBe(none);
+      expect(real, name).toContain("system_not_found");
+      expect(real, name).not.toContain("Arc");
+    }
   });
 
-  it("answers an agent in a sandbox as an unknown name, with a line that names no memory, even where the link is manage", async () => {
+  it("answers an agent in a sandbox exactly as a made-up name, even where the link is manage", async () => {
     const { project, memory } = await repositoryLinked("update");
     principal.local = false;
-    const refusal = (await save(project.id, { target_slug: memory.ref })) as Refusal;
-    expect(refusal.error).toBe("system_not_found");
-    expect(refusal.message).toMatch(/An agent in a sandbox is offered no connected memory/);
-    expect(refusal.message).not.toContain("Arc");
+    for (const name of [memory.ref, memory.sourceId, memory.id, tagOf(memory.sourceId)]) {
+      const { real, none } = await bothAnswers(project.id, name);
+      expect(real, name).toBe(none);
+      expect(real, name).toContain("system_not_found");
+    }
   });
 
-  it("says a call with no agent identity has none, not that it is in a sandbox", async () => {
+  it("answers a call with no agent identity exactly as a made-up name, claiming no sandbox", async () => {
     const { project, memory } = await repositoryLinked("update");
-    const refusal = (await save(project.id, { target_slug: memory.ref }, null)) as Refusal;
-    expect(refusal.error).toBe("system_not_found");
-    expect(refusal.message).toMatch(/no agent identity/);
-    expect(refusal.message).not.toMatch(/sandbox/);
+    const { real, none } = await bothAnswers(project.id, memory.ref, null);
+    expect(real).toBe(none);
+    expect(real).not.toMatch(/sandbox/);
   });
 
-  it("says the links could not be read when they cannot, never that the memory is not linked", async () => {
+  it("answers exactly as a made-up name when the links cannot be read, never claiming it is not linked", async () => {
     const { project, memory } = await repositoryLinked("use");
     principal.policiesFail = true;
-    const refusal = (await save(project.id, { target_slug: memory.ref })) as Refusal;
-    expect(refusal.error).toBe("system_not_found");
-    expect(refusal.message).toMatch(/memory links could not be read/);
-    expect(refusal.message).not.toMatch(/not linked|as Use/);
+    const { real, none } = await bothAnswers(project.id, memory.ref);
+    expect(real).toBe(none);
+    expect(real).not.toMatch(/not linked|as Use/);
   });
 
   it("names an unknown target as it was given, not as an old-style slug", async () => {

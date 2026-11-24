@@ -16,7 +16,7 @@ A repository space is a git repository's own memory, its engram folder, which a 
 
 ## Where save_memory offers it
 
-`save_memory` offers a repository space only where your project links it as **Use and update** (`manage`). There it is listed in `save_memory({})`, and its ref as `target_slug` gives its save line. Linked as **Use**, it is searched and read only: `save_memory` refuses it by its ref with `write_access_denied` and says why. A repository space not linked to your project is answered like a name that is nothing here, and so is every connected memory asked for from a sandbox, with a line saying a sandbox is offered none. Either way nothing routes a note to it: tell whoever asked what you would have saved and where. Raising a link to Use and update is the operator's choice, never yours. A repository's own rules for notes committed with a code change on your own branch are the repository's, not this route's.
+`save_memory` offers a repository space only where your project links it as **Use and update** (`manage`). There it is listed in `save_memory({})`, and its ref as `target_slug` gives its save line. Linked as **Use**, it is searched and read only: `save_memory` refuses it by its ref with `write_access_denied` and says why. A repository space not linked to your project is answered exactly like a name that is nothing here, and so is every connected memory asked for from a sandbox. Either way nothing routes a note to it: tell whoever asked what you would have saved and where. Raising a link to Use and update is the operator's choice, never yours. A repository's own rules for notes committed with a code change on your own branch are the repository's, not this route's.
 
 ## Who writes
 
