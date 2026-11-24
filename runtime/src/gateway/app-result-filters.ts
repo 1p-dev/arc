@@ -26,7 +26,7 @@ function treeOf(payload: Rec, project: string, lookup: RowsLookup): Rec {
   );
   const kept = new Set(sessions.map((row) => row.key as string));
   const keys = (list: unknown) => (Array.isArray(list) ? list.filter((key): key is string => kept.has(key as string)) : []);
-  const rows = sessions.map((row) => ({
+  const rows: Rec[] = sessions.map((row) => ({
     ...row,
     parentKey: typeof row.parentKey === "string" && kept.has(row.parentKey) ? row.parentKey : null,
   }));

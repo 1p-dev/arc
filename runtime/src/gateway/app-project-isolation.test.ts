@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getAppCredentialStore } from "../apps/app-credential.js";
+import { getAppCredentialStore, type AppConnectionMark } from "../apps/app-credential.js";
 import {
   APP_CREDENTIAL_SCOPES,
   APP_METHOD_REFUSED_CODE,
@@ -65,7 +65,7 @@ function appMark() {
   };
 }
 
-function appClient(mark = appMark()): GatewayClient {
+function appClient(mark: AppConnectionMark = appMark()): GatewayClient {
   return {
     connect: {
       minProtocol: 1,
