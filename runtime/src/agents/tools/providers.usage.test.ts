@@ -91,7 +91,10 @@ beforeEach(() => {
   // A read that never finishes: the list must not wait on it.
   mocks.loadProviderUsageSummary.mockReturnValue(new Promise(() => {}));
   mocks.peekProviderUsageSummary.mockReset();
-  mocks.peekProviderUsageSummary.mockReturnValue({ warm: true, providers: summary().providers });
+  mocks.peekProviderUsageSummary.mockReturnValue({
+    warmProviders: ["anthropic", "openai-codex"],
+    providers: summary().providers,
+  });
 });
 
 afterEach(async () => {
@@ -146,14 +149,16 @@ describe("providers list: each account's usage", () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(mocks.loadProviderUsageSummary).toHaveBeenCalledTimes(1);
     expect(mocks.loadProviderUsageSummary.mock.calls[0]?.[0]?.force).toBeUndefined();
+    // Only providers a finished load has covered: a cold one would compile its plugins on the event loop.
+    expect(mocks.loadProviderUsageSummary.mock.calls[0]?.[0]?.providers).toEqual(["anthropic", "openai-codex"]);
   });
 
   it("never waits on a cold coordinator and starts no read there, where it would compile provider plugins", async () => {
-    mocks.peekProviderUsageSummary.mockReturnValue({ warm: false, providers: [] });
+    mocks.peekProviderUsageSummary.mockReturnValue({ warmProviders: [], providers: [] });
     const accounts = await list();
     expect(accounts.find((row) => row.id === "openai-codex:hawk")?.usage).toMatchObject({
       reported: false,
-      reason: expect.stringContaining("Not read yet since the gateway started"),
+      reason: expect.stringContaining("Not read yet"),
     });
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(mocks.loadProviderUsageSummary).not.toHaveBeenCalled();

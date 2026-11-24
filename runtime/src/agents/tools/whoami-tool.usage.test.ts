@@ -102,7 +102,7 @@ beforeEach(() => {
   // A read that never finishes: no tool may wait on it.
   mocks.loadProviderUsageSummary.mockReturnValue(new Promise(() => {}));
   mocks.peekProviderUsageSummary.mockReset();
-  mocks.peekProviderUsageSummary.mockReturnValue({ warm: true, providers: [claudeSnapshot()] });
+  mocks.peekProviderUsageSummary.mockReturnValue({ warmProviders: ["anthropic"], providers: [claudeSnapshot()] });
   mocks.usageStats = {};
   mocks.sessionAccount = "anthropic:sam";
 });
@@ -134,8 +134,8 @@ describe("whoami: the account's usage", () => {
     expect((usage.refreshIssue as { message: string }).message).toContain("HTTP 429");
   });
 
-  it("never waits on a read, and refreshes only its own provider afterwards, never forced", async () => {
-    mocks.peekProviderUsageSummary.mockReturnValue({ warm: false, providers: [] });
+  it("never waits on a read, and refreshes only its own warm provider afterwards, never forced", async () => {
+    mocks.peekProviderUsageSummary.mockReturnValue({ warmProviders: ["anthropic", "openai-codex"], providers: [] });
     const result = await run(createWhoamiTool(SESSION));
     expect(result.usage).toMatchObject({ reported: false, reason: expect.stringContaining("Not read yet") });
     await tick();
@@ -190,12 +190,12 @@ describe("providers_info: each account's usage", () => {
   });
 
   it("starts no read on a cold coordinator, where a first read would compile provider plugins", async () => {
-    mocks.peekProviderUsageSummary.mockReturnValue({ warm: false, providers: [] });
+    mocks.peekProviderUsageSummary.mockReturnValue({ warmProviders: [], providers: [] });
     const result = await run(createProvidersInfoTool());
     const providers = result.providers as Array<Record<string, unknown>>;
     expect(providers.find((row) => row.id === "anthropic:sam")?.usage).toMatchObject({
       reported: false,
-      reason: expect.stringContaining("Not read yet since the gateway started"),
+      reason: expect.stringContaining("Not read yet"),
     });
     await tick();
     expect(mocks.loadProviderUsageSummary).not.toHaveBeenCalled();
