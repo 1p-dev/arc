@@ -3,6 +3,7 @@ import { resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../gateway/m
 import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { APP_CREDENTIAL_TTL_MS, createAppCredentialStore } from "./app-credential.js";
 import {
+  APPS_SESSION_CONTEXT_METHOD,
   APPS_SESSION_METHODS,
   APPS_SESSION_MINT_METHOD,
   APPS_SESSION_RENEW_METHOD,
@@ -57,14 +58,37 @@ function setup(apps: Record<string, AppEntry | null> = { "arc-live": goodEntry(L
 }
 
 describe("apps.session.mint and apps.session.renew", () => {
-  it("are the two methods, both WRITE", () => {
+  it("are the two the operator's page calls, both WRITE, and the app host's no-op beside them", () => {
     const { sessions } = setup();
     expect(Object.keys(createAppSessionHandlers({ sessions: () => sessions, getApp: async () => null })).toSorted()).toEqual(
-      [...APPS_SESSION_METHODS].toSorted(),
+      [...APPS_SESSION_METHODS, APPS_SESSION_CONTEXT_METHOD].toSorted(),
     );
-    for (const method of APPS_SESSION_METHODS) {
+    for (const method of [...APPS_SESSION_METHODS, APPS_SESSION_CONTEXT_METHOD]) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(WRITE_SCOPE);
     }
+  });
+
+  it("answers the project the connection holds to apps.session.context, and nothing for any other caller", async () => {
+    const { sessions } = setup();
+    const handlers = createAppSessionHandlers({ sessions: () => sessions, getApp: async () => null });
+    const answer = async (client: unknown) => {
+      let result: unknown;
+      await handlers[APPS_SESSION_CONTEXT_METHOD]?.({
+        params: {},
+        client,
+        respond: (ok: boolean, payload?: unknown) => {
+          result = { ok, payload };
+        },
+      } as never);
+      return result;
+    };
+    const mark = { source: "arc", name: "arc-live", scopeProjectId: "p-open", credential: "appcred_x" };
+    expect(await answer({ internal: { app: mark } })).toEqual({ ok: true, payload: { ok: true, projectId: "p-open" } });
+    expect(await answer({ internal: { app: { ...mark, currentProjectId: "p-now" } } })).toEqual({
+      ok: true,
+      payload: { ok: true, projectId: "p-now" },
+    });
+    expect(await answer({})).toEqual({ ok: true, payload: { ok: true, projectId: null } });
   });
 
   it("mints a credential for an app the registry holds, with its instance and frame address", async () => {
