@@ -116,17 +116,17 @@ describe("#206 review v3: what an app may open follows the project the person sw
     await screen.findByTestId("app-frame");
     await settle();
     app.port.onmessage?.({ data: { t: "open", kind: "chat", ref: P_CHAT } });
-    await settle();
-    expect(screen.queryByTestId("navigated")).not.toBeNull();
+    expect(await screen.findByTestId("navigated", {}, { timeout: 1500 })).not.toBeNull();
   });
 
   it("does not open a chat of the project the person left", async () => {
     await openAfterSwitch(P_CHAT);
+    await new Promise((resolve) => setTimeout(resolve, 500));
     expect(screen.queryByTestId("navigated")).toBeNull();
   });
 
   it("opens a chat of the project the person is in now", async () => {
     await openAfterSwitch(Q_CHAT);
-    expect(screen.queryByTestId("navigated")).not.toBeNull();
+    expect(await screen.findByTestId("navigated", {}, { timeout: 1500 })).not.toBeNull();
   });
 });
