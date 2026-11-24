@@ -78,23 +78,49 @@ describe("harnessConversationOf", () => {
     ).toBeUndefined();
   });
 
-  it("pins every harness whose id is not proven by its key alone, and an unknown one too", () => {
+  it("reads Kimi Code's prompt_cache_key from its body, the ACP session id with its underscore", () => {
+    const kimi = "session_d249cab9-f621-4f05-9bc5-76da9baa063e";
+    expect(harnessConversationOf("kimi", { headers: {}, body: { prompt_cache_key: kimi, messages: [] } })).toBe(kimi);
+    // No session header: a header of that name is not where Kimi Code names it.
+    expect(
+      harnessConversationOf("kimi", { headers: { "x-session-id": kimi }, body: { messages: [] } }),
+    ).toBeUndefined();
+    expect(harnessConversationOf("kimi", { headers: {}, body: { prompt_cache_key: 42 } })).toBeUndefined();
+  });
+
+  it("reads OpenCode's x-session-id header, and no body field", () => {
+    const opencode = "ses_df52cc2cfffe9dZhBXLrkgw4hC";
+    expect(harnessConversationOf("opencode", { headers: { "x-session-id": opencode }, body: {} })).toBe(opencode);
+    expect(harnessConversationOf("opencode", { headers: {}, body: { prompt_cache_key: opencode } })).toBeUndefined();
+  });
+
+  it("pins Gemini CLI and Copilot CLI by their key alone: nothing on their wire names the conversation", () => {
+    // Gemini's one stable header is the installation's, shared by every session in its home; Copilot's request id is
+    // new on each request (round 2 of the live check, 24 Nov 2026).
     const withIds = {
-      headers: { "x-claude-code-session-id": SESSION, "session-id": SESSION },
+      headers: { "x-gemini-api-privileged-user-id": "fc48c557-b193-422b-b552-5c57566b7e7f", "x-request-id": "r-1" },
+      body: { prompt_cache_key: SESSION },
+    };
+    expect(harnessConversationOf("gemini", withIds)).toBeUndefined();
+    expect(harnessConversationOf("copilot", withIds)).toBeUndefined();
+  });
+
+  it("pins an unknown harness, Pi included, by its key alone", () => {
+    const withIds = {
+      headers: { "x-claude-code-session-id": SESSION, "x-session-id": SESSION },
       body: { ...claudeBody(), prompt_cache_key: SESSION },
     };
-    for (const id of HARNESS_IDS.filter((harness) => harness !== "claude")) {
-      expect(harnessConversationOf(id, withIds), id).toBeUndefined();
-    }
     expect(harnessConversationOf("pi", withIds)).toBeUndefined();
     expect(harnessConversationOf(undefined, withIds)).toBeUndefined();
   });
 });
 
 describe("the session-id field on the harness definitions", () => {
-  it("is declared by Claude Code alone, the one harness whose id the live check proved", () => {
+  it("is declared by the harnesses whose id the live check proved: Claude Code, Kimi Code and OpenCode", () => {
     const declaring = HARNESS_IDS.filter((id) => HARNESSES[id].endpoint?.sessionId !== undefined);
-    expect(declaring).toEqual(["claude"]);
+    expect(declaring).toEqual(["claude", "kimi", "opencode"]);
+    expect(HARNESSES.kimi.endpoint?.sessionId).toEqual([{ from: "body", field: ["prompt_cache_key"] }]);
+    expect(HARNESSES.opencode.endpoint?.sessionId).toEqual([{ from: "header", name: "x-session-id" }]);
     expect(HARNESSES.claude.endpoint?.sessionId).toEqual([
       { from: "body-json", field: ["metadata", "user_id"], key: "session_id" },
       { from: "header", name: "x-claude-code-session-id" },
