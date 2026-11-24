@@ -10,7 +10,11 @@ import {
 } from "../../sessions/arc-place-log.js";
 import { isSessionRunQueued } from "../pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
-import { isSubagentSessionRunActive, purgeSubagentRunsForSession } from "../subagent-registry.js";
+import {
+  getSubagentRunByChildSessionKey,
+  isSubagentSessionRunActive,
+  purgeSubagentRunsForSession,
+} from "../subagent-registry.js";
 import { tellMovedSession } from "./teammate-move.js";
 import { fileInChatFolder } from "./teammate-place-folder.js";
 
@@ -49,16 +53,31 @@ export type TeammatePlaceResult =
     }
   | { status: string; error: string };
 
-/** Does a session run now: a turn going or queued, a spawned run, or a coding harness's turn. */
-export async function runningCheck(): Promise<(sessionKey: string) => boolean> {
+/** How long after a run ends its result may still be on its way up, while its announce is not done. */
+const RESULT_ON_ITS_WAY_MS = 10 * 60_000;
+
+/**
+ * Does a session run now: a turn going or queued, a spawned run, a coding
+ * harness's turn, or a run that ended in the last minutes whose result is still
+ * on its way to its manager (detaching it would drop that result with the
+ * registry's rows). An older run whose announce never completed is history.
+ */
+export async function runningCheck(now = Date.now()): Promise<(sessionKey: string) => boolean> {
   const { getAcpSessionManager } = await import("../../acp/control-plane/manager.js");
   const acp = getAcpSessionManager();
   return (sessionKey) => {
     const sessionId = loadSessionEntry(sessionKey).entry?.sessionId;
+    const run = getSubagentRunByChildSessionKey(sessionKey);
+    const resultOnItsWay =
+      typeof run?.endedAt === "number" &&
+      typeof run.cleanupCompletedAt !== "number" &&
+      run.cleanupHandled !== true &&
+      now - run.endedAt < RESULT_ON_ITS_WAY_MS;
     return (
       Boolean(sessionId && isEmbeddedPiRunActive(sessionId)) ||
       isSessionRunQueued({ sessionKey, ...(sessionId ? { sessionId } : {}) }) ||
       isSubagentSessionRunActive(sessionKey) ||
+      resultOnItsWay ||
       acp.hasActiveTurn(sessionKey)
     );
   };
@@ -105,7 +124,7 @@ export async function finishBatch(params: {
   const placedKeys = entries.map((entry) => entry.sessionKey);
   const refused = results.filter(
     (result) =>
-      !["detached", "attached", "would_detach", "would_attach", "already_top", "comes_with"].includes(result.status),
+      !["detached", "attached", "would_detach", "would_attach", "comes_with"].includes(result.status),
   ).length;
   const answer: Extract<TeammatePlaceResult, { status: "placed" | "dry_run" }> = {
     status: params.dryRun ? "dry_run" : "placed",
@@ -140,4 +159,16 @@ export async function finishBatch(params: {
     });
   }
   return answer;
+}
+
+/**
+ * One item of a batch, whose failure is its own: an error is answered as that
+ * item's, and the batch goes on, so what was already placed is still recorded.
+ */
+export async function eachItem(results: PlaceItemResult[], sessionKey: string, work: () => Promise<void>): Promise<void> {
+  try {
+    await work();
+  } catch (error) {
+    results.push({ sessionKey, status: "error", error: formatErrorMessage(error) });
+  }
 }

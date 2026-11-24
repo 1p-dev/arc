@@ -1,5 +1,5 @@
 import { emitArcChanged } from "../arc-live/events.js";
-import { sessionIndexSetLineage } from "../chat-catalog/session-index.js";
+import { sessionIndexGet, sessionIndexSetLineage } from "../chat-catalog/session-index.js";
 import { SessionStore } from "../config/sessions.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { closedManager, notAdoptable } from "./arc-adopt-closed.js";
@@ -35,7 +35,7 @@ export type ArcDetachDone = { plan: ArcDetachPlan; below: string[] };
 
 export async function detachArcSession(
   request: ArcDetachRequest,
-): Promise<{ ok: true; done?: ArcDetachDone; unchanged: boolean } | ArcPlaceRefusal> {
+): Promise<{ ok: true; done: ArcDetachDone } | ArcPlaceRefusal> {
   const session = readArcTeamEntryFromStore(request.sessionKey) ?? undefined;
   const branch = session ? readArcBranch(request.sessionKey) : [];
   const decided = decideArcDetach({
@@ -46,6 +46,7 @@ export async function detachArcSession(
     session,
     isAbove,
     running: [request.sessionKey, ...branch.map((node) => node.key)].filter((key) => request.isRunning(key)),
+    inTrash: Boolean(sessionIndexGet(request.sessionKey)?.deletedAt),
     ...(isA2aSessionKeyShape(request.sessionKey)
       ? { closed: "A chat another instance opened stays where it is: it is not made a chat of your own." }
       : {}),
@@ -53,12 +54,9 @@ export async function detachArcSession(
   if (!decided.ok) {
     return decided;
   }
-  if (decided.unchanged) {
-    return { ok: true, unchanged: true };
-  }
   const done = { plan: decided.plan, below: branch.map((node) => node.key) };
   if (request.dryRun) {
-    return { ok: true, done, unchanged: false };
+    return { ok: true, done };
   }
   if (!(await writeArcDetach({ plan: decided.plan, branch }))) {
     return {
@@ -67,7 +65,7 @@ export async function detachArcSession(
       error: "The session's place changed while it was being detached. Look at the tree again and detach it again.",
     };
   }
-  return { ok: true, done, unchanged: false };
+  return { ok: true, done };
 }
 
 /**
@@ -129,7 +127,8 @@ export async function attachArcSession(
 ): Promise<{ ok: true; done: ArcMoveDone } | ArcPlaceRefusal | ArcAdoptRefusal> {
   const refused = decideArcAttachAuthority({
     callerKey: request.callerKey,
-    caller: readArcTeamEntryFromStore(request.callerKey) ?? undefined,
+    caller: loadSessionEntry(request.callerKey).entry,
+    session: loadSessionEntry(request.sessionKey).entry,
     ...(request.turnRefusal ? { turnRefusal: request.turnRefusal } : {}),
     sessionKey: request.sessionKey,
     underKey: request.underKey,

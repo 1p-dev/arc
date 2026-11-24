@@ -3,6 +3,7 @@ import { runArcMoveSerially } from "../../sessions/arc-move-store.js";
 import {
   detachedEntry,
   isArcPlaceId,
+  latestArcPlaceOf,
   readArcPlaceRecord,
   writeArcPlaceRecord,
   type ArcPlaceRecordEntry,
@@ -12,6 +13,7 @@ import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { followArcMove } from "./teammate-move.js";
 import {
+  eachItem,
   finishBatch,
   followArcDetach,
   type PlaceItemResult,
@@ -24,8 +26,13 @@ import {
  * division and role; an attach's undo detaches each again. The caller is the
  * session that placed the batch, or one above it, and each step takes the
  * rules of the place it makes, so an undo can do no more than its caller could.
- * A session that has moved since the batch is left where it is and named.
+ * A session that has moved since the batch, or that a later batch placed, is
+ * left where it is and named. An undo that leaves some is run again for the
+ * rest; one undo of a batch runs at a time.
  */
+
+const undoing = new Set<string>();
+
 export async function undoArcPlace(params: {
   callerKey: string;
   placeId: string;
@@ -38,46 +45,62 @@ export async function undoArcPlace(params: {
   if (!record) {
     return { status: "unknown_place", error: `No place batch has the id ${placeId}.` };
   }
-  if (record.undoneBy) {
-    return { status: "already_undone", error: `${placeId} was undone already, by ${record.undoneBy}.` };
-  }
   if (record.by !== callerKey && !isSessionAncestor({ ancestorKey: callerKey, sessionKey: record.by })) {
     return {
       status: "not_below",
       error: `${placeId} was placed by ${record.by}, which is neither you nor below you, so you cannot undo it.`,
     };
   }
-  const results: PlaceItemResult[] = [];
-  const entries: ArcPlaceRecordEntry[] = [];
-  for (const entry of record.entries) {
-    const now = leadKeyOf(loadSessionEntry(entry.sessionKey).entry);
-    if (now !== entry.to.manager) {
-      results.push({
-        sessionKey: entry.sessionKey,
-        status: "moved_since",
-        error: `It reports to ${now ?? "nobody"} now, not where the batch put it, so it was left there.`,
+  if (record.undoneBy) {
+    return { status: "already_undone", error: `${placeId} was undone already, by ${record.undoneBy}.` };
+  }
+  if (undoing.has(placeId)) {
+    return { status: "busy", error: `${placeId} is being undone now; look at it again once that is done.` };
+  }
+  undoing.add(placeId);
+  try {
+    const results: PlaceItemResult[] = [];
+    const entries: ArcPlaceRecordEntry[] = [];
+    for (const entry of record.entries) {
+      if (record.undone?.[entry.sessionKey]) {
+        continue;
+      }
+      await eachItem(results, entry.sessionKey, async () => {
+        const now = leadKeyOf(loadSessionEntry(entry.sessionKey).entry);
+        const latest = await latestArcPlaceOf(entry.sessionKey);
+        if (now !== entry.to.manager || (latest !== undefined && latest !== placeId && latest !== record.undoneBy)) {
+          results.push({
+            sessionKey: entry.sessionKey,
+            status: "moved_since",
+            error: `It reports to ${now ?? "nobody"} now, or another batch placed it since, so it was left where it is.`,
+          });
+          return;
+        }
+        const step = { ...params, entry, results, entries };
+        await (record.mode === "detach" ? undoDetach(step) : undoAttach(step));
       });
-      continue;
     }
-    if (record.mode === "detach") {
-      await undoDetach({ ...params, entry, results, entries });
-    } else {
-      await undoAttach({ ...params, entry, results, entries });
+    const answer = await finishBatch({
+      mode: "undo",
+      recordMode: record.mode === "detach" ? "attach" : "detach",
+      callerKey,
+      dryRun,
+      results,
+      entries,
+      undoes: placeId,
+    });
+    if (!dryRun && "placeId" in answer && answer.placeId) {
+      const undone = { ...record.undone };
+      for (const entry of entries) {
+        undone[entry.sessionKey] = answer.placeId;
+      }
+      const all = record.entries.every((entry) => undone[entry.sessionKey]);
+      await writeArcPlaceRecord({ ...record, undone, ...(all ? { undoneBy: answer.placeId } : {}) });
     }
+    return answer;
+  } finally {
+    undoing.delete(placeId);
   }
-  const answer = await finishBatch({
-    mode: "undo",
-    recordMode: record.mode === "detach" ? "attach" : "detach",
-    callerKey,
-    dryRun,
-    results,
-    entries,
-    undoes: placeId,
-  });
-  if (!dryRun && "placeId" in answer && answer.placeId) {
-    await writeArcPlaceRecord({ ...record, undoneBy: answer.placeId });
-  }
-  return answer;
 }
 
 type UndoStep = {
@@ -113,6 +136,9 @@ async function undoDetach(step: UndoStep): Promise<void> {
     return;
   }
   const { plan, below } = attached.done;
+  if (!step.dryRun) {
+    step.entries.push({ sessionKey: entry.sessionKey, from: { ...entry.to, role: entry.from.role }, to: plan.to });
+  }
   step.results.push({
     sessionKey: entry.sessionKey,
     status: step.dryRun ? "would_attach" : "attached",
@@ -121,7 +147,6 @@ async function undoDetach(step: UndoStep): Promise<void> {
     to: plan.to,
   });
   if (!step.dryRun) {
-    step.entries.push({ sessionKey: entry.sessionKey, from: { ...entry.to, role: entry.from.role }, to: plan.to });
     await followArcMove(attached.done, `${step.idempotencyKey}:${entry.sessionKey}`);
   }
 }
@@ -140,11 +165,10 @@ async function undoAttach(step: UndoStep): Promise<void> {
     step.results.push({ sessionKey: entry.sessionKey, status: detached.status, error: detached.error });
     return;
   }
-  if (detached.unchanged || !detached.done) {
-    step.results.push({ sessionKey: entry.sessionKey, status: "already_top" });
-    return;
-  }
   const { plan, below } = detached.done;
+  if (!step.dryRun) {
+    step.entries.push(detachedEntry(entry.sessionKey, plan.from));
+  }
   step.results.push({
     sessionKey: entry.sessionKey,
     status: step.dryRun ? "would_detach" : "detached",
@@ -153,7 +177,6 @@ async function undoAttach(step: UndoStep): Promise<void> {
     to: { manager: null, division: plan.from.division },
   });
   if (!step.dryRun) {
-    step.entries.push(detachedEntry(entry.sessionKey, plan.from));
     followArcDetach(entry.sessionKey, `${step.idempotencyKey}:${entry.sessionKey}`);
   }
 }

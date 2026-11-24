@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveStateDir } from "../canon/config-path.js";
 import { readJsonFile, writeJsonAtomic } from "../infra/json-files.js";
@@ -30,8 +31,10 @@ export type ArcPlaceRecord = {
   entries: ArcPlaceRecordEntry[];
   /** The batch this one undid, when it is an undo. */
   undoes?: string;
-  /** The batch that undid this one, once one has. */
+  /** The batch that undid this one, once every entry is undone. */
   undoneBy?: string;
+  /** The entries undone so far, each by the undo batch that did it: an undo that left some is run again for the rest. */
+  undone?: Record<string, string>;
   /** The chat folder the batch filed its sessions into. */
   chatFolder?: string;
 };
@@ -73,4 +76,25 @@ export async function readArcPlaceRecord(
 /** The entry a detach records. */
 export function detachedEntry(sessionKey: string, from: ArcPlaceFrom): ArcPlaceRecordEntry {
   return { sessionKey, from, to: { manager: null, division: from.division } };
+}
+
+/**
+ * The id of the latest batch that placed a session, by its time: an undo puts
+ * back only what its own batch did last, never a place another batch made since.
+ */
+export async function latestArcPlaceOf(sessionKey: string, stateDir = resolveStateDir()): Promise<string | undefined> {
+  const dir = path.join(stateDir, "arc", "places");
+  const names = await fs.readdir(dir).catch(() => [] as string[]);
+  let latest: { placeId: string; at: string } | undefined;
+  for (const name of names) {
+    const placeId = name.replace(/\.json$/, "");
+    const record = await readArcPlaceRecord(placeId, stateDir);
+    if (!record?.entries.some((entry) => entry.sessionKey === sessionKey)) {
+      continue;
+    }
+    if (!latest || record.at > latest.at || (record.at === latest.at && placeId > latest.placeId)) {
+      latest = { placeId, at: record.at };
+    }
+  }
+  return latest?.placeId;
 }

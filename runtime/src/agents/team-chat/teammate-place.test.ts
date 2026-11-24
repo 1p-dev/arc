@@ -9,7 +9,11 @@ import {
   sessionIndexSearch,
   sessionIndexSetLineage,
 } from "../../chat-catalog/session-index.js";
-import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../../chat-catalog/store.js";
+import {
+  closeChatCatalogDbForTests,
+  getChatCatalogDb,
+  setChatCatalogDbPathForTests,
+} from "../../chat-catalog/store.js";
 import { readChatFolders } from "../../chat-folders/store.js";
 import { clearConfigCache } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
@@ -35,11 +39,12 @@ import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from ".
  * catalogue, the run registry, the chat folders and the authority checks that
  * read them, with only the transcript notice stood in for.
  *
- *   TOP > A (manager, div-a) > WORKER > HELPER
+ *   TOP (the arc's top chat, approved) > A (manager, div-a) > WORKER > HELPER
+ *                                         A > A_LIVE (a session that runs)
  *   TOP > B (manager, div-b)
  *   TOP > BUSY (a worker that runs)
  *   TOP > DONE (finished) > LIVE (a session below it that runs)
- *   OTHER (a top-level chat of its own)
+ *   OTHER (a top-level chat of its own), SECOND (the top of another approved arc)
  */
 
 const notices: Array<{ sessionKey: string; type: string; text: string }> = [];
@@ -61,10 +66,12 @@ const HELPER = "agent:main:subagent:helper";
 const BUSY = "agent:main:subagent:busy";
 const DONE = "agent:main:subagent:done";
 const LIVE = "agent:main:subagent:live";
+const A_LIVE = "agent:main:subagent:a-live";
 const OTHER = "agent:main:aa:other-chat";
+const SECOND = "agent:main:aa:second-arc";
 
 const ROWS: Record<string, Partial<SessionEntry>> = {
-  [TOP]: {},
+  [TOP]: { arcApprovedAt: 1 },
   [A]: { spawnedBy: TOP, role: "manager", arcTeam: "div-a", arcTeamsLed: ["div-a"], label: "a", spawnDepth: 1 },
   [B]: { spawnedBy: TOP, role: "manager", arcTeam: "div-b", arcTeamsLed: ["div-b"], label: "b", spawnDepth: 1 },
   [WORKER]: { spawnedBy: A, role: "worker", arcTeam: "div-a", label: "w", spawnDepth: 2 },
@@ -72,7 +79,9 @@ const ROWS: Record<string, Partial<SessionEntry>> = {
   [BUSY]: { spawnedBy: TOP, role: "worker", label: "busy", spawnDepth: 1 },
   [DONE]: { spawnedBy: TOP, role: "worker", label: "done", spawnDepth: 1 },
   [LIVE]: { spawnedBy: DONE, spawnDepth: 2 },
+  [A_LIVE]: { spawnedBy: A, spawnDepth: 2 },
   [OTHER]: {},
+  [SECOND]: { arcApprovedAt: 2 },
 };
 
 let tempRoot = "";
@@ -137,6 +146,7 @@ beforeEach(async () => {
   } as SubagentRunRecord);
   setActiveEmbeddedRun(`sid-${BUSY}`, handle(), BUSY, "main");
   setActiveEmbeddedRun(`sid-${LIVE}`, handle(), LIVE, "main");
+  setActiveEmbeddedRun(`sid-${A_LIVE}`, handle(), A_LIVE, "main");
 });
 
 afterEach(() => {
@@ -292,6 +302,33 @@ describe("teammate action=place, detaching", () => {
     expect(leadKeyOf(row(HELPER))).toBe(WORKER);
   });
 
+  it("keeps a branch whole when the batch's highest session is refused", async () => {
+    // A is refused (A_LIVE runs below it); the worker goes alone, and its helper with it, whatever the order given.
+    const result = await place(TOP, { sessionKeys: [A, HELPER, WORKER], top: true });
+    expect(result.results).toEqual([
+      expect.objectContaining({ sessionKey: A, status: "running" }),
+      expect.objectContaining({ sessionKey: WORKER, status: "detached", below: 1 }),
+      expect.objectContaining({ sessionKey: HELPER, status: "comes_with" }),
+    ]);
+    expect(leadKeyOf(row(HELPER))).toBe(WORKER);
+    expect(leadKeyOf(row(A))).toBe(TOP);
+  });
+
+  it("says nothing of a session the caller cannot reach, and refuses one in the Trash", async () => {
+    // A top-level chat and a key no row has answer as any session out of reach does.
+    expect((await place(A, { sessionKeys: [OTHER, "agent:main:subagent:nobody"], top: true })).results).toEqual([
+      expect.objectContaining({ sessionKey: OTHER, status: "not_below" }),
+      expect.objectContaining({ sessionKey: "agent:main:subagent:nobody", status: "not_below" }),
+    ]);
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET deletedAt = ? WHERE sessionKey = ?")
+      .run("2026-11-24T12:00:00.000Z", WORKER);
+    expect((await place(TOP, { sessionKeys: [WORKER], top: true })).results).toEqual([
+      expect.objectContaining({ sessionKey: WORKER, status: "in_trash" }),
+    ]);
+    expect(leadKeyOf(row(WORKER))).toBe(A);
+  });
+
   it("files the detached sessions into a chat folder, made when none has the name", async () => {
     const result = await place(TOP, { sessionKeys: [WORKER], top: true, chatFolder: "Finished" });
     expect(result.chatFolder).toEqual({ folder: "Finished", filed: 1 });
@@ -335,6 +372,33 @@ describe("teammate action=place, detaching", () => {
     expect(await place(TOP, { undo: "../../sessions" })).toMatchObject({ status: "unknown_place" });
   });
 
+  it("is undone by the manager that detached it, inside its own branch", async () => {
+    const detached = await place(A, { sessionKeys: [WORKER], top: true });
+    expect(detached.results).toEqual([expect.objectContaining({ sessionKey: WORKER, status: "detached" })]);
+    // A is no top chat, but the undo is its own detach's.
+    const undone = await place(A, { undo: detached.placeId });
+    expect(undone.results).toEqual([expect.objectContaining({ sessionKey: WORKER, status: "attached" })]);
+    expect(leadKeyOf(row(WORKER))).toBe(A);
+  });
+
+  it("undoes what it can, keeps what it could not, and does not undo a session twice", async () => {
+    const detached = await place(TOP, { sessionKeys: [WORKER, B], top: true });
+    // B moves on: back under the top chat, by a later batch.
+    await place(TOP, { sessionKeys: [B], under: TOP });
+    const first = await place(TOP, { undo: detached.placeId });
+    expect(first.results).toEqual([
+      expect.objectContaining({ sessionKey: WORKER, status: "attached" }),
+      expect.objectContaining({ sessionKey: B, status: "moved_since" }),
+    ]);
+    const record = await readArcPlaceRecord(detached.placeId);
+    expect(record?.undoneBy).toBeUndefined();
+    expect(record?.undone).toEqual({ [WORKER]: first.placeId });
+    // Run again, it leaves the worker alone and still finds B placed since.
+    const second = await place(TOP, { undo: detached.placeId });
+    expect(second.results).toEqual([expect.objectContaining({ sessionKey: B, status: "moved_since" })]);
+    expect(leadKeyOf(row(WORKER))).toBe(A);
+  });
+
   it("leaves a session that moved since the batch where it is", async () => {
     const detached = await place(TOP, { sessionKeys: [WORKER], top: true });
     await place(TOP, { sessionKeys: [WORKER], under: B });
@@ -357,10 +421,21 @@ describe("teammate action=place, attaching", () => {
     expect(leadKeyOf(row(OTHER))).toBeNull();
   });
 
-  it("is the top chat's alone, and only within its own branch", async () => {
+  it("is the approved arc's top chat's alone, and never takes another arc's top", async () => {
     const before = places();
     expect((await place(A, { sessionKeys: [OTHER], under: WORKER })).results).toEqual([
       expect.objectContaining({ sessionKey: OTHER, status: "not_top_chat" }),
+    ]);
+    // A chat the operator opened has no lead either, but leads no approved arc: it may not take the top chat.
+    expect((await place(OTHER, { sessionKeys: [TOP], under: OTHER })).results).toEqual([
+      expect.objectContaining({ sessionKey: TOP, status: "not_top_chat" }),
+    ]);
+    // Another arc's top chat is not put under this one, nor this one under it.
+    expect((await place(TOP, { sessionKeys: [SECOND], under: "b" })).results).toEqual([
+      expect.objectContaining({ sessionKey: SECOND, status: "not_placeable" }),
+    ]);
+    expect((await place(SECOND, { sessionKeys: [TOP], under: SECOND })).results).toEqual([
+      expect.objectContaining({ sessionKey: TOP, status: "not_placeable" }),
     ]);
     // A session with a manager is moved, not attached.
     expect((await place(TOP, { sessionKeys: [WORKER], under: "b" })).results).toEqual([

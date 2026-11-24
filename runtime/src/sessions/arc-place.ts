@@ -1,3 +1,4 @@
+import type { SessionEntry } from "../config/sessions/types.js";
 import type { ArcMoveRow } from "./arc-move.js";
 import { leadKeyOf } from "./session-lineage.js";
 import { isManagerRole } from "./session-role.js";
@@ -18,10 +19,12 @@ import { isManagerRole } from "./session-role.js";
  * could no longer be stopped from there.
  *
  * **Attach** puts a top-level chat under a lead in the caller's own branch. Only
- * the top chat does it, since a top-level chat is below nobody, and only for a
- * chat of its own project: the operator's own `arc.move` is the other door. The
- * placing itself is the operator's adopting (`arc-adopt.ts`), so an attached
- * chat lands as an adopted one does.
+ * the top chat of an arc the operator approved does it (`arcApprovedAt`, set
+ * only by `arc.approve` from the operator's own connection), since a top-level
+ * chat is below nobody and any chat the operator opens has no lead; never to an
+ * arc's top chat, and only for a chat of its own project: the operator's own
+ * `arc.move` is the other door. The placing itself is the operator's adopting
+ * (`arc-adopt.ts`), so an attached chat lands as an adopted one does.
  */
 
 export type ArcPlaceRefusalStatus =
@@ -32,6 +35,7 @@ export type ArcPlaceRefusalStatus =
   | "target_not_below"
   | "unknown_session"
   | "running"
+  | "in_trash"
   | "not_placeable"
   | "conflict";
 
@@ -51,8 +55,10 @@ export type ArcDetachFacts = {
   session: ArcMoveRow | undefined;
   /** Is `ancestorKey` strictly above `sessionKey` by the stored links? */
   isAbove: (ancestorKey: string, sessionKey: string) => boolean;
-  /** The session itself and those below it that run now, by key. */
+  /** The session itself and those below it that run now, or whose result is still on its way up, by key. */
   running: string[];
+  /** The session is in the Trash: detached, its restore would no longer find the parent it records. */
+  inTrash?: boolean;
   /** Why this session is not one to detach: another instance's chat. */
   closed?: string;
 };
@@ -74,30 +80,27 @@ function callerRefusal(caller: ArcMoveRow | undefined, turnRefusal: string | und
 
 export function decideArcDetach(
   facts: ArcDetachFacts,
-): { ok: true; plan: ArcDetachPlan; unchanged: false } | { ok: true; unchanged: true } | ArcPlaceRefusal {
+): { ok: true; plan: ArcDetachPlan } | ArcPlaceRefusal {
   const { sessionKey, session } = facts;
   const refused = callerRefusal(facts.caller, facts.turnRefusal);
   if (refused) {
     return refused;
   }
-  if (!session) {
-    return refuse("unknown_session", `No session ${sessionKey} is here to detach.`);
-  }
+  // Below the caller first, so a key the caller has no reach over says nothing of whether it exists or where it is.
   const manager = leadKeyOf(session);
-  if (manager === null) {
-    // Top-level already, so it is below nobody, the caller included: nothing to do.
-    return { ok: true, unchanged: true };
-  }
-  if (facts.sessionKey === facts.callerKey || !facts.isAbove(facts.callerKey, sessionKey)) {
+  if (!session || manager === null || facts.sessionKey === facts.callerKey || !facts.isAbove(facts.callerKey, sessionKey)) {
     // By key only: a label is the row's own, and the caller may not be shown it.
     return refuse("not_below", `${sessionKey} is not below you, so you cannot detach it.`);
+  }
+  if (facts.inTrash) {
+    return refuse("in_trash", `${sessionKey} is in the Trash: restore it first, or leave it there.`);
   }
   if (facts.closed) {
     return refuse("not_placeable", facts.closed);
   }
   if (facts.running.length > 0) {
     const what = facts.running.includes(sessionKey)
-      ? "it is running"
+      ? "it is running, or its result is still on its way to its manager"
       : `a session below it is running (${facts.running.join(", ")})`;
     return refuse(
       "running",
@@ -106,7 +109,6 @@ export function decideArcDetach(
   }
   return {
     ok: true,
-    unchanged: false,
     plan: {
       sessionKey,
       from: { manager, division: session.arcTeam ?? null, role: session.role ?? null },
@@ -114,9 +116,13 @@ export function decideArcDetach(
   };
 }
 
+/** What attaching reads of a row beyond a move's: whether it is the top of an arc the operator approved. */
+export type ArcAttachRow = ArcMoveRow & Pick<SessionEntry, "arcApprovedAt">;
+
 export type ArcAttachFacts = {
   callerKey: string;
-  caller: ArcMoveRow | undefined;
+  caller: ArcAttachRow | undefined;
+  session: ArcAttachRow | undefined;
   turnRefusal?: string;
   sessionKey: string;
   underKey: string;
@@ -136,11 +142,18 @@ export function decideArcAttachAuthority(facts: ArcAttachFacts): ArcPlaceRefusal
   if (refused) {
     return refused;
   }
-  if (!facts.undoOfOwnDetach && leadKeyOf(facts.caller) !== null) {
+  if (!facts.caller) {
+    return refuse("forbidden", "place is called from a session the store holds.");
+  }
+  const topOfApprovedArc = leadKeyOf(facts.caller) === null && typeof facts.caller.arcApprovedAt === "number";
+  if (!facts.undoOfOwnDetach && !topOfApprovedArc) {
     return refuse(
       "not_top_chat",
-      "Only the top chat attaches a top-level chat, since a top-level chat is below nobody. Ask the top chat.",
+      "Only the top chat of an arc the operator approved attaches a top-level chat, since a top-level chat is below nobody. Ask the top chat, or the operator (arc.move).",
     );
+  }
+  if (typeof facts.session?.arcApprovedAt === "number") {
+    return refuse("not_placeable", `${facts.sessionKey} is the top chat of an arc, and is not put under another.`);
   }
   if (facts.underKey !== facts.callerKey && !facts.isAbove(facts.callerKey, facts.underKey)) {
     return refuse(

@@ -6,6 +6,7 @@ import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import type { AgentChatRuntimeOptions } from "./target.js";
 import { followArcMove, resolveNamed, turnRefusalOf } from "./teammate-move.js";
 import {
+  eachItem,
   finishBatch,
   followArcDetach,
   MAX_PLACE_BATCH,
@@ -126,54 +127,52 @@ async function detachBatch(params: {
 }): Promise<void> {
   const isRunning = await runningCheck();
   // A session below another one in the batch comes with it, under it: detaching it too would split the branch.
-  // The topmost go first, and one comes with its ancestor only when that ancestor was detached.
-  const aboveOf = new Map<string, string>();
-  for (const sessionKey of params.keys) {
-    const above = params.keys.find(
-      (other) => other !== sessionKey && isSessionAncestor({ ancestorKey: other, sessionKey }),
-    );
-    if (above) {
-      aboveOf.set(sessionKey, above);
-    }
-  }
-  const ordered = [...params.keys.filter((key) => !aboveOf.has(key)), ...params.keys.filter((key) => aboveOf.has(key))];
+  // The highest go first (fewest batch members above them), and one comes with the nearest batch member above
+  // it that was detached; one whose batch ancestors were all refused is tried on its own.
+  const batchAbove = new Map(
+    params.keys.map((sessionKey) => [
+      sessionKey,
+      params.keys.filter((other) => other !== sessionKey && isSessionAncestor({ ancestorKey: other, sessionKey })),
+    ]),
+  );
+  const ordered = [...params.keys].sort((a, b) => (batchAbove.get(a)?.length ?? 0) - (batchAbove.get(b)?.length ?? 0));
   const placed = new Set<string>();
   for (const sessionKey of ordered) {
-    const above = params.keys.find(
-      (other) => placed.has(other) && isSessionAncestor({ ancestorKey: other, sessionKey }),
-    );
+    const above = batchAbove.get(sessionKey)?.find((other) => placed.has(other));
     if (above) {
+      placed.add(sessionKey);
       params.results.push({
         sessionKey,
         status: "comes_with",
-        error: `It stays under ${above}, which the batch detaches.`,
+        error: `It stays under its own lead, below ${above}, which the batch detaches.`,
       });
       continue;
     }
-    const detached = await runArcMoveSerially(() =>
-      detachArcSession({ callerKey: params.callerKey, sessionKey, isRunning, dryRun: params.dryRun }),
-    );
-    if (!detached.ok) {
-      params.results.push({ sessionKey, status: detached.status, error: detached.error });
-      continue;
-    }
-    if (detached.unchanged || !detached.done) {
-      params.results.push({ sessionKey, status: "already_top" });
-      continue;
-    }
-    const { plan, below } = detached.done;
-    placed.add(sessionKey);
-    params.results.push({
-      sessionKey,
-      status: params.dryRun ? "would_detach" : "detached",
-      below: below.length,
-      from: { manager: plan.from.manager, division: plan.from.division },
-      to: { manager: null, division: plan.from.division },
+    await eachItem(params.results, sessionKey, async () => {
+      const detached = await runArcMoveSerially(() =>
+        detachArcSession({ callerKey: params.callerKey, sessionKey, isRunning, dryRun: params.dryRun }),
+      );
+      if (!detached.ok) {
+        params.results.push({ sessionKey, status: detached.status, error: detached.error });
+        return;
+      }
+      const { plan, below } = detached.done;
+      placed.add(sessionKey);
+      if (!params.dryRun) {
+        // Recorded the moment it is written, so a later failure leaves it undoable.
+        params.entries.push(detachedEntry(sessionKey, plan.from));
+      }
+      params.results.push({
+        sessionKey,
+        status: params.dryRun ? "would_detach" : "detached",
+        below: below.length,
+        from: { manager: plan.from.manager, division: plan.from.division },
+        to: { manager: null, division: plan.from.division },
+      });
+      if (!params.dryRun) {
+        followArcDetach(sessionKey, `${params.idempotencyKey}:${sessionKey}`);
+      }
     });
-    if (!params.dryRun) {
-      params.entries.push(detachedEntry(sessionKey, plan.from));
-      followArcDetach(sessionKey, `${params.idempotencyKey}:${sessionKey}`);
-    }
   }
 }
 
@@ -189,36 +188,40 @@ async function attachBatch(params: {
   entries: ArcPlaceRecordEntry[];
 }): Promise<void> {
   for (const sessionKey of params.keys) {
-    const before = loadSessionEntry(sessionKey).entry;
-    const attached = await runArcMoveSerially(() =>
-      attachArcSession({
-        callerKey: params.callerKey,
+    await eachItem(params.results, sessionKey, async () => {
+      const before = loadSessionEntry(sessionKey).entry;
+      const attached = await runArcMoveSerially(() =>
+        attachArcSession({
+          callerKey: params.callerKey,
+          sessionKey,
+          underKey: params.underKey,
+          ...(params.arcDivision ? { arcDivision: params.arcDivision } : {}),
+          ...(params.role ? { role: params.role } : {}),
+          dryRun: params.dryRun,
+        }),
+      );
+      if (!attached.ok) {
+        params.results.push({ sessionKey, status: attached.status, error: attached.error });
+        return;
+      }
+      const { plan, below } = attached.done;
+      if (!params.dryRun) {
+        params.entries.push({
+          sessionKey,
+          from: { manager: null, division: before?.arcTeam ?? null, role: before?.role ?? null },
+          to: plan.to,
+        });
+      }
+      params.results.push({
         sessionKey,
-        underKey: params.underKey,
-        ...(params.arcDivision ? { arcDivision: params.arcDivision } : {}),
-        ...(params.role ? { role: params.role } : {}),
-        dryRun: params.dryRun,
-      }),
-    );
-    if (!attached.ok) {
-      params.results.push({ sessionKey, status: attached.status, error: attached.error });
-      continue;
-    }
-    const { plan, below } = attached.done;
-    params.results.push({
-      sessionKey,
-      status: params.dryRun ? "would_attach" : "attached",
-      below: below.length,
-      from: plan.from,
-      to: plan.to,
-    });
-    if (!params.dryRun) {
-      params.entries.push({
-        sessionKey,
-        from: { manager: null, division: before?.arcTeam ?? null, role: before?.role ?? null },
+        status: params.dryRun ? "would_attach" : "attached",
+        below: below.length,
+        from: plan.from,
         to: plan.to,
       });
-      await followArcMove(attached.done, `${params.idempotencyKey}:${sessionKey}`);
-    }
+      if (!params.dryRun) {
+        await followArcMove(attached.done, `${params.idempotencyKey}:${sessionKey}`);
+      }
+    });
   }
 }
