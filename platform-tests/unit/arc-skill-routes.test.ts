@@ -1043,7 +1043,7 @@ describe("arc skill routes", () => {
       );
       pins(
         "skill-data/arc-coding",
-        "A send reaches it between steps; to stop or redirect it mid-step, `oc_subagents` `steer` cuts the step off.",
+        "To stop or redirect it now, `oc_subagents` `steer` cuts its step off; a send may wait for the step to end.",
       );
       for (const skill of ["arc-recovery", "arc-coding", "arc-manager", "arc-common", "arc-harness"]) {
         expect(read(`skill-data/${skill}`), skill).not.toMatch(/never a steer|cuts that turn and is sent at once/);
