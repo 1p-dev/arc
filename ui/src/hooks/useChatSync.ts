@@ -64,6 +64,8 @@ import {
 } from "@/lib/chat-attachment-store";
 import { hydrateMediaPathBlocks, rebuildManifestRowContent } from "@/lib/chat-attachment-row";
 import { chatDebug } from "@/lib/chat-debug";
+import { closeStreamText, isLateFrameOfClosedMessage, type ClosedStreamText } from "@/lib/late-stream-frame";
+import { isOverlayDurable, isOverlayEmpty, type LiveOverlay } from "@/lib/overlay-durable";
 import {
   classifyPostEndActivity,
   STALE_POST_END_ACTIVITY_MS,
@@ -3119,6 +3121,9 @@ export function useChatSync(
   // The model's reasoning so far, from the runtime's `thinking` stream (sent
   // only when the session's reasoning level is "stream").
   const streamReasoningRef = useRef("");
+  // What the overlay held when it split at a delivered interruption, so a
+  // late frame of that closed message is not drawn again (T-50c00f0f7f3d).
+  const closedStreamTextRef = useRef<ClosedStreamText | null>(null);
   const liveToolFramesRef = useRef<Set<string>>(new Set());
   const lastEmittedRef = useRef({ text: "", toolCount: 0, toolsDone: 0, reasoningLen: 0 });
   const [streamingMessage, setStreamingMessage] = useState<RawChatMessage | null>(null);
@@ -3336,18 +3341,39 @@ export function useChatSync(
 
     const activeRunId = activeRunIdRef.current;
     const activeRunGeneration = streamGenRef.current;
+    // The transcript as this call knows it: what the page holds and what came in.
+    let knownRowsCache: RawChatMessage[] | undefined;
+    const knownRows = () => (knownRowsCache ??= [...serverMessagesRef.current, ...messages]);
+    // A send the page did not tag as a steer (a shared chat's session-input
+    // send, or one whose tag a retry cleared) can still land inside the running
+    // turn. It splits the overlay too, but only an overlay the transcript
+    // already shows in full, so nothing live is lost (T-50c00f0f7f3d).
+    let untaggedSplitAllowed: boolean | undefined;
+    const untaggedMayInterrupt = (pending: PendingSend) => {
+      if (!isRunningRef.current || activeRunId === (pending.serverAttemptId ?? pending.id)) return false;
+      if (untaggedSplitAllowed === undefined) {
+        const overlay: LiveOverlay = {
+          text: streamTextRef.current,
+          reasoning: streamReasoningRef.current,
+          tools: streamToolsRef.current,
+        };
+        untaggedSplitAllowed = !isOverlayEmpty(overlay) && isOverlayDurable(overlay, knownRows());
+      }
+      return untaggedSplitAllowed;
+    };
     const deliveredInterrupts = pendingSendsRef.current
       .filter((pending) =>
         isPendingSend(pending) &&
+        isAcknowledged(pending) &&
         (
           pending.steerTargetRunId
             ? pending.steerTargetRunId === activeRunId
-            : pending.steerTargetGeneration != null &&
-              activeRunId == null &&
-              isRunningRef.current &&
-              pending.steerTargetGeneration === activeRunGeneration
-        ) &&
-        isAcknowledged(pending),
+            : pending.steerTargetGeneration != null
+              ? activeRunId == null &&
+                isRunningRef.current &&
+                pending.steerTargetGeneration === activeRunGeneration
+              : untaggedMayInterrupt(pending)
+        ),
       )
       .map((pending) => pending.id);
     if (deliveredInterrupts.length > 0) {
@@ -3359,6 +3385,23 @@ export function useChatSync(
       if (animFrameRef.current) {
         cancelAnimationFrame(animFrameRef.current);
         animFrameRef.current = null;
+      }
+      // The closed message's last frame may still be held by the gateway's
+      // text coalescer; remember what it extends so it is not drawn again.
+      if (activeRunId) {
+        const interruptIds = new Set(pendingSendsRef.current.flatMap((pending) =>
+          isPendingSend(pending) && deliveredInterrupts.includes(pending.id)
+            ? [pending.serverAttemptId ?? pending.id]
+            : []));
+        const interruptionAt = knownRows().findIndex((row) => {
+          const clientId = durableEchoClientId(row);
+          return clientId != null && interruptIds.has(clientId);
+        });
+        closedStreamTextRef.current = closeStreamText(
+          activeRunId,
+          { text: streamTextRef.current, reasoning: streamReasoningRef.current },
+          interruptionAt < 0 ? knownRows() : knownRows().slice(0, interruptionAt),
+        );
       }
       resetStreamState();
       setStreamingMessage(null);
@@ -5398,6 +5441,23 @@ export function useChatSync(
         chatDebug.log("state", "event-ignored", { sessionKey, runId: p.runId },
           `Not tracking this run (active=${activeRunIdRef.current?.slice(-6) ?? "none"})`);
         return;
+      }
+
+      // A held frame of the message a delivered interruption closed is that
+      // message's, already in its durable row: drawn live, it repeated the
+      // finished reply below the interruption (T-50c00f0f7f3d).
+      const lateFrameLane = p.stream === "assistant" ? "text" : p.stream === "thinking" ? "reasoning" : null;
+      if (lateFrameLane && typeof p.data?.text === "string" && p.data.text) {
+        if (isLateFrameOfClosedMessage(
+          closedStreamTextRef.current,
+          { runId: p.runId, lane: lateFrameLane, value: p.data.text },
+        )) {
+          chatDebug.log("state", "late-frame-of-closed-message", { sessionKey, runId: p.runId },
+            `${p.stream} text(${p.data.text.length}) dropped after the split`);
+          return;
+        }
+        // A frame of a new message: the closed one has nothing more to send.
+        closedStreamTextRef.current = null;
       }
 
       if (p.stream === "assistant" && p.data?.text) {

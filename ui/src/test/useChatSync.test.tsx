@@ -4257,6 +4257,131 @@ describe("useChatSync", () => {
     }, { timeout: 2_000 });
   });
 
+  // T-dup-midturn (repro only): the reply's last text frame is held by the
+  // gateway's 150 ms text coalescer, which flushes ahead of agent frames but
+  // not ahead of session.message pushes. Pi drains a mid-turn message right
+  // at the end of a text-only reply, so the reply's durable row and the
+  // message's sequenced row can reach the browser before that held frame.
+  // The split at the delivered interruption clears the overlay; the late
+  // frame then rebuilds it with the ended reply's text, below the message.
+  it("does not redraw a finished reply below a mid-turn message from a late text frame (T-dup-midturn)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:dup-midturn-late-frame";
+    const reply = "Yes. Our plans and decisions are all in the arc repos now.";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "active-run", stream: "lifecycle", data: { phase: "start" } });
+      gateway.emit("agent", { sessionKey, runId: "active-run", stream: "assistant", data: { text: "Yes. Our plans", delta: "Yes. Our plans" } });
+    });
+    await act(async () => {
+      await result.current.sendMessage("can you collect any stuff");
+    });
+    const steerCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const idempotencyKey = (steerCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+
+    // The durable rows, 3 ms apart on mai (seq 10039, 10040), go out first.
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "reply",
+        messageSeq: 1,
+        message: { role: "assistant", content: [{ type: "text", text: reply }], __playerOne: { id: "reply", seq: 1 } },
+      });
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "interruption",
+        messageSeq: 2,
+        message: {
+          role: "user",
+          content: "can you collect any stuff",
+          __playerOne: { id: "interruption", seq: 2, clientMessageId: idempotencyKey },
+        },
+      });
+    });
+    expect(result.current.messages.map((m) => m.role)).toEqual(["assistant", "user"]);
+
+    // The coalescer's held frame for the ended reply arrives last.
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "active-run", stream: "assistant", data: { text: reply, delta: reply.slice("Yes. Our plans".length) } });
+    });
+    // The text animation redraws a late frame over several frames: give it time,
+    // and look for the reply's opening words, not its whole text.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    });
+    const lastUser = result.current.messages.map((m) => m.role).lastIndexOf("user");
+    const redrawn = result.current.messages.slice(lastUser + 1).filter((m) => JSON.stringify(m.content).includes("Yes. Our plans"));
+    expect(redrawn).toHaveLength(0);
+  });
+
+  // T-50c00f0f7f3d: a send the page did not tag as a steer (here a shared
+  // chat's, which goes through the session-input door mid-run) got no overlay
+  // split when its durable row landed, so the finished reply drew again below
+  // it whatever order the frames came in. This is the gateway's order once it
+  // flushes held text before session.message (#194): the whole reply's frame
+  // first, then its row, then the message's row.
+  const hostedMidTurn = async (overlayText: string, durableReply: string | null) => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:a2a:0123456789abcdef";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test", hostedChat: true }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "their-run", stream: "lifecycle", data: { phase: "start" } });
+      gateway.emit("agent", { sessionKey, runId: "their-run", stream: "assistant", data: { text: overlayText, delta: overlayText } });
+    });
+    await act(async () => {
+      await result.current.sendMessage("can you collect any stuff");
+    });
+    const append = gateway.request.mock.calls.find(([method]) => method === "chat.appendMessage");
+    const idempotencyKey = (append?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+    act(() => {
+      if (durableReply) {
+        gateway.emit("session.message", {
+          sessionKey,
+          messageId: "reply",
+          messageSeq: 1,
+          message: { role: "assistant", content: [{ type: "text", text: durableReply }], __playerOne: { id: "reply", seq: 1 } },
+        });
+      }
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "interruption",
+        messageSeq: 2,
+        message: {
+          role: "user",
+          content: "can you collect any stuff",
+          __playerOne: { id: "interruption", seq: 2, clientMessageId: idempotencyKey },
+        },
+      });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    const lastUser = result.current.messages.map((m) => m.role).lastIndexOf("user");
+    return result.current.messages.slice(lastUser + 1).map((m) => JSON.stringify(m.content));
+  };
+
+  it("does not redraw a finished reply below a mid-turn message the page did not tag as a steer (T-50c00f0f7f3d)", async () => {
+    const reply = "Yes. Our plans and decisions are all in the arc repos now.";
+    const below = await hostedMidTurn(reply, reply);
+    expect(below.filter((content) => content.includes("Yes. Our plans"))).toHaveLength(0);
+  });
+
+  it("keeps live text that is not durable yet when an untagged mid-turn message lands (T-50c00f0f7f3d)", async () => {
+    const below = await hostedMidTurn("Still checking the arc repos", null);
+    expect(below.filter((content) => content.includes("Still checking the arc repos"))).toHaveLength(1);
+  });
+
   it("keeps a completed live tool result when the durable call arrives first", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:durable-tool-call-before-result";
