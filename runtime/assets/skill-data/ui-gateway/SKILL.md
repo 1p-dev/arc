@@ -1,7 +1,7 @@
 ---
 name: ui-gateway
-description: "The Admin Runtime page (/admin/gateway): the connection and its live status, the component versions, Flush caches and Restart runtime, and the Advanced and Development switches with Prompt capture. Load when the operator asks about restarting, versions, advanced mode or clearing caches."
-tags: [runtime, gateway, restart, versions, version, advanced, development, toggles, switches, prompt-capture, flush, caches, connection, session-key, language, status, read-only, dev, observe, restart-the-runtime, installation]
+description: "The Admin Runtime page (/admin/gateway): the connection and its live status, the component versions, Flush caches and Restart runtime, the turn limit and its off switch, and the Advanced and Development switches with Prompt capture. Load when the operator asks about restarting, versions, the turn limit, advanced mode or clearing caches."
+tags: [runtime, gateway, restart, versions, version, advanced, development, toggles, switches, prompt-capture, flush, caches, connection, session-key, language, status, read-only, dev, observe, restart-the-runtime, installation, turns, turn-limit, concurrency]
 parent: ui-admin
 metadata:
   player-one:
@@ -11,11 +11,12 @@ disable-model-invocation: true
 
 # Admin → Runtime (/admin/gateway)
 
-What is running and what you can do to it. In the sidebar: Admin → Installation → Runtime. Four sections, top to bottom: **Connection**, **Versions**, **Restart and caches**, then **Advanced**.
+What is running and what you can do to it. In the sidebar: Admin → Installation → Runtime. Five sections, top to bottom: **Connection**, **Versions**, **Restart and caches**, **Turns**, then **Advanced**.
 
 ## You can act on these
 
 - **Flush caches** (under Restart and caches) -- the `oc_flush_model_caches` tool clears the model and provider caches (sign-in, catalogue, pricing) with no restart; the runtime re-reads on the next request. Reach for it when models or providers look stale or wrong after a sign-in or a plan change. The `heal-models-providers` skill has the wider picture. The button on the page does the same and says **Flushed** for a moment.
+- **Turns** -- **Turn limit** is a number box with **Save**: the most turns running at once, of every kind (`agents.defaults.maxConcurrentTurns`), 2 of them kept for the operator's messages. Set at first start from the memory the runtime may use and its cores, then kept as set. **One turn limit** is a switch, on by default; off sets `agents.defaults.turnLimitMode` to `"lanes"`, the older per-lane limits, and the operator's messages no longer go first. Both apply at once with no restart. You change them with `config.patch` on those keys; `heal-troubleshooting` says when to raise or lower the limit, and how full it is shows on Resources under Queues (`ui-system`).
 
 ## Informational -- the operator drives these
 
@@ -29,4 +30,4 @@ What is running and what you can do to it. In the sidebar: Admin → Installatio
 - The `heal-models-providers` skill -- stale model lists, provider failures, when flushing actually helps.
 - The `ui-site` skill -- the instance's name, logo and app icon, which are on Admin → Branding.
 
-Coverage is partial: the cache flush is a real tool call; the restart, the switches and the versions are the operator's to press and read.
+Coverage is partial: the cache flush and the two Turns settings are real tool calls; the restart, the switches and the versions are the operator's to press and read.

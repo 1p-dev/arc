@@ -10,6 +10,9 @@ import {
   methodRows,
   queueRows,
   reportedWindow,
+  turnsBusy,
+  turnsLine,
+  turnsModeLabel,
   type QueuesStaleReason,
   type SystemQueuesStatus,
 } from "@/monitors/system-queues";
@@ -23,8 +26,8 @@ import {
 } from "./queue-columns";
 
 /**
- * The body of the Resources page's Queues section: the runtime's central
- * queues, the websocket's busiest methods and broadcasts, the busy command
+ * The body of the Resources page's Queues section: turns against the one turn
+ * limit (newer runtimes), the runtime's central queues, the websocket's busiest methods and broadcasts, the busy command
  * lanes and the latest event-loop blocks, from `system.queues.status`.
  * Read-only. The page draws the section and its header and owns the poll
  * (`useSystemQueues`); this draws whatever reading it is given.
@@ -63,7 +66,8 @@ export function QueuesCard({
 
   const staleText = stale ? staleCaption(stale, receivedAtMs ?? status.nowMs) : null;
 
-  if (queues.length + methods.length + events.length + lanes.length + blocks.length === 0) {
+  const turns = status.turns;
+  if (!turnsBusy(turns) && queues.length + methods.length + events.length + lanes.length + blocks.length === 0) {
     return (
       <div data-queues-card className={className}>
         <EmptyState
@@ -94,6 +98,14 @@ export function QueuesCard({
 
   return (
     <div data-queues-card className={cn("space-y-8", className)}>
+      {turns ? (
+        <SubSection title="Turns" actions={<Caption>mode: {turnsModeLabel(turns)}</Caption>}>
+          <p data-queues-turns className="border-t border-border py-2 text-sm tabular-nums text-foreground">
+            {turnsLine(turns)}
+          </p>
+        </SubSection>
+      ) : null}
+
       <SubSection title="Queues" actions={notCurrent ?? <Caption>{windowCaption}</Caption>}>
         {queues.length > 0 ? (
           <MetricsTable

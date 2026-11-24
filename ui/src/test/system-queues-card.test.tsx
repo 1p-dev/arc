@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   QueueWindow,
   SystemQueuesStatus,
+  TurnsStatus,
   WindowSummary,
   WsMethodWindow,
 } from "@/monitors/system-queues";
@@ -287,5 +288,73 @@ describe("QueuesCard when the reading is stale", () => {
     // The same tables, in place.
     expect(screen.getByRole("table", { name: "Queues, last minute" })).toBe(queuesTable);
     expect(rowNames("Queues, last minute")).toEqual(["lane:session", "session-input"]);
+  });
+});
+
+describe("QueuesCard turns against the one turn limit", () => {
+  function turns(overrides: Partial<TurnsStatus> = {}): TurnsStatus {
+    return {
+      mode: "global",
+      limit: 16,
+      reservedOperator: 2,
+      reservedInteractive: 0,
+      executing: { total: 12, interactive: 4, background: 8 },
+      waiting: { total: 3, operator: 1, interactive: 1, background: 1 },
+      full: 0.75,
+      holds: [],
+      ...overrides,
+    };
+  }
+
+  function idle(t: TurnsStatus | undefined): SystemQueuesStatus {
+    return {
+      nowMs: NOW,
+      windowMs: 60_000,
+      current: { startedAtMs: NOW - 10_000, queues: [], ws: { methods: [], events: [], connections: [], connectionCount: 0 } },
+      last: null,
+      lanes: [],
+      blocks: [],
+      turns: t,
+    };
+  }
+
+  it("says running against the limit, waiting, the operator's waiting and the mode", () => {
+    render(<QueuesCard status={status({ "lane:session": 1 })} error={null} />);
+    expect(document.querySelector("[data-queues-turns]")).toBeNull();
+
+    const reading = status({ "lane:session": 1 });
+    reading.turns = turns();
+    render(<QueuesCard status={reading} error={null} />);
+    expect(document.querySelector("[data-queues-turns]")?.textContent).toBe("Turns: 12/16, 3 waiting (1 operator)");
+    expect(screen.getByText("mode: one limit")).toBeTruthy();
+  });
+
+  it("drops the operator bracket when none waits, and says lanes with no limit", () => {
+    render(
+      <QueuesCard
+        status={idle(turns({ mode: "lanes", limit: null, full: null, waiting: { total: 2, operator: 0, interactive: 0, background: 2 } }))}
+        error={null}
+      />,
+    );
+    expect(document.querySelector("[data-queues-turns]")?.textContent).toBe("Turns: 12 running, 2 waiting");
+    expect(screen.getByText("mode: lanes")).toBeTruthy();
+  });
+
+  it("is not the empty state while turns run, and is when nothing runs or waits", () => {
+    const { rerender } = render(<QueuesCard status={idle(turns())} error={null} />);
+    expect(screen.queryByText("Nothing is queued")).toBeNull();
+    rerender(
+      <QueuesCard
+        status={idle(
+          turns({
+            executing: { total: 0, interactive: 0, background: 0 },
+            waiting: { total: 0, operator: 0, interactive: 0, background: 0 },
+            full: 0,
+          }),
+        )}
+        error={null}
+      />,
+    );
+    expect(screen.getByText("Nothing is queued")).toBeTruthy();
   });
 });

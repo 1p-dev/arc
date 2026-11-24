@@ -11,14 +11,16 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { RuntimeActionsSection } from "./runtime/RuntimeActionsSection";
 import { RuntimeAdvancedSection } from "./runtime/RuntimeAdvancedSection";
 import { RuntimeConnectionSection } from "./runtime/RuntimeConnectionSection";
+import { RuntimeTurnsSection } from "./runtime/RuntimeTurnsSection";
 import { RuntimeVersionsSection, type VersionsState } from "./runtime/RuntimeVersionsSection";
 import { UI_VERSION } from "./runtime/ui-version";
 
 /**
- * Admin › Installation › Runtime (`/admin/gateway`): the runtime this browser is connected to. Four sections:
+ * Admin › Installation › Runtime (`/admin/gateway`): the runtime this browser is connected to. Five sections:
  * Connection (live status, the two addresses, the session key and language kept in this browser), Versions (each
- * part and the build), Restart and caches (Flush caches, the app's one Restart runtime), and Advanced (the Advanced
- * and Development switches, and Prompt capture while Advanced is on). It was a branch of `pages/Settings.tsx` until
+ * part and the build), Restart and caches (Flush caches, the app's one Restart runtime), Turns (the one turn limit and
+ * its off switch, written through `config.patch`), and Advanced (the Advanced and Development switches, and Prompt
+ * capture while Advanced is on). It was a branch of `pages/Settings.tsx` until
  * 2026-11-15; every control does what it did there.
  */
 const RUNTIME_DESCRIPTION =
@@ -30,14 +32,16 @@ const RUNTIME_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "Flush caches is a real tool call (oc_flush_model_caches); the restart, the Advanced and Development switches and the versions are the operator's to press and read.",
+      "Flush caches is a real tool call (oc_flush_model_caches); Turn limit and One turn limit are config.patch of agents.defaults.maxConcurrentTurns and agents.defaults.turnLimitMode; the restart, the Advanced and Development switches and the versions are the operator's to press and read.",
   },
   summary:
     "Admin → Runtime: the runtime this browser is connected to. Connection shows the live status (connected to which " +
     "host and version, with the agent count, or reconnecting, waiting for device approval, failed), the Installation " +
     "and Runtime addresses, and the Session key and Language boxes, kept in this browser. Versions lists Runtime, UI, " +
     "Fold, Voice and Search with the build commit and time. Restart and caches has Flush caches (clears the model and " +
-    "provider caches with no restart) and Restart runtime (a light restart that asks first). Advanced has the " +
+    "provider caches with no restart) and Restart runtime (a light restart that asks first). Turns has Turn limit " +
+    "(the most turns running at once, of every kind, saved with Save) and the One turn limit switch (off goes back " +
+    "to the older per-lane limits). Advanced has the " +
     "Advanced and Development switches, kept in this browser, and Prompt capture while Advanced is on.",
   skills: ["ui-gateway"],
   panel: { autoOpen: true, title: "Runtime", placeholder: "Ask about the runtime…" },
@@ -104,6 +108,7 @@ export default function AdminRuntime() {
           onRetry={() => void readVersions()}
         />
         <RuntimeActionsSection />
+        <RuntimeTurnsSection />
         <RuntimeAdvancedSection />
       </div>
     </PageShell>
