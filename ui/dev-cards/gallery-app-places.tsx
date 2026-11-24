@@ -55,7 +55,8 @@ const themeParam = params.get("theme");
 if (themeParam === "light" || themeParam === "dark") window.localStorage.setItem(THEME_KEY, themeParam);
 // `?place=window` straight from the gallery's own address: the window's route, as a pop-out opens it.
 if (params.get("place") === "window") {
-  window.history.replaceState(null, "", arcAppWindowHref(APP_NAME, new URLSearchParams({ chat: params.get("chat") || ROOT_CHAT }).toString()));
+  const chat = params.get("chat") || ROOT_CHAT;
+  window.history.replaceState(null, "", arcAppWindowHref(APP_NAME, new URLSearchParams({ chat }).toString(), chat));
 }
 const isWindow = window.location.pathname.startsWith("/apps/window/");
 
@@ -103,7 +104,12 @@ const CATALOGUE = new Map(
     chatRow("agent:main:garden-beds", "Raised beds", { projectId: "project-garden" }),
   ].map((row) => [row.sessionKey, row]),
 );
-const JOBS = new Map([["job-weekly-report", { id: "job-weekly-report", name: "Weekly report" }]]);
+/** `job.get` finds both; the default project's links hold only the first (a job's project is a link, not a field). */
+const JOBS = new Map([
+  ["job-weekly-report", { id: "job-weekly-report", name: "Weekly report" }],
+  ["job-garden", { id: "job-garden", name: "Plant the beds" }],
+]);
+const DEFAULT_PROJECT_JOB_LINKS = [{ projectId: DEFAULT_PROJECT_ID, entityType: "job", entityId: "job-weekly-report" }];
 const MANIFEST = { name: APP_NAME, title: "Live arc", description: "An arc as it runs.", places: ["page", "panel", "window"], version: "2.0.0" };
 
 const hex32 = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -128,6 +134,8 @@ async function appAnswer(method: string, p: Record<string, unknown>): Promise<Re
     case "session_index.get":
       await sleep(CHECK_DELAY_MS);
       return res(method, { session: CATALOGUE.get(String(p.sessionKey)) ?? null });
+    case "project.links.list":
+      return res(method, { links: p.projectId === DEFAULT_PROJECT_ID && p.entityType === "job" ? DEFAULT_PROJECT_JOB_LINKS : [] });
     case "job.get": {
       const job = JOBS.get(String(p.jobId));
       return job ? res(method, { job }) : refused(method, "NOT_FOUND", "No such job.");

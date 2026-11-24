@@ -70,9 +70,15 @@ function openWindow(href: string) {
   );
 }
 
+/** A chat of its own for each test: the page's catalogue cache keeps a row for a few seconds, per key. */
+let counter = 0;
+let HOST = "";
+
 beforeEach(() => {
+  counter += 1;
+  HOST = `agent:main:host-${counter}`;
   gw.fail = false;
-  gw.rows = { "agent:main:main": { projectId: A }, "agent:main:other": { projectId: "proj-b" } };
+  gw.rows = { [HOST]: { projectId: A }, "agent:main:other": { projectId: "proj-b" } };
   gw.request.mockReset();
   gw.request.mockImplementation(async (method: string, params: { sessionKey?: string }) => {
     if (method === "apps.get") return res({ ok: true, app: { ok: true, manifest: { title: "Live arc", description: "", places: ["window"] } } });
@@ -92,7 +98,7 @@ afterEach(() => {
 describe("the window a tab pops out to", () => {
   it("is minted for the project of the chat the tab sat beside, not the project of the chat the app's view names", async () => {
     // The app, in a tab of project A, said it shows another project's chat; the host's own chat rides outside the view.
-    const href = arcAppWindowHref("arc-live", "chat=agent:main:other&tab=organization", "agent:main:main");
+    const href = arcAppWindowHref("arc-live", "chat=agent:main:other&tab=organization", HOST);
     expect(href).not.toBeNull();
     openWindow(href!);
     await screen.findByTestId("app-frame");
@@ -102,14 +108,14 @@ describe("the window a tab pops out to", () => {
   });
 
   it("mints for A when the app's view names a chat that has no row, and never for the Default Project", async () => {
-    openWindow(arcAppWindowHref("arc-live", "chat=agent:x:nope", "agent:main:main")!);
+    openWindow(arcAppWindowHref("arc-live", "chat=agent:x:nope", HOST)!);
     await screen.findByTestId("app-frame");
     expect(mints()).toEqual([{ source: "arc", name: "arc-live", projectId: A }]);
   });
 
   it("mints nothing when the host's chat has no row to read, and says so", async () => {
     gw.rows = {};
-    openWindow(arcAppWindowHref("arc-live", "chat=agent:main:main", "agent:main:main")!);
+    openWindow(arcAppWindowHref("arc-live", "chat=agent:main:main", HOST)!);
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     await settle();
     expect(mints()).toEqual([]);
@@ -118,7 +124,7 @@ describe("the window a tab pops out to", () => {
 
   it("mints nothing when the read of the host's chat fails", async () => {
     gw.fail = true;
-    openWindow(arcAppWindowHref("arc-live", "", "agent:main:main")!);
+    openWindow(arcAppWindowHref("arc-live", "", HOST)!);
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     await settle();
     expect(mints()).toEqual([]);

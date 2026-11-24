@@ -232,9 +232,19 @@ const navigations = (page) => hook(page, "navigations.slice()");
 const callsSince = (page, from) => page.evaluate((n) => window.__appPlaces.calls.slice(n), from);
 const callCount = (page) => hook(page, "calls.length");
 const pathFor = (page, kind, ref) => page.evaluate(([k, r]) => window.__appPlaces.pathFor(k, r), [kind, ref]);
-/** What the app asks through the real SDK, over its real port. */
-const appOpen = (frame, kind, ref, options = null) =>
-  frame.evaluate(([k, r, o]) => window.PlayerOne.connect().then((gw) => void gw.open(k, r, o ?? undefined)), [kind, ref, options]);
+/**
+ * The person's hand on the page: a real key press (user activation, which the page demands of every ask), and a second
+ * since the last ask, since the page takes one a second.
+ */
+async function aHand(page) {
+  await sleep(1100);
+  await page.keyboard.press("Shift");
+}
+/** What the app asks through the real SDK, over its real port, with the person's hand on the page. */
+const appOpen = async (frame, kind, ref, options = null) => {
+  await aHand(frame.page());
+  return frame.evaluate(([k, r, o]) => window.PlayerOne.connect().then((gw) => void gw.open(k, r, o ?? undefined)), [kind, ref, options]);
+};
 
 async function expectOpened(page, before, expected) {
   await page.waitForFunction((n) => window.__appPlaces.navigations.length > n, before, { timeout: 5000 }).catch(() => undefined);
@@ -393,6 +403,33 @@ for (const theme of ["light", "dark"]) {
   await context.close();
 }
 
+// (c2) The pop-out's project is the tab's, however the app words its view (review of #195, P1).
+{
+  const { context } = await openContext("popout-project");
+  const page = await context.newPage();
+  await kase("popout project: an app that names another project's chat in its view still pops out into the tab's project", async () => {
+    await goto(page, PANEL_URL("light"));
+    const { frame } = await appFrame(page, "panel");
+    await frame.evaluate(() => window.PlayerOne.connect().then((gw) => gw.setView("chat=agent:main:garden-beds&tab=organization")));
+    await page.waitForFunction(() => window.__appPlaces.views.some((v) => String(v.query).includes("garden-beds")), null, { timeout: 5000 });
+    const tabMints = (await callsSince(page, 0)).filter((c) => c.method === "apps.session.mint");
+    const [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(POP_OUT)]);
+    await popup.waitForLoadState("load");
+    const at = new URL(popup.url());
+    check(at.searchParams.get("Chat") === ROOT, `the window's host chat is ${at.searchParams.get("Chat")}, not ${ROOT}`);
+    check(at.searchParams.get("chat") === "agent:main:garden-beds", `the app's own view was not kept: ${at.search}`);
+    await appFrame(popup, "window", "organization");
+    const calls = await callsSince(popup, 0);
+    const mints = calls.filter((c) => c.method === "apps.session.mint");
+    check(tabMints.length === 1 && mints.length === 1 && mints[0].params.projectId === tabMints[0].params.projectId, `the window minted ${JSON.stringify(mints.map((c) => c.params))}, the tab ${JSON.stringify(tabMints.map((c) => c.params))}`);
+    const read = calls.filter((c) => c.method === "session_index.get").map((c) => c.params.sessionKey);
+    check(read.length > 0 && read.every((key) => key === ROOT), `the window read the project from ${JSON.stringify(read)}, not from the host's chat only`);
+    await shot(popup, "popout-project-window");
+    return `window minted for ${mints[0].params.projectId}, read ${read[0]}`;
+  });
+  await context.close();
+}
+
 // (d) The four opens, and every refusal, from the tab.
 {
   const { context } = await openContext("opens");
@@ -408,7 +445,7 @@ for (const theme of ["light", "dark"]) {
       return went;
     });
 
-  await opened("chat: the app's own Open the chat button", () => frame.click(".ni .btn"), [await pathFor(page, "chat", "agent:main:ui"), await pathFor(page, "chat", "agent:main:orch")]);
+  await opened("chat: the app's own Open the chat button", async () => (await aHand(page), frame.click(".ni .btn")), [await pathFor(page, "chat", "agent:main:ui"), await pathFor(page, "chat", "agent:main:orch")]);
   const draft = "Yes, start the first real test task now.";
   await opened("chat-draft: a chat with its composer prefilled, not sent", () => appOpen(frame, "chat", "agent:main:designer", { draft }), await pathFor(page, "chat", "agent:main:designer"));
   await kase("open chat-draft: the draft is in the chat's composer, and only there", async () => {
@@ -428,7 +465,7 @@ for (const theme of ["light", "dark"]) {
       const from = await callCount(page);
       await run();
       await expectRefused(page, frame, before);
-      const calls = (await callsSince(page, from)).filter((c) => ["session_index.get", "agents.list", "job.get"].includes(c.method));
+      const calls = (await callsSince(page, from)).filter((c) => ["session_index.get", "agents.list", "job.get", "project.links.list"].includes(c.method));
       if (asked) check(calls.some((c) => c.method === asked.method && (!asked.key || Object.values(c.params).includes(asked.key))), `the page's own connection was not asked ${asked.method}`);
       else check(calls.length === 0, `the page checked ${calls.map((c) => c.method).join(", ")} for an ask it should have read as nothing`);
       return asked ? `${asked.method} said no` : "never checked";
@@ -441,12 +478,24 @@ for (const theme of ["light", "dark"]) {
   await refusal("another project's chat", () => appOpen(frame, "chat", "agent:main:garden-beds"), { method: "session_index.get", key: "agent:main:garden-beds" });
   await refusal("an agent not on the list", () => appOpen(frame, "agent", "nobody"), { method: "agents.list" });
   await refusal("a job job.get does not find", () => appOpen(frame, "job", "job-missing"), { method: "job.get", key: "job-missing" });
+  await refusal("a job another project holds, though job.get finds it", () => appOpen(frame, "job", "job-garden"), { method: "project.links.list", key: "job" });
+  await kase("refuse an ask with no hand on the page: activation lapses, and then nothing is checked or opened", async () => {
+    // The driver's own evaluate may count as a gesture, so the ask is sent from a timer, after activation has lapsed.
+    const before = (await navigations(page)).length;
+    const from = await callCount(page);
+    await frame.evaluate(() => window.PlayerOne.connect().then((gw) => void setTimeout(() => gw.open("chat", "agent:main:ui"), 6500)));
+    await sleep(8000);
+    check((await navigations(page)).length === before, "an ask with no user activation moved the main pane");
+    check((await callsSince(page, from)).length === 0, "an ask with no user activation was checked");
+    return "no activation: not even checked";
+  });
   await shot(page, "refusals");
 
   await kase("refuse a flood of opens: one at a time, the rest dropped, not queued", async () => {
     const flood = ["agent:main:arc", "agent:main:memory", "agent:main:ui", "agent:main:orch", "agent:main:platform", "agent:main:designer"];
     const before = (await navigations(page)).length;
     const from = await callCount(page);
+    await aHand(page);
     await frame.evaluate((keys) => window.PlayerOne.connect().then((gw) => keys.forEach((key) => gw.open("chat", key))), flood);
     await sleep(2000);
     const navs = (await navigations(page)).slice(before);
