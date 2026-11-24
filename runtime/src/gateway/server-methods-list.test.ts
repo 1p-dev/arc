@@ -149,6 +149,7 @@ const ADVERTISED = [
   "cooldowns.list",
   "cron.add",
   "cron.attempt",
+  "cron.callbacks",
   "cron.list",
   "cron.remove",
   "cron.resetAttempts",
