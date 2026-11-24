@@ -13,11 +13,10 @@
 
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { peekProviderUsageSnapshots } from "../../infra/provider-usage.load.js";
-import type { UsageWindow } from "../../infra/provider-usage.types.js";
 import { readProviderPlacementProfileWithPlugin } from "../../plugins/provider-runtime.js";
 import { readStoredAccounts } from "./accounts.js";
 import { resolveAuthProfileOrder } from "./order.js";
+import { heldReadingOf, type PlacementReading, requestUsageRead } from "./placement-reading.js";
 import { type RecentPlacements, sessionPlacements } from "./placement-recent.js";
 import {
   DEFAULT_PLACEMENT_PROFILE,
@@ -27,24 +26,19 @@ import {
   type PlacementStrategy,
 } from "./placer.js";
 import type { AuthProfileStore } from "./types.js";
-import { isProfileInCooldown } from "./usage.js";
+import { isProfileInCooldown, isProfileInUsageCooldown } from "./usage.js";
 
 export type SessionPlacementDeps = {
-  /** The account's latest usage windows, read from what is held; undefined when it has not been read. */
-  usageOf: (profileId: string, now: number) => readonly UsageWindow[] | undefined;
+  /** The account's held usage reading (`placement-reading.ts`); undefined when it has never been read. */
+  usageOf: (profileId: string, now: number) => PlacementReading | undefined;
   /** What the account's provider says its plan is worth; undefined for the placer's default. */
   profileOf: (params: { provider: string; profileId: string; store: AuthProfileStore }) => PlacementProfile | undefined;
   recent: RecentPlacements;
+  /** Asks, in the background and never forced, for a read of the provider's accounts. */
+  requestRead: (provider: string) => void;
 };
 
-function heldUsageOf(profileId: string, now: number): readonly UsageWindow[] | undefined {
-  const snapshot = peekProviderUsageSnapshots(now).find((s) => s.profileId === profileId);
-  if (!snapshot || snapshot.windows.length === 0) {
-    return undefined;
-  }
-  // A window that has reset since it was read is empty now, whatever it read then.
-  return snapshot.windows.map((w) => (w.resetAt !== undefined && w.resetAt <= now ? { ...w, usedPercent: 0 } : w));
-}
+export { readingOf } from "./placement-reading.js";
 
 function pluginProfileOf(params: {
   provider: string;
@@ -68,9 +62,10 @@ function pluginProfileOf(params: {
 
 function liveDeps(cfg?: PlayerOneConfig): SessionPlacementDeps {
   return {
-    usageOf: heldUsageOf,
+    usageOf: heldReadingOf,
     profileOf: (params) => pluginProfileOf({ ...params, cfg }),
     recent: sessionPlacements,
+    requestRead: (provider) => requestUsageRead(provider, cfg),
   };
 }
 
@@ -115,15 +110,23 @@ export function placeSessionAccount(params: {
   if (available.length === 0) {
     return order[0];
   }
+  const candidates = available.map((profileId) => {
+    const reading = deps.usageOf(profileId, now);
+    return {
+      profileId,
+      profile: deps.profileOf({ provider, profileId, store }) ?? DEFAULT_PLACEMENT_PROFILE,
+      ...(reading ? { windows: reading.windows, fresh: reading.fresh } : {}),
+      recentPlacements: deps.recent.count(profileId, now),
+    };
+  });
+  // An account the placer cannot read is weighed as full (placer.ts); ask for a reading so the next placement has one.
+  if (candidates.some((c) => c.windows === undefined || c.fresh === false)) {
+    deps.requestRead(provider);
+  }
   const reserved = cfg?.auth?.placement?.reserve?.trim();
   const { profileId } = placeAccount({
     strategy: resolvePlacementStrategy(cfg),
-    candidates: available.map((profileId) => ({
-      profileId,
-      profile: deps.profileOf({ provider, profileId, store }) ?? DEFAULT_PLACEMENT_PROFILE,
-      windows: deps.usageOf(profileId, now),
-      recentPlacements: deps.recent.count(profileId, now),
-    })),
+    candidates,
     ...(reserved ? { reserve: { profileId: reserved, mayUse: params.mayUseReserved === true } } : {}),
   });
   if (profileId) {
@@ -182,7 +185,8 @@ export function placedAccountMovedAtLimit(params: {
   if (params.startedOnSource !== "auto" || !startedOn || !servedOn || startedOn === servedOn) {
     return undefined;
   }
-  if (!isProfileInCooldown(store, startedOn, params.now)) {
+  // A real usage cooldown only: a short throttle or a transient error moves nothing for good.
+  if (!isProfileInUsageCooldown(store, startedOn, params.now)) {
     return undefined;
   }
   const provider = store.profiles[startedOn]?.provider;

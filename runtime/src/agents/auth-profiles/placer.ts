@@ -48,8 +48,10 @@ export const RECENT_PLACEMENT_PERCENT = 5;
 export type PlacementCandidate = {
   profileId: string;
   profile: PlacementProfile;
-  /** The latest usage snapshot's windows; undefined when the account has not been read. */
+  /** The account's last good usage windows; undefined when it has never been read. */
   windows?: readonly UsageWindow[];
+  /** The windows are a current reading. False when they are stale (their age, a stale flag, a failed refresh). Default true. */
+  fresh?: boolean;
   /** Sessions placed on the account lately (`placement-recent.ts`). */
   recentPlacements: number;
 };
@@ -68,9 +70,8 @@ export type Placement = {
   allPastStop: boolean;
 };
 
-function countedWindows(candidate: PlacementCandidate): UsageWindow[] {
-  const windows = candidate.windows ?? [];
-  const labels = candidate.profile.windows;
+function countedWindows(profile: PlacementProfile, windows: readonly UsageWindow[]): UsageWindow[] {
+  const labels = profile.windows;
   if (labels.length === 0) {
     const primary = windows.find((w) => w.accountWide !== false);
     return primary ? [primary] : [];
@@ -78,37 +79,62 @@ function countedWindows(candidate: PlacementCandidate): UsageWindow[] {
   return labels.flatMap((label) => windows.filter((w) => w.label === label));
 }
 
-function isPastStop(candidate: PlacementCandidate): boolean {
-  return countedWindows(candidate).some((w) => w.usedPercent >= candidate.profile.stopNewAt);
+function isKnown(candidate: PlacementCandidate): boolean {
+  return candidate.windows !== undefined && candidate.fresh !== false;
+}
+
+function primaryOf(candidate: PlacementCandidate): number | undefined {
+  return countedWindows(candidate.profile, candidate.windows ?? [])[0]?.usedPercent;
+}
+
+/**
+ * A candidate as the placer weighs it. An account with no usable reading (never read, or stale) must never look
+ * emptiest (Otto's ruling on #198): its primary window is taken as at least as full as the fullest freshly read
+ * account's, or its own last good reading if that is higher, and its stop point applies to that figure. With nothing
+ * read at all it is taken at its last good reading, or empty, and the order and the placement count spread them.
+ */
+type Weighed = { candidate: PlacementCandidate; index: number; known: boolean; windows: UsageWindow[] };
+
+function weigh(candidates: readonly PlacementCandidate[]): Weighed[] {
+  const freshPrimaries = candidates.filter(isKnown).map((c) => primaryOf(c) ?? 0);
+  const fullestFresh = freshPrimaries.length > 0 ? Math.max(...freshPrimaries) : 0;
+  return candidates.map((candidate, index) => {
+    const counted = countedWindows(candidate.profile, candidate.windows ?? []);
+    if (isKnown(candidate)) {
+      return { candidate, index, known: true, windows: counted };
+    }
+    const [primary, ...rest] = counted;
+    const assumed = Math.max(primary?.usedPercent ?? 0, fullestFresh);
+    const label = primary?.label ?? candidate.profile.windows[0] ?? "primary";
+    return { candidate, index, known: false, windows: [{ label, usedPercent: assumed }, ...rest] };
+  });
+}
+
+function isPastStop(weighed: Weighed): boolean {
+  return weighed.windows.some((w) => w.usedPercent >= weighed.candidate.profile.stopNewAt);
 }
 
 /** Lower is more room: the primary window's use plus the recent placements, over the plan's weight. */
-function score(candidate: PlacementCandidate): number {
-  const primary = countedWindows(candidate)[0]?.usedPercent ?? 0;
-  const weight = candidate.profile.weight > 0 ? candidate.profile.weight : DEFAULT_PLACEMENT_PROFILE.weight;
-  return (primary + RECENT_PLACEMENT_PERCENT * candidate.recentPlacements) / weight;
+function score(weighed: Weighed): number {
+  const { profile, recentPlacements } = weighed.candidate;
+  const weight = profile.weight > 0 ? profile.weight : DEFAULT_PLACEMENT_PROFILE.weight;
+  return ((weighed.windows[0]?.usedPercent ?? 0) + RECENT_PLACEMENT_PERCENT * recentPlacements) / weight;
 }
 
-function mostRoom(candidates: readonly PlacementCandidate[]): string | undefined {
-  let best: PlacementCandidate | undefined;
-  let bestScore = Number.POSITIVE_INFINITY;
-  for (const candidate of candidates) {
-    const value = score(candidate);
-    // Strictly lower only, so the earlier account in the operator's order keeps a tie.
-    if (value < bestScore) {
-      best = candidate;
-      bestScore = value;
-    }
-  }
-  return best?.profileId;
+/** The most room; at an equal score a freshly read account beats one that is not, then the operator's order decides. */
+function mostRoom(weighed: readonly Weighed[]): string | undefined {
+  return weighed.toSorted(
+    (a, b) => score(a) - score(b) || Number(b.known) - Number(a.known) || a.index - b.index,
+  )[0]?.candidate.profileId;
 }
 
 function spread(candidates: readonly PlacementCandidate[]): Placement {
-  const open = candidates.filter((c) => !isPastStop(c));
+  const weighed = weigh(candidates);
+  const open = weighed.filter((w) => !isPastStop(w));
   if (open.length > 0) {
     return { profileId: mostRoom(open), allPastStop: false };
   }
-  return { profileId: mostRoom(candidates), allPastStop: candidates.length > 0 };
+  return { profileId: mostRoom(weighed), allPastStop: weighed.length > 0 };
 }
 
 export function placeAccount(params: PlaceAccountParams): Placement {
@@ -122,7 +148,9 @@ export function placeAccount(params: PlaceAccountParams): Placement {
   const reserve = strategy === "reserve" ? params.reserve : undefined;
   if (reserve && !reserve.mayUse) {
     const others = candidates.filter((c) => c.profileId !== reserve.profileId);
-    if (others.some((c) => !isPastStop(c))) {
+    // Weighed among all candidates, so the fullest fresh reading is the same one the reserved account counts in.
+    const othersOpen = weigh(candidates).some((w) => w.candidate.profileId !== reserve.profileId && !isPastStop(w));
+    if (othersOpen) {
       return spread(others);
     }
   }
