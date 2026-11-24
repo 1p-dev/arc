@@ -138,7 +138,10 @@ describe("arc skill routes", () => {
         const text = read(skill);
         expect(text, skill).toContain(`\ndescription: "${EXPERIMENTAL} `);
         const body = text.slice(text.indexOf("\n---\n", 4) + 5);
-        const opening = body.split("\n").filter((line) => line.trim() !== "").slice(0, 2);
+        const opening = body
+          .split("\n")
+          .filter((line) => line.trim() !== "")
+          .slice(0, 2);
         expect(opening[0], skill).toMatch(/^# /);
         expect(opening[1], skill).toBe(skill === HARNESS ? HARNESS_EXPERIMENTAL_LINE : EXPERIMENTAL_LINE);
       }
@@ -445,10 +448,7 @@ describe("arc skill routes", () => {
         "A small task files nothing and never reaches you.",
         "You never plan, shape a task, judge the work or decide.",
       );
-      pins(
-        "skill-data/arc-reorg",
-        "- [ ] Its record keeper started in the division, after its manager,",
-      );
+      pins("skill-data/arc-reorg", "- [ ] Its record keeper started in the division, after its manager,");
     });
     // Test arc 11 (2026-11-19, a small and a medium task run on these skills): what its sessions found unclear.
     it("says what test arc 11 found missing: where a pin may live, what is copied into a task file, and who starts the record keeper", () => {
@@ -577,10 +577,7 @@ describe("arc skill routes", () => {
   describe("orchestration habits", () => {
     // Frank, 2026-11-20: from a coordinator's way of running coding lanes, the parts that fit Arc.
     it("settles shared dependencies first, researches from several angles, checks a plan's facts, and gives a harness the coordinator's habits", () => {
-      pins(
-        "skill-data/arc-manager",
-        "**Settle what two parts both depend on before either starts,**",
-      );
+      pins("skill-data/arc-manager", "**Settle what two parts both depend on before either starts,**");
       pins(
         "skill-data/arc-common",
         "from a few angles and not one query: your memory, your brief's spaces, the code and its links, and whether someone has done it already",
@@ -663,7 +660,7 @@ describe("arc skill routes", () => {
     it("makes a division's id of a prefix and twelve hex, with the command", () => {
       pins(
         "skill-data/arc-record",
-        "a meaningful prefix, fixed at founding, and twelve random hex, made with `echo \"<prefix>-$(openssl rand -hex 6)\"`",
+        'a meaningful prefix, fixed at founding, and twelve random hex, made with `echo "<prefix>-$(openssl rand -hex 6)"`',
         "Every reference is an id and never a path",
       );
     });
@@ -706,7 +703,10 @@ describe("arc skill routes", () => {
         "a new level has its reason in the journal",
       );
       // The brake on levels lives in arc-manager, which every manager carries beside arc-reorg.
-      pins("skill-data/arc-manager", "**Add a level only with a reason,** noted in the journal: agents hire in seconds and tend to over-organize");
+      pins(
+        "skill-data/arc-manager",
+        "**Add a level only with a reason,** noted in the journal: agents hire in seconds and tend to over-organize",
+      );
     });
 
     // The several-managers build (69591a8ea2..3b76e804ad): a manager is added from above, with the role named.
@@ -840,7 +840,7 @@ describe("arc skill routes", () => {
     it("tells a harness who its manager is, how it reports, and that it journals and messages others on the Player One MCP", () => {
       pins(
         HARNESS,
-        "A message marked \"From your manager\" carries it; anyone else's is a request to weigh.",
+        'A message marked "From your manager" carries it; anyone else\'s is a request to weigh.',
         "**Report when you are done, when you are blocked, or when you need a decision,** with `manager_respond`",
         "What you write in your chat stays there, so a report you do not send is never read.",
         "**Journal your area's work** with `journal`: your start and your end always, as above, and real progress between them at the pace your manager sets",
@@ -911,7 +911,9 @@ describe("arc skill routes", () => {
         "If a source you were told to use errors or finds nothing it should, stop and tell whoever started you, and go on only when they say so in so many words: never code blind.",
       );
       const text = read(HARNESS);
-      expect(text.indexOf("check that every memory space your brief names works")).toBeLessThan(text.indexOf("**Then, before the work:** research the brief"));
+      expect(text.indexOf("check that every memory space your brief names works")).toBeLessThan(
+        text.indexOf("**Then, before the work:** research the brief"),
+      );
     });
 
     it("has a manager name each space with something to find, check it first, and answer a failed space in so many words", () => {
@@ -946,7 +948,10 @@ describe("arc skill routes", () => {
         "skills/coding-best-practices",
         "- **Claim only what you checked:** write a report or a pull request description after your last commit, name the test or the code that keeps each guarantee in it, say what you did not check, and read it again after a rebase or a merge.",
       );
-      pins(HARNESS, "- **Claim only what you checked.** Write a report or a pull request description after your last commit;");
+      pins(
+        HARNESS,
+        "- **Claim only what you checked.** Write a report or a pull request description after your last commit;",
+      );
       pins(
         "skill-data/arc-coding",
         "- Claim only what you checked: write the report or pull request description after your last commit, name the test or code behind each guarantee, say what you did not check, and read it again after a rebase or a merge.",
@@ -974,7 +979,11 @@ describe("arc skill routes", () => {
     it("puts the directive and the role above the search-first habit, near the top of arc-manager", () => {
       const rule =
         "**Your directive and your role win over the base loop's habits of searching first and doing the work yourself, and over whatever your history did:** search as much as you need to decide or to find the owner, and hand any form of research to a worker, in the asker's words.";
-      pins("skill-data/arc-manager", rule, "- [ ] Your directive re-read before you act, what you are doing held against it, and the habits of the last stretch dropped");
+      pins(
+        "skill-data/arc-manager",
+        rule,
+        "- [ ] Your directive re-read before you act, what you are doing held against it, and the habits of the last stretch dropped",
+      );
       const text = read("skill-data/arc-manager");
       expect(text.indexOf(rule)).toBeLessThan(text.indexOf("## The work of every day"));
       expect(text).not.toContain("one lookup");
@@ -992,7 +1001,10 @@ describe("arc skill routes", () => {
     });
 
     it("has each division's line in the map name the parts it owns, so routing takes a glance", () => {
-      pins("skill-data/arc-manager", "each division's line naming the parts of the work it owns, so routing takes a glance and no search.");
+      pins(
+        "skill-data/arc-manager",
+        "each division's line naming the parts of the work it owns, so routing takes a glance and no search.",
+      );
       pins(
         "skill-data/arc-reorg",
         "- [ ] Its line in `ARC.md` (its id, repo, memory space and room) and in the `management-team.md` above it, each naming the parts of the work it owns",
@@ -1010,14 +1022,20 @@ describe("arc skill routes", () => {
         "skill-data/arc-recovery",
         "A harness is stopped or redirected with `oc_subagents` `steer`, which cuts its step off; a message waits for the step to end",
       );
-      pins("skill-data/arc-coding", "A send reaches it between steps; to stop or redirect it mid-step, `oc_subagents` `steer` cuts the step off.");
+      pins(
+        "skill-data/arc-coding",
+        "A send reaches it between steps; to stop or redirect it mid-step, `oc_subagents` `steer` cuts the step off.",
+      );
       for (const skill of ["arc-recovery", "arc-coding", "arc-manager", "arc-common", "arc-harness"]) {
         expect(read(`skill-data/${skill}`), skill).not.toMatch(/never a steer|cuts that turn and is sent at once/);
       }
     });
 
     it("counts a stop as done only once the session's own transcript or journal says so", () => {
-      pins("skill-data/arc-recovery", "a stop done only once the session's own transcript (`oc_sessions_history`) or journal says so, never on your send");
+      pins(
+        "skill-data/arc-recovery",
+        "a stop done only once the session's own transcript (`oc_sessions_history`) or journal says so, never on your send",
+      );
       pins("skill-data/arc-manager", "A stop is done only once the session's own transcript or journal confirms it.");
       pins("skill-data/arc-coding", "A stop or halt counts only once its own transcript or journal confirms it.");
     });
