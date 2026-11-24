@@ -92,22 +92,15 @@ describe("an Arc app's connection at the method gate", () => {
     expect([...APP_REFUSED_METHODS].toSorted()).toEqual([
       "apps.session.mint",
       "apps.session.renew",
-      "browser.request",
       "flow.providers.setState",
       "job.approvePlan",
       "job.rejectPlan",
-      "node.invoke",
-      "node.pending.enqueue",
       "operator.cancelRequest",
       "operator.claimAction",
       "operator.finaliseAction",
       "operator.releaseAction",
       "operator.respondToRequest",
       "operator.setConfig",
-      "trash.cleanupAbsent",
-      "trash.move",
-      "trash.purge",
-      "trash.restore",
       "voice.event",
       "wake",
       "webhook.create",
@@ -142,42 +135,27 @@ describe("an Arc app's connection at the method gate", () => {
     }
   });
 
-  it("is refused the paired computer and its browser, at write scope and holding admin, while the operator's page reaches them", async () => {
-    for (const scopes of [APP_CREDENTIAL_SCOPES, ["operator.admin"]] as const) {
-      const { client } = appClient(scopes);
-      for (const [method, params] of [
-        [
-          "node.invoke",
-          { nodeId: "sidekick-1", command: "system.run", params: { command: ["id"] }, idempotencyKey: "k" },
-        ],
-        ["browser.request", { method: "GET", path: "/tabs" }],
-        ["node.pending.enqueue", { nodeId: "sidekick-1", type: "location.request" }],
-      ] as const) {
-        const result = await call(method, client, { ...params });
-        expect(result.reached, method).toBe(false);
-        expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
-        const operator: GatewayClient = {
-          ...client,
-          connect: { ...client.connect, scopes: ["operator.write"] },
-          internal: undefined,
-        };
-        expect((await call(method, operator, { ...params })).reached, `${method} from the operator's page`).toBe(true);
-      }
-    }
-  });
-
-  it("is refused the Trash's writes, the operator's page keeping them; the Trash's reads stay open", async () => {
+  it("reaches the paired computer, its browser and the Trash's writes, as the operator's own page does", async () => {
+    // Frank, 24 Nov 2026, 23:02: the operator's own apps are the operator. Downloaded third-party apps will be outside
+    // by default, with per-app permissions; until then nothing here refuses an app these methods.
     const { client } = appClient();
-    const operator: GatewayClient = { ...client, internal: undefined };
-    for (const method of ["trash.move", "trash.restore", "trash.purge", "trash.cleanupAbsent"]) {
-      const params = { type: "chat", key: "agent:main:main" };
-      const result = await call(method, client, params);
-      expect(result.reached, method).toBe(false);
-      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
-      expect((await call(method, operator, params)).reached, `${method} from the operator's page`).toBe(true);
-    }
-    for (const method of ["trash.list", "trash.count", "trash.subtree"]) {
-      expect((await call(method, client)).reached, method).toBe(true);
+    for (const [method, params] of [
+      [
+        "node.invoke",
+        { nodeId: "sidekick-1", command: "system.run", params: { command: ["id"] }, idempotencyKey: "k" },
+      ],
+      ["browser.request", { method: "GET", path: "/tabs" }],
+      ["node.pending.enqueue", { nodeId: "sidekick-1", type: "location.request" }],
+      ["trash.move", { type: "chat", key: "agent:main:main" }],
+      ["trash.restore", { type: "chat", key: "agent:main:main" }],
+      ["trash.purge", { type: "chat", key: "agent:main:main" }],
+      ["trash.cleanupAbsent", { type: "chat", key: "agent:main:main" }],
+      ["trash.list", undefined],
+    ] as const) {
+      expect(await call(method, client, params ? { ...params } : undefined), method).toMatchObject({
+        ok: true,
+        reached: true,
+      });
     }
   });
 
