@@ -274,7 +274,7 @@ export async function tryFastAbortFromMessage(params: {
     const existing = SessionStore.get(storePath, targetKey);
     const resolvedTargetKey = existing ? normalizeStoreSessionKey(targetKey) : targetKey;
     // A harness's turn is stopped only by a sender every /acp session action would let act on it (`commands-acp/gate.ts`):
-    // nothing is cancelled, cleared or marked, and the refusal says where to stop it instead.
+    // nothing is canceled, cleared or marked, and the refusal says where to stop it instead.
     const refusal = await acpSessionStopRefusal(
       { cfg, sessionKey: ctx.SessionKey ?? "", ctx, command: auth },
       resolvedTargetKey,
