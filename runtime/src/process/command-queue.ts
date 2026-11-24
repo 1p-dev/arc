@@ -139,7 +139,7 @@ export type EnqueueCommandOptions = {
    * every agent or system task waiting there. Operator tasks keep their own
    * order. Width is unchanged and a running task is never interrupted: it
    * takes the next free slot. The caller decides; the runner sets it only
-   * under the one limit (agents/turn-operator.ts).
+   * under the one limit, once it recognises operator messages (#224b).
    */
   operator?: boolean;
 };

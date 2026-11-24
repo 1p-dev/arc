@@ -47,7 +47,7 @@ function turnBudgetPayload(nowMs: number) {
       snapshot.budget === null
         ? "No global turn budget on this box (no CPU limit or large allocation); lane widths are the only bound."
         : snapshot.mode === "global"
-          ? "The one turn limit: turns of every kind running at once are capped here. Excess work waits, the operator's messages first, then chat, then background work, and runs when a slot frees. Queued work is never dropped."
+          ? "The one turn limit: turns of every kind running at once are capped here. Excess work waits, chat ahead of background work, and runs when a slot frees. Queued work is never dropped."
           : "Concurrently-executing turn loops are capped at this budget; excess work queues FIFO and runs when a slot frees. Queued work is never dropped.",
     full: summary.full,
     waitingCounts: summary.waiting,

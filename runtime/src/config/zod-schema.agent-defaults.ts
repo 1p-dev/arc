@@ -176,7 +176,7 @@ export const AgentDefaultsSchema = z
       .enum(["global", "lanes"])
       .optional()
       .describe(
-        '"global" (default): maxConcurrentTurns is the one limit, the main and subagent lane widths no longer bind, and operator messages go first. "lanes": the older per-lane widths bind, first in, first out.',
+        '"global" (default): maxConcurrentTurns is the one limit, the main and subagent lane widths no longer bind, and every turn waits in one queue. "lanes": the older per-lane widths bind, first in, first out.',
       ),
     subagents: z
       .object({

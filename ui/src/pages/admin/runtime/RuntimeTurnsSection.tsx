@@ -33,12 +33,12 @@ export function RuntimeTurnsSection() {
         headingId="runtime-turns-heading"
         title="Turns"
         testId="runtime-turns-header"
-        description="How many turns run at once, of every kind: chats, managers, workers, scheduled jobs and Engram. More wait, and your own messages go first. Changes apply at once."
+        description="How many turns run at once, of every kind: chats, managers, workers, scheduled jobs and Engram. More wait their turn. Changes apply at once."
       />
       <div className={SECTION_LIST_CLASS}>
         <AdminSettingRow
           title="Turn limit"
-          help="Set at first start from the memory the runtime may use and its processor cores, and kept as you set it. Two of the turns are kept for your messages. Lower it if the runtime runs short of memory or freezes; raise it if messages wait for whole turns before they start. How full it is shows under Resources › Queues."
+          help="Set at first start from the memory the runtime may use and its processor cores, and kept as you set it. Lower it if the runtime runs short of memory or freezes; raise it if messages wait for whole turns before they start. How full it is shows under Resources › Queues."
           data-runtime-turn-limit
           control={(titleId) => (
             <form
@@ -79,7 +79,7 @@ export function RuntimeTurnsSection() {
         </AdminSettingRow>
         <AdminSettingRow
           title="One turn limit"
-          help="On by default. Off goes back to the older limits, one per lane (main and subagents), where turns wait first in, first out and your messages no longer go first."
+          help="On by default. Off goes back to the older limits, one per lane (main and subagents), where turns wait first in, first out in each."
           data-runtime-turn-limit-mode
           control={(titleId) => (
             <Switch

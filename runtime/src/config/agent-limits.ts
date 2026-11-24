@@ -74,13 +74,6 @@ export const TURN_BUDGET_STATIC_SUM =
 export const TURN_BUDGET_RESERVED_INTERACTIVE = 2;
 
 /**
- * Turn slots only the operator's own messages may take, under the one limit:
- * going first alone would still wait out a whole agent turn when every slot
- * is busy, so two are kept free for them (the planner's design, 24 Nov 2026).
- */
-export const TURN_LIMIT_RESERVED_OPERATOR = 2;
-
-/**
  * Resolve the global concurrent-turn budget. Explicit config wins; otherwise
  * derive from the CPU limit; a null/unknown CPU limit fails open to null
  * (no budget — the static lane widths remain the only bound).
@@ -107,8 +100,10 @@ export function resolveMaxConcurrentTurns(
 // Frank's messages waited minutes on mai behind managers' turns on the `main`
 // lane, first in, first out. Under the one limit the turn budget above is THE
 // limit on turns running at once, `main` and `subagent` are opened up so they
-// never bind, and an operator message goes ahead of agent and system work
-// (process/turn-budget.ts, process/command-queue.ts). `turnLimitMode: "lanes"`
+// never bind, so every turn waits in the budget's one queue, chat ahead of
+// background work (process/turn-budget.ts). Putting the operator's own
+// messages first in that queue and in each chat's lane comes with operator
+// recognition, separately (#224b). `turnLimitMode: "lanes"`
 // puts the older behaviour back by config alone.
 
 export type TurnLimitMode = "global" | "lanes";
@@ -154,7 +149,11 @@ export type TurnLimitResolution = {
   /** Widths for `main` and `subagent`. */
   mainWidth: number;
   subagentWidth: number;
-  /** Operator messages go ahead of agent and system work. */
+  /**
+   * The one limit is on: the budget's operator queue and the chats' operator
+   * order are armed, for the runner to use once it recognises operator
+   * messages (#224b); the session-input width and the governor read it too.
+   */
   operatorFirst: boolean;
   /** Where the limit came from, for the boot line. */
   source: "configured" | "seed" | "derived" | "none";

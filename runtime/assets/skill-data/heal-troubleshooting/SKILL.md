@@ -152,15 +152,15 @@ At this point you may need admin-level action. Before you suggest any such actio
 
 ## 5a. The turn limit
 
-Arc runs at most `agents.defaults.maxConcurrentTurns` turns at once, of every kind: chats, managers, workers, scheduled jobs, Engram and visitors. The rest wait, and the operator's own messages go ahead of every waiting agent or system turn, with 2 of the slots kept for them alone so a full limit never shuts the operator out. It is set at first start to one turn per 256 MiB of the memory the gateway may use (its cgroup limit, such as MemoryMax, else the machine's RAM), at most 8 per core, between 4 and 64, so 8 GiB gives 32; after that it is kept as set and a restart never changes it.
+Arc runs at most `agents.defaults.maxConcurrentTurns` turns at once, of every kind: chats, managers, workers, scheduled jobs, Engram and visitors. The rest wait, chat ahead of background work. It is set at first start to one turn per 256 MiB of the memory the gateway may use (its cgroup limit, such as MemoryMax, else the machine's RAM), at most 8 per core, between 4 and 64, so 8 GiB gives 32; after that it is kept as set and a restart never changes it.
 
-Read how full it is before changing anything: the `turns` section of `oc_resource_status` (mode, limit, what is running and what waits ahead), the `turns` block of `system.queues.status`, or Resources under Queues ("Turns: 12/16, 3 waiting (1 operator)").
+Read how full it is before changing anything: the `turns` section of `oc_resource_status` (mode, limit, what is running and what waits ahead), the `turns` block of `system.queues.status`, or Resources under Queues ("Turns: 12/16, 3 waiting").
 
 Too low: the limit sits full, turns wait for a whole turn to finish before they start, and replies arrive late and out of order. Too high: the runtime's memory grows and it freezes under load; check `resource-guard` first, since memory pressure has other causes.
 
 Raise or lower it a few at a time with `config.patch` on `agents.defaults.maxConcurrentTurns`, then read it again under load. It hot-reloads with no restart; the warning and confirmation in section 6 still apply. The operator can also set it on Admin → Runtime under Turns.
 
-`agents.defaults.turnLimitMode: "lanes"` switches the one limit off and goes back to the older per-lane limits (`agents.defaults.maxConcurrent`, `agents.defaults.subagents.maxConcurrent`), first in, first out, with no operator-first. It is the off switch if the one limit itself misbehaves; it also hot-reloads.
+`agents.defaults.turnLimitMode: "lanes"` switches the one limit off and goes back to the older per-lane limits (`agents.defaults.maxConcurrent`, `agents.defaults.subagents.maxConcurrent`), first in, first out. It is the off switch if the one limit itself misbehaves; it also hot-reloads.
 
 ## 6. Config changes -- the hard rule
 

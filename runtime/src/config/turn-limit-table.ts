@@ -23,7 +23,7 @@ export const TURN_LIMIT_MEMORY_PER_TURN_BYTES = 256 * MIB;
 /** Turns per core, at most. */
 export const TURN_LIMIT_PER_CORE = 8;
 
-/** Never fewer: two are kept for the operator and the rest must still move. */
+/** Never fewer: two are kept for chat and the rest must still move. */
 export const TURN_LIMIT_FLOOR = 4;
 
 /** Never more, however big the machine. */

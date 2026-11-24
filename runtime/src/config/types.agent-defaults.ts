@@ -308,8 +308,8 @@ export type AgentDefaultsConfig = {
   maxConcurrentTurns?: number;
   /**
    * "global" (default): `maxConcurrentTurns` is the one limit, the `main` and
-   * `subagent` lane widths no longer bind, and an operator message goes ahead
-   * of every agent or system turn waiting. "lanes": the older behaviour, the
+   * `subagent` lane widths no longer bind, and every turn waits in the one
+   * limit's queue, chat ahead of background work. "lanes": the older behaviour, the
    * lane widths bind and turns queue first in, first out. The off switch for
    * the one limit, by config alone; hot-reloads.
    */

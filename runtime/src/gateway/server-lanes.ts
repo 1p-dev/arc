@@ -4,7 +4,6 @@ import {
   DEFAULT_CRON_MAX_CONCURRENT,
   DEFAULT_ENGRAM_MAX_CONCURRENT,
   TURN_BUDGET_RESERVED_INTERACTIVE,
-  TURN_LIMIT_RESERVED_OPERATOR,
   resolveTurnLimit,
 } from "../config/agent-limits.js";
 import type { loadConfig } from "../config/config.js";
@@ -82,14 +81,12 @@ export function applyGatewayLaneConcurrency(cfg: ReturnType<typeof loadConfig>) 
   configureTurnBudget({
     budget: turns.limit,
     reservedInteractive: TURN_BUDGET_RESERVED_INTERACTIVE,
-    reservedOperator: turns.operatorFirst ? TURN_LIMIT_RESERVED_OPERATOR : 0,
     mode: turns.mode,
     operatorFirst: turns.operatorFirst,
   });
   log.info(
     turns.limit === null
       ? `turn limit: mode=${turns.mode} none (lane widths bind)`
-      : `turn limit: mode=${turns.mode} ${turns.limit} turns at once (${turns.source})` +
-          (turns.mode === "global" ? " operator-first" : ""),
+      : `turn limit: mode=${turns.mode} ${turns.limit} turns at once (${turns.source})`,
   );
 }

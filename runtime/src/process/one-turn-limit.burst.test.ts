@@ -24,8 +24,10 @@ import {
  *
  * Under "lanes" (the older behaviour, what mai ran that morning) the
  * operator's message waits behind the managers' turns in `main`, first in,
- * first out: that arm is the red case. Under the one limit it starts at once,
- * in a slot kept for the operator, ahead of every waiting manager.
+ * first out: that arm is the red case. Under the one limit the lanes no
+ * longer bind and the limit's queue decides; a request marked operator goes
+ * ahead of every waiting manager. The runner marks the operator's own
+ * messages only once it recognises them (#224b); here the test marks them.
  */
 
 let started: string[];
@@ -127,55 +129,49 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
     expect(started).not.toContain("op-main");
   });
 
-  it("starts the operator's turns at once under the one limit, in their own order, ahead of every waiting manager", async () => {
+  it("makes the limit the only gate under the one limit, and runs requests marked operator ahead of every waiting manager, in their own order", async () => {
     applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 12 } } });
-    expect(getTurnBudgetSnapshot()).toMatchObject({ mode: "global", budget: 12, reservedOperator: 2 });
+    expect(getTurnBudgetSnapshot()).toMatchObject({ mode: "global", budget: 12, reservedOperator: 0 });
     await burst();
-    // Ten managers run (two slots are the operator's), ten wait for a slot.
-    expect(started).toHaveLength(10);
-    expect(getTurnBudgetSnapshot().waiting).toHaveLength(10);
+    // Twelve managers run, eight wait for a slot: the limit, not a lane, decides.
+    expect(started).toHaveLength(12);
+    expect(getTurnBudgetSnapshot().waiting).toHaveLength(8);
 
-    // Two idle chats: both start at once, in the operator's reserved slots.
+    // Two requests marked operator (the runner marks none until #224b): they
+    // wait first in line, in their own order, ahead of the eight managers.
     turn("agent:main:main", "op-main", { operator: true });
     turn("agent:arc-manager:main", "op-arc", { operator: true });
     await settle();
-    expect(started.slice(-2)).toEqual(["op-main", "op-arc"]);
+    expect(
+      getTurnBudgetSnapshot()
+        .waiting.slice(0, 2)
+        .map((w) => w.runId),
+    ).toEqual(["op-main", "op-arc"]);
+    await end("m5");
+    expect(started.at(-1)).toBe("op-main");
+    await end("m6");
+    expect(started.at(-1)).toBe("op-arc");
+    expect(started).not.toContain("m12");
 
-    // A third, to another idle chat, with every slot now full: it waits, but
-    // first in line, ahead of the ten managers already waiting.
-    turn("agent:ops:main", "op-ops", { operator: true });
-    // And a fourth, into a manager chat whose turn is running and which has a
-    // manager's turn queued behind it: it goes ahead of that queued turn.
+    // One into a busy manager chat with a manager's turn queued behind it:
+    // the chat's own lane runs it before that queued turn.
     turn(manager(0), "op-m0", { operator: true });
     await settle();
-    const waiting = getTurnBudgetSnapshot().waiting;
-    expect(waiting[0]).toMatchObject({ runId: "op-ops", operator: true, position: 1 });
-
-    // A manager ends: the operator's waiting turn takes the slot, not m10.
-    await end("m5");
-    expect(started.at(-1)).toBe("op-ops");
-    expect(started).not.toContain("m10");
-
-    // m0 ends. Its freed slot goes to m10, the next manager waiting for a
-    // slot, since nothing of the operator's waits for one at that moment; m0's
-    // chat lane then runs its next turn, the operator's, not m0-second, which
-    // waits for a slot ahead of every manager.
     await end("m0");
-    expect(started.at(-1)).toBe("m10");
+    // The freed slot goes to m12, the next waiting for a slot; then m0's lane
+    // runs the operator's turn, not m0-second, and it waits first in line.
+    expect(started.at(-1)).toBe("m12");
     expect(started).not.toContain("m0-second");
     expect(getTurnBudgetSnapshot().waiting[0]).toMatchObject({ runId: "op-m0", operator: true });
-    await end("op-main");
+    await end("m7");
     expect(started.at(-1)).toBe("op-m0");
-    expect(started).not.toContain("m0-second");
-
-    // Then the managers, in the order they came.
-    await end("m6");
-    expect(started.at(-1)).toBe("m11");
+    await end("m8");
+    expect(started.at(-1)).toBe("m13");
   });
 
   it("never deadlocks a parent waiting on its child at a FULL limit: the child's nested turn takes no slot", async () => {
     applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 4 } } });
-    // Every slot a turn may take is held (2 agent turns, 2 operator turns).
+    // Every slot is held.
     turn("agent:a:main", "a");
     turn("agent:b:main", "b");
     turn("agent:op1:main", "op1", { operator: true });
@@ -205,12 +201,11 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
   it("applies a changed limit on a hot reload, without a restart", async () => {
     applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 6 } } });
     await burst();
-    expect(started).toHaveLength(4);
+    expect(started).toHaveLength(6);
     applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 12 } } });
     await settle();
-    expect(started).toHaveLength(10);
-    // And the off switch, by config alone: "lanes" takes the operator's
-    // reservation away and puts the main lane's width back. A narrower lane
+    expect(started).toHaveLength(12);
+    // And the off switch, by config alone: "lanes" puts the main lane's width back. A narrower lane
     // never evicts what already entered it, so the turns that were waiting for
     // a slot all start under the older, larger budget: switching off under
     // load lets the queue run (the undo plan says so).

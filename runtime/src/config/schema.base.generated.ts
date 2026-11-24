@@ -2507,7 +2507,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               },
               turnLimitMode: {
                 description:
-                  '"global" (default): maxConcurrentTurns is the one limit, the main and subagent lane widths no longer bind, and operator messages go first. "lanes": the older per-lane widths bind, first in, first out.',
+                  '"global" (default): maxConcurrentTurns is the one limit, the main and subagent lane widths no longer bind, and every turn waits in one queue. "lanes": the older per-lane widths bind, first in, first out.',
                 type: "string",
                 enum: ["global", "lanes"],
               },
@@ -12816,12 +12816,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.maxConcurrentTurns": {
       label: "Turn Limit",
-      help: 'The one limit on turns running at once, of every kind (chat, manager, worker, cron, engram, a visitor\'s). Set once at first start to one turn per 256 MiB of the memory the gateway may use (its cgroup limit, else RAM), at most 8 per core, from 4 to 64, and kept as set after; a restart never recomputes it. Under turnLimitMode "global" 2 of the slots are kept for operator messages. Hot-reloads. Lower it when the gateway\'s memory grows or it freezes under load; raise it when messages wait for whole turns. Under turnLimitMode "lanes", unset means derived from the CPU limit (8 per core, at least 4).',
+      help: "The one limit on turns running at once, of every kind (chat, manager, worker, cron, engram, a visitor's). Set once at first start to one turn per 256 MiB of the memory the gateway may use (its cgroup limit, else RAM), at most 8 per core, from 4 to 64, and kept as set after; a restart never recomputes it. Hot-reloads. Lower it when the gateway's memory grows or it freezes under load; raise it when messages wait for whole turns. Under turnLimitMode \"lanes\", unset means derived from the CPU limit (8 per core, at least 4).",
       tags: ["performance"],
     },
     "agents.defaults.turnLimitMode": {
       label: "Turn Limit Mode",
-      help: 'Which limit binds turns: "global" (default) makes agents.defaults.maxConcurrentTurns the one limit, opens up the main and subagent lane widths, and lets operator messages go ahead of every waiting agent or system turn, with 2 slots kept for them; "lanes" restores the older per-lane widths (agents.defaults.maxConcurrent, agents.defaults.subagents.maxConcurrent), first in, first out. Use "lanes" as the off switch for the one limit; hot-reloads.',
+      help: 'Which limit binds turns: "global" (default) makes agents.defaults.maxConcurrentTurns the one limit, opens up the main and subagent lane widths, so every turn waits in one queue, chat ahead of background work; "lanes" restores the older per-lane widths (agents.defaults.maxConcurrent, agents.defaults.subagents.maxConcurrent), first in, first out. Use "lanes" as the off switch for the one limit; hot-reloads.',
       tags: ["performance"],
     },
     "agents.defaults.maxConcurrent": {

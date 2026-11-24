@@ -14,7 +14,7 @@ import type { GatewayRequestHandlers } from "./types.js";
 // event-loop blocks, as the gateway measures them always (infra/queue-metrics.ts,
 // infra/ws-metrics.ts). READ scoped: counts, timings, lane names and ids, never
 // message content. The Manage -> System page's Queues card polls it. `turns`
-// is the one turn limit: how full it is and how many wait, operator first.
+// is the one turn limit: how full it is and how many wait.
 export const systemQueuesHandlers: GatewayRequestHandlers = {
   "system.queues.status": ({ respond }) => {
     const nowMs = Date.now();

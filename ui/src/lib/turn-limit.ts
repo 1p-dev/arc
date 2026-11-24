@@ -1,7 +1,7 @@
 /**
  * The installation's one turn limit (`agents.defaults.maxConcurrentTurns`) and its mode
- * (`agents.defaults.turnLimitMode`): "global", the default, makes the limit bind every kind of turn and puts the
- * operator's messages first; "lanes" is the off switch, the older per-lane widths. Both hot-reload. The runtime owns
+ * (`agents.defaults.turnLimitMode`): "global", the default, makes the limit bind every kind of turn; "lanes" is the
+ * off switch, the older per-lane widths. Both hot-reload. The runtime owns
  * the meaning (`runtime/src/config/types.agent-defaults.ts`); this reads and writes the two keys.
  */
 export const TURN_LIMIT_MODES = ["global", "lanes"] as const;

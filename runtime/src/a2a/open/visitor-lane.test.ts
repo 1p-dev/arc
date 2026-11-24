@@ -304,11 +304,10 @@ describe("a public link's visitors have a lane of their own", () => {
   });
 
   it.each([
-    // Under "lanes" a budget of four keeps two slots for interactive turns, so
-    // two visitors start. Under the one limit two more are the operator's own
-    // (TURN_LIMIT_RESERVED_OPERATOR) and one interactive is kept, so one does.
+    // A budget of four keeps two slots for interactive turns, so two visitors
+    // start, under either mode.
     ["lanes" as const, 2],
-    ["global" as const, 1],
+    ["global" as const, 2],
   ])(
     "keeps the reserved turn slots the operator's under %s: a visitor's turn is background work",
     async (turnLimitMode, visitorsStarted) => {

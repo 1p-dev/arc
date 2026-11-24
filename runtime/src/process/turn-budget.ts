@@ -24,8 +24,9 @@ export const TURN_SLOT_OPERATOR_SERIES = "turn-slot:operator";
  *
  * The one turn limit (24 Nov 2026, `turnLimitMode` "global", the default):
  * this budget is THE limit, the `main` and `subagent` lanes are opened up so
- * every turn waits here, and an operator message (`operator`) goes ahead of
- * every waiting agent or system turn, behind only earlier operator messages.
+ * every turn waits here. A request marked `operator` goes ahead of every
+ * waiting agent or system turn, behind only earlier operator requests; the
+ * runner marks the operator's own messages once it recognises them (#224b).
  * It still takes a free slot: it reorders, it never overloads.
  *
  * FAIL OPEN: a null budget disables slot counting completely (the static
@@ -54,7 +55,8 @@ export interface TurnSlotRequest {
    */
   priority?: boolean;
   /**
-   * The operator's own message starts this turn (agents/turn-operator.ts).
+   * The operator's own message starts this turn (set by the runner once it
+   * recognises one, #224b).
    * Under the one limit it dispatches ahead of every other waiter, in its own
    * order among operator turns. Counted as interactive. Ignored under "lanes".
    */
