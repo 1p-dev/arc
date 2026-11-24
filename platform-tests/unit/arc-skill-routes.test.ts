@@ -95,11 +95,18 @@ describe("arc skill routes", () => {
     });
 
     // Frank, 2026-11-17: Arc is pre-release and off auto-routing.
-    it("says in each description that arcs are experimental, and keeps every skill deferred", () => {
+    it("says it is experimental first, in its description and at the top of its body, and keeps every skill deferred", () => {
       for (const skill of setSkills) {
         const text = read(skill);
         expect(text, skill).toMatch(/\ndescription: "Experimental[,:] [^"]*not in production use yet\./);
         expect(text, skill).toContain("tier: deferred");
+        const body = text.slice(text.indexOf("\n---\n", 4) + 5);
+        const opening = body
+          .split("\n")
+          .filter((line) => line.trim() !== "")
+          .slice(0, 2);
+        expect(opening[0], skill).toMatch(/^# /);
+        expect(opening[1], skill).toMatch(/^(> )?\*\*Experimental: arcs are not in production use yet\.\*\*/);
       }
     });
 
