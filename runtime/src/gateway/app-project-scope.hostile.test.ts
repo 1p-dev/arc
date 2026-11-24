@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { getAppCredentialStore } from "../apps/app-credential.js";
-import { APP_CREDENTIAL_SCOPES, APP_OUTSIDE_PROJECT_CODE } from "../apps/permissions/index.js";
+import { APP_CREDENTIAL_SCOPES, APP_METHOD_REFUSED_CODE, APP_OUTSIDE_PROJECT_CODE } from "../apps/permissions/index.js";
 import { createGatewayBroadcaster } from "./server-broadcast.js";
 import { handleGatewayRequest } from "./server-methods.js";
 import type { GatewayClient } from "./server-methods/types.js";
@@ -27,6 +27,9 @@ vi.mock("./app-project-lookup.js", () => ({
     projectOfSession: (key: string) => fixture.filed[key] ?? "00000000-0000-0000-0000-000000000000",
     canonicalSessionKey: (key: string) => key.trim().toLowerCase(),
     jobInProject: () => false,
+    // A flow each, as the link table holds them.
+    entityProjects: (id: string) => ({ "flow-a": [fixture.PROJECT_A], "flow-b": [fixture.PROJECT_B] })[id] ?? [],
+    isProject: (value: string) => value === fixture.PROJECT_A || value === fixture.PROJECT_B,
   },
 }));
 
@@ -106,6 +109,44 @@ describe("an app scoped to project A at the gate", () => {
     expect(journal.reqParams).toEqual({ limit: 5, project: PROJECT_A });
     const index = await call("session_index.list", {});
     expect(index.params).toEqual({ projectId: PROJECT_A });
+  });
+});
+
+describe("a method on no list, through the gate", () => {
+  // `teams.update` is a classified write method that no table of the fence names: only what its request names counts.
+  it("is refused another project's chat, flow or id, a request for every project, and a request that names nothing", async () => {
+    for (const params of [
+      { target: B_KEY },
+      { nested: { deep: [{ somewhere: B_KEY }] } },
+      { team: "flow-b" },
+      { scope: fixture.PROJECT_B },
+      { sessionKey: A_KEY, allProjects: true },
+      {},
+    ]) {
+      const result = await call("teams.update", { ...params });
+      expect(result.reached, JSON.stringify(params)).toBe(false);
+      expect(result.ok, JSON.stringify(params)).toBe(false);
+      expect(result.error?.details, JSON.stringify(params)).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+    }
+  });
+
+  it("reaches the handler when it names only its own project's chat or flow, under any name", async () => {
+    expect(await call("teams.update", { target: A_KEY })).toMatchObject({ ok: true, reached: true });
+    expect(await call("teams.update", { team: "flow-a" })).toMatchObject({ ok: true, reached: true });
+  });
+
+  it("is refused outright for a method with no project scope, whatever the request names", async () => {
+    for (const [method, params] of [
+      ["sessions.list", { keys: [A_KEY] }],
+      ["search.query", { q: "x", projectId: PROJECT_A }],
+      ["job.clear", {}],
+      ["project.link", { projectId: PROJECT_A, entityType: "job", entityId: "job-b" }],
+      ["memory_accounts.set_place", { sessionKey: A_KEY }],
+    ] as const) {
+      const result = await call(method, { ...params });
+      expect(result.reached, method).toBe(false);
+      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+    }
   });
 });
 
