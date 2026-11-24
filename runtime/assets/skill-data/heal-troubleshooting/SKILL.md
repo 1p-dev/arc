@@ -152,7 +152,7 @@ At this point you may need admin-level action. Before you suggest any such actio
 
 ## 5a. The turn limit
 
-Arc runs at most `agents.defaults.maxConcurrentTurns` turns at once, of every kind: chats, managers, workers, scheduled jobs, Engram and visitors. The rest wait, chat ahead of background work. It is set at first start to one turn per 256 MiB of the memory the gateway may use (its cgroup limit, such as MemoryMax, else the machine's RAM), at most 8 per core, between 4 and 64, so 8 GiB gives 32; after that it is kept as set and a restart never changes it.
+Arc runs at most `agents.defaults.maxConcurrentTurns` turns at once, of every kind: chats, managers, workers, scheduled jobs, Engram and visitors. The rest wait, chat ahead of background work, and the operator's own messages ahead of everything, in any chat, in the order they were sent. It is set at first start to one turn per 256 MiB of the memory the gateway may use (its cgroup limit, such as MemoryMax, else the machine's RAM), at most 8 per core, between 4 and 64, so 8 GiB gives 32; after that it is kept as set and a restart never changes it.
 
 Read how full it is before changing anything: the `turns` section of `oc_resource_status` (mode, limit, what is running and what waits ahead), the `turns` block of `system.queues.status`, or Resources under Queues ("Turns: 12/16, 3 waiting").
 
