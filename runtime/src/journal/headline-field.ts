@@ -16,9 +16,13 @@ const refuse = (field: string, message: string): Refusal => ({ ok: false, field,
 /** Tab, line feed, vertical tab, form feed, carriage return and NEL: folded to a space (`shared/headline.ts`). */
 const FOLDED: ReadonlySet<number> = new Set([0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x85]);
 
-/** The text with the folded whitespace taken out, for the checks that would refuse it. */
-function withoutFolded(text: string): string {
-  return Array.from(text, (character) => (FOLDED.has(character.codePointAt(0)!) ? "" : character)).join("");
+/**
+ * The text with the folded whitespace as a space, as it is stored, for the
+ * checks that would refuse it: taking it out instead would let a tab join a
+ * flag to tag characters for the check that end up apart once folded.
+ */
+function withFoldedAsSpace(text: string): string {
+  return Array.from(text, (character) => (FOLDED.has(character.codePointAt(0)!) ? " " : character)).join("");
 }
 
 /** What the writer is told when the headline did not fit: cut, or nothing left of it. */
@@ -57,7 +61,7 @@ export function parseHeadlineField(
   if (hasJournalControlCharacter(raw, FOLDED)) {
     return refuse("headline", "headline contains a control character.");
   }
-  if (hasControlOrInvisibleCharacter(withoutFolded(raw))) {
+  if (hasControlOrInvisibleCharacter(withFoldedAsSpace(raw))) {
     return refuse("headline", "headline contains an invisible or bidi control character.");
   }
   const normalized = normalizeHeadline(redactSensitiveText(raw));
