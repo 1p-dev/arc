@@ -281,6 +281,28 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     expect(SessionStore.get(storePath, KEY)).toMatchObject({ harnessKeys: keys, updatedAt: 4 });
   });
 
+  it("keeps a harness session's account pin against a snapshot taken before the pool wrote or cleared it", async () => {
+    // The harness pool writes it while the session runs (`gateway/harness-pool/session-pin.ts`), through the partial
+    // update; a full-value write from an older snapshot must neither drop it, revert it nor put a cleared one back.
+    const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
+    await SessionStore.upsert(storePath, KEY, { sessionId: "harness", updatedAt: 1 } as SessionEntry);
+    const before = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({ harnessAccounts: pin, updatedAt: 2 }));
+    await SessionStore.mutate(storePath, KEY, () => ({ ...before, updatedAt: 3 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)).toMatchObject({ harnessAccounts: pin, updatedAt: 3 });
+
+    const pinned = SessionStore.get(storePath, KEY)!;
+    const moved = { anthropic: { profileId: "anthropic:d1", at: 4 } };
+    await SessionStore.update(storePath, KEY, async () => ({ harnessAccounts: moved, updatedAt: 4 }));
+    await SessionStore.mutate(storePath, KEY, () => ({ ...pinned, updatedAt: 5 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)?.harnessAccounts).toEqual(moved);
+
+    const current = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({ harnessAccounts: undefined, updatedAt: 6 }));
+    await SessionStore.mutate(storePath, KEY, () => ({ ...current, updatedAt: 7 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)?.harnessAccounts).toBeUndefined();
+  });
+
   it("keeps the operator's withdrawal of an arc's go-ahead, and their approval, against the arc chat's run-end snapshot", async () => {
     // `arc.approve` writes the top chat's row while that chat may be mid-run (`sessions/arc-approval.ts`).
     await SessionStore.upsert(storePath, KEY, { sessionId: "top", updatedAt: 1, arcApprovedAt: 5 } as SessionEntry);
