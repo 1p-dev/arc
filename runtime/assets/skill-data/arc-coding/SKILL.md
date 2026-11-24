@@ -93,7 +93,7 @@ It is your worker, in your division, in a chat under yours that the operator can
 
 - **Putting several coders' branches together is a task for a worker,** in a worktree of its own: which branches, onto what, in what order, who settles a conflict (the authors are its siblings), and what must pass afterwards. *Why: a merge is work, and one made in your own chat goes unchecked.*
 - **Batch the heavy tests when lanes run side by side.** Each coder runs the quick checks on its own change: the type-check, lint, and the test files it touched. When several lanes are close to finishing and their tests cross over, the shared suite runs once, on the branches put together, rather than each lane running the same files again. Within reason: a lane that is far from the others, or whose change is risky, is checked on its own. *Why: parallel lanes rerunning each other's tests hold the shared runners and prove little more than one combined run.*
-- **Work that others will build on is checked by a session that did not write it,** sized as `arc-manager` says: it runs the repository's checks itself, in a worktree at the commit, reads the change against the task, and reviews it the way the repository asks where its directive says how. Work that touches files, paths, links, secrets, permissions or grants is attacked too: the checker tries to break it, and the hostile tests it writes land with the change. A coder of the other kind makes a good checker. Fixes go back to the author, a harness in its same session. *Why: an author's own green run proves only what the author thought to test.*
+- **Checks are sized as `arc-manager` says:** a small, contained change gets its own surface's checks and one look. Work others build on is checked by a session that did not write it: it runs the repository's checks itself, in a worktree at the commit, reads the change against the task, and reviews it the way the repository asks where its directive says how. Work that touches files, paths, links, secrets, permissions or grants is attacked too: the checker tries to break it, and the hostile tests it writes land with the change. A coder of the other kind makes a good checker. Fixes go back to the author, a harness in its same session. *Why: an author's own green run proves only what the author thought to test.*
 
 ## The two coding files
 
@@ -156,7 +156,7 @@ Starting a coder
 
 A coder's result arrives
 - [ ] The branch and its commits are where it says
-- [ ] Checked by a session that did not write it, as much as its impact needs
+- [ ] Checked as its size and reach need
 - [ ] Branches put together by a worker, and the shared suite run once on the whole, not once for each lane
 - [ ] Each worktree removed once its branch is put together or dropped, so that the ones left are the live ones
 - [ ] Its end is in the journal, with the files it changed

@@ -1013,6 +1013,25 @@ describe("arc skill routes", () => {
     });
   });
 
+  // Frank, 2026-11-24 08:38 (T-4593c808f68f): a full review and a full run on every change is
+  // "DEFINITELY more than they need"; the size and reach of a change set its checks.
+  describe("checking is sized to the unit of work", () => {
+    it("has a manager size the checking by size and reach, with no code named", () => {
+      const rule =
+        "- **Size the checking to the unit of work, by its size and reach:** a small, contained result gets the checks its own surface needs and one look; a full review and a full run are for what others build on, or what touches security, access or a shared contract.";
+      pins("skill-data/arc-manager", rule);
+      expect(rule).not.toMatch(/\b(code|logs?|files?|tests?)\b/i);
+    });
+
+    it("has arc-coding's review ladder follow it", () => {
+      pins(
+        "skill-data/arc-coding",
+        "- **Checks are sized as `arc-manager` says:** a small, contained change gets its own surface's checks and one look. Work others build on is checked by a session that did not write it",
+        "- [ ] Checked as its size and reach need\n",
+      );
+    });
+  });
+
   // Frank, 2026-11-23 23:11-23:13 (D-f919ef8bc69f, T-2f49aab43d14): a send waits for a
   // harness's step to end, a steer cuts it off, and a stop is done only when the
   // session itself says so.
