@@ -7,7 +7,7 @@
 // mono face since they are code. The CLI console keeps its panel in the
 // message body, so its row here carries no second copy.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   Brain,
   Check,
@@ -277,6 +277,7 @@ export function ProgressLog({
   onClose,
   live = false,
   tail,
+  rules,
 }: {
   entries: readonly ProgressEntry[];
   open: boolean;
@@ -295,6 +296,8 @@ export function ProgressLog({
    * (operator, 2026-09-06). Settled, it is "What happened".
    */
   live?: boolean;
+  /** A turn's log: a node drawn before the entry with the id, where one reply's steps end and the next one's start. */
+  rules?: ReadonlyMap<string, ReactNode>;
 }) {
   const count = entries.length;
   const title = live ? "What's happening" : "What happened";
@@ -353,7 +356,10 @@ export function ProgressLog({
           )}
           <div className="px-3 py-2 text-[13px]">
             {entries.map((entry) => (
-              <ProgressLogRow key={entry.id} entry={entry} />
+              <Fragment key={entry.id}>
+                {rules?.get(entry.id)}
+                <ProgressLogRow entry={entry} />
+              </Fragment>
             ))}
             {live && tail && (
               // The run beyond its steps: "Thinking" before the first one,

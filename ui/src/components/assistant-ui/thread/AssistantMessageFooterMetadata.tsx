@@ -377,11 +377,14 @@ function FooterPiece({ children }: { children: ReactNode }) {
  */
 export function AssistantMessageFooterMetadata({
   model,
+  alsoModels,
   provider,
   usage,
   usageAccounting,
 }: {
   model?: string;
+  /** A turn's footer: the models that answered before `model`, named in a tooltip. */
+  alsoModels?: readonly string[];
   provider?: string;
   usage?: AssistantMessageUsage;
   usageAccounting?: AssistantMessageUsageAccounting;
@@ -403,6 +406,11 @@ export function AssistantMessageFooterMetadata({
         <span className={hasUsage ? "footer-meta-model mr-1" : "footer-meta-model"}>
           <span aria-hidden="true">·</span>
           <ModelDetails model={model} provider={provider} />
+          {alsoModels && alsoModels.length > 0 ? (
+            <span className="shrink-0" title={`Also answered: ${alsoModels.join(", ")}`} data-turn-models>
+              +{alsoModels.length}
+            </span>
+          ) : null}
         </span>
       ) : null}
       {hasUsage && usage && usageAccounting ? (

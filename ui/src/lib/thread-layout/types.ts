@@ -1,0 +1,109 @@
+/**
+ * The vocabulary of the thread layout (`build-thread-layout.ts`): the rows it reads, the context it reads them in,
+ * and the blocks it hands back. No React and no clock lives anywhere under this folder.
+ */
+import type { AssistantUsageAccounting, AssistantUsageBuckets } from "@/lib/message-converter";
+import type { TeamChatDisplayMode, TeamChatRowInput } from "@/lib/team-chat-display";
+
+/**
+ * A thread row as the layout reads it: the converted row (`TeamChatRowInput`) plus what the caller knows about how it
+ * draws. The caller decides nothing else; every rule on what is drawn lives in the layout.
+ */
+export type LayoutRow = TeamChatRowInput & {
+  createdAt?: Date | string | number | null;
+  /** An assistant row puts something other than its steps on screen. Left out, the row's own words and media decide. */
+  hasBody?: boolean;
+  /** The steps behind the row, as its progress log lists them once it has settled. */
+  stepCount?: number;
+  /** The row is the reply being produced now. */
+  isRunning?: boolean;
+};
+
+export type LayoutContext = {
+  /** The mode the chat is set to (its own, else the operator's for every chat). */
+  mode: TeamChatDisplayMode;
+  /** The setting does not apply here (a helper's, a harness's or another installation's chat): every row draws. */
+  exempt: boolean;
+  /** The chat's own agent: the author of its replies and the first name on a line. */
+  ownAgentId?: string | null;
+  /** The turns the operator has opened, by `ThreadBlock` `turn.id`. */
+  open?: ReadonlySet<string>;
+};
+
+/** One row of a turn, by what it is to the turn. */
+export type TurnPiece =
+  /** A reply with something to read. */
+  | { kind: "body"; rowId: string }
+  /** A reply with nothing to read (a `tools_load`, a message to a teammate): never drawn as a row of its own. */
+  | { kind: "steps"; rowId: string }
+  /** A message between agents. */
+  | { kind: "team"; rowId: string }
+  /** A row the thread draws as nothing. */
+  | { kind: "quiet"; rowId: string };
+
+/** The one footer of a turn: its replies' time, steps, models and usage, summed. */
+export type TurnFooter = {
+  /** The row that draws it: the turn's last reply with something to read, else its last reply. */
+  rowId: string;
+  /** Every reply the sums cover, in order. */
+  pieceIds: string[];
+  firstAt: LayoutRow["createdAt"];
+  lastAt: LayoutRow["createdAt"];
+  steps: number;
+  /** The models that answered, the last reply's last. */
+  models: string[];
+  usage?: AssistantUsageBuckets;
+  usageAccounting?: AssistantUsageAccounting;
+};
+
+/** The messages between agents in one turn, for the line (or, later, the chip) that stands for them. */
+export type TeamTally = {
+  /** The turn's id. */
+  turnId: string;
+  /** How many messages between agents the turn holds. */
+  count: number;
+  /** The agents taking part, the chat's own first. */
+  agentIds: string[];
+  /** The names of the agents taking part that are not this installation's own. */
+  names: string[];
+  open: boolean;
+  /** The row the line stands on: the turn's first message between agents. */
+  lineRowId: string;
+};
+
+export type ThreadBlock =
+  /** The operator's own row. */
+  | { kind: "user"; rowId: string }
+  /** A run of rows by one author, between two rows that end it, drawn with one footer. */
+  | {
+      kind: "turn";
+      /** The head piece's row id: it holds as pieces join, so a new piece extends the same turn. */
+      id: string;
+      authorId: string;
+      pieces: TurnPiece[];
+      footer: TurnFooter | null;
+      team: TeamTally | null;
+    }
+  /** A message between agents that `show` draws as its own card. */
+  | { kind: "card"; rowId: string }
+  /** Anything else the thread draws as it always did. */
+  | { kind: "other"; rowId: string };
+
+/** What one row draws, for the component that renders it. */
+export type RowPlan = {
+  /** `none`: the row draws nothing here; its steps and words are in the turn's footer or behind the line. */
+  draw: "row" | "none";
+  /** `own`: the row's own footer; `turn`: the turn's summed footer; `none`: no footer. */
+  footer: "own" | "turn" | "none";
+  turn?: TurnFooter;
+  /** The line (or marker) that stands before this row. */
+  line?: TeamTally;
+};
+
+export type ThreadLayout = {
+  /** The mode the rows were laid out in: `show` for an exempt chat. */
+  mode: TeamChatDisplayMode;
+  blocks: ThreadBlock[];
+  /** Every row that does not draw as it always did, by row id; empty in `show`. */
+  plans: ReadonlyMap<string, RowPlan>;
+};

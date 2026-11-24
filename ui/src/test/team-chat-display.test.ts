@@ -1,10 +1,10 @@
 /**
- * Which rows of a chat make a run of messages between agents, for the
- * operator's team message display (`lib/team-chat-display.ts`).
+ * Which rows of a chat are messages between agents, for the operator's team
+ * message display (`lib/team-chat-display.ts`). What the thread draws from them
+ * is `thread-layout.test.ts`.
  */
 import { describe, expect, it } from "vitest";
 import {
-  buildTeamChatRuns,
   classifyTeamChatRow,
   readChatTeamChatDisplay,
   readTeamChatDisplayMode,
@@ -196,67 +196,11 @@ describe("the rows", () => {
   });
 });
 
-describe("the runs", () => {
-  const chat = [
-    operator("u1", "research X"),
-    answer("a1", "On it."),
-    outgoing("t1"),
-    incoming("t2"),
-    noReply("q1"),
-    step("s1"),
-    outgoing("t3"),
-    incoming("t4"),
-    answer("a2", "Here is what we found."),
-  ];
-
-  it("folds consecutive team rows into one run known by its first row, counting only the cards", () => {
-    const runs = buildTeamChatRuns(chat, "main");
-    const run = runs.get("t1");
-    expect(run).toMatchObject({ headId: "t1", count: 4, agentIds: ["main", "researcher"] });
-    expect(run?.memberIds).toEqual(["t1", "t2", "q1", "s1", "t3", "t4"]);
-    for (const id of run?.memberIds ?? []) expect(runs.get(id)).toBe(run);
-    for (const id of ["u1", "a1", "a2"]) expect(runs.has(id)).toBe(false);
-  });
-
-  it("extends the same run when a new card arrives: same head, one more", () => {
-    const before = buildTeamChatRuns(chat.slice(0, 8), "main").get("t1");
-    const after = buildTeamChatRuns([...chat.slice(0, 8), incoming("t5")], "main").get("t1");
-    expect(before?.count).toBe(4);
-    expect(after).toMatchObject({ headId: "t1", count: 5 });
-  });
-
-  it("starts a new run after anything the operator sees, and names every agent, the chat's own first", () => {
-    const runs = buildTeamChatRuns(
-      [incoming("t1", "writer"), answer("a1", "Noted."), incoming("t2", "researcher"), outgoing("t3", "writer")],
-      "main",
-    );
-    expect(runs.get("t1")).toMatchObject({ headId: "t1", count: 1, agentIds: ["main", "writer"] });
-    expect(runs.get("t2")).toMatchObject({ headId: "t2", count: 2, agentIds: ["main", "researcher", "writer"] });
-  });
-
-  it("does not make a run of steps alone, and a quiet row never starts one", () => {
-    const runs = buildTeamChatRuns([noReply("q"), step("s1"), answer("a", "done")], "main");
-    expect(runs.size).toBe(0);
-  });
-
-  it("folds a harness's reports with the manager's own steps, naming the chat's agent and the harness", () => {
-    const runs = buildTeamChatRuns(
-      [operator("u1", "fix the bug"), step("s1"), harnessReport("h1"), keyHarness("h2"), answer("a1", "Fixed.")],
-      "main",
-    );
-    expect(runs.get("s1")).toMatchObject({
-      headId: "s1",
-      count: 2,
-      agentIds: ["main"],
-      names: ["Claude Code · e45", "Laptop Claude"],
-      memberIds: ["s1", "h1", "h2"],
-    });
-    expect(runs.has("a1")).toBe(false);
-    expect(threadHasTeamChat([operator("u", "hi"), harnessReport("h")])).toBe(true);
-  });
-
+describe("a thread's team messages", () => {
   it("knows whether a thread has team messages at all", () => {
+    const chat = [operator("u1", "research X"), answer("a1", "On it."), outgoing("t1"), incoming("t2"), answer("a2", "Done.")];
     expect(threadHasTeamChat(chat)).toBe(true);
     expect(threadHasTeamChat([operator("u", "hi"), answer("a", "hello")])).toBe(false);
+    expect(threadHasTeamChat([operator("u", "hi"), harnessReport("h")])).toBe(true);
   });
 });

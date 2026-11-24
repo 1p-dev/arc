@@ -92,7 +92,7 @@ vi.mock("@/components/chat/hosted-chat-context", () => ({ useHostedChat: () => n
 vi.mock("@/gateway/useOrchestrationEvents", () => ({ useOrchestrationEvents: () => {} }));
 
 import { OperatorIdentityProvider, useOperatorTeamChatDisplay } from "@/contexts/OperatorIdentityContext";
-import { TeamChatFold, TeamChatRunsProvider } from "@/components/chat/TeamChatRuns";
+import { TeamChatFold, TeamChatRunsProvider, useThreadRowView } from "@/components/chat/TeamChatRuns";
 import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
 import { useChatTeamChatDisplay } from "@/hooks/useChatTeamChatDisplay";
 
@@ -130,6 +130,15 @@ const step = (id: string): Row => ({
   content: [{ type: "tool-call", toolName: "teammate", toolCallId: `call-${id}`, args: {} }],
   status: { type: "complete" },
   label: "messaged a teammate",
+});
+
+/** A reply that only loaded tools: steps and no words, which used to cut a run in two. */
+const toolsLoad = (id: string): Row => ({
+  id,
+  role: "assistant",
+  content: [{ type: "tool-call", toolName: "tools_load", toolCallId: `call-${id}`, args: {} }],
+  status: { type: "complete" },
+  label: "loaded tools",
 });
 
 const CHAT: Row[] = [
@@ -170,6 +179,16 @@ function ChatModeChoice({ sessionKey }: { sessionKey: string }) {
   );
 }
 
+/** A row's stand-in: what the thread's layout told it about its footer. */
+function RowProbe({ row }: { row: Row }) {
+  const view = useThreadRowView(row.id);
+  return (
+    <div data-testid={`row-${row.id}`} data-footer={view.footer}>
+      {row.label}
+    </div>
+  );
+}
+
 function Thread({ rows, sessionKey = "agent:main:main" }: { rows: Row[]; sessionKey?: string }) {
   const Provider = h.MessageContext.Provider;
   return (
@@ -180,7 +199,7 @@ function Thread({ rows, sessionKey = "agent:main:main" }: { rows: Row[]; session
         {rows.map((row) => (
           <Provider key={row.id} value={row}>
             <TeamChatFold>
-              <div data-testid={`row-${row.id}`}>{row.label}</div>
+              <RowProbe row={row} />
             </TeamChatFold>
           </Provider>
         ))}
@@ -264,7 +283,7 @@ describe("compact", () => {
 
     fireEvent.click(line);
     expect(line).toHaveAttribute("aria-expanded", "true");
-    expect(shown()).toEqual(["u1", "a1", "t1", "t2", "s1", "t3", "a2"]);
+    expect(shown()).toEqual(["u1", "a1", "t1", "t2", "t3", "a2"]);
 
     fireEvent.click(line);
     expect(shown()).toEqual(["u1", "a1", "a2"]);
@@ -287,6 +306,73 @@ describe("compact", () => {
   });
 });
 
+// Frank, 23 Nov: a turn of one agent with a `tools_load` between each pair of messages drew a line (or marker) per
+// message, each reading "1", where it was one exchange.
+describe("a turn with replies that only load tools between its messages", () => {
+  const TURN: Row[] = [
+    operator("u1", "research X for me"),
+    toolsLoad("l0"),
+    card("t1", "outgoing", "please research X"),
+    toolsLoad("l1"),
+    card("t2", "incoming", "first findings"),
+    toolsLoad("l2"),
+    card("t3", "incoming", "more findings"),
+    answer("a2", "Here is what we found."),
+  ];
+
+  it("is one line in compact, and the replies with nothing to read never draw, open or not", async () => {
+    h.mode = "compact";
+    await act(async () => {
+      renderChat(TURN);
+    });
+    const line = await screen.findByRole("button", { name: /Show team messages: Mai ↔ Rex, 3 messages/ });
+    expect(screen.getAllByRole("button", { name: /team messages/ })).toHaveLength(1);
+    expect(shown()).toEqual(["u1", "a2"]);
+    fireEvent.click(line);
+    expect(shown()).toEqual(["u1", "t1", "t2", "t3", "a2"]);
+  });
+
+  it("gives the turn's one footer to its last reply with something to read", async () => {
+    h.mode = "compact";
+    const footers = () => Object.fromEntries(screen.queryAllByTestId(/^row-/).map((el) => [el.getAttribute("data-testid")!.slice(4), el.getAttribute("data-footer")]));
+    await act(async () => {
+      renderChat([...TURN.slice(0, 7), answer("a1", "On it."), card("t4", "outgoing", "one more"), answer("a2", "Done.")]);
+    });
+    await screen.findByRole("button", { name: /team messages/ });
+    // The first answer's footer is in the second's.
+    expect(footers()).toMatchObject({ u1: "own", a1: "none", a2: "turn" });
+  });
+
+  it("is one marker in hide", async () => {
+    h.mode = "hide";
+    await act(async () => {
+      renderChat(TURN);
+    });
+    await screen.findByRole("button", { name: /Show 3 messages between agents/ });
+    expect(document.querySelectorAll("[data-team-chat-run]")).toHaveLength(1);
+    expect(shown()).toEqual(["u1", "a2"]);
+  });
+
+  it("draws the replies with nothing to read where show always drew them", async () => {
+    await act(async () => {
+      renderChat(TURN);
+    });
+    await settled(undefined);
+    expect(shown()).toEqual(["u1", "l0", "t1", "l1", "t2", "l2", "t3", "a2"]);
+  });
+
+  it("starts a second line at the operator's next message", async () => {
+    h.mode = "compact";
+    const twoTurns = [...TURN, operator("u2", "and Y?"), card("t4", "outgoing", "check Y"), answer("a3", "Y is fine.")];
+    await act(async () => {
+      renderChat(twoTurns);
+    });
+    await screen.findByRole("button", { name: /3 messages/ });
+    expect(await screen.findByRole("button", { name: /Show team messages: Mai ↔ Rex, 1 message$/ })).toBeInTheDocument();
+    expect(shown()).toEqual(["u1", "a2", "u2", "a3"]);
+  });
+});
+
 describe("hide", () => {
   it("draws only a small marker with the count, and nothing of the run", async () => {
     h.mode = "hide";
@@ -301,7 +387,7 @@ describe("hide", () => {
 
     // A stuck helper can still be found: the marker opens the run.
     fireEvent.click(marker);
-    expect(shown()).toEqual(["u1", "a1", "t1", "t2", "s1", "t3", "a2"]);
+    expect(shown()).toEqual(["u1", "a1", "t1", "t2", "t3", "a2"]);
   });
 });
 
@@ -343,7 +429,7 @@ describe("a coding harness's reports", () => {
     const line = await screen.findByRole("button", { name: /Show team messages: Mai ↔ Claude Code · e45, 2 messages/ });
     expect(shown()).toEqual(["u1", "a1", "a2"]);
     fireEvent.click(line);
-    expect(shown()).toEqual(["u1", "a1", "s1", "h1", "h2", "a2"]);
+    expect(shown()).toEqual(["u1", "a1", "h1", "h2", "a2"]);
   });
 
   it("leave only the marker in hide, and the operator's words and the agent's answers untouched", async () => {
