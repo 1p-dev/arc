@@ -19,18 +19,20 @@ function Harness({ io }: { io: Parameters<typeof useOfferedDraft>[1] }) {
 
 function mount() {
   const written: string[] = [];
-  let box!: HTMLTextAreaElement;
+  const held: { box: HTMLTextAreaElement | null } = { box: null };
   const io = {
-    focusedBox: () => (document.activeElement === box ? box : null),
-    read: () => box.value,
+    focusedBox: () => (document.activeElement === held.box ? held.box : null),
+    read: () => held.box?.value ?? "",
     write: (text: string) => {
       written.push(text);
-      box.value = text;
-      box.setSelectionRange(text.length, text.length);
+      if (!held.box) return;
+      held.box.value = text;
+      held.box.setSelectionRange(text.length, text.length);
     },
   };
   const view = render(<Harness io={io} />);
-  box = view.getByTestId("box") as HTMLTextAreaElement;
+  const box = view.getByTestId("box") as HTMLTextAreaElement;
+  held.box = box;
   return { box, written, view };
 }
 
