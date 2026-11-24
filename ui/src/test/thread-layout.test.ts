@@ -361,18 +361,18 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
 
     it("keeps it where the agent only loaded a tool before the answer came", () => {
       const rows = [ask(), reply("a1"), card("t1", "outgoing"), stepsOnly("s2"), incoming("t2", 4), reply("a3")];
-      expect(ids(rows)).toEqual([["a1", "a3"]]);
+      expect(ids(rows)).toEqual([["a1", "s2", "a3"]]);
     });
 
     it("keeps it where the agent's own reply only messaged a teammate", () => {
-      expect(ids([ask(), reply("a1"), teammateStep("s1"), incoming("t1", 4), reply("a2")])).toEqual([["a1", "a2"]]);
+      expect(ids([ask(), reply("a1"), teammateStep("s1"), incoming("t1", 4), reply("a2")])).toEqual([["a1", "s1", "a2"]]);
     });
 
     it("keeps it where a message to a teammate is both a reply that only sent it and the card of it", () => {
       const rows = [ask(), reply("a1"), teammateStep("s1"), card("t1", "outgoing"), incoming("t2", 4), reply("a2")];
-      expect(ids(rows)).toEqual([["a1", "a2"]]);
+      expect(ids(rows)).toEqual([["a1", "s1", "a2"]]);
       // The one answer settles the one message: a second message that nobody asked for is a turn of its own.
-      expect(ids([...rows, incoming("t3", 9), reply("a3")])).toEqual([["a1", "a2"], ["a3"]]);
+      expect(ids([...rows, incoming("t3", 9), reply("a3")])).toEqual([["a1", "s1", "a2"], ["a3"]]);
     });
 
     it("splits at a second message the teammate sends after the first was answered", () => {
