@@ -51,6 +51,7 @@ import { connectHandlers } from "./server-methods/connect.js";
 import { connectionsHandlers } from "./server-methods/connections.js";
 import { contextConnectionsHandlers } from "./server-methods/context-connections.js";
 import { cooldownsHandlers } from "./server-methods/cooldowns.js";
+import { cronCallbacksHandlers } from "./server-methods/cron-callbacks.js";
 import { cronHandlers } from "./server-methods/cron.js";
 import { debugHandlers } from "./server-methods/debug.js";
 import { deliveryLinkHandlers } from "./server-methods/delivery-links.js";
@@ -258,6 +259,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...sessionIndexHandlers,
   ...trashHandlers,
   ...cronHandlers,
+  ...cronCallbacksHandlers,
   ...webhookHandlers,
   ...debugHandlers,
   ...deviceHandlers,
