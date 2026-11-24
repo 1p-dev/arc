@@ -107,8 +107,10 @@ beforeEach(() => {
   mocks.sessionAccount = "anthropic:sam";
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
+  // Let each test's deferred refresh run inside it, so none lands in the next test's counts.
+  await new Promise((resolve) => setTimeout(resolve, 0));
 });
 
 describe("whoami: the account's usage", () => {

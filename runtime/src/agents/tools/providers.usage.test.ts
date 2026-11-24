@@ -94,8 +94,10 @@ beforeEach(() => {
   mocks.peekProviderUsageSummary.mockReturnValue({ warm: true, providers: summary().providers });
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
+  // Let each test's deferred refresh run inside it, so none lands in the next test's counts.
+  await new Promise((resolve) => setTimeout(resolve, 0));
 });
 
 async function list(): Promise<Array<Record<string, unknown>>> {
