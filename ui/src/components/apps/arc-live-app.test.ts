@@ -435,13 +435,15 @@ describe("the live arc app in the page's context", () => {
     expect(arcsRead(gw)).toEqual([WORKER]);
   });
 
-  it("is not shown the old project's answer when a read was still on its way at the switch", async () => {
+  it("is not drawn the old project's answer when a read was still on its way at the switch, not even for a moment", async () => {
+    const STALE = "STALE-OLD-PROJECT";
     const gw = fakeGateway();
     const original = gw.request.getMockImplementation();
     let release: (() => void) | null = null;
     gw.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
       if (method === "arc.tree" && params.sessionKey === LEAD && params.limit !== 1 && !release) {
         await new Promise<void>((resolve) => (release = resolve));
+        return { ok: true, payload: { ...TREE, sessions: TREE.sessions.map((row) => ({ ...row, title: STALE, label: STALE })) } };
       }
       return original!(method, params);
     });
@@ -449,9 +451,17 @@ describe("the live arc app in the page's context", () => {
     await settle();
     change({ projectId: "proj-b", sessionKey: "agent:main:other" });
     await settle();
+    // The new project's read waits behind the old one (the app reads one arc at a time), so the old answer lands first.
+    let drawn = 0;
+    const watch = new MutationObserver(() => {
+      if (text("#stage").includes(STALE)) drawn += 1;
+    });
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
     (release as null | (() => void))?.();
     await settle();
+    watch.disconnect();
+    expect(drawn).toBe(0);
+    expect(text("#stage")).not.toContain(STALE);
     expect(text("#stage")).toContain("Other arc");
-    expect(text("#stage")).not.toContain("Lead chat");
   });
 });
