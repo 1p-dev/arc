@@ -1,6 +1,6 @@
 import { logVerbose } from "../../globals.js";
-import { requireGatewayClientScope, requireGatewayClientScopeForInternalChannel } from "./command-gates.js";
 import { handleAcpDoctorAction, handleAcpInstallAction, handleAcpSessionsAction } from "./commands-acp/diagnostics.js";
+import { ACP_SESSION_ACTIONS, acpSessionActionScopeBlock } from "./commands-acp/gate.js";
 import { handleAcpCancelAction, handleAcpCloseAction, handleAcpSteerAction } from "./commands-acp/lifecycle.js";
 import {
   handleAcpCwdAction,
@@ -34,20 +34,6 @@ const ACP_ACTION_HANDLERS: Record<Exclude<AcpAction, "help">, AcpActionHandler> 
   sessions: async (params, tokens) => handleAcpSessionsAction(params, tokens),
 };
 
-const ACP_MUTATING_ACTIONS = new Set<AcpAction>([
-  "cancel",
-  "steer",
-  "close",
-  "status",
-  "set-mode",
-  "set",
-  "cwd",
-  "permissions",
-  "timeout",
-  "model",
-  "reset-options",
-]);
-
 export const handleAcpCommand: CommandHandler = async (params, allowTextCommands) => {
   if (!allowTextCommands) {
     return null;
@@ -70,25 +56,10 @@ export const handleAcpCommand: CommandHandler = async (params, allowTextCommands
     return stopWithText(resolveAcpHelpText());
   }
 
-  // A steer gives an unsandboxed coding harness work, so it needs operator.admin on every channel, not only on the
-  // internal one (Frank, 23 Nov 2026). The steer itself then meets the floor every message to a harness meets
-  // (`commands-acp/lifecycle.ts`, `runAcpSteer`).
-  if (action === "steer") {
-    const scopeBlock = requireGatewayClientScope(params, {
-      label: "/acp steer",
-      allowedScopes: ["operator.admin"],
-      missingText:
-        "/acp steer gives a coding harness work, so it needs operator.admin. Send it from the dashboard, signed in as the operator; it is refused on every other channel.",
-    });
-    if (scopeBlock) {
-      return scopeBlock;
-    }
-  } else if (ACP_MUTATING_ACTIONS.has(action)) {
-    const scopeBlock = requireGatewayClientScopeForInternalChannel(params, {
-      label: "/acp",
-      allowedScopes: ["operator.admin"],
-      missingText: "This /acp action requires operator.admin on the internal channel.",
-    });
+  // Every action on a session needs operator.admin on every channel; the session it names then meets the check a
+  // message to a harness meets, as `targets.ts` resolves it (`commands-acp/gate.ts`).
+  if (ACP_SESSION_ACTIONS.has(action)) {
+    const scopeBlock = acpSessionActionScopeBlock(params, action);
     if (scopeBlock) {
       return scopeBlock;
     }
