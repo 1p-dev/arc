@@ -198,7 +198,8 @@ describe("a harness session's credential with its agent's own tools", () => {
     expect(names).not.toContain("mcp_servers");
     // Its agent's other tools are served but not listed: found, loaded and called on demand (lane U).
     expect(names).not.toContain("agents_list");
-    expect(names).not.toContain("save_memory");
+    // save_memory is listed from the start, so a harness saves what it learned without a search first (24 Nov 2026).
+    expect(names).toContain("save_memory");
     // The session's own journal and tools_load, once each: the agent tools of those names are held back.
     expect(names.filter((name) => name === "journal")).toHaveLength(1);
     expect(tools.find((tool) => tool.name === "tools_load")?.description).not.toBe("the tools_load tool");

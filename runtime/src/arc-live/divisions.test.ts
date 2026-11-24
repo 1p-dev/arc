@@ -4,7 +4,7 @@ import { humaniseDivisionId, placeRows, summariseDivisions, type DivisionRow } f
 /**
  * A live arc's divisions, read from the tree's rows: each session's division
  * the way `readArcTeamPlace` places it, a readable name derived from the id
- * (no stored name exists), the managers, the record keeper and the counts.
+ * (no stored name exists), the managers and the counts.
  */
 
 describe("humaniseDivisionId", () => {
@@ -33,7 +33,7 @@ const row = (key: string, parentKey: string | null, fields: Partial<DivisionRow>
   ...fields,
 });
 
-// main founds arc-ui, led by mgr; mgr has a co-manager, a record keeper,
+// main founds arc-ui, led by mgr; mgr has a co-manager, a specialist,
 // a worker, and an unplaced helper below the worker.
 const ROWS = [
   row("main", null),
@@ -71,28 +71,26 @@ describe("placeRows", () => {
 });
 
 describe("summariseDivisions", () => {
-  it("names the lead, the co-managers, the record keeper and the counts", () => {
-    const [ui, ...others] = summariseDivisions(ROWS, placeRows(ROWS), (key) => key === "rk");
+  it("names the lead, the co-managers and the counts", () => {
+    const [ui, ...others] = summariseDivisions(ROWS, placeRows(ROWS));
     expect(others).toEqual([]);
     expect(ui).toEqual({
       id: "arc-ui-1a2b3c4d5e6f",
       name: "Arc UI",
       leadKey: "mgr",
       managerKeys: ["mgr", "co"],
-      recordKeeperKeys: ["rk"],
       counts: { sessions: 6, managers: 2, workers: 4, running: 2 },
     });
   });
 
   it("lists a division a session leads before anyone is placed in it", () => {
     const rows = [row("main", null, { arcTeamsLed: ["empty-c0ffee12"] })];
-    expect(summariseDivisions(rows, placeRows(rows), () => false)).toEqual([
+    expect(summariseDivisions(rows, placeRows(rows))).toEqual([
       {
         id: "empty-c0ffee12",
         name: "Empty",
         leadKey: "main",
         managerKeys: ["main"],
-        recordKeeperKeys: [],
         counts: { sessions: 0, managers: 0, workers: 0, running: 0 },
       },
     ]);

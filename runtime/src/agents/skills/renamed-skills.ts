@@ -73,20 +73,20 @@ export const RENAMED_SKILLS: Readonly<Record<string, string>> = {
   "execution-shape-gate": "work-router", // fb226e0852: its whole body moved into work-router
   healthcheck: "host-hardening", // f09c00d611: renamed, as it audits and hardens the host
   "voice-setup": "voice-router", // voice-routing phase 2: the one voice skill, taught with the voice tool
-  // Arc's protocol skills rewritten in three tiers (private-repo 1p/tasks/arc-skills-in-three-tiers.md),
-  // shipped in 4.0.35: seventeen became ten, and each retired name goes to the skill that holds its part now, so
-  // a session pinned to one, a start naming one and a load of one keep working. They expire after two releases:
-  // remove these ten once 4.0.37 has shipped.
-  "arc-overview": "arc-router",
-  "arc-worker": "arc-common",
-  "arc-hand-down": "arc-manager",
-  "arc-stopping": "arc-recovery",
-  "arc-new-team": "arc-reorg",
-  "arc-clone-division": "arc-reorg",
-  "arc-close-team": "arc-reorg",
-  "arc-repository": "arc-record",
-  "arc-deep-dive": "arc-common",
-  "arc-ombudsman": "arc-review",
+  // Arc's skills redesigned (Frank, 24 Nov 2026): three roles where there were managers, planners, record keepers
+  // and harnesses. Each retired name goes to the role skill that holds its part now, so a session pinned to one, a
+  // start naming one and a load of one keep working: what every session shared, a harness's basics and a record
+  // keeper's filing go to `arc-worker`; a manager's job, planning, the record, recovery and re-shaping to `arc-lead`.
+  // They expire after two releases: remove these eight once the second release after the one that ships them is out.
+  // (The 4.0.35 names, arc-overview to arc-ombudsman, had expired after 4.0.37 and went with this change.)
+  "arc-common": "arc-worker",
+  "arc-harness": "arc-worker",
+  "arc-record-keeper": "arc-worker",
+  "arc-manager": "arc-lead",
+  "arc-planner": "arc-lead",
+  "arc-record": "arc-lead",
+  "arc-recovery": "arc-lead",
+  "arc-reorg": "arc-lead",
 };
 
 /**

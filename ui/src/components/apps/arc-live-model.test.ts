@@ -44,7 +44,7 @@ beforeAll(() => {
 const NOW = Date.parse("2026-11-23T12:00:00Z");
 const MIN = 60_000;
 const session = (key: string, extra: Record<string, unknown> = {}): Session => ({ key, parentKey: null, title: null, label: key, state: "done", halted: false, divisionId: null, role: null, statusLine: null, lastActiveAt: null, latestEntry: null, ...extra });
-const division = (id: string, name: string, leadKey: string) => ({ id, name, leadKey, managerKeys: [leadKey], recordKeeperKeys: [], counts: {} });
+const division = (id: string, name: string, leadKey: string) => ({ id, name, leadKey, managerKeys: [leadKey], counts: {} });
 let ids = 0;
 const entry = (sessionKey: string, minAgo: number, status: string, extra: Record<string, unknown> = {}): Entry => ({ id: (ids += 1), at: NOW - minAgo * MIN, who: sessionKey, sessionKey, status, urgency: "routine", taskId: null, note: `${status} ${minAgo}`, divisions: [], runtime: false, ...extra });
 

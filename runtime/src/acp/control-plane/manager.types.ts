@@ -184,8 +184,8 @@ export type AcpSessionManagerDeps = {
   requireRuntimeBackend: typeof requireAcpRuntimeBackend;
   /** Whether a session is in an arc: its tree has a division (`sessions/arc-team-store.ts`). */
   isInArc: (sessionKey: string) => Promise<boolean>;
-  /** The `arc-harness` skill with its notes, for a harness in an arc (`arc-harness-skill.ts`). */
-  loadArcHarnessSkill: (sessionKey: string) => Promise<string | undefined>;
+  /** The `arc-worker` skill with its notes, for a harness worker in an arc (`arc-worker-skill.ts`). */
+  loadArcWorkerSkill: (sessionKey: string) => Promise<string | undefined>;
   /** A harness session's endpoint key and the rule that decides it (`harness-endpoint.ts`). */
   harnessEndpoint: HarnessEndpointDeps;
   /**
@@ -211,7 +211,7 @@ export const DEFAULT_DEPS: AcpSessionManagerDeps = {
   requireRuntimeBackend: requireAcpRuntimeBackend,
   // Loaded on a harness's first prompt only: it reads the session tree, which no later turn needs.
   isInArc: async (sessionKey) => (await import("./arc-tree.runtime.js")).isHarnessInArc(sessionKey),
-  loadArcHarnessSkill: async (sessionKey) => (await import("./arc-harness-skill.js")).loadArcHarnessSkill(sessionKey),
+  loadArcWorkerSkill: async (sessionKey) => (await import("./arc-worker-skill.js")).loadArcWorkerSkill(sessionKey),
   harnessEndpoint: DEFAULT_HARNESS_ENDPOINT_DEPS,
 };
 

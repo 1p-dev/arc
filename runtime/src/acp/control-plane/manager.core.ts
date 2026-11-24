@@ -2689,9 +2689,10 @@ export class AcpSessionManager {
   }
 
   /**
-   * The arc's basics for a harness, carried on its first prompt: a connected harness whose tree is an arc's, the
-   * management chat's own included. One outside any arc, or without the connection, is told what it was. A
-   * lookup or a load that fails leaves the old prompt: the skill is a help, never a reason to fail the turn.
+   * A harness worker's role skill (`arc-worker`), carried on its first prompt: a connected harness whose tree is an
+   * arc's. Only one with a lead is given it (`withHarnessFirstPromptBrief`): the operator's own chat is no worker. One
+   * outside any arc, or without the connection, is told what it was. A lookup or a load that fails leaves the old
+   * prompt: the skill is a help, never a reason to fail the turn.
    */
   private async harnessArcSkillOf(
     sessionKey: string,
@@ -2704,7 +2705,7 @@ export class AcpSessionManager {
       if (!(await this.deps.isInArc(sessionKey))) {
         return {};
       }
-      const arcSkill = await this.deps.loadArcHarnessSkill(sessionKey);
+      const arcSkill = await this.deps.loadArcWorkerSkill(sessionKey);
       return arcSkill ? { arcSkill } : {};
     } catch (error) {
       log.warn(

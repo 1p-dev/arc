@@ -38,7 +38,7 @@
       s("fold", "main", 1, "Fold", "Fold manager", "manager", D.fold, "done", 80, { leads: [D.fold] }),
     ];
     var div = function (id, name, lead) {
-      return { id: id, name: name, leadKey: "agent:main:" + lead, managerKeys: ["agent:main:" + lead], recordKeeperKeys: [], counts: { sessions: 1, managers: 1, workers: 0, running: 0 } };
+      return { id: id, name: name, leadKey: "agent:main:" + lead, managerKeys: ["agent:main:" + lead], counts: { sessions: 1, managers: 1, workers: 0, running: 0 } };
     };
     var divisions = [div(D.company, "Company", "company"), div(D.platform, "Platform", "platform"), div(D.arc, "Arc", "arc"), div(D.runtime, "Runtime", "runtime"), div(D.ui, "UI", "ui"), div(D.memory, "Memory", "memory"), div(D.orch, "Orchestration", "orch"), div(D.fold, "Fold", "fold")];
     sessions.forEach(function (x) {

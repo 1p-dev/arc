@@ -18,7 +18,7 @@ const TREE = {
   ok: true,
   rootKey: LEAD,
   truncated: false,
-  divisions: [{ id: BRAND, name: "Brand", leadKey: WORKER, managerKeys: [WORKER], recordKeeperKeys: [], counts: { sessions: 1, managers: 1, workers: 0, running: 1 } }],
+  divisions: [{ id: BRAND, name: "Brand", leadKey: WORKER, managerKeys: [WORKER], counts: { sessions: 1, managers: 1, workers: 0, running: 1 } }],
   sessions: [
     { key: LEAD, parentKey: null, depth: 0, title: "Lead chat", label: null, role: null, state: "running", halted: false, divisionId: null, divisionName: null, statusLine: "Planning the launch", lastActiveAt: new Date(NOW - MIN).toISOString(), latestEntry: null },
     {
