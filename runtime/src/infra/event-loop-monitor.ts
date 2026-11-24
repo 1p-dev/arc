@@ -318,7 +318,12 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn" | "info">):
       const late = boot === "" ? describeLateSteps(openLateBootStepNames()) : "";
       const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${describePeriodic(periodicTasks)}${describeDeepestQueue(guardQueueMetrics(log, now, deepestQueue, null))}${boot}${late}`;
       log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms${suspect})`);
-      guardQueueMetrics(log, now, () => recordLoopBlock({ endedAtMs: now, lagMs: lag, suspect: suspect.replace(/^; /, "") }), undefined);
+      guardQueueMetrics(
+        log,
+        now,
+        () => recordLoopBlock({ endedAtMs: now, lagMs: lag, suspect: suspect.replace(/^; /, "") }),
+        undefined,
+      );
     }
     // The queue and websocket minute (queue-metrics-report.ts): one
     // subtraction on a tick that is not due.
