@@ -24,7 +24,7 @@ import { backfillAccountProfiles } from "../auth-profiles/account-identity.js";
 import { checkOnboardStatus, type OnboardStatus, type ProviderInfo } from "../auth-profiles/onboard-status.js";
 import { autoChoiceWords } from "../auto-model/precedence.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
-import { loadAccountUsage } from "./account-usage-load.js";
+import { readAccountUsage } from "./account-usage-load.js";
 import {
   automaticRoutingStatus,
   findRoutingUnavailable,
@@ -149,10 +149,17 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
               (x) => x.provider.toLowerCase() === provider.toLowerCase() && x.source === "profile",
             ).length
           : 0;
-        // Every usage value held for the account: not said for a guess among several of the provider's accounts.
-        const accountGuessed = accountSource === "first-match" && providerAccountCount > 1;
-        const accountUsage =
-          match && !accountGuessed ? (await loadAccountUsage({ providers: [match.provider] }))(match) : null;
+        // Every usage value held for the account, only when it is this session's own: the last-served account or a
+        // first match can be another session's, and its figures would answer for the wrong account.
+        const accountUsage = !match
+          ? null
+          : accountSource === "session"
+            ? readAccountUsage({ refresh: [match.provider] })(match)
+            : {
+                reported: false as const,
+                reason:
+                  "not reported: this session has not resolved its own account yet, so the account shown is a guess and its usage could be another session's. providers action=list shows every account's usage.",
+              };
 
         const notes: string[] = [];
         if (!model) {
@@ -244,7 +251,8 @@ export function createProvidersInfoTool() {
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>) {
       try {
-        const [status, usageOf] = await Promise.all([loadProviderStatus(), loadAccountUsage()]);
+        const status = await loadProviderStatus();
+        const usageOf = readAccountUsage({ refresh: "all" });
         // Enrich each provider with the friendly names the UI pickers use
         // (brand + vendor + product title) so the agent can choose how to refer
         // to it -- "Claude" vs "Anthropic" vs "Claude Code".

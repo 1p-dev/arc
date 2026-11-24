@@ -1,19 +1,31 @@
 /**
- * Reads the usage Arc holds for provider accounts, for the agent tools, and
- * hands each account its view (`account-usage-view.ts`).
+ * The usage Arc holds for provider accounts, for the agent tools, as each
+ * account's view (`account-usage-view.ts`).
  *
- * The read goes through the one usage coordinator, never `force`: it returns
- * the cached snapshot at once and refreshes only accounts whose floor and
- * backoff allow it, so asking whoami or providers often never multiplies
- * upstream requests. The cooldown comes from the auth store, the same bounded
- * read `cooldowns.list` makes. Both are best-effort: a failure leaves the
- * accounts saying why their usage could not be read, and never fails the tool.
+ * The tools never wait on a read. They show what the usage coordinator holds
+ * now (`peekProviderUsageSummary`), and an account with no reading yet says so.
+ * A read that is due runs after the tool has answered, through the
+ * coordinator, never `force`, so its floors, backoff, single flight and
+ * per-provider concurrency hold and accounts read in parallel where those
+ * allow. A cold read compiles provider plugins synchronously and blocks the
+ * event loop (`gateway/server-methods/usage.ts` skips its first call for that
+ * reason), so a background read starts only for a provider the caller names
+ * (whoami's own, whose plugin the turn has loaded) or, for every account, once
+ * the coordinator has finished a load before. The cooldown comes from the auth
+ * store, the same bounded read `cooldowns.list` makes.
  */
 
-import { loadProviderUsageSummary, resolveUsageProviderId } from "../../infra/provider-usage.js";
-import type { ProviderUsageSnapshot, UsageProviderId, UsageSummary } from "../../infra/provider-usage.types.js";
+import {
+  loadProviderUsageSummary,
+  peekProviderUsageSummary,
+  resolveUsageProviderId,
+} from "../../infra/provider-usage.js";
+import type { ProviderUsageSnapshot, UsageProviderId } from "../../infra/provider-usage.types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadAuthProfileStoreForRuntime } from "../auth-profiles/store.js";
 import { type AccountCooldown, type AccountUsageView, accountUsageView } from "./account-usage-view.js";
+
+const log = createSubsystemLogger("agents/tools/account-usage");
 
 /** The same bound session_status gives its usage line. */
 const USAGE_READ_TIMEOUT_MS = 3500;
@@ -54,32 +66,49 @@ function findSnapshot(
   return unscoped.length === 1 ? unscoped[0] : undefined;
 }
 
+/** Refresh what is due after the tool has answered; a failure only costs the next answer its freshness. */
+function refreshLater(providers: UsageProviderId[] | undefined): void {
+  setTimeout(() => {
+    loadProviderUsageSummary({
+      timeoutMs: USAGE_READ_TIMEOUT_MS,
+      ...(providers ? { providers } : {}),
+    }).catch((error: unknown) => {
+      log.warn(`evt=account_usage_refresh_failed error=${error instanceof Error ? error.name : "unknown"}`);
+    });
+  }, 0);
+}
+
 /**
- * Reads usage once for the given providers (every usage provider when left
- * out) and returns a lookup from an account row (`id`, `provider`) to its
- * usage entry.
+ * The usage held now, without waiting, and a lookup from an account row
+ * (`id`, `provider`) to its entry. `refresh` names the providers whose due
+ * reads may start after the answer; "all" starts them for every account once
+ * the coordinator is warm.
  */
-export async function loadAccountUsage(
-  opts: { providers?: string[]; now?: () => number } = {},
-): Promise<AccountUsageLookup> {
-  const now = opts.now ?? Date.now;
-  const providers = opts.providers
-    ?.map((provider) => resolveUsageProviderId(provider))
-    .filter((provider): provider is UsageProviderId => provider !== undefined);
-  let summary: UsageSummary | undefined;
-  let failure: string | undefined;
-  if (!providers || providers.length > 0) {
-    try {
-      summary = await loadProviderUsageSummary({
-        timeoutMs: USAGE_READ_TIMEOUT_MS,
-        ...(providers ? { providers: [...new Set(providers)] } : {}),
-      });
-    } catch {
-      failure = "Usage could not be read just now.";
+export function readAccountUsage(opts: { refresh: string[] | "all"; now?: number }): AccountUsageLookup {
+  const now = opts.now ?? Date.now();
+  let held: { warm: boolean; providers: ProviderUsageSnapshot[] } = { warm: false, providers: [] };
+  try {
+    held = peekProviderUsageSummary(now);
+  } catch {
+    // Nothing held is shown as not read yet.
+  }
+  if (opts.refresh === "all") {
+    if (held.warm) {
+      refreshLater(undefined);
+    }
+  } else {
+    const providers = [
+      ...new Set(
+        opts.refresh
+          .map((provider) => resolveUsageProviderId(provider))
+          .filter((id): id is UsageProviderId => id !== undefined),
+      ),
+    ];
+    if (providers.length > 0) {
+      refreshLater(providers);
     }
   }
   const cooldowns = cooldownsByProfile();
-  const at = now();
   return (account) => {
     const provider = typeof account.provider === "string" ? account.provider : undefined;
     const profileId = typeof account.id === "string" ? account.id : undefined;
@@ -87,15 +116,16 @@ export async function loadAccountUsage(
     if (!usageProvider) {
       return { reported: false, reason: `Arc reads no usage meter for ${provider ?? "this"} accounts.` };
     }
-    if (failure || !summary) {
-      return { reported: false, reason: failure ?? "Usage was not read." };
-    }
-    const snapshot = findSnapshot(summary.providers, usageProvider, profileId);
+    const snapshot = findSnapshot(held.providers, usageProvider, profileId);
     if (!snapshot) {
-      return { reported: false, reason: "Arc holds no usage reading for this account." };
+      return {
+        reported: false,
+        reason: held.warm
+          ? "Not read yet: Arc holds no reading for this account and reads it when its turn is due. Ask again in a minute."
+          : "Not read yet since the gateway started: the usage meters load once the header's usage panel, session_status or whoami first reads them.",
+      };
     }
-    const cooldown =
-      (snapshot.profileId ?? profileId) ? cooldowns.get((snapshot.profileId ?? profileId) as string) : undefined;
-    return { reported: true, ...accountUsageView(snapshot, { now: at, cooldown }) };
+    const key = snapshot.profileId ?? profileId;
+    return { reported: true, ...accountUsageView(snapshot, { now, cooldown: key ? cooldowns.get(key) : undefined }) };
   };
 }

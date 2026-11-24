@@ -27,7 +27,7 @@ import {
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { VaultRef } from "../../vault/types.js";
 import { getKnownProvider, resolveKnownProviderRegion } from "../providers/known-providers.js";
-import { loadAccountUsage } from "./account-usage-load.js";
+import { readAccountUsage } from "./account-usage-load.js";
 import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { executeSignIn, executeSignInStatus } from "./providers-sign-in.js";
@@ -536,9 +536,7 @@ export function createProvidersTool(ctx?: {
             // onboard.status carries the per-ACCOUNT view (auth profiles, id
             // '<provider>:<label>') + the failover order the engine uses. Surface
             // those plus router-owned account issues so the agent can explain the
-            // real cause without parsing model error strings. Usage is read beside
-            // them, through the usage coordinator (held readings at once).
-            const usage = loadAccountUsage();
+            // real cause without parsing model error strings.
             const result = await withLoopbackGateway(async (client) => {
               const [payload, onboard, health, routing] = await Promise.all([
                 client.request<{ providers?: unknown[] }>("providers.list", {}),
@@ -571,7 +569,8 @@ export function createProvidersTool(ctx?: {
                 unavailableModels: routing?.unavailable ?? [],
               };
             });
-            const usageOf = await usage;
+            // Each account's usage as the coordinator holds it now, never waiting on a read.
+            const usageOf = readAccountUsage({ refresh: "all" });
             return ok({
               ...result,
               accounts: result.accounts.map((account) => ({
