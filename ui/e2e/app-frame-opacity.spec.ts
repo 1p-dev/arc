@@ -177,8 +177,10 @@ test("an app's frame is opaque, holds nothing of the page's and has no network o
   expect(spoofed.every((m) => m.origin === "null")).toBe(true);
   expect(readAppWindowOpen(asEvent("null"), ORIGIN)).toBeNull();
   expect(readAppWindowOpen(asEvent(ORIGIN), ORIGIN)).toEqual({ kind: "chat", ref: "agent:main:main" });
-  // Nothing the app tried reached the network: no request, and no socket made, bar the page's own (control one).
+  // Nothing the app tried reached the network: no request, and no socket made, bar the page's own (control one). The
+  // browser's report of a socket can reach the driver after the probe has finished, so control one is waited for.
   expect(seen.requested).toEqual([]);
+  await expect.poll(() => seen.sockets, { timeout: 5000 }).toContain(PAGE_SOCKET);
   expect(seen.sockets).toEqual([PAGE_SOCKET]);
   expect(seen.errors).toEqual([]);
   await page.screenshot({ path: process.env.APP_SHOTS_DIR ? path.join(process.env.APP_SHOTS_DIR, "app-frame-opacity.png") : test.info().outputPath("app-frame-opacity.png") });
