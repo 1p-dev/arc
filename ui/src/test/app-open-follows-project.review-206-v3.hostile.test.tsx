@@ -111,6 +111,15 @@ async function openAfterSwitch(ref: string) {
 }
 
 describe("#206 review v3: what an app may open follows the project the person switched to", () => {
+  it("opens a chat of its project when nothing switched (control: passes at the head)", async () => {
+    render(tree());
+    await screen.findByTestId("app-frame");
+    await settle();
+    app.port.onmessage?.({ data: { t: "open", kind: "chat", ref: P_CHAT } });
+    await settle();
+    expect(screen.queryByTestId("navigated")).not.toBeNull();
+  });
+
   it("does not open a chat of the project the person left", async () => {
     await openAfterSwitch(P_CHAT);
     expect(screen.queryByTestId("navigated")).toBeNull();
