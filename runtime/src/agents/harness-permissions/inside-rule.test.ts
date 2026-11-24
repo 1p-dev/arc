@@ -66,7 +66,8 @@ const { resetSessionLastTurnsForTests } = await import("../pi-embedded-runner/ru
 const { harnessCreatorRefusal, harnessTargetRefusal, harnessTurnOutsideRefusal, harnessTeammateStartRefusal } =
   await import("./index.js");
 const { creatorOriginOfSessionRow } = await import("../../sessions/session-origin.js");
-const { turnProvenanceStamp } = await import("../../sessions/message-origin.js");
+const { originToRecord, turnIsInside, turnProvenanceStamp } = await import("../../sessions/message-origin.js");
+const { withSessionPassOnMark } = await import("../tools/policy/inside-session.js");
 const { __testing: activeRuns, setActiveEmbeddedRun } = await import("../pi-embedded-runner/runs.js");
 const { __testingPendingSteers } = await import("../steering-pending.js");
 const { steerIntoActiveRun } = await import("../steering.js");
@@ -314,6 +315,66 @@ describe("refused: work that starts outside, at its own door", () => {
     expect(answer.start).not.toBeNull();
     expect(answer.send).toBeDefined();
     expect(answer.exec).toBeDefined();
+  });
+
+  // The #208 second look, item 1: the group's own doors refuse it, and so must every hop on from it. The run holds its
+  // origin marked (`pi-embedded-runner/run.ts`, `withSessionPassOnMark`), so what it sends, starts or schedules
+  // carries no inside origin.
+  describe("and what a turn there hands on", () => {
+    const OWNER_IN_GROUP = {
+      inputProvenance: { kind: "external_user" } as InputProvenance,
+      senderIsOwner: true,
+      ownerAuthoritySource: "channel-owner",
+      messageChannel: "telegram",
+    };
+    /** The turn as the run holds it. */
+    function heldTurn(sessionKey: string, run: Omit<Run, "sessionKey">): TurnOrigin {
+      return withSessionPassOnMark(readTurnOrigin({ sessionKey, ...run }), sessionKey);
+    }
+
+    it("a teammate message from the operator's turn in a group wakes an outside turn in an inside chat", async () => {
+      store.rows.set(TELEGRAM_GROUP, { sessionId: "s-g", chatType: "group", ownerAuthority: true });
+      const turn = heldTurn(TELEGRAM_GROUP, OWNER_IN_GROUP);
+      expect(turn.origin).toBe("operator");
+      expect(turn.sessionRefused).toBe(true);
+      // The turn itself is judged as before (the operator-first queue still reads it as theirs); its session refuses it.
+      expect(turnIsInside(turn)).toBe(true);
+      await expectRefused(MC, fromSession(TELEGRAM_GROUP, turnProvenanceStamp(turn).origin));
+      await expectRefused(LYRA, fromSession(TELEGRAM_GROUP, turnProvenanceStamp(turn).origin));
+    });
+
+    it("a timer, a scheduled job or a job it sets records no inside origin", () => {
+      store.rows.set(TELEGRAM_GROUP, { sessionId: "s-g", chatType: "group", ownerAuthority: true });
+      const turn = heldTurn(TELEGRAM_GROUP, OWNER_IN_GROUP);
+      expect(originToRecord(turn)).toBeUndefined();
+      expect(turnProvenanceStamp(turn).origin).toBeUndefined();
+    });
+
+    it("the same from the operator's message written into a contact's own chat", async () => {
+      // No owner check names the peer, so the chat is the contact's (`isContactsChat`).
+      store.rows.set("agent:main:telegram:direct:999", { sessionId: "s-c", ownerAuthority: true });
+      const turn = heldTurn("agent:main:telegram:direct:999", {
+        inputProvenance: { kind: "external_user" } as InputProvenance,
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+      });
+      expect(turn.sessionRefused).toBe(true);
+      expect(originToRecord(turn)).toBeUndefined();
+      await expectRefused(MC, fromSession("agent:main:telegram:direct:999", turnProvenanceStamp(turn).origin));
+    });
+
+    it("controls: the operator's dashboard turn and a coding harness's turn pass the operator's origin on", async () => {
+      const dashboard = heldTurn(MC, {
+        inputProvenance: { kind: "external_user" } as InputProvenance,
+        senderIsOwner: true,
+        ownerAuthoritySource: "gateway",
+      });
+      expect(dashboard.sessionRefused).toBeUndefined();
+      await expectAllowed(LYRA, fromSession(MC, turnProvenanceStamp(dashboard).origin));
+      // A harness's report wakes its manager inside (wake kind iii): its own session is not marked.
+      const harness = withSessionPassOnMark({ origin: "operator", passedOn: true }, HARNESS);
+      expect(harness.sessionRefused).toBeUndefined();
+    });
   });
 
   it("an A2A message from another instance", async () => {

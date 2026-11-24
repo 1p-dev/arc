@@ -152,6 +152,37 @@ describe("a turn, by its origin", () => {
   });
 });
 
+// The #208 second look, item 18: a coding harness's own session reaches neither the computers nor other harnesses, and
+// is told so in those words; it may still ask the operator for its own access (the mcp_servers card for a Vault key).
+describe("a coding harness's own session", () => {
+  const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
+
+  it("is refused the devices and the cards as a harness session, not as a sandboxed one", () => {
+    expect(resolveOperatorDeviceDenial({ sessionKey: HARNESS, origin: OPERATOR })).toBe("harness-session");
+    expect(resolveOperatorDeviceDenial({ sessionKey: HARNESS, origin: OPERATOR, turnAct: true })).toBe(
+      "harness-session",
+    );
+  });
+
+  it("may ask for its own access from an inside turn, and only from one", () => {
+    expect(resolveOperatorDeviceDenial({ sessionKey: HARNESS, origin: OPERATOR, harnessOwnAsk: true })).toBeUndefined();
+    expect(
+      resolveOperatorDeviceDenial({
+        sessionKey: HARNESS,
+        origin: { origin: "contact", passedOn: true },
+        harnessOwnAsk: true,
+      }),
+    ).toBeDefined();
+    expect(
+      resolveOperatorDeviceDenial({ sessionKey: HARNESS, origin: { passedOn: true }, harnessOwnAsk: true }),
+    ).toBeDefined();
+    // The flag lifts only the harness-session refusal: another session asking with it is judged as before.
+    expect(
+      resolveOperatorDeviceDenial({ sessionKey: HOSTED, origin: OPERATOR, harnessOwnAsk: true }),
+    ).toBe("hosted-chat");
+  });
+});
+
 describe("a session with no turn named", () => {
   it("is answered from the origin its row records", () => {
     sessionOriginOf.set(HELPER, "contact");

@@ -123,6 +123,7 @@ import { providerDisplayName } from "../providers/provider-issue.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
+import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
@@ -440,7 +441,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // origin from here on, persisted with it, unless it already had one. A turn
   // with no provenance keeps it as its run's `messageOrigin`, so the session's
   // last turn records it for the runtime's own entries that continue it.
-  const turnOrigin = readTurnOrigin(input);
+  // Marked when its session may not pass an inside origin on (a group, a contact's chat), so nothing it sends, starts
+  // or schedules carries the operator's origin (`withSessionPassOnMark`; the #208 second look, item 1).
+  const turnOrigin = withSessionPassOnMark(readTurnOrigin(input), input.sessionKey);
   // This turn's start id, minted here and never taken from the caller; a resumed failed turn keeps the one its
   // persisted message carries (`sessions/turn-start-transcript.ts`, `turnStartIdForRun`).
   const minted: RunEmbeddedPiAgentParams = { ...input, turnStartId: turnStartIdForRun(input) };

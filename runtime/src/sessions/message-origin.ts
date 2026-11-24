@@ -188,6 +188,13 @@ export type TurnOrigin = {
    * inside rule (`turnIsInside`) refuses a turn so marked.
    */
   doorDefault?: true;
+  /**
+   * Its origin is the operator's, but its session may not pass an inside origin on: the operator's own message in a
+   * group or channel chat, or written into a contact's chat (`withSessionPassOnMark`,
+   * `agents/tools/policy/inside-session.ts`). The turn is judged as before, its session refused by the inside rule;
+   * what it sends, starts or schedules carries no inside origin (`turnProvenanceStamp`).
+   */
+  sessionRefused?: true;
 };
 
 /**
@@ -196,11 +203,12 @@ export type TurnOrigin = {
  * stamps, copied, never recomputed. Every send that stamps a message from its
  * sending turn spreads this, so none is dropped on the way.
  *
- * A turn the inside rule refuses for its marks (`unreadable`, `doorDefault`) passes on no inside origin: the message
+ * A turn the inside rule refuses for its marks (`unreadable`, `doorDefault`), or whose session may not pass an inside
+ * origin on (`sessionRefused`), passes on no inside origin: the message
  * carries none, which is outside, so an unknown turn never becomes inside one hop on. An outside origin is kept.
  */
 export function turnProvenanceStamp(turn: TurnOrigin | undefined): { origin?: MessageOrigin } & ScheduledJobsStamp {
-  const unproven = turn?.unreadable === true || turn?.doorDefault === true;
+  const unproven = turn?.unreadable === true || turn?.doorDefault === true || turn?.sessionRefused === true;
   const origin = unproven && isInsideOrigin(turn?.origin) ? undefined : turn?.origin;
   return { ...originStamp(origin), ...scheduledJobsStamp(turn) };
 }
@@ -289,6 +297,7 @@ export function narrowStatedOrigin(stated: TurnOrigin, held: TurnOrigin): TurnOr
     passedOn: stated.passedOn || held.passedOn,
     // A marker that narrows is kept from either side: a caller cannot drop the runtime's.
     ...(stated.doorDefault || held.doorDefault ? { doorDefault: true as const } : {}),
+    ...(stated.sessionRefused || held.sessionRefused ? { sessionRefused: true as const } : {}),
     ...(stated.unreadable || held.unreadable ? { unreadable: true as const } : {}),
     // Both lists: a job either names is one whose maker is judged, by a stamp only where both agree on it.
     ...mergeScheduledJobsCarriers(stated, held),

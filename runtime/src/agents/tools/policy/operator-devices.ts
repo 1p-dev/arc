@@ -37,6 +37,8 @@
  *                      operator.
  *   `outside-entry`    work a webhook, an API client or a scheduled job with no
  *                      inside maker started.
+ *   `harness-session`  a coding harness's own session (it may still ask for
+ *                      its own access: `harnessOwnAsk`).
  *   `shared-chat`      a group or channel chat, or a contact's own chat, where
  *                      other people's words are in the turn, the operator's own
  *                      message there included.
@@ -52,21 +54,33 @@
  * the turn's own act (`turnAct`) never reads the record.
  */
 
-import { resolveA2aHostedTurn } from "../../../a2a/conversation/hosted-turn.js";
 import { resolveAgentIdFromSessionKey } from "../../../routing/session-key.js";
 import { type TurnOrigin, turnIsInside } from "../../../sessions/message-origin.js";
 
 // The origin half of the inside rule; its owner is the origin module.
 export { turnIsInside };
-import { type ExternalDirectChat, externalDirectChatOf } from "../../../sessions/external-direct-chat.js";
-import { resolveRootSessionKey } from "../../../sessions/root-session-key.js";
-import { deriveSessionChatType, isAcpSessionKey, isSubagentSessionKey } from "../../../sessions/session-key-utils.js";
-import { readSessionSharedChat } from "../../../sessions/session-origin.js";
 import { resolveAgentLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 import { noticeOriginFor, readRunTurnOrigin } from "../../turn-origin.js";
 import type { AnyAgentTool } from "../common.js";
 import { PlatformRefusalError } from "../tool-refusal.js";
+import { isAcpSessionKey } from "../../../sessions/session-key-utils.js";
+import {
+  chatIsHosted,
+  defaultInsideRuleDeps,
+  type InsideRuleDeps,
+  insideSessionMayDrive,
+  insideSessionPassesOn,
+  isSharedChatKey,
+} from "./inside-session.js";
 import type { OperatorDeviceDenial } from "./operator-device-denials.js";
+
+// The session half of the inside rule; its owner is `inside-session.ts`.
+export {
+  insideSessionMayDrive,
+  insideSessionPassesOn,
+  type InsideRuleDeps,
+  registerChannelChatOwnerCheck,
+} from "./inside-session.js";
 
 export {
   isOperatorDeviceDenial,
@@ -94,24 +108,13 @@ export type OperatorDeviceTurn = {
    * where the turn's origin may be read from.
    */
   turnAct?: boolean;
+  /**
+   * A coding harness's own session asking the operator for its own access (the `mcp_servers` card for a server that
+   * holds a Vault key, `mcp-server/tools/session-mcp-servers.ts`). It passes when its turn is inside and its session's
+   * root may pass an inside origin on (`insideSessionPassesOn`); every other harness-session refusal stands.
+   */
+  harnessOwnAsk?: boolean;
 };
-
-/** Is this chat, or the chat a helper was started from, hosted for somebody else? */
-function chatIsHosted(turn: OperatorDeviceTurn): boolean {
-  const sessionKey = turn.sessionKey?.trim();
-  if (sessionKey && resolveA2aHostedTurn(sessionKey)) {
-    return true;
-  }
-  const spawnedBy = turn.spawnedBy?.trim();
-  if (spawnedBy && resolveA2aHostedTurn(spawnedBy)) {
-    return true;
-  }
-  if (sessionKey && isSubagentSessionKey(sessionKey)) {
-    const root = resolveRootSessionKey(sessionKey);
-    return Boolean(root && root !== sessionKey && resolveA2aHostedTurn(root));
-  }
-  return false;
-}
 
 /**
  * Pure. The reason a turn of this origin may not reach the devices, or undefined when its origin is inside
@@ -150,83 +153,6 @@ function sessionQuestionOrigin(sessionKey: string | undefined): TurnOrigin {
     return { passedOn: true };
   }
   return origin === "operator" ? { origin: "operator", passedOn: false } : { origin, passedOn: true };
-}
-
-/** A key that names a group or channel chat (`deriveSessionChatType`). */
-function isSharedChatKey(sessionKey: string): boolean {
-  const chatType = deriveSessionChatType(sessionKey);
-  return chatType === "group" || chatType === "channel";
-}
-
-/**
- * Whether a channel's direct chat is with the operator, by that channel's owner list. It needs the channel plugins
- * loaded, so the gateway registers it as it starts (`registerChannelChatOwnerCheck`); until then every external direct
- * chat counts as a contact's.
- */
-type ChannelChatOwnerCheck = (chat: ExternalDirectChat) => boolean;
-let channelChatOwnerCheck: ChannelChatOwnerCheck | undefined;
-
-/** Registered once by the gateway, with the channel plugins loaded (`gateway/server.impl.ts`). */
-export function registerChannelChatOwnerCheck(check: ChannelChatOwnerCheck): void {
-  channelChatOwnerCheck = check;
-}
-
-/**
- * A contact's own chat: an external channel's direct chat whose peer is not the operator by the channel's owner list.
- * Its turns never drive harnesses or the paired computer, even one the operator writes from the dashboard: the chat
- * is the contact's, and their words are in its context (Frank's rule, 24 Nov 2026: outside carries through).
- */
-function isContactsChat(sessionKey: string): boolean {
-  const chat = externalDirectChatOf(sessionKey);
-  if (!chat) {
-    return false;
-  }
-  return channelChatOwnerCheck?.(chat) !== true;
-}
-
-/** What the inside rule reads beyond the turn, given so a test can state it. Each may throw: a throw refuses. */
-export type InsideRuleDeps = {
-  isHosted: (sessionKey: string) => boolean;
-  isLocalAgent: (agentId: string) => boolean;
-  /** A group or channel chat by its row (`readSessionSharedChat`): it has senders besides the operator. */
-  isSharedChat: (sessionKey: string) => boolean;
-  /** A contact's own chat (`isContactsChat`). */
-  isContactsChat: (sessionKey: string) => boolean;
-};
-
-const defaultInsideRuleDeps: InsideRuleDeps = {
-  isHosted: (sessionKey) => chatIsHosted({ sessionKey }),
-  isLocalAgent: (agentId) => resolveAgentLocalResourcePrincipal(agentId) === "local",
-  isSharedChat: readSessionSharedChat,
-  isContactsChat,
-};
-
-/**
- * Whether a session may use what the inside rule guards, apart from its turn: a chat of this instance (not hosted
- * for another, nor descended from one), of an agent that is local (not sandboxed, not public), not a group or
- * channel chat, where other people write, and not a contact's own channel chat (`isContactsChat`), nor descended from
- * either. A coding harness's own session gets nothing from
- * it: a harness does not start harnesses or reach the paired computer through Arc. A store that throws refuses.
- */
-export function insideSessionMayDrive(sessionKey: string, deps: InsideRuleDeps = defaultInsideRuleDeps): boolean {
-  const key = sessionKey.trim();
-  if (!key || isAcpSessionKey(key)) {
-    return false;
-  }
-  try {
-    const root = isSubagentSessionKey(key) ? resolveRootSessionKey(key) : undefined;
-    const chats = root && root !== key ? [key, root] : [key];
-    return chats.every(
-      (chat) =>
-        !deps.isHosted(chat) &&
-        deps.isLocalAgent(resolveAgentIdFromSessionKey(chat)) &&
-        !isSharedChatKey(chat) &&
-        !deps.isSharedChat(chat) &&
-        !deps.isContactsChat(chat),
-    );
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -271,6 +197,15 @@ export function resolveOperatorDeviceDenial(turn: OperatorDeviceTurn): OperatorD
   if (sessionKey && insideTurnDrives({ sessionKey, turn: origin })) {
     return undefined;
   }
+  if (
+    turn.harnessOwnAsk === true &&
+    sessionKey &&
+    isAcpSessionKey(sessionKey) &&
+    turnIsInside(origin) &&
+    insideSessionPassesOn(sessionKey)
+  ) {
+    return undefined;
+  }
   return deviceDenialForOrigin(origin, turn.telephonyTurn) ?? sessionDenial(sessionKey);
 }
 
@@ -278,6 +213,9 @@ export function resolveOperatorDeviceDenial(turn: OperatorDeviceTurn): OperatorD
 function sessionDenial(sessionKey: string | undefined): OperatorDeviceDenial {
   if (!sessionKey) {
     return "passed-on";
+  }
+  if (isAcpSessionKey(sessionKey)) {
+    return "harness-session";
   }
   try {
     const shared =
@@ -299,6 +237,8 @@ const DENIAL_REASON: Record<OperatorDeviceDenial, string> = {
   "channel-stranger": "this message came from somebody on a channel who is not the operator",
   "outside-entry":
     "this work came in from outside this installation (a webhook, an API client or a job no inside maker wrote)",
+  "harness-session":
+    "this is a coding harness's own session, which reaches neither the operator's computers nor other harnesses through Arc",
   "shared-chat":
     "this is a group or channel chat, or a contact's own chat, where other people's words are in the turn, the operator's own message there included",
 };
