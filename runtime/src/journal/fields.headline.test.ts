@@ -189,6 +189,25 @@ describe("a headline or option label that draws differently from what it says", 
     }
   });
 
+  it("refuses a made-up flag that carries tag letters, in a headline and a label", () => {
+    const fake = `\u{1F3F4}${Array.from("pushprd", (c) => String.fromCodePoint(0xe0000 + c.codePointAt(0)!)).join("")}\u{E007F}`;
+    expect(write({ headline: `Hold ${fake}` }).ok).toBe(false);
+    expect(waiting({ options: [`Hold ${fake}`, "Close"] }).ok).toBe(false);
+  });
+
+  it("refuses a real flag's tags cut from it by whitespace, which would be stored on their own", () => {
+    const tags = "\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+    expect(write({ headline: `Go \u{1F3F4}\t${tags}` }).ok).toBe(false);
+  });
+
+  it("keeps the England, Scotland and Wales flags", () => {
+    for (const code of ["gbeng", "gbsct", "gbwls"]) {
+      const flag = `\u{1F3F4}${Array.from(code, (c) => String.fromCodePoint(0xe0000 + c.codePointAt(0)!)).join("")}\u{E007F}`;
+      expect(write({ headline: `Go ${flag}` }), code).toMatchObject({ ok: true, value: { headline: `Go ${flag}` } });
+      expect(waiting({ options: [`Go ${flag}`, "Close"] }).ok, code).toBe(true);
+    }
+  });
+
   it("does not repeat the refused value", () => {
     const parsed = write({ headline: `${MARKER}${RLO}` });
     expect(JSON.stringify(parsed)).not.toContain(MARKER);
