@@ -164,8 +164,9 @@ test("a real question stays in Needs you beside fifty plain entries, which wait 
 
 test("a hard-to-undo question has no one-tap button: it answers in the chat", async ({ page }) => {
   await open(page);
-  const hard = page.locator('[data-testid="org-need"][data-hard="true"]');
-  await expect(hard).toContainText("Release v0.4.12 to tenants?");
+  // Only hard-to-undo questions reach Needs you (urgency major or above), so every card is one.
+  await expect(page.locator('[data-testid="org-need"][data-hard="true"]')).toHaveCount(2);
+  const hard = page.locator('[data-testid="org-need"]').filter({ hasText: "Release v0.4.12 to tenants?" });
   await expect(hard.getByRole("button", { name: "Release now" })).toHaveCount(0);
   await expect(hard.getByRole("button", { name: "Answer in the chat" })).toHaveCount(3);
   await shoot(page, "03-hard-question-answers-in-the-chat");

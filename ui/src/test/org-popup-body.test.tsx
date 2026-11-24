@@ -77,7 +77,8 @@ describe("the organisation pop-up", () => {
     expect(await screen.findByText("Waits on Sam: merge #178")).toBeTruthy();
     // A question for the person is hard to undo (urgency major or above), so each choice is answered in the chat.
     expect(screen.getByText("Hard to undo, so you answer in the chat.")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Answer in the chat" })).toHaveLength(2);
+    // One per choice, and the one beside the free-answer box.
+    expect(screen.getAllByRole("button", { name: "Answer in the chat" })).toHaveLength(3);
     expect(screen.getByText("Merge")).toBeTruthy();
     expect(screen.getByText("Hold")).toBeTruthy();
     expect(screen.getByText(/Default: Hold by/)).toBeTruthy();

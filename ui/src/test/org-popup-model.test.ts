@@ -64,7 +64,7 @@ describe("the org pop-up's model", () => {
   it("a waiting entry is a question for the person only if it carries the question fields: options, a recommendation or a default", () => {
     const entries = [
       ask({ taskId: "T-plain", options: undefined, recommendation: undefined, default: undefined, defaultBy: undefined }),
-      ask({ taskId: "T-empty-list", options: [] }),
+      ask({ taskId: "T-empty-list", options: [], recommendation: undefined, default: undefined }),
       ask({ taskId: "T-null", options: null, recommendation: null, default: null }),
       ask({ taskId: "T-unusable", options: ["", "x".repeat(41)], recommendation: undefined, default: undefined }),
       ask({ taskId: "T-options", recommendation: undefined, default: undefined }),
@@ -118,7 +118,7 @@ describe("the org pop-up's model", () => {
     const entries = [
       plain({ id: 1, taskId: "T-old", since: 10, headline: "Frank away from 01:50", urgency: "notable" }),
       ask({ id: 2, taskId: "T-question", since: 15 }),
-      plain({ id: 3, taskId: "T-new", since: 20, status: "blocked", sessionKey: ADA, label: "ada", note: "Lint failed. Needs the runner." }),
+      plain({ id: 3, taskId: "T-new", since: 20, status: "blocked", sessionKey: ADA, label: "ada", headline: undefined, note: "Lint failed. Needs the runner." }),
     ];
     const others = waitingOnOthersOf(snapshot({ waiting: entries }));
     expect(others.map((row) => row.id)).toEqual([`${ADA}|T-new`, `${ARCM}|T-old`]);
