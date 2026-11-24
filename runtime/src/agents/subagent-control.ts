@@ -1446,7 +1446,7 @@ export async function steerControlledSubagentRun(params: {
     sessionKey: params.entry.childSessionKey,
     text: params.message,
     clientMessageId: `steer:${crypto.randomUUID()}`,
-    inputProvenance: controllerInputProvenance(params.controller),
+    inputProvenance: controllerInputProvenance(params.controller, params.entry.childSessionKey),
   });
   if (joined === "injected") {
     return {
