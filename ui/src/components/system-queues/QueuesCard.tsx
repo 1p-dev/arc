@@ -1,0 +1,183 @@
+import { Layers } from "lucide-react";
+import type { ReactNode } from "react";
+import { EmptyState } from "@/components/EmptyState";
+import { SubSection } from "@/components/system-resources/SubSection";
+import { cn } from "@/lib/utils";
+import {
+  blockRows,
+  fanoutRows,
+  laneRows,
+  methodRows,
+  queueRows,
+  reportedWindow,
+  type SystemQueuesStatus,
+} from "@/monitors/system-queues";
+import { MetricsTable } from "./MetricsTable";
+import {
+  BLOCK_COLUMNS,
+  FANOUT_COLUMNS,
+  LANE_COLUMNS,
+  METHOD_COLUMNS,
+  QUEUE_COLUMNS,
+} from "./queue-columns";
+
+/**
+ * The body of the Resources page's Queues section: the runtime's central
+ * queues, the websocket's busiest methods and broadcasts, the busy command
+ * lanes and the latest event-loop blocks, from `system.queues.status`.
+ * Read-only. The page draws the section and its header and owns the poll
+ * (`useSystemQueues`); this draws whatever reading it is given.
+ */
+export function QueuesCard({
+  status,
+  error,
+  className,
+}: {
+  status: SystemQueuesStatus | null;
+  error: string | null;
+  className?: string;
+}) {
+  if (!status) {
+    return (
+      <p className={cn("text-sm text-muted-foreground", className)}>
+        {error ? `Could not read the queues: ${error}` : "Waiting for the first reading…"}
+      </p>
+    );
+  }
+
+  const { kind, window } = reportedWindow(status);
+  const windowCaption = kind === "last" ? "last minute" : "this minute so far";
+  const queues = queueRows(status);
+  const methods = methodRows(window);
+  const events = fanoutRows(window);
+  const lanes = laneRows(status);
+  const blocks = blockRows(status);
+  const connections = status.current.ws.connectionCount;
+
+  if (queues.length + methods.length + events.length + lanes.length + blocks.length === 0) {
+    return (
+      <EmptyState
+        icon={Layers}
+        title="Nothing is queued"
+        description="No queue is holding or moving anything, no command lane is busy and the event loop has not stalled."
+        className={className}
+      />
+    );
+  }
+
+  // A failed poll keeps the last reading and says so in the caption's place,
+  // rather than a notice that would push every table down.
+  const stale = error ? (
+    <Caption tone="danger" title={error}>
+      Not refreshed: {error}
+    </Caption>
+  ) : null;
+
+  return (
+    <div className={cn("space-y-8", className)}>
+      <SubSection title="Queues" actions={stale ?? <Caption>{windowCaption}</Caption>}>
+        {queues.length > 0 ? (
+          <MetricsTable
+            caption={`Queues, ${windowCaption}`}
+            columns={QUEUE_COLUMNS}
+            rows={queues}
+            rowKey={(q) => q.name}
+            minWidthClass="min-w-[720px]"
+          />
+        ) : (
+          <Quiet>No queue held or moved anything {kind === "last" ? "in the last minute" : "this minute"}.</Quiet>
+        )}
+      </SubSection>
+
+      <SubSection
+        title="Websocket"
+        actions={
+          <Caption>
+            {windowCaption} · {connections} {connections === 1 ? "connection" : "connections"}
+          </Caption>
+        }
+      >
+        {methods.length > 0 ? (
+          <MetricsTable
+            caption={`Busiest websocket methods, ${windowCaption}`}
+            columns={METHOD_COLUMNS}
+            rows={methods}
+            rowKey={(m) => m.method}
+            minWidthClass="min-w-[720px]"
+          />
+        ) : (
+          <Quiet>No websocket requests {kind === "last" ? "in the last minute" : "this minute"}.</Quiet>
+        )}
+      </SubSection>
+
+      <SubSection title="Fan-out" actions={<Caption>{windowCaption}</Caption>}>
+        {events.length > 0 ? (
+          <MetricsTable
+            caption={`Broadcast events, ${windowCaption}`}
+            columns={FANOUT_COLUMNS}
+            rows={events}
+            rowKey={(e) => e.event}
+            minWidthClass="min-w-[860px]"
+          />
+        ) : (
+          <Quiet>No events were broadcast {kind === "last" ? "in the last minute" : "this minute"}.</Quiet>
+        )}
+      </SubSection>
+
+      <SubSection title="Busy lanes" actions={<Caption>now</Caption>}>
+        {lanes.length > 0 ? (
+          <MetricsTable
+            caption="Busy command lanes"
+            columns={LANE_COLUMNS}
+            rows={lanes}
+            rowKey={(l) => l.lane}
+            minWidthClass="min-w-[740px]"
+          />
+        ) : (
+          <Quiet>No command lane is busy.</Quiet>
+        )}
+      </SubSection>
+
+      <SubSection title="Event-loop blocks" actions={<Caption>latest first</Caption>}>
+        {blocks.length > 0 ? (
+          <MetricsTable
+            caption="Latest event-loop blocks"
+            columns={BLOCK_COLUMNS}
+            rows={blocks}
+            rowKey={(b) => `${b.endedAtMs}:${b.lagMs}`}
+            minWidthClass="min-w-[480px]"
+          />
+        ) : (
+          <Quiet>The event loop has not stalled since the runtime started.</Quiet>
+        )}
+      </SubSection>
+    </div>
+  );
+}
+
+function Caption({
+  children,
+  tone,
+  title,
+}: {
+  children: ReactNode;
+  tone?: "danger";
+  title?: string;
+}) {
+  return (
+    <span
+      title={title}
+      className={cn(
+        "max-w-[60%] truncate text-[11px] tabular-nums",
+        tone === "danger" ? "text-destructive" : "text-muted-foreground",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** One table's empty line: the card as a whole has its EmptyState, a quiet table only says so. */
+function Quiet({ children }: { children: ReactNode }) {
+  return <p className="border-t border-border py-2 text-sm text-muted-foreground">{children}</p>;
+}
