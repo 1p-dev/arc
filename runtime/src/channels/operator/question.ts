@@ -1,6 +1,6 @@
 import { emitArcChanged } from "../../arc-live/events.js";
-import { operatorRequestSourceChat } from "./request-entries.js";
 import type { OperatorRequest } from "./registry.js";
+import { operatorRequestSourceChat } from "./request-entries.js";
 
 /**
  * What the operator inbox means by a question, and the word to the pages that

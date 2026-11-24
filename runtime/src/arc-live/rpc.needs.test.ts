@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { resolveRequiredOperatorScopeForMethod } from "../gateway/method-scopes.js";
 import { NEEDS_SCAN_ROWS } from "./deps.js";
@@ -11,6 +12,15 @@ import { backendTool, call, DIVISION, inboxRequest, KEYS, liveDeps } from "./rpc
  */
 
 const NEEDS = ARC_LIVE_METHODS.needs;
+
+/**
+ * The answer both pages are tested against (`ui/src/test/arc-views-parity.test.ts` feeds it to the organisation pop-up
+ * and to the live arc app): the server builds exactly this from the inbox below, so a change to the answer's shape
+ * fails here until the file is brought in line, and the pages' test then runs on the new shape.
+ */
+const FIXTURE = JSON.parse(
+  readFileSync(new URL("./arc-needs.answer.fixture.json", import.meta.url), "utf8"),
+) as unknown;
 
 describe("arc.needs", () => {
   it("lists the questions the arc's chats asked the operator, oldest first, with who asked and their division", async () => {
@@ -74,6 +84,51 @@ describe("arc.needs", () => {
     });
   });
 
+  it("builds, from the inbox, the answer the pages' tests read", async () => {
+    const { deps } = await liveDeps(
+      [
+        {
+          sessionKey: KEYS.w1,
+          at: 100,
+          status: "waiting",
+          taskId: "B-1",
+          urgency: "major",
+          note: "Postgres or SQLite?",
+        },
+      ],
+      {
+        requests: [
+          inboxRequest({
+            id: "req-db",
+            question: "Which database should the form's drafts use?",
+            source: { kind: "agent", agentId: "main", sessionKey: KEYS.w1 },
+            createdAt: "2026-11-24T10:05:00.000Z",
+          }),
+          inboxRequest({
+            id: "req-ship",
+            question: "Ship the login form?",
+            context: "I recommend Ship: the tests pass. With no answer I hold the release.",
+            options: ["Ship", "Hold"],
+            urgency: "critical",
+            source: { kind: "agent", agentId: "main", sessionKey: KEYS.mgr },
+            createdAt: "2026-11-24T10:01:00.000Z",
+            deadline: "2026-11-25T10:01:00.000Z",
+          }),
+          inboxRequest({
+            id: "req-elsewhere",
+            source: { kind: "agent", agentId: "other", sessionKey: "agent:other:main" },
+          }),
+        ],
+      },
+    );
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      NEEDS,
+      { sessionKey: KEYS.main },
+    );
+    expect(answer.payload).toEqual(FIXTURE);
+  });
+
   it("never carries a request's token, which could answer it", async () => {
     const { deps } = await liveDeps([], { requests: [inboxRequest()] });
     const answer = await call(
@@ -107,7 +162,10 @@ describe("arc.needs", () => {
         inboxRequest({ id: "flow", source: { kind: "flow", runId: "r", dispatchId: "d", stepName: "s" } }),
         inboxRequest({ id: "harness", source: { kind: "harness", contactId: "c", displayName: "Claude Code" } }),
         inboxRequest({ id: "no-chat", source: { kind: "agent", agentId: "main" } }),
-        inboxRequest({ id: "other-arc", source: { kind: "agent", agentId: "other", sessionKey: "agent:other:subagent:x" } }),
+        inboxRequest({
+          id: "other-arc",
+          source: { kind: "agent", agentId: "other", sessionKey: "agent:other:subagent:x" },
+        }),
         inboxRequest({ id: "old-row", expectReply: undefined }),
         inboxRequest({ id: "asked", expectReply: true }),
       ],

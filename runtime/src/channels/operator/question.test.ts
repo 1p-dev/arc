@@ -24,7 +24,11 @@ describe("what is a question for the operator", () => {
     ["a pending ask", { status: "pending" as const }, true],
     ["a pending ask stored before the column existed", { status: "pending" as const, expectReply: undefined }, true],
     ["a pending bell, which expects no reply", { status: "pending" as const, expectReply: false }, false],
-    ["a pending one-click nudge", { status: "pending" as const, action: { kind: "open_path" as const, path: "/x" } }, false],
+    [
+      "a pending one-click nudge",
+      { status: "pending" as const, action: { kind: "open_path" as const, path: "/x" } },
+      false,
+    ],
     ["an answered ask", { status: "answered" as const }, false],
     ["a cancelled ask", { status: "cancelled" as const }, false],
     ["an expired ask", { status: "timed_out" as const }, false],

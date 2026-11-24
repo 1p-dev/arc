@@ -54,7 +54,15 @@ async function call(method: string, client: GatewayClient, params?: Record<strin
 describe("an Arc app's connection at the method gate", () => {
   it("reaches read and write methods as the person: no allow-list", async () => {
     const { client } = appClient();
-    for (const method of ["arc.tree", "arc.waiting", "arc.needs", "chat.history", "chat.send", "sessions.send", "apps.list"]) {
+    for (const method of [
+      "arc.tree",
+      "arc.waiting",
+      "arc.needs",
+      "chat.history",
+      "chat.send",
+      "sessions.send",
+      "apps.list",
+    ]) {
       expect(await call(method, client), method).toMatchObject({ ok: true, reached: true });
     }
   });

@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { askOperator, cancelOperatorRequest, listOperatorRequests, notifyOperator } from "../channels/operator/registry.js";
+import {
+  askOperator,
+  cancelOperatorRequest,
+  listOperatorRequests,
+  notifyOperator,
+} from "../channels/operator/registry.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { buildNeedItems } from "./needs.js";
 import { inboxRequest, KEYS, ROWS } from "./rpc.test-helpers.js";
@@ -13,11 +18,20 @@ import { inboxRequest, KEYS, ROWS } from "./rpc.test-helpers.js";
 describe("the questions of an arc", () => {
   it("reads no token, no answer and no channel list into an item", () => {
     const { items } = buildNeedItems({ rows: ROWS, requests: [inboxRequest()], limit: 10 });
-    expect(Object.keys(items[0] ?? {}).sort()).toEqual(
+    expect(Object.keys(items[0] ?? {}).toSorted()).toEqual(
       [
-        "context", "deadline", "divisionId", "divisionName", "id", "label", "options", "question", "since",
-        "sessionKey", "urgency",
-      ].sort(),
+        "context",
+        "deadline",
+        "divisionId",
+        "divisionName",
+        "id",
+        "label",
+        "options",
+        "question",
+        "since",
+        "sessionKey",
+        "urgency",
+      ].toSorted(),
     );
   });
 
