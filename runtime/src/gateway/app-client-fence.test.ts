@@ -84,10 +84,10 @@ describe("an Arc app's connection at the method gate", () => {
     expect([...APP_REFUSED_METHODS].toSorted()).toEqual([
       "apps.session.mint",
       "apps.session.renew",
+      "browser.request",
       "flow.providers.setState",
       "job.approvePlan",
       "job.rejectPlan",
-      "browser.request",
       "node.invoke",
       "node.pending.enqueue",
       "operator.cancelRequest",
