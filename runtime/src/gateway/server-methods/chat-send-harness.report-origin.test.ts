@@ -1,9 +1,10 @@
 /**
  * A coding harness's report to its starter carries an origin the runtime recorded, never a marker and never a default
- * (T-inside-rule, trust point 3). It is the report turn's own origin; when that turn has none and read cleanly, the
- * origin the harness session's row explicitly records. A harness an outside turn started reports as outside whatever
- * its turn says. Unreadable records and a row that records nothing give no origin, which is outside. Rows are read by
- * the real row reader (`originOfSessionRow`) over a fake store.
+ * (T-inside-rule, trust point 3). It is the report turn's own origin, only ever narrowed by the origin the harness
+ * session's row explicitly records, never filled from it: a report turn with none stays without one (the #208 second
+ * look, item 17). A harness an outside turn started reports as outside whatever its turn says. Unreadable records and
+ * a row that records nothing give no origin, which is outside. Rows are read by the real row reader
+ * (`originOfSessionRow`) over a fake store.
  */
 import { describe, expect, it } from "vitest";
 import type { MessageOrigin, TurnOrigin } from "../../sessions/message-origin.js";
@@ -29,8 +30,17 @@ describe("a harness report's origin", () => {
     expect(report({ origin: "operator", passedOn: true }, { messageOrigin: "operator" }).origin).toBe("operator");
   });
 
-  it("is the row's recorded operator origin for a turn with none that read cleanly (an own turn, between turns)", () => {
-    expect(report({ passedOn: true }, { messageOrigin: "operator" }).origin).toBe("operator");
+  it("is none for a report turn with none, whatever the row records: the row narrows, it never fills", () => {
+    expect(report({ passedOn: true }, { messageOrigin: "operator" }).origin).toBeUndefined();
+    expect(report({ passedOn: true }, { messageOrigin: "contact" }).origin).toBeUndefined();
+  });
+
+  it("is operator when the report turn and the row are both the operator's", () => {
+    expect(report({ origin: "operator", passedOn: true }, { messageOrigin: "operator" }).origin).toBe("operator");
+  });
+
+  it("is the row's contact origin for an operator report turn: narrowed by the row", () => {
+    expect(report({ origin: "operator", passedOn: true }, { messageOrigin: "contact" }).origin).toBe("contact");
   });
 
   it("is none when neither the turn nor the row records one: no default", () => {
@@ -53,7 +63,8 @@ describe("a harness report's origin", () => {
     "is %s for a harness a %s turn started, even from a turn that says operator",
     (origin) => {
       expect(report({ origin: "operator", passedOn: true }, { messageOrigin: origin }).origin).toBe(origin);
-      expect(report({ passedOn: true }, { messageOrigin: origin }).origin).toBe(origin);
+      // A turn with none stays with none: outside already.
+      expect(report({ passedOn: true }, { messageOrigin: origin }).origin).toBeUndefined();
     },
   );
 
@@ -64,6 +75,7 @@ describe("a harness report's origin", () => {
   it("keeps the scheduled jobs the turn carries", () => {
     const turn = report(
       {
+        origin: "operator",
         passedOn: true,
         scheduledJobs: ["job-a"],
         scheduledJobMakers: { "job-a": { timer: true, writtenBy: "operator" } },

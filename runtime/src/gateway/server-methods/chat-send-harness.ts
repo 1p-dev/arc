@@ -319,12 +319,12 @@ function withoutOrigin(turn: TurnOrigin): TurnOrigin {
 }
 
 /**
- * The turn a harness session's report speaks from, as its starter's turn will read it: the report turn's own origin;
- * when that turn has none and read cleanly, the origin the harness session's row explicitly records
- * (`readSessionOrigin`, no default), which is the origin of the turn that started it. An outside row origin wins over
- * any turn origin, so a harness an outside turn started reports as outside whatever its turn says. A turn whose records
- * would not read, a row that records none and a row that will not read give no origin: the report is unstamped, which
- * is outside (T-inside-rule, trust point 3).
+ * The turn a harness session's report speaks from, as its starter's turn will read it: the report turn's own origin
+ * (`reportTurnFor`), only ever narrowed by the origin the harness session's row explicitly records (`readSessionOrigin`,
+ * no default), the origin of the turn that started it: the more outside of the two. An outside row origin wins, so a
+ * harness an outside turn started reports as outside whatever its turn says. The row never fills a turn with none: a
+ * report turn with no origin stays without one, as do a turn whose records would not read and a row that will not
+ * read, so the report is unstamped, which is outside (T-inside-rule, trust point 3; the #208 second look, item 17).
  */
 export function harnessReportTurn(
   harnessSessionKey: string,
@@ -334,18 +334,16 @@ export function harnessReportTurn(
   if (turn.unreadable === true) {
     return withoutOrigin(turn);
   }
+  if (turn.origin === undefined) {
+    return turn;
+  }
   let rowOrigin: MessageOrigin | undefined;
   try {
     rowOrigin = readOrigin(harnessSessionKey);
   } catch {
     return { ...withoutOrigin(turn), unreadable: true };
   }
-  if (turn.origin === undefined) {
-    return rowOrigin === undefined ? turn : { ...turn, origin: rowOrigin };
-  }
-  return rowOrigin !== undefined && rowOrigin !== "operator"
-    ? { ...turn, origin: moreOutsideOrigin(turn.origin, rowOrigin) }
-    : turn;
+  return rowOrigin === undefined ? turn : { ...turn, origin: moreOutsideOrigin(turn.origin, rowOrigin) };
 }
 
 async function deliverHarnessMessage(
