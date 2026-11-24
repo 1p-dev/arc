@@ -81,11 +81,16 @@ export function noticeOriginForSession(sessionKey: string | undefined): MessageO
     return undefined;
   }
   try {
-    // A scheduled job's own session: its runs, and what it reports, are cron's.
-    return readSessionOrigin(key) ?? (isCronSessionKey(key) ? "cron" : undefined);
+    return readSessionNoticeOrigin(key);
   } catch {
     return undefined;
   }
+}
+
+/** The origin above, for a caller that must tell a session with none from one whose store will not read: throws then. */
+export function readSessionNoticeOrigin(sessionKey: string): MessageOrigin | undefined {
+  // A scheduled job's own session: its runs, and what it reports, are cron's.
+  return readSessionOrigin(sessionKey) ?? (isCronSessionKey(sessionKey) ? "cron" : undefined);
 }
 
 function readSessionRow(sessionKey: string): Record<string, unknown> | undefined {

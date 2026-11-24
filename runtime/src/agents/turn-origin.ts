@@ -14,12 +14,12 @@ import {
 import { FLOW_SOURCE_CHANNEL } from "../sessions/remote-author.js";
 import { isAcpSessionKey, isSubagentSessionKey } from "../sessions/session-key-utils.js";
 import {
-  noticeOriginForSession,
   readSessionAgentCreated,
   readSessionCreatorOrigin,
   readSessionLastTurnOrigin,
   readSessionLastTurnRecorded,
   readSessionLastTurnScheduledJobs,
+  readSessionNoticeOrigin,
   readSessionOrigin,
   readSessionScheduledJobs,
 } from "../sessions/session-origin.js";
@@ -425,21 +425,42 @@ export function noticeTurnForSession(sessionKey: string | undefined): TurnOrigin
   };
 }
 
-/** The origin a runtime notice to a session carries (`noticeTurnForSession`). */
+/**
+ * What a session's own record says of the work it does, for a notice or a report on it: an origin (the more outside of
+ * its row's and its latest turn's), outside (its latest turn had none, or its records will not read), or nothing at all
+ * (it records neither). The one reader of it: `noticeOriginFor` and `reportTurnFor` both take it.
+ */
+type SessionRecordStamp =
+  | { kind: "origin"; origin: MessageOrigin }
+  | { kind: "outside"; unreadable?: true }
+  | { kind: "silent" };
+
+function sessionRecordStamp(sessionKey: string): SessionRecordStamp {
+  let sessionOrigin: MessageOrigin | undefined;
+  try {
+    sessionOrigin = readSessionNoticeOrigin(sessionKey);
+  } catch {
+    return { kind: "outside", unreadable: true };
+  }
+  const latest = readLastTurnStamp(sessionKey);
+  if (!latest.recorded) {
+    return sessionOrigin === undefined ? { kind: "silent" } : { kind: "origin", origin: sessionOrigin };
+  }
+  if (latest.origin === undefined) {
+    return { kind: "outside" };
+  }
+  const origin = sessionOrigin === undefined ? latest.origin : moreOutsideOrigin(sessionOrigin, latest.origin);
+  return origin === undefined ? { kind: "outside" } : { kind: "origin", origin };
+}
+
+/** The origin a runtime notice to a session carries (`noticeTurnForSession`); none when its record shows none. */
 export function noticeOriginFor(sessionKey: string | undefined): MessageOrigin | undefined {
   const key = sessionKey?.trim();
   if (!key) {
     return undefined;
   }
-  const sessionOrigin = noticeOriginForSession(key);
-  const latest = readLastTurnStamp(key);
-  if (!latest.recorded) {
-    return sessionOrigin;
-  }
-  if (latest.origin === undefined) {
-    return undefined;
-  }
-  return sessionOrigin === undefined ? latest.origin : moreOutsideOrigin(sessionOrigin, latest.origin);
+  const stamp = sessionRecordStamp(key);
+  return stamp.kind === "origin" ? stamp.origin : undefined;
 }
 
 /**
@@ -449,21 +470,32 @@ export function noticeOriginFor(sessionKey: string | undefined): MessageOrigin |
  * G, eddd3a0a5b, G3).
  */
 export function reportTurnFor(params: { runId?: string; sessionKey?: string }): TurnOrigin {
-  const session = noticeTurnForSession(params.sessionKey);
-  const id = params.runId?.trim() || (params.sessionKey ? latestRunOfSession.get(params.sessionKey.trim()) : undefined);
+  const key = params.sessionKey?.trim();
+  const session = noticeTurnForSession(key);
+  const stamp: SessionRecordStamp = key ? sessionRecordStamp(key) : { kind: "silent" };
+  const id = params.runId?.trim() || (key ? latestRunOfSession.get(key) : undefined);
   const run = id ? (heldTurnOrigins.get(id)?.origin ?? endedTurnOrigins.get(id)) : undefined;
-  const origin = !run
-    ? session.origin
-    : session.origin === undefined
-      ? run.origin
-      : moreOutsideOrigin(run.origin, session.origin);
+  // A session that records nothing reports as its run; one whose record shows no origin, or will not read, reports as
+  // outside, whatever its run held (the #176 re-check: never the run's alone when the session says otherwise).
+  const origin =
+    stamp.kind === "outside"
+      ? undefined
+      : stamp.kind === "silent"
+        ? run?.origin
+        : run
+          ? moreOutsideOrigin(run.origin, stamp.origin)
+          : stamp.origin;
   return {
     ...turnProvenanceStamp({
+      // The run's own marks ride with it, so a turn the inside rule refused is never passed on as inside.
+      ...(run?.unreadable ? { unreadable: true as const } : {}),
+      ...(run?.doorDefault ? { doorDefault: true as const } : {}),
       origin,
       passedOn: true,
       ...mergeScheduledJobsCarriers(run, session),
     }),
     passedOn: true,
+    ...(stamp.kind === "outside" && stamp.unreadable ? { unreadable: true as const } : {}),
   };
 }
 

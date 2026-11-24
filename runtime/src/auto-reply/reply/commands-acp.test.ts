@@ -817,7 +817,7 @@ describe("/acp command", () => {
       runId: "operator-run",
       origin: { origin: "operator", passedOn: false },
     })();
-    expect(readHarnessReportTurn(defaultAcpSessionKey).origin).toBe("operator");
+    expect(readHarnessReportTurn(defaultAcpSessionKey).origin.origin).toBe("operator");
     hoisted.callGatewayMock.mockImplementation(async (request: { method?: string }) => {
       if (request.method === "sessions.resolve") {
         return { key: defaultAcpSessionKey };
@@ -832,7 +832,7 @@ describe("/acp command", () => {
       onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean }) => Promise<void>;
     }) {
       await input.onTurnStart?.();
-      during.push(readHarnessReportTurn(defaultAcpSessionKey).origin ?? "outside");
+      during.push(readHarnessReportTurn(defaultAcpSessionKey).origin.origin ?? "outside");
       await input.onTurnSettled?.({ failed: false, cancelled: false });
       yield { type: "done" };
     });
@@ -840,7 +840,7 @@ describe("/acp command", () => {
     await handleAcpCommand(createInternalSteerParams(), true);
 
     expect(during).toEqual(["outside"]);
-    expect(readHarnessReportTurn(defaultAcpSessionKey).origin).toBeUndefined();
+    expect(readHarnessReportTurn(defaultAcpSessionKey).origin.origin).toBeUndefined();
     resetHarnessTurnOriginsForTests();
   });
 
