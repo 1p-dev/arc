@@ -74,12 +74,19 @@ const APP_CLIENT = {
 };
 
 describe("item 11: who started a run caps its build's maker", () => {
-  it("a run an app starts of an operator-built flow is api, never the operator's", () => {
+  // An app on this installation is the operator (Frank, 24 Nov 2026, 23:02): its run keeps the build's maker, as the
+  // operator's own connection's does. Only an app whose turns are outside (`appTurnIsOutside`, none today) is capped.
+  it("a run this installation's app starts of an operator-built flow keeps the operator's maker", () => {
     const params = gatewayRuntimeParams({ workspaceId: "ws-starter", flowName: "deploy-notes" }, APP_CLIENT as never);
-    expect(params.__startedByApp).toBe(true);
-    expect(flowRunStarterOrigin(params)).toBe("api");
+    expect(params.__startedByApp).toBeUndefined();
+    expect(flowRunStarterOrigin(params)).toBeNull();
     const run = runOf(operatorBuild().id, flowRunStarterOrigin(params));
-    expect(readFlowRunMakerOrigin(run.id)).toBe("api");
+    expect(readFlowRunMakerOrigin(run.id)).toBe("operator");
+  });
+
+  it("a run the runtime marks as an outside app's is api, never the operator's", () => {
+    expect(flowRunStarterOrigin({ __startedByApp: true })).toBe("api");
+    expect(readFlowRunMakerOrigin(runOf(operatorBuild().id, "api").id)).toBe("api");
   });
 
   it("a child run of an app's run keeps the cap", () => {
@@ -91,7 +98,7 @@ describe("item 11: who started a run caps its build's maker", () => {
 
   it("a caller cannot state the app marker away, nor state one it is not", () => {
     expect(gatewayRuntimeParams({ __startedByApp: true }, null).__startedByApp).toBeUndefined();
-    expect(gatewayRuntimeParams({ __startedByApp: false }, APP_CLIENT as never).__startedByApp).toBe(true);
+    expect(gatewayRuntimeParams({ __startedByApp: true }, APP_CLIENT as never).__startedByApp).toBeUndefined();
   });
 
   it("control: a run the operator's own connection starts keeps the build's maker", () => {

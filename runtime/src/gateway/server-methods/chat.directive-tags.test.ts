@@ -1303,8 +1303,9 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     });
   }
 
-  // An Arc app's turn is outside by its connection's server-side mark, whatever else it is (T-inside-rule).
-  it("stamps an Arc app's chat.send turn with the app's outside origin", async () => {
+  // An app on this installation is the operator: its turn is stamped the operator's by its connection's server-side
+  // mark, whatever else it is (Frank, 24 Nov 2026, 23:02).
+  it("stamps an Arc app's chat.send turn with the operator's origin", async () => {
     createTranscriptFixture("player-one-chat-send-app-origin-");
     mockState.finalText = "ok";
     const respond = vi.fn();
@@ -1322,7 +1323,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     expect(mockState.lastDispatchCtx?.InputProvenance).toEqual({
       kind: "external_user",
       sourceChannel: "arc-app",
-      origin: "api",
+      origin: "operator",
     });
   });
 

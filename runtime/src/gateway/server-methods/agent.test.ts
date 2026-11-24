@@ -621,7 +621,7 @@ describe("gateway agent handler", () => {
 
   // An Arc app's turn is outside on every door it can reach (T-inside-rule, trust point 4): the runtime stamps the
   // app's provenance and outside origin from the connection's server-side mark, never from what the app sends.
-  it("stamps an Arc app's `agent` turn with the app's outside origin", async () => {
+  it("stamps an Arc app's `agent` turn with the operator's origin", async () => {
     mocks.agentCommand.mockClear();
     mockMainSessionEntry({ sessionId: "existing-session-id" });
     await invokeAgent(
@@ -640,7 +640,8 @@ describe("gateway agent handler", () => {
     );
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
     const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as { inputProvenance?: unknown };
-    expect(callArgs.inputProvenance).toEqual({ kind: "external_user", sourceChannel: "arc-app", origin: "api" });
+    // An app on this installation is the operator (Frank, 24 Nov 2026, 23:02).
+    expect(callArgs.inputProvenance).toEqual({ kind: "external_user", sourceChannel: "arc-app", origin: "operator" });
   });
 
   // And an app cannot state that its message came from another session: `inter_session` with no origin is the shape

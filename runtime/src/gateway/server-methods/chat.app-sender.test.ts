@@ -154,16 +154,17 @@ describe("chat.send from an Arc app's connection", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("is never the owner's, nor a command, even with every sender named an owner", async () => {
+  // An app on this installation is the operator (Frank, 24 Nov 2026, 23:02-23:03): its chat.send is the owner's, and
+  // its text may be a command, exactly as the person's own page's is (the control below).
+  it("is the owner's, and its text may command, as the person's own page is", async () => {
     const ctx = await send(appClient(), "app-send-1", "/config set gateway.mode open");
-    expect(ctx.SenderIsApp).toBe(true);
-    expect(ctx.SessionOwnerAuthority).toBeUndefined();
-    expect(ctx.CommandAuthorized).toBe(false);
-    const auth = resolveCommandAuthorization({ ctx, cfg: WILDCARD_OWNERS, commandAuthorized: true });
-    expect(auth.senderIsOwner).toBe(false);
-    expect(auth.isAuthorizedSender).toBe(false);
-    // It keeps the steer hooks, which hold this dispatch open through a queued follow-up (one user row, Remove still
-    // works); the runner never steers an app's text (`SenderIsApp`, agent-runner.misc.runreplyagent.test.ts).
+    expect(ctx.SenderIsApp).toBeUndefined();
+    expect(ctx.SessionOwnerAuthority).toBe(true);
+    expect(ctx.CommandAuthorized).toBe(true);
+    expect(resolveCommandAuthorization({ ctx, cfg: WILDCARD_OWNERS, commandAuthorized: true }).senderIsOwner).toBe(
+      true,
+    );
+    expect(ctx.InputProvenance).toMatchObject({ origin: "operator" });
     expect(state.replyOptions.at(-1)?.midTurnSteer).toBeDefined();
   });
 

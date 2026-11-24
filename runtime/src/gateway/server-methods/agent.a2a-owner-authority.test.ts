@@ -232,9 +232,10 @@ describe("owner authority on a peer's turn", () => {
   });
 });
 
-describe("an Arc app's text is never a command on the agent RPC", () => {
-  // An app reaches the gateway as the person, but never runs a command or an inline directive by text: `/model` there
-  // would switch the chat's model past `sessions.patch` (admin scope) and the billing consent (lane I review, G1).
+describe("an Arc app's text on the agent RPC", () => {
+  // An app on this installation is the operator (Frank, 24 Nov 2026, 23:02): its text is a command or an inline
+  // directive as the person's own is. A queued row that does not carry the operator's origin (an app that does not act
+  // as the owner) is still only words, though the queue dispatches it without the app's mark.
   const APP_CONNECTION = {
     connect: {
       role: "operator",
@@ -244,10 +245,10 @@ describe("an Arc app's text is never a command on the agent RPC", () => {
     internal: { app: { source: "arc", name: "arc-live", credential: `appcred_${"a".repeat(32)}` } }, // secret-scan-ok -- a test mark, not a value
   };
 
-  it("runs an app's `/model` as words, the text exactly as sent", async () => {
+  it("reads this installation's app's `/model` as a directive, as the person's own", async () => {
     await invokeAgent({ sessionKey: "agent:general:main", message: "/model other/model hello" }, APP_CONNECTION);
 
-    expect(dispatchedRun().parseInlineDirectives).toBe(false);
+    expect(dispatchedRun().parseInlineDirectives).toBeUndefined();
     expect(dispatchedRun().message).toBe("/model other/model hello");
   });
 

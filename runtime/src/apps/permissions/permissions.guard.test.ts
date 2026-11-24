@@ -49,7 +49,8 @@ function codeOf(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
 }
 
-const APP_CHECK = /\binternal\??\.app\b|\bisAppClient\(|\bappConnectionOf\(|\bfromApp\b|\bSenderIsApp\b/;
+// `appTurnIsOutside` reads the mark for a door that only needs that one answer (the flow runtime's run stamp).
+const APP_CHECK = /\binternal\??\.app\b|\bisAppClient\(|\bappConnectionOf\(|\bappTurnIsOutside\(|\bfromApp\b|\bSenderIsApp\b/;
 
 /** The `runtime/src`-relative paths `index.ts`'s header names. */
 function listedDoors(): Set<string> {
