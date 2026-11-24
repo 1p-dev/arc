@@ -1487,6 +1487,8 @@ export default function SystemResources() {
             <QueuesCard
               status={queues.status}
               error={queues.error}
+              stale={queues.stale}
+              receivedAtMs={queues.receivedAtMs}
               className={SECTION_BODY_CLASS}
             />
           </section>

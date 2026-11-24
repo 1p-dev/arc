@@ -109,6 +109,12 @@ export interface SystemQueuesStatus {
 
 export const SYSTEM_QUEUES_METHOD = "system.queues.status";
 
+/**
+ * Why the reading on screen is not current: the connection is down, or it came
+ * back and no reading has arrived since (`useSystemQueues`).
+ */
+export type QueuesStaleReason = "disconnected" | "reconnected";
+
 /** Rows the websocket and fan-out tables keep, chosen by count. */
 export const WS_ROWS_SHOWN = 10;
 /** Event-loop blocks shown, newest first. */

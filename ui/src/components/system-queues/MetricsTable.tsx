@@ -18,6 +18,12 @@ import { cn } from "@/lib/utils";
  *   appears, leaves and moves at once (the OrgRow pattern,
  *   `components/org-popup/OrgMotion.tsx`).
  *
+ * Only a name or a long text cell is cut (`truncate`, with its full text in
+ * the title); a number never is, so `overflow: hidden` cannot shave its last
+ * glyph. The last column keeps 4px at its end because the table's own
+ * scroller (`overflow-x-auto`) clips at its edge, and right-aligned text set
+ * flush against that edge lost the ink past its last glyph's advance.
+ *
  * The presence is the default `sync` mode, not `popLayout`: popLayout lifts a
  * leaving element out with `position: absolute`, which takes a table row out
  * of the table's columns for its fade.
@@ -70,7 +76,7 @@ export function MetricsTable<T>({
                 key={column.header}
                 scope="col"
                 className={cn(
-                  "truncate px-3 pb-3 font-medium first:pl-0 last:pr-0",
+                  "whitespace-nowrap px-3 pb-3 font-medium first:pl-0 last:pr-1",
                   column.align === "right" ? "text-right" : "text-left",
                 )}
               >
@@ -97,7 +103,8 @@ export function MetricsTable<T>({
                     key={column.header}
                     title={column.title?.(row)}
                     className={cn(
-                      "truncate px-3 py-2 text-sm tabular-nums first:pl-0 last:pr-0",
+                      "whitespace-nowrap px-3 py-2 text-sm tabular-nums first:pl-0 last:pr-1",
+                      (column.primary || column.title) && "truncate",
                       column.align === "right" ? "text-right" : "text-left",
                       column.primary
                         ? "font-medium text-foreground"

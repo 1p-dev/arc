@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { render, screen, within } from "@testing-library/react";
+import { act, render, renderHook, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type {
   QueueWindow,
@@ -15,7 +15,27 @@ vi.mock("framer-motion", async (original) => ({
   useReducedMotion: () => true,
 }));
 
+// The hook's gateway: requests that settle when a test says, the connection a test sets, and the poll's tick
+// in the test's hand instead of on a timer.
+const gate = vi.hoisted(() => ({
+  status: "connected",
+  replies: [] as Array<(payload: unknown) => void>,
+  request: vi.fn(),
+  tick: null as null | (() => void),
+}));
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => gate,
+  useGatewayStatus: () => ({ status: gate.status, error: null }),
+  useFeatures: () => ({ methods: ["system.queues.status"], events: [] }),
+}));
+vi.mock("@/gateway/useVisiblePolling", () => ({
+  useVisiblePolling: (refetch: () => void) => {
+    gate.tick = refetch;
+  },
+}));
+
 import { QueuesCard } from "@/components/system-queues/QueuesCard";
+import { useSystemQueues } from "@/monitors/useSystemQueues";
 
 const NOW = Date.UTC(2026, 10, 24, 12, 0, 30);
 
@@ -187,5 +207,85 @@ describe("QueuesCard", () => {
     render(<QueuesCard status={reading} error={null} />);
     expect(screen.getByText("Nothing is queued")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+});
+
+describe("useSystemQueues", () => {
+  function setUp() {
+    gate.status = "connected";
+    gate.replies = [];
+    gate.request.mockReset();
+    gate.request.mockImplementation(
+      () => new Promise((resolve) => gate.replies.push((payload) => resolve({ ok: true, payload }))),
+    );
+    return renderHook(() => useSystemQueues());
+  }
+
+  it("keeps one request outstanding and applies its reply however late it is", async () => {
+    const { result } = setUp();
+    expect(gate.request).toHaveBeenCalledTimes(1);
+
+    // A stall: three ticks pass with the first request unanswered, and none sends another.
+    act(() => {
+      gate.tick?.();
+      gate.tick?.();
+      gate.tick?.();
+    });
+    expect(gate.request).toHaveBeenCalledTimes(1);
+
+    const first = status({ "lane:session": 7 });
+    await act(async () => gate.replies[0](first));
+    expect(result.current.status).toBe(first);
+    expect(result.current.stale).toBeNull();
+
+    // Answered, the next tick asks again.
+    act(() => gate.tick?.());
+    expect(gate.request).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the last reading but marks it stale through a disconnect, until a new one arrives", async () => {
+    const { result, rerender } = setUp();
+    const first = status({ "lane:session": 1 });
+    await act(async () => gate.replies[0](first));
+
+    gate.status = "disconnected";
+    rerender();
+    expect(result.current.status).toBe(first);
+    expect(result.current.stale).toBe("disconnected");
+
+    // Back: still the old reading, still marked, and one fresh request goes out over the new connection.
+    gate.status = "connected";
+    rerender();
+    expect(result.current.stale).toBe("reconnected");
+    expect(gate.request).toHaveBeenCalledTimes(2);
+
+    const second = status({ "lane:session": 2 });
+    await act(async () => gate.replies[1](second));
+    expect(result.current.status).toBe(second);
+    expect(result.current.stale).toBeNull();
+  });
+
+  it("drops a reply that set out over a connection that has since gone", async () => {
+    const { result, rerender } = setUp();
+    gate.status = "disconnected";
+    rerender();
+    await act(async () => gate.replies[0](status({ "lane:session": 1 })));
+    expect(result.current.status).toBeNull();
+  });
+});
+
+describe("QueuesCard when the reading is stale", () => {
+  it("says so in the caption's place and keeps every table", () => {
+    const reading = status({ "lane:session": 3, "session-input": 0 });
+    const { rerender } = render(<QueuesCard status={reading} error={null} />);
+    const queuesTable = screen.getByRole("table", { name: "Queues, last minute" });
+
+    rerender(<QueuesCard status={reading} error="socket closed" stale="disconnected" receivedAtMs={NOW} />);
+    expect(screen.getByText(/^last reading .+, disconnected$/)).toBeTruthy();
+    // Stale wins over the error, and the window caption gives way to it.
+    expect(screen.queryByText(/Not refreshed/)).toBeNull();
+    // The same tables, in place.
+    expect(screen.getByRole("table", { name: "Queues, last minute" })).toBe(queuesTable);
+    expect(rowNames("Queues, last minute")).toEqual(["lane:session", "session-input"]);
   });
 });

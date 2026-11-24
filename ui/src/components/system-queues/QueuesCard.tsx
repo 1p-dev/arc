@@ -10,6 +10,7 @@ import {
   methodRows,
   queueRows,
   reportedWindow,
+  type QueuesStaleReason,
   type SystemQueuesStatus,
 } from "@/monitors/system-queues";
 import { MetricsTable } from "./MetricsTable";
@@ -31,15 +32,21 @@ import {
 export function QueuesCard({
   status,
   error,
+  stale = null,
+  receivedAtMs = null,
   className,
 }: {
   status: SystemQueuesStatus | null;
   error: string | null;
+  /** The reading on screen predates the connection now in place (`useSystemQueues`). */
+  stale?: QueuesStaleReason | null;
+  /** When the reading on screen arrived, for the stale caption. */
+  receivedAtMs?: number | null;
   className?: string;
 }) {
   if (!status) {
     return (
-      <p className={cn("text-sm text-muted-foreground", className)}>
+      <p data-queues-card className={cn("text-sm text-muted-foreground", className)}>
         {error ? `Could not read the queues: ${error}` : "Waiting for the first reading…"}
       </p>
     );
@@ -54,28 +61,40 @@ export function QueuesCard({
   const blocks = blockRows(status);
   const connections = status.current.ws.connectionCount;
 
+  const staleText = stale ? staleCaption(stale, receivedAtMs ?? status.nowMs) : null;
+
   if (queues.length + methods.length + events.length + lanes.length + blocks.length === 0) {
     return (
-      <EmptyState
-        icon={Layers}
-        title="Nothing is queued"
-        description="No queue is holding or moving anything, no command lane is busy and the event loop has not stalled."
-        className={className}
-      />
+      <div data-queues-card className={className}>
+        <EmptyState
+          icon={Layers}
+          title="Nothing is queued"
+          description={
+            staleText
+              ? `As of the ${staleText}.`
+              : "No queue is holding or moving anything, no command lane is busy and the event loop has not stalled."
+          }
+        />
+      </div>
     );
   }
 
-  // A failed poll keeps the last reading and says so in the caption's place,
-  // rather than a notice that would push every table down.
-  const stale = error ? (
+  // A stale or failed reading stays on screen and says so in the caption's
+  // place, rather than a notice that would push every table down. Stale wins:
+  // an error from a dead connection says less than "disconnected".
+  const notCurrent = staleText ? (
+    <Caption tone="warn" title={staleText}>
+      {staleText}
+    </Caption>
+  ) : error ? (
     <Caption tone="danger" title={error}>
       Not refreshed: {error}
     </Caption>
   ) : null;
 
   return (
-    <div className={cn("space-y-8", className)}>
-      <SubSection title="Queues" actions={stale ?? <Caption>{windowCaption}</Caption>}>
+    <div data-queues-card className={cn("space-y-8", className)}>
+      <SubSection title="Queues" actions={notCurrent ?? <Caption>{windowCaption}</Caption>}>
         {queues.length > 0 ? (
           <MetricsTable
             caption={`Queues, ${windowCaption}`}
@@ -155,21 +174,36 @@ export function QueuesCard({
   );
 }
 
+/** "last reading 10:41, disconnected". */
+function staleCaption(reason: QueuesStaleReason, atMs: number): string {
+  const at = new Date(atMs).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return `last reading ${at}, ${reason === "disconnected" ? "disconnected" : "reconnected, refreshing"}`;
+}
+
+/**
+ * The line at the right of a table's heading. It may be cut (an error can be
+ * long), so it keeps a little room at its end: a cut box clips at its padding
+ * edge, and with none the last glyph's ink was shaved where it met the edge.
+ */
 function Caption({
   children,
   tone,
   title,
 }: {
   children: ReactNode;
-  tone?: "danger";
+  tone?: "danger" | "warn";
   title?: string;
 }) {
   return (
     <span
       title={title}
       className={cn(
-        "max-w-[60%] truncate text-[11px] tabular-nums",
-        tone === "danger" ? "text-destructive" : "text-muted-foreground",
+        "min-w-0 max-w-[60%] truncate pr-1 text-[11px] tabular-nums",
+        tone === "danger"
+          ? "text-destructive"
+          : tone === "warn"
+            ? "text-[hsl(var(--status-warn))]"
+            : "text-muted-foreground",
       )}
     >
       {children}
