@@ -64,7 +64,7 @@ import {
 } from "@/lib/chat-attachment-store";
 import { hydrateMediaPathBlocks, rebuildManifestRowContent } from "@/lib/chat-attachment-row";
 import { chatDebug } from "@/lib/chat-debug";
-import { isLateFrameOfClosedMessage, type ClosedStreamText } from "@/lib/late-stream-frame";
+import { closeStreamText, isLateFrameOfClosedMessage, type ClosedStreamText } from "@/lib/late-stream-frame";
 import {
   classifyPostEndActivity,
   STALE_POST_END_ACTIVITY_MS,
@@ -3340,9 +3340,13 @@ export function useChatSync(
 
     const activeRunId = activeRunIdRef.current;
     const activeRunGeneration = streamGenRef.current;
+    // The transcript as this call knows it: what the page holds and what came in.
+    let knownRowsCache: RawChatMessage[] | undefined;
+    const knownRows = () => (knownRowsCache ??= [...serverMessagesRef.current, ...messages]);
     const deliveredInterrupts = pendingSendsRef.current
       .filter((pending) =>
         isPendingSend(pending) &&
+        isAcknowledged(pending) &&
         (
           pending.steerTargetRunId
             ? pending.steerTargetRunId === activeRunId
@@ -3350,8 +3354,7 @@ export function useChatSync(
               activeRunId == null &&
               isRunningRef.current &&
               pending.steerTargetGeneration === activeRunGeneration
-        ) &&
-        isAcknowledged(pending),
+        ),
       )
       .map((pending) => pending.id);
     if (deliveredInterrupts.length > 0) {
@@ -3367,11 +3370,19 @@ export function useChatSync(
       // The closed message's last frame may still be held by the gateway's
       // text coalescer; remember what it extends so it is not drawn again.
       if (activeRunId) {
-        closedStreamTextRef.current = {
-          runId: activeRunId,
-          text: streamTextRef.current,
-          reasoning: streamReasoningRef.current,
-        };
+        const interruptIds = new Set(pendingSendsRef.current.flatMap((pending) =>
+          isPendingSend(pending) && deliveredInterrupts.includes(pending.id)
+            ? [pending.serverAttemptId ?? pending.id]
+            : []));
+        const interruptionAt = knownRows().findIndex((row) => {
+          const clientId = durableEchoClientId(row);
+          return clientId != null && interruptIds.has(clientId);
+        });
+        closedStreamTextRef.current = closeStreamText(
+          activeRunId,
+          { text: streamTextRef.current, reasoning: streamReasoningRef.current },
+          interruptionAt < 0 ? knownRows() : knownRows().slice(0, interruptionAt),
+        );
       }
       resetStreamState();
       setStreamingMessage(null);
@@ -5421,7 +5432,6 @@ export function useChatSync(
         if (isLateFrameOfClosedMessage(
           closedStreamTextRef.current,
           { runId: p.runId, lane: lateFrameLane, value: p.data.text },
-          serverMessagesRef.current,
         )) {
           chatDebug.log("state", "late-frame-of-closed-message", { sessionKey, runId: p.runId },
             `${p.stream} text(${p.data.text.length}) dropped after the split`);

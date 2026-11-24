@@ -2,40 +2,64 @@
  * A text frame that arrives after the live overlay split at a delivered interruption, and belongs to the message the
  * split closed (T-50c00f0f7f3d).
  *
- * The gateway holds `assistant` and `thinking` frames for up to 150 ms (runtime/src/gateway/agent-text-coalescer.ts)
- * and flushes them ahead of other agent frames, but not ahead of `session.message` pushes. When pi drains a mid-turn
- * message right at the end of a reply, the reply's durable row and the message's sequenced row can reach the browser
- * before the reply's last held frame. The split has cleared the overlay by then; taken as live text, that frame drew the
- * finished reply again below the message.
- *
- * Pi starts each assistant message's text afresh, so a frame of the same run whose text extends what the split closed
- * is the closed message's. A frame of a new message does not, and ends the guard.
+ * The gateway holds `assistant` and `thinking` frames for up to 150 ms (runtime/src/gateway/agent-text-coalescer.ts).
+ * Until #194 it flushed them ahead of other agent frames but not ahead of `session.message` pushes, so when pi drained
+ * a mid-turn message right at the end of a reply, the reply's durable row and the message's sequenced row could reach
+ * the browser before the reply's last held frame. The split had cleared the overlay by then; taken as live text, that
+ * frame drew the finished reply again below the message. #194 flushes first; this stays as the page's own guard, since
+ * the page cannot see which order a gateway sent.
  */
+import type { RawChatMessage } from "@/lib/message-converter";
+
+type Lane = "text" | "reasoning";
+
 export interface ClosedStreamText {
   runId: string;
-  text: string;
-  reasoning: string;
+  /** What the overlay held when it split. */
+  overlay: Record<Lane, string>;
+  /** The closed message's durable text: the last assistant row before the interruption. */
+  durable: Record<Lane, string>;
 }
 
-type DurableRow = { role?: string; content?: unknown };
+type DurableRow = Pick<RawChatMessage, "role" | "content">;
 
 /**
- * Only a frame whose whole text is already in a durable assistant row is dropped: the closed message's row lands
- * before its held frame, while a new message's live text is not durable yet. This also keeps a new message that
- * happens to start with the recorded text (which can be an earlier message's, when the closed one had none) drawn.
+ * Records what the split closed. `rowsBeforeInterruption` ends just before the interruption's row; the closed
+ * message's row is the last assistant row in it, found once here so each later frame is a string compare.
+ */
+export function closeStreamText(
+  runId: string,
+  overlay: Record<Lane, string>,
+  rowsBeforeInterruption: readonly DurableRow[],
+): ClosedStreamText {
+  let row: DurableRow | undefined;
+  for (let i = rowsBeforeInterruption.length - 1; i >= 0 && !row; i -= 1) {
+    if (rowsBeforeInterruption[i].role === "assistant") row = rowsBeforeInterruption[i];
+  }
+  return {
+    runId,
+    overlay,
+    durable: { text: durableLaneText(row?.content, "text"), reasoning: durableLaneText(row?.content, "reasoning") },
+  };
+}
+
+/**
+ * A frame is the closed message's when it is of the same run, extends what the overlay held, and is no more than the
+ * closed message's durable text. Pi starts each message's text afresh, so a new message's frame fails one of the two
+ * as soon as it differs from the closed reply, and is drawn. A new message that repeats the closed reply word for
+ * word is held back only until it says something the closed one did not, or until its own row lands.
  */
 export function isLateFrameOfClosedMessage(
   closed: ClosedStreamText | null,
-  frame: { runId: string | undefined; lane: "text" | "reasoning"; value: string },
-  durableRows: readonly DurableRow[],
+  frame: { runId: string | undefined; lane: Lane; value: string },
 ): boolean {
   if (!closed || frame.runId !== closed.runId) return false;
-  const closedValue = frame.lane === "text" ? closed.text : closed.reasoning;
-  if (closedValue.length === 0 || !frame.value.startsWith(closedValue)) return false;
-  return durableRows.some((row) => row.role === "assistant" && durableLaneText(row.content, frame.lane).includes(frame.value));
+  const overlay = closed.overlay[frame.lane];
+  if (overlay.length === 0 || !frame.value.startsWith(overlay)) return false;
+  return closed.durable[frame.lane].startsWith(frame.value);
 }
 
-function durableLaneText(content: unknown, lane: "text" | "reasoning"): string {
+export function durableLaneText(content: unknown, lane: Lane): string {
   if (typeof content === "string") return lane === "text" ? content : "";
   if (!Array.isArray(content)) return "";
   return content
@@ -44,5 +68,5 @@ function durableLaneText(content: unknown, lane: "text" | "reasoning"): string {
       if (lane === "reasoning" && block?.type === "thinking" && typeof block.thinking === "string") return block.thinking;
       return "";
     })
-    .join("\n");
+    .join("");
 }
