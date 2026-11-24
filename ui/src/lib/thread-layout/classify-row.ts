@@ -1,0 +1,82 @@
+/**
+ * What a thread row is to a turn. The team-chat classes (`classifyTeamChatRow`) say what is between agents; this adds
+ * what the layout needs beyond them: who wrote a reply, and whether it has anything to read.
+ */
+import { classifyTeamChatRow } from "@/lib/team-chat-display";
+import type { LayoutRow } from "./types";
+
+export type RowClass =
+  /** The operator's own words (or any user row that is not between agents): ends a turn. */
+  | { kind: "user" }
+  /** Anything else the thread draws on its own: ends a turn. */
+  | { kind: "other" }
+  /** A message between agents; `outgoing` is one the chat's own agent sent. */
+  | { kind: "team"; agentIds: string[]; names: string[]; outgoing: boolean }
+  /** A row the thread draws as nothing. It sits inside a turn and never starts one. */
+  | { kind: "quiet" }
+  /** A reply of an agent. `teammateStep`: it only messaged a teammate, so its agent takes part in the exchange. */
+  | { kind: "reply"; authorKey: string; hasBody: boolean; teammateStep: boolean };
+
+function custom(row: LayoutRow): Record<string, unknown> {
+  return row.metadata?.custom ?? {};
+}
+
+function textOf(part: unknown): string {
+  const p = part as { type?: unknown; text?: unknown };
+  return p?.type === "text" && typeof p.text === "string" ? p.text : "";
+}
+
+/** For a row the caller said nothing about: words or media on screen. The real thread says (`hasBody`). */
+function hasWordsOrMedia(content: unknown): boolean {
+  if (typeof content === "string") return content.trim().length > 0;
+  if (!Array.isArray(content)) return false;
+  return content.some((part) => {
+    const type = (part as { type?: unknown })?.type;
+    return textOf(part).trim().length > 0 || type === "image" || type === "file" || type === "audio";
+  });
+}
+
+/**
+ * Who a reply belongs to, so two replies of different authors never share a turn. Everything the reply merge keeps
+ * apart (`mergeConsecutiveAssistant`) gets a key of its own: a failed attempt, a voice line, a scheduled task's post.
+ * Two replies imported from one source stay one reply, as they were in the source.
+ */
+function authorKeyOf(row: LayoutRow, ownAgentId: string | null | undefined): string {
+  const meta = custom(row);
+  if (meta.failedAttempt) return `failed:${row.id}`;
+  if (meta.remoteLiveVoice) return `voice:${row.id}`;
+  if (meta.scheduledTask) return `scheduled:${row.id}`;
+  const imported = meta.importedFrom as { source?: unknown } | undefined;
+  if (imported) return `imported:${typeof imported.source === "string" ? imported.source : ""}`;
+  const agentId = typeof meta.agentId === "string" && meta.agentId ? meta.agentId : ownAgentId;
+  return `agent:${agentId ?? ""}`;
+}
+
+export function classifyRow(row: LayoutRow, ownAgentId: string | null | undefined): RowClass {
+  const team = classifyTeamChatRow(row);
+  if (team.kind === "card") {
+    const record = custom(row).teamChat as { direction?: unknown } | undefined;
+    return { kind: "team", agentIds: team.agentIds, names: team.names ?? [], outgoing: record?.direction === "outgoing" };
+  }
+  if (team.kind === "quiet") return { kind: "quiet" };
+  if (row.role === "user") return { kind: "user" };
+  if (row.role !== "assistant") return { kind: "other" };
+  return {
+    kind: "reply",
+    authorKey: authorKeyOf(row, ownAgentId),
+    hasBody: row.hasBody ?? hasWordsOrMedia(row.content),
+    teammateStep: team.kind === "step",
+  };
+}
+
+/** The turns the transcript stamped on a row (`entryLocators[].turnNo`); none where it did not. */
+export function turnNumbersOf(row: LayoutRow): number[] {
+  const locators = custom(row).entryLocators;
+  if (!Array.isArray(locators)) return [];
+  const numbers: number[] = [];
+  for (const locator of locators) {
+    const turnNo = (locator as { turnNo?: unknown })?.turnNo;
+    if (typeof turnNo === "number" && Number.isFinite(turnNo)) numbers.push(turnNo);
+  }
+  return numbers;
+}

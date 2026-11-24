@@ -1,6 +1,8 @@
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { APPS_CHANGED_EVENT } from "../apps/events.js";
 import { appConnectionOf, appHearsEvent, appHearsPayload, type AppProjectLookup } from "../apps/permissions/index.js";
+import { recordLoopHolder } from "../infra/loop-holders.js";
+import { countWsFrameOut, recordWsFanout } from "../infra/ws-metrics.js";
 import { appProjectLookup } from "./app-project-lookup.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { MAX_BUFFERED_BYTES } from "./server-constants.js";
@@ -129,6 +131,11 @@ export function createGatewayBroadcaster(params: {
     }
     const isTargeted = Boolean(targetConnIds);
     const eventSeq = isTargeted ? undefined : ++seq;
+    // Fan-out cost: this serialization plus every recipient's send (ws-metrics.ts).
+    const startedAt = performance.now();
+    let recipients = 0;
+    let dropped = 0;
+    let slowClosed = 0;
     const frame = JSON.stringify({
       type: "event",
       event,
@@ -158,11 +165,14 @@ export function createGatewayBroadcaster(params: {
       if (!hasEventScope(c, event, payload, appProjects)) {
         continue;
       }
-      const slow = c.socket.bufferedAmount > MAX_BUFFERED_BYTES;
+      const buffered = c.socket.bufferedAmount;
+      const slow = buffered > MAX_BUFFERED_BYTES;
       if (slow && opts?.dropIfSlow) {
+        dropped += 1;
         continue;
       }
       if (slow) {
+        slowClosed += 1;
         try {
           c.socket.close(1008, "slow consumer");
         } catch {
@@ -170,12 +180,18 @@ export function createGatewayBroadcaster(params: {
         }
         continue;
       }
+      recipients += 1;
+      countWsFrameOut(c.wsStats, frame.length, buffered);
       try {
         c.socket.send(frame);
       } catch {
         /* ignore */
       }
     }
+    const costMs = performance.now() - startedAt;
+    recordWsFanout(event, recipients, costMs, dropped, slowClosed);
+    // All synchronous: a named loop holder (per event type in the fan-out window).
+    recordLoopHolder("ws-fanout", costMs);
   };
 
   const broadcast: GatewayBroadcastFn = (event, payload, opts) => broadcastInternal(event, payload, opts);

@@ -39,6 +39,7 @@ import type { UiTeamChatRecord } from "@/lib/message-converter";
 import { localSourceLabel, type UiLocalSource } from "@/lib/localSources";
 import { remoteAuthorPresentation, type UiTeamChatRemoteAuthor } from "@/lib/remoteAuthorPresentation";
 import { useAgentList } from "@/monitors/hooks";
+import { useThreadRowView } from "@/components/chat/TeamChatRuns";
 import { CompactLayoutContext, OutboardAvatarsContext } from "./contexts";
 import { cn } from "@/lib/utils";
 import {
@@ -121,6 +122,8 @@ function ReplyIndicator() {
 export const UserMessage = memo(function UserMessage() {
   const message = useMessage();
   const squeezed = useContext(CompactLayoutContext);
+  // The person's own name is left out where it is plain who speaks (lib/thread-layout/names.ts).
+  const showName = useThreadRowView(message.id).showName !== false;
   // Room for the avatar outside the reading column (see OutboardAvatarsContext).
   const outboard = useContext(OutboardAvatarsContext);
   const { agentName } = useChatComposer();
@@ -510,7 +513,7 @@ export const UserMessage = memo(function UserMessage() {
     />
   );
   const desktopOperatorAvatar = !squeezed && outboard
-    ? renderOperatorAvatar("hidden md:block mt-3 -mr-11")
+    ? renderOperatorAvatar(showName ? "hidden md:block mt-3 -mr-11" : "hidden md:block mt-0 -mr-11")
     : null;
   // No extra air under the operator's name: the bubble below carries its own
   // (operator, 2026-09-06: "not so much spacing when it's a bubbled entry").
@@ -525,9 +528,11 @@ export const UserMessage = memo(function UserMessage() {
     <div className="pt-1" />
   ) : (
     <div className={cn("flex items-center justify-end gap-2 pt-3 pb-1 mr-1", outboard && "md:hidden")}>
-      <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">
-        {operatorName}
-      </span>
+      {showName ? (
+        <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">
+          {operatorName}
+        </span>
+      ) : null}
       {renderOperatorAvatar("")}
     </div>
   );
@@ -555,9 +560,11 @@ export const UserMessage = memo(function UserMessage() {
         {desktopOperatorAvatar}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         {mobileOperatorIdentity}
-        <div className={operatorNameClass}>
-          {operatorName}
-        </div>
+        {showName ? (
+          <div className={operatorNameClass}>
+            {operatorName}
+          </div>
+        ) : null}
         <div className="group/message-copy relative mt-2 text-foreground text-[15px] [&_.prose]:text-[15px] max-w-full">
           <MessageCopyButton
             text={textContent}
@@ -635,9 +642,11 @@ export const UserMessage = memo(function UserMessage() {
         {desktopOperatorAvatar}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         {mobileOperatorIdentity}
-        <div className={operatorNameClass}>
-          {operatorName}
-        </div>
+        {showName ? (
+          <div className={operatorNameClass}>
+            {operatorName}
+          </div>
+        ) : null}
         {/* w-fit so the bubble hugs the images. Each image sizes to its own
             aspect ratio, so a full-width header would overhang the row and
             leave dead space on the right. */}
@@ -693,9 +702,11 @@ export const UserMessage = memo(function UserMessage() {
         {desktopOperatorAvatar}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         {mobileOperatorIdentity}
-        <div className={operatorNameClass}>
-          {operatorName}
-        </div>
+        {showName ? (
+          <div className={operatorNameClass}>
+            {operatorName}
+          </div>
+        ) : null}
       {interruptedAt && (
         <div className="mt-1 mb-0.5 flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 pl-2 pr-2.5 py-0.5 max-w-[95vw] sm:max-w-[80%] text-amber-700 dark:text-amber-400">
           <AudioLines className="h-3 w-3 shrink-0" strokeWidth={2.5} />

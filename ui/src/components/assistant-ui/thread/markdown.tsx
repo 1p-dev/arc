@@ -22,6 +22,7 @@ import {
 } from "@/components/chat/AudioMessagePart";
 import { bumpRender } from "@/lib/render-debug";
 import { MessageCallbacksContext } from "./contexts";
+import { LinkOwnsClick, ZoomablePicture } from "./zoomable-picture";
 import { useCopiedPopup } from "./copied-popup";
 import {
   AGENT_AUDIO_AUTOPLAY_GROUP,
@@ -307,7 +308,7 @@ function RuntimeLinkAround({
   if (!open) return <>{children}</>;
   return (
     <button type="button" onClick={open} aria-label={`Open ${label}`} className="not-prose inline cursor-pointer appearance-none border-0 bg-transparent p-0 text-left">
-      {children}
+      <LinkOwnsClick>{children}</LinkOwnsClick>
     </button>
   );
 }
@@ -679,9 +680,9 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
   const gateway = useGateway();
   const [failedSrc, setFailedSrc] = useState<string>();
   // Only the Sidekick side panel sets this: there a picture opens in the
-  // panel's own overlay rather than staying an inert `<img>` or leaving for
-  // the browser (SIDEBAR.md, "Previews"). In the ordinary web app it is
-  // undefined and the image below renders exactly as it always has.
+  // panel's own overlay rather than leaving for the browser (SIDEBAR.md,
+  // "Previews"). In the ordinary web app it is undefined and the picture opens
+  // the shared viewer instead (ZoomablePicture).
   const { onImagePreviewOpen } = useContext(MessageCallbacksContext);
   const { src: resolvedSrc, loading } = useMarkdownImageUrl(src, {
     directSrc: src && onRuntime(src, gateway.httpBaseUrl),
@@ -716,7 +717,9 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
   }
 
   const image = <img src={resolvedSrc} alt={alt} title={title} onError={() => setFailedSrc(resolvedSrc)} />;
-  if (!onImagePreviewOpen) return image;
+  if (!onImagePreviewOpen) {
+    return <ZoomablePicture src={resolvedSrc} alt={alt} title={title} onError={() => setFailedSrc(resolvedSrc)} />;
+  }
 
   const label = alt ? `Open ${alt}` : "Open image";
   return (
@@ -757,6 +760,22 @@ function LinkChipBody({ icon: Icon, label }: { icon: LucideIcon; label: string }
 /** A picture on this site: a bare path on the runtime, or a workspace file. */
 function isThisSitePicture(src: string): boolean {
   return (src.startsWith("/") && !src.startsWith("//")) || isWorkspaceLink(src);
+}
+
+/**
+ * The `img` override for one trust setting. Its identity is the element type react-markdown draws, so it must hold
+ * while a reply streams: a new function on every render is a new type, and each token would remount every picture
+ * and close a viewer open on one (T-d5f3dab43345).
+ */
+function pictureOverride(untrustedMedia: boolean) {
+  return function MarkdownPicture({ node: _node, src, alt, title }: ComponentPropsWithoutRef<"img"> & { node?: unknown }) {
+    const source = typeof src === "string" ? src : undefined;
+    const words = typeof alt === "string" ? alt : undefined;
+    if (untrustedMedia && source && !isThisSitePicture(source)) {
+      return <ForeignPictureLink src={source} alt={words} />;
+    }
+    return <InlineImage src={source} alt={words} title={typeof title === "string" ? title : undefined} />;
+  };
 }
 
 /**
@@ -955,6 +974,7 @@ const MarkdownTextInner = ({
   const siteOrigins = [typeof window === "undefined" ? "" : window.location.origin, originOf(gateway?.httpBaseUrl)].filter(Boolean);
   const hasChatLocationMarkers =
     cleanText.includes('"fromEntryId"') && cleanText.includes('"toEntryId"');
+  const MarkdownPicture = useMemo(() => pictureOverride(untrustedMedia), [untrustedMedia]);
   return (
   <div className="prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-foreground prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-li:text-foreground prose-strong:text-foreground prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:text-sm prose-code:bg-muted prose-code:rounded prose-code:px-1.5 prose-code:py-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 leading-relaxed">
     <ReactMarkdown
@@ -1042,7 +1062,7 @@ const MarkdownTextInner = ({
             const resolved = onRuntime(sitePath, gateway?.httpBaseUrl);
             return (
               <a {...props} href={resolved} target="_blank" rel="noopener noreferrer" className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
-                {children}
+                <LinkOwnsClick>{children}</LinkOwnsClick>
               </a>
             );
           }
@@ -1054,14 +1074,14 @@ const MarkdownTextInner = ({
           if (href.startsWith("/") && !href.startsWith("//") && !linksLeaveTheWebView) {
             return (
               <Link {...props} to={href} className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
-                {children}
+                <LinkOwnsClick>{children}</LinkOwnsClick>
               </Link>
             );
           }
 
           return (
             <a {...props} href={href} target="_blank" rel="noopener noreferrer" className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
-              {children}
+              <LinkOwnsClick>{children}</LinkOwnsClick>
             </a>
           );
         },
@@ -1079,14 +1099,7 @@ const MarkdownTextInner = ({
           return <InlineWorkspaceMedia src={mediaSrc} mediaType="video" />;
         },
         audio: MarkdownAudio,
-        img: ({ node: _node, src, alt, title }: ComponentPropsWithoutRef<"img"> & { node?: unknown }) => {
-          const source = typeof src === "string" ? src : undefined;
-          const words = typeof alt === "string" ? alt : undefined;
-          if (untrustedMedia && source && !isThisSitePicture(source)) {
-            return <ForeignPictureLink src={source} alt={words} />;
-          }
-          return <InlineImage src={source} alt={words} title={typeof title === "string" ? title : undefined} />;
-        },
+        img: MarkdownPicture,
         iframe: ({ node: _node, style, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
           <iframe
             {...props}

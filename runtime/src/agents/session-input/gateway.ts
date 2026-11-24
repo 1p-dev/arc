@@ -19,6 +19,7 @@ import { ensureSessionInputTarget } from "../../gateway/session-input-target.js"
 import { liftSessionHalt, resolveTurnSenderSession } from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
+import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
 import {
   completeWorkspaceAttachmentPreparation,
   failWorkspaceAttachmentPreparation,
@@ -48,6 +49,7 @@ import {
   type SessionInputSteerCallbacks,
 } from "./service.js";
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
+import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callback-lateness.js";
 import { resolveSessionInputTurnLane } from "./turn-lane.js";
 import {
   type SessionInputRouting,
@@ -100,6 +102,14 @@ function assertSessionInputAgentAvailable(params: {
 }
 
 function readTranscriptTail(file: string): string {
+  // Synchronous file reads of up to the tail size on the loop: a named holder.
+  return recordLoopHolderAround(
+    () => "fs:session-input:transcript-tail",
+    () => readTranscriptTailSync(file),
+  );
+}
+
+function readTranscriptTailSync(file: string): string {
   const size = fs.statSync(file).size;
   if (size <= TRANSCRIPT_IDENTITY_TAIL_BYTES) {
     return readTranscriptFileSync(file);
@@ -338,7 +348,9 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     }
     return steered;
   }
-  return steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(input, item.idempotencyKey), {
+  // A timer callback that reaches its chat late says so (T-aadc9215833d).
+  const timed = applyTimerCallbackLateness(input, Date.now());
+  const steered = steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(timed.input, item.idempotencyKey), {
     steerId: item.deliveryId,
     sessionKey: params.sessionKey,
     ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
@@ -348,6 +360,10 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     ...(params.onSteerRejected ? { onRejected: params.onSteerRejected } : {}),
     ...(nextRun ? { nextRun } : {}),
   });
+  if (steered && timed.late) {
+    logTimerCallbackLate(params.sessionKey, timed.late);
+  }
+  return steered;
 }
 
 async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -379,7 +395,23 @@ export function createGatewaySessionInputDeliveryService(params: {
   completeAttachmentPreparation?: typeof completeWorkspaceAttachmentPreparation;
   failAttachmentPreparation?: typeof failWorkspaceAttachmentPreparation;
 }) {
-  const store = params.store ?? createSessionInputQueueStore(getPlayerOneDb());
+  // Every statement of this store is synchronous on the loop, outside the
+  // write slot (queues.md section 4e): each is a named loop holder, so a block
+  // one of them causes says which.
+  const store =
+    params.store ??
+    holdLoopForMethods(createSessionInputQueueStore(getPlayerOneDb()), "sqlite:session-input", [
+      "enqueue",
+      "claimReadyHeads",
+      "countReadyHeads",
+      "claimForInterrupt",
+      "releaseClaim",
+      "extendLease",
+      "recordFailure",
+      "finish",
+      "cancel",
+      "countQueued",
+    ]);
   const engramAdmissions = new Map<string, object>();
   // Last refusal reason logged per delivery, so the retry's every-two-seconds
   // refusals during one long model turn do not each cost an info line.
@@ -504,7 +536,12 @@ export function createGatewaySessionInputDeliveryService(params: {
       if (!loaded.entry?.sessionId) {
         throw new SessionInputTargetNotFoundError("target chat no longer exists", "session_missing");
       }
-      const input = item.payload.input;
+      // A timer callback that reaches its chat late says so (T-aadc9215833d).
+      const timed = applyTimerCallbackLateness(item.payload.input, Date.now());
+      if (timed.late) {
+        logTimerCallbackLate(item.sessionKey, timed.late);
+      }
+      const input = timed.input;
       const delivery = item.payload.delivery;
       engramAdmissions.delete(item.deliveryId);
       const finishRunRegistration = params.beforeRunTurn?.(item);

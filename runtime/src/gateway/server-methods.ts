@@ -60,6 +60,7 @@ import { connectHandlers } from "./server-methods/connect.js";
 import { connectionsHandlers } from "./server-methods/connections.js";
 import { contextConnectionsHandlers } from "./server-methods/context-connections.js";
 import { cooldownsHandlers } from "./server-methods/cooldowns.js";
+import { cronCallbacksHandlers } from "./server-methods/cron-callbacks.js";
 import { cronHandlers } from "./server-methods/cron.js";
 import { debugHandlers } from "./server-methods/debug.js";
 import { deliveryLinkHandlers } from "./server-methods/delivery-links.js";
@@ -118,6 +119,7 @@ import { signedRequestsHandlers } from "./server-methods/signed-requests.js";
 import { siteSettingsHandlers } from "./server-methods/site-settings.js";
 import { skillsHandlers } from "./server-methods/skills.js";
 import { surfaceHandlers } from "./server-methods/surface.js";
+import { systemQueuesHandlers } from "./server-methods/system-queues.js";
 import { systemResourcesHandlers } from "./server-methods/system-resources.js";
 import { systemHandlers } from "./server-methods/system.js";
 import { talkHandlers } from "./server-methods/talk.js";
@@ -267,6 +269,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...sessionIndexHandlers,
   ...trashHandlers,
   ...cronHandlers,
+  ...cronCallbacksHandlers,
   ...webhookHandlers,
   ...debugHandlers,
   ...deviceHandlers,
@@ -317,6 +320,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...surfaceHandlers,
   ...systemHandlers,
   ...systemResourcesHandlers,
+  ...systemQueuesHandlers,
   ...maintenanceTasksHandlers,
   ...locksHandlers,
   ...updateHandlers,
