@@ -26,7 +26,10 @@ import { connectedSpaceSaveSystem } from "../../memory-space-registry/save-syste
 import { spaceLabel } from "../../memory-space-registry/space-label.js";
 import { listConnectedMemories, type ConnectedMemoryView } from "./connected.js";
 
-type RuledMemory = Pick<ConnectedMemoryView, "ref" | "name" | "kind" | "provider" | "repository" | "takesSaves" | "use">;
+type RuledMemory = Pick<
+  ConnectedMemoryView,
+  "ref" | "name" | "kind" | "provider" | "repository" | "takesSaves" | "use"
+>;
 
 /**
  * Why a memory takes no save here: `unseen` where the caller cannot see it,
@@ -55,7 +58,9 @@ export function connectedSaveVerdict(memory: RuledMemory, policy: MemorySystemSc
     return { ok: false, block: "takes-no-saves" };
   }
   const writes =
-    memory.kind === "repository" || (policy.projectLinked && policy.projectWrite) || (policy.global && policy.globalWrite);
+    memory.kind === "repository" ||
+    (policy.projectLinked && policy.projectWrite) ||
+    (policy.global && policy.globalWrite);
   if (!writes) {
     return { ok: false, block: "use-only" };
   }
