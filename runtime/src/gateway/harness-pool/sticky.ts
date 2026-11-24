@@ -39,6 +39,37 @@ export function forgetStickyAccount(keyId: string, provider: string, conversatio
   byKey.delete(slot(keyId, provider, conversation));
 }
 
+/**
+ * The most conversations one key may hold apart. One Arc session is one harness conversation, whose subagents and
+ * title calls send its id (the live check, rounds 1 and 2), so a fifth distinct id on a key is a rotating or forged one.
+ * Beyond the cap the request is held by the key alone: it calls no placer and rewrites no row (review of #199, P3).
+ */
+export const MAX_CONVERSATIONS_PER_KEY = 4;
+const conversationsByKey = new Map<string, Set<string>>();
+
+/** The conversation, when the key may hold it apart; undefined, the key alone, once the key holds its cap of others. */
+export function admitConversation(keyId: string, provider: string, conversation: string): string | undefined {
+  const key = `${keyId}\u0000${provider}`;
+  const held = conversationsByKey.get(key) ?? new Set<string>();
+  if (!held.has(conversation)) {
+    if (held.size >= MAX_CONVERSATIONS_PER_KEY) {
+      return undefined;
+    }
+    held.add(conversation);
+  }
+  // Re-insert so the map's order is least recently used first, bounded as the pins are.
+  conversationsByKey.delete(key);
+  conversationsByKey.set(key, held);
+  if (conversationsByKey.size > MAX_KEYS) {
+    const oldest = conversationsByKey.keys().next().value;
+    if (oldest !== undefined) {
+      conversationsByKey.delete(oldest);
+    }
+  }
+  return conversation;
+}
+
 export function forgetStickyAccountsForTests(): void {
   byKey.clear();
+  conversationsByKey.clear();
 }

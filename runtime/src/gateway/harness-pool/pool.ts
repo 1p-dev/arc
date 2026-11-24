@@ -44,7 +44,7 @@ import { placeHarnessAccount } from "./place.js";
 import type { AccountRest } from "./resting.js";
 import { clearSessionAccount, recordSessionAccount } from "./session-pin.js";
 import { firstToReturn, readPoolStanding, type PoolStanding } from "./standing.js";
-import { forgetStickyAccount, rememberStickyAccount, stickyAccountOf } from "./sticky.js";
+import { admitConversation, forgetStickyAccount, rememberStickyAccount, stickyAccountOf } from "./sticky.js";
 import { clearSessionWaiting, recordSessionWaiting } from "./waiting.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
@@ -156,17 +156,22 @@ export function openHarnessPool(params: {
     // A non-limit refusal takes an account out of this walk. Only its standing says whether it is resting.
     const refusedHere = new Set<string>();
     // The harness's own conversation, where its definition declares where to find one: the pin is the key plus it.
-    const conversation = caller.harness ? harnessConversationOf(caller.harness, params.request) : undefined;
+    const named = caller.harness ? harnessConversationOf(caller.harness, params.request) : undefined;
+    const conversation = named ? admitConversation(caller.keyId, provider, named) : undefined;
     const declares = harnessDeclaresConversation(caller.harness);
     // The key's account in memory, else the one the session's row records: a restart and a key renewal lose the
-    // first, never the second (`session-pin.ts`). The row's is the conversation's only when made for it.
+    // first, never the second (`session-pin.ts`). The row's is the conversation's when made for it, or when made for
+    // none: a pin part 3 wrote before conversations is adopted by the first that comes, which writes its id onto it.
     // `pinned` is what the row says: as the request read it, then as this request last wrote it.
     const key = provider.toLowerCase();
     let rowConversation = caller.accountConversations?.[key];
     // A request that names no conversation, from a harness that names one on its others (a probe, an older build),
     // reads the session's account, and writes it only while the row holds no conversation's pin, which it would move.
     const recordsRow = () => conversation !== undefined || !declares || rowConversation === undefined;
-    let pinned = conversation === undefined || rowConversation === conversation ? caller.accounts?.[key] : undefined;
+    let pinned =
+      conversation === undefined || rowConversation === undefined || rowConversation === conversation
+        ? caller.accounts?.[key]
+        : undefined;
     let sticky = stickyAccountOf(caller.keyId, provider, conversation) ?? pinned;
     // The session is on this account: the key keeps it in memory, and the row says so when it changed.
     const stayOn = (profileId: string) => {
