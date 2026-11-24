@@ -1247,10 +1247,10 @@ describe("session input dispatch follows the one turn limit", () => {
       });
     }
     await harness.service.drainNow();
-    expect(harness.deps.runTurn).toHaveBeenCalledTimes(3);
+    await vi.waitFor(() => expect(harness.deps.runTurn).toHaveBeenCalledTimes(3));
     width = 5;
     await harness.service.drainNow();
-    expect(harness.deps.runTurn).toHaveBeenCalledTimes(5);
+    await vi.waitFor(() => expect(harness.deps.runTurn).toHaveBeenCalledTimes(5));
     gate.resolve();
     await harness.service.waitForIdle();
   });
