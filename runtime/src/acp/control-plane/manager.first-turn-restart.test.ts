@@ -75,7 +75,9 @@ function createRuntime() {
       sessionKey: input.sessionKey,
       backend: "acpx",
       runtimeSessionName: `${input.sessionKey}:${input.mode}`,
-      ...(input.resumeSessionId ? { backendSessionId: input.resumeSessionId, agentSessionId: input.resumeSessionId } : {}),
+      ...(input.resumeSessionId
+        ? { backendSessionId: input.resumeSessionId, agentSessionId: input.resumeSessionId }
+        : {}),
     }),
   );
   const runTurn = vi.fn((input: AcpRuntimeTurnInput) => {

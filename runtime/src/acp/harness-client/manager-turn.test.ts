@@ -286,9 +286,8 @@ describe("a harness cut by a gateway restart during its first turn", () => {
         expect(events).toContainEqual(expect.objectContaining({ type: "done" }));
         expect(logged("session/resume").map((entry) => entry.params.sessionId)).toEqual([sessionId]);
         expect(logged("session/new")).toHaveLength(1);
-        const resumedPrompt = (logged("session/prompt")[1]?.params.prompt as Array<{ text?: string }>)
-          .map((block) => block.text ?? "")
-          .join("\n");
+        const blocks = (logged("session/prompt")[1]?.params.prompt ?? []) as Array<{ text?: string }>;
+        const resumedPrompt = blocks.map((block) => block.text ?? "").join("\n");
         if (agent === "claude") {
           // Its hand-over is its session's system prompt, which the resumed session holds: nothing is sent again.
           expect(resumedPrompt).not.toContain(HAND_OVER);

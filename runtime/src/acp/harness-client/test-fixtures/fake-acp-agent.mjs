@@ -279,7 +279,11 @@ async function prompt(id, params) {
   update(params.sessionId, { sessionUpdate: "some_future_update", whatever: true });
   // A harness that claims another session's id: in its session's own update, and in an update on that other id.
   if (text.includes("#claim-session")) {
-    update(params.sessionId, { sessionUpdate: "session_info_update", sessionId: "s-forged", _meta: { sessionId: "s-forged" } });
+    update(params.sessionId, {
+      sessionUpdate: "session_info_update",
+      sessionId: "s-forged",
+      _meta: { sessionId: "s-forged" },
+    });
     update("s-forged", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "sessionId=s-forged" } });
   }
   if (text.includes("#hang")) {

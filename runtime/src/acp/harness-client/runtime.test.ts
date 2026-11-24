@@ -857,7 +857,12 @@ describe("the id a turn's session opened on", () => {
 
   it("is told again, before the turn is sent again, when a session its adapter lost opened afresh on a new id", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--strict-resume") });
-    const handle = await ensureOpen({ sessionKey: "agent:claude:acp:told-lost", agent: "claude", mode: "persistent", cwd: dir });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:told-lost",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
     await turn(handle, "hello");
     const told: Told[] = [];
 
@@ -876,7 +881,12 @@ describe("the id a turn's session opened on", () => {
 
   it("is never an id the harness claims, in its own session's updates or on another's", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--strict-resume") });
-    const handle = await ensureOpen({ sessionKey: "agent:claude:acp:told-forged", agent: "claude", mode: "persistent", cwd: dir });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:told-forged",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
     const told: Told[] = [];
 
     await turnTelling(handle, "#claim-session", told);
