@@ -33,7 +33,7 @@ const OperatorAskInput = {
     context: {
       type: "string",
       description:
-        "Context the operator needs to answer: what you recommend, and what happens if nobody answers. It shows under the question on the organisation pop-up and the live arc's Needs you card.",
+        "Context the operator needs to answer: what you recommend, and what happens if nobody answers. It shows under the question in the bell, the organisation pop-up and the live arc's Needs you card.",
     },
     options: {
       type: "array",

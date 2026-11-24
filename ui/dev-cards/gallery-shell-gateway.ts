@@ -222,10 +222,14 @@ function shareRowFor({ sessionKey, pendingRequests }: GallerySharing) {
 }
 
 /** What each read answers over the chat list `CHATS`; anything else is `{}`. */
-/** What the bell shows (`createShellGateway({ bell })`): a provider signed out, which turns it red, and a notice. */
+/**
+ * What the bell shows (`createShellGateway({ bell })`): a provider signed out, which turns it red, a notice, and
+ * questions an agent asked the operator (one with choices and its context line; two adds one built to break a row).
+ */
 export interface GalleryBell {
   alert: boolean;
   notices: boolean;
+  questions?: number;
 }
 
 /** The provider issue of `bell.alert`: the first subscription account signed out, as a real expiry reports it. */
@@ -263,6 +267,38 @@ function galleryNotice() {
   };
 }
 
+/** The questions of `bell.questions`: pending, expecting a reply, as `operator.ask` leaves them. */
+function galleryQuestions(count: number) {
+  const asked = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  const questions = [
+    {
+      id: "question-1",
+      token: "token-question-1", // secret-scan-ok: the fixture request's reply id
+      question: "Merge #178 into main?",
+      context: "I recommend Merge: Hawk checked it on afl and all 41 files pass. With no answer by 22:00 I hold it, so the tenant roll waits until tomorrow.",
+      options: ["Merge", "Hold"],
+      source: { kind: "agent", agentId: "main", sessionKey: "agent:main:main" },
+      urgency: "normal",
+      channels: ["telegram", "in-app"],
+      status: "pending",
+      createdAt: asked(4),
+    },
+    {
+      id: "question-2",
+      token: "token-question-2", // secret-scan-ok: the fixture request's reply id
+      question: '<b>Ship</b> **now**? <img src=x onerror="alert(1)">',
+      context: `<i>I recommend waiting.</i> **No answer** means nothing ships. ${"x".repeat(90)}`,
+      options: ["Ship", "Wait"],
+      source: { kind: "agent", agentId: "main", sessionKey: "agent:main:main" },
+      urgency: "normal",
+      channels: ["in-app"],
+      status: "pending",
+      createdAt: asked(9),
+    },
+  ];
+  return questions.slice(0, Math.max(0, Math.min(count, questions.length)));
+}
+
 function answer(
   method: string,
   params: Record<string, unknown>,
@@ -273,7 +309,8 @@ function answer(
 ): unknown {
   switch (method) {
     case "operator.listRequests":
-      return { requests: params.unreadNotices && bell.notices ? [galleryNotice()] : [] };
+      if (params.unreadNotices) return { requests: bell.notices ? [galleryNotice()] : [] };
+      return { requests: params.status === "pending" ? galleryQuestions(bell.questions ?? 0) : [] };
     case "shares.list":
       // Only the chat that shares has any; the store reads one chat at a time.
       return { ok: true, shares: sharing && params.sessionKey === sharing.sessionKey ? [shareRowFor(sharing)] : [] };
@@ -445,9 +482,12 @@ export function createShellGateway(
   return new FakeGateway(chats ? ALL_CHATS : [], sharing, [...PROJECTS, ...extraProjects(projects)], bell) as unknown as GatewayClient;
 }
 
-/** The galleries' `alert=1` (a provider signed out, so the bell is red) and `notices=1` (a notice in the bell). */
+/**
+ * The galleries' `alert=1` (a provider signed out, so the bell is red), `notices=1` (a notice in the bell) and
+ * `questions=<1|2>` (questions an agent asked the operator).
+ */
 export function galleryBell(params: URLSearchParams): GalleryBell {
-  return { alert: params.get("alert") === "1", notices: params.get("notices") === "1" };
+  return { alert: params.get("alert") === "1", notices: params.get("notices") === "1", questions: Number(params.get("questions")) || 0 };
 }
 
 /** The galleries' `projects=<n>`: how many more projects the gateway lists, up to 200. */
