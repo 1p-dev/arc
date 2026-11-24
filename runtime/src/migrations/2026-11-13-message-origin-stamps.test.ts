@@ -31,7 +31,7 @@ const { createMessageOriginStampsMigration, MESSAGE_ORIGIN_STAMPS_MIGRATION_ID }
 const { preparePlayerOneMigrations, runPlayerOneMigrations } = await import("./index.js");
 const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest, scheduledEventProvenance } =
   await import("../agents/turn-origin.js");
-const { isTurnFromInside } = await import("../agents/pins/turn-from-inside.js");
+const { turnOriginIsOperator } = await import("../agents/pins/turn-origin-is-operator.js");
 const { resolveOperatorDeviceDenial } = await import("../agents/tools/policy/operator-devices.js");
 
 const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
@@ -132,7 +132,7 @@ describe("stamping the work an older build left waiting", () => {
       { kind: "internal_system", sourceTool: "timer-callback", origin },
       { inputSystemEntry: { type: "timer-callback" } },
     );
-    expect(isTurnFromInside(callback)).toBe(true);
+    expect(turnOriginIsOperator(callback)).toBe(true);
     expect(resolveOperatorDeviceDenial({ origin: { origin: "operator", passedOn: false } })).toBeUndefined();
   });
 
@@ -148,7 +148,7 @@ describe("stamping the work an older build left waiting", () => {
         inputSystemEntry: { type: "timer-callback" },
       },
     );
-    expect(isTurnFromInside(callback)).toBe(false);
+    expect(turnOriginIsOperator(callback)).toBe(false);
   });
 
   // T-inside-rule, item 33: a chat's earlier turn names no maker for the work it creates, so a job set from a chat
@@ -163,10 +163,10 @@ describe("stamping the work an older build left waiting", () => {
     const origin = (await storedOrigin("wake-hook")) as "hook" | undefined;
     expect(origin).toBeUndefined();
     expect(
-      isTurnFromInside(scheduledTurn({ ...scheduledEventProvenance([{ origin }]) }, { trigger: "heartbeat" })),
+      turnOriginIsOperator(scheduledTurn({ ...scheduledEventProvenance([{ origin }]) }, { trigger: "heartbeat" })),
     ).toBe(false);
     // And one with no origin at all is outside too.
-    expect(isTurnFromInside(scheduledTurn({ ...scheduledEventProvenance([{}]) }, { trigger: "heartbeat" }))).toBe(
+    expect(turnOriginIsOperator(scheduledTurn({ ...scheduledEventProvenance([{}]) }, { trigger: "heartbeat" }))).toBe(
       false,
     );
   });

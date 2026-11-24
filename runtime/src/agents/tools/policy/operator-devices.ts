@@ -14,7 +14,7 @@
  * the operator's own chats resolve "not the owner" while doing the operator's
  * work on their computer, so the rule reads where the turn came from: its
  * origin (`sessions/message-origin.ts`), the one stamp the inside-turn rule
- * reads too (`pins/turn-from-inside.ts`), set where the message entered and
+ * reads too (`pins/turn-origin-is-operator.ts`), set where the message entered and
  * carried across every session the work passed through. The reasons:
  *
  *   `hosted-chat`      a chat somebody on another instance or on a public link

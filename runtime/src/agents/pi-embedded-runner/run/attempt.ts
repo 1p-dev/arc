@@ -138,7 +138,7 @@ import { applyPiAutoCompactionGuard, isPlayerOneManagedCompactionMode } from "..
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
 import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
 import { createPlayerOneCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
-import { isTurnFromInside } from "../../pins/turn-from-inside.js";
+import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
@@ -2130,7 +2130,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // Who sent the turn, by the rule pins uses: the origin its run holds.
     // Asked only of an empty decision, and the answer to it unless a chat or
     // the jail answered first.
-    const turnFromInside = toolVisibilityInputs && decisionIsEmpty ? isTurnFromInside(params.runId) : undefined;
+    const turnFromInside = toolVisibilityInputs && decisionIsEmpty ? turnOriginIsOperator(params.runId) : undefined;
     const emptyToolDecision =
       toolVisibilityInputs && decisionIsEmpty && !engramPromptBuild && toolsEnabled
         ? classifyEmptyToolDecision({

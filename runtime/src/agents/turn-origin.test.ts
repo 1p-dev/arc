@@ -66,7 +66,7 @@ const {
   resetRunTurnOriginsForTest,
 } = await import("./turn-origin.js");
 const { deviceDenialForOrigin } = await import("./tools/policy/operator-devices.js");
-const { isTurnFromInside } = await import("./pins/turn-from-inside.js");
+const { turnOriginIsOperator } = await import("./pins/turn-origin-is-operator.js");
 
 const ROOT = "agent:main:main";
 const HELPER = "agent:main:subagent:helper";
@@ -210,7 +210,7 @@ describe("the origin a run holds", () => {
     const releaseSecond = holdRunTurnOrigin("run-1", { origin: "operator", passedOn: false });
 
     expect(readRunTurnOrigin("run-1")).toEqual({ origin: "contact", passedOn: true });
-    expect(isTurnFromInside("run-1")).toBe(false);
+    expect(turnOriginIsOperator("run-1")).toBe(false);
 
     releaseSecond();
     expect(readRunTurnOrigin("run-1")).toEqual({ origin: "contact", passedOn: true });
@@ -229,7 +229,7 @@ describe("the origin a run holds", () => {
   it("is outside for a run this process does not hold", () => {
     expect(readRunTurnOrigin("run-unknown")).toEqual({ passedOn: true });
     expect(readRunTurnOrigin(undefined)).toEqual({ passedOn: true });
-    expect(isTurnFromInside("run-unknown")).toBe(false);
+    expect(turnOriginIsOperator("run-unknown")).toBe(false);
   });
 
   it("is never rewritten on a message that already carries one", () => {
@@ -280,9 +280,9 @@ describe("the two rules, from one stamp", () => {
     holdRunTurnOrigin("run-3", { origin: "contact", passedOn: true });
     holdRunTurnOrigin("run-4", { origin: "operator", passedOn: true });
 
-    expect(isTurnFromInside("run-3")).toBe(false);
+    expect(turnOriginIsOperator("run-3")).toBe(false);
     expect(deviceDenialForOrigin(readRunTurnOrigin("run-3"))).toBe("passed-on");
-    expect(isTurnFromInside("run-4")).toBe(true);
+    expect(turnOriginIsOperator("run-4")).toBe(true);
     expect(deviceDenialForOrigin(readRunTurnOrigin("run-4"))).toBeUndefined();
   });
 

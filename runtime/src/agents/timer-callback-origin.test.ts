@@ -30,7 +30,7 @@ vi.mock("./policy/local-resource-principal.js", async (importOriginal) => ({
 
 const { createTimerTool } = await import("./tools/timer-tool.js");
 const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } = await import("./turn-origin.js");
-const { isTurnFromInside } = await import("./pins/turn-from-inside.js");
+const { turnOriginIsOperator } = await import("./pins/turn-origin-is-operator.js");
 const { resolveOperatorDeviceDenial } = await import("./tools/policy/operator-devices.js");
 const { recordSessionLastTurn, resetSessionLastTurnsForTests } =
   await import("./pi-embedded-runner/run/session-last-turn.js");
@@ -99,7 +99,7 @@ describe("a timer's callback", () => {
     expect(payload.origin).toBe("hook");
 
     const callback = callbackRun(payload.origin);
-    expect(isTurnFromInside(callback)).toBe(false);
+    expect(turnOriginIsOperator(callback)).toBe(false);
     expect(resolveOperatorDeviceDenial({ sessionKey: CHAT, runId: callback })).toBeUndefined();
   });
 
@@ -109,14 +109,14 @@ describe("a timer's callback", () => {
 
     const callback = callbackRun(payload.origin);
     expect(resolveOperatorDeviceDenial({ sessionKey: CHAT, runId: callback })).toBe("hosted-chat");
-    expect(isTurnFromInside(callback)).toBe(false);
+    expect(turnOriginIsOperator(callback)).toBe(false);
   });
 
   it("set by the operator's turn stays inside", async () => {
     const payload = await setTimerFrom({ origin: "operator", passedOn: false });
 
     const callback = callbackRun(payload.origin);
-    expect(isTurnFromInside(callback)).toBe(true);
+    expect(turnOriginIsOperator(callback)).toBe(true);
     expect(resolveOperatorDeviceDenial({ sessionKey: CHAT, runId: callback })).toBeUndefined();
   });
 
@@ -125,7 +125,7 @@ describe("a timer's callback", () => {
     expect(payload).not.toHaveProperty("origin");
 
     const callback = callbackRun(payload.origin);
-    expect(isTurnFromInside(callback)).toBe(false);
+    expect(turnOriginIsOperator(callback)).toBe(false);
     expect(resolveOperatorDeviceDenial({ sessionKey: CHAT, runId: callback })).toBe("passed-on");
   });
 
