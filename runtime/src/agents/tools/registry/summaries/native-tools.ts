@@ -70,7 +70,7 @@ export const NATIVE_TOOL_SUMMARIES: Readonly<Record<string, string>> = {
 
   // ── Agents and sessions ───────────────────────────────────────────────
   teammate:
-    "Messages another agent: start opens a chat, send delivers to an exact session, move hands a running session to another manager, reparent re-parents a division, place takes finished sessions off the tree. oc_agents_list is the roster.",
+    "Messages another agent: start opens a chat, send delivers to an exact session, move hands a running session to another manager without a restart, reparent gives a division a new parent, place detaches finished ones. oc_agents_list is the roster.",
   teammate_send:
     "Sends a message to an existing agent session by sessionKey or label, to an agent on a connected instance by agentId, or to a shared chat's party by to. The send-only form of teammate and every agent's default; it starts no chat.",
   oc_agents_list:

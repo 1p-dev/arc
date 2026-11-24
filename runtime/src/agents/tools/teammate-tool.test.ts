@@ -118,6 +118,7 @@ describe("teammate tool", () => {
     }
     expect(tableSummaryFor("teammate")).toMatch(/move hands a running session to another manager without a restart/);
     expect(tableSummaryFor("teammate")).toMatch(/reparent gives a division a new parent/);
+    expect(tableSummaryFor("teammate")).toMatch(/place detaches finished ones/);
   });
 
   it("offers start the new session's compaction settings, and says what idle does", () => {
