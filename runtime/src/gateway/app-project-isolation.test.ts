@@ -266,8 +266,14 @@ describe("a run an app names", () => {
     const client = appClient();
     runs.set("run-a", { sessionKey: A_KEY });
     runs.set("run-b", { sessionKey: B_KEY });
-    expect(await call(client, "sessions.abort", { key: A_KEY, runId: "run-a" })).toMatchObject({ ok: true, reached: true });
-    expect(await call(client, "chat.abort", { sessionKey: A_KEY, runId: "run-a" })).toMatchObject({ ok: true, reached: true });
+    expect(await call(client, "sessions.abort", { key: A_KEY, runId: "run-a" })).toMatchObject({
+      ok: true,
+      reached: true,
+    });
+    expect(await call(client, "chat.abort", { sessionKey: A_KEY, runId: "run-a" })).toMatchObject({
+      ok: true,
+      reached: true,
+    });
     for (const [method, params] of [
       ["sessions.abort", { key: A_KEY, runId: "run-b" }],
       ["sessions.abort", { key: B_KEY, runId: "run-b" }],
@@ -284,7 +290,10 @@ describe("a run an app names", () => {
   it("follows a chat that moves: a run of a chat moved out of A is no longer the app's to stop", async () => {
     const client = appClient();
     runs.set("run-mover", { sessionKey: MOVER });
-    expect(await call(client, "sessions.abort", { key: MOVER, runId: "run-mover" })).toMatchObject({ ok: true, reached: true });
+    expect(await call(client, "sessions.abort", { key: MOVER, runId: "run-mover" })).toMatchObject({
+      ok: true,
+      reached: true,
+    });
     filed[MOVER] = PROJECT_B;
     expect((await call(client, "sessions.abort", { key: MOVER, runId: "run-mover" })).reached).toBe(false);
     expect((await call(client, "sessions.abort", { key: A_KEY, runId: "run-mover" })).reached).toBe(false);

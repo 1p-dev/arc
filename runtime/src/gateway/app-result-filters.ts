@@ -99,7 +99,9 @@ function teamTreeOf(payload: Rec, project: string, lookup: RowsLookup): Rec {
 /** A session key's shape, as the value reader reads one (`apps/permissions/project-touch.ts`). */
 const SESSION_KEY_SHAPE = /^agent:[^\s:]+:\S+$/i;
 const isKeyOutside = (value: unknown, project: string, lookup: RowsLookup): boolean =>
-  typeof value === "string" && SESSION_KEY_SHAPE.test(value.trim()) && lookup.projectOfSession(value.trim()) !== project;
+  typeof value === "string" &&
+  SESSION_KEY_SHAPE.test(value.trim()) &&
+  lookup.projectOfSession(value.trim()) !== project;
 
 /**
  * A kept row with every key of another project taken out, at any depth: a field that names one becomes null and a
