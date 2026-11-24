@@ -41,7 +41,7 @@ function modelled() {
   const size = { x: () => px(sizer.style.width), y: () => px(sizer.style.height) };
   const box = { x: VIEW.width, y: VIEW.height };
   /** Zero margins on an axis put the sizer at the start; auto margins centre it while it is smaller than the box. */
-  const placed = { x: () => px(sizer.style.marginLeft) === 0 && sizer.style.marginLeft !== "", y: () => px(sizer.style.marginTop) === 0 && sizer.style.marginTop !== "" };
+  const placed = { x: () => sizer.style.marginLeft === "0px", y: () => sizer.style.marginTop === "0px" };
   const start = (axis: "x" | "y") => (placed[axis]() ? 0 : Math.max(0, (box[axis] - size[axis]()) / 2));
   const reach = (axis: "x" | "y") => Math.max(size[axis](), box[axis]) - box[axis];
   Object.defineProperty(sizer, "offsetLeft", { get: () => start("x") });
@@ -121,7 +121,7 @@ describe("a PanViewport with zoom, at the edges of its scroll range", () => {
     expect(px(layer.style.left) + px(layer.style.top), "a zoom out at the top left made room above and to the left").toBeGreaterThan(0);
     fireEvent.click(board.getByRole("button", { name: "Fit to the view" }));
     expect([px(layer.style.left), px(layer.style.top)], "fit puts the picture back at the start").toEqual([0, 0]);
-    expect(board.sizer.style.marginLeft, "and gives the centring back to the auto margins").toBe("");
+    expect(board.sizer.style.marginLeft, "and gives the centring back to the auto margins").toBe("auto");
     expect([board.el.scrollLeft, board.el.scrollTop]).toEqual([0, 0]);
   });
 });

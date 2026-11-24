@@ -3,8 +3,16 @@ import { clampZoom, fitZoom, MAX_ZOOM, MIN_ZOOM, wheelZoomStep, ZOOM_BUTTON_STEP
 
 /** Room left round a picture that is fitted, in pixels. */
 const FIT_PAD_PX = 24;
+/** A scroll that lands within this of the one a zoom wants holds its point: a browser rounds a scroll to a whole pixel. */
+const SCROLL_TOLERANCE_PX = 1;
+/** A zoom settles in three passes at most (measure, place, add room); the cap keeps a box that will not scroll from looping. */
+const MAX_PLACE_PASSES = 5;
 
 type Point = { x: number; y: number };
+
+/** Room added round the picture on each side, in pixels: scroll range beyond the picture, for a zoom that needs it. */
+type Room = { left: number; top: number; right: number; bottom: number };
+const NO_ROOM: Room = { left: 0, top: 0, right: 0, bottom: 0 };
 
 /**
  * The zoom of a `PanViewport` that opts in (`zoom`). The viewport still pans by scrolling; the picture is drawn in a
@@ -12,6 +20,11 @@ type Point = { x: number; y: number };
  * zoom and the overlay bars still read right. The sizer centres itself by auto margins while it is smaller than the
  * viewport and scrolls from its start once it is larger, so nothing is out of reach at any zoom.
  *
+ * - **Nothing moves under the pointer** (Frank's rule): a zoom keeps the picture point under the cursor under it, at every
+ *   zoom and every scroll. A scroll position cannot go below 0 or past the content's end, so a zoom out at an edge wants a
+ *   scroll the browser would clamp, and the picture would shrink towards its corner instead. Where that happens the
+ *   picture gets room round it, as much as the zoom needs and no more (`Room`, drawn by `draw`), and the scroll then
+ *   reaches. The room stays, as a margin of the map, until the next zoom works out its own or fit takes it back.
  * - **Wheel** zooms at the cursor (ctrl + wheel, a trackpad pinch, at a finer rate). The page does not scroll under it.
  * - **Two fingers** pinch, holding the point between them; one finger pans, as a mouse does.
  * - **Controls** (+, −, fit) zoom about the viewport's middle.
@@ -23,20 +36,30 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
   const layerRef = useRef<HTMLDivElement | null>(null);
   const zoomRef = useRef(1);
   const natural = useRef({ width: 0, height: 0 });
+  const room = useRef<Room>(NO_ROOM);
+  /** An axis placed from its start, not centred by the sizer's auto margins: set once a zoom needs room on that axis. */
+  const placed = useRef({ x: false, y: false });
   const [level, setLevel] = useState(1);
   const frame = useRef<number | null>(null);
   const pointers = useRef(new Map<number, Point>());
   const pinch = useRef<{ distance: number; mid: Point } | null>(null);
 
-  /** Draw the layer at the current zoom: its transform, and the sizer the scroll range comes from. */
+  /**
+   * Draw the layer at the current zoom: its transform, the sizer the scroll range comes from, and the room round the
+   * picture. A placed axis starts at the sizer's start, not centred: room is measured from the picture's own edge.
+   */
   const draw = useCallback(() => {
     const sizer = sizerRef.current;
     const layer = layerRef.current;
     if (!sizer || !layer) return;
     const zoom = zoomRef.current;
+    const { left, top, right, bottom } = room.current;
     layer.style.transform = `scale(${zoom})`;
-    sizer.style.width = `${Math.ceil(natural.current.width * zoom)}px`;
-    sizer.style.height = `${Math.ceil(natural.current.height * zoom)}px`;
+    layer.style.left = left ? `${left}px` : "";
+    layer.style.top = top ? `${top}px` : "";
+    sizer.style.width = `${left + Math.ceil(natural.current.width * zoom) + right}px`;
+    sizer.style.height = `${top + Math.ceil(natural.current.height * zoom) + bottom}px`;
+    sizer.style.margin = `${placed.current.y ? "0" : "auto"} ${placed.current.x ? "0" : "auto"}`;
     viewportRef.current?.setAttribute("data-pan-zoom", zoom.toFixed(2));
   }, [viewportRef]);
 
@@ -80,7 +103,9 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
 
   /**
    * Zoom to `next`, keeping the picture point that was under (`fromX`, `fromY`) (viewport coordinates) under
-   * (`toX`, `toY`): the cursor for a wheel, the fingers' middle for a pinch.
+   * (`toX`, `toY`): the cursor for a wheel, the fingers' middle for a pinch. The scroll that holds it can lie past the
+   * ends of the scroll range (zooming out with the view at an edge, or a box the shrunken picture no longer fills), so
+   * room is added round the picture on the side that falls short until the browser lets the scroll land.
    */
   const zoomTo = useCallback(
     (next: number, fromX: number, fromY: number, toX = fromX, toY = fromY) => {
@@ -90,12 +115,40 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
       const before = zoomRef.current;
       const zoom = clampZoom(next);
       if (zoom === before) return;
-      const cx = (viewport.scrollLeft + fromX - sizer.offsetLeft) / before;
-      const cy = (viewport.scrollTop + fromY - sizer.offsetTop) / before;
+      // The point's place in the picture, in the picture's own units: independent of the zoom, the scroll and the room.
+      const cx = (viewport.scrollLeft + fromX - sizer.offsetLeft - room.current.left) / before;
+      const cy = (viewport.scrollTop + fromY - sizer.offsetTop - room.current.top) / before;
       zoomRef.current = zoom;
-      draw();
-      viewport.scrollLeft = cx * zoom + sizer.offsetLeft - toX;
-      viewport.scrollTop = cy * zoom + sizer.offsetTop - toY;
+      room.current = NO_ROOM;
+      placed.current = { x: false, y: false };
+      for (let pass = 0; pass < MAX_PLACE_PASSES; pass += 1) {
+        draw();
+        const wantX = cx * zoom + sizer.offsetLeft + room.current.left - toX;
+        const wantY = cy * zoom + sizer.offsetTop + room.current.top - toY;
+        viewport.scrollLeft = wantX;
+        viewport.scrollTop = wantY;
+        const shortX = wantX - viewport.scrollLeft;
+        const shortY = wantY - viewport.scrollTop;
+        const lacksX = Math.abs(shortX) > SCROLL_TOLERANCE_PX;
+        const lacksY = Math.abs(shortY) > SCROLL_TOLERANCE_PX;
+        if (!lacksX && !lacksY) break;
+        // First place the axis from its start, since a picture smaller than the box is centred by auto margins and
+        // that centre is not where the room is measured from; if it still falls short, add the room it falls short by:
+        // before the picture for a scroll below 0 (it moves the picture on, so the scroll becomes 0), after it for a
+        // scroll past the end (it lengthens the content).
+        const grown = { ...room.current };
+        if (lacksX) {
+          if (!placed.current.x) placed.current = { ...placed.current, x: true };
+          else if (shortX < 0) grown.left -= shortX;
+          else grown.right += shortX;
+        }
+        if (lacksY) {
+          if (!placed.current.y) placed.current = { ...placed.current, y: true };
+          else if (shortY < 0) grown.top -= shortY;
+          else grown.bottom += shortY;
+        }
+        room.current = grown;
+      }
       commitLevel();
     },
     [viewportRef, draw, commitLevel],
@@ -143,16 +196,19 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
     const viewport = viewportRef.current;
     if (!viewport) return;
     const style = getComputedStyle(viewport);
-    const room = {
+    const fitRoom = {
       width: viewport.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0),
       height: viewport.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0),
     };
-    const next = fitZoom(room, natural.current, FIT_PAD_PX);
-    const at = middle();
-    zoomTo(next, at.x, at.y);
+    zoomRef.current = fitZoom(fitRoom, natural.current, FIT_PAD_PX);
+    // The whole picture is in view, as the sizer lays it out with no room, centred where it is smaller than the box.
+    room.current = NO_ROOM;
+    placed.current = { x: false, y: false };
+    draw();
     viewport.scrollLeft = 0;
     viewport.scrollTop = 0;
-  }, [viewportRef, middle, zoomTo]);
+    commitLevel();
+  }, [viewportRef, draw, commitLevel]);
 
   /** A touch went down. True when it is the second, which starts a pinch: the caller lets go of its pan. */
   const pointerDown = useCallback(
