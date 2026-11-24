@@ -4320,6 +4320,68 @@ describe("useChatSync", () => {
     expect(redrawn).toHaveLength(0);
   });
 
+  // T-50c00f0f7f3d: a send the page did not tag as a steer (here a shared
+  // chat's, which goes through the session-input door mid-run) got no overlay
+  // split when its durable row landed, so the finished reply drew again below
+  // it whatever order the frames came in. This is the gateway's order once it
+  // flushes held text before session.message (#194): the whole reply's frame
+  // first, then its row, then the message's row.
+  const hostedMidTurn = async (overlayText: string, durableReply: string | null) => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:a2a:0123456789abcdef";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test", hostedChat: true }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "their-run", stream: "lifecycle", data: { phase: "start" } });
+      gateway.emit("agent", { sessionKey, runId: "their-run", stream: "assistant", data: { text: overlayText, delta: overlayText } });
+    });
+    await act(async () => {
+      await result.current.sendMessage("can you collect any stuff");
+    });
+    const append = gateway.request.mock.calls.find(([method]) => method === "chat.appendMessage");
+    const idempotencyKey = (append?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+    act(() => {
+      if (durableReply) {
+        gateway.emit("session.message", {
+          sessionKey,
+          messageId: "reply",
+          messageSeq: 1,
+          message: { role: "assistant", content: [{ type: "text", text: durableReply }], __playerOne: { id: "reply", seq: 1 } },
+        });
+      }
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "interruption",
+        messageSeq: 2,
+        message: {
+          role: "user",
+          content: "can you collect any stuff",
+          __playerOne: { id: "interruption", seq: 2, clientMessageId: idempotencyKey },
+        },
+      });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    const lastUser = result.current.messages.map((m) => m.role).lastIndexOf("user");
+    return result.current.messages.slice(lastUser + 1).map((m) => JSON.stringify(m.content));
+  };
+
+  it("does not redraw a finished reply below a mid-turn message the page did not tag as a steer (T-50c00f0f7f3d)", async () => {
+    const reply = "Yes. Our plans and decisions are all in the arc repos now.";
+    const below = await hostedMidTurn(reply, reply);
+    expect(below.filter((content) => content.includes("Yes. Our plans"))).toHaveLength(0);
+  });
+
+  it("keeps live text that is not durable yet when an untagged mid-turn message lands (T-50c00f0f7f3d)", async () => {
+    const below = await hostedMidTurn("Still checking the arc repos", null);
+    expect(below.filter((content) => content.includes("Still checking the arc repos"))).toHaveLength(1);
+  });
+
   it("keeps a completed live tool result when the durable call arrives first", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:durable-tool-call-before-result";
