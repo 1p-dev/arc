@@ -5,8 +5,10 @@
  *
  * It reads `arc.tree`, `arc.waiting` and `journal.query` (the arc's whole tree, superseded entries and the runtime's own
  * start and finish rows included), and reads again when the arc changes (`arc.changed`). The arc is the one the page
- * was opened with (`?chat=<sessionKey>`, any chat in it), else the one that wrote to the journal last; the others that
- * wrote recently are offered as a choice (`reads.js`).
+ * was opened with (`?chat=<sessionKey>`, any chat in it), else the chat the page is on (`PlayerOne.context()`), else the
+ * one that wrote to the journal last; the others that wrote recently are offered as a choice (`reads.js`). When the
+ * person switches project (`PlayerOne.onContextChange`) the arc on screen is the old project's and goes: it reads the
+ * new project's.
  *
  * It reaches Arc only through the SDK (`PlayerOne.connect()`), as the operator, on the app's own connection.
  */
@@ -58,6 +60,15 @@
   }
 
   var chat = null;
+  /** The project the arc on screen belongs to, as the page last said; a read that began before a switch is not shown. */
+  var project = null;
+  var epoch = 0;
+
+  /** The chat the page is on, from the page's context, when the SDK has one. */
+  function contextChat() {
+    var context = typeof window.PlayerOne.context === "function" ? window.PlayerOne.context() : null;
+    return (context && context.sessionKey) || null;
+  }
   var rootKey = null;
   var choiceList = [];
   var keys = {};
@@ -120,9 +131,12 @@
       return;
     }
     reading = true;
+    var mine = epoch;
     reads
       .arc(gw, chat, Date.now())
       .then(function (read) {
+        // Begun before the person switched project: it is the old project's, and is not drawn.
+        if (mine !== epoch) return;
         if (!read.ok) {
           notice(read.message);
           return;
@@ -173,17 +187,43 @@
     }, REREAD_DELAY_MS);
   }
 
+  /** Finds the arc to show (the address's, the page's chat, the one that wrote last) and reads it. */
+  function load() {
+    var mine = epoch;
+    reads.loadChoices(gw).then(function (list) {
+      if (mine !== epoch) return;
+      choiceList = list;
+      if (!chat) chat = contextChat();
+      if (!chat && list.length) chat = list[0].key;
+      if (!chat) return notice("No arc has written to its journal yet. Open this page from an arc's chat to show that arc.");
+      readArc();
+    });
+  }
+
   function onStatus(next) {
     status = next;
     liveText(Date.now());
     // Every time the connection comes up, the first time included: what changed while it was down was missed.
     if (next !== "connected") return;
-    reads.loadChoices(gw).then(function (list) {
-      choiceList = list;
-      if (!chat && list.length) chat = list[0].key;
-      if (!chat) return notice("No arc has written to its journal yet. Open this page from an arc's chat to show that arc.");
-      readArc();
-    });
+    load();
+  }
+
+  /** The person switched project: the arc on screen is the old project's. Let it go and read the new project's. */
+  function onContext(context) {
+    if (!context || context.projectId === project) return;
+    // The first snapshot the page sends is where the app starts, not a switch away from anything.
+    if (project === null) {
+      project = context.projectId;
+      return;
+    }
+    project = context.projectId;
+    epoch += 1;
+    chat = null;
+    rootKey = null;
+    seen = null;
+    keys = {};
+    notice("");
+    if (gw && status === "connected") load();
   }
 
   function tick() {
@@ -229,6 +269,9 @@
       var opened = new URLSearchParams(window.location.search);
       chat = opened.get("chat") || null;
       if (opened.get("tab")) tabs.show(opened.get("tab"));
+      var context = typeof window.PlayerOne.context === "function" ? window.PlayerOne.context() : null;
+      project = context ? context.projectId : null;
+      if (typeof window.PlayerOne.onContextChange === "function") window.PlayerOne.onContextChange(onContext);
       gw.on("arc.changed", onChanged);
       gw.onStatus(onStatus);
       onStatus(gw.status);

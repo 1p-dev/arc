@@ -113,20 +113,27 @@ function start(search: string, gw = fakeGateway()) {
 type PageContext = { projectId: string; sessionKey: string | null };
 
 /** The app run against an SDK that also has the page context (`PlayerOne.context()` and `onContextChange`). */
-function startWithContext(search: string, context: PageContext, gw = fakeGateway()) {
+function startWithContext(search: string, context: PageContext | null, gw = fakeGateway()) {
   const listeners: Array<(context: PageContext) => void> = [];
+  let current = context;
   window.history.replaceState(null, "", `/${search}`);
   document.body.innerHTML = new DOMParser().parseFromString(arcLiveFile("index.html"), "text/html").body.innerHTML;
   (window as unknown as { PlayerOne: unknown }).PlayerOne = {
     connect: () => Promise.resolve(gw),
-    context: () => context,
+    context: () => current,
     onContextChange: (fn: (context: PageContext) => void) => {
       listeners.push(fn);
       return () => {};
     },
   };
   runArcLiveScripts();
-  return { gw, change: (next: PageContext) => listeners.forEach((fn) => fn(next)) };
+  return {
+    gw,
+    change: (next: PageContext) => {
+      current = next;
+      listeners.forEach((fn) => fn(next));
+    },
+  };
 }
 
 /** Lets the app's promise chains run out: it waits on nothing but the fake gateway's answers. */
@@ -410,6 +417,14 @@ describe("the live arc app in the page's context", () => {
     await settle();
     expect(arcsRead(gw)).toEqual([LEAD, "agent:main:other"]);
     expect(text("#stage")).toContain("Other arc");
+  });
+
+  it("takes the first context the page sends as where it starts, not as a switch away from its address's arc", async () => {
+    const { gw, change } = startWithContext(`?chat=${encodeURIComponent(LEAD)}`, null);
+    await settle();
+    change({ projectId: "proj-a", sessionKey: "agent:main:other" });
+    await settle();
+    expect(arcsRead(gw)).toEqual([LEAD]);
   });
 
   it("reads nothing again for a change of context that is not a project switch", async () => {
