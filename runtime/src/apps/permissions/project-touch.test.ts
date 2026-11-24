@@ -15,7 +15,13 @@ const PROJECT_B = "bbbbbbbb-0000-4000-8000-00000000000b";
 const A_KEY = "agent:main:dashboard:aaaa";
 const B_KEY = "agent:main:dashboard:bbbb";
 
-const FILED: Record<string, string> = { [A_KEY]: PROJECT_A, [B_KEY]: PROJECT_B };
+const FILED: Record<string, string> = {
+  [A_KEY]: PROJECT_A,
+  [B_KEY]: PROJECT_B,
+  // Chats a bare alias reaches: `asession` is `agent:main:asession`.
+  "agent:main:asession": PROJECT_A,
+  "agent:main:bsession": PROJECT_B,
+};
 /** Entities as the link table holds them: a job each, a flow of B's, a team both hold, an agent of the Default Project. */
 const LINKED: Record<string, string[]> = {
   "job-a": [PROJECT_A],
@@ -26,7 +32,8 @@ const LINKED: Record<string, string[]> = {
 };
 const lookup: AppProjectLookup = {
   projectOfSession: (key) => FILED[key] ?? DEFAULT_PROJECT_ID,
-  canonicalSessionKey: (key) => key.trim().toLowerCase(),
+  canonicalSessionKey: (key) => (key.includes(":") ? key.trim().toLowerCase() : `agent:main:${key.trim().toLowerCase()}`),
+  filedProjectOfSession: (key) => FILED[key] ?? null,
   jobInProject: (jobId, projectId) => LINKED[jobId]?.includes(projectId) ?? false,
   entityProjects: (id) => LINKED[id] ?? [],
   isProject: (value) => value === PROJECT_A || value === PROJECT_B || value === DEFAULT_PROJECT_ID,
@@ -85,6 +92,23 @@ describe("a method on no list that names a chat under a name no table knows", ()
   it("is refused a crafted key or a new key, which the store files in the Default Project", () => {
     refused("cron.add", { target: "agent:main:../x" });
     refused("cron.add", { target: "agent:main:dashboard:new" });
+  });
+});
+
+describe("a method on no list that names a chat in a way a name-keyed table misses", () => {
+  it("is refused another project's chat used as the name of a field, at any depth", () => {
+    refused("cron.add", { byChat: { [B_KEY]: { every: "1h" } } });
+    refused("cron.add", { target: A_KEY, patches: [{ [B_KEY.toUpperCase()]: 1 }] });
+    allowed("cron.add", { byChat: { [A_KEY]: { every: "1h" } } });
+  });
+
+  it("is refused another project's chat named by a bare alias, and takes its own, under any name", () => {
+    refused("cron.add", { target: "bsession" });
+    refused("cron.add", { sessionKey: A_KEY, chat: { alias: "bsession" } });
+    allowed("cron.add", { target: "asession" });
+    // An alias no chat answers to is nobody's, and a plain word is not a chat.
+    refused("cron.add", { target: "nosuchalias" });
+    allowed("cron.add", { sessionKey: A_KEY, mode: "nosuchalias" });
   });
 });
 
