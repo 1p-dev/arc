@@ -28,6 +28,15 @@ export function configuredMessagingChannels(cfg: PlayerOneConfig, env: NodeJS.Pr
   return [...new Set(ids.map((id) => normalizeAnyChannelId(id) ?? id.trim().toLowerCase()))];
 }
 
+/**
+ * Pure. Whether `commands.ownerAllowFrom` lists anyone at all, on any channel, "*" included. While it does, owner-gated
+ * commands need the owner on every channel, one with no entry for itself too: who IS the owner stays per channel
+ * (`ownerEntriesForChannel`), but the gate never falls back to who may send there (the #208 second look, item 14).
+ */
+export function ownerAllowFromConfigured(raw: ReadonlyArray<string | number> | undefined): boolean {
+  return (raw ?? []).some((value) => String(value ?? "").trim() !== "");
+}
+
 /** Pure. The entry's channel prefix and the id after it, or undefined for an entry with no channel prefix. */
 export function ownerEntryChannel(
   entry: string,

@@ -9,7 +9,7 @@ import {
   isInternalMessageChannel,
   normalizeMessageChannel,
 } from "../utils/message-channel.js";
-import { configuredMessagingChannels, ownerEntriesForChannel } from "./owner-allow-from.js";
+import { configuredMessagingChannels, ownerAllowFromConfigured, ownerEntriesForChannel } from "./owner-allow-from.js";
 import type { MsgContext } from "./templating.js";
 
 export type CommandAuthorization = {
@@ -489,7 +489,9 @@ export function resolveCommandAuthorization(params: {
   );
   const senderIsOwnerByIdentity = Boolean(matchedSender);
   const senderIsOwnerByTrustedRunAuthority = ctx.Provider === "cron-event" && ctx.TrustedRunAuthority === "owner";
-  const ownerAllowlistConfigured = ownerList.length > 0;
+  // Any owner list at all gates owner-only commands, on a channel it names nobody on too: there the sender is not the
+  // owner, and the commands never fall back to the channel's own senders (the #208 second look, item 14).
+  const ownerAllowlistConfigured = ownerAllowFromConfigured(cfg.commands?.ownerAllowFrom);
   // The one owner-authority resolver, for the channel path and for chat.send
   // alike (`agents/session-owner-authority.ts`). Its connection arm is this
   // tenant's existing verdict -- the owner allow-list identity match, its

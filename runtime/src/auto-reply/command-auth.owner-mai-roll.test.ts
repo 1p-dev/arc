@@ -94,3 +94,43 @@ describe("an unprefixed entry, end to end, counts env-configured channels", () =
     expect(auth(telegramOnly, directMessage("telegram", FRANK)).senderIsOwner).toBe(false);
   });
 });
+
+// The #208 second look, item 14: who is the owner is per channel, but any owner list gates owner-only commands on
+// every channel. On a channel the list has no entry for, its open senders never fall back to running them.
+describe("the owner list gates commands on every channel, one it names nobody on too", () => {
+  const OPEN = (allowFrom: string[] | undefined) =>
+    ({
+      channels: {
+        telegram: { enabled: true, ...(allowFrom ? { allowFrom } : {}) },
+        whatsapp: { enabled: true, ...(allowFrom ? { allowFrom } : {}) },
+      },
+      commands: { ownerAllowFrom: [`telegram:${FRANK}`] },
+    }) as unknown as PlayerOneConfig;
+
+  for (const [label, allowFrom] of [
+    ['allowFrom ["*"]', ["*"]],
+    ["no allowFrom", undefined],
+  ] as const) {
+    it(`${label}: a WhatsApp sender may not run owner-gated commands`, () => {
+      const result = auth(OPEN(allowFrom ? [...allowFrom] : undefined), directMessage("whatsapp", "+356111111"));
+      expect(result.providerId).toBe("whatsapp");
+      expect(result.senderIsOwner).toBe(false);
+      expect(result.isAuthorizedSender).toBe(false);
+    });
+
+    it(`${label}: Frank on Telegram is still the owner and may run them`, () => {
+      const result = auth(OPEN(allowFrom ? [...allowFrom] : undefined), directMessage("telegram", FRANK));
+      expect(result.senderIsOwner).toBe(true);
+      expect(result.isAuthorizedSender).toBe(true);
+    });
+  }
+
+  it("mai's own config: an allowed WhatsApp sender is refused, as on main", () => {
+    expect(auth(MAI, directMessage("whatsapp", "+356000000")).isAuthorizedSender).toBe(false);
+  });
+
+  it("control: with no owner list at all, an open channel's sender still runs them, as before", () => {
+    const none = { channels: { whatsapp: { enabled: true, allowFrom: ["*"] } } } as unknown as PlayerOneConfig;
+    expect(auth(none, directMessage("whatsapp", "+356111111")).isAuthorizedSender).toBe(true);
+  });
+});
