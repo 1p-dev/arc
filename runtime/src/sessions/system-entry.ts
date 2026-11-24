@@ -209,6 +209,14 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES. The chat draws nothing for it yet;
   // its data carries a short `uiMessage`, as a timer callback's does.
   "lock",
+  // A run this chat started on another machine (a test runner) reported its
+  // result to the one-use notice URL the chat minted (`run-notice/notice.ts`).
+  // The words are the runtime's, from checked fields only. A turn with the
+  // chat's tools, delivered the way a lock's grant is, so the agent carries on
+  // with the work that waited for the run; listed in
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES. The chat draws nothing for it yet;
+  // its data carries a short `uiMessage`, as a lock notice's does.
+  "run-result",
   // A scheduled task failed, timed out, lost its delivery path, or recovered
   // after a run of failures. Delivered as a turn into the owner's own chat so
   // the agent says it in their language; absent from
@@ -628,6 +636,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "memory-copy": "keep", // how a migration of a Memory Space to another provider ended
   "timer-callback": "keep", // what a scheduled callback asked for
   lock: "omit", // a lock changed hands; the locks table is the record
+  "run-result": "omit", // a run reported back; its log is the record
   "operator-request": "keep", // the operator's answer, and the chat it went to
   "a2a-pair-approved": "keep", // which peer may use which agent
   "a2a-pair-revoked": "keep",

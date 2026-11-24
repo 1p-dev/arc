@@ -1,0 +1,73 @@
+import { Type } from "@sinclair/typebox";
+import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
+import { createEndpoint } from "../../infra/webhook-endpoints.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { mintRunNoticeUrl, RUN_NOTICE_LIMITS, type RunNoticeMintDeps } from "../../run-notice/mint.js";
+import { RUN_RESULT_STATUSES } from "../../run-notice/payload.js";
+import { jsonResult } from "./common.js";
+import { toolErrorResult } from "./registry/tool-result.js";
+
+/**
+ * `run_notice`: a one-use URL that a run on another machine (a test runner, a
+ * build, any long command) posts its result to when it ends, which arrives in
+ * this session as a notice and wakes it, whether its turn was cut short, is
+ * still going, or ended long ago (`run-notice/`). The session is always the
+ * run's own; no parameter names another. Loadable by every active agent and
+ * served to a coding harness on its MCP, never force-loaded; refused to a
+ * sandboxed session, as `lock` is.
+ */
+
+export const RUN_NOTICE_TOOL_NAME = "run_notice";
+
+const DESCRIPTION =
+  "Get a one-use URL that a long run on another machine (a test runner, a build) posts its result to when it ends; the result then arrives in this chat as a notice and wakes it, even if your turn was cut short or ended. " +
+  "Hand it to the run in its environment, never in a command line or a committed file: the URL is the credential. For the arc's runners: RUN_ON_NOTIFY_URL=<url> before run-on.sh, or LOCK_NOTIFY_URL=<url> before lock.sh run, or scripts/runners/notify-result.sh <url> <status> for anything else. " +
+  `The run POSTs JSON: status (${RUN_RESULT_STATUSES.join(", ")}), and optionally rc, sha, runner, seconds, log (a path), task and check (a short label of what ran). It takes one post and expires (expires_minutes, default ${RUN_NOTICE_LIMITS.defaultMinutes}).`;
+
+export const RunNoticeInput = Type.Object(
+  {
+    expires_minutes: Type.Optional(
+      Type.Number({
+        exclusiveMinimum: 0,
+        maximum: RUN_NOTICE_LIMITS.maxMinutes,
+        description: `How long the URL stays usable if nothing posts to it (default ${RUN_NOTICE_LIMITS.defaultMinutes}).`,
+      }),
+    ),
+  },
+  { additionalProperties: false },
+);
+
+const DEFAULT_DEPS: RunNoticeMintDeps = { now: Date.now, publicBaseUrl: getPublicBaseUrl, create: createEndpoint };
+
+export function createRunNoticeTool(ctx: { sessionKey?: string; sandboxed?: boolean }, deps: RunNoticeMintDeps = DEFAULT_DEPS) {
+  return {
+    name: RUN_NOTICE_TOOL_NAME,
+    label: "Run notice",
+    description: DESCRIPTION,
+    parameters: RunNoticeInput,
+    async execute(_toolCallId: string, params: Record<string, unknown>) {
+      const sessionKey = ctx.sessionKey?.trim();
+      if (!sessionKey) {
+        return toolErrorResult("no_session", "This run has no session for a notice to reach.");
+      }
+      if (ctx.sandboxed) {
+        return toolErrorResult("sandbox_forbidden", "A sandboxed session cannot take notices from other machines.");
+      }
+      const minutes = typeof params.expires_minutes === "number" ? params.expires_minutes : undefined;
+      const minted = mintRunNoticeUrl(
+        { sessionKey, agentId: resolveAgentIdFromSessionKey(sessionKey), ...(minutes !== undefined ? { minutes } : {}) },
+        deps,
+      );
+      if (!minted.ok) {
+        return toolErrorResult(minted.error, minted.message);
+      }
+      return jsonResult({
+        status: "ok",
+        url: minted.url,
+        expiresAt: new Date(minted.expiresAt).toISOString(),
+        message:
+          "Give the URL to the run in its environment only. When it posts, its result reaches this chat as a notice: you need not wait for the run inside your turn.",
+      });
+    },
+  };
+}

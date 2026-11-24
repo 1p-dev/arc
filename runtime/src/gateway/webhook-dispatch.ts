@@ -11,6 +11,10 @@
 
 import { authenticateEndpoint, replayProtectionEnabled } from "../infra/webhook-auth.js";
 import type { WebhookEndpoint } from "../infra/webhook-endpoints.js";
+import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
+import { sessionNoticeTarget } from "../run-notice/mint.js";
+import { runResultDelivery } from "../run-notice/notice.js";
+import { readRunResult } from "../run-notice/payload.js";
 import { type HookMappingContext, renderTemplate } from "./hooks-mapping.js";
 import {
   type HookMessageChannel,
@@ -31,7 +35,12 @@ export type RegistryDispatchResult = {
 };
 
 export type RegistryDispatchDeps = {
-  hooksConfig: HooksConfigResolved;
+  /** The inbound hooks' config; null when they are off, which leaves only a session's notice servable. */
+  hooksConfig: HooksConfigResolved | null;
+  /** A session_notice endpoint's delivery into its session (`deliverSystemSessionInput`). */
+  deliverSessionNotice?: (p: DeliverSessionInputParams) => Promise<unknown>;
+  /** Spends a one-use endpoint once its post has been delivered. */
+  spendEndpoint?: (id: string) => void;
   dispatchNotify: (p: HookNotifyDispatchPayload) => Promise<HookNotifyResult>;
   dispatchAgent: (p: HookAgentDispatchPayload) => string;
   /** Optional replay store; omit to disable dedup. check() returns a cached runId. */
@@ -128,7 +137,33 @@ export async function dispatchRegistryEndpoint(
   const ctx: HookMappingContext = { payload, headers, url, path: requestName };
   const target = endpoint.target ?? {};
 
-  // 5. Dispatch by kind (only notify / agent_turn are served here).
+  // 5. Dispatch by kind (notify, agent_turn and session_notice are served here).
+  // A run's report into the session that minted the URL (`run-notice/`): the
+  // body is read strictly and the runtime writes the notice's words, so a
+  // poster chooses facts, never prose. One post, then the URL is spent.
+  const noticeSession = sessionNoticeTarget(endpoint);
+  if (endpoint.kind === "session_notice") {
+    if (!noticeSession || !deps.deliverSessionNotice) {
+      return { status: 500, body: { ok: false, error: "session notice cannot be delivered" }, fire: { ok: false, error: "no delivery" } };
+    }
+    const read = readRunResult(payload);
+    if (!read.ok) {
+      return { status: 400, body: { ok: false, error: read.error }, fire: { ok: false, error: read.error } };
+    }
+    try {
+      await deps.deliverSessionNotice(
+        runResultDelivery({ endpointId: endpoint.id, sessionKey: noticeSession, result: read.result }),
+      );
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      return { status: 502, body: { ok: false, error: "the session could not be reached" }, fire: { ok: false, error } };
+    }
+    if (endpoint.oneShot) {
+      deps.spendEndpoint?.(endpoint.id);
+    }
+    return { status: 200, body: { ok: true, delivered: true }, fire: { ok: true } };
+  }
+
   if (endpoint.kind === "notify") {
     // notify falls back to a NEUTRAL default (never the raw body) so a
     // template-less endpoint cannot accidentally relay an attacker-controlled
@@ -157,6 +192,10 @@ export async function dispatchRegistryEndpoint(
   }
 
   if (endpoint.kind === "agent_turn") {
+    if (!deps.hooksConfig) {
+      return { status: 404, body: { ok: false, error: "inbound hooks are off" } };
+    }
+    const hooksConfig = deps.hooksConfig;
     // agent_turn intentionally uses the raw body as the turn input when no
     // template/message is set -- the payload IS the thing to act on.
     const message = resolveMessage(target, ctx, text);
@@ -164,11 +203,11 @@ export async function dispatchRegistryEndpoint(
       return { status: 400, body: { ok: false, error: "agent_turn endpoint produced an empty message" } };
     }
     const targetAgentId = resolveHookTargetAgentId(
-      deps.hooksConfig,
+      hooksConfig,
       typeof target.agentId === "string" ? target.agentId : undefined,
     );
     const sk = resolveHookSessionKey({
-      hooksConfig: deps.hooksConfig,
+      hooksConfig,
       source: "request",
       sessionKey: typeof target.sessionKey === "string" ? target.sessionKey : undefined,
     });

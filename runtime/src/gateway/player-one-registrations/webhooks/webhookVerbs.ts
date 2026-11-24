@@ -184,7 +184,11 @@ export function registerWebhookVerbs(api: PlayerOnePluginApi): void {
     // row, including the runtime `/hooks` ones the legacy arrays above cannot see.
     // Populated by the config reconcile (runtime->plugin seam) + agent/flow
     // registration. The UI prefers this; the three arrays remain for back-compat.
-    const endpoints = listEndpoints().map((e) => ({
+    // A session's run-notice URL (`run-notice/mint.ts`) is that session's own credential, one use and short-lived:
+    // it is not listed, so listing webhooks never hands one to anyone else.
+    const endpoints = listEndpoints()
+      .filter((e) => e.kind !== "session_notice")
+      .map((e) => ({
       id: e.id,
       name: e.name,
       url: urlFor(e.name),

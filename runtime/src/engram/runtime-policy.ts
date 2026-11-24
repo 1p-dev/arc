@@ -43,6 +43,9 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // A lock came to this chat, timed out, was broken or the wait ran out
   // (`locks/notice.ts`): the turn exists to carry on, stop or claim again.
   "lock",
+  // A run this chat started reported back (`run-notice/notice.ts`): the turn
+  // exists to carry on with the work that waited for it.
+  "run-result",
   "browser-handback",
   "browser-control-request",
   "connection-status",

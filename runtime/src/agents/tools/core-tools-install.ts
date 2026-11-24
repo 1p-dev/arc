@@ -93,6 +93,7 @@ import {
 } from "../../agents/tools/jobs/workers.js";
 import { createJournalTool } from "../../agents/tools/journal-tool.js";
 import { createLockTool } from "../../agents/tools/lock-tool.js";
+import { createRunNoticeTool } from "../../agents/tools/run-notice-tool.js";
 import { createLogsQueryTool } from "../../agents/tools/logs-query.js";
 import { createMachinesTool } from "../../agents/tools/machines-tool.js";
 import { createMemoryAccountsTool } from "../../agents/tools/memory-accounts.js";
@@ -327,6 +328,10 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx) =>
     createLockTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed, senderIsOwner: ctx.senderIsOwner }),
   );
+  // A one-use URL a run on another machine posts its result to, which reaches this run's session as a notice
+  // (`run-notice/`): loadable by every active agent by name or search, never force-loaded, and refused
+  // in-tool to a sandboxed session, as `lock` is.
+  api.registerTool((ctx) => createRunNoticeTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }));
   // The machines work can run on (private-repo/1p/plans/machines/PLAN.md): loadable by every
   // active agent through the `machines` toolset, never force-loaded. Open to every turn but a
   // sandboxed session, the passthrough agent, an agent-to-agent chat and a remote peer's turn,
