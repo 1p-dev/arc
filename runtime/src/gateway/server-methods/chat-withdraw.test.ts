@@ -64,6 +64,8 @@ function steerMessage(runId: string, settled: string[]) {
     displayText: runId,
     origin: { provider: "webchat" },
     sessionKey: QUEUE_KEY,
+    // The operator's own webchat message, as agent-runner stamps it through the owner check (`steer-origin.ts`).
+    inputProvenance: { kind: "external_user", origin: "operator" },
     onDrained: () => {
       settled.push("drained");
     },

@@ -85,13 +85,16 @@ describe("a turn's origin", () => {
       origin: "operator",
       passedOn: false,
     });
+    // The door's origin is marked as the door's (T-inside-rule): pins and tools read it as before, the inside rule
+    // (`turnIsInside`) refuses it.
     expect(resolveTurnOrigin(turn({ systemEntry: true, entry: { senderIsOwner: false } }))).toEqual({
       origin: "operator",
       passedOn: false,
+      doorDefault: true,
     });
     expect(
       resolveTurnOrigin(turn({ systemEntry: true, entry: { senderIsOwner: false, externalChannel: true } })),
-    ).toEqual({ origin: "contact", passedOn: false });
+    ).toEqual({ origin: "contact", passedOn: false, doorDefault: true });
   });
 
   it("gives the runtime's own entry with no stamp the session's last turn's origin, and a scheduled one none", () => {

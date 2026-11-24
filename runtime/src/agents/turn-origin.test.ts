@@ -42,6 +42,10 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => {
   };
 });
 
+// These tests state the row's last turn through the readers above; that it is the transcript's latest turn is part of
+// what they state (`sessions/turn-start-transcript.ts`, `turn-origin.turn-start-id.test.ts` covers the check itself).
+vi.mock("../sessions/turn-start-transcript.js", () => ({ readSessionTurnStartIsLatest: () => true }));
+
 vi.mock("../jobs/store/job-origin.js", () => ({
   readJobOriginForSession: (sessionKey: string) => rows.job.get(sessionKey),
   readJobScheduledJobsForSession: (sessionKey: string) => {
@@ -181,6 +185,22 @@ describe("a turn's origin, read when its run starts", () => {
     const read = readTurnOrigin({ sessionKey: HELPER, inputProvenance: { kind: "external_user" }, ...OPERATOR_TURN });
     expect(read.origin).toBeUndefined();
     expect(read.passedOn).toBe(true);
+    // And says so, so the inside rule refuses it outright.
+    expect(read.unreadable).toBe(true);
+  });
+
+  // No marker vouches for a message with no origin any more (T-inside-rule): an inter_session message with none is
+  // outside, and a harness's report with none is too.
+  it("gives a message from another session with no origin none", () => {
+    expect(readTurnOrigin({ sessionKey: ROOT, inputProvenance: { kind: "inter_session" } })).toEqual({
+      passedOn: true,
+    });
+    const report = {
+      kind: "remote_peer" as const,
+      sourceChannel: "mcp",
+      remoteAuthor: { kind: "agent" as const, displayName: "Claude Code", peerId: "mcp:agent:claude:acp:0123" },
+    };
+    expect(readTurnOrigin({ sessionKey: ROOT, inputProvenance: report }).origin).not.toBe("operator");
   });
 });
 

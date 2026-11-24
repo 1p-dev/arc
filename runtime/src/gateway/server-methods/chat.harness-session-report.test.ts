@@ -395,14 +395,14 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
 
     expect(run.inputProvenance).toMatchObject({ origin: "cron", scheduledJobs: ["job-1"] });
     expect(starterTurn).toMatchObject({ origin: "cron", scheduledJobs: ["job-1"] });
-    expect(refusal).toContain("only a turn from inside this installation");
+    expect(refusal).toContain("may not message a coding harness");
   });
 
   it("still refuses the answer when an API client drove the harness's turn", async () => {
     const { starterTurn, refusal } = await reportThenAnswer({ origin: "api", passedOn: true });
 
     expect(starterTurn.origin).toBe("api");
-    expect(refusal).toContain("only a turn from inside this installation");
+    expect(refusal).toContain("may not message a coding harness");
   });
 
   // Case 2 of 23 Nov 2026: a report sent after the harness's turn ended speaks from that settled turn, so the turn it
@@ -425,6 +425,6 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
 
     expect(run.inputProvenance?.origin).not.toBe("operator");
     expect(starterTurn.origin).toBe("remote");
-    expect(refusal).toContain("only a turn from inside this installation");
+    expect(refusal).toContain("may not message a coding harness");
   });
 });

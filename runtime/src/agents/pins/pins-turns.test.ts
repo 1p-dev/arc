@@ -23,6 +23,7 @@ const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } = await 
 const MAIN = "agent:main:main";
 const WORKER = "agent:main:subagent:worker";
 const DM = "agent:main:telegram:default:direct:4242";
+const UNSTAMPED_WORKER = "agent:main:subagent:unstamped-worker";
 
 let tempRoot = "";
 let previousStateDir: string | undefined;
@@ -85,7 +86,10 @@ beforeEach(async () => {
   fs.mkdirSync(dir, { recursive: true });
   const rows: Record<string, Partial<SessionEntry>> = {
     [MAIN]: { sessionId: "s-main", updatedAt: 1, ownerAuthority: true },
-    [WORKER]: { sessionId: "s-worker", updatedAt: 1, spawnedBy: MAIN },
+    // Started by the operator's turn, so its row records the operator's origin. A worker an origin-less turn started
+    // records none, and is not the operator's (PR #205 round 2; below).
+    [WORKER]: { sessionId: "s-worker", updatedAt: 1, spawnedBy: MAIN, messageOrigin: "operator" },
+    [UNSTAMPED_WORKER]: { sessionId: "s-unstamped", updatedAt: 1, spawnedBy: MAIN },
     [DM]: { sessionId: "s-dm", updatedAt: 1 },
   };
   fs.writeFileSync(path.join(dir, "sessions.json"), JSON.stringify(rows));
@@ -136,6 +140,10 @@ describe("who may pin, as production calls the tool", () => {
     ["the stamped main chat", MAIN, { senderIsOwner: true, ownerAuthoritySource: "session-stamp" }],
   ] as const)("a session woken by its own timer: %s", async (_case, key, owner) => {
     expect((await turn(key, TIMER_ENTRY, owner)).status).toBe("ok");
+  });
+
+  it("a worker an origin-less turn started, woken by its own timer, is not the operator's", async () => {
+    expect((await turn(UNSTAMPED_WORKER, TIMER_ENTRY, NOT_OWNER)).status).toBe("forbidden");
   });
 
   it("a teammate's message, carrying the operator's turn's origin", async () => {

@@ -7,7 +7,12 @@ import { loadConfig } from "../../config/config.js";
 import type { SessionParticipant } from "../../config/sessions/types.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { findChannelContactRef, touchContactLastSeen } from "../../flowdown/runtime/contacts.js";
-import { type TurnOrigin, turnProvenanceStamp } from "../../sessions/message-origin.js";
+import {
+  type MessageOrigin,
+  moreOutsideOrigin,
+  type TurnOrigin,
+  turnProvenanceStamp,
+} from "../../sessions/message-origin.js";
 import {
   buildHarnessSessionRemoteAuthor,
   buildMcpHarnessRemoteAuthor,
@@ -18,6 +23,7 @@ import {
 } from "../../sessions/remote-author.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
+import { readSessionOrigin } from "../../sessions/session-origin.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { type ApiKeyCaller, callerHasScope } from "../api-key-caller.js";
 import {
@@ -293,7 +299,7 @@ export async function sendHarnessSessionReport(
         }),
         idempotencyScope: params.speaker.speakerKey,
         steerMode: "interrupt",
-        turn: params.turn,
+        turn: harnessReportTurn(params.speaker.speakerKey, params.turn),
         chain: params.chain,
       },
       sessionKey: params.speaker.starterSessionKey,
@@ -302,6 +308,43 @@ export async function sendHarnessSessionReport(
     },
     { sanitize: sanitizeChatSendMessageInput, isChatBusy: () => false, ...deps },
   );
+}
+
+/** A turn with its origin taken away, the rest kept. */
+function withoutOrigin(turn: TurnOrigin): TurnOrigin {
+  const copy = { ...turn };
+  delete copy.origin;
+  return copy;
+}
+
+/**
+ * The turn a harness session's report speaks from, as its starter's turn will read it: the report turn's own origin;
+ * when that turn has none and read cleanly, the origin the harness session's row explicitly records
+ * (`readSessionOrigin`, no default), which is the origin of the turn that started it. An outside row origin wins over
+ * any turn origin, so a harness an outside turn started reports as outside whatever its turn says. A turn whose records
+ * would not read, a row that records none and a row that will not read give no origin: the report is unstamped, which
+ * is outside (T-inside-rule, trust point 3).
+ */
+export function harnessReportTurn(
+  harnessSessionKey: string,
+  turn: TurnOrigin,
+  readOrigin: (sessionKey: string) => MessageOrigin | undefined = readSessionOrigin,
+): TurnOrigin {
+  if (turn.unreadable === true) {
+    return withoutOrigin(turn);
+  }
+  let rowOrigin: MessageOrigin | undefined;
+  try {
+    rowOrigin = readOrigin(harnessSessionKey);
+  } catch {
+    return { ...withoutOrigin(turn), unreadable: true };
+  }
+  if (turn.origin === undefined) {
+    return rowOrigin === undefined ? turn : { ...turn, origin: rowOrigin };
+  }
+  return rowOrigin !== undefined && rowOrigin !== "operator"
+    ? { ...turn, origin: moreOutsideOrigin(turn.origin, rowOrigin) }
+    : turn;
 }
 
 async function deliverHarnessMessage(

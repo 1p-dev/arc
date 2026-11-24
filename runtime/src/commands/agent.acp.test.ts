@@ -22,7 +22,15 @@ import { MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
 import { isTypedSystemEntry, readSystemEntryType } from "../sessions/system-entry-reader.js";
 import { queueTeamChatChainForNextTurn, teamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
-import { agentCommand } from "./agent.js";
+import { agentCommand as agentCommandUnstated } from "./agent.js";
+
+/**
+ * The operator's own turn, as the gateway's `agent` method states it for a paired device: a harness takes work only
+ * from inside (T-inside-rule), and a bare local call with no owner-authority source resolves as an API client's. A
+ * case that states its own provenance or owner facts keeps them.
+ */
+const agentCommand: typeof agentCommandUnstated = (opts, ...rest) =>
+  agentCommandUnstated({ ownerAuthoritySource: "connection", ...opts }, ...rest);
 
 const deliverSystemSessionInputMock = vi.hoisted(() =>
   vi.fn(async (_params: unknown) => ({ deliveryId: "delivery-1", status: "queued" as const })),
@@ -124,6 +132,9 @@ function writeAcpSessionStore(storePath: string, agent = "codex", extra: Record<
         [sessionKey]: {
           sessionId: "acp-session-1",
           updatedAt: Date.now(),
+          // Started by the operator's turn, as acp-spawn records it: a harness row with no origin is nobody's
+          // (PR #205 round 2), and its notices would be refused.
+          messageOrigin: "operator",
           ...extra,
           acp: {
             backend: "acpx",
@@ -1241,7 +1252,7 @@ describe("agentCommand ACP runtime routing", () => {
             sessionKey: "agent:codex:acp:test",
             runId: "acp-team-run",
             teamChat: teamChat("agent:main:main", { id: "chain-1", hop: 3 }),
-            inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "api" },
+            inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "operator" },
           },
           runtime,
         );

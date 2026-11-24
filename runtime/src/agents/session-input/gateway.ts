@@ -405,6 +405,8 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     ...(item.payload.origin ? { origin: item.payload.origin } : {}),
     ...(params.onSteerRejected ? { onRejected: params.onSteerRejected } : {}),
     ...(nextRun ? { nextRun } : {}),
+    // Its own origin, which the steer check reads (`steerSystemEntryIntoActiveRun`).
+    ...(input.origin ? { messageOrigin: input.origin } : {}),
   });
   if (steered && timed.late) {
     logTimerCallbackLate(params.sessionKey, timed.late);

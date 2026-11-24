@@ -44,10 +44,16 @@ export const APP_REFUSED_PARAMS: Readonly<Record<string, AppParamRule>> = {
     refused: { role: ["assistant"], extraSystemPrompt: "any", sessionOverrides: "any" },
     answer: CHAT_APPEND_ANSWER,
   },
-  // The same two, as `chat.appendMessage` refuses them.
+  // The same two, as `chat.appendMessage` refuses them, and any provenance: where a message came from is the
+  // runtime's to stamp, and an app's is always the app's (`sender.ts`, `ARC_APP_INPUT_PROVENANCE`).
   agent: {
-    refused: { extraSystemPrompt: "any", sessionOverrides: "any" },
-    answer: { in: "error", message: "an app sends a message, never a system prompt or session overrides" },
+    refused: { extraSystemPrompt: "any", sessionOverrides: "any", inputProvenance: "any" },
+    answer: { in: "error", message: "an app sends a message, never a system prompt, session overrides or provenance" },
+  },
+  // The ACP bridge's provenance and receipt: an app is never the bridge, whatever its connect frame says.
+  "chat.send": {
+    refused: { systemInputProvenance: "any", systemProvenanceReceipt: "any" },
+    answer: { in: "error", message: "an app sends a message, never a bridge's provenance" },
   },
   // Making an account's memories automatic can bill, and `confirm` is the page's yes to that: the person's own (the
   // design review of 21 Nov 2026). An app may still move an account to when-picked.

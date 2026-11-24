@@ -14,12 +14,15 @@ import { type AgentToolDoorOutcome, invokeAgentDoorTool } from "../../gateway/ag
 import { type AgentToolDoorRefusal, openAgentToolDoor } from "../../gateway/agent-tool-door.js";
 import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { TurnOrigin } from "../../sessions/message-origin.js";
+import { readSessionOrigin } from "../../sessions/session-origin.js";
 import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { harnessSessionVaultTool } from "../harness-session/vault-tool.js";
 import type { McpSessionActor } from "../session-actor.js";
 import { type McpSessionToolDefinition, McpToolError, type McpToolErrorCode } from "../tool-definition.js";
 import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
+import { harnessSendTurn, readHarnessSendRowOrigin } from "./harness-send-turn.js";
 
 /**
  * The agent's own tools, served on a coding harness's session MCP by its tool
@@ -42,7 +45,10 @@ import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
  * current ACP turn recorded and that turn's run, so `teammate` start finds a
  * turn from inside only when the operator's message started it, and the
  * operator's devices are judged by the same origin. Between turns it is an
- * unstamped turn: outside. Its sandbox is read from its agent, never assumed.
+ * unstamped turn: outside. A message it sends between turns is the one
+ * exception: `teammate` speaks from its last settled turn, or its row's
+ * recorded origin, as its report does (`harness-send-turn.ts`). Its sandbox is
+ * read from its agent, never assumed.
  *
  * THE LOOP LIMIT IS THE EXCHANGE'S. A send made in a turn a teammate's message
  * started carries that message's chain one hop on (`sessions/team-chat-turn-chain.ts`),
@@ -96,6 +102,11 @@ export type SessionAgentToolDeps = {
   harnessOf?: (agentId: string) => { readOnly: boolean } | undefined;
   /** The values its prose is masked of (`agents/tool-result-mask/harness-secrets.ts`); the real ones when left out. */
   secretValues?: (sessionKey: string) => Promise<readonly string[]>;
+  /**
+   * The origin the harness session records for a send between prompts (`readHarnessSendRowOrigin`: its row's and its
+   * latest checked turn's, the more outside); the store's when left out. Throws to refuse.
+   */
+  rowOrigin?: (sessionKey: string) => ReturnType<typeof readSessionOrigin>;
 };
 
 const DEFAULT_DEPS: SessionAgentToolDeps = {
@@ -131,6 +142,43 @@ function shapeOf(tool: AnyAgentTool): McpSessionToolDefinition["inputSchema"] | 
     }
     return undefined;
   }
+}
+
+const MESSAGING_TOOL_NAMES: ReadonlySet<string> = new Set([TEAMMATE_TOOL_NAME, TEAMMATE_SEND_TOOL_NAME]);
+
+/** The messaging tools of a door opened for the harness's send turn, or none when that turn has no origin. */
+function sendDoorFor(
+  actor: McpSessionActor,
+  sessionKey: string,
+  deps: SessionAgentToolDeps,
+  openFor: (turn: { runId?: string; origin: TurnOrigin }) => ReturnType<typeof openAgentToolDoor>,
+): AnyAgentTool[] | undefined {
+  let rowOrigin: ReturnType<typeof readSessionOrigin>;
+  let rowUnreadable = false;
+  try {
+    rowOrigin = (deps.rowOrigin ?? readHarnessSendRowOrigin)(sessionKey);
+  } catch {
+    rowUnreadable = true;
+  }
+  const send = harnessSendTurn({
+    current: actor.turn(),
+    ...(actor.reportTurn ? { lastSettled: actor.reportTurn() } : {}),
+    ...(rowOrigin ? { rowOrigin } : {}),
+    rowUnreadable,
+  });
+  if (send.origin.origin === undefined) {
+    return undefined;
+  }
+  const opened = openFor(send);
+  return opened.ok ? opened.tools.filter((tool) => MESSAGING_TOOL_NAMES.has(tool.name)) : undefined;
+}
+
+/** The door's tools, with its messaging tools replaced by the send door's when there is one. */
+function withSendTools(tools: readonly AnyAgentTool[], sendTools: readonly AnyAgentTool[] | undefined): AnyAgentTool[] {
+  if (!sendTools) {
+    return [...tools];
+  }
+  return [...tools.filter((tool) => !MESSAGING_TOOL_NAMES.has(tool.name)), ...sendTools];
 }
 
 /** A door refusal as the tool error a harness reads: the door's own sentence. */
@@ -169,27 +217,36 @@ export function buildSessionAgentTools(
   const chain = deps.chainOf(sessionKey);
   // What a harness is never served, and as whom, are the harness rules' (`harness-permissions/tools.ts`).
   const limits = harnessToolDoorLimits(reserved);
-  const door = deps.openDoor({
-    cfg,
-    sessionKey,
-    deny: limits.deny,
-    clampToAgentAllowlist: limits.clampToAgentAllowlist,
-    turn: {
-      ...(turn.runId ? { runId: turn.runId } : {}),
-      // Stated, never left to the session's row: between turns the origin is outside, not the row's.
-      operatorDeviceTurn: { sessionKey, ...(turn.runId ? { runId: turn.runId } : {}), origin: turn.origin },
-      sandboxed: deps.sandboxed(cfg, sessionKey),
-      senderIsOwner: limits.senderIsOwner,
-      ...(chain ? { teamChatChain: chain } : {}),
-    },
-  });
+  const openFor = (doorTurn: { runId?: string; origin: TurnOrigin }) =>
+    deps.openDoor({
+      cfg,
+      sessionKey,
+      deny: limits.deny,
+      clampToAgentAllowlist: limits.clampToAgentAllowlist,
+      turn: {
+        ...(doorTurn.runId ? { runId: doorTurn.runId } : {}),
+        // Stated, never left to the session's row: between turns the origin is outside, not the row's.
+        operatorDeviceTurn: {
+          sessionKey,
+          ...(doorTurn.runId ? { runId: doorTurn.runId } : {}),
+          origin: doorTurn.origin,
+        },
+        sandboxed: deps.sandboxed(cfg, sessionKey),
+        senderIsOwner: limits.senderIsOwner,
+        ...(chain ? { teamChatChain: chain } : {}),
+      },
+    });
+  const door = openFor(turn);
   if (!door.ok) {
     log.info(`evt=mcp_agent_tools_refused ${actor.logId} type=${door.error.type} session=${sessionKey}`);
     return [];
   }
+  // A message sent between Arc's prompts speaks from the harness's last turn, or its row's recorded origin
+  // (`harness-send-turn.ts`); its messaging tool alone comes through a door opened for that turn.
+  const sendDoor = turn.runId ? undefined : sendDoorFor(actor, sessionKey, deps, openFor);
   // The policy decides whether the Vault is served; what is served is the harness's own form of it. A read-only
   // agent is served only reads (`harness-permissions/tools.ts`, review M4).
-  const tools = oneMessagingTool(door.tools)
+  const tools = oneMessagingTool(withSendTools(door.tools, sendDoor))
     .filter((tool) => harnessToolServed(tool.name, row))
     .flatMap((tool) =>
       tool.name === VAULT_TOOL_NAME

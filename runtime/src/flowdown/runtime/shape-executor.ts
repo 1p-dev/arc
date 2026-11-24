@@ -22,6 +22,7 @@
  * so the runtime import here is one-way and there is no cycle.
  */
 
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { FlowArtifactSpec } from "../builds/artifact-spec.js";
 import { DEFAULT_FLOW_SHAPE, type FlowShape, type FlowRun } from "../lib/types.js";
@@ -46,6 +47,8 @@ export interface StartArtifactRunParams {
   triggeredBy?: { kind: string; ref?: string };
   buildId?: string;
   sourceHash?: string | null;
+  /** The starter's origin when it caps the build's maker (`CreateRunParams.starterOrigin`); runtime-written only. */
+  starterOrigin?: MessageOrigin | null;
   /**
    * Sets `PLAYER_ONE_INVOCATION_REASON` on the first invocation. Default
    * "trigger" (artifact was fired by an external provider). Pass

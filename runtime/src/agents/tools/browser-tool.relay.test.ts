@@ -8,7 +8,21 @@ import {
 } from "../../browser/cdp-relay/registry.js";
 import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
-import { __testing as browserToolTesting, createBrowserTool } from "./browser-tool.js";
+import { __testing as browserToolTesting, createBrowserTool as createBrowserToolUnstated } from "./browser-tool.js";
+
+/**
+ * The tool as the tool set builds it for the operator's own turn: a paired browser asks the inside rule
+ * (T-inside-rule), which reads the turn's held origin, so a tool built with no turn would be refused there. A test that
+ * states its own turn keeps it.
+ */
+const createBrowserTool = (opts?: Parameters<typeof createBrowserToolUnstated>[0]) =>
+  createBrowserToolUnstated({
+    ...opts,
+    operatorDeviceTurn: opts?.operatorDeviceTurn ?? {
+      sessionKey: opts?.agentSessionKey ?? "agent:main:main",
+      origin: { origin: "operator", passedOn: false },
+    },
+  });
 
 /**
  * A browser tool call aimed at a person's own browser, against a fake node that

@@ -39,7 +39,7 @@ function deps(rows: Record<string, AgentHarnessRow>, overrides: Partial<HarnessU
   const ended: string[] = [];
   const asked: Array<Parameters<HarnessUpdateDeps["askForAccess"]>[0]> = [];
   const using: HarnessUpdateDeps = {
-    isTurnFromInside: () => true,
+    drives: () => true,
     mayStartHarness: async () => true,
     isSessionSandboxed: () => false,
     config: () => cfg,
@@ -361,7 +361,7 @@ describe("an agent changing a harness agent's settings", () => {
   it.each([
     ["a sandboxed agent", { ...AGENT, sandboxed: true }, {}],
     ["a jailed agent", AGENT, { isSessionSandboxed: () => true }],
-    ["a turn a contact, a peer or a job started", AGENT, { isTurnFromInside: () => false }],
+    ["a turn a contact, a peer or a job started", AGENT, { drives: () => false }],
     ["an agent whose tools do not include coding harnesses", AGENT, { mayStartHarness: async () => false }],
     ["an agent with no session to judge", { kind: "agent" } as HarnessCreator, {}],
   ])("changes nothing for %s", async (_who, editor, extra) => {

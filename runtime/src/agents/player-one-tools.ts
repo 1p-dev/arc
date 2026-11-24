@@ -30,6 +30,7 @@ import { createGatewayTool } from "./tools/gateway-tool.js";
 import { createImageGenerateTool } from "./tools/image-generate-tool.js";
 import { createImageTool } from "./tools/image-tool.js";
 import { createMessageTool } from "./tools/message-tool.js";
+import { nodesCallReachesComputer } from "./tools/nodes-reach.js";
 import { createNodesTool } from "./tools/nodes-tool.js";
 import { createPdfTool } from "./tools/pdf-tool.js";
 import { createPermissionRequestTool } from "./tools/permission-request-tool.js";
@@ -352,6 +353,8 @@ export function createPlayerOneTools(
           allowMediaInvokeCommands: options?.allowMediaInvokeCommands,
           locate: locateContext,
         }),
+        // Every action but listing the nodes and their status reaches the computer, under the inside rule.
+        nodesCallReachesComputer,
       );
   // One set of options for `teammate` and its send-only form, which a coding
   // agent holds in its place (tools/teammate-send-tool.ts).

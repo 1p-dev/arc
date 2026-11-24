@@ -226,16 +226,18 @@ describe("an Arc app's parameters at the gate", () => {
   const ANSWERS: Record<string, { payload?: unknown; error?: unknown }> = {
     "chat.appendMessage": { payload: { error: APP_METHOD_REFUSED_CODE } },
     agent: { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
+    "chat.send": { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
     "memory_accounts.set_place": { payload: { error: "operator_only" } },
   };
 
-  it("lists the agent's words, a turn's system prompt and session overrides, and a memory account's billing yes", () => {
+  it("lists the agent's words, a turn's system prompt, session overrides and provenance, and a memory account's billing yes", () => {
     const listed = Object.fromEntries(
       Object.entries(APP_REFUSED_PARAMS).map(([method, rule]) => [method, rule.refused]),
     );
     expect(listed).toEqual({
       "chat.appendMessage": { role: ["assistant"], extraSystemPrompt: "any", sessionOverrides: "any" },
-      agent: { extraSystemPrompt: "any", sessionOverrides: "any" },
+      agent: { extraSystemPrompt: "any", sessionOverrides: "any", inputProvenance: "any" },
+      "chat.send": { systemInputProvenance: "any", systemProvenanceReceipt: "any" },
       "memory_accounts.set_place": { confirm: [true], place: ["automatic"] },
     });
   });
@@ -267,6 +269,7 @@ describe("an Arc app's parameters at the gate", () => {
     for (const [method, params] of [
       ["chat.appendMessage", { role: "user", message: "hi" }],
       ["agent", { message: "hi" }],
+      ["chat.send", { sessionKey: "agent:main:main", message: "hi", idempotencyKey: "app-hi" }],
       ["memory_accounts.set_place", { id: "acct-1", place: "when-picked", confirm: false }],
     ] as const) {
       expect((await call(method, client, { ...params })).reached, method).toBe(true);

@@ -36,7 +36,8 @@ const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
 const OPERATOR_CHAT = "agent:main:main";
 const HOOK_CHAT = "agent:main:hook:ingress";
 const ROWS: Record<string, Record<string, unknown>> = {
-  [OPERATOR_CHAT]: { sessionId: "s-main", ownerAuthority: true },
+  // The operator's: its row records the operator's origin (owner authority alone, or an earlier turn, records none).
+  [OPERATOR_CHAT]: { sessionId: "s-main", ownerAuthority: true, messageOrigin: "operator" },
   [HOOK_CHAT]: { sessionId: "s-hook" },
 };
 const sourceOrigin = (sessionKey: string) => creatorOriginOfSessionRow(sessionKey, ROWS[sessionKey]);

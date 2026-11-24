@@ -153,8 +153,9 @@ describe("a session with no turn named", () => {
     expect(resolveOperatorDeviceDenial({ sessionKey: HELPER })).toBeUndefined();
   });
 
-  it("is the operator's for a chat whose row records none", () => {
-    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT })).toBeUndefined();
+  // Trust, 24 Nov 08:18 (T-inside-rule): nothing defaults to the operator, a chat's door included.
+  it("is outside for a chat whose row records no origin, whatever its door", () => {
+    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT })).toBe("passed-on");
   });
 
   it("refuses when the row will not read", () => {
@@ -222,13 +223,14 @@ describe("the refusal", () => {
     expect(operatorDeviceRefusal("channel-stranger", "browser")).toMatch(/the operator's own browser/);
   });
 
-  it("tells the operator how to use their computers from a channel or a phone", () => {
+  it("tells the operator how to use their computers from a channel, and that a phone call never reaches them", () => {
     expect(operatorDeviceRefusal("channel-stranger", "computer")).toContain(
       '"Add your number to this channel\'s owner list to use your computers from here."',
     );
-    expect(operatorDeviceRefusal("phone-caller", "computer")).toContain(
-      '"Call from your own number, the one this phone line has as the operator\'s, to use your computers from here."',
-    );
+    // Frank, 24 Nov 08:47: caller ID can be spoofed, so a call from the operator's own number is outside too.
+    const phone = operatorDeviceRefusal("phone-caller", "computer");
+    expect(phone).toContain("a phone call never reaches the operator's computers or coding harnesses");
+    expect(phone).not.toContain("Call from your own number");
     expect(operatorDeviceRefusal("hosted-chat", "computer")).not.toMatch(/may be the operator/);
   });
 

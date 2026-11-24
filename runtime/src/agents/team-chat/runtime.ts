@@ -21,6 +21,7 @@ import {
   teamChatHopLimitReached,
 } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
+import { harnessDriverStamp } from "../harness-permissions/index.js";
 import type { QueuedRunState } from "../pi-embedded-runner/queued-runs.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
@@ -507,6 +508,7 @@ export function createAgentChatRuntime(
               sourceSessionKey: posted.exchange.outgoing.fromSessionKey,
               sourceTool: "teammate",
               ...turnProvenanceStamp(senderOrigin),
+              ...harnessDriverStamp(posted.exchange.outgoing.fromSessionKey, posted.exchange.incoming.toSessionKey),
             },
           },
         ],
@@ -595,6 +597,7 @@ export function createAgentChatRuntime(
         sourceSessionKey: exchange.outgoing.fromSessionKey,
         sourceTool: "teammate",
         ...turnProvenanceStamp(senderOrigin),
+        ...harnessDriverStamp(exchange.outgoing.fromSessionKey, exchange.incoming.toSessionKey),
       },
     };
 

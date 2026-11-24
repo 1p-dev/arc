@@ -15,12 +15,21 @@
  * A turn's origin is the stamp of the message that started it, and a message
  * one session sends another carries the stamp of the turn that sent it. So a
  * turn descended from a contact's turn is a contact's, however many sessions
- * the work passed through. Two rules read it and nothing else: whether a turn
+ * the work passed through. Three rules read it and nothing else: whether a turn
  * is from inside this installation (`agents/tools/inside-turn.ts`: pins,
- * compaction settings and the tools offered to an empty decision) and whether
- * it may reach the operator's paired devices
- * (`agents/tools/policy/operator-devices.ts`). A message with no stamp is
+ * compaction settings and the tools offered to an empty decision), whether
+ * it may reach the operator's paired devices, and whether it may drive coding
+ * harnesses and exec on the paired computer (the inside rule, `insideTurnDrives`,
+ * both in `agents/tools/policy/operator-devices.ts`). A message with no stamp is
  * outside.
+ *
+ * INSIDE IS ONLY EVER `operator`. The operator's origin is stamped at their own
+ * doors and copied onto everything an inside turn sends, starts or schedules,
+ * so this installation's own agents carry it on every turn their work for the
+ * operator wakes. The inside rule takes it only when a turn or a row recorded
+ * it: a system entry in a chat that records nothing takes its door's origin
+ * for pins and the tools it is offered, as before, but marked `doorDefault`,
+ * and the inside rule refuses a turn so marked.
  */
 
 import {
@@ -46,6 +55,20 @@ export function originStamp(origin: MessageOrigin | undefined): { origin?: Messa
 /** A turn from inside this installation: the operator's, and nothing else. An unstamped turn is outside. */
 export function isInsideOrigin(origin: MessageOrigin | undefined): boolean {
   return origin === "operator";
+}
+
+/**
+ * Pure. Whether a turn is POSITIVELY inside this installation: its origin, as the runtime resolved it, is the
+ * operator's, and its records read. The operator's origin is the only inside one: it is stamped at the operator's own
+ * doors (`resolveEntryOrigin`), copied onto every message an inside turn sends another session
+ * (`turnProvenanceStamp`), written on every session and job an inside turn starts, and inherited by a system entry
+ * only from a turn the row RECORDS as inside. A turn of this installation's own agents therefore carries it whatever
+ * woke it, as long as nothing outside is on its chain. Everything else is outside: a contact, another instance, a
+ * hook or an API client arriving directly, a scheduled job that records no inside maker, a turn with no origin, and a
+ * turn whose records would not read, and a system entry whose origin only its chat's door gave (`doorDefault`).
+ */
+export function turnIsInside(turn: TurnOrigin): boolean {
+  return turn.unreadable !== true && turn.doorDefault !== true && turn.origin === "operator";
 }
 
 /**
@@ -91,10 +114,16 @@ export function resolveEntryOrigin(facts: MessageEntryFacts): MessageOrigin {
   if (facts.trigger === "cron") {
     return "cron";
   }
+  // A phone call is outside, the operator's own number included (T-inside-rule, item 26; Frank, 24 Nov 08:47): caller
+  // ID routes a call, it does not authenticate. The call's owner authority (`senderIsOwner`) still gates owner-only
+  // tools.
+  if (facts.telephonyTurn) {
+    return "contact";
+  }
   if (facts.senderIsOwner === true && facts.ownerAuthoritySource && facts.ownerAuthoritySource !== "none") {
     return "operator";
   }
-  if (facts.telephonyTurn || facts.externalChannel) {
+  if (facts.externalChannel) {
     return "contact";
   }
   return "api";
@@ -104,7 +133,8 @@ export function resolveEntryOrigin(facts: MessageEntryFacts): MessageOrigin {
  * Pure. The origin of the runtime's own entry (a timer, a notice, a
  * continuation) in a session that records none: the session's, as its door
  * shows it. A stranger's channel or phone chat is theirs; any other chat is
- * this installation's own, the operator's.
+ * this installation's own, the operator's. Never inside for the inside rule
+ * (`TurnOrigin.doorDefault`).
  */
 function systemEntryOrigin(facts: MessageEntryFacts): MessageOrigin {
   const stranger = facts.senderIsOwner !== true && (facts.telephonyTurn === true || facts.externalChannel === true);
@@ -135,6 +165,16 @@ export type TurnOriginFacts = {
   scheduledEntry?: boolean;
   /** The origin of the session's last turn, for a system entry that carries none. */
   lastTurnOrigin?: MessageOrigin;
+  /**
+   * The session has a last turn on record, whether or not it had an origin. A system entry after a turn with none
+   * continues that turn, so it has none either: it is never given the door's origin in its place.
+   */
+  lastTurnRecorded?: boolean;
+  /**
+   * The session was started by an agent (a helper, a teammate's session, a coding harness), so its door says nothing of
+   * the operator: a system entry in it with nothing recorded is outside.
+   */
+  agentStartedSession?: boolean;
   entry: MessageEntryFacts;
 };
 
@@ -150,6 +190,14 @@ export type TurnOrigin = {
   scheduledJobs?: readonly string[];
   /** And by id, the maker the runtime stamped on each as it fired; absent for a job an older build carried. */
   scheduledJobMakers?: ScheduledJobMakers;
+  /** The session or job record would not read, so nothing can show the turn is inside. */
+  unreadable?: true;
+  /**
+   * Its origin is its session's door's, given to a system entry in a chat that records no turn and no origin
+   * (`systemEntryOrigin`): no turn or row recorded it. Pins and the tools offered read the origin as before; the
+   * inside rule (`turnIsInside`) refuses a turn so marked.
+   */
+  doorDefault?: true;
 };
 
 /**
@@ -192,7 +240,22 @@ export function resolveTurnOrigin(facts: TurnOriginFacts): TurnOrigin {
     if (facts.scheduledEntry) {
       return { passedOn: true };
     }
-    return { origin: facts.lastTurnOrigin ?? facts.sessionOrigin ?? systemEntryOrigin(facts.entry), passedOn: false };
+    // It continues the session's last turn, and takes only an origin a turn or the row recorded: never the door's in
+    // place of none (P1, 24 Nov 2026). A last turn with no origin leaves it with none, and so does a session an agent
+    // started that records nothing.
+    if (facts.lastTurnOrigin !== undefined) {
+      return { origin: facts.lastTurnOrigin, passedOn: false };
+    }
+    if (facts.lastTurnRecorded === true) {
+      return { passedOn: true };
+    }
+    if (facts.sessionOrigin !== undefined) {
+      return { origin: facts.sessionOrigin, passedOn: false };
+    }
+    if (facts.agentStartedSession === true) {
+      return { passedOn: true };
+    }
+    return { origin: systemEntryOrigin(facts.entry), passedOn: false, doorDefault: true };
   }
   return { origin: resolveEntryOrigin(facts.entry), passedOn: false };
 }
@@ -229,6 +292,9 @@ export function narrowStatedOrigin(stated: TurnOrigin, held: TurnOrigin): TurnOr
   return {
     ...originStamp(moreOutsideOrigin(stated.origin, held.origin)),
     passedOn: stated.passedOn || held.passedOn,
+    // A marker that narrows is kept from either side: a caller cannot drop the runtime's.
+    ...(stated.doorDefault || held.doorDefault ? { doorDefault: true as const } : {}),
+    ...(stated.unreadable || held.unreadable ? { unreadable: true as const } : {}),
     // Both lists: a job either names is one whose maker is judged, by a stamp only where both agree on it.
     ...mergeScheduledJobsCarriers(stated, held),
   };

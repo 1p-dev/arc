@@ -37,6 +37,9 @@
  *   `memory_accounts.copy_start`).
  * - `gateway/person-driven-connection.ts`: `personDrivenConnection` is false (sharing, joining, peer pairing, signing).
  * - `ui-cards/index.ts`: `isOperatorChatConnection` is false (a card's answer, its saved values, a Vault ticket).
+ * - `gateway/player-one-registrations/flowRuntimeGateway.ts`: `isAppClient`, so a flow run an app starts carries the
+ *   maker origin `api` whatever build it names (T-inside-rule, item 11).
+ * - `voice/call-starter-origin.ts`: `isAppClient`, so a Fast voice call an app starts is `api` (T-inside-rule, item 23).
  *
  * The readers of the fields `appSenderFields` builds:
  *
@@ -71,6 +74,7 @@ export {
 export {
   ARC_APP_INPUT_PROVENANCE,
   ARC_APP_SOURCE_CHANNEL,
+  ARC_APP_TURN_ORIGIN,
   appProvenanceMayCommand,
   appSenderFields,
   type AppSenderFields,

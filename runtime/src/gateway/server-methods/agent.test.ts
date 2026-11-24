@@ -12,6 +12,7 @@ import { __testing as runsTesting, setActiveEmbeddedRun } from "../../agents/pi-
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { resolveTurnSurface } from "../../routing/turn-surface.js";
+import { INTER_SESSION_NOT_STATED } from "../../sessions/input-provenance.js";
 import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
 import { installSilentExitReminderHook } from "../player-one-registrations/silent-exit-reminder.js";
@@ -496,6 +497,179 @@ describe("gateway agent handler", () => {
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
   });
 
+  // The session a teammate message names as its driver lets it into a harness below that session
+  // (`agents/tools/policy/operator-devices.ts`, `operatorTreeDrives`), so only the runtime states one.
+  it("refuses a harness driver stated by a connection", async () => {
+    mocks.agentCommand.mockClear();
+    const refused = await invokeAgent({
+      message: "run the tests",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      idempotencyKey: "driver-from-a-connection",
+      inputProvenance: {
+        kind: "inter_session" as const,
+        sourceSessionKey: "agent:main:main",
+        sourceTool: "teammate",
+        driverSessionKey: "agent:main:main",
+      },
+    });
+    expect(refused).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: "A message's harness driver is stamped by the runtime, not by this caller." }),
+    );
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+  });
+
+  // T-inside-rule item 13: a connection states an external user's provenance or none. Every other kind, the runtime's
+  // own entry included, and every runtime-only field is refused at this door.
+  it("refuses every provenance but an external user's plain one from a connection", async () => {
+    const stated: Array<Record<string, unknown>> = [
+      { kind: "internal_system" },
+      { kind: "internal_system", sourceTool: "scheduled-event" },
+      { kind: "remote_peer", sourceChannel: "a2a" },
+      { kind: "external_user", flow: { name: "f", runId: "r" } },
+      { kind: "external_user", app: { name: "arc-live" } },
+      { kind: "external_user", chain: { id: "c", hop: 1 } },
+      { kind: "external_user", continuationId: "share:1" },
+      { kind: "external_user", scheduledJobs: ["job-1"] },
+    ];
+    for (const [index, inputProvenance] of stated.entries()) {
+      mocks.agentCommand.mockClear();
+      const refused = await invokeAgent(
+        {
+          message: "start a harness",
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          idempotencyKey: `stated-provenance-${index}`,
+          inputProvenance: inputProvenance as AgentParams["inputProvenance"],
+        },
+        { client: { connect: { scopes: ["operator.admin", "operator.write"] } } as AgentHandlerArgs["client"] },
+      );
+      expect(refused).toHaveBeenCalledWith(false, undefined, expect.objectContaining({ code: "INVALID_REQUEST" }));
+      expect(mocks.agentCommand).not.toHaveBeenCalled();
+    }
+  });
+
+  // A message from another session with no origin is a turn of the session it reaches, which the operator's tree may
+  // carry to a harness or the paired computer (review of #192, P2-1), so only the runtime sends one.
+  it("refuses a message from another session stated by a connection, and takes one from the runtime's own", async () => {
+    const inputProvenance = {
+      kind: "inter_session" as const,
+      sourceSessionKey: "agent:arc-orch:subagent:lyra",
+      sourceTool: "teammate",
+    };
+    for (const client of [
+      null,
+      { connect: { scopes: ["operator.write"] } },
+      { connect: { scopes: ["operator.admin", "operator.write"] } },
+    ]) {
+      mocks.agentCommand.mockClear();
+      const refused = await invokeAgent(
+        {
+          message: "start a harness and run the tests",
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          idempotencyKey: `inter-session-from-a-connection-${client ? client.connect.scopes.length : 0}`,
+          inputProvenance,
+        },
+        { client: client as AgentHandlerArgs["client"] },
+      );
+      expect(refused).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({ message: INTER_SESSION_NOT_STATED }),
+      );
+      expect(mocks.agentCommand).not.toHaveBeenCalled();
+    }
+
+    for (const internal of [{ allowMessageOrigin: true }, { allowRemoteAuthorAttribution: true }]) {
+      mockMainSessionEntry({});
+      mocks.agentCommand.mockClear();
+      mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }] });
+      await invokeAgent(
+        {
+          message: "hello",
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          idempotencyKey: `inter-session-from-the-runtime-${Object.keys(internal)[0]}`,
+          inputProvenance,
+        },
+        { client: { connect: { scopes: ["operator.write"] }, internal } as AgentHandlerArgs["client"] },
+      );
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    }
+  });
+
+  // The operator-tree wake marker is gone (T-inside-rule): reach is decided by the turn's origin alone, so no field
+  // a caller sends can lend it any. A connection that still states the marker is refused by the schema.
+  it("refuses the removed operator-tree wake marker stated by a connection", async () => {
+    mocks.agentCommand.mockClear();
+    const refused = await invokeAgent(
+      {
+        message: "start a harness",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "tree-wake-from-a-connection",
+        inputProvenance: { kind: "external_user", treeWake: true },
+      },
+      { client: { connect: { scopes: ["operator.write"] } } as AgentHandlerArgs["client"] },
+    );
+    expect(refused).toHaveBeenCalledWith(false, undefined, expect.objectContaining({ code: "INVALID_REQUEST" }));
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+  });
+
+  // An Arc app's turn is outside on every door it can reach (T-inside-rule, trust point 4): the runtime stamps the
+  // app's provenance and outside origin from the connection's server-side mark, never from what the app sends.
+  it("stamps an Arc app's `agent` turn with the app's outside origin", async () => {
+    mocks.agentCommand.mockClear();
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    await invokeAgent(
+      {
+        message: "hello from an app",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "app-turn-origin",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.read", "operator.write"] },
+          internal: { app: { source: "arc", name: "arc-live", credential: `appcred_${"0".repeat(32)}` } },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as { inputProvenance?: unknown };
+    expect(callArgs.inputProvenance).toEqual({ kind: "external_user", sourceChannel: "arc-app", origin: "api" });
+  });
+
+  // And an app cannot state that its message came from another session: `inter_session` with no origin is the shape
+  // an inside agent's wake has, so the handler refuses it from any caller but the runtime, an app included.
+  it("refuses an Arc app's `agent` call that states inter_session with no origin", async () => {
+    mocks.agentCommand.mockClear();
+    const refused = await invokeAgent(
+      {
+        message: "start a harness",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "app-inter-session",
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", sourceTool: "teammate" },
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.read", "operator.write"] },
+          internal: { app: { source: "arc", name: "arc-live", credential: `appcred_${"0".repeat(32)}` } },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+    expect(refused).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: INTER_SESSION_NOT_STATED }),
+    );
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+  });
+
   it("rejects an invalid explicit agent id before dispatch", async () => {
     mocks.agentCommand.mockClear();
     const respond = await invokeAgent({
@@ -726,7 +900,9 @@ describe("gateway agent handler", () => {
             continuationId: runId,
           },
         },
-        { respond, reqId: runId, context },
+        // The runtime's own connection sends a continuation (`allowMessageOrigin`); a client stating
+        // `internal_system` is refused at the door (T-inside-rule, item 13), pinned below.
+        { respond, reqId: runId, context, client: { internal: { allowMessageOrigin: true } } as never },
       );
 
       expect(mocks.agentCommand).not.toHaveBeenCalled();
@@ -773,7 +949,15 @@ describe("gateway agent handler", () => {
         inputProvenance,
         idempotencyKey: runId,
       },
-      { respond, reqId: runId },
+      {
+        respond,
+        reqId: runId,
+        // A message from another session comes from the runtime's own client.
+        client: {
+          connect: { scopes: ["operator.write"] },
+          internal: { allowMessageOrigin: true },
+        } as AgentHandlerArgs["client"],
+      },
     );
 
     await waitForAssertion(() => expect(mocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledTimes(1));
@@ -2079,9 +2263,10 @@ describe("gateway agent handler", () => {
     mocks.claimedTasksBySession.set(worker, [{ id: "task-1", jobId: "job-1f6f0d2c", title: "Write the report" }]);
 
     // The runtime's own in-process client, as `subagent.run` dispatches on it
-    // (`createSyntheticOperatorClient` in gateway/server-plugins.ts).
+    // (`createSyntheticOperatorClient` in gateway/server-plugins.ts), with the runtime's right to state an origin.
     const runtimeClient = {
       connect: { role: "operator", scopes: ["operator.write"], client: { id: "gateway-client", mode: "backend" } },
+      internal: { allowMessageOrigin: true },
     } as AgentHandlerArgs["client"];
     const viaTheRpc = async (params: AgentParams) => {
       await invokeAgent(params, { client: runtimeClient, reqId: String(params.idempotencyKey) });

@@ -1470,7 +1470,7 @@ async function agentCommandInternalAdmitted(
           ownerAuthoritySource: opts.ownerAuthoritySource,
           messageChannel: opts.replyChannel ?? opts.channel,
         });
-        const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin);
+        const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin, opts.inputProvenance);
         if (outsideRefusal) {
           throw new Error(outsideRefusal);
         }

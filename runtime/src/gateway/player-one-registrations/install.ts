@@ -598,18 +598,18 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // into flowdown-compiler-node/SKILL.md the hard way after several worker
   // sessions reinvented it). Exposing it as a plugin tool here means the
   // worker just calls it like flow_runs_start. See flowBuildTool.ts.
-  tools.registerTool((ctx) => createFlowBuildToolV4(ctx?.sessionKey, ctx?.agentId));
+  tools.registerTool((ctx) => createFlowBuildToolV4(ctx?.sessionKey, ctx?.agentId, undefined, ctx?.runId));
 
   // flow_patch: the cheap-patch path for the review loop — edit bindings + re-
   // accept the existing artifact in seconds instead of a full recompile. See
   // flowPatchTool.ts + runFlowPatchConfig.
-  tools.registerTool(() => createFlowPatchTool());
+  tools.registerTool((ctx) => createFlowPatchTool(ctx?.runId));
 
   // flow_instantiate: fork a built flow to a new name with binding overrides
   // (the variant is its own first-class flow; source untouched, immutable).
   // Reuses the source artifact + the same re-accept smoke as flow_patch; no
   // compile LLM. See flowInstantiateTool.ts + runFlowInstantiate.
-  tools.registerTool(() => createFlowInstantiateTool());
+  tools.registerTool((ctx) => createFlowInstantiateTool(ctx?.runId));
 
   // complete_ask / fail_ask / touch / extend used to be mediator-LLM
   // verbs. Now that ask resolution doesn't route through an LLM

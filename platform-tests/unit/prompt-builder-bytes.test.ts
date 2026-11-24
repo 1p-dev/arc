@@ -59,7 +59,13 @@ const state = vi.hoisted(() => ({
   /** The catalogue's read of a chat's last person message throws. */
   lastPersonMessageReadFails: false,
   asks: {} as Record<string, unknown[]>,
-  uploads: [] as Array<{ path: string; workspaceRoot: string; sizeBytes: number; isArchive: boolean; recordedAt: number }>,
+  uploads: [] as Array<{
+    path: string;
+    workspaceRoot: string;
+    sizeBytes: number;
+    isArchive: boolean;
+    recordedAt: number;
+  }>,
   updateDirective: "",
   updateGateCalls: [] as unknown[],
   diskSafeguard: null as null | Record<string, unknown>,
@@ -87,9 +93,7 @@ const state = vi.hoisted(() => ({
 
 // An agent's name is its contact card's (`agents/agent-name.ts`), so the
 // fixtures name their agents here rather than in a registration field.
-const agentCardNames = vi.hoisted(
-  () => new Map<string, string>([["assistant", "Helper"]]),
-);
+const agentCardNames = vi.hoisted(() => new Map<string, string>([["assistant", "Helper"]]));
 vi.mock("../../runtime/src/flowdown/runtime/agent-card-names.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/flowdown/runtime/agent-card-names.js")>()),
   readAgentCardName: (agentId: string) => {
@@ -179,14 +183,11 @@ vi.mock("../../runtime/src/agents/prompt-config/roles.js", () => ({
 }));
 
 vi.mock("../../runtime/src/agents/registry/agent-workspace.js", () => ({
-  resolveAgentWorkspaceDirSync: (
-    agentId: string,
-    options?: { runtimeWorkspaceDir?: unknown; config?: any },
-  ) =>
+  resolveAgentWorkspaceDirSync: (agentId: string, options?: { runtimeWorkspaceDir?: unknown; config?: any }) =>
     typeof options?.runtimeWorkspaceDir === "string"
       ? options.runtimeWorkspaceDir
-      : options?.config?.agents?.list?.find((entry: any) => entry.id === agentId)?.workspace ??
-        `/workspaces/${agentId}`,
+      : (options?.config?.agents?.list?.find((entry: any) => entry.id === agentId)?.workspace ??
+        `/workspaces/${agentId}`),
   resolveDefaultAgentId: (config: any) => config?.agents?.default ?? "main",
 }));
 
@@ -200,9 +201,7 @@ vi.mock("../../runtime/src/agents/skills/resolution.js", async (importOriginal) 
   resolveSkillWithContext: async (name: string, context: unknown) => {
     state.skillResolveCalls.push([name, context]);
     const content = state.skillFiles[name];
-    return content === undefined
-      ? undefined
-      : { content, skillFile: `/oc-home/skills/${name}/SKILL.md` };
+    return content === undefined ? undefined : { content, skillFile: `/oc-home/skills/${name}/SKILL.md` };
   },
 }));
 
@@ -282,8 +281,7 @@ vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   detachSurface: vi.fn(),
   getActiveSurfaces: vi.fn(() => []),
   recordSurfaceChange: vi.fn(),
-  hasDynamicSurface: (sessionKey: string, surface: string) =>
-    state.dynamicSurfaces.has(`${sessionKey}|${surface}`),
+  hasDynamicSurface: (sessionKey: string, surface: string) => state.dynamicSurfaces.has(`${sessionKey}|${surface}`),
   buildSurfaceContext: () => state.surfaceContext,
 }));
 vi.mock("../../runtime/src/chat-catalog/session-index.js", async (importOriginal) => {
@@ -306,8 +304,7 @@ vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", async (importOrigi
 vi.mock("../../runtime/src/workspaces/large-upload-tracker.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/workspaces/large-upload-tracker.js")>()),
   hasPendingLargeUploads: () => state.uploads.length > 0,
-  getPendingLargeUploadsForDir: (dir: string) =>
-    state.uploads.filter((item) => item.workspaceRoot === dir),
+  getPendingLargeUploadsForDir: (dir: string) => state.uploads.filter((item) => item.workspaceRoot === dir),
 }));
 vi.mock("../../runtime/src/update-gate/gate.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/update-gate/gate.js")>()),
@@ -376,8 +373,7 @@ vi.mock("../../runtime/src/jobs/model/coordination-context.js", async (importOri
   ...(await importOriginal<typeof import("../../runtime/src/jobs/model/coordination-context.js")>()),
   buildCoordinatorContext: (job: any, tasks: unknown[], agentId: string) =>
     `[COORDINATOR CONTEXT job=${job.id} tasks=${tasks.length} agent=${agentId}]`,
-  buildTaskWorkerContext: async (job: any, task: any) =>
-    `[TASK WORKER CONTEXT job=${job.id} task=${task.id}]`,
+  buildTaskWorkerContext: async (job: any, task: any) => `[TASK WORKER CONTEXT job=${job.id} task=${task.id}]`,
   ensureJobWorkspace: async () => undefined,
   ensureJobWorkspaceSelection: async () => ({ workspace: { id: "ws-job" }, workspaces: [] }),
   readPlanFile: async () => "PLAN TEXT",
@@ -393,32 +389,32 @@ vi.mock("../../runtime/src/agents/sandbox/knowledge.js", async (importOriginal) 
     state.sandboxKnowledge === null ? null : { content: state.sandboxKnowledge, files: [] },
 }));
 
-import { installPromptBuilderHook } from "../../runtime/src/agents/prompt/builder-hook.js";
-import { renderHostRuleBlocks } from "../../runtime/src/plugins/operator-extensions/host-rules.js";
-import { setUpdateGateTarget } from "../../runtime/src/infra/boot-state.js";
-import { registerComponentVersionsRpc } from "../../runtime/src/platform/component-versions.js";
-import { resolvePlayerOneShippedUpdatesDir } from "../../runtime/src/update-gate/shipped-updates-dir.js";
 import { getCacheSharedSkillNames, getEffectiveToolsConfig } from "../../runtime/src/agents/prompt-config/config.js";
-import { forgeActiveSessions } from "../../runtime/src/agents/session-directives/forge.js";
+import { installPromptBuilderHook } from "../../runtime/src/agents/prompt/builder-hook.js";
 import { flowEditorSessions } from "../../runtime/src/agents/session-directives/flow-editor.js";
-import { setSidekickPromptNodeSource } from "../../runtime/src/infra/sidekick-node-prompt.js";
+import { forgeActiveSessions } from "../../runtime/src/agents/session-directives/forge.js";
 import { holdRunTurnOrigin } from "../../runtime/src/agents/turn-origin.js";
-import { voiceTunnelSlot } from "../../runtime/src/voice/tunnel-slot.js";
-import { buildSystemEntryMessage } from "../../runtime/src/sessions/system-entry.js";
+import { recordExternalUserActivity } from "../../runtime/src/chat-catalog/store.js";
+import { resolveStorePath } from "../../runtime/src/config/sessions/paths.js";
+import { SessionStore } from "../../runtime/src/config/sessions/session-store.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../runtime/src/config/sessions/sessions-db.js";
+import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
+import { setUpdateGateTarget } from "../../runtime/src/infra/boot-state.js";
 import {
   registerOperatorCardFacts,
   resetOperatorCardFactsForTests,
 } from "../../runtime/src/infra/operator-card-facts.js";
 import { resetOperatorTimeZoneForTests } from "../../runtime/src/infra/operator-time-zone.js";
-import { resolveStorePath } from "../../runtime/src/config/sessions/paths.js";
-import { SessionStore } from "../../runtime/src/config/sessions/session-store.js";
-import { closeSessionsDb, setSessionsDbPathForTests } from "../../runtime/src/config/sessions/sessions-db.js";
-import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
+import { setSidekickPromptNodeSource } from "../../runtime/src/infra/sidekick-node-prompt.js";
+import { registerComponentVersionsRpc } from "../../runtime/src/platform/component-versions.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
-import { recordExternalUserActivity } from "../../runtime/src/chat-catalog/store.js";
-import { runtimeNoticeInputProvenance } from "../../runtime/src/sessions/input-provenance.js";
+import { renderHostRuleBlocks } from "../../runtime/src/plugins/operator-extensions/host-rules.js";
 import { createProject, setSessionProjectId } from "../../runtime/src/projects/store.js";
+import { runtimeNoticeInputProvenance } from "../../runtime/src/sessions/input-provenance.js";
+import { buildSystemEntryMessage } from "../../runtime/src/sessions/system-entry.js";
 import { saveFrom } from "../../runtime/src/ui-cards/recipes/saved.test-helpers.js";
+import { resolvePlayerOneShippedUpdatesDir } from "../../runtime/src/update-gate/shipped-updates-dir.js";
+import { voiceTunnelSlot } from "../../runtime/src/voice/tunnel-slot.js";
 
 // ---------------------------------------------------------------------------
 // The fixture
@@ -522,7 +518,12 @@ function fullFixture(): void {
     ],
     hinted: [
       { name: "system-knowledge", description: "Platform facts", path: "/oc-home/skills/system-knowledge/SKILL.md" },
-      { name: "role-skill", description: "Role only", path: "/oc-home/skills-worker/role-skill/SKILL.md", promptScope: "role" },
+      {
+        name: "role-skill",
+        description: "Role only",
+        path: "/oc-home/skills-worker/role-skill/SKILL.md",
+        promptScope: "role",
+      },
       { name: "agent-skill", description: "Agent only", path: `${ASSISTANT_WS}/skills/agent-skill/SKILL.md` },
     ],
     discoverable: [{ name: "somewhere-else", description: "Found by search" }],
@@ -708,7 +709,11 @@ const SYSTEM_KNOWLEDGE_ROW = "| system-knowledge | Platform facts |";
 const SHARED_SKILLS = [
   joinFiles(skillBlock("nano-loop", "# Shared Worker Loop"), skillBlock("nano-saving-memory", "# Direct Save Memory")),
   ...(SYSTEM_KNOWLEDGE_SHARED
-    ? [["## Available Skills", "", "| Skill | Description |", "|-------|-------------|", SYSTEM_KNOWLEDGE_ROW].join("\n")]
+    ? [
+        ["## Available Skills", "", "| Skill | Description |", "|-------|-------------|", SYSTEM_KNOWLEDGE_ROW].join(
+          "\n",
+        ),
+      ]
     : []),
 ].join("\n\n");
 
@@ -738,7 +743,9 @@ const ROLE_SKILLS = [
 
 const AGENT_SKILLS = [
   skillBlock("assistant-core", "# Assistant-specific Core"),
-  ["## Agent Skills", "", "| Skill | Description |", "|-------|-------------|", "| agent-skill | Agent only |"].join("\n"),
+  ["## Agent Skills", "", "| Skill | Description |", "|-------|-------------|", "| agent-skill | Agent only |"].join(
+    "\n",
+  ),
 ].join("\n\n");
 
 const PENDING_ASKS = [
@@ -903,7 +910,14 @@ beforeEach(() => {
   state.uploads = [];
   state.updateDirective = "";
   state.updateGateCalls = [];
-  state.diskSafeguard = { active: false, episodeId: null, enteredAtMs: null, updatedAtMs: null, recoverySamples: 0, triggerMounts: [] };
+  state.diskSafeguard = {
+    active: false,
+    episodeId: null,
+    enteredAtMs: null,
+    updatedAtMs: null,
+    recoverySamples: 0,
+    triggerMounts: [],
+  };
   state.primaryMemory = {};
   state.files = {};
   state.cachedReads = [];
@@ -935,7 +949,17 @@ describe("fixture guards", () => {
     const shared = getCacheSharedSkillNames();
     expect(shared.forceLoaded.has("nano-loop")).toBe(true);
     expect(shared.forceLoaded.has("nano-saving-memory")).toBe(true);
-    for (const injected of ["agent-router", "forge", "flow-router", "flowdown", "channel-webchat", "ui-assistant", "attachment", "channel-telegram", "heal-diskspace"]) {
+    for (const injected of [
+      "agent-router",
+      "forge",
+      "flow-router",
+      "flowdown",
+      "channel-webchat",
+      "ui-assistant",
+      "attachment",
+      "channel-telegram",
+      "heal-diskspace",
+    ]) {
       expect(shared.forceLoaded.has(injected), injected).toBe(false);
     }
   });
@@ -1058,7 +1082,13 @@ describe("custom mode: every section, in order, byte for byte", () => {
     state.hostedTurn = HOSTED;
     const ordinary = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
     expect(ordinary.appendTrailingModelContext).toBe(
-      tail("[Active surfaces: webchat, site-assist]", state.conversationMode, HOSTED, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),
+      tail(
+        "[Active surfaces: webchat, site-assist]",
+        state.conversationMode,
+        HOSTED,
+        ...FULL_FIXTURE_INTERRUPTS,
+        LOOP_WARNING,
+      ),
     );
     expect(`${ordinary.systemPrompt}\n\n${ordinary.appendFinalSystemContext}`).not.toContain(HOSTED);
 
@@ -1242,7 +1272,10 @@ describe("custom mode: every section, in order, byte for byte", () => {
     }
     expect(result.systemPrompt).toBe(
       [
-        joinFiles(skillBlock("nano-loop", "# Shared Worker Loop"), skillBlock("nano-saving-memory", "# Direct Save Memory")),
+        joinFiles(
+          skillBlock("nano-loop", "# Shared Worker Loop"),
+          skillBlock("nano-saving-memory", "# Direct Save Memory"),
+        ),
         SYSTEM_PATHS_SHARED,
       ].join("\n\n"),
     );
@@ -1353,9 +1386,7 @@ describe("custom base, suppressed base and the legacy preload directive", () => 
     expect(first.appendFinalSystemContext).toContain(
       `${agentWorkspaceSection(ASSISTANT_WS)}\n\n## Preloaded Skills (MANDATORY)`,
     );
-    expect(first.appendFinalSystemContext).toContain(
-      "- `/oc-home/skills/bar/SKILL.md`\n\n\n## Runtime\n",
-    );
+    expect(first.appendFinalSystemContext).toContain("- `/oc-home/skills/bar/SKILL.md`\n\n\n## Runtime\n");
 
     const later = await handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
     expect(later.appendFinalSystemContext).not.toContain("## Preloaded Skills");
@@ -1369,7 +1400,11 @@ describe("channels and voice", () => {
     forgeActiveSessions.clear();
     flowEditorSessions.clear();
     const session = "agent:assistant:telegram:42";
-    const result = await installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: session, config: CONFIG });
+    const result = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: session,
+      config: CONFIG,
+    });
 
     expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["heal-diskspace", "channel-telegram", "attachment"]);
     expect(result.appendFinalSystemContext).toContain(
@@ -1398,7 +1433,11 @@ describe("channels and voice", () => {
     forgeActiveSessions.clear();
     flowEditorSessions.clear();
     const session = "agent:assistant:slack:default:direct:u0123operat";
-    const result = await installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: session, config: CONFIG });
+    const result = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: session,
+      config: CONFIG,
+    });
 
     expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-slack");
     expect(result.appendFinalSystemContext).toContain(skillBlock("channel-slack", "# Slack Guidance"));
@@ -1409,7 +1448,11 @@ describe("channels and voice", () => {
     forgeActiveSessions.clear();
     flowEditorSessions.clear();
     const { handler, warns } = installHandler();
-    const result = await handler(LATER_TURN, { agentId: "assistant", sessionKey: "agent:assistant:matrix:1", config: CONFIG });
+    const result = await handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: "agent:assistant:matrix:1",
+      config: CONFIG,
+    });
 
     expect(warns).toEqual([]);
     expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-matrix");
@@ -1439,7 +1482,11 @@ describe("channels and voice", () => {
       state.skillFiles[`channel-${channel}`] = `# ${channel} Guidance`;
       forgeActiveSessions.clear();
       flowEditorSessions.clear();
-      const result = await installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: session, config: CONFIG });
+      const result = await installHandler().handler(LATER_TURN, {
+        agentId: "assistant",
+        sessionKey: session,
+        config: CONFIG,
+      });
 
       expect(state.skillResolveCalls.map(([name]) => name)).toContain(`channel-${channel}`);
       expect(result.appendFinalSystemContext).toContain(skillBlock(`channel-${channel}`, `# ${channel} Guidance`));
@@ -1464,7 +1511,11 @@ describe("channels and voice", () => {
     ] as const) {
       fullFixture();
       state.skillFiles["channel-other"] = "# Other Channels";
-      const result = await installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: session, config: CONFIG });
+      const result = await installHandler().handler(LATER_TURN, {
+        agentId: "assistant",
+        sessionKey: session,
+        config: CONFIG,
+      });
       expect(result.appendFinalSystemContext, channel).toContain(skillBlock("channel-other", "# Other Channels"));
     }
 
@@ -1482,7 +1533,11 @@ describe("channels and voice", () => {
     // A helper's relayed turn and a cron run name no channel: neither asks for it.
     state.skillResolveCalls = [];
     for (const sessionKey of ["agent:assistant:subagent:job-9d6100cf", "agent:assistant:cron:nightly"]) {
-      const background = await installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey, config: CONFIG });
+      const background = await installHandler().handler(LATER_TURN, {
+        agentId: "assistant",
+        sessionKey,
+        config: CONFIG,
+      });
       expect(background.appendFinalSystemContext, sessionKey).not.toContain("# Other Channels");
     }
     expect(state.skillResolveCalls.map(([name]) => name)).not.toContain("channel-other");
@@ -1597,7 +1652,12 @@ describe("a sandboxed agent", () => {
     state.notFoundWarning = null;
     state.skillsVisibility = {
       forceLoaded: [
-        { name: "sandbox-agent-core", content: "# Sandbox Kernel", path: "/oc-home/skills-sandbox/sandbox-agent-core/SKILL.md", promptScope: "role" },
+        {
+          name: "sandbox-agent-core",
+          content: "# Sandbox Kernel",
+          path: "/oc-home/skills-sandbox/sandbox-agent-core/SKILL.md",
+          promptScope: "role",
+        },
         { name: "jail-skill", content: "# Jail Skill", path: "/workspaces/jailbot/skills/jail-skill/SKILL.md" },
       ],
       hinted: [],
@@ -1616,7 +1676,10 @@ describe("a sandboxed agent", () => {
     // agent keeps in its shared prefix.
     expect(result.systemPrompt).toBe(
       [
-        joinFiles(skillBlock("sandbox-agent-core", "# Sandbox Kernel"), skillBlock("channel-webchat", "# Webchat Guidance")),
+        joinFiles(
+          skillBlock("sandbox-agent-core", "# Sandbox Kernel"),
+          skillBlock("channel-webchat", "# Webchat Guidance"),
+        ),
         SYSTEM_PATHS_SHARED,
       ].join("\n\n"),
     );
@@ -1630,7 +1693,13 @@ describe("a sandboxed agent", () => {
         `## AGENTS.md\n\njail rules${FILE_RULE}## ROLE.md\n\n# ROLE.md\n\nYou are Jailbot.`,
         agentWorkspaceSection("/workspaces/jailbot"),
         "## KNOWLEDGE/facts.md\n\nThe sky is blue.",
-        runtimeFooter({ name: "jailbot", agent: "jailbot", ws: "/workspaces/jailbot", source: "webchat", channel: "webchat" }),
+        runtimeFooter({
+          name: "jailbot",
+          agent: "jailbot",
+          ws: "/workspaces/jailbot",
+          source: "webchat",
+          channel: "webchat",
+        }),
         "Append text.",
         skillBlock("jail-skill", "# Jail Skill"),
       ].join("\n\n"),
@@ -1659,13 +1728,25 @@ describe("a sandboxed agent", () => {
     // Job context on, so the control below can tell the orchestration path
     // (reads the job store) from the non-orchestration return (never does).
     state.promptConfig = () =>
-      promptConfig({ plugin: { jobContext: true, skillPreload: true, prependText: "  Prepend text.  ", appendText: " Append text. " } });
+      promptConfig({
+        plugin: {
+          jobContext: true,
+          skillPreload: true,
+          prependText: "  Prepend text.  ",
+          appendText: " Append text. ",
+        },
+      });
     const sandboxedMain = {
       agents: { default: "assistant", list: [{ id: "main", sandbox: { mode: "all" }, workspace: "/workspaces/main" }] },
     };
     const { handler } = installHandler();
 
-    const main = await handler(LATER_TURN, { agentId: "main", sessionKey: "agent:main:aa:k", config: sandboxedMain, channelId: "webchat" });
+    const main = await handler(LATER_TURN, {
+      agentId: "main",
+      sessionKey: "agent:main:aa:k",
+      config: sandboxedMain,
+      channelId: "webchat",
+    });
     expect(main.appendFinalSystemContext).toBe(
       [
         "Prepend text.",
@@ -1687,7 +1768,13 @@ describe("a sandboxed agent", () => {
         "Prepend text.",
         agentWorkspaceSection("/workspaces/jailbot"),
         "## KNOWLEDGE/facts.md\n\nThe sky is blue.",
-        runtimeFooter({ name: "jailbot", agent: "jailbot", ws: "/workspaces/jailbot", source: "webchat", channel: "webchat" }),
+        runtimeFooter({
+          name: "jailbot",
+          agent: "jailbot",
+          ws: "/workspaces/jailbot",
+          source: "webchat",
+          channel: "webchat",
+        }),
         "Append text.",
       ].join("\n\n"),
     );
@@ -1719,13 +1806,25 @@ describe("a sandboxed agent", () => {
     state.conversationMode = undefined;
     state.sandboxed = new Set(["main"]);
     state.promptConfig = () =>
-      promptConfig({ plugin: { jobContext: true, skillPreload: true, prependText: "  Prepend text.  ", appendText: " Append text. " } });
+      promptConfig({
+        plugin: {
+          jobContext: true,
+          skillPreload: true,
+          prependText: "  Prepend text.  ",
+          appendText: " Append text. ",
+        },
+      });
     const optedOutMain = {
       agents: { default: "assistant", list: [{ id: "main", sandbox: { mode: "off" }, workspace: "/workspaces/main" }] },
     };
     const { handler } = installHandler();
 
-    const main = await handler(LATER_TURN, { agentId: "main", sessionKey: "agent:main:aa:k", config: optedOutMain, channelId: "webchat" });
+    const main = await handler(LATER_TURN, {
+      agentId: "main",
+      sessionKey: "agent:main:aa:k",
+      config: optedOutMain,
+      channelId: "webchat",
+    });
 
     expect(main.appendFinalSystemContext).toBe(
       [
@@ -1769,17 +1868,31 @@ describe("job context for orchestration agents", () => {
     state.promptConfig = () => promptConfig({ plugin: { jobContext: true, skillPreload: false } });
     state.jobs = [structuredClone(JOB)];
     state.runs = { "job-1": [{ id: "run-1", status: "active", coordinatorSessionKey: "" }] };
-    state.tasks = { "job-1": [{ id: "t1", status: "pending" }, { id: "t2", status: "claimed" }, { id: "t3", status: "done" }, { id: "t4", status: "failed" }] };
+    state.tasks = {
+      "job-1": [
+        { id: "t1", status: "pending" },
+        { id: "t2", status: "claimed" },
+        { id: "t3", status: "done" },
+        { id: "t4", status: "failed" },
+      ],
+    };
   }
 
   it("coordinator, first turn with a run: the job system prompt rides the model-bound tail, and the session binds", async () => {
     jobFixture();
     const result = await installHandler().handler(FIRST_TURN, ctxFor("coordinator", COORD_SESSION));
 
-    expect(result.appendTrailingModelContext).toBe(tail("[JOB SYSTEM PROMPT job=job-1 run=run-1 role=captain plan=PLAN TEXT]"));
+    expect(result.appendTrailingModelContext).toBe(
+      tail("[JOB SYSTEM PROMPT job=job-1 run=run-1 role=captain plan=PLAN TEXT]"),
+    );
     expect(result.systemPrompt).not.toContain("JOB SYSTEM PROMPT");
     expect(result.appendFinalSystemContext).not.toContain("JOB SYSTEM PROMPT");
-    expect(state.savedJobs).toEqual([expect.objectContaining({ id: "job-1", team: expect.objectContaining({ coordinator: { agentId: "coordinator", sessionKey: COORD_SESSION } }) })]);
+    expect(state.savedJobs).toEqual([
+      expect.objectContaining({
+        id: "job-1",
+        team: expect.objectContaining({ coordinator: { agentId: "coordinator", sessionKey: COORD_SESSION } }),
+      }),
+    ]);
     expect(state.updatedRuns).toEqual([["run-1", { coordinatorSessionKey: COORD_SESSION }]]);
   });
 
@@ -1802,7 +1915,13 @@ describe("job context for orchestration agents", () => {
   // progress, 0 done, 0 failed", because a cancelled task counted nowhere.
   it("coordinator after a cancel: cancelled and dropped tasks and runs are counted, and only when there are any", async () => {
     jobFixture();
-    state.tasks = { "job-1": [{ id: "t1", status: "cancelled" }, { id: "t2", status: "cancelled" }, { id: "t3", status: "dropped" }] };
+    state.tasks = {
+      "job-1": [
+        { id: "t1", status: "cancelled" },
+        { id: "t2", status: "cancelled" },
+        { id: "t3", status: "dropped" },
+      ],
+    };
     state.runs = { "job-1": [{ id: "run-1", status: "cancelled", coordinatorSessionKey: COORD_SESSION }] };
     const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
 
@@ -1834,12 +1953,17 @@ describe("job context for orchestration agents", () => {
     expect(first.appendTrailingModelContext).toBe(tail("[COORDINATOR CONTEXT job=job-1 tasks=4 agent=coordinator]"));
 
     const later = await handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
-    expect(later.appendTrailingModelContext).toBe(tail('[Job "Rollout" | Tasks: 1 pending, 1 in progress, 1 done | Job ID: job-1]'));
+    expect(later.appendTrailingModelContext).toBe(
+      tail('[Job "Rollout" | Tasks: 1 pending, 1 in progress, 1 done | Job ID: job-1]'),
+    );
   });
 
   it("coordinator in a session that names another job gets no job context", async () => {
     jobFixture();
-    const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", "agent:coordinator:subagent:job-other-run-9"));
+    const result = await installHandler().handler(
+      LATER_TURN,
+      ctxFor("coordinator", "agent:coordinator:subagent:job-other-run-9"),
+    );
     expect(result.appendTrailingModelContext).toBe(tail());
     expect(state.savedJobs).toEqual([]);
   });
@@ -1847,7 +1971,13 @@ describe("job context for orchestration agents", () => {
   it("task worker: the worker context on its first turn, the task line with the sandbox status later", async () => {
     jobFixture();
     const session = "agent:main:subagent:task-t2";
-    state.tasks["job-1"][1] = { id: "t2", title: "Ship it", status: "claimed", assignedTo: "main", sessionKey: session };
+    state.tasks["job-1"][1] = {
+      id: "t2",
+      title: "Ship it",
+      status: "claimed",
+      assignedTo: "main",
+      sessionKey: session,
+    };
     const { handler } = installHandler();
 
     const first = await handler(FIRST_TURN, ctxFor("main", session));
@@ -1935,10 +2065,18 @@ describe("the tools phase", () => {
 
   it("a sandboxed agent's jail floor comes from its config entry", async () => {
     fullFixture();
-    const result = await installHandler().handler(TOOLS_EVENT, { agentId: "jailbot", sessionKey: "agent:jailbot:aa:1" });
+    const result = await installHandler().handler(TOOLS_EVENT, {
+      agentId: "jailbot",
+      sessionKey: "agent:jailbot:aa:1",
+    });
     expect(result.toolVisibilityInputs.isSandbox).toBe(true);
-    expect(result.toolVisibilityInputs.sandboxFloor).toEqual({ persistedAllow: ["read", "sandbox_search"], deny: ["exec"] });
-    expect(result.toolVisibilityInputs.effective).toEqual(getEffectiveToolsConfig(promptConfig() as never, "jailbot", true));
+    expect(result.toolVisibilityInputs.sandboxFloor).toEqual({
+      persistedAllow: ["read", "sandbox_search"],
+      deny: ["exec"],
+    });
+    expect(result.toolVisibilityInputs.effective).toEqual(
+      getEffectiveToolsConfig(promptConfig() as never, "jailbot", true),
+    );
   });
 
   it("falls back to the agent's registration file, then the global default, then the config on disk", async () => {
@@ -1984,7 +2122,10 @@ describe("the tools phase", () => {
     };
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
-      const result = await installHandler().handler(TOOLS_EVENT, { agentId: "assistant", sessionKey: ASSISTANT_SESSION });
+      const result = await installHandler().handler(TOOLS_EVENT, {
+        agentId: "assistant",
+        sessionKey: ASSISTANT_SESSION,
+      });
       expect(result).toEqual({});
       expect(warn).toHaveBeenCalledWith("[tools-visibility] tools phase failed: prompt config exploded");
     } finally {
@@ -2049,11 +2190,7 @@ const PLAYER_ONE_NAMED_CONFIG = "/data/state/1p.json";
 
 async function buildWholePrompt(agentId: string, sessionKey: string): Promise<string> {
   const result = await installHandler().handler(LATER_TURN, ctxFor(agentId, sessionKey));
-  return [
-    result.systemPrompt,
-    result.appendFinalSystemContext,
-    result.appendTrailingModelContext,
-  ]
+  return [result.systemPrompt, result.appendFinalSystemContext, result.appendTrailingModelContext]
     .filter((half): half is string => typeof half === "string" && half.length > 0)
     .join("\n\n");
 }
@@ -2088,7 +2225,11 @@ describe("the Sidekick standing line", () => {
   // already told is pinned in runtime/src/infra/sidekick-session-lines.test.ts.
 
   const SIDEKICK_NODES = [
-    { nodeId: "n-2", displayName: "Frank's PC", caps: ["vault.substitute", "sidekick.mode:full-access", "sidekick.shell:PowerShell 7"] },
+    {
+      nodeId: "n-2",
+      displayName: "Frank's PC",
+      caps: ["vault.substitute", "sidekick.mode:full-access", "sidekick.shell:PowerShell 7"],
+    },
     { nodeId: "n-1", displayName: "Frank's MacBook", caps: ["sidekick.mode:observe"] },
     // A headless node host declares no mode and gets no line.
     { nodeId: "n-3", displayName: "runner-host", caps: [] },
@@ -2111,14 +2252,25 @@ describe("the Sidekick standing line", () => {
     return (result.transcriptSystemEntries ?? []).map((entry) => entry.text);
   }
 
+  // The turn's run, holding the operator's origin, as an embedded run holds it before the prompt is built: the
+  // decider reads the run's own origin (`resolveOperatorDeviceDenial`, T-inside-rule), never a door default.
+  const SIDEKICK_RUN = "run-sidekick-operator-turn";
+  let releaseSidekickRun: () => void = () => {};
+  beforeEach(() => {
+    releaseSidekickRun = holdRunTurnOrigin(SIDEKICK_RUN, { origin: "operator", passedOn: false });
+  });
+  const sidekickCtx = (agentId: string, sessionKey: string, extra: Record<string, unknown> = {}) =>
+    ctxFor(agentId, sessionKey, { runId: SIDEKICK_RUN, ...extra });
+
   afterEach(() => {
     setSidekickPromptNodeSource(null);
+    releaseSidekickRun();
   });
 
   it("writes one entry per computer that reports a mode, in a stable order, and none of it into the prompt", async () => {
     reachingFixture();
 
-    const result = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    const result = await installHandler().handler(TOLD_NOTHING, sidekickCtx("assistant", ASSISTANT_SESSION));
 
     expect(entryTexts(result)).toEqual([MAC_LINE, PC_LINE]);
     expect(result.transcriptSystemEntries?.[1]).toMatchObject({
@@ -2135,14 +2287,14 @@ describe("the Sidekick standing line", () => {
 
   it("writes nothing on a turn whose transcript already says what is true", async () => {
     reachingFixture();
-    const first = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    const first = await installHandler().handler(TOLD_NOTHING, sidekickCtx("assistant", ASSISTANT_SESSION));
     const told = (first.transcriptSystemEntries ?? []).map((entry: Record<string, unknown>) =>
       buildSystemEntryMessage(entry as Parameters<typeof buildSystemEntryMessage>[0]),
     );
 
     const later = await installHandler().handler(
       { ...LATER_TURN, transcriptMessages: [...told, { role: "user", content: "Hello" }] },
-      ctxFor("assistant", ASSISTANT_SESSION),
+      sidekickCtx("assistant", ASSISTANT_SESSION),
     );
 
     expect(later.transcriptSystemEntries).toBeUndefined();
@@ -2156,7 +2308,7 @@ describe("the Sidekick standing line", () => {
       ],
     });
 
-    const result = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    const result = await installHandler().handler(TOLD_NOTHING, sidekickCtx("assistant", ASSISTANT_SESSION));
 
     expect(entryTexts(result)).toEqual(["[Sidekick on Frank's MacBook: Full access, zsh]"]);
   });
@@ -2165,7 +2317,7 @@ describe("the Sidekick standing line", () => {
     reachingFixture();
     setSidekickPromptNodeSource(null);
 
-    const result = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    const result = await installHandler().handler(TOLD_NOTHING, sidekickCtx("assistant", ASSISTANT_SESSION));
 
     expect(result.transcriptSystemEntries).toBeUndefined();
     expect(result.appendTrailingModelContext).not.toContain("Sidekick");
@@ -2174,7 +2326,10 @@ describe("the Sidekick standing line", () => {
   it("rides the orchestration agent's return too, which is a different one", async () => {
     reachingFixture();
     state.promptConfig = () => promptConfig({ plugin: { jobContext: true, skillPreload: false } });
-    const coordinator = await installHandler().handler(TOLD_NOTHING, ctxFor("coordinator", "agent:coordinator:aa:c1"));
+    const coordinator = await installHandler().handler(
+      TOLD_NOTHING,
+      sidekickCtx("coordinator", "agent:coordinator:aa:c1"),
+    );
     expect(entryTexts(coordinator)).toEqual([MAC_LINE, PC_LINE]);
     const cached = [coordinator.systemPrompt, coordinator.appendFinalSystemContext].filter(Boolean).join("\n\n");
     expect(`${cached}\n\n${coordinator.appendTrailingModelContext ?? ""}`).not.toContain("Sidekick on");
@@ -2185,7 +2340,7 @@ describe("the Sidekick standing line", () => {
 
     const result = await installHandler().handler(
       { ...FIRST_TURN, transcriptMessages: [] },
-      ctxFor("assistant", ASSISTANT_SESSION),
+      sidekickCtx("assistant", ASSISTANT_SESSION),
     );
 
     expect(entryTexts(result)).toEqual([MAC_LINE, PC_LINE]);
@@ -2197,14 +2352,14 @@ describe("the Sidekick standing line", () => {
     fullFixture();
     setSidekickPromptNodeSource({ listConnected: () => SIDEKICK_NODES });
 
-    const result = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    const result = await installHandler().handler(TOLD_NOTHING, sidekickCtx("assistant", ASSISTANT_SESSION));
 
     expect(result.transcriptSystemEntries).toBeUndefined();
   });
 
   it("writes nothing without the transcript's own view, and nothing on the tools phase", async () => {
     reachingFixture();
-    const blind = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    const blind = await installHandler().handler(LATER_TURN, sidekickCtx("assistant", ASSISTANT_SESSION));
     expect(blind.transcriptSystemEntries).toBeUndefined();
 
     const tools = await installHandler().handler(
@@ -2218,7 +2373,7 @@ describe("the Sidekick standing line", () => {
     reachingFixture();
     state.promptConfig = () => promptConfig({ basePrompt: { mode: "none" } });
 
-    const result = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    const result = await installHandler().handler(TOLD_NOTHING, sidekickCtx("assistant", ASSISTANT_SESSION));
 
     expect(result).toEqual({ systemPrompt: "." });
   });
@@ -2228,16 +2383,16 @@ describe("the Sidekick standing line", () => {
     // persisted Sidekick line. The chat's next typed turn writes what changed.
     reachingFixture();
     state.voiceCalls.add(ASSISTANT_SESSION);
-    const call = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    const call = await installHandler().handler(TOLD_NOTHING, sidekickCtx("assistant", ASSISTANT_SESSION));
     expect(call.transcriptSystemEntries).toBeUndefined();
 
     state.voiceCalls.clear();
     state.speakBack = true;
-    const speakBack = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    const speakBack = await installHandler().handler(TOLD_NOTHING, sidekickCtx("assistant", ASSISTANT_SESSION));
     expect(speakBack.transcriptSystemEntries).toBeUndefined();
 
     state.speakBack = false;
-    const typed = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    const typed = await installHandler().handler(TOLD_NOTHING, sidekickCtx("assistant", ASSISTANT_SESSION));
     expect(entryTexts(typed)).toEqual([MAC_LINE, PC_LINE]);
   });
 
@@ -2254,7 +2409,7 @@ describe("the Sidekick standing line", () => {
 
     const stranger = await installHandler().handler(
       TOLD_NOTHING,
-      ctxFor("assistant", GROUP, {
+      sidekickCtx("assistant", GROUP, {
         channelId: "telegram",
         messageProvider: "telegram",
         senderIsOwner: false,
@@ -2265,7 +2420,7 @@ describe("the Sidekick standing line", () => {
 
     const owner = await installHandler().handler(
       TOLD_NOTHING,
-      ctxFor("assistant", GROUP, {
+      sidekickCtx("assistant", GROUP, {
         channelId: "telegram",
         messageProvider: "telegram",
         senderIsOwner: true,
@@ -2285,19 +2440,19 @@ describe("the Sidekick standing line", () => {
     // sandboxed agent's fourteen-tool floor cannot reach a computer anyway.
     reachingFixture();
 
-    const jailed = await installHandler().handler(TOLD_NOTHING, ctxFor("jailbot", "agent:jailbot:aa:j1"));
+    const jailed = await installHandler().handler(TOLD_NOTHING, sidekickCtx("jailbot", "agent:jailbot:aa:j1"));
     expect(jailed.transcriptSystemEntries).toBeUndefined();
     expect(jailed.appendTrailingModelContext ?? "").not.toContain("Sidekick");
 
     const HOSTED = "[Hosted chat: a fixture of the reminder]";
     state.hostedTurn = HOSTED;
-    const hosted = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    const hosted = await installHandler().handler(TOLD_NOTHING, sidekickCtx("assistant", ASSISTANT_SESSION));
     expect(hosted.transcriptSystemEntries).toBeUndefined();
     expect(hosted.appendTrailingModelContext).toContain(HOSTED);
 
     // THE CONTROL: the operator's own chat with the same agent is told.
     state.hostedTurn = undefined;
-    const own = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
+    const own = await installHandler().handler(TOLD_NOTHING, sidekickCtx("assistant", ASSISTANT_SESSION));
     expect(entryTexts(own)).toEqual([MAC_LINE, PC_LINE]);
   });
 });
@@ -2333,7 +2488,10 @@ describe("cards: the nano layer and the recipe names", () => {
   let root: string;
 
   const seed = (agentId: string, sessionKey: string, sessionId: string) =>
-    SessionStore.upsert(resolveStorePath(undefined, { agentId }), sessionKey, { sessionId, updatedAt: 1 } as SessionEntry);
+    SessionStore.upsert(resolveStorePath(undefined, { agentId }), sessionKey, {
+      sessionId,
+      updatedAt: 1,
+    } as SessionEntry);
   const patchEntry = (agentId: string, sessionKey: string, patch: Partial<SessionEntry>) =>
     SessionStore.update(resolveStorePath(undefined, { agentId }), sessionKey, async () => patch);
   const entryOf = (agentId: string, sessionKey: string) =>
@@ -2475,7 +2633,11 @@ describe("cards: the nano layer and the recipe names", () => {
     expect(person.appendFinalSystemContext).toContain("# Webchat Guidance");
     expect(person.appendFinalSystemContext).toContain("| source=`webchat` | channel=`webchat`\n");
 
-    const relayed = await turn({ channelId: "webchat", messageProvider: "webchat", inputProvenanceKind: "inter_session" });
+    const relayed = await turn({
+      channelId: "webchat",
+      messageProvider: "webchat",
+      inputProvenanceKind: "inter_session",
+    });
     const system = await turn({ inputProvenanceKind: "internal_system" });
     const fromTelegramSender = await turn({ channelId: "telegram", inputProvenanceKind: "inter_session" });
     expect(cached(relayed)).toEqual(cached(person));
@@ -2614,7 +2776,9 @@ describe("cards: the nano layer and the recipe names", () => {
       (await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION))).appendFinalSystemContext;
     const first = await turn();
     expect(first).toBe(assistantFinal(CARDS));
-    expect((await installHandler().handler(FIRST_TURN, ctxFor("assistant", ASSISTANT_SESSION))).appendFinalSystemContext).toBe(first);
+    expect(
+      (await installHandler().handler(FIRST_TURN, ctxFor("assistant", ASSISTANT_SESSION))).appendFinalSystemContext,
+    ).toBe(first);
     await patchEntry("assistant", ASSISTANT_SESSION, { compactionCount: 1 });
     expect(await turn()).toBe(first);
     await patchEntry("assistant", ASSISTANT_SESSION, { sessionId: "session-2" });
@@ -2629,7 +2793,9 @@ describe("cards: the nano layer and the recipe names", () => {
     expect(await turn()).toBe(first);
     setSessionProjectId(ASSISTANT_SESSION, saving);
     const moved = await turn();
-    expect(moved).toBe(assistantFinal(`${CARDS_NANO}\n${RECIPES} Saved in this project: team-figures (team numbers by week).`));
+    expect(moved).toBe(
+      assistantFinal(`${CARDS_NANO}\n${RECIPES} Saved in this project: team-figures (team numbers by week).`),
+    );
     expect(await turn()).toBe(moved);
     setSessionProjectId(ASSISTANT_SESSION, travel);
     expect(await turn()).toBe(first);

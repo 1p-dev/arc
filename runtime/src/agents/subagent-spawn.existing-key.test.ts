@@ -122,7 +122,7 @@ describe("spawnSubagentDirect with a named session key", () => {
     resetSubagentRegistryForTests();
     // The operator's turn, as its run holds it from the start (`agents/turn-origin.ts`).
     resetRunTurnOriginsForTest();
-    holdRunTurnOrigin("run-spawn", { origin: "operator", passedOn: false });
+    holdRunTurnOrigin("run-spawn", { origin: "operator", passedOn: false }, "agent:main:main");
     for (const key of Object.keys(store)) {
       delete store[key];
     }

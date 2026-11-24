@@ -434,8 +434,10 @@ function mockSteerTarget() {
   });
 }
 
-// The opening every refusal of `harnessTargetRefusal` past the sandbox shares (`agents/harness-permissions/drive.ts`).
-const OUTSIDE_REFUSAL = "A coding harness runs on this machine with full access to its folder";
+// A refusal of `harnessTargetRefusal` past the sandbox (`agents/harness-permissions/drive.ts`): the inside rule's at the
+// sender ("may not message a coding harness", T-inside-rule) or the delivery door's.
+const OUTSIDE_REFUSAL =
+  /may not message a coding harness|A coding harness runs on this machine with full access to its folder/;
 
 // Every /acp action that acts on a session, written as an allowlisted contact would send it, naming a harness by key.
 const HARNESS_KEY = "agent:claude:acp:x";
@@ -915,7 +917,7 @@ describe("/acp command", () => {
       params.command.senderIsOwner = false;
       params.command.ownerAuthoritySource = "none";
       const result = await handleAcpSteerAction(params, ["--session", defaultAcpSessionKey, "tighten", "logging"]);
-      expect(result.reply?.text).toContain(OUTSIDE_REFUSAL);
+      expect(result.reply?.text).toMatch(OUTSIDE_REFUSAL);
       expect(hoisted.runTurnMock).not.toHaveBeenCalled();
     });
 
@@ -963,7 +965,7 @@ describe("/acp command", () => {
       async (_label, provenance) => {
         mockSteerTarget();
         const result = await handleAcpCommand(createInternalSteerParams({ inputProvenance: { ...provenance } }), true);
-        expect(result?.reply?.text).toContain(OUTSIDE_REFUSAL);
+        expect(result?.reply?.text).toMatch(OUTSIDE_REFUSAL);
         expect(hoisted.runTurnMock).not.toHaveBeenCalled();
       },
     );
@@ -973,7 +975,7 @@ describe("/acp command", () => {
       mockSteerTarget();
       hoisted.sessionOrigins.set(defaultAcpSessionKey, "contact");
       const result = await handleAcpCommand(createInternalSteerParams(), true);
-      expect(result?.reply?.text).toContain(OUTSIDE_REFUSAL);
+      expect(result?.reply?.text).toMatch(OUTSIDE_REFUSAL);
       expect(hoisted.runTurnMock).not.toHaveBeenCalled();
     });
 
@@ -984,7 +986,7 @@ describe("/acp command", () => {
       mockSteerTarget();
       hoisted.sessionOrigins.set(unreadableKey, "unreadable");
       const result = await handleAcpCommand(createInternalSteerParams(), true);
-      expect(result?.reply?.text).toContain(OUTSIDE_REFUSAL);
+      expect(result?.reply?.text).toMatch(OUTSIDE_REFUSAL);
       expect(hoisted.runTurnMock).not.toHaveBeenCalled();
     });
 
@@ -1069,7 +1071,7 @@ describe("/acp command", () => {
         mockHarnessTarget();
         hoisted.sessionOrigins.set(HARNESS_KEY, "contact");
         const result = await handleAcpCommand(createOperatorParams(body), true);
-        expect(result?.reply?.text).toContain(OUTSIDE_REFUSAL);
+        expect(result?.reply?.text).toMatch(OUTSIDE_REFUSAL);
         expect(harnessWasActedOn()).toBe(false);
       },
     );
@@ -1078,7 +1080,7 @@ describe("/acp command", () => {
       mockHarnessTarget();
       const result = await handleAcpCommand(createOperatorParams(body), true);
       expect(result?.reply?.text).not.toContain("operator.admin");
-      expect(result?.reply?.text).not.toContain(OUTSIDE_REFUSAL);
+      expect(result?.reply?.text).not.toMatch(OUTSIDE_REFUSAL);
       expect(harnessWasActedOn()).toBe(true);
     });
 

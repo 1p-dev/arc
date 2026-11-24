@@ -3,10 +3,12 @@ import { resolveStorePath } from "../config/sessions/paths.js";
 import { resolveSessionEntryByKey } from "../config/sessions/store.js";
 import { isMessageOrigin, type MessageOrigin } from "./message-origin.js";
 import { isAcpSessionKey, isCronSessionKey, isSubagentSessionKey, parseAgentSessionKey } from "./session-key-utils.js";
+import { leadLinkOf } from "./session-lineage.js";
 import {
   mergeScheduledJobsCarriers,
   normalizeScheduledJobsCarrier,
   type ScheduledJobsStamp,
+  scheduledJobsStamp,
   storedTurnScheduledJobs,
 } from "./turn-scheduled-jobs.js";
 
@@ -43,7 +45,28 @@ export function originOfSessionRow(
   if (legacy) {
     return originFromLegacyDeviceDenial(legacy);
   }
-  return entry && (isSubagentSessionKey(sessionKey) || isAcpSessionKey(sessionKey)) ? "operator" : undefined;
+  // A helper's, a harness's or any row an agent created with no origin of its own has none: never the operator's by
+  // default (PR #205 round 2). Spawns from a turn with no origin still write such rows.
+  return undefined;
+}
+
+/**
+ * Pure. Whether an agent created this session: a helper or a coding harness by its key, or any row an agent's
+ * `teammate` start or spawn wrote, which names the session that started it (`spawnedBy`, `reportsTo`), whatever key
+ * the session took. Its door says nothing of the operator.
+ */
+export function agentCreatedSessionRow(sessionKey: string, entry: Record<string, unknown> | undefined): boolean {
+  if (isSubagentSessionKey(sessionKey) || isAcpSessionKey(sessionKey)) {
+    return true;
+  }
+  // The one reader of who is above (`sessions/session-lineage.ts`). A chat the dashboard made under another keeps only
+  // its `parentSessionKey`; that is the operator's own, not an agent's.
+  return leadLinkOf(entry as Parameters<typeof leadLinkOf>[0])?.relation === "spawnedBy";
+}
+
+/** Whether an agent created this session (`agentCreatedSessionRow`). Throws as the store throws. */
+export function readSessionAgentCreated(sessionKey: string): boolean {
+  return agentCreatedSessionRow(sessionKey, readSessionRow(sessionKey));
 }
 
 /**
@@ -94,20 +117,28 @@ export function lastTurnOriginOfSessionRow(entry: Record<string, unknown> | unde
 
 /**
  * Pure. The origin a row gives the work its session created (a message it
- * queued, a timer or job it set): the origin it was started with, else the
- * one its last turn records, else the operator's for a chat the operator's
- * own turns have driven (`ownerAuthority`). None when the row shows none of
- * these, which counts as outside.
+ * queued, a timer or job it set): the origin it was started with, and nothing
+ * else. Never the operator's by the row's owner authority, nor by an earlier
+ * turn's (T-inside-rule, items 15 and 33): a job's maker is only what was
+ * recorded when it was set, and a row that records no origin gives none,
+ * which counts as outside.
  */
 export function creatorOriginOfSessionRow(
   sessionKey: string,
   entry: Record<string, unknown> | undefined,
 ): MessageOrigin | undefined {
-  return (
-    originOfSessionRow(sessionKey, entry) ??
-    lastTurnOriginOfSessionRow(entry) ??
-    (entry?.ownerAuthority === true ? "operator" : undefined)
-  );
+  return originOfSessionRow(sessionKey, entry);
+}
+
+/**
+ * The origin of the latest turn a session's row records: the start of its latest turn (`lastTurnStart`), else the
+ * last turn that ended with a measured reply (`lastTurn`). For a question about a session with no turn named (which
+ * chats a Sidekick announcement may reach), never for the work a session creates. Throws as the store throws.
+ */
+export function readSessionRecordedTurnOrigin(sessionKey: string): MessageOrigin | undefined {
+  const entry = readSessionRow(sessionKey);
+  const start = lastTurnStartOfSessionRow(entry);
+  return start ? start.origin : lastTurnOriginOfSessionRow(entry);
 }
 
 /** The origin a session's row gives the work it created (`creatorOriginOfSessionRow`). */
@@ -115,9 +146,63 @@ export function readSessionCreatorOrigin(sessionKey: string): MessageOrigin | un
   return creatorOriginOfSessionRow(sessionKey, readSessionRow(sessionKey));
 }
 
-/** The origin of the last turn a session's row records, or undefined. */
+function isSharedChatType(value: unknown): boolean {
+  return value === "group" || value === "channel";
+}
+
+/**
+ * Whether a session's row records a group or channel chat (`chatType`, `origin.chatType`): one with senders besides
+ * the operator, which the inside rule never counts as theirs (`agents/tools/policy/operator-devices.ts`). False when
+ * the store holds no row. Throws as the store throws.
+ */
+export function readSessionSharedChat(sessionKey: string): boolean {
+  const entry = readSessionRow(sessionKey);
+  const rowOrigin = entry?.origin as { chatType?: unknown } | undefined;
+  return isSharedChatType(entry?.chatType) || isSharedChatType(rowOrigin?.chatType);
+}
+
+/**
+ * Pure. The last turn a row records the START of, for its current transcript
+ * (`lastTurnStart`, written as every turn starts, `persistSessionTurnStart`):
+ * its origin, none when it had none, and its scheduled jobs. Undefined when
+ * the row records no start for this transcript. Unlike `lastTurn`, which only
+ * a turn that ends with a measured reply writes, it is the session's latest
+ * turn whether that turn errored, was stopped or was cut off.
+ */
+export function lastTurnStartOfSessionRow(
+  entry: Record<string, unknown> | undefined,
+): ({ origin?: MessageOrigin } & ScheduledJobsStamp) | undefined {
+  const stored = entry?.lastTurnStart as Record<string, unknown> | undefined;
+  if (!stored || typeof stored !== "object" || stored.sessionId !== entry?.sessionId) {
+    return undefined;
+  }
+  return {
+    ...(isMessageOrigin(stored.origin) ? { origin: stored.origin } : {}),
+    ...normalizeScheduledJobsCarrier(stored),
+  };
+}
+
+/**
+ * Pure. Whether a row records any turn at all: a start or an end, for this
+ * transcript or an earlier one. A system entry in a session with one on record
+ * continues a turn, and takes only what that turn's start recorded.
+ */
+export function lastTurnRecordedOfSessionRow(entry: Record<string, unknown> | undefined): boolean {
+  return Boolean(entry?.lastTurnStart || entry?.lastTurn);
+}
+
+/** Whether a session's row records any turn (`lastTurnRecordedOfSessionRow`). Throws as the store throws. */
+export function readSessionLastTurnRecorded(sessionKey: string): boolean {
+  return lastTurnRecordedOfSessionRow(readSessionRow(sessionKey));
+}
+
+/**
+ * The origin of the latest turn a session's row records the start of (`lastTurnStartOfSessionRow`), or undefined:
+ * for a turn with none, and for a row that cannot show its latest turn's start. Never `lastTurn`'s, which may be an
+ * earlier turn's.
+ */
 export function readSessionLastTurnOrigin(sessionKey: string): MessageOrigin | undefined {
-  return lastTurnOriginOfSessionRow(readSessionRow(sessionKey));
+  return lastTurnStartOfSessionRow(readSessionRow(sessionKey))?.origin;
 }
 
 /**
@@ -156,7 +241,8 @@ export function lastTurnScheduledJobsOfSessionRow(entry: Record<string, unknown>
   );
 }
 
-/** The scheduled jobs the last turn a session's row records carried, or none. */
+/** The scheduled jobs the latest turn a session's row records the start of carried (`lastTurnStartOfSessionRow`). */
 export function readSessionLastTurnScheduledJobs(sessionKey: string): ScheduledJobsStamp {
-  return lastTurnScheduledJobsOfSessionRow(readSessionRow(sessionKey));
+  const start = lastTurnStartOfSessionRow(readSessionRow(sessionKey));
+  return start ? scheduledJobsStamp(start) : {};
 }

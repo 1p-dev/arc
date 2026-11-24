@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { INTER_SESSION_NOT_STATED } from "../../sessions/input-provenance.js";
 import type { GatewayRequestContext } from "./types.js";
 
 /**
@@ -189,11 +190,15 @@ describe("owner authority on a peer's turn", () => {
   it("is false in a session that carries the sticky stamp", async () => {
     sessionEntry.value = { ownerAuthority: true };
 
-    await invokeAgent({
-      sessionKey: "agent:general:main",
-      message: "what is the quarterly figure?",
-      inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
-    });
+    // Through the A2A door's own connection, which may state a peer's provenance (`allowRemoteAuthorAttribution`).
+    await invokeAgent(
+      {
+        sessionKey: "agent:general:main",
+        message: "what is the quarterly figure?",
+        inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
+      },
+      { internal: { allowRemoteAuthorAttribution: true } },
+    );
 
     expect(dispatchedRun().senderIsOwner).toBe(false);
     expect(dispatchedRun().ownerAuthoritySource).toBe("none");
@@ -208,7 +213,7 @@ describe("owner authority on a peer's turn", () => {
         message: "what is the quarterly figure?",
         inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
       },
-      { connect: { scopes: ["operator.admin"] } },
+      { connect: { scopes: ["operator.admin"] }, internal: { allowRemoteAuthorAttribution: true } },
     );
 
     expect(dispatchedRun().senderIsOwner).toBe(false);
@@ -430,7 +435,10 @@ describe("a hosted conversation's chat", () => {
       { connect: { scopes: ["operator.write"] } },
     );
 
-    expect(refusal(respond)?.details?.reason).toBe("no_return_channel");
+    // Refused earlier now, at the door: a client may state only an external user's provenance (T-inside-rule,
+    // item 13), so the claim never reaches the hosted-chat check. Still nothing runs.
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(refusal(respond)?.message).toContain("the runtime's to stamp");
     expect(commandSpy).not.toHaveBeenCalled();
   });
 
@@ -448,7 +456,10 @@ describe("a hosted conversation's chat", () => {
       { connect: { scopes: ["operator.admin"] } },
     );
 
-    expect(refusal(respond)?.details?.reason).toBe("no_return_channel");
+    // Refused earlier now, at the door: a client may state only an external user's provenance (T-inside-rule,
+    // item 13), so the claim never reaches the hosted-chat check. Still nothing runs.
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(refusal(respond)?.message).toContain("the runtime's to stamp");
     expect(commandSpy).not.toHaveBeenCalled();
   });
 
@@ -535,13 +546,22 @@ describe("a hosted conversation's chat", () => {
 
     it("is refused from a connection that merely DECLARES the team-chat record", async () => {
       // The door and not the declaration: `teamChat` and `inter_session` are
-      // both on the wire schema, so an admin connection can say them.
+      // both on the wire schema, so an admin connection can say them. It is
+      // refused before the record is read: only the runtime sends a message
+      // from another session (review of #192).
       await openHostedConversation();
 
       const respond = await invokeAgent(teammateTurn, { connect: { scopes: ["operator.admin"] } });
 
-      expect(refusal(respond)?.details?.reason).toBe("no_return_channel");
+      expect(refusal(respond)?.message).toBe(INTER_SESSION_NOT_STATED);
       expect(commandSpy).not.toHaveBeenCalled();
+
+      // And the record alone, declared with no `inter_session`, still meets the door.
+      const recordOnly = await invokeAgent(
+        { ...teammateTurn, inputProvenance: undefined },
+        { connect: { scopes: ["operator.admin"] } },
+      );
+      expect(refusal(recordOnly)?.details?.reason).toBe("no_return_channel");
     });
   });
 

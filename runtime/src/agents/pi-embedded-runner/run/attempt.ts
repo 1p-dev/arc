@@ -2539,6 +2539,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
         clientMessageId: params.clientMessageId,
+        turnStartId: params.turnStartId,
         uiResponse: params.uiResponse,
         replyToMessage: params.replyToMessage,
         inputProvenance: params.inputProvenance,
@@ -3759,6 +3760,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // The owner's turn: a harness session's report is not steered into it.
         ownerTurn: params.senderIsOwner === true,
         runAbortSignal: runAbortController.signal,
+        runId: params.runId,
       });
       setActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey, params.agentId);
 

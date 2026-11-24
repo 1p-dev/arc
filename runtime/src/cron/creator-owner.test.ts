@@ -45,9 +45,11 @@ describe("a job's channel creator against the channel's owner list", () => {
     expect(isCronCreatorChannelOwner(prefixed as PlayerOneConfig, { provider: "discord", senderId: OWNER })).toBe(true);
   });
 
-  it("is the owner when no owner list is set and the channel's allowFrom names the sender, as a live message is", () => {
+  // Item 21 (T-inside-rule): owner authority comes only from commands.ownerAllowFrom. With none set, a sender the
+  // channel's allowFrom names may run commands but is not the owner, for a live message and so for a job they made.
+  it("is not the owner when no owner list is set, though the channel's allowFrom names the sender, as a live message is not", () => {
     const allowFromOnly = { channels: { discord: { allowFrom: [OWNER] } } } as PlayerOneConfig;
-    expect(isCronCreatorChannelOwner(allowFromOnly, { provider: "discord", senderId: OWNER })).toBe(true);
+    expect(isCronCreatorChannelOwner(allowFromOnly, { provider: "discord", senderId: OWNER })).toBe(false);
   });
 
   it("is not for a sender the list does not name, nor when neither the owner list nor the channel's allowFrom names one", () => {

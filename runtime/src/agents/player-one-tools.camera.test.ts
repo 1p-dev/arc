@@ -13,6 +13,7 @@ vi.mock("../media/image-ops.js", () => ({
 
 import "./test-helpers/fast-core-tools.js";
 import { createPlayerOneTools } from "./player-one-tools.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js";
 
 const NODE_ID = "mac-1";
 const BASE_RUN_INPUT = { action: "run", node: NODE_ID, command: ["echo", "hi"] } as const;
@@ -47,13 +48,16 @@ function unexpectedGatewayMethod(method: unknown): never {
 }
 
 function getNodesTool(options?: { modelHasVision?: boolean; allowMediaInvokeCommands?: boolean }) {
-  // The operator's own turn: the nodes tool asks the device rule on every
-  // call, and a call that names no turn at all has nothing to answer for.
+  // The real caller: a turn of the operator's own dashboard chat. Production builds the nodes tool with the run's
+  // session and run id (`pi-tools.ts:442-448`, from `attempt.ts:1979-1981`), and holds that run's origin before the
+  // attempt (`run.ts:505`, `holdRunTurnOrigin`); every call that reaches the computer asks the inside rule with it.
+  const runId = "run-camera-operator";
+  holdRunTurnOrigin(runId, { origin: "operator", passedOn: false }, "agent:main:main");
   const toolOptions: {
-    operatorDeviceTurn: { origin: { origin: "operator"; passedOn: boolean } };
+    operatorDeviceTurn: { sessionKey: string; runId: string };
     modelHasVision?: boolean;
     allowMediaInvokeCommands?: boolean;
-  } = { operatorDeviceTurn: { origin: { origin: "operator", passedOn: false } } };
+  } = { operatorDeviceTurn: { sessionKey: "agent:main:main", runId } };
   if (options?.modelHasVision !== undefined) {
     toolOptions.modelHasVision = options.modelHasVision;
   }
@@ -191,6 +195,7 @@ async function executePhotosLatest(params: { modelHasVision: boolean }) {
 }
 
 beforeEach(() => {
+  resetRunTurnOriginsForTest();
   callGateway.mockClear();
   vi.unstubAllGlobals();
 });

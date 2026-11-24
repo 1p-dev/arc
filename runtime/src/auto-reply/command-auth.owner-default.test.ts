@@ -97,7 +97,8 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
     expect(auth.senderIsOwner).toBe(true);
   });
 
-  it("senderIsOwner is true when ownerAllowFrom is wildcard (*)", () => {
+  // T-inside-rule, item 21: "*" names nobody (the setting's help has always said it is ignored).
+  it("senderIsOwner is false when ownerAllowFrom is wildcard (*)", () => {
     const cfg = {
       channels: { discord: {} },
       commands: { ownerAllowFrom: ["*"] },
@@ -116,7 +117,7 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
       commandAuthorized: true,
     });
 
-    expect(auth.senderIsOwner).toBe(true);
+    expect(auth.senderIsOwner).toBe(false);
   });
 
   it("senderIsOwner is true for internal operator.admin sessions", () => {

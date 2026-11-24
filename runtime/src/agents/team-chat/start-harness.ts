@@ -22,7 +22,6 @@ import {
   scheduledHarnessTurnRefusal,
   sessionMayStartHarness,
 } from "../harness-permissions/index.js";
-import { isTurnFromInside } from "../pins/turn-from-inside.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 import {
@@ -77,7 +76,8 @@ const NOT_FOR_A_HARNESS: Record<string, string> = {
 
 export type StartHarnessDeps = {
   spawn: typeof spawnAcpDirect;
-  isTurnFromInside: (runId: string | undefined) => boolean;
+  /** The inside rule for the starter's turn (`insideTurnDrives`); the real one when left out. */
+  drives?: (sessionKey: string, runId: string | undefined) => boolean | Promise<boolean>;
   mayStartHarness: typeof sessionMayStartHarness;
   startOutsideRouting: typeof startOutsideRouting;
   arcTeams: {
@@ -96,7 +96,6 @@ export type StartHarnessDeps = {
 
 const DEFAULT_DEPS: StartHarnessDeps = {
   spawn: spawnAcpDirect,
-  isTurnFromInside,
   mayStartHarness: sessionMayStartHarness,
   startOutsideRouting,
   arcTeams: {

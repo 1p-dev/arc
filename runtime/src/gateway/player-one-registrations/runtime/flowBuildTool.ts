@@ -29,6 +29,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { readRunTurnOrigin } from "../../../agents/turn-origin.js";
 import { isSamePath } from "../../../canon/paths.js";
 import { describeFlowdownCorrectionMove } from "../../../flowdown/builds/correction-move.js";
 import {
@@ -432,7 +433,16 @@ async function verifyFlowdownBuildSeal(input: {
   return null;
 }
 
-export function createFlowBuildTool(sessionKey?: string, agentId?: string, runBuild: FlowBuildRunner = runFlowBuild) {
+/**
+ * `runId` is the run this tool set serves (`PlayerOnePluginToolContext.runId`): the origin it holds is recorded as the
+ * flow's maker (`flowdown/builds/maker-origin.ts`).
+ */
+export function createFlowBuildTool(
+  sessionKey?: string,
+  agentId?: string,
+  runBuild: FlowBuildRunner = runFlowBuild,
+  runId?: string,
+) {
   return {
     name: "flow_build",
     label: "Build Flow",
@@ -611,7 +621,10 @@ export function createFlowBuildTool(sessionKey?: string, agentId?: string, runBu
         if (!executionProjectId || projectIds.length !== 1) {
           throw new Error("flow_build requires exactly one execution Project.");
         }
-        const result = await runBuild({ ...params, executionProjectId }, createFlowdownCompilerBuildAdmission());
+        const result = await runBuild(
+          { ...params, executionProjectId },
+          createFlowdownCompilerBuildAdmission(readRunTurnOrigin(runId)),
+        );
         ensureProjectEntityLinked("flow", flowProjectEntityId(ws, flowName), projectIds);
         return ok({
           build: result.build,

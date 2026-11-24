@@ -11,6 +11,24 @@ const buildSessionLookup = (sessionKey: string): ReturnType<typeof loadSessionEn
   legacyKey: undefined,
 });
 
+/**
+ * What each session's row records of its latest turn, as the session question reads it (`sessionQuestionOrigin`,
+ * `readSessionRecordedTurnOrigin`). The real callers are chats that drove the computer: an inside turn ran exec or
+ * nodes there, and production wrote that turn's start with its origin on the row as it started (`run.ts:464`,
+ * `persistSessionTurnStart`). An announcement holds no run, so the row is all it reads. A key in `noOrigin` is a row
+ * that records none, which is outside and is never told.
+ */
+const rows = vi.hoisted(() => ({ noOrigin: new Set<string>() }));
+vi.mock("../config/sessions/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/sessions/store.js")>()),
+  resolveSessionEntryByKey: (_storePath: string, sessionKey: string) => ({
+    key: sessionKey,
+    entry: rows.noOrigin.has(sessionKey)
+      ? { sessionId: `sid-${sessionKey}` }
+      : { sessionId: `sid-${sessionKey}`, lastTurnStart: { sessionId: `sid-${sessionKey}`, origin: "operator" } },
+  }),
+}));
+
 vi.mock("./system-entry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./system-entry.js")>()),
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "msg-1" })),
@@ -114,6 +132,21 @@ describe("sidekick mode change entries", () => {
     resetNodeUsageForTests();
     setSidekickPromptNodeSource(null);
     appendSystemEntryMock.mockClear();
+  });
+
+  it("tells no chat whose row records no inside turn: the session question fails closed (T-inside-rule)", () => {
+    installNode({ nodeId: NODE_ID, displayName: "host.example.com", caps: ["sidekick.mode:full-access"] });
+    rows.noOrigin.add("agent:main:unrecorded");
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:unrecorded", now: NOW - 5 * 60_000 });
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:recent", now: NOW - 4 * 60_000 });
+    const announced = announceSidekickModeChange({
+      nodeId: NODE_ID,
+      mode: "observe",
+      previousMode: "full-access",
+      now: NOW,
+    });
+    expect(announced?.sessionKeys).toEqual(["agent:main:recent"]);
+    rows.noOrigin.clear();
   });
 
   it("writes the entry into a session that used the computer recently, and not into an old one", () => {

@@ -19,7 +19,7 @@ import type {
 import { resolveProjectDefaultWorkspace } from "../../../projects/setup.js";
 import { linkEntity } from "../../../projects/store.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
-import { originToRecord } from "../../../sessions/message-origin.js";
+import { originToRecord, type TurnOrigin, turnProvenanceStamp } from "../../../sessions/message-origin.js";
 import { scheduledJobsStamp } from "../../../sessions/turn-scheduled-jobs.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../../../workspaces/files.js";
@@ -173,8 +173,24 @@ export type StartJobCoordinator = (params: {
     kind: "inter_session";
     sourceSessionKey: string;
     sourceTool: "job_create";
-  };
+  } & ReturnType<typeof turnProvenanceStamp>;
 }) => Promise<{ runId: string; childSessionKey: string }>;
+
+/**
+ * Pure. What the coordinator's first task carries: the creating turn's origin, the one the job keeps, so an outside
+ * turn's coordinator stays outside and one nothing stamped is outside too (`sessions/message-origin.ts`).
+ */
+export function coordinatorStartProvenance(
+  callerSessionKey: string,
+  creatingTurnOrigin: TurnOrigin,
+): Parameters<StartJobCoordinator>[0]["inputProvenance"] {
+  return {
+    kind: "inter_session",
+    sourceSessionKey: callerSessionKey,
+    sourceTool: "job_create",
+    ...turnProvenanceStamp(creatingTurnOrigin),
+  };
+}
 
 export const MAX_RESUME_ATTEMPTS_CEILING = 10;
 
@@ -841,11 +857,7 @@ export function createJobCreateTool(
           cleanup: "keep",
           expectsCompletionMessage: false,
           suppressCompletionAnnounce: true,
-          inputProvenance: {
-            kind: "inter_session",
-            sourceSessionKey: callerSessionKey!,
-            sourceTool: "job_create",
-          },
+          inputProvenance: coordinatorStartProvenance(callerSessionKey!, creatingTurnOrigin),
         });
         if (coordinatorStart.childSessionKey !== runSessionKey) {
           throw new Error("The coordinator started in an unexpected session.");

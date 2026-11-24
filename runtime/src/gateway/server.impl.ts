@@ -21,6 +21,7 @@ import { deliverSystemSessionInput } from "../agents/session-input/system-delive
 import { sessionWakeIds } from "../agents/session-wakes.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
+import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-devices.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js";
@@ -59,6 +60,7 @@ import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { createConnectionOAuthHttpHandler } from "../connections/http.js";
 import { clearGatewayConnectionRuntime, initializeGatewayConnectionService } from "../connections/runtime.js";
+import { isCronCreatorChannelOwner } from "../cron/creator-owner.js";
 import { recheckEngramModelAdmission, startEngramCoordinator, stopEngramCoordinator } from "../engram/coordinator.js";
 import { engramOperatorBellNotice, formatEngramOperatorFaultNotice } from "../engram/operator-notices.js";
 import { createGatewayEngramRuntimeAdapter } from "../engram/runtime-adapter.js";
@@ -517,6 +519,14 @@ export type GatewayServerOptions = {
 
 export async function startGatewayServer(port = 18789, opts: GatewayServerOptions = {}): Promise<GatewayServer> {
   const ownership = claimGatewayProcessOwnership();
+  // The inside rule's owner check for a channel's direct chat, which needs the channel plugins this process loads.
+  registerChannelChatOwnerCheck((chat) =>
+    isCronCreatorChannelOwner(loadConfig(), {
+      provider: chat.channel,
+      senderId: chat.peerId,
+      ...(chat.accountId ? { accountId: chat.accountId } : {}),
+    }),
+  );
   try {
     const server = await startOwnedGatewayServer(port, opts);
     return {
