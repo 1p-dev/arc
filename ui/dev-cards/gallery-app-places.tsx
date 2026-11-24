@@ -12,7 +12,8 @@
  * chat, default the arc's root). The shooter opens the window at its real address, which it serves this page for.
  *
  * `window.__appPlaces` is for the shooter: where the main pane went (each allowed open), the drafts handed to a chat,
- * the calls on the page's own connection, the views the tab saved, and the theme switch.
+ * the calls on the page's own connection, the views the tab saved, the theme switch and the project switch (the page's
+ * own project picker, which the app's context follows).
  */
 /* eslint-disable react-refresh/only-export-components */
 import { useEffect, useMemo, useState } from "react";
@@ -28,7 +29,7 @@ import AppWindowPage from "../src/pages/AppWindowPage";
 import { AppWindowOpenListener } from "../src/components/apps/AppWindowOpenListener";
 import { appOpenPath, type AppOpenKind } from "../src/components/apps/app-open";
 import { TooltipProvider } from "../src/components/ui/tooltip";
-import { ProjectProvider } from "../src/contexts/ProjectContext";
+import { ProjectProvider, useProject } from "../src/contexts/ProjectContext";
 import type { GatewayClient } from "../src/gateway/client";
 import { GatewayContext } from "../src/gateway/store";
 import type { ResponseFrame } from "../src/gateway/types";
@@ -67,6 +68,7 @@ type GalleryHook = {
   calls: { method: string; params: Record<string, unknown> }[];
   views: PanelTabView[];
   setTheme: ((theme: string) => void) | null;
+  switchProject: ((projectId: string) => void) | null;
   pathFor: (kind: AppOpenKind, ref: string) => string;
   draftOf: (sessionKey: string) => string | null;
 };
@@ -76,6 +78,7 @@ const hook: GalleryHook = {
   calls: [],
   views: [],
   setTheme: null,
+  switchProject: null,
   pathFor: (kind, ref) => appOpenPath({ kind, ref }),
   draftOf: (sessionKey) => readComposerDraft(sessionKey),
 };
@@ -170,6 +173,15 @@ function ThemeHook() {
   return null;
 }
 
+/** Hands the shooter the person's project switch: the page's own picker, which the app's context follows. */
+function ProjectHook() {
+  const { setSelectedProjectId } = useProject();
+  useEffect(() => {
+    hook.switchProject = setSelectedProjectId;
+  }, [setSelectedProjectId]);
+  return null;
+}
+
 /** Notes every place the main pane goes after the first, which is the chat itself. */
 function NavProbe() {
   const location = useLocation();
@@ -260,7 +272,10 @@ function Gallery() {
       <ThemeHook />
       {/* As App.tsx mounts it in its router: what an app's own window asks this window to open. */}
       <AppWindowOpenListener />
-      <ProjectProvider>{routes}</ProjectProvider>
+      <ProjectProvider>
+        <ProjectHook />
+        {routes}
+      </ProjectProvider>
     </>
   );
   return (

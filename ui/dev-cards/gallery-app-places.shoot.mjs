@@ -69,6 +69,8 @@ function sampleArc() {
 function appAnswer(data, method, params) {
   if (method === "arc.tree") return params.limit === 1 ? { ...data.tree, sessions: data.tree.sessions.slice(0, 1) } : data.tree;
   if (method === "arc.waiting") return data.waiting;
+  // The host's own call to say which project the person is in; the runtime answers it ok.
+  if (method === "apps.session.context") return { ok: true, projectId: null };
   if (method === "journal.query") {
     return { ok: true, scope: "tree", project: null, entries: data.entries.slice(0, params.limit || 20), nextCursor: null, next: null, scanned: data.entries.length };
   }
@@ -108,7 +110,7 @@ const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu", 
 
 /** A browser context with the runtime's side wired: the app's files, the window's address and the app's socket. */
 async function openContext(label) {
-  const state = { data: sampleArc(), sockets: new Set(), connects: [], appMethods: [], docLoads: {}, seq: 0 };
+  const state = { data: sampleArc(), sockets: new Set(), connects: [], connectFrames: [], appRequests: [], appMethods: [], docLoads: {}, seq: 0 };
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   context.on("page", (page) => {
     page.on("pageerror", (error) => errors.push(`${label}: pageerror: ${String(error).slice(0, 300)}`));
@@ -178,10 +180,13 @@ async function openContext(label) {
       }
       if (frame?.type !== "req") return;
       if (frame.method === "connect") {
+        state.connectFrames.push(frame);
         state.connects.push(frame.params);
         return send({ type: "res", id: frame.id, ok: true, payload: { type: "hello-ok", protocol: 3, policy: { tickIntervalMs: 0 } } });
       }
       state.appMethods.push(frame.method);
+      // The request frames as the runtime reads them: the project the host stamped, and the app's own params.
+      state.appRequests.push({ method: frame.method, project: frame.project ?? null, params: frame.params ?? {}, keys: Object.keys(frame).sort() });
       const payload = appAnswer(state.data, frame.method, frame.params ?? {});
       send(payload ? { type: "res", id: frame.id, ok: true, payload } : { type: "res", id: frame.id, ok: false, error: { code: "UNKNOWN_METHOD", message: `unknown method ${frame.method}` } });
     });
@@ -505,6 +510,66 @@ for (const theme of ["light", "dark"]) {
     await shot(page, "refuse-flood");
     return `${flood.length} asks, 1 opened (${navs[0]})`;
   });
+  await context.close();
+}
+
+
+// ---- the page context (Frank, 24 Nov 2026) -------------------------------------------------------------------------
+
+{
+  const { context, state } = await openContext("context");
+  const page = await context.newPage();
+  const DEFAULT = "00000000-0000-0000-0000-000000000000";
+  const GARDEN = "project-garden";
+  const contextOf = (frame) => frame.evaluate(() => window.PlayerOne.context());
+  let frame;
+
+  await kase("context at open: the page's project, agent, chat, theme and language reach the app, and every request carries the project", async () => {
+    await goto(page, PANEL_URL("light"));
+    ({ frame } = await appFrame(page, "panel"));
+    const now = await contextOf(frame);
+    check(now && now.projectId === DEFAULT && now.agentId === "main" && now.sessionKey === ROOT, `the app's context is ${JSON.stringify(now)}`);
+    check(now.theme === "light" && typeof now.locale === "string" && now.locale.length > 0 && now.person === null, `theme, locale or person is wrong in ${JSON.stringify(now)}`);
+    check(state.connectFrames.length >= 1 && state.connectFrames.every((f) => !("project" in f)), "the connect request carries a project");
+    check(state.appRequests.length > 0 && state.appRequests.every((r) => r.project === DEFAULT), `a request was not stamped with ${DEFAULT}: ${JSON.stringify(state.appRequests.find((r) => r.project !== DEFAULT))}`);
+    check(state.appRequests.some((r) => r.method === "apps.session.context" && r.project === DEFAULT), "the gateway was not told the project when the app connected");
+    check(state.appRequests.every((r) => JSON.stringify(r.keys) === JSON.stringify(["id", "method", "params", "project", "type"])), "a request frame has a field beyond id, method, params, project and type");
+    return `project ${now.projectId.slice(0, 8)}, agent ${now.agentId}, ${state.appRequests.length} requests stamped`;
+  });
+
+  await kase("a project switch: the app hears it, the gateway is told, and the next request carries the new project", async () => {
+    const from = state.appRequests.length;
+    await page.evaluate((id) => window.__appPlaces.switchProject(id), GARDEN);
+    await frame.waitForFunction((id) => window.PlayerOne.context()?.projectId === id, GARDEN, { timeout: 15_000 });
+    await sleep(800);
+    const after = state.appRequests.slice(from);
+    const told = after.find((r) => r.method === "apps.session.context");
+    check(told && told.project === GARDEN, `the gateway was told ${JSON.stringify(told)}`);
+    check(after.length > 1 && after.every((r) => r.project === GARDEN), `a request after the switch carries ${JSON.stringify(after.find((r) => r.project !== GARDEN))}`);
+    check(after.some((r) => r.method === "arc.tree"), "the app did not read again for the new project");
+    await shot(page, "context-switched");
+    return `${after.length} requests, all ${GARDEN}; the app read the new project's arc`;
+  });
+
+  await kase("the app cannot set the project: a project in its params or on its call changes nothing", async () => {
+    const from = state.appRequests.length;
+    const answers = await frame.evaluate(async () => {
+      const gw = await window.PlayerOne.connect();
+      const own = await gw.request("journal.query", { project: "project-evil", projectId: "project-evil" });
+      const ctx = await gw.request("apps.session.context", { projectId: "project-evil" });
+      const mint = await gw.request("apps.session.mint", { source: "arc", name: "arc-live", projectId: "project-evil" });
+      return { own: own.ok, ctxCode: ctx.error?.code, mintCode: mint.error?.code, still: window.PlayerOne.context().projectId };
+    });
+    const after = state.appRequests.slice(from);
+    const journal = after.find((r) => r.method === "journal.query" && r.params.project === "project-evil");
+    check(journal && journal.project === GARDEN, `the stamp on the app's own project parameter was ${journal?.project}`);
+    check(!after.some((r) => r.method === "apps.session.context" && r.params.projectId === "project-evil"), "the app told the gateway a project");
+    check(!after.some((r) => r.method === "apps.session.mint"), "the app's mint reached the gateway");
+    check(answers.ctxCode === "not_allowed" && answers.mintCode === "not_allowed", `the host answered ${JSON.stringify(answers)}`);
+    check(answers.still === GARDEN, `the context became ${answers.still}`);
+    return "stamp stays on the host's project; apps.session.* answered not_allowed by the host";
+  });
+
   await context.close();
 }
 
