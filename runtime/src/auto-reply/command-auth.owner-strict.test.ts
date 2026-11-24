@@ -5,10 +5,14 @@
  *
  * - a "*" is no owner at all;
  * - an entry with no channel prefix is an owner only when one messaging channel is configured, so a numeric id on one
- *   channel never matches a different person with the same id on another;
+ *   channel never matches a different person with the same id on another. "Configured" is what decides which channel
+ *   plugins load (`listPotentialConfiguredChannelIds`): a block with more than `enabled` in it, or env;
  * - an empty owner list never falls back to the channel's allowFrom, or a channel's own users list, for OWNER
  *   authority. Those still decide who may send and run commands, as before.
  */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveEntryOrigin, turnIsInside } from "../sessions/message-origin.js";
@@ -20,6 +24,9 @@ import { installDiscordRegistryHooks } from "./test-helpers/command-auth-registr
 installDiscordRegistryHooks();
 
 const OWNER_ID = "1000001";
+// Channel blocks the resolver counts as configured: more than `enabled` in them.
+const DISCORD = { token: "d" };
+const WHATSAPP = { dmPolicy: "allowlist" };
 
 function auth(cfg: Record<string, unknown>, ctx: Partial<MsgContext>) {
   return resolveCommandAuthorization({
@@ -43,7 +50,7 @@ describe("a wildcard is nobody's owner list", () => {
   });
 
   it('"*" beside a real entry keeps only the real entry', () => {
-    const cfg = { channels: { discord: {} }, commands: { ownerAllowFrom: ["*", `discord:${OWNER_ID}`] } };
+    const cfg = { channels: { discord: DISCORD }, commands: { ownerAllowFrom: ["*", `discord:${OWNER_ID}`] } };
     expect(auth(cfg, discordSender(OWNER_ID)).senderIsOwner).toBe(true);
     expect(auth(cfg, discordSender("2000002")).senderIsOwner).toBe(false);
   });
@@ -51,17 +58,20 @@ describe("a wildcard is nobody's owner list", () => {
 
 describe("an entry with no channel prefix", () => {
   it("is the owner on the one messaging channel configured", () => {
-    const cfg = { channels: { discord: {} }, commands: { ownerAllowFrom: [OWNER_ID] } };
+    const cfg = { channels: { discord: DISCORD }, commands: { ownerAllowFrom: [OWNER_ID] } };
     expect(auth(cfg, discordSender(OWNER_ID)).senderIsOwner).toBe(true);
   });
 
   it("is nobody's owner when several messaging channels are configured: the same id elsewhere is somebody else", () => {
-    const cfg = { channels: { discord: {}, whatsapp: {} }, commands: { ownerAllowFrom: [OWNER_ID] } };
+    const cfg = { channels: { discord: DISCORD, whatsapp: WHATSAPP }, commands: { ownerAllowFrom: [OWNER_ID] } };
     expect(auth(cfg, discordSender(OWNER_ID)).senderIsOwner).toBe(false);
   });
 
   it("a prefixed entry matches its own channel only, however many are configured", () => {
-    const cfg = { channels: { discord: {}, whatsapp: {} }, commands: { ownerAllowFrom: [`discord:${OWNER_ID}`] } };
+    const cfg = {
+      channels: { discord: DISCORD, whatsapp: WHATSAPP },
+      commands: { ownerAllowFrom: [`discord:${OWNER_ID}`] },
+    };
     expect(auth(cfg, discordSender(OWNER_ID)).senderIsOwner).toBe(true);
     expect(
       auth(cfg, { Provider: "whatsapp", From: `whatsapp:${OWNER_ID}`, SenderId: OWNER_ID, ChatType: "direct" })
@@ -69,9 +79,19 @@ describe("an entry with no channel prefix", () => {
     ).toBe(false);
   });
 
-  it("a channel switched off does not count as configured", () => {
-    const cfg = { channels: { discord: {}, whatsapp: { enabled: false } }, commands: { ownerAllowFrom: [OWNER_ID] } };
-    expect(auth(cfg, discordSender(OWNER_ID)).senderIsOwner).toBe(true);
+  it("a block holding only enabled (a stub, or switched off) does not count: it loads no channel plugin", () => {
+    for (const stub of [{ enabled: true }, { enabled: false }]) {
+      const cfg = { channels: { discord: DISCORD, whatsapp: stub }, commands: { ownerAllowFrom: [OWNER_ID] } };
+      expect(auth(cfg, discordSender(OWNER_ID)).senderIsOwner).toBe(true);
+    }
+  });
+
+  it("a block switched off but still set up counts, which only narrows: the entry names nobody", () => {
+    const cfg = {
+      channels: { discord: DISCORD, whatsapp: { ...WHATSAPP, enabled: false } },
+      commands: { ownerAllowFrom: [OWNER_ID] },
+    };
+    expect(auth(cfg, discordSender(OWNER_ID)).senderIsOwner).toBe(false);
   });
 });
 
@@ -107,13 +127,28 @@ describe("an empty owner list falls back to nothing for owner authority", () => 
 });
 
 describe("the pure readers", () => {
-  // A key no loaded plugin names still counts: more channels only ever narrows an unprefixed entry.
-  it("lists the messaging channels configured and switched on", () => {
-    expect(
-      configuredMessagingChannels({
-        channels: { defaults: {}, modelByChannel: {}, discord: {}, whatsapp: { enabled: false }, telegram: {} },
-      } as unknown as PlayerOneConfig).toSorted(),
-    ).toEqual(["discord", "telegram"]);
+  // The resolver that loads channel plugins: the canon's reserved keys are settings, not channels, and a stub
+  // holding only `enabled` is not a channel either.
+  it("lists the messaging channels the plugin loader counts as configured", () => {
+    const oauthDir = fs.mkdtempSync(path.join(os.tmpdir(), "owner-strict-oauth-"));
+    try {
+      expect(
+        configuredMessagingChannels(
+          {
+            channels: {
+              defaults: { groupPolicy: "allowlist" },
+              modelByChannel: { discord: "m" },
+              discord: DISCORD,
+              whatsapp: { enabled: true },
+              telegram: { botToken: "t" },
+            },
+          } as unknown as PlayerOneConfig,
+          { PLAYER_ONE_OAUTH_DIR: oauthDir },
+        ).toSorted(),
+      ).toEqual(["discord", "telegram"]);
+    } finally {
+      fs.rmSync(oauthDir, { recursive: true, force: true });
+    }
   });
 
   it("keeps an owner entry for its own channel, and an unprefixed one only with one channel configured", () => {

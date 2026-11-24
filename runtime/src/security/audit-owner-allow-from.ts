@@ -7,10 +7,14 @@ import { configuredMessagingChannels, ownerEntryChannel } from "../auto-reply/ow
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SecurityAuditFinding } from "./audit.js";
 
-/** Pure over the config. The findings for the owner list, given the messaging channels that are on. */
+/**
+ * The findings for the owner list, given the messaging channels that are on. Whether an unprefixed entry names
+ * anybody depends on the channels configured in `cfg` and `env` (`configuredMessagingChannels`), as at message time.
+ */
 export function collectOwnerAllowFromFindings(params: {
   cfg: PlayerOneConfig;
   enabledChannels: readonly string[];
+  env?: NodeJS.ProcessEnv;
   channelOf?: (prefix: string) => string | null | undefined;
 }): SecurityAuditFinding[] {
   if (params.enabledChannels.length === 0) {
@@ -39,7 +43,7 @@ export function collectOwnerAllowFromFindings(params: {
     });
   }
   const unprefixed = raw.filter((entry) => entry !== "*" && !ownerEntryChannel(entry, params.channelOf));
-  if (unprefixed.length > 0 && configuredMessagingChannels(params.cfg).length !== 1) {
+  if (unprefixed.length > 0 && configuredMessagingChannels(params.cfg, params.env ?? process.env).length !== 1) {
     findings.push({
       checkId: "commands.ownerAllowFrom.unprefixed",
       severity: "warn",

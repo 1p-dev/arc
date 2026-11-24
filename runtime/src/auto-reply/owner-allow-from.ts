@@ -6,34 +6,26 @@
  * - "*" names nobody;
  * - `<channel>:<id>` names the operator on that channel only;
  * - an entry with no prefix names the operator only when exactly one messaging channel is configured, because the
- *   same id on another channel is somebody else. The security audit warns about such an entry
- *   (`security/audit-owner-allow-from.ts`).
+ *   same id on another channel is somebody else. "Configured" is what `listPotentialConfiguredChannelIds` says, the
+ *   resolver that decides which channel plugins load, env-configured channels included (`configuredMessagingChannels`
+ *   below). The security audit warns about such an entry (`security/audit-owner-allow-from.ts`).
  */
 
+import { listPotentialConfiguredChannelIds } from "../channels/config-presence.js";
 import { normalizeAnyChannelId } from "../channels/registry.js";
 import type { PlayerOneConfig } from "../config/config.js";
 
-/** The keys of `channels` that hold settings, not a channel. */
-const NOT_A_CHANNEL: ReadonlySet<string> = new Set(["defaults", "modelByChannel"]);
-
 /**
- * The messaging channels the config sets up and does not switch off, by their key. A key no loaded plugin names
- * still counts: one more channel only narrows what an unprefixed owner entry may match.
+ * The messaging channels configured, from the resolver that decides which channel plugins load
+ * (`channels/config-presence.ts`, read by `plugins/channel-plugin-ids.ts`), so the count and the channels that run
+ * cannot disagree: a channel set up only by env (`TELEGRAM_BOT_TOKEN`, a `CHANNEL_ENV_PREFIXES` variable, WhatsApp
+ * auth state on disk) counts, and a stub block holding only `enabled` does not. The resolver also counts a block
+ * switched off with `enabled: false`, and a key no loaded plugin names; that is the safe direction, since one more
+ * channel only narrows what an unprefixed owner entry may match.
  */
-export function configuredMessagingChannels(cfg: PlayerOneConfig): string[] {
-  const channels = cfg.channels;
-  if (!channels || typeof channels !== "object") {
-    return [];
-  }
-  return Object.entries(channels as Record<string, unknown>).flatMap(([key, value]) => {
-    if (NOT_A_CHANNEL.has(key) || !value || typeof value !== "object") {
-      return [];
-    }
-    if ((value as { enabled?: unknown }).enabled === false) {
-      return [];
-    }
-    return [normalizeAnyChannelId(key) ?? key.trim().toLowerCase()];
-  });
+export function configuredMessagingChannels(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): string[] {
+  const ids = listPotentialConfiguredChannelIds(cfg, env);
+  return [...new Set(ids.map((id) => normalizeAnyChannelId(id) ?? id.trim().toLowerCase()))];
 }
 
 /** Pure. The entry's channel prefix and the id after it, or undefined for an entry with no channel prefix. */

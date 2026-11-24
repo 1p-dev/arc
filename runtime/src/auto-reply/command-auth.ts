@@ -428,7 +428,8 @@ export function resolveCommandAuthorization(params: {
     allowFrom: resolvedAllowFrom.allowFrom,
   });
   // The operator's ids on this channel: explicit `commands.ownerAllowFrom` entries only, for this channel
-  // (`owner-allow-from.ts`). No wildcard, and no fallback to who may send here (T-inside-rule, item 21).
+  // (`owner-allow-from.ts`). No wildcard, and no fallback to who may send here (T-inside-rule, item 21). The channel
+  // count reads this process's env, as the channel plugins that loaded did.
   const ownerList = Array.from(
     new Set(
       formatAllowFromList({
@@ -438,7 +439,7 @@ export function resolveCommandAuthorization(params: {
         allowFrom: ownerEntriesForChannel({
           raw: cfg.commands?.ownerAllowFrom,
           providerId,
-          configuredChannels: configuredMessagingChannels(cfg),
+          configuredChannels: configuredMessagingChannels(cfg, process.env),
         }),
       }),
     ),
