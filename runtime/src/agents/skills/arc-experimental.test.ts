@@ -28,7 +28,8 @@ import {
 } from "./sync.js";
 import { createSkillsLoadTool } from "./tools/load.js";
 
-const EXPERIMENTAL = "Experimental, pre-release: not for production use yet.";
+const EXPERIMENTAL = "Experimental: arcs are not in production use yet.";
+const READ_BEFORE_AN_ARC = ["arc-router", "arc-setup", "arc-coding", "arc-team-room"];
 const shipped = resolvePlayerOneBundledContentDir("");
 const log = { info: () => {}, warn: () => {} };
 
@@ -168,13 +169,17 @@ describe("Arc is experimental", () => {
     }
   });
 
-  it("still loads each skill by name, saying first that it is experimental", async () => {
+  // The skills a session reads before any arc exists (what an arc is, setup, the coding pack, team rooms) say it is
+  // experimental in their body; the role skills are pinned only inside an arc, and say it in their description.
+  it("still loads each skill by name, the ones read before an arc exists saying that it is experimental", async () => {
     for (const { name } of shippedArcSkills()) {
       expect(existsSync(playerOneConfigHomePath("skill-data", name, "SKILL.md")), name).toBe(true);
       expect(existsSync(playerOneConfigHomePath("skills", name)), name).toBe(false);
       const out = await load(name);
       expect(out, name).toContain(`# Skill: ${name}`);
-      expect(out, name).toContain(`**${EXPERIMENTAL}**`);
+      if (READ_BEFORE_AN_ARC.includes(name)) {
+        expect(out, name).toContain(`**${EXPERIMENTAL}**`);
+      }
       expect(out, name).not.toContain("No skill matched");
     }
   });
