@@ -10,6 +10,9 @@
  *   `session.message` pushes, which the coalescer does not wait for;
  *   the held text frame arrives `lateMs` later;
  *   the turn goes on: a tool call, a second reply, the end.
+ * With `order: "flushed"` the held frame goes out before the pushes instead, the gateway's order since it flushes held
+ * text ahead of `session.message` (#194). A shared chat's message (a hosted `a2a` key) comes in through the
+ * session-input door (`chat.appendMessage`), which the page does not tag as a steer, and drains the same way.
  *
  * `window.__lateFrame` is the control: `turn()` starts the run, and `log` records what was sent and when.
  */
@@ -45,7 +48,7 @@ const text = (value: string) => [{ type: "text", text: value }];
 export function installLateFrameRuntime(
   gateway: GatewayClient,
   sessionKey: string,
-  options: { lateMs: number },
+  options: { lateMs: number; order: "held" | "flushed" },
 ): LateFrameControl {
   const log: LateFrameControl["log"] = [];
   const note = (what: string) => log.push({ at: Math.round(performance.now()), what });
@@ -136,6 +139,15 @@ export function installLateFrameRuntime(
         if (turnRunning) window.setTimeout(() => drain(message, clientMessageId), 0);
         return reply(method, { runId: clientMessageId });
       }
+      case "chat.appendMessage": {
+        const message = String(params.message ?? "");
+        const clientMessageId = String(params.idempotencyKey ?? "input");
+        note(`chat.appendMessage ${message}`);
+        if (turnRunning) window.setTimeout(() => drain(message, clientMessageId), 0);
+        return reply(method, { ok: true, deliveryId: `delivery-${clientMessageId}`, deliveryStatus: "queued" });
+      }
+      case "chat.deliveryStatus":
+        return reply(method, { status: "processed" });
       case "chat.abort":
         return reply(method, { aborted: true, cancelled: true });
       default:
@@ -143,14 +155,23 @@ export function installLateFrameRuntime(
     }
   };
 
-  // Pi drains the message at the reply's end: both durable rows, then the coalescer's held frame.
+  // Pi drains the message at the reply's end: both durable rows, then the coalescer's held frame (or, flushed, the
+  // held frame and then the rows).
   function drain(message: string, clientMessageId: string) {
-    push(row("assistant", "a-reply", nextSeq(), text(LATE_FRAME_REPLY)));
-    push(row("user", "u-steer", nextSeq(), text(message), { clientMessageId }));
-    window.setTimeout(() => {
+    const sendHeld = () => {
       note("held text frame");
       heldFrame?.();
       heldFrame = null;
+    };
+    if (options.order === "flushed") sendHeld();
+    push(row("assistant", "a-reply", nextSeq(), text(LATE_FRAME_REPLY)));
+    push(row("user", "u-steer", nextSeq(), text(message), { clientMessageId }));
+    if (options.order === "flushed") {
+      window.setTimeout(goOn, 4_000);
+      return;
+    }
+    window.setTimeout(() => {
+      sendHeld();
       window.setTimeout(goOn, 4_000);
     }, options.lateMs);
   }

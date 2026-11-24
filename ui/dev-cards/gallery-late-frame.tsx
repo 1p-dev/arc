@@ -3,7 +3,9 @@
  * `AgentRuntimeProvider` around the real `Thread` and composer, over gallery-late-frame-runtime.ts, which sends the
  * events in mai's order. Nothing here ships; `vite` serves it from `ui/` at `/dev-cards/gallery-late-frame.html`, and
  * `e2e/late-frame-duplicate.spec.ts` drives it. Query: `theme=dark`; `lateMs`, how long after the drain's pushes the
- * held text frame arrives (80 by default; the coalescer's window is 150).
+ * held text frame arrives (80 by default; the coalescer's window is 150); `order=flushed`, the held frame goes out
+ * before the pushes (the gateway's order since #194); `hosted=1`, a chat another instance started, whose messages go
+ * through the session-input door untagged as steers.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect } from "react";
@@ -44,9 +46,12 @@ try {
   /* a blocked store: the sidebar starts pinned, which only moves the page */
 }
 
-const SESSION_KEY = "agent:main:chat-2";
+const SESSION_KEY = params.get("hosted") === "1" ? "agent:main:a2a:0123456789abcdef" : "agent:main:chat-2";
 const gateway = createShellGateway();
-installLateFrameRuntime(gateway, SESSION_KEY, { lateMs: number("lateMs", 80) });
+installLateFrameRuntime(gateway, SESSION_KEY, {
+  lateMs: number("lateMs", 80),
+  order: params.get("order") === "flushed" ? "flushed" : "held",
+});
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 function Shell() {

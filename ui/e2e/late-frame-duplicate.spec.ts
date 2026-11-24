@@ -11,6 +11,10 @@
  *
  *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:3431 PLAYWRIGHT_NO_WEB_SERVER=1 npx playwright test --project=chromium late-frame-duplicate.spec.ts
  *
+ * It runs three ways: that order with a steer; the gateway's order since #194, which flushes the held frame before the
+ * pushes; and that order in a chat another instance started, whose message the page sends through the session-input
+ * door untagged as a steer.
+ *
  * With LATE_FRAME_SHOTS set to a folder, a shot is taken while the copy would show and one after the turn ends.
  */
 import path from "node:path";
@@ -23,11 +27,16 @@ const SECOND = "Platform's stop is lifted for passing messages";
 
 const copies = (page: Page) =>
   page.evaluate((snippet) => document.body.innerText.split(snippet).length - 1, REPLY);
+const CASES = [
+  { name: "held", query: "" },
+  { name: "flushed", query: "?order=flushed" },
+  { name: "flushed-untagged", query: "?order=flushed&hosted=1" },
+];
 const shoot = async (page: Page, name: string) => {
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.jpg`), type: "jpeg", quality: 55 });
 };
 
-test("a reply shows once when a mid-turn message lands just after its text (T-50c00f0f7f3d)", async ({ page }) => {
+for (const { name, query } of CASES) test(`a reply shows once when a mid-turn message lands just after its text, ${name} (T-50c00f0f7f3d)`, async ({ page }) => {
   // Every page error and console error, less a 500 on a route the dev server forwards to a runtime that is not there
   // (here the generated avatar, /__avatars__/generated/…): the repo's one filter for a page with no runtime behind it.
   const errors = collectAppErrors(page);
@@ -37,7 +46,7 @@ test("a reply shows once when a mid-turn message lands just after its text (T-50
     if (response.status() >= 400) failed.push(`${response.status()} ${new URL(response.url()).pathname}`);
   });
 
-  await page.goto("/dev-cards/gallery-late-frame.html");
+  await page.goto(`/dev-cards/gallery-late-frame.html${query}`);
   const composer = page.getByPlaceholder("Write to Mai...");
   await expect(composer).toBeVisible();
 
@@ -50,17 +59,17 @@ test("a reply shows once when a mid-turn message lands just after its text (T-50
   const seen: number[] = [];
   for (let i = 0; i < 20; i += 1) {
     seen.push(await copies(page));
-    if (i === 4) await shoot(page, "during");
+    if (i === 4) await shoot(page, `${name}-during`);
     await page.waitForTimeout(100);
   }
   await expect(page.getByText(SECOND).first()).toBeVisible({ timeout: 10_000 });
   seen.push(await copies(page));
-  await shoot(page, "after");
+  await shoot(page, `${name}-after`);
 
   const log = await page.evaluate(
     () => (window as unknown as { __lateFrame: { log: unknown[] } }).__lateFrame.log,
   );
-  console.log(`copies seen: ${JSON.stringify(seen)}`);
+  console.log(`${name} copies seen: ${JSON.stringify(seen)}`);
   console.log(`runtime log: ${JSON.stringify(log)}`);
   console.log(`errors: ${errors.length} ${JSON.stringify([...new Set(errors)])}`);
   console.log(`failed requests: ${JSON.stringify([...new Set(failed)])}`);
