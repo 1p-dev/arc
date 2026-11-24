@@ -83,7 +83,7 @@ export function formatWindowLines(window: ClosedWindow): string[] {
   }
   const methods = window.ws.methods
     .filter((m) => m.handlerMs.count > 0)
-    .sort((a, b) => b.handlerMs.count - a.handlerMs.count || b.handlerMs.max - a.handlerMs.max)
+    .toSorted((a, b) => b.handlerMs.count - a.handlerMs.count || b.handlerMs.max - a.handlerMs.max)
     .slice(0, REPORTED_WS_METHODS);
   for (const m of methods) {
     lines.push(

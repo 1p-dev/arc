@@ -794,7 +794,7 @@ export function snapshotCommandLanes(limit = 20, nowMs = Date.now()): CommandLan
     }
     const holders = [...state.running.values()]
       .map((r) => ({ source: r.source ?? "-", heldMs: nowMs - r.startedAt }))
-      .sort((a, b) => b.heldMs - a.heldMs);
+      .toSorted((a, b) => b.heldMs - a.heldMs);
     const waiters = state.queue.slice(0, 5).map((e) => ({ source: e.source ?? "-", waitedMs: nowMs - e.enqueuedAt }));
     busy.push({
       lane: state.lane,
@@ -808,7 +808,7 @@ export function snapshotCommandLanes(limit = 20, nowMs = Date.now()): CommandLan
   }
   // Deepest first to choose which to keep, then by name so a reader's rows stay put.
   return busy
-    .sort((a, b) => b.queued - a.queued || b.oldestWaitMs - a.oldestWaitMs)
+    .toSorted((a, b) => b.queued - a.queued || b.oldestWaitMs - a.oldestWaitMs)
     .slice(0, limit)
-    .sort((a, b) => a.lane.localeCompare(b.lane));
+    .toSorted((a, b) => a.lane.localeCompare(b.lane));
 }

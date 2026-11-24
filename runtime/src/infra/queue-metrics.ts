@@ -176,7 +176,7 @@ function windowOf(name: string, s: QueueSeries): QueueWindow {
 /** The current window of every queue, in name order (stable for a reader). */
 export function readQueueWindows(): QueueWindow[] {
   refreshProvidedDepths();
-  return [...state.series].map(([name, s]) => windowOf(name, s)).sort((a, b) => a.name.localeCompare(b.name));
+  return [...state.series].map(([name, s]) => windowOf(name, s)).toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The queue holding the most items right now, for the event-loop line. */

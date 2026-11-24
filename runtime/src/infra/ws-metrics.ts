@@ -210,7 +210,7 @@ export function readWsWindows(): WsWindows {
       sendMs: s.send.summary(),
       flushMs: s.flush.summary(),
     }))
-    .sort((a, b) => a.method.localeCompare(b.method));
+    .toSorted((a, b) => a.method.localeCompare(b.method));
   const events = [...state.events]
     .map(([event, s]) => ({
       event,
@@ -219,9 +219,9 @@ export function readWsWindows(): WsWindows {
       recipients: s.recipients.summary(),
       costMs: s.cost.summary(),
     }))
-    .sort((a, b) => a.event.localeCompare(b.event));
+    .toSorted((a, b) => a.event.localeCompare(b.event));
   const connections = [...state.connections]
-    .sort((a, b) => b.bufferedHigh - a.bufferedHigh || b.bytesOut - a.bytesOut)
+    .toSorted((a, b) => b.bufferedHigh - a.bufferedHigh || b.bytesOut - a.bytesOut)
     .slice(0, 10)
     .map(({ connId, client, msgsOut, bytesOut, bufferedHigh }) => ({
       connId,
