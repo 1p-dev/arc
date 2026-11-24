@@ -982,7 +982,7 @@ describe("arc skill routes", () => {
       pins(
         "skill-data/arc-manager",
         rule,
-        "- [ ] Your directive re-read before you act, what you are doing held against it, and the habits of the last stretch dropped",
+        "- [ ] Your directive re-read before you act, what you are doing held against it, and the habits of the last stretch dropped (if no longer relevant, otherwise you start to drift)",
       );
       const text = read("skill-data/arc-manager");
       expect(text.indexOf(rule)).toBeLessThan(text.indexOf("## The work of every day"));
