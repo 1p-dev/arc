@@ -46,10 +46,10 @@ import { saveRoute, spaceDescription, writeScopeLabel } from "../../memory-save/
 import type { RouteFacts, RouteMemory, SaveLocation, SaveRoute } from "../../memory-save/types.js";
 import { memorySpaceCard, type MemorySpaceCard } from "../../memory-space-registry/card.js";
 import { descriptionBesideSteps, isProviderDescription } from "../../memory-space-registry/describe.js";
+import { quotedInput } from "../../memory-space-registry/refusal.js";
 import { listInstanceMemorySpaces, listMemorySpaces } from "../../memory-space-registry/registry.js";
 import { isRepositorySaveSystem, REPOSITORY_MEMORY_NOTE } from "../../memory-space-registry/repository-save.js";
 import { resolveMemorySpaceRef } from "../../memory-space-registry/resolve-ref.js";
-import { quotedInput } from "../../memory-space-registry/refusal.js";
 import { spaceLabel, titleBeside } from "../../memory-space-registry/space-label.js";
 import { memorySpaceSources } from "../../memory-space-registry/space-sources.js";
 import {
