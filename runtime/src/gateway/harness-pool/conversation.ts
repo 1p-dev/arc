@@ -19,8 +19,11 @@ export type HarnessRequestView = {
   body: unknown;
 };
 
-/** A uuid or a ulid fits with room to spare; anything longer, or with other characters, is not an id. */
-const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+/**
+ * A uuid or a ulid fits with room to spare, and so do the prefixed ids harnesses send (Kimi Code's `session_<uuid>`,
+ * OpenCode's `ses_…`); anything longer, or with other characters, is not an id.
+ */
+const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 
 function asId(value: unknown): string | undefined {
   if (typeof value !== "string") {
@@ -34,7 +37,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function fromBodyJson(body: unknown, field: readonly string[], key: string): string | undefined {
+function bodyField(body: unknown, field: readonly string[]): unknown {
   let value: unknown = body;
   for (const step of field) {
     if (!isRecord(value)) {
@@ -42,6 +45,11 @@ function fromBodyJson(body: unknown, field: readonly string[], key: string): str
     }
     value = value[step];
   }
+  return value;
+}
+
+function fromBodyJson(body: unknown, field: readonly string[], key: string): string | undefined {
+  const value = bodyField(body, field);
   if (typeof value !== "string") {
     return undefined;
   }
@@ -58,6 +66,9 @@ function fromSource(source: HarnessSessionIdSource, request: HarnessRequestView)
   if (source.from === "header") {
     // A header sent twice is two values, and neither is the one: no id.
     return asId(request.headers[source.name.toLowerCase()]);
+  }
+  if (source.from === "body") {
+    return asId(bodyField(request.body, source.field));
   }
   return fromBodyJson(request.body, source.field, source.key);
 }

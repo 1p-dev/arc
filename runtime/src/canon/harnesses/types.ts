@@ -36,11 +36,13 @@ export type HarnessEndpointWire = "anthropic-messages" | "responses" | "chat-com
  * Where a harness's request to Arc's endpoint names its own conversation, so the endpoint holds the session's key plus
  * that id to one account (account placement part 5, `gateway/harness-pool/conversation.ts`). Each is tried in turn and
  * the first that yields an id wins:
+ * - `body`: a body field, by its path, that holds the id as a string (Kimi Code's `prompt_cache_key`);
  * - `body-json`: a body field, by its path, that holds a JSON object as a string, and the key in it (Claude Code's
  *   `metadata.user_id`, `{"device_id", "account_uuid", "session_id"}`);
- * - `header`: a request header.
+ * - `header`: a request header (OpenCode's `x-session-id`).
  */
 export type HarnessSessionIdSource =
+  | { from: "body"; field: readonly string[] }
   | { from: "body-json"; field: readonly string[]; key: string }
   | { from: "header"; name: string };
 
