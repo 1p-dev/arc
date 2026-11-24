@@ -110,6 +110,25 @@ function start(search: string, gw = fakeGateway()) {
   return gw;
 }
 
+type PageContext = { projectId: string; sessionKey: string | null };
+
+/** The app run against an SDK that also has the page context (`PlayerOne.context()` and `onContextChange`). */
+function startWithContext(search: string, context: PageContext, gw = fakeGateway()) {
+  const listeners: Array<(context: PageContext) => void> = [];
+  window.history.replaceState(null, "", `/${search}`);
+  document.body.innerHTML = new DOMParser().parseFromString(arcLiveFile("index.html"), "text/html").body.innerHTML;
+  (window as unknown as { PlayerOne: unknown }).PlayerOne = {
+    connect: () => Promise.resolve(gw),
+    context: () => context,
+    onContextChange: (fn: (context: PageContext) => void) => {
+      listeners.push(fn);
+      return () => {};
+    },
+  };
+  runArcLiveScripts();
+  return { gw, change: (next: PageContext) => listeners.forEach((fn) => fn(next)) };
+}
+
 /** Lets the app's promise chains run out: it waits on nothing but the fake gateway's answers. */
 async function settle() {
   for (let i = 0; i < 100; i += 1) await Promise.resolve();
@@ -360,3 +379,64 @@ function clock(ms: number) {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
+
+describe("the live arc app in the page's context", () => {
+  const arcsRead = (gw: ReturnType<typeof fakeGateway>) =>
+    gw.request.mock.calls.filter(([method, params]) => method === "arc.tree" && params.limit !== 1).map(([, params]) => params.sessionKey);
+
+  it("shows the arc of the page's chat when its own address names none", async () => {
+    const { gw } = startWithContext("", { projectId: "proj-a", sessionKey: WORKER });
+    await settle();
+    expect(arcsRead(gw)).toEqual([WORKER]);
+  });
+
+  it("keeps the arc its address names before the page's chat", async () => {
+    const { gw } = startWithContext(`?chat=${encodeURIComponent("agent:main:other")}`, { projectId: "proj-a", sessionKey: WORKER });
+    await settle();
+    expect(arcsRead(gw)).toEqual(["agent:main:other"]);
+  });
+
+  it("still opens on the arc that wrote last when the page has no chat either", async () => {
+    const { gw } = startWithContext("", { projectId: "proj-a", sessionKey: null });
+    await settle();
+    expect(arcsRead(gw)).toEqual([LEAD]);
+  });
+
+  it("reads the new project's arc when the person switches project, and lets the old one go", async () => {
+    const { gw, change } = startWithContext(`?chat=${encodeURIComponent(LEAD)}`, { projectId: "proj-a", sessionKey: LEAD });
+    await settle();
+    expect(arcsRead(gw)).toEqual([LEAD]);
+    change({ projectId: "proj-b", sessionKey: "agent:main:other" });
+    await settle();
+    expect(arcsRead(gw)).toEqual([LEAD, "agent:main:other"]);
+    expect(text("#stage")).toContain("Other arc");
+  });
+
+  it("reads nothing again for a change of context that is not a project switch", async () => {
+    const { gw, change } = startWithContext("", { projectId: "proj-a", sessionKey: WORKER });
+    await settle();
+    change({ projectId: "proj-a", sessionKey: "agent:main:other" });
+    await settle();
+    expect(arcsRead(gw)).toEqual([WORKER]);
+  });
+
+  it("is not shown the old project's answer when a read was still on its way at the switch", async () => {
+    const gw = fakeGateway();
+    const original = gw.request.getMockImplementation();
+    let release: (() => void) | null = null;
+    gw.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === "arc.tree" && params.sessionKey === LEAD && params.limit !== 1 && !release) {
+        await new Promise<void>((resolve) => (release = resolve));
+      }
+      return original!(method, params);
+    });
+    const { change } = startWithContext(`?chat=${encodeURIComponent(LEAD)}`, { projectId: "proj-a", sessionKey: LEAD }, gw);
+    await settle();
+    change({ projectId: "proj-b", sessionKey: "agent:main:other" });
+    await settle();
+    (release as null | (() => void))?.();
+    await settle();
+    expect(text("#stage")).toContain("Other arc");
+    expect(text("#stage")).not.toContain("Lead chat");
+  });
+});
