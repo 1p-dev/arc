@@ -20,6 +20,9 @@
  * answer of its own, the endpoint as it was. A harness's key is held to its harness's list whatever goes wrong: a list
  * that cannot be read is its family's plan accounts alone, and a pool that cannot be opened at all offers no account,
  * since a key that bills reaches a harness only with the operator's yes.
+ *
+ * Past 300 lines on purpose (code-shape): what the pin reads lives in its siblings (`conversation.ts`, `place.ts`,
+ * `session-pin.ts`, `sticky.ts`), and what is left is one request's state that every callback below shares.
  */
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
