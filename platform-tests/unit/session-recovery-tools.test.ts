@@ -123,7 +123,7 @@ const listedRow = (key: string, extra: Record<string, unknown> = {}) => ({
 const INSIDE = { agentId: "main", sessionKey: "agent:main:main" };
 
 describe("oc_sessions_repoint", () => {
-  const tool = createSessionsRepointTool();
+  const tool = createSessionsRepointTool(INSIDE);
 
   it("validates both arguments before touching the gateway", async () => {
     expect(await tool.execute("1", {})).toEqual({
@@ -190,7 +190,7 @@ describe("oc_sessions_reload and oc_sessions_cache_status", () => {
 });
 
 describe("oc_sessions_adopt", () => {
-  const tool = createSessionsAdoptTool();
+  const tool = createSessionsAdoptTool(INSIDE);
 
   it("validates both arguments", async () => {
     expect(await tool.execute("1", { sessionId: "s" })).toMatchObject({ error: "missing_argument", message: expect.stringContaining("`key`") });

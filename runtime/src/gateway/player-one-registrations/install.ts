@@ -537,14 +537,14 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // or a plugin RPC namespace replaces them. See runtime
   // src/agents/tools/sessions/session-recovery.ts for full context.
   tools.registerTool(() => createFlushModelCachesTool());
-  tools.registerTool(() => createSessionsRepointTool());
+  tools.registerTool((ctx) => createSessionsRepointTool(ctx ?? {}));
   tools.registerTool(() => createSessionsReloadTool());
   tools.registerTool(() => createSessionsCacheStatusTool());
-  // The four that trash, restore or delete chats are owner-only and judge the turn at call, as `trash` does
+  // The six that trash, restore, delete or rewire chats are owner-only and judge the turn at call, as `trash` does
   // (`trash-turn-gate.ts`), so they are built with the turn's context.
   tools.registerTool((ctx) => createSessionsDeleteTool(ctx ?? {}));
   tools.registerTool((ctx) => createSessionsRestoreFromTrashTool(ctx ?? {}));
-  tools.registerTool(() => createSessionsAdoptTool());
+  tools.registerTool((ctx) => createSessionsAdoptTool(ctx ?? {}));
   tools.registerTool((ctx) => createSessionsBatchTool(ctx ?? {}));
   tools.registerTool((ctx) => createSessionsRecoverAllTool(ctx ?? {}));
   tools.registerTool(() => createSessionsRestoreFromArchiveTool());

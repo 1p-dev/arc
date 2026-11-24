@@ -212,9 +212,11 @@ async function adoptSession(
 // oc_sessions_repoint -- TEMPORARY-#74-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 
-export function createSessionsRepointTool() {
+/** Owner-only, and refused at call to any turn but an inside one (`trash-turn-gate.ts`), as the `trash` tool is. */
+export function createSessionsRepointTool(ctx: TrashTurnContext) {
   return {
     name: "oc_sessions_repoint",
+    ownerOnly: true,
     label: "Repoint Session",
     description:
       "Atomically repoint a chat session at a different (or the same) transcript file. Drops the redundant `sessionFile` field if set, clears the in-process binding cache, and broadcasts `sessions.changed` so the UI re-renders. Use to clean up legacy `sessionFile` drift (same sessionId is intentional and idempotent), or to restore a session after manually renaming an archive into place. The gateway refuses if the target JSONL is not on disk; pass `skipExistenceCheck: true` only when the rename literally just happened and the file system may race.",
@@ -239,6 +241,10 @@ export function createSessionsRepointTool() {
       required: ["key", "sessionId"],
     },
     async execute(_id: string, params: Record<string, unknown>) {
+      const refused = trashTurnRefusal(ctx);
+      if (refused) {
+        return refused;
+      }
       const key = typeof params.key === "string" ? params.key.trim() : "";
       const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
       const skipExistenceCheck = params.skipExistenceCheck === true;
@@ -675,9 +681,11 @@ export function createSessionsRecoverAllTool(ctx: TrashTurnContext) {
 // oc_sessions_adopt -- TEMPORARY-#74-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 
-export function createSessionsAdoptTool() {
+/** Owner-only, and refused at call to any turn but an inside one (`trash-turn-gate.ts`), as the `trash` tool is. */
+export function createSessionsAdoptTool(ctx: TrashTurnContext) {
   return {
     name: "oc_sessions_adopt",
+    ownerOnly: true,
     label: "Adopt Session (orphan recovery)",
     description:
       "Create or restore the session store entry for a sessionKey that has no live entry but has a usable JSONL on disk. Use this for the 'broken chat URL' case where a previous bad bulk edit clobbered the session store entry but the transcript file is still there. Also undeletes the entry if it had a stale deletedAt marker. The tool atomically: creates the entry (or clears deletedAt), drops any stale sessionFile, clears the in-process binding cache, and broadcasts sessions.changed so the UI re-renders. Refuses if the target JSONL is not on disk (pass skipExistenceCheck: true only when you've just renamed an archive into place).",
@@ -702,6 +710,10 @@ export function createSessionsAdoptTool() {
       required: ["key", "sessionId"],
     },
     async execute(_id: string, params: Record<string, unknown>) {
+      const refused = trashTurnRefusal(ctx);
+      if (refused) {
+        return refused;
+      }
       const key = typeof params.key === "string" ? params.key.trim() : "";
       const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
       const skipExistenceCheck = params.skipExistenceCheck === true;
