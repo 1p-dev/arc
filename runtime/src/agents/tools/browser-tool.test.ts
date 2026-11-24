@@ -20,13 +20,15 @@ const browserClientMocks = vi.hoisted(() => ({
   browserFocusTab: vi.fn(async (..._args: unknown[]) => ({})),
   browserOpenTab: vi.fn(async (..._args: unknown[]) => ({})),
   browserProfiles: vi.fn(async (..._args: unknown[]): Promise<Array<Record<string, unknown>>> => []),
-  browserSnapshot: vi.fn(async (..._args: unknown[]): Promise<Record<string, unknown>> => ({
-    ok: true,
-    format: "ai",
-    targetId: "t1",
-    url: "https://example.com",
-    snapshot: "ok",
-  })),
+  browserSnapshot: vi.fn(
+    async (..._args: unknown[]): Promise<Record<string, unknown>> => ({
+      ok: true,
+      format: "ai",
+      targetId: "t1",
+      url: "https://example.com",
+      snapshot: "ok",
+    }),
+  ),
   browserStart: vi.fn(async (..._args: unknown[]) => ({})),
   browserStatus: vi.fn(async (..._args: unknown[]) => ({
     ok: true,
