@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
 import type { AcpRuntime, AcpRuntimeEnsureInput, AcpRuntimeHandle, AcpRuntimeTurnInput } from "../runtime/types.js";
+import { HAND_OVER_RESENT_LEAD } from "./manager.hand-over-meta.js";
 
 /**
  * A harness session opens at its first turn (`harness-client/live-session.ts`), so its ACP session id exists only from
@@ -111,7 +112,7 @@ function createRuntime() {
   };
   /** Resolves once the next turn has opened its session and is about to prompt it. */
   const nextOpened = () => new Promise<void>((resolve) => opened.push(resolve));
-  return { runtime, plans, ensureSession, nextOpened };
+  return { runtime, plans, ensureSession, runTurn, nextOpened };
 }
 
 function useRuntime() {
@@ -154,6 +155,11 @@ describe("a harness session's id is stored as its session opens", () => {
     await turn(after, "resume your interrupted task");
 
     expect(runtime.ensureSession.mock.calls.at(-1)?.[0].resumeSessionId).toBe("conv-1");
+    // Its first-prompt brief, which the cut turn already carried, is sent again said to be the same one.
+    const [cut, resumed] = runtime.runTurn.mock.calls.map(([input]) => input.text);
+    expect(cut?.startsWith(HAND_OVER_RESENT_LEAD)).toBe(false);
+    expect(resumed?.startsWith(`${HAND_OVER_RESENT_LEAD}\n\n`)).toBe(true);
+    expect(resumed?.slice(HAND_OVER_RESENT_LEAD.length + 2)).toContain("resume your interrupted task");
   });
 
   it("stores the new id when a later turn's session opened on another one", async () => {

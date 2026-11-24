@@ -60,6 +60,7 @@ import {
 } from "./identity-reconcile-policy.js";
 import {
   carryHandOver,
+  HAND_OVER_RESENT_LEAD,
   handOverLead,
   handOverOnOpen,
   type HarnessSessionStart,
@@ -1342,7 +1343,9 @@ export class AcpSessionManager {
                 resent: resumedSession && !meta.handOverHash,
               })}\n\n${task}`
             : carriesOperatorPrompt
-              ? prependHostRules(
+              ? // A resumed session whose first turn was cut holds this brief already: it is said to be the same one.
+                (resumedSession ? `${HAND_OVER_RESENT_LEAD}\n\n` : "") +
+                prependHostRules(
                   withHarnessFirstPromptBrief(task, {
                     managerName: this.harnessManagerNameOf(input.cfg, sessionKey),
                     connected: connectedToPlayerOneMcp,
