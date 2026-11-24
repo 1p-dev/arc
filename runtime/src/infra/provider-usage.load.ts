@@ -354,9 +354,9 @@ export function invalidateProviderUsageSummaryCache(target?: ProviderUsageInvali
   providerUsageOrchestrator.invalidate(target);
 }
 
-/** The latest held snapshot of every account read so far, starting no read (`ProviderUsageOrchestrator.peek`). */
+/** The latest held snapshot of every account read so far, starting no read (`ProviderUsageOrchestrator.peekSnapshots`). */
 export function peekProviderUsageSnapshots(now = Date.now()): ProviderUsageSnapshot[] {
-  return providerUsageOrchestrator.peek(now);
+  return providerUsageOrchestrator.peekSnapshots(now);
 }
 
 /** Test isolation only. Production invalidation deliberately retains request deadlines. */
