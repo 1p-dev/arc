@@ -47,6 +47,7 @@ import {
   listLinksForProject,
   listPinnedProjectIds,
   listProjects,
+  listProjectIdsLinkingEntityId,
   listProjectsForEntity,
   listUnmanageableResources,
   projectMembershipSet,
@@ -259,6 +260,17 @@ describe("1p.db Projects store", () => {
     expect(bulkMembership("agent")["agent-1"]).toEqual([one.id]);
     setEntityProjects("agent", "agent-1", []);
     expect(bulkMembership("agent")["agent-1"]).toEqual([DEFAULT_PROJECT_ID]);
+  });
+
+  it("names the projects that link an id of any entity type, and none for an id nothing links", () => {
+    const left = createProject({ name: "Left" });
+    const right = createProject({ name: "Right" });
+    linkEntity("job", "job-by-id", [left.id]);
+    linkEntity("team", "team-by-id", [left.id, right.id]);
+    expect(listProjectIdsLinkingEntityId("job-by-id")).toEqual([left.id]);
+    expect(listProjectIdsLinkingEntityId("team-by-id").toSorted()).toEqual([left.id, right.id].toSorted());
+    expect(listProjectIdsLinkingEntityId("nothing-links-this")).toEqual([]);
+    expect(() => listProjectIdsLinkingEntityId("  ")).toThrow("project_entity_id_required");
   });
 
   it("validates all replacement targets before changing membership", () => {

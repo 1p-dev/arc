@@ -74,7 +74,7 @@ describe("a method on no list that names a chat under a name no table knows", ()
     allowed("cron.add", { target: A_KEY, every: "1h" });
     refused("cron.add", { target: B_KEY });
     refused("cron.add", { schedule: { deliver: { chat: B_KEY } } });
-    refused("cron.add", { rules: [{ when: "x" }, { then: [{ to: B_KEY }] }] });
+    refused("cron.add", { rules: [{ when: "x" }, { after: [{ to: B_KEY }] }] });
     // Its own beside another's: the other decides.
     refused("cron.add", { first: A_KEY, second: B_KEY });
     // A key in another spelling is read as the store reads it.

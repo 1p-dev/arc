@@ -81,7 +81,7 @@ describe("an Arc app's own connection", () => {
       // A method that names nothing the fence can place in the app's project is refused, health included.
       const unplaced = await rpcReq(ws, "health");
       expect(unplaced.ok).toBe(false);
-      expect(unplaced.error?.details).toMatchObject({ code: "app_outside_project" });
+      expect(unplaced.error?.message).toContain("an app reaches its own project only");
       // The frame asked for admin, approvals and pairing; the credential holds none of them.
       const admin = await rpcReq(ws, "config.patch", { raw: "{}" });
       expect(admin.ok).toBe(false);
