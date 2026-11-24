@@ -12,6 +12,7 @@ import {
   closeWsConnectionStats,
   countWsFrameOut,
   FLUSH_SAMPLE_EVERY,
+  logSafeRequestId,
   MAX_SLOW_CALL_LINES_PER_WINDOW,
   MAX_WS_METHOD_SERIES,
   MAX_WS_TRACKED_CONNECTIONS,
@@ -102,6 +103,16 @@ function fakeClient(i: number, bufferedAmount = 0) {
   } as GatewayWsClient;
   return { client, socket };
 }
+
+describe("logSafeRequestId", () => {
+  it("keeps a plain id and replaces anything that could break or forge a log line", () => {
+    expect(logSafeRequestId("req-42")).toBe("req-42");
+    expect(logSafeRequestId("a\n[gateway] forged line")).toBe("a?[gateway]?forged?line");
+    expect(logSafeRequestId("tab\tand\u0007bell")).toBe("tab?and?bell");
+    expect(logSafeRequestId("x".repeat(100))).toHaveLength(64);
+    expect(logSafeRequestId(7)).toBe("7");
+  });
+});
 
 describe("slow calls", () => {
   it("gives a slow call its own line within a per-window budget, and counts the rest", () => {

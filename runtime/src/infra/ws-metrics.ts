@@ -155,6 +155,17 @@ export function shouldLogSlowWsCall(handlerMs: number): boolean {
   return true;
 }
 
+/**
+ * A client's request id as it may appear in a log line: printable ASCII with no
+ * spaces, at most 64 characters. The id is the client's own text, and a newline
+ * in it would let the client forge a log line.
+ */
+export function logSafeRequestId(id: unknown): string {
+  return String(id)
+    .slice(0, 64)
+    .replace(/[^\x21-\x7e]/g, "?");
+}
+
 export function recordWsSend(method: string, sendMs: number): void {
   methodSeries(method).send.add(sendMs);
 }

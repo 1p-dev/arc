@@ -125,14 +125,17 @@ export function maybeRollQueueReport(nowMs: number, log: { info: (line: string) 
   if (nowMs - state.windowStartedAtMs < QUEUE_REPORT_WINDOW_MS) {
     return null;
   }
+  // Advance first: if anything below throws, the next tick does not retry the
+  // same failing roll, and the following window starts clean.
+  const startedAtMs = state.windowStartedAtMs;
+  state.windowStartedAtMs = nowMs;
   const closed: ClosedWindow = {
-    startedAtMs: state.windowStartedAtMs,
+    startedAtMs,
     endedAtMs: nowMs,
     queues: rollQueueWindows(),
     ws: rollWsWindows(),
     lanes: snapshotCommandLanes(20, nowMs),
   };
-  state.windowStartedAtMs = nowMs;
   state.last = closed;
   for (const line of formatWindowLines(closed)) {
     log.info(`[queues] lvl=info ${line}`);

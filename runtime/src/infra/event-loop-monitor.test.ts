@@ -155,6 +155,36 @@ describe("startEventLoopMonitor", () => {
     queueMetricsTesting.reset();
   });
 
+  it("fails open when the queue metrics throw: the tick carries on and warns once", () => {
+    queueMetricsTesting.reset();
+    queueReportTesting.reset(clock);
+    queueEnqueued("lane:main", 2);
+    // A logger that throws on every minute line stands in for any bug in the
+    // report: before the guard, this was an uncaughtException in a timer.
+    const throwingLog = {
+      warn: vi.fn(),
+      info: vi.fn(() => {
+        throw new Error("log sink closed");
+      }),
+    };
+    startEventLoopMonitor(throwingLog);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.();
+    clock += 60_000;
+    expect(() => ticks[0]?.()).not.toThrow();
+    clock += 60_000;
+    expect(() => ticks[0]?.()).not.toThrow();
+
+    const failures = throwingLog.warn.mock.calls.filter((c) => String(c[0]).includes("evt=queue-metrics-failed"));
+    expect(failures).toHaveLength(1);
+    expect(String(failures[0]?.[0])).toContain("log sink closed");
+    // The block lines themselves still come out, deepest queue included.
+    const blocks = throwingLog.warn.mock.calls.filter((c) => String(c[0]).startsWith("[event-loop] blocked"));
+    expect(blocks).toHaveLength(2);
+    expect(String(blocks[1]?.[0])).toContain("deepest queue: lane:main (2 waiting)");
+    queueMetricsTesting.reset();
+  });
+
   it("names the busiest lane of the window it blocked in", async () => {
     // The 0.3.196 tenant's `[event-loop] blocked for 11023ms` named nothing, and
     // that is what cost three releases: every other timing in the log is wall
