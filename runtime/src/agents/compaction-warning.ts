@@ -145,6 +145,8 @@ export function buildCompactionWarningText(params: {
   return `[Pre-compaction notice]
 Automatic context compaction is near: your ${describeContextFill(params.projectedTokens, params.boundaries)}, and about ${formatTokens(params.remainingTokens)} remain before the platform compacts it. It cannot be deferred or cancelled.
 
+Compaction is coming, so this is a good moment for quick housekeeping: save what you've learnt, trim your notes and lists, and drop the pins, skills and tools you no longer need.
+
 If work is active, continue it and leave it in a state that can be resumed from a checkpoint before the trigger is reached. If no work is active, do not start or repeat work solely because of this notice.
 
 Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.`;
