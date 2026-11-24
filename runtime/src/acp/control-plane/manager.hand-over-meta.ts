@@ -5,6 +5,7 @@
 
 import { createHash } from "node:crypto";
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
+import { buildHarnessSystemNoticeMarker } from "../harness-system-notice.js";
 import type { AcpRuntimeEnsureInput } from "../runtime/types.js";
 
 export type HarnessSessionStart = {
@@ -59,11 +60,18 @@ export function handOverOnOpen(params: {
   return params.delivered ? { handOverHash: handOver.hash } : { handOverPending: true };
 }
 
-/** What a turn that carries a pending hand-over leads with: the whole of it, said to replace the earlier one on a resume. */
-export function handOverLead(params: { text: string; replacesEarlier: boolean }): string {
-  return params.replacesEarlier
-    ? `Your instructions have changed since this session started. They now read as follows, and they replace the earlier ones.\n\n${params.text}`
-    : params.text;
+/** The line that leads a hand-over sent again, unchanged, into a session resumed after its first turn was cut off. */
+export const HAND_OVER_RESENT_LEAD = `${buildHarnessSystemNoticeMarker("hand-over-resent")}\n\nThis session was resumed after its first turn was cut off, so your instructions follow again exactly as they were given. They are not a new task: carry on with the work they set, checking what you already did.`;
+
+/**
+ * What a turn that carries a pending hand-over leads with: the whole of it, said to replace the earlier one on a
+ * resume after it changed, or said to be the same one again on a resume of a session whose first turn was cut off.
+ */
+export function handOverLead(params: { text: string; replacesEarlier: boolean; resent?: boolean }): string {
+  if (params.replacesEarlier) {
+    return `Your instructions have changed since this session started. They now read as follows, and they replace the earlier ones.\n\n${params.text}`;
+  }
+  return params.resent ? `${HAND_OVER_RESENT_LEAD}\n\n${params.text}` : params.text;
 }
 
 /**
