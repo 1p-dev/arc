@@ -11,10 +11,12 @@ import {
   queueRows,
   reportedWindow,
   turnsBusy,
+  turnsFillPercent,
   turnsLine,
   turnsModeLabel,
   type QueuesStaleReason,
   type SystemQueuesStatus,
+  type TurnsStatus,
 } from "@/monitors/system-queues";
 import { MetricsTable } from "./MetricsTable";
 import {
@@ -100,9 +102,10 @@ export function QueuesCard({
     <div data-queues-card className={cn("space-y-8", className)}>
       {turns ? (
         <SubSection title="Turns" actions={<Caption>mode: {turnsModeLabel(turns)}</Caption>}>
-          <p data-queues-turns className="border-t border-border py-2 text-sm tabular-nums text-foreground">
+          <p data-queues-turns className="border-t border-border pt-2 text-sm tabular-nums text-foreground">
             {turnsLine(turns)}
           </p>
+          <TurnsFill turns={turns} />
         </SubSection>
       ) : null}
 
@@ -226,4 +229,26 @@ function Caption({
 /** One table's empty line: the card as a whole has its EmptyState, a quiet table only says so. */
 function Quiet({ children }: { children: ReactNode }) {
   return <p className="border-t border-border py-2 text-sm text-muted-foreground">{children}</p>;
+}
+
+/** A thin fill bar under the Turns line, as on the resource cards: amber once the limit is full. */
+function TurnsFill({ turns }: { turns: TurnsStatus }) {
+  const percent = turnsFillPercent(turns);
+  if (percent === null) return null;
+  return (
+    <div
+      data-queues-turns-fill
+      role="meter"
+      aria-label="Turns running against the turn limit"
+      aria-valuemin={0}
+      aria-valuemax={turns.limit ?? 0}
+      aria-valuenow={turns.executing.total}
+      className="mt-2 mb-2 h-1.5 w-full overflow-hidden rounded-full bg-muted"
+    >
+      <div
+        className={cn("h-full rounded-full", percent >= 100 ? "bg-[hsl(var(--status-warn))]" : "bg-primary")}
+        style={{ width: `${percent}%` }}
+      />
+    </div>
+  );
 }

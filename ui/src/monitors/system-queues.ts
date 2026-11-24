@@ -233,6 +233,12 @@ export function turnsLine(turns: TurnsStatus): string {
   return `Turns: ${running}, ${turns.waiting.total} waiting${operator}`;
 }
 
+/** How full the limit is, 0 to 100, for the line's fill bar; null with no limit. */
+export function turnsFillPercent(turns: TurnsStatus): number | null {
+  if (turns.limit === null || turns.limit <= 0) return null;
+  return Math.min(100, Math.max(0, Math.round((turns.executing.total / turns.limit) * 100)));
+}
+
 /** The mode in the operator's words: the one limit, or the older per-lane limits. */
 export function turnsModeLabel(turns: TurnsStatus): string {
   return turns.mode === "lanes" ? "lanes" : "one limit";

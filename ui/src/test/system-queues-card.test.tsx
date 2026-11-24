@@ -340,6 +340,20 @@ describe("QueuesCard turns against the one turn limit", () => {
     expect(screen.getByText("mode: lanes")).toBeTruthy();
   });
 
+  it("fills a thin bar to how full the limit is, amber once full, and draws none with no limit", () => {
+    const { rerender } = render(<QueuesCard status={idle(turns())} error={null} />);
+    const fill = () => document.querySelector<HTMLElement>("[data-queues-turns-fill]");
+    expect(fill()?.getAttribute("aria-valuenow")).toBe("12");
+    expect(fill()?.getAttribute("aria-valuemax")).toBe("16");
+    expect((fill()?.firstElementChild as HTMLElement).style.width).toBe("75%");
+    expect(fill()?.firstElementChild?.className).toContain("bg-primary");
+    rerender(<QueuesCard status={idle(turns({ executing: { total: 16, interactive: 8, background: 8 }, full: 1 }))} error={null} />);
+    expect((fill()?.firstElementChild as HTMLElement).style.width).toBe("100%");
+    expect(fill()?.firstElementChild?.className).toContain("status-warn");
+    rerender(<QueuesCard status={idle(turns({ mode: "lanes", limit: null, full: null }))} error={null} />);
+    expect(fill()).toBeNull();
+  });
+
   it("is not the empty state while turns run, and is when nothing runs or waits", () => {
     const { rerender } = render(<QueuesCard status={idle(turns())} error={null} />);
     expect(screen.queryByText("Nothing is queued")).toBeNull();
