@@ -4,10 +4,13 @@
  * spread by default, and counts its own placements so sessions started together land apart. This module is the one
  * seam the pool calls it through, so the pool knows nothing of its strategy.
  *
- * Until a placer is set, none answers, and a new conversation takes its list's first usable account, as before.
- * A placer that throws, or names an account outside the list, is no answer: placement never turns a request away.
+ * The placer is `placeSessionAccount` (`agents/auth-profiles/place-session-account.ts`) over the harness's own list,
+ * so harness starts and Arc's own sessions share one count of recent placements. A placer that throws, or names an
+ * account outside the list, is no answer: placement never turns a request away, and the conversation takes its list's
+ * first usable account, as before.
  */
 
+import { placeSessionAccount } from "../../agents/auth-profiles/place-session-account.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -29,18 +32,27 @@ export type HarnessPlacement = {
 
 export type HarnessPlacer = (params: HarnessPlacement) => string | undefined;
 
-let placer: HarnessPlacer | undefined;
+/** Part 4's placer, over the harness's own list; a manager's session may take a reserved account. */
+const defaultPlacer: HarnessPlacer = (params) =>
+  placeSessionAccount({
+    store: params.store,
+    provider: params.provider,
+    ...(params.cfg ? { cfg: params.cfg } : {}),
+    listed: params.listed,
+    now: params.now,
+    mayUseReserved: params.role === "manager",
+  });
 
-/** Set the placer the pool asks. Undefined: none, the list's first usable account. */
-export function setHarnessPlacer(next: HarnessPlacer | undefined): void {
-  placer = next;
+let placer: HarnessPlacer = defaultPlacer;
+
+/** The placer the pool asks, for a test; undefined puts part 4's back. */
+export function setHarnessPlacerForTests(next: HarnessPlacer | undefined): void {
+  placer = next ?? defaultPlacer;
 }
-
-export const setHarnessPlacerForTests = setHarnessPlacer;
 
 /** The account the placer gives a new conversation, when it gives one of the harness's own list. */
 export function placeHarnessAccount(params: HarnessPlacement): string | undefined {
-  if (!placer || params.listed.length === 0) {
+  if (params.listed.length === 0) {
     return undefined;
   }
   try {

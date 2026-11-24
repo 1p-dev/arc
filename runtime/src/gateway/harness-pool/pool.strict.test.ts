@@ -329,7 +329,8 @@ beforeEach(() => {
   world.list = undefined;
   world.callers = {};
   world.rows = new Map();
-  setHarnessPlacerForTests(undefined);
+  // No placer unless a case sets one: the recent-placement count part 4's keeps is the process's own.
+  setHarnessPlacerForTests(() => undefined);
 });
 
 afterEach(() => {
@@ -1029,12 +1030,35 @@ describe("a harness session's account, placed at its first request and kept (acc
     expect(world.rows.get("agent:arc-coder:acp:one")?.anthropic?.conversation).toBe(SESSION_B);
   });
 
-  it("serves as today when no placer is set or it names nothing: the list's first usable account", async () => {
+  it("serves as today when the placer names nothing: the list's first usable account", async () => {
     const upstream = stubUpstream({});
     await call("messages", claudeCode(SESSION_A, "ak_one"));
-    setHarnessPlacerForTests(() => undefined);
     await call("messages", claudeCode(SESSION_B, "ak_two"));
     expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-a"]);
+  });
+
+  it("places through part 4's placer by default: two sessions started together land apart, among the list alone", async () => {
+    setHarnessPlacerForTests(undefined);
+    // The operator's chat order names an account the harness's list does not hold: the placer never offers it.
+    world.store.order = { anthropic: ["anthropic-c", "anthropic-a", "anthropic-b"] };
+    world.list = {
+      accounts: [{ profileId: "anthropic-a" }, { profileId: "anthropic-b" }],
+    };
+    const upstream = stubUpstream({});
+
+    await Promise.all([
+      call("messages", claudeCode(SESSION_A, "ak_one")),
+      call("messages", claudeCode(SESSION_B, "ak_two")),
+    ]);
+    expect(new Set(upstream.accounts)).toEqual(new Set(["anthropic-a", "anthropic-b"]));
+    // Each keeps its own, turn after turn.
+    for (let turn = 0; turn < 2; turn += 1) {
+      await call("messages", claudeCode(SESSION_A, "ak_one"));
+      await call("messages", claudeCode(SESSION_B, "ak_two"));
+    }
+    const [a, b, ...rest] = upstream.accounts.slice(2);
+    expect(a).not.toBe(b);
+    expect(rest).toEqual([a, b]);
   });
 
   it("never lets a placer that throws turn a request away", async () => {
