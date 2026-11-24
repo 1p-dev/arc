@@ -793,3 +793,39 @@ describe("a read made in another window reaches this sidebar live", () => {
     expect(markSidebarRowsReadInScope(next, { projectId: "p", agentId: "main" })).toBe(next);
   });
 });
+
+// The agent a chat is listed under is the gateway's answer for the picked agent (`agentScopeCondition`), never a
+// regrouping by the chat that started it: a harness agent's chat lists under that agent, and the list holds the rows
+// as they come (operator, 2026-11-24: Claude Code chats listed under the main agent instead of their own).
+describe("the list under a picked agent", () => {
+  const LEAD_CHAT = "agent:main:aa:lead";
+  const HARNESS_CHAT = "agent:arc-coder:acp:11111111-1111-4111-8111-111111111111";
+
+  beforeEach(() => {
+    request.mockReset().mockImplementation((method: string, params: Record<string, unknown>) => {
+      const harnessAgent = params.agentId === "arc-coder";
+      const sessions = method === "sidebar.chats.list"
+        ? [harnessAgent ? { ...row(HARNESS_CHAT), agentId: "arc-coder" } : row(LEAD_CHAT)]
+        : [];
+      return Promise.resolve({ ok: true, payload: { sessions, folderStats: [], folderPages: [] } });
+    });
+  });
+
+  it("asks the gateway for the picked harness agent and lists its chat under it", async () => {
+    const { result } = renderHook(() => useScope({ ...projectScope, agentId: "arc-coder" }), { wrapper });
+
+    await waitFor(() => expect(result.current.sessions.map((session) => session.key)).toEqual([HARNESS_CHAT]));
+
+    expect(request).toHaveBeenCalledWith("sidebar.chats.list", expect.objectContaining({ agentId: "arc-coder" }));
+    expect(result.current.sessions[0]?.agentId).toBe("arc-coder");
+  });
+
+  it("lists the picked agent's rows as they come, with none added for a chat it started", async () => {
+    const { result } = renderHook(() => useScope({ ...projectScope, agentId: "main" }), { wrapper });
+
+    await waitFor(() => expect(result.current.sessions.map((session) => session.key)).toEqual([LEAD_CHAT]));
+
+    expect(request).toHaveBeenCalledWith("sidebar.chats.list", expect.objectContaining({ agentId: "main" }));
+    expect(request).not.toHaveBeenCalledWith("sidebar.chats.list", expect.objectContaining({ agentId: "arc-coder" }));
+  });
+});
