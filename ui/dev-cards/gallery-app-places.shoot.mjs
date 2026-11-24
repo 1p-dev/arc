@@ -35,6 +35,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const appDir = path.resolve(here, "../../runtime/assets/apps/arc-live");
 const SDK = read("../../runtime/assets/apps/sdk.js");
+const INTER = readFileSync(path.join(appDir, "inter-latin.woff2"));
 // The policy the runtime sends with every app response, and the frame's sandbox, each from its one owner.
 const cspSource = read("../../runtime/src/apps/app-csp.ts");
 const documentSandbox = /APP_DOCUMENT_SANDBOX = "([^"]+)"/.exec(cspSource)?.[1];
@@ -92,6 +93,7 @@ async function kase(name, run) {
   }
 }
 async function shot(page, name) {
+  await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: path.join(out, `${name}.png`) });
   if (process.env.SHOTS_AS_BASE64 === "1") console.log(`SHOT ${name} ${readFileSync(path.join(out, `${name}.png`)).toString("base64")}`);
 }
@@ -114,6 +116,19 @@ async function openContext(label) {
       if (message.type() === "error" || /Content Security Policy/.test(message.text())) errors.push(`${label}: console: ${message.text().slice(0, 300)}`);
     });
   });
+
+  // Arc's page takes Inter from Google Fonts (`ui/index.html`); the runner has no network for it, so the same variable face
+  // the app bundles stands in, and the page's own text wears Inter as it does for the person.
+  await context.route(/^https:\/\/fonts\.googleapis\.com\//, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/css; charset=utf-8",
+      body: '@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url(https://fonts.gstatic.com/s/inter/inter-latin.woff2) format("woff2")}',
+    }),
+  );
+  await context.route(/^https:\/\/fonts\.gstatic\.com\//, (route) =>
+    route.fulfill({ status: 200, contentType: "font/woff2", body: INTER, headers: { "Access-Control-Allow-Origin": "*" } }),
+  );
 
   // The app instance's files, as `app-serve.ts` serves them: the page with the instance and the SDK in its head.
   await context.route(/\/__files__\/app_[0-9a-f]{32}\//, async (route) => {
@@ -256,7 +271,8 @@ for (const theme of ["light", "dark"]) {
     const main = await page.locator("[data-gallery-main]").boundingBox();
     const box = await handle.boundingBox();
     check(main && box && box.x >= main.x + main.width - 1 && box.width > 300, `the tab does not stand beside the chat (${JSON.stringify({ main, box })})`);
-    const tab = await page.locator('[data-panels-band] [role="tab"]').first().textContent({ timeout: 2000 }).catch(() => null);
+    const tab = await page.locator("[data-panels-tab] button[aria-current='true']").first().textContent({ timeout: 2000 }).catch(() => null);
+    check(tab?.trim() === "Live arc", `the tab is titled "${tab?.trim()}", not "Live arc"`);
     const frameTheme = await frame.evaluate(() => document.documentElement.dataset.theme);
     check(frameTheme === theme, `the frame wears ${frameTheme}`);
     check((await page.evaluate(() => document.documentElement.classList.contains("dark"))) === (theme === "dark"), "the page does not wear the theme");
