@@ -44,6 +44,13 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
   }),
 }));
 
+// whoami answers with usage only for the session's own account (sessions/session-account.ts, #200): the test
+// session's row names anthropic:sam, as a placed or chosen session's would.
+vi.mock("../../sessions/session-files.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/session-files.js")>()),
+  loadSessionMeta: async () => ({ authProfileOverride: "anthropic:sam", authProfileOverrideSource: "user" }),
+}));
+
 vi.mock("../auth-profiles/account-identity.js", () => ({ backfillAccountProfiles: async () => undefined }));
 
 vi.mock("./model-routing-status.js", async (importOriginal) => ({
