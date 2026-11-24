@@ -59,6 +59,8 @@ export const COPILOT_HARNESS = {
   login: { kind: "none" },
   provider: "github-copilot",
   routingProfile: "copilot-cli",
+  // No `sessionId`: held to its account by its key alone. Nothing on its wire names the conversation, and its
+  // `x-request-id` is new on each request (round 2 of the live check, 24 Nov 2026, GitHub Copilot CLI 1.0.114).
   endpoint: { surface: "openai", wire: "chat-completions", models: { kind: "served-id" } },
   // One model per session: its endpoint settings give its process one (`COPILOT_PROVIDER_MODEL_ID`), and its session
   // refuses any other ("not one of this session's models") (lane M, 22 Nov).

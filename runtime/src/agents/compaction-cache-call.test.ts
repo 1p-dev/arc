@@ -11,6 +11,7 @@ import {
 import { mergeConsecutiveUserMessages } from "./pi-embedded-helpers/turns.js";
 import type { PromptCacheLifetime } from "./pi-embedded-runner/prompt-cache-lifetime.js";
 import { carriesEphemeralModelContent, getEphemeralModelContent } from "./pi-embedded-runner/trailing-model-context.js";
+import { setSystemUsageSink, type SystemUsageReport } from "./usage-sink.js";
 
 const MODEL = { provider: "anthropic", id: "fixture-flagship" };
 const NOW = 2_000_000_000;
@@ -134,6 +135,7 @@ describe("runCompactionCacheCall", () => {
       firstKeptMessage: messages[3],
       prefixTokens: 70_000,
       attempts: 1,
+      usage: { input: 900, output: 400, cacheRead: 69_000, cacheWrite: 0 },
     });
     expect(calls).toHaveLength(1);
     const sent = calls[0].context.messages as unknown[];
@@ -383,6 +385,55 @@ describe("how far back the call may cut on the route's cache", () => {
       expect(logs.text()).toContain("expectedCache=none");
     } finally {
       logs.restore();
+    }
+  });
+
+  it("reports each attempt's usage under the session's key, and returns the summary attempt's", async () => {
+    const reports: SystemUsageReport[] = [];
+    setSystemUsageSink((report) => reports.push(report));
+    try {
+      // The first reply is cut off, so a second attempt makes the summary.
+      const { agent } = makeAgent([
+        answer({ stopReason: "length", usage: { input: 50, cacheRead: 60_000, cacheWrite: 7, output: 20 } } as never),
+        answer(),
+      ]);
+
+      const result = await runCompactionCacheCall({
+        agent,
+        contextWindowTokens: 100_000,
+        instruction: INSTRUCTION,
+        estimatedInstructionTokens: 1_000,
+        replyRoomTokens: 20_000,
+        cacheLifetime: "unknown",
+        signal: new AbortController().signal,
+        now: () => NOW,
+        sessionKey: "agent:main:aa:chat",
+      });
+
+      expect(reports.map((report) => report.sessionKey)).toEqual(["agent:main:aa:chat", "agent:main:aa:chat"]);
+      expect(reports[1]).toMatchObject({ purpose: "compaction", cacheReadTokens: 69_000, inputTokens: 900 });
+      expect(result).toMatchObject({
+        ok: true,
+        attempts: 2,
+        usage: { input: 900, output: 400, cacheRead: 69_000, cacheWrite: 0 },
+      });
+    } finally {
+      setSystemUsageSink(null);
+    }
+  });
+
+  it("reports usage with no session key when the caller gives none", async () => {
+    const reports: SystemUsageReport[] = [];
+    setSystemUsageSink((report) => reports.push(report));
+    try {
+      const { agent } = makeAgent([answer()]);
+
+      await run(agent);
+
+      expect(reports).toHaveLength(1);
+      expect(reports[0]).not.toHaveProperty("sessionKey");
+    } finally {
+      setSystemUsageSink(null);
     }
   });
 });

@@ -20,6 +20,8 @@ export type SystemUsageReport = {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   costUsd?: number;
+  /** The session the call was made for, so it counts in that chat's usage; omitted for a call made for none. */
+  sessionKey?: string;
 };
 
 let sink: ((report: SystemUsageReport) => void) | null = null;

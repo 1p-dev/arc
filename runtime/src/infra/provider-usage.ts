@@ -3,6 +3,7 @@ export {
   invalidateProviderUsageSummaryCache,
   loadProviderUsageSummary,
   loadProviderUsageSummaryCached,
+  peekProviderUsageSummary,
 } from "./provider-usage.load.js";
 export { resolveUsageProviderId } from "./provider-usage.shared.js";
 export type {
