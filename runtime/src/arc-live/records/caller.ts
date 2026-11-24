@@ -18,7 +18,7 @@
  * (`agents/tools/inside-turn.ts`) before it reads.
  */
 
-import { appConnectionOf } from "../../apps/permissions/identity.js";
+import { appConnectionOf } from "../../apps/permissions/index.js";
 import { isOperatorCaller } from "../../gateway/server-methods/agent-config-writer.js";
 import type { GatewayClient } from "../../gateway/server-methods/types.js";
 

@@ -29,6 +29,8 @@
  * - `gateway/server-methods/onboard-copilot-sign-in.ts`: `appCallerKey`, so an app's "Sign in with GitHub" is its
  *   own starter: it holds its own cap of pending sign-ins and reads only its own, never the operator's or an agent's
  *   (security review of lane O3, finding 3).
+ * - `arc-live/records/caller.ts`: `appConnectionOf`, so `arc.records.list` answers an app only for its own
+ *   project's chats (the installation's own app for the chat's project), before it reads a record repo off the host.
  *
  * The operator-only judgements, each the existing central answer for its kind of consent, ask `isAppClient` first:
  *
