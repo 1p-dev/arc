@@ -1,3 +1,4 @@
+import type { TurnLimitMode } from "../config/turn-limit-mode.js";
 import { queueEnqueued, queueFinished, queueStarted } from "../infra/queue-metrics.js";
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -5,6 +6,8 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 /** Queue-metrics series (infra/queue-metrics.ts). */
 export const TURN_SLOT_INTERACTIVE_SERIES = "turn-slot:interactive";
 export const TURN_SLOT_BACKGROUND_SERIES = "turn-slot:background";
+/** The operator's own messages under the one limit; empty until the runner marks them (#224b). */
+export const TURN_SLOT_OPERATOR_SERIES = "turn-slot:operator";
 
 /**
  * Global turn budget (#223): one place that bounds how many turn loops
@@ -20,7 +23,15 @@ export const TURN_SLOT_BACKGROUND_SERIES = "turn-slot:background";
  *    `reservedInteractive` slots free for chat, and can be held entirely by
  *    named holds (disk critical, operator pause) — interactive still runs.
  *
- * FAIL OPEN: a null budget disables slot counting completely (the static
+ * The one turn limit (24 Nov 2026, `turnLimitMode` "global", the default):
+ * this budget is THE limit, the `main` and `subagent` lanes are opened up so
+ * every turn waits here. A request marked `operator` goes ahead of every
+ * waiting agent or system turn, behind only earlier operator requests; the
+ * runner marks the operator's own messages once it recognises them (#224b).
+ * It still takes a free slot: it reorders, it never overloads.
+ *
+ * FAIL OPEN (only under "lanes": the one limit always has a budget): a null
+ * budget disables slot counting completely (the static
  * lane widths remain the only bound), and background holds apply even with
  * a null budget so "pause background work" works on every box. Waiters are
  * FIFO within their class; releasing a slot, widening the budget or clearing
@@ -45,6 +56,13 @@ export interface TurnSlotRequest {
    * interactive requests (they already lead the queue).
    */
   priority?: boolean;
+  /**
+   * The operator's own message starts this turn (set by the runner once it
+   * recognises one, #224b).
+   * Under the one limit it dispatches ahead of every other waiter, in its own
+   * order among operator turns. Counted as interactive. Ignored under "lanes".
+   */
+  operator?: boolean;
 }
 
 export interface TurnHold {
@@ -63,13 +81,22 @@ export interface TurnWaiterInfo {
   position: number;
   /** Present when the waiter took the background priority path. */
   priority?: boolean;
+  /** Present for the operator's own message, which goes first. */
+  operator?: boolean;
 }
 
 export interface TurnBudgetSnapshot {
-  /** Null: no budget — static lane widths are the only bound. */
+  /**
+   * "global": the budget is the one limit, operator messages first once #224b
+   * marks them; "lanes": the older budget.
+   */
+  mode: TurnLimitMode;
+  /** Null (under "lanes" only): no budget — static lane widths are the only bound. */
   budget: number | null;
   /** Slots kept free for interactive turns while background work queues. */
   reservedInteractive: number;
+  /** Slots only the operator's own messages may take (the one limit); 0 until #224b passes a reservation. */
+  reservedOperator: number;
   executing: { total: number; interactive: number; background: number };
   waiting: TurnWaiterInfo[];
   holds: TurnHold[];
@@ -86,6 +113,11 @@ type Waiter = {
 const TURN_BUDGET_STATE_KEY = Symbol.for("player-one.turnBudgetState");
 
 const state = resolveGlobalSingleton(TURN_BUDGET_STATE_KEY, () => ({
+  mode: "lanes" as TurnLimitMode,
+  operatorFirst: false,
+  reservedOperator: 0,
+  executingOperator: 0,
+  operatorWaiters: [] as Waiter[],
   budget: null as number | null,
   reservedInteractive: 0,
   executingInteractive: 0,
@@ -101,15 +133,44 @@ function executingTotal(): number {
   return state.executingInteractive + state.executingBackground;
 }
 
+function waitingTotal(): number {
+  return (
+    state.operatorWaiters.length +
+    state.interactiveWaiters.length +
+    state.priorityBackgroundWaiters.length +
+    state.backgroundWaiters.length
+  );
+}
+
 function backgroundCap(): number | null {
   if (state.budget === null) {
     return null;
   }
-  return Math.max(1, state.budget - state.reservedInteractive);
+  return Math.max(1, state.budget - state.reservedOperator - state.reservedInteractive);
+}
+
+/**
+ * Turns that are not the operator's may hold every slot but the operator's
+ * reserved ones, so an operator message finds a slot free at once rather
+ * than waiting out a whole agent turn. The operator may use every slot.
+ */
+function nonOperatorCap(): number | null {
+  if (state.budget === null) {
+    return null;
+  }
+  return Math.max(1, state.budget - state.reservedOperator);
+}
+
+function canDispatchOperator(): boolean {
+  return state.budget === null || executingTotal() < state.budget;
 }
 
 function canDispatchInteractive(): boolean {
-  return state.budget === null || executingTotal() < state.budget;
+  if (state.budget === null) {
+    return true;
+  }
+  const cap = nonOperatorCap() as number;
+  return executingTotal() < state.budget && executingTotal() - state.executingOperator < cap;
 }
 
 function canDispatchBackground(priority = false): boolean {
@@ -122,7 +183,11 @@ function canDispatchBackground(priority = false): boolean {
     return true;
   }
   const cap = backgroundCap();
-  return executingTotal() < state.budget && (cap === null || state.executingBackground < cap);
+  return (
+    executingTotal() < state.budget &&
+    executingTotal() - state.executingOperator < (nonOperatorCap() as number) &&
+    (cap === null || state.executingBackground < cap)
+  );
 }
 
 function notifyChanged(): void {
@@ -138,6 +203,13 @@ function notifyChanged(): void {
 /** Dispatch as many waiters as the budget and holds currently allow. */
 function pump(): void {
   let dispatched = false;
+  while (state.operatorWaiters.length > 0 && canDispatchOperator()) {
+    const waiter = state.operatorWaiters.shift() as Waiter;
+    state.executingInteractive += 1;
+    state.executingOperator += 1;
+    dispatched = true;
+    waiter.grant();
+  }
   while (state.interactiveWaiters.length > 0 && canDispatchInteractive()) {
     const waiter = state.interactiveWaiters.shift() as Waiter;
     state.executingInteractive += 1;
@@ -167,14 +239,34 @@ function pump(): void {
  * clearing wakes waiting turns; narrowing never evicts executing ones — the
  * count converges as they finish.
  */
-export function configureTurnBudget(opts: { budget: number | null; reservedInteractive?: number }): void {
+export function configureTurnBudget(opts: {
+  budget: number | null;
+  reservedInteractive?: number;
+  /** Slots only operator messages may take (the one limit); 0 under "lanes". */
+  reservedOperator?: number;
+  mode?: TurnLimitMode;
+  operatorFirst?: boolean;
+}): void {
   const budget =
     typeof opts.budget === "number" && Number.isFinite(opts.budget) && opts.budget > 0 ? Math.floor(opts.budget) : null;
   const reserved = Math.max(0, Math.floor(opts.reservedInteractive ?? 0));
   // Reservation must leave at least one background slot or background work
   // could never run at all under a tiny budget.
   state.budget = budget;
-  state.reservedInteractive = budget === null ? reserved : Math.min(reserved, budget - 1);
+  state.mode = opts.mode ?? "lanes";
+  state.operatorFirst = opts.operatorFirst === true;
+  const reservedOperator = state.operatorFirst ? Math.max(0, Math.floor(opts.reservedOperator ?? 0)) : 0;
+  // Reservations must leave at least one slot for agent work and one for
+  // background work, or under a tiny budget it could never run at all.
+  state.reservedOperator = budget === null ? reservedOperator : Math.min(reservedOperator, budget - 1);
+  state.reservedInteractive =
+    budget === null ? reserved : Math.max(0, Math.min(reserved, budget - state.reservedOperator - 1));
+  if (!state.operatorFirst && state.operatorWaiters.length > 0) {
+    // Switched off while operator turns wait: they keep their place ahead of
+    // the interactive queue, now as ordinary interactive turns.
+    state.interactiveWaiters = [...state.operatorWaiters, ...state.interactiveWaiters];
+    state.operatorWaiters = [];
+  }
   pump();
   notifyChanged();
 }
@@ -215,8 +307,12 @@ export function setTurnBackgroundHold(key: string, reason: string | null): void 
  * returned release function is idempotent. Callers MUST release in a
  * finally block around the whole turn body.
  */
-export function acquireTurnSlot(request: TurnSlotRequest): Promise<() => void> {
-  const makeRelease = (cls: TurnClass): (() => void) => {
+export function acquireTurnSlot(requested: TurnSlotRequest): Promise<() => void> {
+  // The operator's own message is interactive work that goes first.
+  const operator = state.operatorFirst && requested.operator === true;
+  const request: TurnSlotRequest =
+    operator && requested.class !== "interactive" ? { ...requested, class: "interactive" } : requested;
+  const makeRelease = (cls: TurnClass, asOperator: boolean): (() => void) => {
     let released = false;
     return () => {
       if (released) {
@@ -225,6 +321,9 @@ export function acquireTurnSlot(request: TurnSlotRequest): Promise<() => void> {
       released = true;
       if (cls === "interactive") {
         state.executingInteractive = Math.max(0, state.executingInteractive - 1);
+        if (asOperator) {
+          state.executingOperator = Math.max(0, state.executingOperator - 1);
+        }
       } else {
         state.executingBackground = Math.max(0, state.executingBackground - 1);
       }
@@ -233,23 +332,33 @@ export function acquireTurnSlot(request: TurnSlotRequest): Promise<() => void> {
     };
   };
 
-  if (request.class === "interactive" ? canDispatchInteractive() : canDispatchBackground(request.priority === true)) {
+  const canStart = operator
+    ? canDispatchOperator()
+    : request.class === "interactive"
+      ? canDispatchInteractive()
+      : canDispatchBackground(request.priority === true);
+  if (canStart) {
     if (request.class === "interactive") {
       state.executingInteractive += 1;
+      if (operator) {
+        state.executingOperator += 1;
+      }
     } else {
       state.executingBackground += 1;
     }
     notifyChanged();
-    return Promise.resolve(makeRelease(request.class));
+    return Promise.resolve(makeRelease(request.class, operator));
   }
 
   return new Promise<() => void>((resolve) => {
     const waiter: Waiter = {
       request,
       enqueuedAtMs: Date.now(),
-      grant: () => resolve(makeRelease(request.class)),
+      grant: () => resolve(makeRelease(request.class, operator)),
     };
-    if (request.class === "interactive") {
+    if (operator) {
+      state.operatorWaiters.push(waiter);
+    } else if (request.class === "interactive") {
       state.interactiveWaiters.push(waiter);
     } else if (request.priority === true) {
       state.priorityBackgroundWaiters.push(waiter);
@@ -257,9 +366,9 @@ export function acquireTurnSlot(request: TurnSlotRequest): Promise<() => void> {
       state.backgroundWaiters.push(waiter);
     }
     diag.info(
-      `turn queued: class=${request.class} lane=${request.lane ?? "?"} ` +
+      `turn queued: class=${request.class}${operator ? " operator" : ""} lane=${request.lane ?? "?"} ` +
         `executing=${executingTotal()}/${state.budget ?? "∞"} ` +
-        `waiting=${state.interactiveWaiters.length + state.backgroundWaiters.length}` +
+        `waiting=${waitingTotal()}` +
         (state.holds.size > 0 ? ` held=[${[...state.holds.keys()].join(",")}]` : ""),
     );
     notifyChanged();
@@ -280,7 +389,12 @@ export function withTurnSlot<T>(request: TurnSlotRequest | null, task: () => Pro
   }
   return async () => {
     // Counters only (infra/queue-metrics.ts): the wait for a slot, and the turn's time holding it.
-    const series = request.class === "interactive" ? TURN_SLOT_INTERACTIVE_SERIES : TURN_SLOT_BACKGROUND_SERIES;
+    const series =
+      request.operator === true && state.operatorFirst
+        ? TURN_SLOT_OPERATOR_SERIES
+        : request.class === "interactive"
+          ? TURN_SLOT_INTERACTIVE_SERIES
+          : TURN_SLOT_BACKGROUND_SERIES;
     const enqueuedAt = Date.now();
     queueEnqueued(series);
     const release = await acquireTurnSlot(request);
@@ -299,7 +413,18 @@ export function withTurnSlot<T>(request: TurnSlotRequest | null, task: () => Pro
 export function getTurnBudgetSnapshot(): TurnBudgetSnapshot {
   const waiting: TurnWaiterInfo[] = [];
   let position = 1;
-  // Interactive waiters dispatch first, so they hold the leading positions.
+  // Operator, then interactive waiters dispatch first, so they hold the leading positions.
+  for (const waiter of state.operatorWaiters) {
+    waiting.push({
+      class: "interactive",
+      sessionKey: waiter.request.sessionKey,
+      lane: waiter.request.lane,
+      runId: waiter.request.runId,
+      enqueuedAtMs: waiter.enqueuedAtMs,
+      position: position++,
+      operator: true,
+    });
+  }
   for (const waiter of state.interactiveWaiters) {
     waiting.push({
       class: waiter.request.class,
@@ -308,6 +433,7 @@ export function getTurnBudgetSnapshot(): TurnBudgetSnapshot {
       runId: waiter.request.runId,
       enqueuedAtMs: waiter.enqueuedAtMs,
       position: position++,
+      ...(waiter.request.operator === true ? { operator: true } : {}),
     });
   }
   for (const waiter of [...state.priorityBackgroundWaiters, ...state.backgroundWaiters]) {
@@ -322,8 +448,10 @@ export function getTurnBudgetSnapshot(): TurnBudgetSnapshot {
     });
   }
   return {
+    mode: state.mode,
     budget: state.budget,
     reservedInteractive: state.reservedInteractive,
+    reservedOperator: state.reservedOperator,
     executing: {
       total: executingTotal(),
       interactive: state.executingInteractive,
@@ -333,6 +461,64 @@ export function getTurnBudgetSnapshot(): TurnBudgetSnapshot {
     holds: [...state.holds.values()],
     backgroundHeld: state.holds.size > 0,
   };
+}
+
+/** How full the one limit is, for `system.queues.status` and the resource status tool: counts only, no keys. */
+export type TurnLimitSummary = {
+  mode: TurnLimitMode;
+  limit: number | null;
+  reservedInteractive: number;
+  reservedOperator: number;
+  executing: { total: number; interactive: number; background: number };
+  waiting: { total: number; operator: number; interactive: number; background: number };
+  /** executing / limit (1 is full); null with no limit. */
+  full: number | null;
+  /** Keys of the holds pausing background work. */
+  holds: string[];
+};
+
+/** Pure. The summary of one snapshot. */
+export function summariseTurnBudget(snapshot: TurnBudgetSnapshot): TurnLimitSummary {
+  const operator = snapshot.waiting.filter((w) => w.operator === true).length;
+  const interactive = snapshot.waiting.filter((w) => w.class === "interactive").length - operator;
+  const background = snapshot.waiting.filter((w) => w.class === "background").length;
+  return {
+    mode: snapshot.mode,
+    limit: snapshot.budget,
+    reservedInteractive: snapshot.reservedInteractive,
+    reservedOperator: snapshot.reservedOperator,
+    executing: snapshot.executing,
+    waiting: { total: snapshot.waiting.length, operator, interactive, background },
+    full: snapshot.budget === null ? null : Math.round((snapshot.executing.total / snapshot.budget) * 100) / 100,
+    holds: snapshot.holds.map((hold) => hold.key),
+  };
+}
+
+/**
+ * Under the one limit, the most background turns that may run at once; null
+ * under "lanes" or with no budget. The load governor narrows the opened-up
+ * `subagent` lane from this rather than from its nominal width, so conserve
+ * still halves background work (infra/resource-governor.ts).
+ */
+export function oneLimitBackgroundCap(): number | null {
+  return state.operatorFirst ? backgroundCap() : null;
+}
+
+/**
+ * The one limit's width for the session-input queue's dispatch (Frank, 24 Nov
+ * 2026, 12:54): under the one limit it hands over as many inputs at once as
+ * the limit allows turns to run, so its fixed 2 no longer holds teammate
+ * messages back; null under "lanes", where it keeps its 2. Dispatch only
+ * starts a turn: the turn still waits here for a slot, so nothing is counted
+ * twice.
+ */
+export function oneLimitWidth(): number | null {
+  return state.operatorFirst ? state.budget : null;
+}
+
+/** Whether the one turn limit is on (`turnLimitMode` "global"), which arms operator-first for #224b. */
+export function isTurnLimitOperatorFirst(): boolean {
+  return state.operatorFirst;
 }
 
 /** Subscribe to queue changes (dispatch, release, hold, resize). */
@@ -355,8 +541,10 @@ export function onTurnBudgetChange(cb: () => void): () => void {
  * operator pause is explicit intent, not runtime state.
  */
 export function resetTurnBudgetRuntime(): void {
+  state.executingOperator = 0;
   state.executingInteractive = 0;
   state.executingBackground = 0;
+  state.operatorWaiters = [];
   state.interactiveWaiters = [];
   state.priorityBackgroundWaiters = [];
   state.backgroundWaiters = [];
@@ -365,14 +553,24 @@ export function resetTurnBudgetRuntime(): void {
 
 /** Test-only: reset every counter, queue and hold. */
 export function resetTurnBudgetForTests(): void {
+  state.mode = "lanes";
+  state.operatorFirst = false;
+  state.reservedOperator = 0;
+  state.executingOperator = 0;
   state.budget = null;
   state.reservedInteractive = 0;
   state.executingInteractive = 0;
   state.executingBackground = 0;
   // Grant leftover waiters so dangling test promises settle.
-  for (const waiter of [...state.interactiveWaiters, ...state.priorityBackgroundWaiters, ...state.backgroundWaiters]) {
+  for (const waiter of [
+    ...state.operatorWaiters,
+    ...state.interactiveWaiters,
+    ...state.priorityBackgroundWaiters,
+    ...state.backgroundWaiters,
+  ]) {
     waiter.grant();
   }
+  state.operatorWaiters = [];
   state.interactiveWaiters = [];
   state.priorityBackgroundWaiters = [];
   state.backgroundWaiters = [];

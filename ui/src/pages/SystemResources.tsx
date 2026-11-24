@@ -1482,7 +1482,7 @@ export default function SystemResources() {
               id="queues-heading"
               icon={Layers}
               title="Queues"
-              description="Where work waits inside Player One: how deep each queue is and how long its items wait and run, what the websocket spends per request and per broadcast, which command lanes are busy, and the latest stalls of the event loop."
+              description="Where work waits inside Player One: how many turns run against the turn limit and how many wait, how deep each queue is and how long its items wait and run, what the websocket spends per request and per broadcast, which command lanes are busy, and the latest stalls of the event loop."
             />
             <QueuesCard
               status={queues.status}
