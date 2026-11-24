@@ -1,15 +1,17 @@
 /**
  * `save_memory` and a repository space, through the tool and the real stores
- * (T-179ebcb758ad, the planner's live test of 2026-11-24, finding 3). Linked
- * with manage, a repository space is listed by `{}` with its repository, its
- * branch and the `repository-memory` skill, and its ref (or an older name)
- * as `target_slug` gives its save line. Linked with use, it is refused as
- * `write_access_denied` naming the space by its ref and saying why, never
- * `system_not_found` with an old-style `manual-fold:` slug. A caller offered
- * no connected memory at all (a sandbox, no agent identity, links that could
- * not be read), and a memory not linked to its project, get exactly the
- * answer a made-up name of the same shape gets, byte for byte (review of #223,
- * Trust's bar).
+ * (T-179ebcb758ad, the planner's live test of 2026-11-24, finding 3). Linked,
+ * a repository space is listed by `{}` with its repository, its branch and
+ * the `repository-memory` skill, and its ref (or an older name) as
+ * `target_slug` gives its save line. A connected memory the caller can see
+ * but the save rule (`save-rule.ts`) keeps out, such as one whose account
+ * waits to be picked or a plain project from an account that takes no saves,
+ * is refused as `write_access_denied` naming it by its ref and the rule's
+ * reason, never `system_not_found` with an old-style `manual-fold:` slug
+ * (still so on main at 9a453d7fe9). A caller offered no connected memory at
+ * all (a sandbox, no agent identity, links that could not be read), and a
+ * memory not linked to its project, get exactly the answer a made-up name of
+ * the same shape gets, byte for byte (review of #223, Trust's bar).
  * Only the network, the vault, the agent's sandbox check and, in one test,
  * the links' read are stood in for.
  */
@@ -20,7 +22,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const REPO_PROJECT = "5f0c2a9e-3b1d-4c7a-9e2f-8a6b4d1c0e7f";
-const principal = vi.hoisted(() => ({ local: true, policiesFail: false }));
+const principal = vi.hoisted(() => ({ local: true, policiesFail: false, repository: true }));
 
 vi.mock("../../knowledge/memory-system-access-store.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../knowledge/memory-system-access-store.js")>();
@@ -60,14 +62,19 @@ vi.mock("../../knowledge/fold-client.js", async (importOriginal) => {
       remote_branch: "main",
     },
   ];
+  // With `principal.repository` false the project lists no repository: a plain Fold Community project.
+  const listed = () =>
+    principal.repository
+      ? projects[0]
+      : { ...projects[0], provider: "local", remote_owner: null, remote_repo: null, remote_branch: null };
   return {
     ...(await importOriginal<typeof import("../../knowledge/fold-client.js")>()),
     FoldClient: class {
       async getProject() {
-        return projects[0];
+        return listed();
       }
       async listProjects() {
-        return { projects, total: projects.length };
+        return { projects: [listed()], total: 1 };
       }
       async deleteProject() {}
     },
@@ -95,6 +102,7 @@ let scratch = "";
 beforeEach(() => {
   principal.local = true;
   principal.policiesFail = false;
+  principal.repository = true;
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "save-memory-repository-"));
   vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(scratch, "state"));
   setOrchestrationDbPathForTests(path.join(scratch, "orchestration.db"));
@@ -112,7 +120,12 @@ afterEach(() => {
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
-async function repositoryLinked(access: "use" | "update", linkedToCaller = true) {
+/** `place: "when-picked"` leaves the memory linked but waiting to be picked, so it is seen and takes no save. */
+async function repositoryLinked(
+  access: "use" | "update",
+  linkedToCaller = true,
+  place: "automatic" | "when-picked" = "automatic",
+) {
   const project = createProject({ name: "Arc work" });
   const other = createProject({ name: "Elsewhere" });
   const account = await saveStoredMemoryAccount({
@@ -121,7 +134,7 @@ async function repositoryLinked(access: "use" | "update", linkedToCaller = true)
     name: "Our Fold",
     url: "https://fold.example.com",
     credentialRef: { source: "vault", provider: "player-one", id: "item-1" },
-    place: "automatic",
+    place,
     confirmed: true,
   });
   const memory = await connectMemory({
@@ -156,7 +169,7 @@ function lookalike(name: string): string {
   return swapped === name ? `${name}x` : swapped;
 }
 
-describe("save_memory and a repository space linked with manage", () => {
+describe("save_memory and a repository space it may save to", () => {
   it("lists it in the answer to {} with its repository, its branch and the repository-memory skill", async () => {
     const { project, memory } = await repositoryLinked("update");
     const answer = await save(project.id, {});
@@ -179,18 +192,34 @@ describe("save_memory and a repository space linked with manage", () => {
   });
 });
 
-describe("save_memory and a repository space it may not write", () => {
-  it("refuses one linked with use by its ref, saying saves need Use and update, never system_not_found", async () => {
-    const { project, memory } = await repositoryLinked("use");
+describe("save_memory and a connected memory it may not save to", () => {
+  it("refuses one whose account waits to be picked by its ref and why, never system_not_found", async () => {
+    const { project, memory } = await repositoryLinked("update", true, "when-picked");
     const refusal = (await save(project.id, { target_slug: memory.ref })) as Refusal;
     expect(refusal.error).toBe("write_access_denied");
     expect(refusal.message).toContain(memory.ref);
-    expect(refusal.message).toContain("Use and update");
-    expect(refusal.message).toMatch(/linked to this project as Use/);
+    expect(refusal.message).toMatch(/waits to be picked/);
     expect(refusal.message).not.toContain("manual-fold:");
     // Nor is it offered by {}: nothing else is writable, so {} says so.
     const listed = (await save(project.id, {})) as Refusal;
     expect(listed.error).toBe("no_writable_systems");
+  });
+
+  it("refuses a plain project from an account that takes no saves by its ref, linked as it may be", async () => {
+    principal.repository = false;
+    const { project, memory } = await repositoryLinked("use");
+    const refusal = (await save(project.id, { target_slug: memory.ref })) as Refusal;
+    expect(refusal.error).toBe("write_access_denied");
+    expect(refusal.message).toContain(memory.ref);
+    expect(refusal.message).toMatch(/takes no saves from agents/);
+    expect(refusal.message).not.toMatch(/operator's to change/);
+  });
+
+  it("offers one linked as Use, since its writers save in the repository and never through the link", async () => {
+    const { project, memory } = await repositoryLinked("use");
+    const answer = await save(project.id, { target_slug: memory.ref });
+    expect(typeof answer).toBe("string");
+    expect(answer).toContain("`refs/heads/main`");
   });
 
   /** The answer to `name` and to a made-up name of its shape, each with its name taken out, as text. */
@@ -230,11 +259,11 @@ describe("save_memory and a repository space it may not write", () => {
   });
 
   it("answers exactly as a made-up name when the links cannot be read, never claiming it is not linked", async () => {
-    const { project, memory } = await repositoryLinked("use");
+    const { project, memory } = await repositoryLinked("update", true, "when-picked");
     principal.policiesFail = true;
     const { real, none } = await bothAnswers(project.id, memory.ref);
     expect(real).toBe(none);
-    expect(real).not.toMatch(/not linked|as Use/);
+    expect(real).not.toMatch(/not linked|as Use|waits to be picked/);
   });
 
   it("names an unknown target as it was given, not as an old-style slug", async () => {

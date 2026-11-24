@@ -85,7 +85,7 @@ const { exportKnowledgeSettings } = await import("../../projects/knowledge-setti
 const { saveRoute } = await import("../../memory-save/route.js");
 const { saveStoredMemoryAccount } = await import("./store.js");
 const { connectMemory, disconnectMemory, updateMemoryConnection } = await import("./memories.js");
-const { connectedSaveMemories } = await import("./connected.js");
+const { connectedSaveMemories } = await import("./save-rule.js");
 const { listMemoryAccountSpaces } = await import("./service.js");
 
 const SERVER = "https://fold.example.com";

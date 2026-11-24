@@ -9,8 +9,8 @@
  *    stay indistinguishable from its answer for a name that is nothing, and
  *    never carry the memory's ref or title.
  * 2. No name form (ref, case, padding, encoding, source id, registry id,
- *    legacy tag) gives a save line where the link is use or the caller is
- *    sandboxed.
+ *    legacy tag) gives a save line where the save rule (`save-rule.ts`)
+ *    keeps the memory out or the caller is sandboxed.
  */
 
 import fs from "node:fs";
@@ -97,7 +97,12 @@ afterEach(() => {
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
-async function repositoryLinked(access: "use" | "update", linkedToCaller = true) {
+/** `place: "when-picked"` leaves the memory linked but waiting to be picked, so it is seen and takes no save. */
+async function repositoryLinked(
+  access: "use" | "update",
+  linkedToCaller = true,
+  place: "automatic" | "when-picked" = "automatic",
+) {
   const project = createProject({ name: "Arc work" });
   const other = createProject({ name: "Elsewhere" });
   const account = await saveStoredMemoryAccount({
@@ -106,7 +111,7 @@ async function repositoryLinked(access: "use" | "update", linkedToCaller = true)
     name: "Our Fold",
     url: "https://fold.example.com",
     credentialRef: { source: "vault", provider: "player-one", id: "item-1" },
-    place: "automatic",
+    place,
     confirmed: true,
   });
   const memory = await connectMemory({
@@ -193,8 +198,8 @@ describe("hostile: no name form gives a save line it should not", () => {
     ];
   }
 
-  it("linked with use: every name is refused, never a guide", async () => {
-    const { project, memory } = await repositoryLinked("use");
+  it("waiting to be picked: every name is refused, never a guide", async () => {
+    const { project, memory } = await repositoryLinked("update", true, "when-picked");
     for (const name of namesOf(memory)) {
       const answer = await save(project.id, { target_slug: name });
       expect(typeof answer, name).not.toBe("string");
@@ -258,8 +263,8 @@ describe("hostile, round 2: what cannot be seen reads byte for byte as nothing",
     expect(real.message.replaceAll(memory.ref, "<name>")).toBe(none.message.replaceAll(fake, "<name>"));
   });
 
-  it("a memory the caller can see, linked as Use, still gets the clear refusal naming it", async () => {
-    const { project, memory } = await repositoryLinked("use");
+  it("a memory the caller can see but may not save to still gets the clear refusal naming it", async () => {
+    const { project, memory } = await repositoryLinked("update", true, "when-picked");
     for (const name of [memory.ref, memory.sourceId, memory.id, tagOf(memory.sourceId)]) {
       const answer = (await save(project.id, { target_slug: name })) as Refusal;
       expect(answer.error, name).toBe("write_access_denied");

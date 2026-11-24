@@ -14,8 +14,8 @@ import type { RouteMemory } from "../../memory-save/types.js";
 
 const connected = vi.hoisted(() => ({ memories: [] as RouteMemory[] }));
 
-vi.mock("../../memory-providers/accounts/connected.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../memory-providers/accounts/connected.js")>()),
+vi.mock("../../memory-providers/accounts/save-rule.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../memory-providers/accounts/save-rule.js")>()),
   connectedSaveMemories: async () => connected.memories,
 }));
 

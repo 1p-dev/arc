@@ -138,37 +138,6 @@ function targetSlugOf(input: string, memories: readonly RouteMemory[]): string {
   return input;
 }
 
-/**
- * What a `target_slug` that names none of the instance's own spaces gets: a
- * refusal naming a connected memory the caller can see and why it takes no
- * save, or null for the unknown-name answer (`save-refusal.ts`). `sourceId` is
- * what `targetSlugOf` gave. The same lookups run for every name and every
- * caller, a closed one included, so the work done does not depend on whether
- * the name is real.
- */
-async function connectedAnswerOf(
-  sourceId: string,
-  facts: { agentId?: string; projectId?: string; policies?: RouteFacts["policies"] },
-): Promise<import("../../memory-providers/accounts/save-refusal.js").ConnectedSaveAnswer> {
-  const [{ listConnectedMemories }, { connectedSaveAnswer }, { agentHasLocalResourcePrincipal }] = await Promise.all([
-    import("../../memory-providers/accounts/connected.js"),
-    import("../../memory-providers/accounts/save-refusal.js"),
-    import("../policy/local-resource-principal.js"),
-  ]);
-  const caller = {
-    ...facts,
-    sandboxed: facts.agentId ? !agentHasLocalResourcePrincipal(facts.agentId) : false,
-  };
-  let memory: ReturnType<typeof listConnectedMemories>[number] | undefined;
-  try {
-    memory = listConnectedMemories().find((entry) => entry.sourceId === sourceId || entry.id === sourceId);
-  } catch {
-    // Without the registry's view the name is answered as unknown.
-    memory = undefined;
-  }
-  return connectedSaveAnswer(memory, caller);
-}
-
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
 }
@@ -271,7 +240,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
         // server) that this project may update, each under its provider's own
         // save system. Never a reason to fail the tool: without them the route
         // is the Memory Spaces' alone.
-        const memories = await import("../../memory-providers/accounts/connected.js")
+        const memories = await import("../../memory-providers/accounts/save-rule.js")
           .then(({ connectedSaveMemories }) => connectedSaveMemories(agentId, projectId))
           .catch(() => []);
         const views = instanceViews();
@@ -301,12 +270,14 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
           }
           const row = getMemorySystem(targetSlug);
           if (!row) {
-            // A connected memory, such as a repository space, that this caller
-            // may not save to is refused by its ref and why, never as a missing
-            // system under its source's old-style id (T-179ebcb758ad).
-            const answer = await connectedAnswerOf(targetSlug, { agentId, projectId, policies }).catch(() => null);
-            if (answer) {
-              return err("write_access_denied", answer.refused);
+            // A connected memory this caller can see but may not save to is
+            // refused by its ref, with the reason the save rule gave
+            // (`save-rule.ts`); one it cannot see reads as an unknown name.
+            const refused = await import("../../memory-providers/accounts/save-rule.js")
+              .then(({ connectedSaveRefusal }) => connectedSaveRefusal(targetSlug, agentId, projectId))
+              .catch(() => null);
+            if (refused) {
+              return err("write_access_denied", refused);
             }
             const writable = routeOf(instanceSpaces()).locations;
             const writableNames = [
