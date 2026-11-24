@@ -70,7 +70,14 @@ function runOf(buildId: string, starterOrigin?: MessageOrigin | null, parentRunI
 }
 
 const APP_CLIENT = {
-  internal: { app: { source: "arc" as const, name: "arc-live", credential: `appcred_${"0".repeat(32)}`, mintedByOwner: true as const } },
+  internal: {
+    app: {
+      source: "arc" as const,
+      name: "arc-live",
+      credential: `appcred_${"0".repeat(32)}`,
+      mintedByOwner: true as const,
+    },
+  },
 };
 
 describe("item 11: who started a run caps its build's maker", () => {

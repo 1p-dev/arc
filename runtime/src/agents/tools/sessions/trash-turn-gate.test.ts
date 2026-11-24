@@ -143,7 +143,12 @@ describe("the Trash tools' turn gate", () => {
   // An app on this installation is the operator (Frank, 24 Nov 2026, 23:02): its turn, stamped from its connection's mark
   // (`appInputProvenance`), reaches the Trash tools as the operator's own chat does.
   it("lets an Arc app's turn through, stamped as the runtime stamps it", () => {
-    const app = { source: "arc" as const, name: "arc-live", credential: `appcred_${"0".repeat(32)}`, mintedByOwner: true as const }; // secret-scan-ok -- a test mark, not a value
+    const app = {
+      source: "arc" as const,
+      name: "arc-live",
+      credential: `appcred_${"0".repeat(32)}`,
+      mintedByOwner: true as const,
+    }; // secret-scan-ok -- a test mark, not a value
     const origin = appInputProvenance(app).origin;
     expect(origin).toBe("operator");
     expect(trashTurnRefusal(turn({ origin, passedOn: false }))).toBeNull();

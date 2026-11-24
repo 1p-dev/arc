@@ -1316,7 +1316,9 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
       message: "hello from an app",
       client: {
         connect: { scopes: ["operator.read", "operator.write"] },
-        internal: { app: { source: "arc", name: "arc-live", credential: `appcred_${"0".repeat(32)}`, mintedByOwner: true } },
+        internal: {
+          app: { source: "arc", name: "arc-live", credential: `appcred_${"0".repeat(32)}`, mintedByOwner: true },
+        },
       },
       expectBroadcast: false,
     });

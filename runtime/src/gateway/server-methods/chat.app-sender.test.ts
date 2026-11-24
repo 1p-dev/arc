@@ -86,7 +86,11 @@ function createContext(): GatewayRequestContext {
 }
 
 function appClient() {
-  const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Live arc", mintedByOwner: true });
+  const record = getAppCredentialStore().mint({
+    ref: { source: "arc", name: "arc-live" },
+    title: "Live arc",
+    mintedByOwner: true,
+  });
   return {
     connect: {
       minProtocol: 3,

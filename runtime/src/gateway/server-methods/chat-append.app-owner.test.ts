@@ -98,7 +98,11 @@ function createContext() {
 
 /** A connection as the handshake leaves an app's: the runtime's client, read and write, and the live mark. */
 function appClient() {
-  const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Live arc", mintedByOwner: true });
+  const record = getAppCredentialStore().mint({
+    ref: { source: "arc", name: "arc-live" },
+    title: "Live arc",
+    mintedByOwner: true,
+  });
   return {
     connect: {
       minProtocol: 3,
