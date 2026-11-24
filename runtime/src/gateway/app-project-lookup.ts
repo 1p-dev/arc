@@ -48,5 +48,6 @@ export const appProjectLookup: AppProjectLookup = {
   // A read that fails is no answer: it throws, and the fence refuses the call.
   entityProjects: listProjectIdsLinkingEntityId,
   isProject,
-  filedProjectOfSession: (sessionKey) => (hasSessionProjectAssignment(sessionKey) ? getSessionProjectId(sessionKey) : null),
+  filedProjectOfSession: (sessionKey) =>
+    hasSessionProjectAssignment(sessionKey) ? getSessionProjectId(sessionKey) : null,
 };
