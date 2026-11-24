@@ -17,6 +17,14 @@
  * - Deferred work that runs as the owner or as another's verb: `wake` queues a system event the gateway stamps with
  *   the owner's run authority for the next sentry run; `voice.event` writes a runtime notice into any chat and is
  *   the voice bot's; `webhook.register` and `webhook.setEnabled`, like `webhook.create`, open a public endpoint.
+ * - The paired computer and its browser: `node.invoke` runs a command on a node (Sidekick's exec, screen, camera,
+ *   files), `browser.request` drives a node's browser, and `node.pending.enqueue` wakes a node and asks it for its
+ *   status or location. Only the operator, the installation's own agents and the jobs they wrote reach these, and an
+ *   app is none of them (Frank's inside rule, 24 Nov 2026). The agent's own path goes through the `nodes` and
+ *   `browser` tools, which judge the turn.
+ * - The Trash's writes: `trash.move`, `trash.restore`, `trash.purge` and `trash.cleanupAbsent` move, bring back and
+ *   remove any chat, a running harness's included, which ends its turn. They are the operator's own, from the Trash
+ *   page or a chat's Delete; an agent's path is the `trash` tool, which judges the turn. The Trash's reads stay open.
  * - Any method nobody has classified: those default to the write scope (`method-scopes.ts`), so every plugin
  *   method would reach an app unreviewed (`voicecall.initiate` spends money). An app is deny-by-default for them.
  */
@@ -45,6 +53,13 @@ export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
   "webhook.setEnabled",
   "wake",
   "voice.event",
+  "node.invoke",
+  "node.pending.enqueue",
+  "browser.request",
+  "trash.move",
+  "trash.restore",
+  "trash.purge",
+  "trash.cleanupAbsent",
 ]);
 
 /** Method families an app never reaches. */

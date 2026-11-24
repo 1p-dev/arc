@@ -52,7 +52,7 @@ const off = gw.on("arc.changed", (change) => { /* read again */ });
 gw.onStatus((status) => { /* "connecting", "connected" or "disconnected" */ });
 ```
 
-- The app acts as the operator, with read and write access and nothing beyond it: no admin, approvals or pairing. What it may call is decided by Arc for every call, so an app lists no methods.
+- The app acts as the operator, with read and write access and nothing beyond it: no admin, approvals or pairing, no paired computer or its browser, and no moving, restoring or deleting chats in the Trash (it can read the Trash). What it may call is decided by Arc for every call, so an app lists no methods.
 - Read only after the status says `connected`, and read again each time it does, since what changed while it was down was missed.
 - Write the page with `textContent`, never `innerHTML`: what agents wrote reaches the app as text.
 

@@ -540,11 +540,13 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   tools.registerTool(() => createSessionsRepointTool());
   tools.registerTool(() => createSessionsReloadTool());
   tools.registerTool(() => createSessionsCacheStatusTool());
-  tools.registerTool(() => createSessionsDeleteTool());
-  tools.registerTool(() => createSessionsRestoreFromTrashTool());
+  // The four that trash, restore or delete chats are owner-only and judge the turn at call, as `trash` does
+  // (`trash-turn-gate.ts`), so they are built with the turn's context.
+  tools.registerTool((ctx) => createSessionsDeleteTool(ctx ?? {}));
+  tools.registerTool((ctx) => createSessionsRestoreFromTrashTool(ctx ?? {}));
   tools.registerTool(() => createSessionsAdoptTool());
-  tools.registerTool(() => createSessionsBatchTool());
-  tools.registerTool(() => createSessionsRecoverAllTool());
+  tools.registerTool((ctx) => createSessionsBatchTool(ctx ?? {}));
+  tools.registerTool((ctx) => createSessionsRecoverAllTool(ctx ?? {}));
   tools.registerTool(() => createSessionsRestoreFromArchiveTool());
   tools.registerTool(() => createSessionsFindResetStubsTool());
   // Read-only view of the runtime's in-flight run set (gateway-restart

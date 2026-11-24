@@ -9,7 +9,8 @@
  *
  * Main and owner only, like the session recovery tools beside it: the Trash is the whole instance's, every agent's
  * deleted chats in every project, so reading it, restoring from it and asking to empty it is the operator's own
- * business, from a turn the operator is driving. The ui-trash skill says when and how. Deferred: loaded on demand.
+ * business, from an inside turn (`trash-turn-gate.ts`, which those tools ask too). The ui-trash skill says when and
+ * how. Deferred: loaded on demand.
  */
 
 import { TRASH_KEYS_MAX, TRASH_PURGE_SCOPES } from "../../../canon/permission-requests-trash.js";
@@ -22,14 +23,9 @@ import {
   trashProjectName,
   type TrashPurgeScope,
 } from "../../../trash/purge-scope.js";
-import { agentHasLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 import { askForAccess } from "../permission-request-tool.js";
-import {
-  describeOperatorDeviceDenial,
-  resolveOperatorDeviceDenial,
-  type OperatorDeviceTurn,
-} from "../policy/operator-devices.js";
 import { runRestoreFromTrashOp } from "./trash-ops.js";
+import { trashTurnRefusal, type TrashTurnContext } from "./trash-turn-gate.js";
 
 export const TRASH_TOOL_NAME = "trash";
 
@@ -39,11 +35,7 @@ type Action = (typeof ACTIONS)[number];
 const LIST_DEFAULT = 50;
 const LIST_MAX = 200;
 
-export type TrashToolContext = {
-  agentId?: unknown;
-  sessionKey?: unknown;
-  operatorDeviceTurn?: OperatorDeviceTurn;
-};
+export type TrashToolContext = TrashTurnContext;
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -301,26 +293,9 @@ export function createTrashTool(ctx: TrashToolContext = {}) {
       required: [],
     },
     execute: async (_id: string, params: Record<string, unknown>) => {
-      if (!agentId) {
-        return err("caller_identity_required", "A caller agent identity is required.");
-      }
-      if (!agentHasLocalResourcePrincipal(agentId)) {
-        return err("sandboxed_agent", "A sandboxed agent does not reach the Trash. Ask the operator's main agent.");
-      }
-      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
-      const turn = ctx.operatorDeviceTurn ?? { sessionKey, agentId };
-      if (!turn.sessionKey?.trim() && !turn.runId?.trim() && !turn.origin) {
-        return err(
-          "operator_only",
-          "The Trash is reached from a chat; this call names none. Nothing was read or changed.",
-        );
-      }
-      const denial = resolveOperatorDeviceDenial(turn);
-      if (denial) {
-        return err(
-          "operator_only",
-          `The Trash is the operator's, and ${describeOperatorDeviceDenial(denial)}. Nothing was read or changed.`,
-        );
+      const refused = trashTurnRefusal(ctx);
+      if (refused) {
+        return refused;
       }
       const action = (typeof params.action === "string" ? params.action : "list") as Action;
       if (!ACTIONS.includes(action)) {

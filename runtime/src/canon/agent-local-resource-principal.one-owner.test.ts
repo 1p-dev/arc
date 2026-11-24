@@ -222,8 +222,9 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/policy/operator-tool-grant.ts",
   "agents/tools/policy/operator-devices.ts",
   "agents/tools/registry/former-group-dynamic-tools.ts",
-  // The Trash: every agent's deleted chats, refused to an agent with no local principal.
-  "agents/tools/sessions/trash-tool.ts",
+  // The Trash: every agent's deleted chats, refused to an agent with no local principal. The trash tool and the
+  // recovery tools that trash or delete chats ask this one gate.
+  "agents/tools/sessions/trash-turn-gate.ts",
   "agents/tools/share/widen.ts",
   "agents/tools/summarise-file-tool.ts",
   // A test fixture: it only clears the resolver's cache between cases, so the

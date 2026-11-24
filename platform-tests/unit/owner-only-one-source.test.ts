@@ -45,6 +45,10 @@ const SEED = [
   "harness_pools",
   "harness_setup",
   "trash",
+  "sessions_delete",
+  "sessions_restore_from_trash",
+  "sessions_batch",
+  "sessions_recover_all",
 ];
 
 // Two managed agents with no policy (a null allowlist), so the owner-only
@@ -90,6 +94,8 @@ const NAMES = [
   "teammate",
   "tools_load",
   "timer",
+  "oc_sessions_delete",
+  "oc_sessions_repoint",
 ] as const;
 
 describe("owner-only: one source", () => {
@@ -116,6 +122,9 @@ describe("owner-only: one source", () => {
       ["teammate", false],
       ["tools_load", false],
       ["timer", false],
+      // The recovery tools that trash or delete chats, by their registered spelling; the ones that do not stay open.
+      ["oc_sessions_delete", true],
+      ["oc_sessions_repoint", false],
     ]);
   });
 
