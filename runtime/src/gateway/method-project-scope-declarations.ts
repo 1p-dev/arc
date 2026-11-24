@@ -9,7 +9,7 @@
 import { chat, job, pin, stamp, type ProjectScope } from "./project-scope-types.js";
 
 export const PROJECT_SCOPED_METHODS: Readonly<Record<string, ProjectScope>> = {
-  "agent": chat(["sessionKey"]),
+  agent: chat(["sessionKey"]),
   "apps.session.context": stamp(),
   "arc.tree": chat(["sessionKey"], "tree"),
   "arc.waiting": chat(["sessionKey"], "waiting"),

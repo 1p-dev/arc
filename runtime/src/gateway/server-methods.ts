@@ -12,8 +12,6 @@ import {
   appParamsRefusal,
   appProjectScope,
 } from "../apps/permissions/index.js";
-import { filteringRespond } from "./app-result-filters.js";
-import { projectScopeOf } from "./method-project-scope.js";
 import { createAppsHandlers } from "../apps/rpc.js";
 import { getAppsService } from "../apps/service.js";
 import { createArcLiveHandlers } from "../arc-live/rpc.js";
@@ -29,11 +27,13 @@ import { createTeamsHandlers } from "../teams/rpc.js";
 import { uiCardsHandlers } from "../ui-cards/index.js";
 import { isChatUiClient } from "../utils/message-channel.js";
 import { appProjectLookup } from "./app-project-lookup.js";
+import { filteringRespond } from "./app-result-filters.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "./chat-request-failure.js";
 import { formatControlPlaneActor, resolveControlPlaneActor } from "./control-plane-audit.js";
 import { consumeControlPlaneWriteBudget, CONTROL_PLANE_WRITE_RATE_LIMIT } from "./control-plane-rate-limit.js";
 import { getInlineUserTurnRejection } from "./inline-user-turn-limit.js";
 import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-capability.js";
+import { projectScopeOf } from "./method-project-scope.js";
 import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";

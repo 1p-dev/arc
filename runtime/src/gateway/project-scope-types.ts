@@ -27,6 +27,9 @@ export const chat = (params: readonly string[], rows?: RowsFilter): ProjectScope
   filter: { by: "chat", params },
   ...(rows ? { rows } : {}),
 });
-export const pin = (param: "project" | "projectId"): ProjectScope => ({ scope: "project", filter: { by: "pin", param } });
+export const pin = (param: "project" | "projectId"): ProjectScope => ({
+  scope: "project",
+  filter: { by: "pin", param },
+});
 export const job = (): ProjectScope => ({ scope: "project", filter: { by: "job" } });
 export const stamp = (): ProjectScope => ({ scope: "project", filter: { by: "stamp" } });

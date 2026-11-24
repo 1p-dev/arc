@@ -1,10 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getAppCredentialStore, type AppConnectionMark } from "../apps/app-credential.js";
-import {
-  APP_CREDENTIAL_SCOPES,
-  APP_METHOD_REFUSED_CODE,
-  APP_OUTSIDE_PROJECT_CODE,
-} from "../apps/permissions/index.js";
+import { APP_CREDENTIAL_SCOPES, APP_METHOD_REFUSED_CODE, APP_OUTSIDE_PROJECT_CODE } from "../apps/permissions/index.js";
 import { createGatewayBroadcaster } from "./server-broadcast.js";
 import { handleGatewayRequest } from "./server-methods.js";
 import type { GatewayClient } from "./server-methods/types.js";
@@ -96,7 +92,14 @@ async function call(client: GatewayClient, method: string, params: Record<string
         sessions: SPANNING_TREE_ROWS().map((row) => ({ ...row, key: row.key })),
         divisions: [
           { id: "d-a", name: "A", leadKey: A_KEY, managerKeys: [A_KEY], recordKeeperKeys: [], counts: { sessions: 2 } },
-          { id: "d-b", name: "B", leadKey: B_KEY, managerKeys: [B_KEY], recordKeeperKeys: [B_KEY], counts: { sessions: 1 } },
+          {
+            id: "d-b",
+            name: "B",
+            leadKey: B_KEY,
+            managerKeys: [B_KEY],
+            recordKeeperKeys: [B_KEY],
+            counts: { sessions: 1 },
+          },
         ],
         truncated: false,
       });
@@ -111,7 +114,9 @@ async function call(client: GatewayClient, method: string, params: Record<string
         truncated: false,
       });
     } else if (method === "session_team.tree") {
-      answer(true, { tree: { rootKey: A_KEY, rows: SPANNING_TREE_ROWS().map((row) => ({ ...row, key: row.key })), truncated: false } });
+      answer(true, {
+        tree: { rootKey: A_KEY, rows: SPANNING_TREE_ROWS().map((row) => ({ ...row, key: row.key })), truncated: false },
+      });
     } else {
       answer(true, { reached: method });
     }
@@ -189,14 +194,26 @@ describe("project A's app, through the gate", () => {
 
   it("is refused every method that is instance-wide or declares no scope, and every delivery field", async () => {
     const client = appClient();
-    for (const method of ["sessions.list", "search.query", "job.operatorInbox", "job.clear", "health", "cron.list", "someplugin.anything"]) {
+    for (const method of [
+      "sessions.list",
+      "search.query",
+      "job.operatorInbox",
+      "job.clear",
+      "health",
+      "cron.list",
+      "someplugin.anything",
+    ]) {
       const result = await call(client, method, { sessionKey: A_KEY });
       expect(result.reached, method).toBe(false);
       expect([APP_METHOD_REFUSED_CODE, APP_OUTSIDE_PROJECT_CODE], method).toContain(
         (result.error?.details as { code?: string } | undefined)?.code,
       );
     }
-    for (const delivery of [{ replyTo: "+15550100" }, { deliver: true, replyChannel: "telegram", replyTo: "+1" }, { to: "+1" }]) {
+    for (const delivery of [
+      { replyTo: "+15550100" },
+      { deliver: true, replyChannel: "telegram", replyTo: "+1" },
+      { to: "+1" },
+    ]) {
       const result = await call(client, "agent", { message: "hi", sessionKey: A_KEY, ...delivery });
       expect(result.reached, JSON.stringify(delivery)).toBe(false);
     }
@@ -209,7 +226,10 @@ describe("a project switch", () => {
     // Opened in A: A's chat reads, B's does not.
     expect((await call(client, "chat.history", { sessionKey: B_KEY })).reached).toBe(false);
     // The host stamps B: B's chat reads and A's does not.
-    expect(await call(client, "chat.history", { sessionKey: B_KEY }, PROJECT_B)).toMatchObject({ ok: true, reached: true });
+    expect(await call(client, "chat.history", { sessionKey: B_KEY }, PROJECT_B)).toMatchObject({
+      ok: true,
+      reached: true,
+    });
     expect((await call(client, "chat.history", { sessionKey: A_KEY }, PROJECT_B)).reached).toBe(false);
     // An unstamped call keeps the project last held: B.
     expect(await call(client, "chat.history", { sessionKey: B_KEY })).toMatchObject({ ok: true, reached: true });

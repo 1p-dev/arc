@@ -22,12 +22,26 @@ describe("the events registry's project scope", () => {
   it("holds no stale entry beyond the events the gateway broadcasts", () => {
     const advertised = new Set<string>(GATEWAY_EVENTS);
     // Broadcast but not advertised to clients' event lists.
-    const extra = new Set(["chat.side_result", "projects.updated", "config.changed", "cooldowns.changed", "apikeys.changed"]);
+    const extra = new Set([
+      "chat.side_result",
+      "projects.updated",
+      "config.changed",
+      "cooldowns.changed",
+      "apikeys.changed",
+    ]);
     expect(listDeclaredEvents().filter((event) => !advertised.has(event) && !extra.has(event))).toEqual([]);
   });
 
   it("declares the events the review named: sentry and the teams are instance-wide, the chat events are chat-keyed", () => {
-    for (const event of ["sentry", "teams.changed", "shares.changed", "contacts.changed", "routing.event", "config.changed", "projects.updated"]) {
+    for (const event of [
+      "sentry",
+      "teams.changed",
+      "shares.changed",
+      "contacts.changed",
+      "routing.event",
+      "config.changed",
+      "projects.updated",
+    ]) {
       expect(eventProjectScopeOf(event), event).toBe("instance");
     }
     for (const event of ["agent", "chat", "session.message", "sessions.changed", "arc.changed", "panels.changed"]) {

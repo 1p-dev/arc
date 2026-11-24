@@ -10,8 +10,8 @@
  */
 
 import type { RowsFilter } from "./method-project-scope.js";
-import type { GatewayRequestOptions } from "./server-methods/types.js";
 import { ErrorCodes, errorShape } from "./protocol/schema/error-codes.js";
+import type { GatewayRequestOptions } from "./server-methods/types.js";
 
 type Respond = GatewayRequestOptions["respond"];
 export type RowsLookup = { projectOfSession: (sessionKey: string) => string };
@@ -25,7 +25,8 @@ function treeOf(payload: Rec, project: string, lookup: RowsLookup): Rec {
     (row): row is Rec => isRec(row) && keep(row.key),
   );
   const kept = new Set(sessions.map((row) => row.key as string));
-  const keys = (list: unknown) => (Array.isArray(list) ? list.filter((key): key is string => kept.has(key as string)) : []);
+  const keys = (list: unknown) =>
+    Array.isArray(list) ? list.filter((key): key is string => kept.has(key as string)) : [];
   const rows: Rec[] = sessions.map((row) => ({
     ...row,
     parentKey: typeof row.parentKey === "string" && kept.has(row.parentKey) ? row.parentKey : null,
@@ -55,7 +56,8 @@ function treeOf(payload: Rec, project: string, lookup: RowsLookup): Rec {
       },
     ];
   });
-  const root = typeof payload.rootKey === "string" && kept.has(payload.rootKey) ? payload.rootKey : (rows[0]?.key ?? null);
+  const root =
+    typeof payload.rootKey === "string" && kept.has(payload.rootKey) ? payload.rootKey : (rows[0]?.key ?? null);
   return { ...payload, rootKey: root, sessions: rows, divisions };
 }
 
@@ -64,7 +66,10 @@ function waitingOf(payload: Rec, project: string, lookup: RowsLookup): Rec {
     (item): item is Rec =>
       isRec(item) && typeof item.sessionKey === "string" && lookup.projectOfSession(item.sessionKey) === project,
   );
-  const root = typeof payload.rootKey === "string" && lookup.projectOfSession(payload.rootKey) === project ? payload.rootKey : null;
+  const root =
+    typeof payload.rootKey === "string" && lookup.projectOfSession(payload.rootKey) === project
+      ? payload.rootKey
+      : null;
   return { ...payload, rootKey: root, items };
 }
 
@@ -113,7 +118,11 @@ export function filteringRespond(rows: RowsFilter, respond: Respond, project: st
       respond(true, filterAppRows(rows, payload, project, lookup), undefined, meta);
     } catch {
       // A store read that fails is no answer, and no answer is a refusal.
-      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, "the rows could not be checked against the project"));
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.UNAVAILABLE, "the rows could not be checked against the project"),
+      );
     }
   };
 }
