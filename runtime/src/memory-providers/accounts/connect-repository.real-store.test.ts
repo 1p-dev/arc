@@ -306,11 +306,22 @@ describe("saving to a repository space", () => {
     expect(route.locations).toEqual([expect.objectContaining({ system: "repository:example-org/arc@main" })]);
   });
 
-  it("is not offered where it is attached with use", async () => {
+  // Frank, 24 Nov 2026: the save list shows the repository spaces, which are attached with use. A writer saves to one
+  // in its own checkout of the repository, never through the link, so the link's access does not decide the offer.
+  it("is offered where it is attached with use too, under the same save system", async () => {
     const project = createProject({ name: "Arc work" });
     const { id } = await communityAccount();
     await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id], access: "use" });
-    expect(await connectedSaveMemories("main", project.id)).toEqual([]);
+    const memories = await connectedSaveMemories("main", project.id);
+    expect(memories).toEqual([expect.objectContaining({ system: expect.objectContaining({ id: "repository:example-org/arc@main" }) })]);
+  });
+
+  it("is not offered in a project it is not attached to", async () => {
+    const project = createProject({ name: "Arc work" });
+    const other = createProject({ name: "Elsewhere" });
+    const { id } = await communityAccount();
+    await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id], access: "use" });
+    expect(await connectedSaveMemories("main", other.id)).toEqual([]);
   });
 });
 

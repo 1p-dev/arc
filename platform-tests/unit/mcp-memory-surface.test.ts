@@ -44,6 +44,7 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
 }));
 
 import { upsertSource } from "../../runtime/src/context-sources/service.js";
+import { REPOSITORY_MEMORY_NOTE } from "../../runtime/src/memory-space-registry/repository-save.js";
 import {
   saveConnectedMemorySpace,
   setStoredMemorySpaceDescription,
@@ -766,6 +767,39 @@ describe("memory_spaces", () => {
     expect(error.code).toBe("invalid_argument");
     expect(error.reason).toBe("not_a_memory_space");
     expect(error.message).toContain('kinds: ["code"]');
+  });
+
+  // Frank, 24 Nov 2026: the list shows the repository spaces and says how repository memory works, once.
+  it("says how repository memory works once, ahead of the spaces, when a repository space is listed", async () => {
+    const plain = await run(harness(), "memory_spaces", {});
+    expect(plain.text).not.toContain(REPOSITORY_MEMORY_NOTE);
+
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO memory_accounts (id, provider, name, url, place, confirmed_at, created_at, updated_at)
+         VALUES ('fold-community:1', 'fold-community', 'Our Fold', 'https://fold.example.com', 'automatic', 1, 1, 1)`,
+      )
+      .run();
+    upsertSource({ id: "manual-fold:arc", type: "fold", name: "arc", config: { slug: "arc", projectId: REPO_PROJECT_ID } });
+    saveConnectedMemorySpace({
+      provider: "fold-community",
+      spaceId: REPO_PROJECT_ID,
+      title: "Arc",
+      account: "fold-community:1",
+      indexSource: "manual-fold:arc",
+      repository: { owner: "example-org", repo: "arc", branch: "main" },
+    });
+    const ref = `fold-community://fold.example.com/${REPO_PROJECT_ID}`;
+
+    const listed = await run(harness(), "memory_spaces", {});
+    const text = String(listed.text);
+    expect(text.split(REPOSITORY_MEMORY_NOTE)).toHaveLength(2);
+    expect(text.indexOf(REPOSITORY_MEMORY_NOTE)).toBeLessThan(text.indexOf(`ref: ${ref}`));
+    expect(text).toContain("the example-org/arc repository's engram");
+    const one = await run(harness(), "memory_spaces", { ref });
+    expect(String(one.text)).toContain(REPOSITORY_MEMORY_NOTE);
+    const instance = await run(harness(), "memory_spaces", { ref: "ops" });
+    expect(String(instance.text)).not.toContain(REPOSITORY_MEMORY_NOTE);
   });
 
   // The adversarial review of 2026-11-20: a provider's description is an

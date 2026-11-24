@@ -49,6 +49,7 @@ import { descriptionBesideSteps, isProviderDescription } from "../../memory-spac
 import { listInstanceMemorySpaces, listMemorySpaces } from "../../memory-space-registry/registry.js";
 import { resolveMemorySpaceRef } from "../../memory-space-registry/resolve-ref.js";
 import { spaceLabel, titleBeside } from "../../memory-space-registry/space-label.js";
+import { isRepositorySaveSystem, REPOSITORY_MEMORY_NOTE } from "../../memory-space-registry/repository-save.js";
 import { memorySpaceSources } from "../../memory-space-registry/space-sources.js";
 import {
   appendProjectSkillNote,
@@ -408,6 +409,7 @@ function renderMemoryGuide(memory: RouteMemory): string {
     ...(described ? ["", described] : []),
     "",
     `System: ${memory.system.name}. ${memory.system.how}`,
+    ...(isRepositorySaveSystem(memory.system) ? ["", REPOSITORY_MEMORY_NOTE] : []),
   ].join("\n");
 }
 
@@ -425,6 +427,9 @@ function renderSaveRoute(route: SaveRoute, resolved: readonly MemoryWorkspaceRes
   const lines = ["# Where to save", "", "## Memory systems in use", ""];
   for (const system of route.systems) {
     lines.push(`- **${system.id}**: ${system.name}${system.outside ? ", outside this instance" : ""}. ${system.how}`);
+  }
+  if (route.systems.some(isRepositorySaveSystem)) {
+    lines.push("", "## Repository memory", "", REPOSITORY_MEMORY_NOTE);
   }
   lines.push("", "## Memory locations, most specific first", "");
   route.locations.forEach((location, index) => {
