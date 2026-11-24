@@ -44,6 +44,8 @@ function modelled() {
   const placed = { x: () => sizer.style.marginLeft === "0px", y: () => sizer.style.marginTop === "0px" };
   const start = (axis: "x" | "y") => (placed[axis]() ? 0 : Math.max(0, (box[axis] - size[axis]()) / 2));
   const reach = (axis: "x" | "y") => Math.max(size[axis](), box[axis]) - box[axis];
+  Object.defineProperty(sizer, "offsetWidth", { get: () => size.x() });
+  Object.defineProperty(sizer, "offsetHeight", { get: () => size.y() });
   Object.defineProperty(sizer, "offsetLeft", { get: () => start("x") });
   Object.defineProperty(sizer, "offsetTop", { get: () => start("y") });
   Object.defineProperty(el, "scrollWidth", { get: () => Math.max(size.x(), box.x) });
@@ -51,7 +53,8 @@ function modelled() {
   const scroll = { x: 0, y: 0 };
   Object.defineProperty(el, "scrollLeft", { get: () => Math.min(scroll.x, reach("x")), set: (value: number) => void (scroll.x = Math.max(0, Math.min(reach("x"), value))) });
   Object.defineProperty(el, "scrollTop", { get: () => Math.min(scroll.y, reach("y")), set: (value: number) => void (scroll.y = Math.max(0, Math.min(reach("y"), value))) });
-  const zoom = () => Number(el.getAttribute("data-pan-zoom"));
+  /** The zoom the layer is drawn at, whole: the `data-pan-zoom` readout is rounded to two places, and a fit is not. */
+  const zoom = () => Number(/scale\(([^)]+)\)/.exec(layer.style.transform)?.[1]);
   /** The picture point under the cursor, in the picture's own units. */
   const pointUnder = (at = CURSOR) => ({
     x: (el.scrollLeft + at.x - sizer.offsetLeft - px(layer.style.left)) / zoom(),
@@ -64,7 +67,13 @@ function modelled() {
   return { ...view, el, sizer, pointUnder, zoom, reach, scrollTo };
 }
 
-const wheel = (el: HTMLElement, deltaY: number) => fireEvent.wheel(el, { deltaY, clientX: CURSOR.x, clientY: CURSOR.y });
+const wheel = (el: HTMLElement, deltaY: number, at = CURSOR) => fireEvent.wheel(el, { deltaY, clientX: at.x, clientY: at.y });
+
+/** A small seeded generator, so a storm of events is the same every run. */
+function seeded(seed: number) {
+  let state = seed;
+  return () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+}
 
 describe("a PanViewport with zoom, at the edges of its scroll range", () => {
   it.each([
@@ -123,5 +132,33 @@ describe("a PanViewport with zoom, at the edges of its scroll range", () => {
     expect([px(layer.style.left), px(layer.style.top)], "fit puts the picture back at the start").toEqual([0, 0]);
     expect(board.sizer.style.marginLeft, "and gives the centring back to the auto margins").toBe("auto");
     expect([board.el.scrollLeft, board.el.scrollTop]).toEqual([0, 0]);
+  });
+
+  it("holds the point under the cursor through a seeded storm of wheels, scrolls, buttons and fits", () => {
+    // Each of these found a case the edges above did not: a picture smaller than its box on one axis has no scroll range, so
+    // the scroll the browser allowed says nothing about how much room it lacks.
+    const board = modelled();
+    const random = seeded(2026);
+    let zooms = 0;
+    for (let step = 0; step < 300; step += 1) {
+      const kind = random();
+      if (kind < 0.08) {
+        board.scrollTo(Math.round(random()) * board.reach("x"), Math.round(random()) * board.reach("y"));
+      } else if (kind < 0.12) {
+        fireEvent.click(board.getByRole("button", { name: random() < 0.5 ? "Zoom in" : "Zoom out" }));
+      } else if (kind < 0.15) {
+        fireEvent.click(board.getByRole("button", { name: "Fit to the view" }));
+      } else {
+        const at = { x: random() * VIEW.width, y: random() * VIEW.height };
+        const before = { point: board.pointUnder(at), zoom: board.zoom() };
+        wheel(board.el, random() < 0.5 ? 100 : -100, at);
+        if (board.zoom() === before.zoom) continue;
+        zooms += 1;
+        const after = board.pointUnder(at);
+        expect(Math.abs(after.x - before.point.x) * board.zoom(), `step ${step} across, ${before.zoom} to ${board.zoom()}`).toBeLessThanOrEqual(1.001);
+        expect(Math.abs(after.y - before.point.y) * board.zoom(), `step ${step} down, ${before.zoom} to ${board.zoom()}`).toBeLessThanOrEqual(1.001);
+      }
+    }
+    expect(zooms, "the storm zoomed a good many times").toBeGreaterThan(150);
   });
 });
