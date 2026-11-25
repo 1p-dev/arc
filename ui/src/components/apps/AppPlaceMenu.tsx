@@ -206,8 +206,9 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
             <DropdownMenuSubTrigger inset data-app-pane-view>
               In the preview pane
             </DropdownMenuSubTrigger>
-            {/* Beside its row, its first item level with it (the content's 6px padding), on whichever side has room. */}
-            <DropdownMenuSubContent className="w-48" alignOffset={-6} avoidCollisions>
+            {/* Beside its row, its first item level with it (the content's 6px padding), on whichever side has room, clear of
+                the menu: the row sits 6px inside it, so 8px puts a 2px gap between the two. */}
+            <DropdownMenuSubContent className="w-48" sideOffset={8} alignOffset={-6} avoidCollisions>
               <DropdownMenuRadioGroup value={paneShown?.panel === "tab" ? paneShown.tab : WHOLE} onValueChange={choosePane}>
                 <DropdownMenuRadioItem value={WHOLE}>Whole app</DropdownMenuRadioItem>
                 {ARC_LIVE_TABS.map((tab) => (
