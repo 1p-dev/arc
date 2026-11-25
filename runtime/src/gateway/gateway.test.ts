@@ -21,6 +21,7 @@ import { buildMockOpenAiResponsesProvider } from "./test-openai-responses-model.
 
 let writeConfigFile: typeof import("../config/config.js").writeConfigFile;
 let resolveConfigPath: typeof import("../config/config.js").resolveConfigPath;
+let readConfigFileSnapshot: typeof import("../config/config.js").readConfigFileSnapshot;
 // The repo-wide default (vitest.config.ts testTimeout), not the tighter 90s
 // this file carried from June: these are FULL runtime boots, and since the
 // chunk-23 flip (cdcf1ddd7) every boot also runs the Player One boot sequence
@@ -80,7 +81,7 @@ describe("gateway e2e", () => {
   });
 
   beforeAll(async () => {
-    ({ writeConfigFile, resolveConfigPath } = await import("../config/config.js"));
+    ({ writeConfigFile, resolveConfigPath, readConfigFileSnapshot } = await import("../config/config.js"));
   });
 
   /**
@@ -340,8 +341,13 @@ describe("gateway e2e", () => {
         await prompter.intro("Wizard E2E");
         await prompter.note("write token");
         const token = await prompter.text({ message: "token" });
+        // As the real setup wizard does (`wizard/setup.ts`): from the config as read, never a naked object. A full boot
+        // writes the turn limit to a fresh home's config at its first start (`turn-limit-seed.ts`, #228), and a write
+        // with no source baseline is refused once a config file exists (A-1125-33: this test went red on it).
+        const snapshot = await readConfigFileSnapshot();
         await writeConfigFile({
-          gateway: { auth: { mode: "token", token: token } },
+          ...snapshot.config,
+          gateway: { ...snapshot.config.gateway, auth: { mode: "token", token: token } },
         });
         await prompter.outro("ok");
       },
@@ -354,6 +360,18 @@ describe("gateway e2e", () => {
       clientDisplayName: "vitest-wizard",
     });
     wizardClient = client;
+
+    // The first start's turn limit seed is a boot job; the wizard starts once it has written, so the two never race.
+    const seeded = async () => {
+      try {
+        return Boolean(JSON.parse(await fs.readFile(resolveConfigPath(), "utf8"))?.agents?.defaults?.maxConcurrentTurns);
+      } catch {
+        return false;
+      }
+    };
+    for (let waited = 0; !(await seeded()) && waited < 30_000; waited += 100) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
 
     {
       const start = await client.request<{
@@ -392,6 +410,10 @@ describe("gateway e2e", () => {
       const parsed = JSON.parse(await fs.readFile(resolveConfigPath(), "utf8"));
       const token = (parsed as Record<string, unknown>)?.gateway as Record<string, unknown> | undefined;
       expect((token?.auth as { token?: string } | undefined)?.token).toBe(wizardToken);
+      // What the boot wrote is kept by the wizard's write.
+      expect(
+        (parsed as { agents?: { defaults?: { maxConcurrentTurns?: unknown } } }).agents?.defaults?.maxConcurrentTurns,
+      ).toEqual(expect.any(Number));
     }
 
     // Happy-path close of the wizard server, then null the slots so the
