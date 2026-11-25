@@ -14,10 +14,22 @@ import type { QueuedSessionInput } from "./types.js";
 
 type SteerCall = { deliveryId: string; dispatched: boolean };
 
-function createHarness() {
+function createHarness(options: { interruptClaimThrowsAfter?: number } = {}) {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
   migratePlayerOneDb(db);
-  const store = createSessionInputQueueStore(db);
+  const real = createSessionInputQueueStore(db);
+  let interruptClaims = 0;
+  // A claim that throws (SQLITE_BUSY on a loaded gateway) after the given number of good ones.
+  const store: typeof real = {
+    ...real,
+    claimForInterrupt: (params) => {
+      interruptClaims += 1;
+      if (options.interruptClaimThrowsAfter !== undefined && interruptClaims > options.interruptClaimThrowsAfter) {
+        throw new Error("database is locked");
+      }
+      return real.claimForInterrupt(params);
+    },
+  };
   const steers: SteerCall[] = [];
   const dispatched = new Set<string>();
   let finishTurn: () => void = () => {};
@@ -49,7 +61,7 @@ function createHarness() {
   };
   const service = createSessionInputDeliveryService(deps);
   service.start();
-  return { db, store, deps, service, steers, dispatched, finishTurn };
+  return { db, store: real, deps, service, steers, dispatched, finishTurn };
 }
 
 const harnesses: Array<ReturnType<typeof createHarness>> = [];
@@ -106,5 +118,24 @@ describe("a delivery dispatched as a turn", () => {
 
     expect(harness.steers.filter((call) => call.dispatched)).toEqual([]);
     expect(harness.deps.runTurn).toHaveBeenCalledOnce();
+  });
+});
+
+describe("an interrupt worker that fails before it holds the row", () => {
+  // `kickInterrupt`'s catch released the row by the process's own owner, which every worker shares: a claim that threw
+  // freed the claim the FIFO worker held for its running turn, and the next drain handed the same row to a second worker.
+  it("leaves the claim of the worker that holds it, so the row is not handled twice", async () => {
+    const harness = createHarness({ interruptClaimThrowsAfter: 1 });
+    harnesses.push(harness);
+
+    harness.service.deliver(report);
+    await vi.waitFor(() => expect(harness.dispatched.size).toBe(1));
+    // The same identity again (a retried send): its interrupt worker's claim throws.
+    expect(harness.service.deliver(report).status).toBe("duplicate");
+    await settle(200);
+
+    expect(harness.steers.filter((call) => call.dispatched)).toEqual([]);
+    expect(harness.deps.runTurn).toHaveBeenCalledOnce();
+    expect(harness.deps.logger.warn).toHaveBeenCalledWith(expect.stringContaining("interrupt worker failed unexpectedly"));
   });
 });
