@@ -330,16 +330,14 @@
       if (chart) {
         // A group the person opened or folded is their own doing and is drawn at once. A chart that takes { now: true }
         // does so; one that does not (main's, before Ada 995f2f59's) holds the update while the pointer is on it, so
-        // when the box the press asked for is not drawn by the next frame, a fresh chart draws the tree, on that box.
+        // when the box the press asked for is not drawn soon after, a fresh chart draws the tree, on that box.
         chart.update(nodes, { now: true });
         var expect = atOnce && atOnce.expect;
+        // A short wait lets a chart that draws in its next frame do so before the check.
         if (expect) {
-          var check = window.requestAnimationFrame || function (fn) {
-            return window.setTimeout(fn, 16);
-          };
-          check(function () {
+          window.setTimeout(function () {
             if (chart && !drawnBox(expect)) remount(expect);
-          });
+          }, 50);
         }
         return;
       }
