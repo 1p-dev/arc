@@ -1019,8 +1019,10 @@ describe("sizing a full backup before it starts", () => {
         expect((look.payload as { progress: { entitiesTotal: number } }).progress.entitiesTotal).toBeGreaterThan(0);
       }, SIZING_WAIT);
       gate.resolve();
-      await vi.waitFor(async () =>
-        expect((await ask()).payload).toMatchObject({ state: "ready", counts: { workspace: 1 } }), SIZING_WAIT);
+      await vi.waitFor(
+        async () => expect((await ask()).payload).toMatchObject({ state: "ready", counts: { workspace: 1 } }),
+        SIZING_WAIT,
+      );
     } finally {
       gate.resolve();
       packs.mockRestore();
@@ -1050,10 +1052,16 @@ describe("sizing a full backup before it starts", () => {
       // The page goes away: the run stops, and keeps nothing.
       socket.emit("close");
       gate.resolve();
-      await vi.waitFor(() => expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, null).state).toBe("measuring"), SIZING_WAIT);
+      await vi.waitFor(
+        () => expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, null).state).toBe("measuring"),
+        SIZING_WAIT,
+      );
       expect(estimateRunsStarted() - runs).toBe(2);
       // Asked with no connection to watch (in process), the run goes on to the end.
-      await vi.waitFor(() => expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, null).state).toBe("ready"), SIZING_WAIT);
+      await vi.waitFor(
+        () => expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, null).state).toBe("ready"),
+        SIZING_WAIT,
+      );
       expect(estimateRunsStarted() - runs).toBe(2);
     } finally {
       gate.resolve();
@@ -1089,11 +1097,17 @@ describe("sizing a full backup before it starts", () => {
       expect(socket.listenerCount("close")).toBe(1);
       gate.resolve();
       // The second backup is measured to the end: the check can see a finished run.
-      await vi.waitFor(() => expect(lookAtBackupSizing(second, DEFAULT_PART_BYTES, { socket }).state).toBe("ready"), SIZING_WAIT);
+      await vi.waitFor(
+        () => expect(lookAtBackupSizing(second, DEFAULT_PART_BYTES, { socket }).state).toBe("ready"),
+        SIZING_WAIT,
+      );
       // The first stopped, though it held the slot first: it left no answer, and asking again starts it afresh.
       expect(lookAtBackupSizing(first, DEFAULT_PART_BYTES, null).state).toBe("measuring");
       expect(estimateRunsStarted() - runs).toBe(3);
-      await vi.waitFor(() => expect(lookAtBackupSizing(first, DEFAULT_PART_BYTES, null).state).toBe("ready"), SIZING_WAIT);
+      await vi.waitFor(
+        () => expect(lookAtBackupSizing(first, DEFAULT_PART_BYTES, null).state).toBe("ready"),
+        SIZING_WAIT,
+      );
     } finally {
       gate.resolve();
       packs.mockRestore();
@@ -1120,8 +1134,10 @@ describe("sizing a full backup before it starts", () => {
       gate.resolve();
       expect((await started).measure.archiveBytes).toBeGreaterThan(0);
       // Once the queue has room, the refused backup is measured like any other.
-      await vi.waitFor(() =>
-        expect(lookAtBackupSizing(sizingOf(true, true), DEFAULT_PART_BYTES, null).state).toBe("ready"), SIZING_WAIT);
+      await vi.waitFor(
+        () => expect(lookAtBackupSizing(sizingOf(true, true), DEFAULT_PART_BYTES, null).state).toBe("ready"),
+        SIZING_WAIT,
+      );
     } finally {
       gate.resolve();
       packs.mockRestore();
@@ -1145,8 +1161,10 @@ describe("sizing a full backup before it starts", () => {
       await vi.waitFor(() => expect(order).toEqual(["plain"]), SIZING_WAIT);
       gate.resolve();
       await started;
-      await vi.waitFor(() =>
-        expect(lookAtBackupSizing(sizingOf(true, false), DEFAULT_PART_BYTES, null).state).toBe("ready"), SIZING_WAIT);
+      await vi.waitFor(
+        () => expect(lookAtBackupSizing(sizingOf(true, false), DEFAULT_PART_BYTES, null).state).toBe("ready"),
+        SIZING_WAIT,
+      );
       // The start went second, though it asked last.
       expect(order).toEqual(["plain", "plain+secrets", "files"]);
     } finally {
@@ -1214,16 +1232,21 @@ describe("sizing a full backup before it starts", () => {
       ).toBe("measuring");
       expect(first.listenerCount("close")).toBe(0);
       gate.resolve();
-      await vi.waitFor(() =>
-        expect(
-          lookAtBackupSizing(sizingOf(true, false), DEFAULT_PART_BYTES, { socket: second }, { owner: "alice" }).state,
-        ).toBe("ready"), SIZING_WAIT);
+      await vi.waitFor(
+        () =>
+          expect(
+            lookAtBackupSizing(sizingOf(true, false), DEFAULT_PART_BYTES, { socket: second }, { owner: "alice" }).state,
+          ).toBe("ready"),
+        SIZING_WAIT,
+      );
       // Bob's run went on to its end; Alice's first left no answer.
       expect(lookAtBackupSizing(sizingOf(false, true), DEFAULT_PART_BYTES, null).state).toBe("ready");
       expect(lookAtBackupSizing(sizingOf(false, false), DEFAULT_PART_BYTES, null).state).toBe("measuring");
       expect(estimateRunsStarted() - runs).toBe(4);
-      await vi.waitFor(() =>
-        expect(lookAtBackupSizing(sizingOf(false, false), DEFAULT_PART_BYTES, null).state).toBe("ready"), SIZING_WAIT);
+      await vi.waitFor(
+        () => expect(lookAtBackupSizing(sizingOf(false, false), DEFAULT_PART_BYTES, null).state).toBe("ready"),
+        SIZING_WAIT,
+      );
     } finally {
       gate.resolve();
       packs.mockRestore();
@@ -1251,8 +1274,10 @@ describe("sizing a full backup before it starts", () => {
       );
       await vi.waitFor(() => expect(order).toEqual(["plain"]), SIZING_WAIT);
       gate.resolve();
-      await vi.waitFor(() =>
-        expect(lookAtBackupSizing(sizingOf(true, false), DEFAULT_PART_BYTES, null).state).toBe("ready"), SIZING_WAIT);
+      await vi.waitFor(
+        () => expect(lookAtBackupSizing(sizingOf(true, false), DEFAULT_PART_BYTES, null).state).toBe("ready"),
+        SIZING_WAIT,
+      );
       expect(order).toEqual(["plain", "plain+secrets", "files"]);
     } finally {
       gate.resolve();
@@ -1296,7 +1321,10 @@ describe("sizing a full backup before it starts", () => {
       } finally {
         now.mockRestore();
       }
-      await vi.waitFor(() => expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, null).state).toBe("ready"), SIZING_WAIT);
+      await vi.waitFor(
+        () => expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, null).state).toBe("ready"),
+        SIZING_WAIT,
+      );
     } finally {
       stuck.resolve();
       packs.mockRestore();
