@@ -2214,3 +2214,16 @@ describe("a project scope, an exclusion and the full backup", () => {
     expect(badExclude).toMatchObject({ ok: false, error: { code: "invalid_scope" } });
   });
 });
+
+describe("the note a refused export's ready check carries", () => {
+  it("names the bundle field that holds a credential's shape, with only the value's first characters", async () => {
+    const planted =
+      "ghp_Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56"; // secret-scan-ok: a fake token, planted to be found
+    writtenBundle.text = JSON.stringify({ sourceRoots: { state: `/tmp/${planted}/state`, home: "/tmp/home" }, files: [] });
+    const note = await bundleTokenNote();
+    expect(note).toContain("bundle.sourceRoots.state");
+    expect(note).not.toContain(planted);
+    writtenBundle.text = JSON.stringify({ sourceRoots: { state: "/tmp/state" } });
+    expect(await bundleTokenNote()).toBe("no single string of instance/instance.json has a credential's shape");
+  });
+});
