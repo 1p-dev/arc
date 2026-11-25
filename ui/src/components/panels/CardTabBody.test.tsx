@@ -28,6 +28,8 @@ describe("a card tab's body", () => {
   it("holds the old card until the new one has drawn, swaps them in one commit, and keeps the tab's scroll", () => {
     const { container, rerender } = render(<CardTabBody uiId="ui_first" callbacks={{}} />);
     const scroller = container.querySelector("[data-card-tab]") as HTMLElement;
+    // A thin overlay bar that takes no room (the operator's principles, 25 Nov 2026), not the native one.
+    expect(scroller.className).toMatch(/\bscrollbar-none\b/);
     scroller.scrollTop = 640;
     const writes: number[] = [];
     let value = 640;
