@@ -1009,7 +1009,10 @@ describe("a harness's own subagents as sessions", () => {
 // rather than cancelling it and sending again.
 describe("steering a message into a running turn", () => {
   /** A turn whose `working` text has reached Arc: the fake sends it after its tool call's updates, so they have too. */
-  function watchedTurn(handle: AcpRuntimeHandle, text: string): { working: Promise<void>; done: Promise<AcpRuntimeEvent[]> } {
+  function watchedTurn(
+    handle: AcpRuntimeHandle,
+    text: string,
+  ): { working: Promise<void>; done: Promise<AcpRuntimeEvent[]> } {
     let reached = () => {};
     const working = new Promise<void>((resolve) => {
       reached = resolve;

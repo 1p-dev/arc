@@ -54,7 +54,8 @@ export const CLAUDE_HARNESS = {
     // the running generation: a Bash step moves to the background, and an MCP call is answered with Claude Code's
     // interrupt words, which are its user-refusal words (Ops' worker on 25 Nov 2026, 10:36 UTC, read them as a stop).
     steerCutsToolCalls: {
-      stoppedWith: "The user doesn't want to take this action right now. STOP what you are doing and wait for the user to tell you how to proceed.",
+      stoppedWith:
+        "The user doesn't want to take this action right now. STOP what you are doing and wait for the user to tell you how to proceed.",
       seen: "claude-agent-acp 0.109.0, Claude Code 2.1.328, live, 25 Nov 2026",
     },
     // A turn Claude Code starts itself ends at its result's usage, which alone carries a cost; the result's origin

@@ -68,7 +68,13 @@ describe("decideHarnessPermission", () => {
 
     it("says it refused a call for leaving the folder", () => {
       expect(
-        decideHarnessPermission({ options: OPTIONS, toolKind: "edit", readOnly: false, folders: FOLDERS, locations: ["/etc/passwd"] }),
+        decideHarnessPermission({
+          options: OPTIONS,
+          toolKind: "edit",
+          readOnly: false,
+          folders: FOLDERS,
+          locations: ["/etc/passwd"],
+        }),
       ).toMatchObject({ allowed: false, refusal: "outside-folder" });
     });
 

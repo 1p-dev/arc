@@ -27,7 +27,9 @@
 
 import { randomBytes } from "node:crypto";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notice.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import { resumeHeldError } from "../runtime/resume-held.js";
 import type { AcpRuntimeComputer, AcpRuntimeMcpServer, AcpRuntimeSessionMode } from "../runtime/types.js";
@@ -43,11 +45,9 @@ import { type PreparedHarnessOpen, prepareHarnessOpen } from "./session-open-pla
 import { holdHarnessSessionSecret } from "./session-secrets.js";
 import { type HarnessSessionState, sessionStateAfterUpdate, sessionStateFromAnswer } from "./session-state.js";
 import { type HarnessSubagentRecorder, HarnessSubagentSessions } from "./subagent-sessions.js";
+import { ToolCallsInFlight } from "./tool-calls-in-flight.js";
 import type { AcpChannelKeyFiles, AcpLaunch, AcpTransport } from "./transport.js";
 import { describeHarnessFailure } from "./turn-failure.js";
-import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
-import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notice.js";
-import { ToolCallsInFlight } from "./tool-calls-in-flight.js";
 
 const log = createSubsystemLogger("harness-client");
 

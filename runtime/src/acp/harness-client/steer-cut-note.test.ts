@@ -5,7 +5,11 @@ import { steerTextWithCutNote } from "./steer-cut-note.js";
 // A-1125-27: Ops' worker (Claude Code) read its own steered message's interrupt as an operator stop and halted.
 describe("the note Arc adds to a steer that stops a running tool call", () => {
   it("tells Claude Code, before the message, that a call stopped with its refusal words was the message arriving", () => {
-    const text = steerTextWithCutNote({ definition: CLAUDE_HARNESS, text: "From your lead: go on.", toolCallsInFlight: 1 });
+    const text = steerTextWithCutNote({
+      definition: CLAUDE_HARNESS,
+      text: "From your lead: go on.",
+      toolCallsInFlight: 1,
+    });
     expect(text.startsWith("[Arc] A tool call that was still running")).toBe(true);
     expect(text).toContain("The user doesn't want to take this action right now.");
     expect(text).toContain("not a refusal: nobody declined it, and nobody asked you to stop");
