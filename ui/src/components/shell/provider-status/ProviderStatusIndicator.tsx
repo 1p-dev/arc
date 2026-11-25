@@ -10,8 +10,8 @@
  * per-account mutes, the cooldown clear with its toast and the service status link are unchanged. The panel is
  * z-[600] so it clears the site-assist panel (z-40) and dialogs (z-50): engram/concepts/projects/header-status-panel.md.
  *
- * The panel's width never depends on how many tiles there are: 40.5rem on a desktop, room for six tiles beside the
- * hidden tiles' menu, the screen less 8px a side on a phone. It grew with the tiles before, so with two accounts it
+ * The panel's width never depends on how many tiles there are: 44.5rem on a desktop, room for six whole tiles between
+ * the scroll arrows beside the hidden tiles' menu, the screen less 8px a side on a phone. It grew with the tiles before, so with two accounts it
  * was two tiles wide and a cooldown's sentence stood in a tall column of single words. A strip with more tiles than
  * fit scrolls, with arrows and a menu of the hidden ones.
  *
@@ -48,12 +48,12 @@ import { useProviderStatus } from "./useProviderStatus";
 
 /**
  * The panel's width, fixed (Frank, 2026-11-14: "with less providers in the top this shows a huge vertical column of
- * text where paused is"), never a function of the tiles. On a desktop 40.5rem: six 96px tiles beside the hidden tiles'
- * menu, two more than the 34rem it was, where the arrows took room too (Frank, 2026-11-25: "add another 2 slots to
- * that max size it goes to, it's too few items"). On a phone the screen less the corner's 8px collision padding a
- * side, where it spans the screen as a sheet would.
+ * text where paused is"), never a function of the tiles. On a desktop 44.5rem: six whole 96px tiles between the scroll
+ * arrows, which lie over the strip's ends, beside the hidden tiles' menu; two more than the 34rem it was (Frank,
+ * 2026-11-25: "add another 2 slots to that max size it goes to, it's too few items"). On a phone the screen less the
+ * corner's 8px collision padding a side, where it spans the screen as a sheet would.
  */
-export const STATUS_PANEL_WIDTH_CLASS = "w-[min(40.5rem,calc(100vw-1rem))]";
+export const STATUS_PANEL_WIDTH_CLASS = "w-[min(44.5rem,calc(100vw-1rem))]";
 
 export interface ProviderStatusIndicatorProps {
   /**

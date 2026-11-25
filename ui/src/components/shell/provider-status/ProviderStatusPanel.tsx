@@ -31,7 +31,7 @@ import { tileStateWords, tileValueText } from "./tile-state";
 import { ProviderStatusGlyph, ProviderStatusTileFace } from "./StatusTileFace";
 import { AccountStatusDetail } from "./AccountStatusDetail";
 import { accountHasDetails, planTierLabel, providerPanelLabel } from "./account-plan";
-import type { ProviderStatus } from "./useProviderStatus";
+import { STRIP_ARROW_ROOM_PX, type ProviderStatus } from "./useProviderStatus";
 
 /** The strip's scroll arrows and More (B61): bare round buttons on the popover,
  *  outside the track. Hover is the Active tone in dark, where the hover tone is
@@ -48,6 +48,12 @@ const STRIP_EDGE_BUTTON_CLASS =
  * start. They wear the shell's floating surface (`.shell-float`: the card tone on the raised shadow tier), the one the
  * header's round controls wear, so they stand off the tile under them in either theme.
  */
+/**
+ * Under each arrow, a band in the track's own tone from the strip's edge to the nearest whole tile (`stripCovers`), so
+ * the part of a tile that lies there is hidden, never shown cut beside the arrow. The track is the same tone, so the
+ * band reads as track, not as a new surface.
+ */
+const STRIP_BAND_CLASS = "absolute inset-y-0 z-10 bg-sidebar";
 const STRIP_ARROW_CLASS =
   "shell-float absolute top-1/2 z-10 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center text-muted-foreground "
   + "transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -66,6 +72,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
     tileStyle,
     tabsListRef,
     tabScroll,
+    stripCovers,
     updateTabScroll,
     scrollTabs,
     hiddenTabs,
@@ -101,7 +108,9 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
               ref={tabsListRef}
               onScroll={updateTabScroll}
               variant={null}
-              className="w-full min-w-0 snap-x snap-mandatory justify-start gap-0.5 rounded-[12px] bg-sidebar p-[3px] scroll-px-[3px]"
+              className="w-full min-w-0 snap-x snap-mandatory justify-start gap-0.5 rounded-[12px] bg-sidebar p-[3px]"
+              // While the left arrow shows, a scroll comes to rest with a whole tile just past it, never under it.
+              style={{ scrollPaddingLeft: tabScroll.canScrollLeft ? STRIP_ARROW_ROOM_PX : 3, scrollPaddingRight: 3 }}
               aria-label="Provider status"
             >
               {tabs.map((tab) => {
@@ -161,28 +170,32 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
               </TabsTrigger>
             </TabsList>
             {tabScroll.canScrollLeft && (
-              <button
-                type="button"
-                onClick={() => scrollTabs(-1)}
-                className={cn(STRIP_ARROW_CLASS, "left-1")}
-                aria-label="Scroll status tabs left"
-                title="Scroll tabs left"
-              >
-                <ChevronLeft className="h-4 w-4" aria-hidden />
-                <ShellTouchReach />
-              </button>
+              <div className={cn(STRIP_BAND_CLASS, "left-0 rounded-l-[12px]")} style={{ width: stripCovers.left }}>
+                <button
+                  type="button"
+                  onClick={() => scrollTabs(-1)}
+                  className={cn(STRIP_ARROW_CLASS, "left-1")}
+                  aria-label="Scroll status tabs left"
+                  title="Scroll tabs left"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden />
+                  <ShellTouchReach />
+                </button>
+              </div>
             )}
             {tabScroll.canScrollRight && (
-              <button
-                type="button"
-                onClick={() => scrollTabs(1)}
-                className={cn(STRIP_ARROW_CLASS, "right-1")}
-                aria-label="Scroll status tabs right"
-                title="Scroll tabs right"
-              >
-                <ChevronRight className="h-4 w-4" aria-hidden />
-                <ShellTouchReach />
-              </button>
+              <div className={cn(STRIP_BAND_CLASS, "right-0 rounded-r-[12px]")} style={{ width: stripCovers.right }}>
+                <button
+                  type="button"
+                  onClick={() => scrollTabs(1)}
+                  className={cn(STRIP_ARROW_CLASS, "right-1")}
+                  aria-label="Scroll status tabs right"
+                  title="Scroll tabs right"
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden />
+                  <ShellTouchReach />
+                </button>
+              </div>
             )}
           </div>
           {(hiddenTabs.length > 0 || backgroundHidden) && (
