@@ -291,12 +291,6 @@ export function moreOutsideOrigin(
   return outsideRank(second) > outsideRank(first) ? second : first;
 }
 
-/** The jobs either origin only received (`TurnOrigin.receivedScheduledJobs`), together; none when neither has any. */
-function receivedOfEither(a: TurnOrigin, b: TurnOrigin): { receivedScheduledJobs?: string[] } {
-  const ids = [...new Set([...(a.receivedScheduledJobs ?? []), ...(b.receivedScheduledJobs ?? [])])];
-  return ids.length > 0 ? { receivedScheduledJobs: ids } : {};
-}
-
 /**
  * Pure. A turn origin a caller states, never wider than the one the runtime
  * holds for the same turn: the more outside of the two. A caller may narrow
@@ -312,8 +306,10 @@ export function narrowStatedOrigin(stated: TurnOrigin, held: TurnOrigin): TurnOr
     ...(stated.unreadable || held.unreadable ? { unreadable: true as const } : {}),
     // Both lists: a job either names is one whose maker is judged, by a stamp only where both agree on it.
     ...mergeScheduledJobsCarriers(stated, held),
-    // And a job either side only received stays received, so nothing the turn passes on carries it (A-1125-28).
-    ...receivedOfEither(stated, held),
+    // And a job the held origin only received stays received, so nothing the turn passes on carries it (A-1125-28).
+    // Only the held side's list: a stated one could mark a held job received and drop it from what the turn passes
+    // on, which narrows nothing (the delta look of #282, P3).
+    ...(held.receivedScheduledJobs?.length ? { receivedScheduledJobs: [...held.receivedScheduledJobs] } : {}),
   };
 }
 

@@ -164,4 +164,14 @@ describe("what a woken turn makes or reports carries none of the jobs it only re
     expect(narrowed.scheduledJobs).toEqual([OPS_TIMER]);
     expect(turnProvenanceStamp(narrowed).scheduledJobs).toBeUndefined();
   });
+
+  // The delta look of #282, P3: a stated origin cannot mark a held job received, which would drop it from the stamp.
+  it("takes the received marks from the held origin only, never from the stated one", () => {
+    const held = readOpsCallback();
+    expect(held.receivedScheduledJobs).toBeUndefined();
+    const stated = { origin: "operator" as const, passedOn: false, receivedScheduledJobs: [OPS_TIMER] };
+    const narrowed = narrowStatedOrigin(stated, held);
+    expect(narrowed.receivedScheduledJobs).toBeUndefined();
+    expect(turnProvenanceStamp(narrowed).scheduledJobs).toEqual([OPS_TIMER]);
+  });
 });
