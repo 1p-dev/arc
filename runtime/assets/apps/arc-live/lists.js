@@ -101,7 +101,8 @@
         event.stopPropagation();
         openChat(item.sessionKey);
       } }, item.title),
-      h("span", { class: "xr-meta" }, [item.who, item.division].filter(Boolean).join(" · ")),
+      // A row that goes by its chat's name (its own words carried an id) does not say the name twice.
+      h("span", { class: "xr-meta" }, [item.title === item.who ? null : item.who, item.division].filter(Boolean).join(" · ")),
       h("span", { class: "xr-when tnum" }, when),
     );
     row.appendChild(more);

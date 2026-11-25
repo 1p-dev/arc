@@ -252,6 +252,17 @@
     return said && !ID_WORD.test(said) && shownName(said) ? said : "";
   }
 
+  /**
+   * A row's title in words a person reads (Frank, 25 Nov 2026: no raw ids): the entry's plain headline, else its
+   * note's first sentence (`titleOf`) when that carries no id, else nothing, and the row goes by its chat's name.
+   */
+  function plainTitleOf(entry) {
+    var headline = plainHeadline(entry && entry.headline);
+    if (headline) return headline;
+    var first = titleOf({ note: entry && entry.note });
+    return first && !ID_WORD.test(first) && shownName(first) ? first : "";
+  }
+
   /** An entry's short title: its `headline`, else the first sentence of its note, cut at 60 characters. */
   function titleOf(entry) {
     var headline = entry && typeof entry.headline === "string" ? entry.headline.trim() : "";
@@ -279,7 +290,7 @@
         sessionKey: item.sessionKey,
         taskId: item.taskId || null,
         blocked: item.status === "blocked",
-        title: titleOf(item),
+        title: plainTitleOf(item) || who,
         note: String(item.note || ""),
         who: who,
         division: divisionName(index, laneOf(index, item.sessionKey, item.divisionId), who),
@@ -307,7 +318,7 @@
         key: key,
         sessionKey: e.sessionKey,
         taskId: e.taskId || null,
-        title: titleOf(e),
+        title: plainTitleOf(e) || who,
         note: String(e.note || ""),
         who: who,
         division: divisionName(index, laneOf(index, e.sessionKey, (e.divisions || [])[0]), who),
@@ -368,6 +379,8 @@
     needsOf: needsOf,
     runningOf: runningOf,
     feedOf: feedOf,
+    plainTitleOf: plainTitleOf,
+    plainHeadline: plainHeadline,
     titleOf: titleOf,
     holdsOf: holdsOf,
     doneOf: doneOf,

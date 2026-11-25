@@ -955,6 +955,16 @@ describe("Blocked and on hold, and Recently done", () => {
     ]);
   });
 
+  // Frank, 25 Nov 2026 15:28: no raw ids. A row whose words carry one goes by its chat's name, said once.
+  it("titles a finished task whose note carries a commit by its chat's name, and does not say the name twice", async () => {
+    const gw = fakeGateway({ waiting: [] });
+    gw.journal.unshift(entry(17, 0.5, WORKER, "completed", "#254 green at edfaa939b3 (runner-host).", { taskId: "ci" }));
+    start(`?chat=${encodeURIComponent(LEAD)}`, gw);
+    await settle();
+    // The whole note is one step away, in the row's detail.
+    expect(rows("Recently done")[0]).toEqual(["designer", "Brand", clock(NOW - 0.5 * MIN)]);
+  });
+
   it("says so when nothing is held up or finished", async () => {
     start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ waiting: [] }));
     await settle();

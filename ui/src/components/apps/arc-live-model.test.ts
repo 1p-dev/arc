@@ -414,6 +414,22 @@ describe("the lists", () => {
     ]);
   });
 
+  // Frank, 25 Nov 2026 15:28: rows titled "#254 green at edfaa939b3 (runner-host: …" and "PR #251 at 2be4629e91 (on main …".
+  it("title what is held up and what finished in plain words: the headline, else a first sentence with no id, else the chat", () => {
+    const done = model.doneOf(
+      tree(),
+      [
+        entry("designer", 1, "completed", { taskId: "a", headline: "Logo shipped", note: "Merged at 74224f1f10." }),
+        entry("designer", 2, "completed", { taskId: "b", headline: "Fix in 1p-dev/arc#303", note: "Wordmark drawn. Head e7f6c48edb." }),
+        entry("designer", 3, "completed", { taskId: "c", note: "#254 green at edfaa939b3 (runner-host)." }),
+      ],
+      10,
+    );
+    expect(done.map((row) => row.title)).toEqual(["Logo shipped", "Wordmark drawn.", "Designer"]);
+    const holds = model.holdsOf(tree(), [{ id: 1, taskId: "pr", sessionKey: "designer", status: "waiting", note: "PR #251 at 2be4629e91 (on main a1b17cd16d): tsgo and lint.", since: NOW - MIN }]);
+    expect(holds.onHold.map((row) => [row.title, row.who])).toEqual([["Designer", "Designer"]]);
+  });
+
   it("list what finished lately newest first, each task once, leaving out the runtime's rows and single steps", () => {
     const done = (limit: number) =>
       model.doneOf(
