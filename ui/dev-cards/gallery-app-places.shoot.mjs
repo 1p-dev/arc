@@ -122,6 +122,16 @@ const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu", 
 async function openContext(label, { viewport = { width: 1440, height: 900 }, colorScheme } = {}) {
   const state = { data: sampleArc(), sockets: new Set(), connects: [], connectFrames: [], appRequests: [], appMethods: [], docLoads: {}, seq: 0 };
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, ...(colorScheme ? { colorScheme } : {}) });
+  // Every <html data-theme> a document wears, from before its first script: the app's frame shows whether its first
+  // paint was already in Arc's theme (A-1123-01, part 2), not only where it ends.
+  await context.addInitScript(() => {
+    const seen = [];
+    Object.defineProperty(window, "__themesWorn", { value: seen });
+    new MutationObserver(() => {
+      const now = document.documentElement?.getAttribute("data-theme");
+      if (now && seen[seen.length - 1] !== now) seen.push(now);
+    }).observe(document, { attributes: true, subtree: true, attributeFilter: ["data-theme"] });
+  });
   // The runner's sans-serif resolves to a monospace face; a real browser draws a sans, so the shots do too.
   await context.addInitScript((css) => {
     document.addEventListener("DOMContentLoaded", () => {
@@ -651,12 +661,34 @@ for (const theme of ["light", "dark"]) {
           check(now.theme === expect, `the frame says ${now.theme}, not ${expect}: ${JSON.stringify(now)}`);
           const want = expect === "dark" ? DARK_BACKGROUND : LIGHT_BACKGROUND;
           check(now.background === want, `the frame's background is ${now.background}, not ${want}: ${JSON.stringify(now)}`);
+          const wornFromStart = await frame.evaluate(() => window.__themesWorn.slice());
+          check(wornFromStart.length === 1 && wornFromStart[0] === expect, `the frame wore ${wornFromStart.join(" -> ")} from its first paint, not ${expect} alone`);
           if (arc !== "system") await shot(page, `theme-${size}-${place}-arc-${arc}-device-${os}`);
           return `${now.theme}, --background ${now.background}`;
         });
       }
       await context.close();
     }
+  }
+  // A change made in another tab of the same browser: the page hears it (`storage`) and the app follows, no reload.
+  {
+    const { context } = await openContext("theme-other-tab", { viewport: PHONE, colorScheme: "dark" });
+    const page = await context.newPage();
+    await kase("theme phone, page: Arc's theme changed in another tab reaches the open app without a reload", async () => {
+      await goto(page, urlFor("page", "light"));
+      const { frame } = await appFrame(page, "page");
+      const loadsBefore = await frame.evaluate(() => performance.timeOrigin);
+      const other = await context.newPage();
+      await goto(other, `${base}/dev-cards/gallery-app-places.html?place=panel`);
+      await other.evaluate((key) => window.localStorage.setItem(key, "dark"), "gallery-app-places-theme");
+      await frame.waitForFunction(() => document.documentElement.dataset.theme === "dark", null, { timeout: 5000 });
+      const now = await worn(frame);
+      check(now.background === DARK_BACKGROUND, `the background is ${now.background}`);
+      check((await frame.evaluate(() => performance.timeOrigin)) === loadsBefore, "the app was reloaded");
+      await other.close();
+      return `light -> ${now.theme} ${now.background}, same document`;
+    });
+    await context.close();
   }
   // A change while the app is open, on a phone whose system is dark: Arc light, then dark, then light again.
   const { context } = await openContext("theme-switch", { viewport: PHONE, colorScheme: "dark" });
