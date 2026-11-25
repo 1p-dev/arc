@@ -1,6 +1,6 @@
 import { isStopAbortReason, readAbortReason } from "../agents/abort-reason.js";
-import type { RunStarter } from "../agents/session-end-notice.js";
 import type { HaltedInput } from "../agents/halted-inputs.js";
+import type { RunStarter } from "../agents/session-end-notice.js";
 import { deliverResumedInputs } from "../agents/session-input/resumed-inputs.js";
 import { announceSessionRun } from "../arc-live/session-announce.js";
 import { updateSessionStoreEntry, type SessionEntry } from "../config/sessions.js";
@@ -386,9 +386,10 @@ export async function persistGatewaySessionLifecycleEvent(params: {
         ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
         senderHalted,
       });
-      resumedFrom = typeof entry.haltedAt === "number" && "haltedAt" in patch && patch.haltedAt === undefined
-        ? entry.haltedInputs
-        : undefined;
+      resumedFrom =
+        typeof entry.haltedAt === "number" && "haltedAt" in patch && patch.haltedAt === undefined
+          ? entry.haltedInputs
+          : undefined;
       return patch;
     },
   });

@@ -65,13 +65,16 @@ describe("a send to a stopped session tells its sender", () => {
   });
 
   it("says nothing more when the send is the lead's own, which resumes it", () => {
-    expect(stoppedTargetFields({ entry: stopped, fromSessionKey: LEAD, senderHalted: false, messageChars: 7 })).toBeUndefined();
+    expect(
+      stoppedTargetFields({ entry: stopped, fromSessionKey: LEAD, senderHalted: false, messageChars: 7 }),
+    ).toBeUndefined();
   });
 
   it("tells a halted lead too: its message lifts no halt", () => {
-    expect(stoppedTargetFields({ entry: stopped, fromSessionKey: LEAD, senderHalted: true, messageChars: 7 })?.sessionStopped).toBe(
-      true,
-    );
+    expect(
+      stoppedTargetFields({ entry: stopped, fromSessionKey: LEAD, senderHalted: true, messageChars: 7 })
+        ?.sessionStopped,
+    ).toBe(true);
   });
 
   it("says nothing for a session that is not stopped", () => {
@@ -82,7 +85,8 @@ describe("a send to a stopped session tells its sender", () => {
 
   it("names only the operator for a session with no lead", () => {
     expect(
-      stoppedTargetFields({ entry: { haltedAt: 1 }, fromSessionKey: MAI, senderHalted: false, messageChars: 7 })?.sessionStoppedNote,
+      stoppedTargetFields({ entry: { haltedAt: 1 }, fromSessionKey: MAI, senderHalted: false, messageChars: 7 })
+        ?.sessionStoppedNote,
     ).toContain("A message from the operator resumes it.");
   });
 });

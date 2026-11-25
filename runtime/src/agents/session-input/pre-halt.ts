@@ -73,7 +73,11 @@ export function createGatewayPreHaltGuard(): SessionInputPreHaltGuard {
       if (from && liftsHalt({ entry: loaded.entry, from: { sessionKey: from }, senderHalted: isSessionHalted(from) })) {
         return "run";
       }
-      const held = haltedInputOf({ idempotencyKey: item.idempotencyKey, createdAt: item.createdAt, payload: item.payload });
+      const held = haltedInputOf({
+        idempotencyKey: item.idempotencyKey,
+        createdAt: item.createdAt,
+        payload: item.payload,
+      });
       if (!held) {
         return "run";
       }
@@ -86,7 +90,9 @@ export function createGatewayPreHaltGuard(): SessionInputPreHaltGuard {
         const kept = keptHaltedInputs(current.haltedInputs ?? [], [{ ...held, afterHalt: true }]);
         current.haltedInputs = kept;
         // Kept whole, it is delivered on resume; past the cap it is named on the row only, and its sender was told.
-        outcome = kept.some((entry) => entry.idempotencyKey === held.idempotencyKey && entry.input) ? "held" : "dropped";
+        outcome = kept.some((entry) => entry.idempotencyKey === held.idempotencyKey && entry.input)
+          ? "held"
+          : "dropped";
         return current;
       });
       return outcome;

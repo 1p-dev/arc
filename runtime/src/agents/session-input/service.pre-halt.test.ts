@@ -467,7 +467,9 @@ describe("a halted session's row from someone who cannot resume it", () => {
   }
 
   it("starts no turn when held or dropped, settles each, and runs the lead's message behind them", async () => {
-    const { guard, asked } = holdingGuard((key) => (key === "outsider-1" ? "held" : key === "outsider-2" ? "dropped" : "run"));
+    const { guard, asked } = holdingGuard((key) =>
+      key === "outsider-1" ? "held" : key === "outsider-2" ? "dropped" : "run",
+    );
     const harness = createHarness({}, guard);
     harnesses.push(harness);
     harness.service.deliver({ sessionKey: WORKER, idempotencyKey: "outsider-1", input: teammate("status?") });
@@ -485,9 +487,7 @@ describe("a halted session's row from someone who cannot resume it", () => {
     expect(harness.service.deliveryStatus({ sessionKey: WORKER, idempotencyKey: "outsider-1" }).status).toBe(
       "processed",
     );
-    expect(harness.service.deliveryStatus({ sessionKey: WORKER, idempotencyKey: "outsider-2" }).status).toBe(
-      "dropped",
-    );
+    expect(harness.service.deliveryStatus({ sessionKey: WORKER, idempotencyKey: "outsider-2" }).status).toBe("dropped");
   });
 
   it("delivers as before when the guard's hold fails", async () => {

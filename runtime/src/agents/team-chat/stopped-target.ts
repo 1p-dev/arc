@@ -10,8 +10,8 @@
  */
 
 import { liftsHalt } from "../../gateway/session-lifecycle-state.js";
-import { type HaltedInput, keepsWhole, MAX_HALTED_INPUTS } from "../halted-inputs.js";
 import { resumeSentence, sessionStopOf } from "../../sessions/session-stopped.js";
+import { type HaltedInput, keepsWhole, MAX_HALTED_INPUTS } from "../halted-inputs.js";
 
 type StoppedEntry = Parameters<typeof liftsHalt>[0]["entry"] & { haltedAt?: number; haltedInputs?: HaltedInput[] };
 

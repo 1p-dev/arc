@@ -199,9 +199,9 @@ describe("a message written after the halt by someone who cannot resume it", () 
         row({ createdAt: 9_000, input: { kind: "system", type: "callback", text: "timer" } as never }),
       ),
     ).toBe("run");
-    expect(await guard.holdAfterHalt?.(row({ createdAt: 9_000, input: { kind: "user", text: "From the operator." } }))).toBe(
-      "run",
-    );
+    expect(
+      await guard.holdAfterHalt?.(row({ createdAt: 9_000, input: { kind: "user", text: "From the operator." } })),
+    ).toBe("run");
   });
 
   it("is dropped, not held, once the row holds as many as it keeps", async () => {
