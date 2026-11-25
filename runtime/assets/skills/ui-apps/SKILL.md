@@ -32,7 +32,6 @@ What the page does, the tool does: the list is the `apps` tool's `list` (Arc's o
 Each of Arc's own apps placed as a Page has a row on the menu under its title, opening `/apps/arc/<name>` (the **On the menu** switch on the Apps page puts it there): the app's title and description over the app itself. Today only Arc's own apps open there; a project's app can be written, copied and placed, and has no page to open on yet.
 
 - The page passes its query on to the app, so `/apps/arc/arc-live?chat=<a chat's key>` opens the live arc on that chat's arc.
-- **Pop out**, in the page's header, opens the app in a window of its own at the view it shows, which the person can move to any screen. Every app's page has it.
 - The app holds a short-lived session of its own while the page is open and closes when the page is left. If its session ends (Arc restarted, the app was removed) the page says so with **Open the app again**, which starts a new one.
 - An app that tries to leave its page or to reconnect a second time is closed, and the page says why with the same button.
 

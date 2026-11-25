@@ -90,20 +90,6 @@ describe("the app page", () => {
     expect(sockets.close).toHaveBeenCalled();
   });
 
-  // Frank, 25 Nov 2026, 14:57: "something in the header that allows me to pop-out the app".
-  it("pops the app out to a window of its own from the header, at the page's view and on its chat", async () => {
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    openAt("/apps/arc/arc-live?chat=agent:main:main");
-    await screen.findByTitle("Live arc");
-    fireEvent.click(screen.getByRole("button", { name: "Pop out" }));
-    expect(open).toHaveBeenCalledWith(
-      "/apps/window/arc/arc-live?chat=agent%3Amain%3Amain&Chat=agent%3Amain%3Amain",
-      "_blank",
-      "popup,width=1200,height=800",
-    );
-    open.mockRestore();
-  });
-
   it("opens nothing for a name that is not an app's", async () => {
     for (const path of ["/apps/arc/..%2Fadmin", "/apps/arc/Arc-Live", "/apps/arc/%2e%2e", "/apps/arc/a%2Fb"]) {
       const view = openAt(path);

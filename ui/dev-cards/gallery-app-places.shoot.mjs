@@ -58,7 +58,9 @@ const SOCKET_URL = "ws://gateway.app-places.test/ws";
 const ROOT = "agent:main:main";
 const PANEL_URL = (theme) => `${base}/dev-cards/gallery-app-places.html?place=panel&theme=${theme}`;
 const WINDOW_URL = `${base}/apps/window/arc/arc-live?chat=${encodeURIComponent(ROOT)}`;
-const POP_OUT = '[aria-label="Pop out to a window of its own"]';
+// The app menu in the app's bar (`AppPlaceMenu`), and its "In its own window".
+const APP_MENU = '[data-app-menu]';
+const POP_OUT = '[data-app-place-move="window"]';
 
 /** A fresh sample arc, from the same file the arc-live shots use, run here rather than in a page. */
 function sampleArc() {
@@ -393,7 +395,7 @@ for (const theme of ["light", "dark"]) {
     }
     await shot(page, "popout-before");
     const mintsBefore = (await callsSince(page, 0)).filter((c) => c.method === "apps.session.mint").length;
-    [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(POP_OUT)]);
+    [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(APP_MENU).then(() => page.click(POP_OUT))]);
     await popup.waitForLoadState("load");
     const at = new URL(popup.url());
     check(at.pathname === "/apps/window/arc/arc-live", `the window opened at ${at.pathname}`);
@@ -435,7 +437,7 @@ for (const theme of ["light", "dark"]) {
     await frame.evaluate(() => window.PlayerOne.connect().then((gw) => gw.setView("chat=agent:main:garden-beds&tab=organization")));
     await page.waitForFunction(() => window.__appPlaces.views.some((v) => String(v.query).includes("garden-beds")), null, { timeout: 5000 });
     const tabMints = (await callsSince(page, 0)).filter((c) => c.method === "apps.session.mint");
-    const [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(POP_OUT)]);
+    const [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(APP_MENU).then(() => page.click(POP_OUT))]);
     await popup.waitForLoadState("load");
     const at = new URL(popup.url());
     check(at.searchParams.get("Chat") === ROOT, `the window's host chat is ${at.searchParams.get("Chat")}, not ${ROOT}`);

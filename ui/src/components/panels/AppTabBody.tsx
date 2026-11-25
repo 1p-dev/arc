@@ -1,12 +1,10 @@
 import { useCallback, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { PictureInPicture2 } from "lucide-react";
 import { AppInProject, AppView } from "@/components/apps/AppView";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { readAppViewQuery } from "@/components/apps/app-view";
 import { useAppProject } from "@/components/apps/useAppProject";
 import { APP_WINDOW_FEATURES, arcAppWindowHref } from "@/lib/app-routes";
-import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "./panel-controls-slot";
 import type { PanelsApi } from "./usePanels";
 import type { PanelTab } from "./types";
 
@@ -17,15 +15,14 @@ import type { PanelTab } from "./types";
  * - It opens at the tab's saved view (`view.query`), else at the view it was opened at (`source.query`, one tab alone
  *   when the person chose that) on this chat's arc (`chat=<sessionKey>`), and saves the view the app says it shows, so
  *   a reload comes back to it.
- * - Pop out, from the band or from the app (`{ t: "popout" }`), opens the app's own window at that view and closes
- *   the tab: the app moves, it is not copied. The window is told this tab's chat outside the view, and reads its project
+ * - The app menu in the app's bar (`AppView`, `AppPlaceMenu`) moves it to a page or a window of its own, and the app's
+ *   own `{ t: "popout" }` to a window: the app moves, it is not copied, and the tab closes. The window is told this tab's chat outside the view, and reads its project
  *   from that: the app chooses the view, never the project.
  * - What the app asks to open opens in the main pane, and the tab stays.
  */
 export function AppTabBody({ tab, panels, sessionKey }: { tab: PanelTab; panels: PanelsApi; sessionKey?: string }) {
   const name = tab.source.appName ?? "";
   const navigate = useNavigate();
-  const slot = usePanelControlsSlot();
   const project = useAppProject(sessionKey ?? null);
   const [initialQuery] = useState(() => {
     const saved = typeof tab.view?.query === "string" ? readAppViewQuery(tab.view.query) : null;
@@ -55,11 +52,6 @@ export function AppTabBody({ tab, panels, sessionKey }: { tab: PanelTab; panels:
 
   return (
     <>
-      <PanelBandControls slot={slot ?? null}>
-        <button type="button" className={PANEL_BAND_BUTTON} onClick={popOut} title="Pop out to a window" aria-label="Pop out to a window of its own">
-          <PictureInPicture2 className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </PanelBandControls>
       <AppInProject project={project}>
         {(projectId) => (
           <AppView
@@ -71,6 +63,8 @@ export function AppTabBody({ tab, panels, sessionKey }: { tab: PanelTab; panels:
             onOpen={(ask) => openInThisWindow(ask, navigate)}
             onView={onView}
             onPopout={popOut}
+            // The app menu moved it to a page or beside another chat: this tab closes, so it is in one place.
+            onLeave={() => panels.close(tab.id)}
           />
         )}
       </AppInProject>
