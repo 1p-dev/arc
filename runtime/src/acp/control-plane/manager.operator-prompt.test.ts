@@ -288,8 +288,10 @@ describe("ACP harness sessions and the host rules", () => {
   it("holds the session when resuming the stored harness session fails: no other session, its id kept, nothing sent", async () => {
     const runtime = useRuntime();
     failResumes(runtime);
-    await new AcpSessionManager().initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
-    await turn(new AcpSessionManager(), "first");
+    // The first turn on the process that opened the session (no resume); the next process resumes it.
+    const opened = new AcpSessionManager();
+    await opened.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    await turn(opened, "first");
     const before = storedId();
     expect(pending()).toBe(false);
 
@@ -308,8 +310,10 @@ describe("ACP harness sessions and the host rules", () => {
   it("owes the host rules no second time when a held session later resumes its own harness session", async () => {
     const runtime = useRuntime();
     failResumes(runtime);
-    await new AcpSessionManager().initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
-    await turn(new AcpSessionManager(), "first");
+    // The first turn on the process that opened the session (no resume); the next process resumes it.
+    const opened = new AcpSessionManager();
+    await opened.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    await turn(opened, "first");
     await expect(turn(new AcpSessionManager(), "second")).rejects.toThrow(/It is held/u);
 
     // Its computer is back: the stored session resumes.
@@ -329,8 +333,10 @@ describe("ACP harness sessions and the host rules", () => {
     withPackages([]);
     const runtime = useRuntime();
     failResumes(runtime);
-    await new AcpSessionManager().initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
-    await turn(new AcpSessionManager(), "first");
+    // The first turn on the process that opened the session (no resume); the next process resumes it.
+    const opened = new AcpSessionManager();
+    await opened.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    await turn(opened, "first");
     await expect(turn(new AcpSessionManager(), "second")).rejects.toThrow(/It is held/u);
 
     expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("first"), [])]);
