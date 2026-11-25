@@ -30,6 +30,7 @@ import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { harnessDeliveryFields } from "./harness-delivery.js";
+import { keepHeadlineHere, postHeadlineWarning } from "./headline-warnings.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { claimLabelFromHolder } from "./label-claim.js";
 import { planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
@@ -226,7 +227,9 @@ export function createAgentChatRuntime(
     }
     // The org view's line for a message, held as a journal entry's is (`journal/headline-field.ts`), and
     // checked before any thread is opened, so a refused one leaves nothing behind. Carried on a local start
-    // or send; a post, or a send to another instance, checks it and does not carry it yet.
+    // or send. A send to another instance keeps it on this instance's own copy and says it goes no further, and
+    // a post has no line for one and says so (`headline-warnings.ts`): a message is never refused for want of
+    // a place to put its headline. A harness agent's start never reaches here (`start-harness.ts`).
     const headline = parseHeadlineField(
       action === "start" || action === "send" || action === "post" ? args.headline : undefined,
       JOURNAL_LIMITS.noteInputChars,
@@ -266,7 +269,8 @@ export function createAgentChatRuntime(
       return jsonResult({ status: "error", error: remote.error });
     }
     if (remote.kind === "answered") {
-      return publicResult(remote.payload, remote.teamChatMessages);
+      const kept = keepHeadlineHere(remote, headline.value);
+      return publicResult(kept.payload, kept.teamChatMessages);
     }
 
     // THE SHARING SIDE'S ARM, ABOVE THE SAME LOOKUPS FOR THE SAME REASON. In a
@@ -278,7 +282,8 @@ export function createAgentChatRuntime(
       return jsonResult({ status: "error", error: hosted.error });
     }
     if (hosted.kind === "answered") {
-      return publicResult(hosted.payload, hosted.teamChatMessages);
+      const kept = keepHeadlineHere(hosted, headline.value);
+      return publicResult(kept.payload, kept.teamChatMessages);
     }
 
     if (action === "status" && typeof args.threadId !== "string") {
@@ -510,6 +515,8 @@ export function createAgentChatRuntime(
           postId: posted.postId,
           thread: teamChatThreadStatus(posted.exchange.thread),
           sessionKey: posted.exchange.incoming.toSessionKey,
+          // A post's queued message has no line for a headline (`headline-warnings.ts`).
+          ...postHeadlineWarning(headline.value),
         },
         [
           {
