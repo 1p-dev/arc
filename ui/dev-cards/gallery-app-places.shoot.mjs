@@ -71,6 +71,7 @@ function sampleArc() {
 function appAnswer(data, method, params) {
   if (method === "arc.tree") return params.limit === 1 ? { ...data.tree, sessions: data.tree.sessions.slice(0, 1) } : data.tree;
   if (method === "arc.waiting") return data.waiting;
+  if (method === "arc.needs" && data.needs) return data.needs;
   // The host's own call to say which project the person is in; the runtime answers it ok.
   if (method === "apps.session.context") return { ok: true, projectId: null };
   if (method === "journal.query") {
@@ -114,6 +115,14 @@ const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu", 
 async function openContext(label) {
   const state = { data: sampleArc(), sockets: new Set(), connects: [], connectFrames: [], appRequests: [], appMethods: [], docLoads: {}, seq: 0 };
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  // The runner's sans-serif resolves to a monospace face; a real browser draws a sans, so the shots do too.
+  await context.addInitScript((css) => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = css;
+      document.head.appendChild(style);
+    });
+  }, 'body, button, input, textarea { font-family: "Liberation Sans", "DejaVu Sans", Arial, Helvetica, sans-serif !important; }');
   context.on("page", (page) => {
     page.on("pageerror", (error) => errors.push(`${label}: pageerror: ${String(error).slice(0, 300)}`));
     page.on("console", (message) => {
