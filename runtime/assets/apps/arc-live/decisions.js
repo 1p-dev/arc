@@ -186,7 +186,7 @@
 
     function drawWaiting(read) {
       unread = !read.needs;
-      questions = unread ? [] : model.needsOf(read.tree, read.needs.items);
+      questions = unread ? [] : model.needsOf(read.tree, read.needs.items, Date.now());
       counted();
       more.hidden = unread || !read.needs.truncated;
       held.update(questions);

@@ -253,9 +253,26 @@ describe("what waits on the operator, on Decisions", () => {
     expect(questionTitles()).toEqual([QUESTION.question]);
   });
 
+  // Frank, 25 Nov 2026 15:14: a question that waits no longer leaves once its line is read.
   it.each([
     ["already_answered", "already-answered"],
     ["not_found", "not-waiting"],
+    ["already_timed_out", "not-waiting"],
+  ])("says what the answer component says when the runtime refuses an answer with %s, and the question leaves", async (error, reason) => {
+    start(fakeGateway({ needs: [ROUTINE], answerError: error }));
+    await settle();
+    await openTab("decisions");
+    const q = question();
+    (q.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
+    await settle();
+    expect(statusOf(q)).toBe(answerWords()[reason]);
+    expect(controls(q).every((control) => control.disabled)).toBe(true);
+    vi.advanceTimersByTime(1_500);
+    await settle();
+    expect(questionTitles()).toEqual([]);
+  });
+
+  it.each([
     ["not_a_question", "not-a-question"],
     ["something_new", "unavailable"],
   ])("says what the answer component says when the runtime refuses an answer with %s, and keeps the question", async (error, reason) => {
@@ -383,7 +400,8 @@ describe("the journal's decisions", () => {
     await openTab("decisions");
     expect([note().hidden, note().textContent]).toEqual([false, "From the journal for now: full records once the records feed is live. Decisions are filed in the arc's record repo, in its decisions folder."]);
     // No record id shows: one the page cannot name reads as "another decision". Both are today's, so they go by title.
-    expect(titlesIn("settled")).toEqual(["Decided another decision: the wordmark is the logo.", "Decided: the launch page goes out on Friday."]);
+    // A leading "Decided:" goes: the row's chip says decided.
+    expect(titlesIn("settled")).toEqual(["Decided another decision: the wordmark is the logo.", "The launch page goes out on Friday."]);
     for (const row of panel().querySelectorAll('.rc-sec[data-section="settled"] .rc')) expect(row.textContent).toContain("from the journal");
     expect(questionTitles()).toEqual([QUESTION.question]);
   });
@@ -404,7 +422,7 @@ describe("the journal's decisions", () => {
     await openTab("decisions");
     expect(titlesIn("settled")).toEqual([
       "Frank 14:23 (direct): agreed, 24 chats a division and the…",
-      "Ruling: the org view ships tab by tab.",
+      "The org view ships tab by tab.",
       "Ruled that the beta waits for the full org view.",
     ]);
   });
@@ -414,7 +432,7 @@ describe("the journal's decisions", () => {
     await settle();
     await openTab("decisions");
     const titles = titlesIn("settled");
-    expect(titles).toContain("Decided: the launch page goes out on Friday.");
+    expect(titles).toContain("The launch page goes out on Friday.");
     expect(titles.filter((t) => /D-1111aaaa/.test(t ?? ""))).toEqual([]);
   });
 });
