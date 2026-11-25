@@ -41,6 +41,8 @@ export type AppConnectionMark = {
   source: AppRef["source"];
   name: string;
   projectId?: string;
+  /** The app's title from its manifest, as minted (`AppCredentialRecord.title`): what an answer it gives is marked with. */
+  title?: string;
   credential: string;
   /**
    * The device that minted the credential carried owner authority (`AppCredentialRecord.mintedByOwner`). An app never
