@@ -3,7 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  clearRelease,
   markReleased,
+  markResumed,
   notePause,
   RELEASE_LOOP_WINDOW_MS,
   readPause,
@@ -107,5 +109,49 @@ describe("a release and the loop that follows it", () => {
 
   it("a session never released has no window", () => {
     expect(releasedWithinWindow(SESSION, T0)).toBe(false);
+  });
+});
+
+describe("the release window survives a pause that was never released", () => {
+  it("measures a third pause from the release before the second, which only the operator could lift", () => {
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "run-1", now: T0 });
+    markReleased({ sessionKey: SESSION, releasedBy: "agent:main:lead", now: T0 + HOUR_MS });
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "run-2", now: T0 + 2 * HOUR_MS });
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "run-3", now: T0 + 3 * HOUR_MS });
+    expect(readPause(SESSION)).toMatchObject({ rootRunId: "run-3", operatorOnly: true, lastReleasedAt: T0 + HOUR_MS });
+    expect(releasedWithinWindow(SESSION, T0 + 3 * HOUR_MS)).toBe(true);
+  });
+
+  it("is a first pause again once the release is a day old, however many pauses came between", () => {
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "run-1", now: T0 });
+    markReleased({ sessionKey: SESSION, releasedBy: "agent:main:lead", now: T0 + HOUR_MS });
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "run-2", now: T0 + 2 * HOUR_MS });
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "run-3", now: T0 + HOUR_MS + RELEASE_LOOP_WINDOW_MS });
+    expect(readPause(SESSION)).toMatchObject({ rootRunId: "run-3", operatorOnly: false });
+  });
+});
+
+describe("a pause that ended, and a release that did not land", () => {
+  it("notes that a run started after the pause, once", () => {
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "run-1", now: T0 });
+    markResumed(SESSION, T0 + HOUR_MS);
+    markResumed(SESSION, T0 + 2 * HOUR_MS);
+    expect(readPause(SESSION)).toMatchObject({ resumedAt: T0 + HOUR_MS });
+  });
+
+  it("reads and writes nothing for a session that was never paused", () => {
+    markResumed(SESSION, T0);
+    expect(fs.existsSync(path.join(stateDir, "restart-pauses.json"))).toBe(false);
+    notePause({ sessionKey: "agent:main:other", restartCount: 3, rootRunId: "run-9", now: T0 });
+    markResumed(SESSION, T0);
+    expect(readPause(SESSION)).toBeUndefined();
+  });
+
+  it("takes a release back, so the pause is the lead's to release again", () => {
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "run-1", now: T0 });
+    markReleased({ sessionKey: SESSION, releasedBy: "agent:main:lead", now: T0 + HOUR_MS });
+    clearRelease(SESSION);
+    expect(readPause(SESSION)?.releasedAt).toBeUndefined();
+    expect(readPause(SESSION)?.releasedBy).toBeUndefined();
   });
 });

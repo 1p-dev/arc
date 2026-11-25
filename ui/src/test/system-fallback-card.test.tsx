@@ -419,6 +419,19 @@ describe("a turn the installation took away", () => {
     expect(screen.queryByText(/the agent is aware/)).not.toBeInTheDocument();
   });
 
+  // A-1125-32: a session above it lifted the pause, so the person sees why the session carries on.
+  it("says a session above released it from the restart-loop pause", () => {
+    render(
+      <SystemNoticeCard
+        system={{ type: "gateway-restart-released", severity: "info", data: { releasedBy: "agent:main:main" } }}
+        text="Model-facing text that must not show."
+      />,
+    );
+
+    expect(screen.getByText(/released it from the restart-loop pause, so it is resuming/)).toBeInTheDocument();
+    expect(screen.queryByText(/Model-facing text/)).not.toBeInTheDocument();
+  });
+
   // #813: the installation came back more than a day later, so recovery
   // started no turn and the agent has not seen the notice either.
   it("says a response cut short more than a day ago was not resumed", () => {

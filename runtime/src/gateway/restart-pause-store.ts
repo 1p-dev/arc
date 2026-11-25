@@ -35,6 +35,13 @@ export type RestartPause = {
   releasedAt?: number;
   /** The session key of the session that released it. */
   releasedBy?: string;
+  /**
+   * When the latest release before this pause was, carried over from the pause this one replaced, so a pause that
+   * follows an unreleased one (an operator-only pause) is still measured from the release.
+   */
+  lastReleasedAt?: number;
+  /** A run other than the recovery turn started after the pause: the session moved on, so there is nothing to release. */
+  resumedAt?: number;
 };
 
 type Pauses = Record<string, RestartPause>;
@@ -55,7 +62,9 @@ function isStoredPause(value: unknown): value is RestartPause {
     typeof r.pausedAt === "number" &&
     typeof r.operatorOnly === "boolean" &&
     (r.releasedAt === undefined || typeof r.releasedAt === "number") &&
-    (r.releasedBy === undefined || typeof r.releasedBy === "string")
+    (r.releasedBy === undefined || typeof r.releasedBy === "string") &&
+    (r.lastReleasedAt === undefined || typeof r.lastReleasedAt === "number") &&
+    (r.resumedAt === undefined || typeof r.resumedAt === "number")
   );
 }
 
@@ -93,9 +102,15 @@ export function readPause(sessionKey: string): RestartPause | undefined {
   return readPauses()[sessionKey];
 }
 
+/** The latest release of the session, in this pause or carried from an earlier one. */
+function latestRelease(pause: RestartPause | undefined): number | undefined {
+  const times = [pause?.releasedAt, pause?.lastReleasedAt].filter((time): time is number => time !== undefined);
+  return times.length > 0 ? Math.max(...times) : undefined;
+}
+
 /** Whether the session was released less than `RELEASE_LOOP_WINDOW_MS` before `now`. */
 export function releasedWithinWindow(sessionKey: string, now: number = Date.now()): boolean {
-  const releasedAt = readPause(sessionKey)?.releasedAt;
+  const releasedAt = latestRelease(readPause(sessionKey));
   return releasedAt !== undefined && now - releasedAt < RELEASE_LOOP_WINDOW_MS;
 }
 
@@ -122,12 +137,14 @@ export function notePause(params: {
     }
     return raised;
   }
+  const lastReleasedAt = latestRelease(previous);
   const pause: RestartPause = {
     sessionKey: params.sessionKey,
     restartCount: params.restartCount,
     rootRunId: params.rootRunId,
     pausedAt: now,
-    operatorOnly: previous?.releasedAt !== undefined && now - previous.releasedAt < RELEASE_LOOP_WINDOW_MS,
+    operatorOnly: lastReleasedAt !== undefined && now - lastReleasedAt < RELEASE_LOOP_WINDOW_MS,
+    ...(lastReleasedAt !== undefined ? { lastReleasedAt } : {}),
   };
   pauses[params.sessionKey] = pause;
   writePauses(pauses);
@@ -142,5 +159,35 @@ export function markReleased(params: { sessionKey: string; releasedBy: string; n
     return;
   }
   pauses[params.sessionKey] = { ...pause, releasedAt: params.now ?? Date.now(), releasedBy: params.releasedBy };
+  writePauses(pauses);
+}
+
+/** Takes a release back: the wake could not be delivered, so the pause is still the lead's to release. */
+export function clearRelease(sessionKey: string): void {
+  const pauses = readPauses();
+  const pause = pauses[sessionKey];
+  if (!pause || pause.releasedAt === undefined) {
+    return;
+  }
+  const { releasedAt: _releasedAt, releasedBy: _releasedBy, ...rest } = pause;
+  pauses[sessionKey] = rest;
+  writePauses(pauses);
+}
+
+/**
+ * Notes that a run other than the pause's own recovery turn started on the session: the operator typed in its chat,
+ * or anything else woke it. Nothing is left to release. Called at every run start, so it reads nothing when no
+ * pause was ever noted.
+ */
+export function markResumed(sessionKey: string, now: number = Date.now()): void {
+  if (!fs.existsSync(pausesPath())) {
+    return;
+  }
+  const pauses = readPauses();
+  const pause = pauses[sessionKey];
+  if (!pause || pause.resumedAt !== undefined) {
+    return;
+  }
+  pauses[sessionKey] = { ...pause, resumedAt: now };
   writePauses(pauses);
 }

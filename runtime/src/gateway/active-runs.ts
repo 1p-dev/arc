@@ -52,7 +52,7 @@ import { resolveTranscriptPathForSession } from "../jobs/model/coordination-cont
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
-import { notePause, readPause } from "./restart-pause-store.js";
+import { markResumed, notePause, readPause } from "./restart-pause-store.js";
 import { appendSystemEntry, appendSystemEntryInSessionLane, type AppendSystemEntryParams } from "./system-entry.js";
 
 const log = createSubsystemLogger("active-runs");
@@ -389,8 +389,12 @@ function buildGatewayRestartText(
       `The gateway has restarted ${restartCount} times while this conversation was ` +
       "recovering from the same interrupted response. Treat this as a potential restart " +
       "loop. Unless the operator has explicitly instructed you to continue despite the " +
-      "repeated restarts, or a gateway-restart-released notice from Arc says your lead or " +
-      "the operator's chat released you, do not resume or repeat the unfinished actions. " +
+      // A second loop after a release is the operator's alone: no release notice can arrive, so none is named.
+      (loopedAfterRelease
+        ? "repeated restarts, "
+        : "repeated restarts, or a gateway-restart-released notice from Arc says your lead or " +
+          "the operator's chat released you, ") +
+      "do not resume or repeat the unfinished actions. " +
       "Tell the operator that repeated gateway restarts prevented safe automatic " +
       "continuation, then stop and wait for a fresh instruction. An explicit operator " +
       "instruction to continue overrides this automatic safeguard." +
@@ -993,6 +997,12 @@ export function markRunActive(params: { sessionKey: string; runId: string }): vo
       recovery.started = true;
     }
     const isRecovery = recovery !== undefined;
+    if (!isRecovery) {
+      // A run that is not a pause's own recovery turn means the session moved on (the operator typed in its chat):
+      // nothing is left to release (`restart-release.ts`). Before the interrupted-run check below, which may note a
+      // new pause for this very run.
+      markResumed(params.sessionKey);
+    }
     let runs = readActiveRuns().filter((r) => r.runId !== params.runId);
     runs = isRecovery
       ? runs.filter((run) => run.sessionKey !== params.sessionKey || run.instanceId === currentInstanceId)

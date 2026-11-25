@@ -10,7 +10,7 @@ const systemEntryMocks = vi.hoisted(() => ({
 
 vi.mock("./system-entry.js", () => systemEntryMocks);
 
-import { recoverInterruptedRuns } from "./active-runs.js";
+import { markRunActive, markRunEnded, recoverInterruptedRuns, registerGatewayRestartRecoveryRun } from "./active-runs.js";
 import { markReleased, notePause, readPause } from "./restart-pause-store.js";
 
 /**
@@ -102,6 +102,17 @@ describe("the third restart's notice says who can release the session", () => {
     expect(text).toMatch(/lead/i);
   });
 
+  it("names no release notice in the second loop's text, since none can arrive", async () => {
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "first-run", now: NOW - 2 * HOUR_MS });
+    markReleased({ sessionKey: SESSION, releasedBy: "agent:main:lead", now: NOW - HOUR_MS });
+    seedMarker(2, "third-gateway", "second-run");
+    const deliver = vi.fn(() => ({ deliveryId: "d", status: "queued" as const }));
+    await recover(deliver);
+    const text = (deliver.mock.calls[0] as unknown as [{ input: { text: string } }])[0].input.text;
+    expect(text).not.toMatch(/gateway-restart-released/);
+    expect(text).toMatch(/operator has explicitly instructed.*do not resume/is);
+  });
+
   it("says only the operator can release a session that looped again after a release", async () => {
     notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "first-run", now: NOW - 2 * HOUR_MS });
     markReleased({ sessionKey: SESSION, releasedBy: "agent:main:lead", now: NOW - HOUR_MS });
@@ -112,5 +123,58 @@ describe("the third restart's notice says who can release the session", () => {
     expect(text).toMatch(/released once already/i);
     expect(text).toMatch(/only the operator can release/i);
     expect(readPause(SESSION)).toMatchObject({ operatorOnly: true });
+  });
+});
+
+describe("a pause ends when the session runs again, but not with its own recovery turn", () => {
+  const registerRecovery = (runId: string) =>
+    registerGatewayRestartRecoveryRun({
+      deliveryId: "restart-delivery",
+      sessionKey: SESSION,
+      idempotencyKey: "interrupted-run:gateway-restart:third-gateway",
+      inputKind: "system",
+      payload: {
+        version: 1,
+        runDispatchId: runId,
+        input: {
+          kind: "system",
+          type: "gateway-restart",
+          text: "Review the interrupted turn",
+          data: { runId: "interrupted-run", restartId: "third-gateway", restartCount: 3, rootRunId: "interrupted-run" },
+        },
+        consumeOnClaim: true,
+      },
+      attempts: 0,
+      availableAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      consumedOnClaim: true,
+    });
+
+  it("does not count the count-3 recovery turn itself as the session moving on", () => {
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "interrupted-run", now: NOW });
+    seedMarker(undefined, "third-gateway");
+    registerRecovery("recovery-run");
+    markRunActive({ sessionKey: SESSION, runId: "recovery-run" });
+    expect(readPause(SESSION)?.resumedAt).toBeUndefined();
+    markRunEnded({ runId: "recovery-run" });
+  });
+
+  it("counts an ordinary run, the operator typing in the chat, as the session moving on", () => {
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "interrupted-run", now: NOW });
+    markRunActive({ sessionKey: SESSION, runId: "operator-turn" });
+    expect(readPause(SESSION)?.resumedAt).toBeDefined();
+    markRunEnded({ runId: "operator-turn" });
+  });
+
+  it("notes the pause the lazy fallback finds without that run having ended it", () => {
+    seedMarker(2, "third-gateway");
+    markRunActive({ sessionKey: SESSION, runId: "next-turn" });
+    expect(readPause(SESSION)).toMatchObject({ restartCount: 3, rootRunId: "interrupted-run" });
+    expect(readPause(SESSION)?.resumedAt).toBeUndefined();
+    markRunActive({ sessionKey: SESSION, runId: "turn-after" });
+    expect(readPause(SESSION)?.resumedAt).toBeDefined();
+    markRunEnded({ runId: "next-turn" });
+    markRunEnded({ runId: "turn-after" });
   });
 });

@@ -175,8 +175,10 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
   // text: no "[System message]" label, and no stamp, so no provider seam
   // promotes it to the operator-authority system role (arc lane B review,
   // finding 1).
-  // A manager's stop notice is the same: its manager's words (arc lane F).
-  const fromManager = meta.type === "pinned-files" || meta.type === "manager-stop";
+  // A manager's stop notice is the same: its manager's words (arc lane F). So is a release from the restart-loop
+  // pause, which quotes the releaser's reason (A-1125-32, `gateway/restart-release.ts`).
+  const fromManager =
+    meta.type === "pinned-files" || meta.type === "manager-stop" || meta.type === "gateway-restart-released";
   next.content =
     meta.type === "team-chat-guidance" || fromManager
       ? markPlainSystemMessageContent(raw.content)

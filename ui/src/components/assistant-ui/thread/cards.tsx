@@ -1284,7 +1284,11 @@ const VISIBLE_VOICE_NOTICE_EVENTS = new Set([
  * Catch-all system notices are matched by their emitter metadata so a
  * model-only sibling never becomes visible by accident. */
 function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
-  if (system.type === "gateway-restart" || system.type === "resource-pressure") {
+  if (
+    system.type === "gateway-restart" ||
+    system.type === "gateway-restart-released" ||
+    system.type === "resource-pressure"
+  ) {
     return true;
   }
   if (system.type !== "system-notice") {
@@ -1350,6 +1354,10 @@ const GATEWAY_INTERRUPTION_NOTICE_TEXT = {
   resumedReset:
     "This coding session waited for an account limit to reset, and was resumed now that it has. The agent knows what happened.",
 } as const;
+
+/** A session above this one lifted its restart-loop pause (A-1125-32): the entry's own text is the model's, this is the person's. */
+const GATEWAY_RELEASED_NOTICE_TEXT =
+  "A session above this one released it from the restart-loop pause, so it is resuming.";
 
 /** Pre-#546 entries and the boot-recovery path carry no `interruptedBy`, and
  *  they are already sitting in transcripts. They keep the original wording
@@ -2421,7 +2429,11 @@ export function SystemNoticeCard(
       <SystemNoticeStrip
         severity={system.severity}
         text={
-          system.type === "gateway-restart" ? gatewayInterruptionText(system.data) : text
+          system.type === "gateway-restart"
+            ? gatewayInterruptionText(system.data)
+            : system.type === "gateway-restart-released"
+              ? GATEWAY_RELEASED_NOTICE_TEXT
+              : text
         }
       />
     );
