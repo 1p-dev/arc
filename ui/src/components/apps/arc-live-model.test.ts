@@ -401,7 +401,7 @@ describe("the lists", () => {
     ]);
   });
 
-  it("put what is blocked apart from what waits on someone, each the longest held first, titled by its first sentence", () => {
+  it("put what is blocked apart from what waits on someone, each the newest first, titled by its first sentence", () => {
     const holds = model.holdsOf(tree(), [
       { id: 1, taskId: "font", sessionKey: "designer", status: "waiting", note: "Which font? The brand book has two.", since: NOW - 5 * MIN },
       { id: 2, taskId: "key", sessionKey: "designer", status: "blocked", note: "No key for the shop", since: NOW - 3 * MIN },
@@ -409,12 +409,12 @@ describe("the lists", () => {
       { id: 4, taskId: null, sessionKey: "agent:main:gone", label: "Release helper", divisionId: "platform-9f8e7d", status: "blocked", note: "Release frozen.", since: NOW - 40 * MIN },
     ]);
     expect(holds.blocked.map((row) => [row.title, row.who, row.division])).toEqual([
-      ["Release frozen.", "Release helper", "Platform"],
       ["No key for the shop", "Designer", "UI"],
+      ["Release frozen.", "Release helper", "Platform"],
     ]);
     expect(holds.onHold.map((row) => [row.title, row.note])).toEqual([
-      ["Waiting on DNS.", "Waiting on DNS."],
       ["Which font?", "Which font? The brand book has two."],
+      ["Waiting on DNS.", "Waiting on DNS."],
     ]);
   });
 

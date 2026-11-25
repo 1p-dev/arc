@@ -229,6 +229,37 @@ for (const theme of ["light", "dark"]) {
 }
 
 {
+  // Many held up (the Arc lead, 25 Nov 2026 16:36: 14 on mai): the newest six show, and a counted "N more" opens the
+  // rest in place, then "Show fewer" folds them again.
+  const { context, page } = await open({ width: 1440, height: 900, theme: "light", calm: false });
+  await page.evaluate(() => {
+    const { data, gw } = window.__arcLive;
+    const first = data.waiting.items[0];
+    for (let i = 0; i < 11; i += 1) data.waiting.items.push({ ...first, id: 9000 + i, taskId: `held-${i}`, note: `Held task ${i + 1}.`, since: Date.now() - (i + 40) * 60_000 });
+    gw.emit("arc.changed", { what: "journal", rootKey: "agent:main:main", sessionKey: first.sessionKey, divisionIds: [], entry: {}, ts: Date.now() });
+  });
+  await sleep(1000);
+  const count = () => page.evaluate(() => {
+    const fold = document.querySelector(".xr-fold");
+    const sec = fold.closest(".sec");
+    return { rows: sec.querySelectorAll(".xr").length, fold: fold.hidden ? null : fold.textContent, total: sec.querySelector("h2 small").textContent };
+  });
+  const folded = await count();
+  await page.screenshot({ path: path.join(out, "arc-live-holds-folded-light.png"), fullPage: true });
+  await page.click(".xr-fold");
+  await sleep(500);
+  const opened = await count();
+  await page.screenshot({ path: path.join(out, "arc-live-holds-open-light.png"), fullPage: true });
+  await page.click(".xr-fold");
+  await sleep(500);
+  const again = await count();
+  const ok = folded.rows === 6 && opened.rows === Number(folded.total) && again.rows === 6 && opened.fold === "Show fewer" && folded.fold === `${Number(folded.total) - 6} more`;
+  console.log(JSON.stringify({ check: "holds-fold", folded, opened, again, ok }));
+  if (!ok) errors.push(`holds fold: ${JSON.stringify({ folded, opened, again })}`);
+  await context.close();
+}
+
+{
   // A question as long as an agent can make it: it must wrap inside the card, never past it.
   const { context, page } = await open({ width: 420, height: 900, theme: "light", calm: false });
   await page.evaluate(() => {
