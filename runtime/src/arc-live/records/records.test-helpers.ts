@@ -3,6 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import type { RepositoryFacts } from "../../memory-providers/repository-facts.js";
+import { pinContainedDirectorySync } from "../../workspaces/pinned-fs.js";
+import type { TreeFolder } from "../../workspaces/pinned-tree-folders.js";
+import { holdPinnedFolder } from "../../workspaces/pinned-tree.js";
 import type { RecordsSources } from "./sources.js";
 
 /**
@@ -105,6 +108,34 @@ export function makeCheckout(
     write(path.join(dir, file), text);
   }
   return dir;
+}
+
+/** A clone of the record repository at `dir` on `branch`, with HEAD and its ref last changed at `when` (ms). */
+export function cloneOnBranch(dir: string, branch: string, when: number, files: Record<string, string> = {}): string {
+  makeCheckout(dir, { files });
+  const head = write(path.join(dir, ".git", "HEAD"), `ref: refs/heads/${branch}\n`);
+  const ref = write(path.join(dir, ".git", "refs", "heads", branch), `${HEAD_SHA}\n`);
+  for (const file of [head, ref]) {
+    fs.utimesSync(file, when / 1000, when / 1000);
+  }
+  return dir;
+}
+
+/** `dir` held as a workspace root is, for the length of `use`. */
+export async function withRoot<T>(dir: string, use: (folder: TreeFolder) => Promise<T>): Promise<T> {
+  const pin = pinContainedDirectorySync(dir, dir);
+  try {
+    return await use(await holdPinnedFolder(pin));
+  } finally {
+    pin.close();
+  }
+}
+
+/** What `run` answered and how many milliseconds it took, for a test that pins a hostile input's cost. */
+export async function timed<T>(run: () => Promise<T> | T): Promise<{ value: T; ms: number }> {
+  const start = performance.now();
+  const value = await run();
+  return { value, ms: performance.now() - start };
 }
 
 /** Sets HEAD to a new sha, as a pull does. */

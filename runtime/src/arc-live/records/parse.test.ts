@@ -72,7 +72,7 @@ describe("parseRecord: a task's header lines", () => {
       file: `${DIVISION}/tasks/T-fdded4e5b3bb-response-interrupted.md`,
       partOf: "T-6a4f7e1c4a04",
       waitsOn: "the signing keys, and the first signed release.",
-      replacedBy: "T-ee68f7dd8e27",
+      replacedBy: ["T-ee68f7dd8e27"],
     });
   });
 
@@ -115,7 +115,7 @@ describe("parseRecord: a decision's header lines", () => {
       date: null,
       summary: "The prompt hook was to build a compact base whenever the mode is minimal.",
       file: `${DIVISION}/decisions/D-004d51d6b7c2-phase-2.md`,
-      replaces: "D-80922d5ce447",
+      replaces: ["D-80922d5ce447"],
     });
   });
 
