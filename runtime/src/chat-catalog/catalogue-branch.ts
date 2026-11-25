@@ -54,7 +54,11 @@ export function readCatalogueBranch(sessionKey: string): CatalogueBranchNode[] {
 export function reRootCatalogueBranch(params: { sessionKey: string; rootKey: string; depth: number }): string[] {
   const branch = readCatalogueBranch(params.sessionKey);
   for (const node of branch) {
-    sessionIndexSetLineage(node.key, { leadKey: node.leadKey, rootKey: params.rootKey, depth: params.depth + node.depth });
+    sessionIndexSetLineage(node.key, {
+      leadKey: node.leadKey,
+      rootKey: params.rootKey,
+      depth: params.depth + node.depth,
+    });
   }
   return branch.map((node) => node.key);
 }

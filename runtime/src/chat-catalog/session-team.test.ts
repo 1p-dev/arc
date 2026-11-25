@@ -353,7 +353,13 @@ describe("the spawner's title and description on a team row", () => {
 
   it("carries the start of the first message, cut short, and null for a chat that has not spoken", () => {
     seed({ key: LEAD, rootKey: LEAD, depth: 0 });
-    seed({ key: HELPER_A, leadKey: LEAD, rootKey: LEAD, depth: 1, firstText: `Fix the login form\n${"x".repeat(2000)}` });
+    seed({
+      key: HELPER_A,
+      leadKey: LEAD,
+      rootKey: LEAD,
+      depth: 1,
+      firstText: `Fix the login form\n${"x".repeat(2000)}`,
+    });
     const rows = readSessionTeamTree({ rootKey: LEAD }).rows;
     const helper = rows.find((row) => row.key === HELPER_A);
     expect(helper?.firstText?.startsWith("Fix the login form\n")).toBe(true);

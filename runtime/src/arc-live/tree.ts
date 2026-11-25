@@ -59,8 +59,15 @@ export const FIRST_LINE_CHARS = 120;
 export function firstLineOf(text: string | null | undefined): string | null {
   const line = (text ?? "").split(/\r\n|\r|\n|\u2028|\u2029/).find((part) => part.trim()) ?? "";
   const chars = Array.from(line.replace(/\s+/g, " ").trim());
-  if (chars.length === 0) return null;
-  return chars.length <= FIRST_LINE_CHARS ? chars.join("") : `${chars.slice(0, FIRST_LINE_CHARS - 1).join("").trimEnd()}…`;
+  if (chars.length === 0) {
+    return null;
+  }
+  return chars.length <= FIRST_LINE_CHARS
+    ? chars.join("")
+    : `${chars
+        .slice(0, FIRST_LINE_CHARS - 1)
+        .join("")
+        .trimEnd()}…`;
 }
 
 /** A team tree row as the divisions read it. */

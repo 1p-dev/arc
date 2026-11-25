@@ -294,7 +294,11 @@ describe("teammate action=place, detaching", () => {
     expect(row(GHOST)).toBeUndefined();
     await place(TOP, { sessionKeys: [WORKER], top: true });
     expect(sessionIndexGet(GHOST)).toMatchObject({ leadKey: HELPER, rootKey: WORKER, depth: 2 });
-    expect(sessionIndexList({ helpers: "only" }).filter((chat) => chat.rootKey === TOP).map((chat) => chat.sessionKey)).not.toContain(GHOST);
+    expect(
+      sessionIndexList({ helpers: "only" })
+        .filter((chat) => chat.rootKey === TOP)
+        .map((chat) => chat.sessionKey),
+    ).not.toContain(GHOST);
   });
 
   it("is refused from outside, and for a session not below the caller, changing nothing", async () => {

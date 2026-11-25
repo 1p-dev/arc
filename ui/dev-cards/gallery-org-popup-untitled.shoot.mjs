@@ -1,6 +1,6 @@
 /**
  * Shots of the org pop-up with chats that have no title (A-1125-11, 25 Nov 2026: five "Unnamed chat" rows under the
- * operator's chat). It opens `gallery-org-popup.html?untitled=1`, where three chats under the Arc manager have no
+ * operator's chat). It opens `gallery-org-popup.html?untitled=1&empty=1` (no questions, so the tree is in view), where three chats under the Arc manager have no
  * title: one is named by its description, one by its first line, one by its agent. Run vite from `ui/` on a free port
  * first (`VITE_NO_HTTPS=1 npx vite --port 3441 --strictPort`), then, from `ui/`:
  *
@@ -36,9 +36,15 @@ for (const theme of ["light", "dark"]) {
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 300)));
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text().slice(0, 300));
+    // A failed load is recorded with its address below, where the response says which.
+    if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) {
+      errors.push(message.text().slice(0, 300));
+    }
   });
-  const url = `${base}/dev-cards/gallery-org-popup.html?untitled=1&theme=${theme}`;
+  page.on("response", (response) => {
+    if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`.slice(0, 300));
+  });
+  const url = `${base}/dev-cards/gallery-org-popup.html?untitled=1&empty=1&theme=${theme}`;
   for (let attempt = 0; attempt < 30; attempt += 1) {
     try {
       await page.goto(url, { waitUntil: "load", timeout: 60_000 });
@@ -55,6 +61,7 @@ for (const theme of ["light", "dark"]) {
   for (const name of WANTED) {
     await popup.getByText(name, { exact: false }).first().waitFor({ timeout: 30_000 });
   }
+  await popup.getByText(WANTED[2]).first().scrollIntoViewIfNeeded();
   await sleep(500);
   const text = (await popup.innerText()).replace(/\s+/g, " ");
   report.rows[theme] = {
@@ -63,7 +70,7 @@ for (const theme of ["light", "dark"]) {
     keys: (text.match(/agent:[a-z0-9-]+:/gi) ?? []).length,
   };
   const shot = path.join(out, `org-untitled${theme === "dark" ? "-dark" : ""}.png`);
-  await page.screenshot({ path: shot });
+  await popup.screenshot({ path: shot });
   report.shots.push(path.basename(shot));
   await context.close();
 }
