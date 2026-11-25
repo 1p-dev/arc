@@ -33,7 +33,10 @@ export const EMPTY_APP_PLACEMENTS: AppPlacements = { v: 1, ...emptyPlaceLists<Ap
  * Frank's shape for the org view has it ("on the menu as an app", 23 Nov 2026, 21:34). Once the operator changes the
  * placements, their stored value is the one read, so an app they take off the menu stays off.
  */
-export const DEFAULT_APP_PLACEMENTS: AppPlacements = { ...EMPTY_APP_PLACEMENTS, page: [{ source: "arc", name: "arc-live" }] };
+export const DEFAULT_APP_PLACEMENTS: AppPlacements = {
+  ...EMPTY_APP_PLACEMENTS,
+  page: [{ source: "arc", name: "arc-live" }],
+};
 
 /** The stored placements, or the defaults while nothing was ever stored. */
 function storedOrDefault(stored: unknown): AppPlacements {
