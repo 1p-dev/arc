@@ -90,7 +90,11 @@ export const AnimatedCollapse = ({ open, children }: { open: boolean; children: 
         transition: height === "auto" ? "none" : "height 200ms ease-in-out",
       }}
     >
-      <div ref={contentRef}>{children}</div>
+      {/* A block formatting context, so a first or last child's margin stays inside and is measured: without it the
+          margin collapsed through, was not in scrollHeight, and the box snapped by it when it went to auto. */}
+      <div ref={contentRef} className="flow-root">
+        {children}
+      </div>
     </div>
   );
 };
