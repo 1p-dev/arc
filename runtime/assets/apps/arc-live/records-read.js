@@ -85,5 +85,81 @@
     };
   }
 
-  window.ArcLiveRecordsRead = Object.freeze({ reader: reader, LIMIT: LIMIT, REREAD_MS: REREAD_MS });
+  /** How far back Decisions reads the journal for the decisions it records, until the records feed is live. */
+  var JOURNAL_DAYS = 7;
+  var JOURNAL_PAGE = 100;
+  var JOURNAL_PAGES = 10;
+
+  /**
+   * The arc's journal of the last `JOURNAL_DAYS` days, newest first, for the decisions it records: read in pages when
+   * Decisions is shown, and again at most once a minute, stopping at the first entry older than that or after
+   * `JOURNAL_PAGES` pages. `state()` is { phase: "none" | "reading" | "ok" | "unavailable", entries }.
+   */
+  function journalReader(ctx, isShown, onRead) {
+    var root = null;
+    var state = { phase: "none", entries: [] };
+    var busy = false;
+    var at = 0;
+
+    function forArc(rootKey) {
+      if (rootKey === root) return;
+      root = rootKey;
+      state = { phase: "none", entries: [] };
+      at = 0;
+    }
+
+    function read(force) {
+      var gw = ctx.gw();
+      var chat = ctx.chat();
+      if (!gw || !chat || !root || busy) return;
+      if (!force && state.phase !== "none" && Date.now() - at < REREAD_MS) return;
+      busy = true;
+      at = Date.now();
+      var mine = root;
+      var from = Date.now() - JOURNAL_DAYS * 86400000;
+      var got = [];
+      function page(cursor, left) {
+        var params = { sessionKey: chat, scope: "tree", history: true, limit: JOURNAL_PAGE };
+        if (cursor) params.cursor = cursor;
+        return Promise.resolve(gw.request("journal.query", params)).then(function (res) {
+          var answer = window.ArcLiveReads.answer(res);
+          if (!answer.ok) return got.length ? got : null;
+          got = got.concat(answer.payload.entries || []);
+          var oldest = got.length ? got[got.length - 1].at : Date.now();
+          if (answer.payload.nextCursor && left > 1 && oldest > from) return page(answer.payload.nextCursor, left - 1);
+          return got;
+        });
+      }
+      page(null, JOURNAL_PAGES)
+        .then(null, function () {
+          return null;
+        })
+        .then(function (entries) {
+          busy = false;
+          if (mine !== root) {
+            if (isShown()) read(true);
+            return;
+          }
+          state = entries
+            ? {
+                phase: "ok",
+                entries: entries.filter(function (e) {
+                  return e && e.at >= from;
+                }),
+              }
+            : { phase: "unavailable", entries: [] };
+          onRead();
+        });
+    }
+
+    return {
+      forArc: forArc,
+      read: read,
+      state: function () {
+        return state;
+      },
+    };
+  }
+
+  window.ArcLiveRecordsRead = Object.freeze({ reader: reader, journalReader: journalReader, LIMIT: LIMIT, REREAD_MS: REREAD_MS, JOURNAL_DAYS: JOURNAL_DAYS });
 })();
