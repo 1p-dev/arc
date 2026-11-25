@@ -253,9 +253,26 @@ describe("what waits on the operator, on Decisions", () => {
     expect(questionTitles()).toEqual([QUESTION.question]);
   });
 
+  // Frank, 25 Nov 2026 15:14: a question that waits no longer leaves once its line is read.
   it.each([
     ["already_answered", "already-answered"],
     ["not_found", "not-waiting"],
+    ["already_timed_out", "not-waiting"],
+  ])("says what the answer component says when the runtime refuses an answer with %s, and the question leaves", async (error, reason) => {
+    start(fakeGateway({ needs: [ROUTINE], answerError: error }));
+    await settle();
+    await openTab("decisions");
+    const q = question();
+    (q.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
+    await settle();
+    expect(statusOf(q)).toBe(answerWords()[reason]);
+    expect(controls(q).every((control) => control.disabled)).toBe(true);
+    vi.advanceTimersByTime(1_500);
+    await settle();
+    expect(questionTitles()).toEqual([]);
+  });
+
+  it.each([
     ["not_a_question", "not-a-question"],
     ["something_new", "unavailable"],
   ])("says what the answer component says when the runtime refuses an answer with %s, and keeps the question", async (error, reason) => {

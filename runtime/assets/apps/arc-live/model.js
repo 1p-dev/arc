@@ -172,9 +172,14 @@
    * The questions agents asked the operator, oldest first, one card each. `arc.needs` owns what counts as a question
    * (the operator inbox, never a journal wait), so nothing here decides that: it names who asked and in which division.
    */
-  function needsOf(tree, needItems) {
+  function needsOf(tree, needItems, now) {
     var index = indexTree(tree);
     return (needItems || [])
+      // A question past its deadline waits no longer, whatever its status still says: the runtime marks it timed out
+      // only when its sweep runs, so the page does not wait for that (Frank, 25 Nov 2026 15:13).
+      .filter(function (item) {
+        return !(typeof now === "number" && typeof item.deadline === "number" && item.deadline <= now);
+      })
       .map(function (item) {
         var lane = laneOf(index, item.sessionKey, item.divisionId);
         return {
@@ -188,6 +193,7 @@
           who: nameOf(index.sessions.get(item.sessionKey), { who: item.label }, index.names),
           division: divisionName(index, lane),
           since: item.since,
+          deadline: typeof item.deadline === "number" ? item.deadline : null,
           urgent: item.urgency === "critical",
         };
       })
