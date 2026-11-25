@@ -163,6 +163,13 @@ describe("a record that replaces or is replaced by several records says all of t
     expect(item?.replacedBy).toEqual(["D-dddddddddddd", "D-eeeeeeeeeeee"]);
   });
 
+  it("links a decision named in prose by its whole name, and a hex one by its short id (5d06abdb, #312)", () => {
+    const item = decision(
+      "# D\n\n**Replaces:** [the release](D-1125-restart-safeguard-release.md), D-004d51d6b7c2-slug, D-251125-foo-.\n",
+    );
+    expect(item?.replaces).toEqual(["D-1125-restart-safeguard-release", "D-004d51d6b7c2", "D-251125-foo"]);
+  });
+
   it("answers at most ten", () => {
     const ids = Array.from({ length: 25 }, (_, i) => `D-${i.toString(16).padStart(12, "0")}`);
     const item = decision(`# D\n\n**Replaces:** ${ids.join(", ")}\n`);
@@ -175,7 +182,10 @@ describe("a record that replaces or is replaced by several records says all of t
 describe("every pattern the parser runs stays linear on a worst-case capped line", () => {
   const P = RECORD_PATTERNS_FOR_TEST;
   const N = P.LINE_CHARS;
-  /** Runs `run` 20 times and answers the milliseconds taken. */
+  /**
+   * Runs `run` 20 times and answers the milliseconds taken. The 200 ms budgets are loose so a loaded runner passes
+   * them; a pattern gone quadratic on a capped line costs seconds, which they still catch.
+   */
   const twentyRuns = (run: () => unknown): number => {
     const start = performance.now();
     for (let i = 0; i < 20; i += 1) {
@@ -197,14 +207,16 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
     ["HEADER on repeated field-like openings", () => P.HEADER.exec("**a:".repeat(N / 4))],
     ["RECORD_IDS on one long hex run", all(P.RECORD_IDS, `T-${"0".repeat(N - 2)}`)],
     ["RECORD_IDS on many near-ids", all(P.RECORD_IDS, "T-00000 ".repeat(N / 8))],
+    ["RECORD_IDS on a line of id starts", all(P.RECORD_IDS, "D-".repeat(N / 2))],
+    ["RECORD_IDS on id starts each running to its bound", all(P.RECORD_IDS, `D-${"a".repeat(250)} `.repeat(N / 253))],
     ["ISO_DATE on a line of digits", () => P.ISO_DATE.exec("1".repeat(N))],
     ["ISO_DATE on many near-dates", () => P.ISO_DATE.exec("2026-11-2x".repeat(N / 10))],
     ["STATUS_PHRASE on alternating letters and hyphens", () => P.STATUS_PHRASE.exec("a-".repeat(N / 2))],
     ["NOTHING on a line that starts like a nothing word", () => P.NOTHING.exec("n".repeat(N))],
     ["DIVISION_NAME on a 255-byte name that fails at its end", () => DIVISION_NAME.test(`${"a".repeat(254)}!`)],
   ];
-  it.each(cases)("%s: 20 runs in under 50 ms", (_what, run) => {
-    expect(twentyRuns(run)).toBeLessThan(50);
+  it.each(cases)("%s: 20 runs in under 200 ms", (_what, run) => {
+    expect(twentyRuns(run)).toBeLessThan(200);
   });
 
   // Links are unwrapped by one pass of string handling now (`unwrapLinks`, the delta look of #191), so a text of
@@ -218,12 +230,14 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
       (n: number) => `![${"a".repeat(299)}](`.repeat(Math.ceil(n / 304)).slice(0, n),
     ],
   ])(
-    "plainText on %s at its cap: 20 runs in under 50 ms, and twice the length costs under four times",
+    "plainText on %s at its cap: 20 runs in under 200 ms, and twice the length costs under four times",
     (_what, line) => {
-      expect(twentyRuns(() => plainText(line(M)))).toBeLessThan(50);
+      expect(twentyRuns(() => plainText(line(M)))).toBeLessThan(200);
       const half = twentyRuns(() => plainText(line(M / 2)));
       const whole = twentyRuns(() => plainText(line(M)));
-      expect(whole).toBeLessThan(Math.max(4 * half, 5));
+      // The floor is for a loaded runner: on runner-host, with the whole folder's tests beside it, one took 18 ms against
+      // a floor of 5 (5d06abdb, #312). A pass gone quadratic costs seconds at this length, well past it.
+      expect(whole).toBeLessThan(Math.max(4 * half, 50));
     },
   );
 
@@ -239,12 +253,15 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
 // The delta look of #191 (5d06abdb, 25 Nov 2026): the bound per line let one 256 KiB file of ~131 bracket-filled
 // header fields cost ~0.35 s, and the 64 MiB cap let 256 such files in, ~89 s of synchronous work for one parse.
 describe("the pattern work of a file, and of a whole parse at the cap, is bounded", () => {
-  /** A record file at the per-file cap, every line a distinct header field whose value is brackets. */
+  /**
+   * A record file at the per-file cap, every line a distinct header field whose value is brackets ending in "](", so
+   * the link unwrap does its whole pass on every field it reads (5d06abdb's nit: without the "](" it returns at once).
+   */
   const hostileFile = (bytes: number) => {
     const lines: string[] = ["# A hostile record", ""];
     let size = 0;
     for (let i = 0; size < bytes; i += 1) {
-      const line = `**Field ${i}:** ${"[".repeat(1_990)}`;
+      const line = `**Field ${i}:** ${"[".repeat(1_988)}](`;
       lines.push(line);
       size += line.length + 1;
     }
@@ -261,20 +278,22 @@ describe("the pattern work of a file, and of a whole parse at the cap, is bounde
       text: file,
     });
 
-  it("parses one 256 KiB file of bracket-filled fields in under 20 ms, reading at most HEADER_FIELDS_MAX fields", () => {
+  // The budgets are loose on purpose, so a loaded runner does not fail them (5d06abdb's second nit): the cost they
+  // guard against was ~350 ms a file and ~89 s a parse, and this code takes about 0.5 ms and 135 ms.
+  it("parses one 256 KiB file of bracket-filled fields in under 100 ms, reading at most HEADER_FIELDS_MAX fields", () => {
     parse();
     const start = performance.now();
     const item = parse();
-    expect(performance.now() - start).toBeLessThan(20);
+    expect(performance.now() - start).toBeLessThan(100);
     expect(item?.title).toBe("A hostile record");
   });
 
-  it("parses 256 such files, the 64 MiB a parse may read, in under 3 s", () => {
+  it("parses 256 such files, the 64 MiB a parse may read, in under 6 s", () => {
     const start = performance.now();
     for (let i = 0; i < 256; i += 1) {
       parse();
     }
-    expect(performance.now() - start).toBeLessThan(3_000);
+    expect(performance.now() - start).toBeLessThan(6_000);
   });
 
   it("still reads a real header's fields, all of them", () => {
