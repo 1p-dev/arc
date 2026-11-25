@@ -2726,6 +2726,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // (no [[oc:tools-loaded]] wake-up, no NO_REPLY ceremony). The resolver
       // draws from the full pre-visibility tool universe and applies the same
       // sandbox split the initial tool set went through.
+      // One view of the run's tool plan, with what the session held when the run began, for the live attach and the
+      // payload wrapper alike. The attach once got the plan without the held set, so it re-announced a tool the
+      // request was sending immediate, pi deferred it and the tool block changed (A-1125-69: Email triage re-loading
+      // `decide`, read 0; Frank: an already-loaded tool changes nothing).
+      const runToolPlan = withSessionLoads(turnToolPlan, toolVisibilityInputs?.loadedTools ?? []);
       const liveToolAttach = createLiveToolAttach({
         resolveDefs: (names) => {
           if (names.length === 0) {
@@ -2741,7 +2746,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         },
         allowedToolNames,
         loadableToolNames,
-        toolPlan: turnToolPlan,
+        toolPlan: runToolPlan,
         // Where the next turn renders a tool loaded now, so the attach puts it
         // there and the next turn, and a compaction, read the cache. A model
         // with a declared universe appends nothing, and keeps its own order.
@@ -3245,7 +3250,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // was: a tool written to the row before the run (the reply tool a
         // delivery gives) has no transcript reference, so the payload wrapper
         // must not declare it deferred.
-        withSessionLoads(turnToolPlan, toolVisibilityInputs?.loadedTools ?? []),
+        runToolPlan,
         // The tripwire for a tool name the plan does not read: one line an attempt.
         (drift) =>
           getTaggedLogger("tools-visibility").warn(
