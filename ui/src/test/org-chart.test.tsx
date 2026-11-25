@@ -62,6 +62,54 @@ describe("the chart draws any tree of nodes", () => {
     expect(lists[1].className).not.toMatch(/bg-sidebar/);
   });
 
+  // Frank, 25 Nov 2026: divisions wore a bare letter, and every Claude Code chat the same face.
+  it("draws a division's mark, a group's count, and a badge telling apart nodes that share a face", () => {
+    render(
+      <OrgChart
+        nodes={[
+          node("division:arc", [node("w1", [], { badge: "A2" }), node("more:arc", [], { kind: "more", count: 69, label: "69 more chats" })], { kind: "division", label: "Arc" }),
+        ]}
+        title="Kinds"
+      />,
+    );
+    const division = nodeEl("division:arc")!;
+    expect(division.querySelector("[data-org-chart-face]")).toHaveAttribute("data-org-chart-face", "division");
+    expect(division.querySelector("svg"), "a mark, not the letter").not.toBeNull();
+    expect(division.querySelector("[data-org-chart-face]")!.textContent).toBe("");
+    const more = nodeEl("more:arc")!;
+    expect(more.querySelector("[data-org-chart-face]")).toHaveTextContent("+69");
+    expect(more).toHaveTextContent("69 more chats");
+    expect(nodeEl("w1")!.querySelector("[data-org-chart-badge]")).toHaveTextContent("A2");
+  });
+
+  it("draws a group that closes again (count 0) with a mark pointing up, not a number", () => {
+    render(<OrgChart nodes={[node("division:arc", [node("w1"), node("less:arc", [], { kind: "more", count: 0, label: "Show fewer" })], { kind: "division" })]} title="Less" />);
+    const face = nodeEl("less:arc")!.querySelector("[data-org-chart-face]")!;
+    expect(face.querySelector("svg")).not.toBeNull();
+    expect(face.textContent).toBe("");
+  });
+
+  // Frank, 25 Nov 2026, 15:03: "lines between sections ... should be nice thin dotted lines".
+  it("joins a node to the row under it with thin dotted lines, and never cuts a name", () => {
+    render(<OrgChart nodes={TREE} title="Lines" />);
+    const down = document.querySelector('[data-org-chart-line="down"]')!;
+    expect(down.className).toMatch(/border-dotted/);
+    expect(down.className).toMatch(/border-l/);
+    const row = document.querySelector('[data-org-chart-line="row"]')!;
+    expect(row.className).toMatch(/before:border-dotted/);
+    expect(row.className).toMatch(/after:border-dotted/);
+    expect(document.querySelector('[data-org-chart-node] [class*="line-clamp"]')).toBeNull();
+  });
+
+  it("sizes a tray by the columns it is given, not a fixed width", () => {
+    const leaves = Array.from({ length: 10 }, (_, i) => node(`l${i}`));
+    render(<OrgChart nodes={[node("top", leaves)]} title="Tray" />);
+    const tray = screen.getByRole("list", { name: "Under TOP" });
+    expect(tray.className).not.toMatch(/max-w-/);
+    expect(tray).toHaveAttribute("data-org-chart-tray");
+    expect(tray.style.width).toMatch(/px$/);
+  });
+
   it("draws nothing for an empty tree", () => {
     const { container } = render(<OrgChart nodes={[]} title="None" />);
     expect(container).toBeEmptyDOMElement();
@@ -276,6 +324,21 @@ describe("the screen never moves under input, and a change that is shown is foll
     expect(ids(section())).toEqual(["arc", "research", "build", "ship"]);
     fireEvent.pointerLeave(section());
     expect(ids(section())).toEqual(["arc", "research", "build", "test", "ship"]);
+  });
+
+  // A-1123-01: a press on an arc's "N more chats" opens the group, and the person is still on the chart.
+  it("draws a tree it is asked to show now at once, under the pointer and the focus, and holds the next one again", () => {
+    reduced(true);
+    const { rerender } = render(<OrgChart nodes={before} title="Divisions" />);
+    fireEvent.pointerEnter(section());
+    fireEvent.focus(nodeEl("build")!);
+    rerender(<OrgChart nodes={after} title="Divisions" applyNonce={1} />);
+    expect(nodeEl("test"), "drawn at once").not.toBeNull();
+    rerender(<OrgChart nodes={before} title="Divisions" applyNonce={1} />);
+    expect(nodeEl("test"), "the same nonce asks nothing: held again").not.toBeNull();
+    fireEvent.pointerLeave(section());
+    fireEvent.blur(nodeEl("build")!, { relatedTarget: document.body });
+    expect(nodeEl("test")).toBeNull();
   });
 
   it("holds it while a node has focus, until focus goes", () => {
