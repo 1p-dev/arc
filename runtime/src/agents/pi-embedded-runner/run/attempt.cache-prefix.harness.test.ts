@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -19,16 +21,23 @@ import { scaleTestTimeout } from "../../../../test/helpers/timeout-scale.js";
  * markers set aside, since the breakpoints move to each request's tail by
  * design.
  *
- * Nothing is mocked. The `anthropic` provider's connection points at the
- * loopback test-harness provider (`models.providers.anthropic.baseUrl`), which
- * answers on `/v1/messages` and records each request as it arrived, so the
- * bytes compared are the ones every stream wrapper, the Anthropic cache
- * wrapper included, has finished with. Nothing reaches Anthropic. The harness
- * adds its own session headers only for its own provider, so these requests
- * carry none: their captures are read from the harness's `all` key, and a
- * scripted reply is posted on its `default` scenario. The core tools are
- * installed as the gateway installs them, so the request carries the agent's
- * real kernel and deferred universe.
+ * Nothing is mocked. The `anthropic` provider's connection
+ * (`models.providers.anthropic.baseUrl`) points at a relay in this file, which
+ * keeps the bytes of each request exactly as pi sent them, after every stream
+ * wrapper, the Anthropic cache wrapper included, has finished with them. It
+ * hands the request on to the loopback test-harness provider, which writes
+ * the Anthropic stream back. The harness answers only its own model ids (any
+ * other gets `400 model_not_found`), so the relay renames the model on the
+ * copy it forwards and nothing else; what is compared is the relay's record.
+ * Nothing reaches Anthropic. These requests carry none of the harness's
+ * session headers (it adds them only for its own provider), so every turn's
+ * reply is scripted on the harness's `default` scenario, and each turn must
+ * end with that reply, so a turn that fails can never pass as a comparison.
+ *
+ * Plugins are switched on in the config: under vitest a config that says
+ * nothing about plugins gets them switched off (`applyTestPluginDefaults`),
+ * and with them every core tool, `tools_load` and the rest of the kernel
+ * included. The core tools are installed as the gateway installs them.
  *
  * Time: the process's first turn loads the provider plugins (most of a minute
  * on a light runner; dev-skills/testing-isolation, "The process's first agent
@@ -73,7 +82,6 @@ process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT = String(HARNESS_PORT);
 fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 
 await import("../../tools/core-tools-install.js");
-const { testHarnessOrigin } = await import("../../test-harness/catalog.js");
 const { ensureTestHarnessServerStarted, stopTestHarnessServer, testHarnessServerState } =
   await import("../../test-harness/registry.js");
 const { runEmbeddedPiAgent } = await import("../run.js");
@@ -104,19 +112,88 @@ const agentHome = path.join(process.env.PLAYER_ONE_STATE_DIR, "agents", AGENT_ID
 const agentDir = path.join(agentHome, "agent");
 const sessionsDir = path.join(agentHome, "sessions");
 const CASE_BUDGET_MS = scaleTestTimeout(300_000);
-const rawConfig = {
-  agents: { list: [{ id: AGENT_ID }], defaults: { workspace: workspaceDir } },
-  models: { providers: { [PROVIDER]: { baseUrl: testHarnessOrigin(HARNESS_PORT), models: [] } } },
-};
+/** The harness's own Anthropic row the relay forwards under: the widest window, with image input. */
+const HARNESS_MODEL = "anthropic-128k-vision";
+function rawConfig(relayOrigin: string) {
+  return {
+    agents: { list: [{ id: AGENT_ID }], defaults: { workspace: workspaceDir } },
+    models: { providers: { [PROVIDER]: { baseUrl: relayOrigin, models: [] } } },
+    plugins: { enabled: true },
+  };
+}
+
 /** A 1x1 PNG. */
 const PNG_1X1 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-/** Every Anthropic request the harness has received, oldest first. */
-function allBodies(): AnthropicBody[] {
-  return (testHarnessServerState()?.getCaptures("all") ?? [])
-    .filter((capture) => capture.protocol === "anthropic-messages")
-    .map((capture) => capture.body as AnthropicBody);
+type Relayed = { body: AnthropicBody; status?: number; error?: string };
+
+/** Every Anthropic request pi sent, oldest first, as it sent it, with the harness's answer status. */
+const relayed: Relayed[] = [];
+
+/**
+ * The relay: records each `/v1/messages` request, forwards a copy that names
+ * the harness's model, and streams the harness's answer back untouched. An
+ * error answer's text is kept for the evidence.
+ */
+function startRelay(): Promise<http.Server> {
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8");
+      let forwarded = raw;
+      let record: Relayed | undefined;
+      if ((req.url ?? "").startsWith("/v1/messages")) {
+        const body = JSON.parse(raw) as AnthropicBody;
+        record = { body: JSON.parse(raw) as AnthropicBody };
+        relayed.push(record);
+        forwarded = JSON.stringify({ ...body, model: HARNESS_MODEL });
+      }
+      const upstream = http.request(
+        {
+          host: "127.0.0.1",
+          port: HARNESS_PORT,
+          method: req.method,
+          path: req.url,
+          headers: {
+            ...req.headers,
+            host: `127.0.0.1:${HARNESS_PORT}`,
+            "content-length": Buffer.byteLength(forwarded),
+          },
+        },
+        (answer) => {
+          const status = answer.statusCode ?? 502;
+          if (record) {
+            record.status = status;
+          }
+          res.writeHead(status, answer.headers);
+          if (status < 400) {
+            answer.pipe(res);
+            return;
+          }
+          const errorChunks: Buffer[] = [];
+          answer.on("data", (chunk: Buffer) => errorChunks.push(chunk));
+          answer.on("end", () => {
+            const text = Buffer.concat(errorChunks).toString("utf8");
+            if (record) {
+              record.error = text.slice(0, 300);
+            }
+            res.end(text);
+          });
+        },
+      );
+      upstream.on("error", (error) => {
+        if (record) {
+          record.error = `relay: ${String(error)}`;
+        }
+        res.writeHead(502);
+        res.end();
+      });
+      upstream.end(forwarded);
+    });
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
 function withoutCacheControl(value: unknown): unknown {
@@ -199,7 +276,13 @@ function transcriptShape(sessionFile: string): string {
       const entry = asRecord(JSON.parse(line));
       const type = typeof entry?.type === "string" ? entry.type : "?";
       const custom = typeof entry?.customType === "string" ? `/${entry.customType}` : "";
-      return entry?.message ? `${type}:${messageShape(entry.message)}` : `${type}${custom}`;
+      const message = asRecord(entry?.message);
+      if (!message) {
+        return `${type}${custom}`;
+      }
+      const stop = typeof message.stopReason === "string" ? `[${message.stopReason}]` : "";
+      const error = typeof message.errorMessage === "string" ? `{error: ${message.errorMessage.slice(0, 200)}}` : "";
+      return `${type}:${messageShape(message)}${stop}${error}`;
     })
     .join(" ");
 }
@@ -248,12 +331,39 @@ function script(steps: Array<Record<string, unknown>>): void {
   testHarnessServerState()?.setScenario("default", { steps } as never);
 }
 
+/** The final reply each turn is scripted to end on. */
+function replyOf(runId: string): string {
+  return `reply to ${runId}`;
+}
+
+/** The transcript's last assistant message: how it ended and its text. */
+function lastAssistant(sessionFile: string): { stopReason?: string; text?: string } {
+  if (!fs.existsSync(sessionFile)) {
+    return {};
+  }
+  const messages = fs
+    .readFileSync(sessionFile, "utf8")
+    .split(/\r?\n/u)
+    .filter((line) => line.trim())
+    .map((line) => asRecord(asRecord(JSON.parse(line))?.message))
+    .filter((message) => message?.role === "assistant");
+  const last = messages.at(-1);
+  const content = Array.isArray(last?.content) ? last.content : [];
+  const text = content
+    .map((block) => asRecord(block))
+    .filter((block) => block?.type === "text" && typeof block.text === "string")
+    .map((block) => block?.text as string)
+    .join("");
+  return { stopReason: typeof last?.stopReason === "string" ? last.stopReason : undefined, text };
+}
+
 function scriptRemaining(): number {
   return testHarnessServerState()?.getScenario("default")?.remaining ?? 0;
 }
 
 describe("a chat's turns through the real attempt keep the Anthropic cached prefix", () => {
   let config: PlayerOneConfig;
+  let relay: http.Server | undefined;
   let pluginRegistry: { registry: PluginRegistry; key: string } | undefined;
   const timings: Array<{ runId: string; ms: number; requests: number }> = [];
 
@@ -304,13 +414,19 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
     ).toBeUndefined();
   }
 
-  /** Runs one turn of a chat and returns the Anthropic requests it sent, in order. */
+  /**
+   * Runs one turn of a chat and returns the Anthropic requests it sent, in
+   * order. The harness answers with `steps` (by default one text reply), and
+   * the turn must end on its final reply, `replyOf(runId)`, with no error.
+   */
   async function turn(
     chat: Chat,
     runId: string,
     input: Pick<RunParams, "prompt"> & Partial<RunParams>,
+    steps: Array<Record<string, unknown>> = [],
   ): Promise<AnthropicBody[]> {
-    const before = allBodies().length;
+    script([...steps, { type: "text", text: replyOf(runId) }]);
+    const before = relayed.length;
     const startedAt = Date.now();
     const result = await runEmbeddedPiAgent({
       agentId: AGENT_ID,
@@ -333,16 +449,26 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
       runId,
       ...input,
     } as RunParams);
-    const sent = allBodies().slice(before);
+    const entries = relayed.slice(before);
+    const sent = entries.map((entry) => entry.body);
     timings.push({ runId, ms: Date.now() - startedAt, requests: sent.length });
     const meta = result.meta;
+    const answer = lastAssistant(chat.sessionFile);
     chat.trail.push(
       `${runId}: run ended stopReason=${meta.stopReason ?? "-"} aborted=${meta.aborted === true} ` +
-        `error=${meta.error ? "yes" : "no"}; ${sent.length} request(s)`,
-      ...sent.map((body, index) => `${runId} request ${index + 1}: ${requestShape(body)}`),
+        `error=${meta.error ? "yes" : "no"}; ${sent.length} request(s); scripted replies left ${scriptRemaining()}`,
+      ...entries.map(
+        (entry, index) =>
+          `${runId} request ${index + 1}: ${requestShape(entry.body)}; ` +
+          `answered ${entry.status ?? "never"}${entry.error ? ` ${entry.error}` : ""}`,
+      ),
     );
-    expect(meta.error ?? null, `${runId}: the run must end without an error${evidence(chat)}`).toBeNull();
-    expect(sent.length, `${runId}: the run must send a request${evidence(chat)}`).toBeGreaterThan(0);
+    const seen = evidence(chat);
+    expect(meta.error ?? null, `${runId}: the run must end without an error${seen}`).toBeNull();
+    expect(sent.length, `${runId}: the run must send a request${seen}`).toBeGreaterThan(0);
+    expect(scriptRemaining(), `${runId}: every scripted reply must reach the model call${seen}`).toBe(0);
+    expect(answer.stopReason, `${runId}: the turn's last reply must not be an error${seen}`).not.toBe("error");
+    expect(answer.text, `${runId}: the turn must end on the scripted reply${seen}`).toBe(replyOf(runId));
     return sent;
   }
 
@@ -351,7 +477,10 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
     fs.mkdirSync(workspaceDir, { recursive: true });
     fs.mkdirSync(sessionsDir, { recursive: true });
     fs.mkdirSync(agentDir, { recursive: true });
-    fs.writeFileSync(path.join(process.env.PLAYER_ONE_STATE_DIR ?? "", "1p.json"), JSON.stringify(rawConfig));
+    relay = await startRelay();
+    const relayOrigin = `http://127.0.0.1:${(relay.address() as AddressInfo).port}`;
+    const configFile = path.join(process.env.PLAYER_ONE_STATE_DIR ?? "", "1p.json");
+    fs.writeFileSync(configFile, JSON.stringify(rawConfig(relayOrigin)));
     const workerConfig = getDefaultConfig("worker");
     await writePromptConfig(workspaceDir, {
       ...workerConfig,
@@ -392,6 +521,7 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
   afterAll(async () => {
     const lines = timings.map((entry) => `${entry.runId} ${entry.ms} ms (${entry.requests} req)`);
     console.info(`[cache-prefix] turn times: ${lines.join("; ")}`);
+    await new Promise<void>((resolve) => (relay ? relay.close(() => resolve()) : resolve()));
     await stopTestHarnessServer();
     setSessionsDbPathForTests(null);
     fs.rmSync(tempHome, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
@@ -475,12 +605,9 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
           loadedTools: [HELD_TOOL],
         }),
       });
-      script([
-        { type: "tool_call", name: "tools_load", arguments: { tools: [HELD_TOOL] } },
-        { type: "text", text: "ok" },
-      ]);
-      const [beforeLoad, afterLoad] = await turn(chat, "tools-load-1", { prompt: `load ${HELD_TOOL} please` });
-      const remaining = scriptRemaining();
+      const loadCall = { type: "tool_call", name: "tools_load", arguments: { tools: [HELD_TOOL] } };
+      const loadTurn = { prompt: `load ${HELD_TOOL} please` };
+      const [beforeLoad, afterLoad] = await turn(chat, "tools-load-1", loadTurn, [loadCall]);
       const [nextTurn] = await turn(chat, "tools-load-2", { prompt: "and now?" });
 
       const names = (beforeLoad?.tools ?? []).map((entry) => entry.name);
@@ -492,9 +619,9 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
         `the held ${HELD_TOOL} goes out immediate before the load${evidence(chat)}`,
       ).toBe(false);
       expect(
-        remaining,
-        `both scripted replies are used: the tools_load call and the answer after its result${evidence(chat)}`,
-      ).toBe(0);
+        JSON.stringify(afterLoad?.messages ?? []).includes('"type":"tool_result"'),
+        `the request after the load carries the load's result${seen}`,
+      ).toBe(true);
       // The load's own result is the notice; the request after it, and the
       // next turn's, keep the tools, the system prompt and the history.
       expectPrefixKept(chat, "tools-load-1 request 2 after request 1", beforeLoad, afterLoad);
