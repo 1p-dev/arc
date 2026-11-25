@@ -101,7 +101,7 @@
     function drawNote() {
       var state = reader.state();
       var words = records.noteOf(state, "task");
-      if (state.phase === "refused" || state.phase === "unavailable") words += " " + JOURNAL_ONLY;
+      if ((state.phase === "refused" || state.phase === "unavailable") && words !== records.FEED_LATER) words += " " + JOURNAL_ONLY;
       // A status line says it again only when it changed.
       if (note.textContent !== words) note.textContent = words;
       note.hidden = !words;
@@ -117,7 +117,8 @@
     function drawDivisions() {
       var names = [];
       applied.forEach(function (row) {
-        if (row.division && names.indexOf(row.division) < 0) names.push(row.division);
+        var place = row.place || row.division;
+        if (place && names.indexOf(place) < 0) names.push(place);
       });
       names.sort(function (a, b) {
         return a.localeCompare(b);
@@ -136,7 +137,7 @@
 
     function matches(row) {
       var words = search.value.trim().toLowerCase();
-      if (division.value && row.division !== division.value) return false;
+      if (division.value && (row.place || row.division) !== division.value) return false;
       if (!words) return true;
       return [row.title, row.holder && row.holder.name, row.owner && row.owner.name].some(function (text) {
         return !!text && text.toLowerCase().indexOf(words) >= 0;

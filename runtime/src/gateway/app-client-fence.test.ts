@@ -59,6 +59,7 @@ describe("an Arc app's connection at the method gate", () => {
       "arc.tree",
       "arc.waiting",
       "arc.needs",
+      "arc.records.list",
       "chat.history",
       "chat.send",
       "sessions.send",

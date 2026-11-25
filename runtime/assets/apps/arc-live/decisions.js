@@ -93,6 +93,8 @@
     );
     var el = h("section", { class: "rc-page rc-decisions" }, wait, note, h("div", { class: "rc-held" }, hold.pill, box), empty);
     var reader = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw);
+    // The journal's last days, for the decisions it records while the records feed is not live.
+    var journal = window.ArcLiveRecordsRead.journalReader(ctx, isShown, draw);
 
     function isShown() {
       return !el.hidden;
@@ -116,7 +118,7 @@
             "div",
             { class: "meta" },
             h("span", { class: "who" }, dom.face(dom.agentOfKey(item.sessionKey), item.who, 18), item.who),
-            h("span", null, "· " + item.division),
+            item.division ? h("span", { class: "dv" }, "· " + item.division) : null,
             h("span", { class: "tnum age" }),
             item.urgent ? h("span", { class: "chip urgent" }, "Urgent") : null,
           ),
@@ -184,7 +186,7 @@
 
     function drawWaiting(read) {
       unread = !read.needs;
-      questions = unread ? [] : model.needsOf(read.tree, read.needs.items);
+      questions = unread ? [] : model.needsOf(read.tree, read.needs.items, Date.now());
       counted();
       more.hidden = unread || !read.needs.truncated;
       held.update(questions);
@@ -194,15 +196,21 @@
       return byId.get(id) || null;
     }
 
+    /** Where the arc's decisions are filed, said while the page can only show the journal's. */
+    var FILED_WHERE = "Decisions are filed in the arc's record repo, in its decisions folder.";
+
     function drawNote() {
       var words = records.noteOf(reader.state(), "decision");
+      if (words === records.FEED_LATER) words += " " + FILED_WHERE;
       if (note.textContent !== words) note.textContent = words;
       note.hidden = !words;
     }
 
     function draw() {
       drawNote();
-      if (last) hold.update(records.decisionRows(last.tree, last.entries, reader.state().phase === "ok" ? reader.state().items : []));
+      if (!last) return;
+      var entries = journal.state().phase === "ok" ? journal.state().entries : last.entries;
+      hold.update(records.decisionRows(last.tree, entries, reader.state().phase === "ok" ? reader.state().items : []));
     }
 
     function paint() {
@@ -230,7 +238,8 @@
         if (!byKey.has(key)) nodes.delete(key);
       });
       var words = "";
-      if (reader.state().phase === "ok" && !applied.length) words = "No decisions filed yet.";
+      if (reader.state().phase !== "ok" && !applied.length) words = "No decision in the journal's last " + window.ArcLiveRecordsRead.JOURNAL_DAYS + " days.";
+      else if (reader.state().phase === "ok" && !applied.length) words = "No decisions filed yet.";
       else if (reader.state().phase === "ok" && !settled.length) words = "Nothing filed is settled yet.";
       empty.textContent = words;
       empty.hidden = !words;
@@ -254,7 +263,7 @@
 
     /** A row's line: who decided it, with their face, its division and its day. */
     function metaOf(row) {
-      return [row.owner ? kit.person(row.owner, null, true) : null, row.division, row.date ? kit.day(row.date) : null];
+      return [row.owner ? kit.person(row.owner, null, true) : null, row.division, row.date ? kit.day(row.date) : null, row.fromJournal ? "from the journal" : null];
     }
 
     /** The open row: why, who decided and when, its division, and what it replaces or was replaced by. */
@@ -286,16 +295,21 @@
         expanded.clear();
       }
       reader.forArc(root);
+      journal.forArc(root);
       last = read;
       now = at;
       drawWaiting(read);
-      if (isShown()) reader.read(false);
+      if (isShown()) {
+        reader.read(false);
+        journal.read(false);
+      }
       draw();
     }
 
     function shown() {
       if (!last) return;
       reader.read(true);
+      journal.read(true);
       draw();
       ages();
     }

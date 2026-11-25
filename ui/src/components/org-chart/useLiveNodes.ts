@@ -40,8 +40,11 @@ function zoomOf(el: HTMLElement): number {
  *   is then dropped, one that moves (a reorder, or the room another node took) glides from where it stood, by FLIP
  *   (measured before, measured after, played from the difference). Under `prefers-reduced-motion` the change is
  *   applied at once and nothing plays. The first tree is drawn settled.
+ * - **A change the person asked for is shown at once**, under their hand too: each new `nowKey` applies the tree it
+ *   comes with (a press that opens a group of nodes; A-1123-01). Without it the press would seem to do nothing until
+ *   the pointer left.
  */
-export function useLiveNodes(nodes: readonly OrgChartNode[], sectionRef: RefObject<HTMLElement | null>) {
+export function useLiveNodes(nodes: readonly OrgChartNode[], sectionRef: RefObject<HTMLElement | null>, nowKey?: unknown) {
   const [shown, setShown] = useState<readonly OrgChartNode[]>(nodes);
   const latest = useRef(nodes);
   latest.current = nodes;
@@ -85,10 +88,13 @@ export function useLiveNodes(nodes: readonly OrgChartNode[], sectionRef: RefObje
   );
 
   const held = () => over.current || focused.current;
+  const appliedNow = useRef(nowKey);
 
   useEffect(() => {
-    if (!held()) apply(nodes);
-  }, [nodes, apply]);
+    const asked = nowKey !== undefined && nowKey !== appliedNow.current;
+    appliedNow.current = nowKey;
+    if (asked || !held()) apply(nodes);
+  }, [nodes, apply, nowKey]);
 
   useEffect(() => () => window.clearTimeout(dropTimer.current), []);
 

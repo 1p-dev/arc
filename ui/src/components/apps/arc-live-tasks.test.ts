@@ -270,7 +270,7 @@ describe("the Tasks tab", () => {
     await settle();
     await openTab("tasks");
     expect(lineOf(rowOf(`${MARKUP} sketching.`))).toBe("designer · Brand · moved 8 min ago · from the journal");
-    expect(lineOf(rowOf("Hosting is set up."))).toBe("Lead chat · Management chat · moved 30 min ago · from the journal");
+    expect(lineOf(rowOf("Hosting is set up."))).toBe("Lead chat · moved 30 min ago · from the journal");
     expect(rowOf("Hosting is set up.").querySelector(".rc-chip")?.textContent).toBe("finished");
     expect(titlesIn(panel())).not.toContain("The run started.");
   });
@@ -279,7 +279,7 @@ describe("the Tasks tab", () => {
     start(fakeGateway({ records: UNKNOWN_METHOD }));
     await settle();
     await openTab("tasks");
-    expect([note().hidden, note().textContent]).toEqual([false, `Filed tasks cannot be read here yet. ${JOURNAL_ONLY}`]);
+    expect([note().hidden, note().textContent]).toEqual([false, "From the journal for now: full records once the records feed is live."]);
     expect(sections()).toEqual([
       ["Running", "1"],
       ["Waiting", "1"],
@@ -402,7 +402,7 @@ describe("the Tasks tab", () => {
     await openTab("tasks");
     const select = panel().querySelector(".rc-pick select") as HTMLSelectElement;
     const search = panel().querySelector(".rc-search") as HTMLInputElement;
-    expect([...select.options].map((option) => option.textContent)).toEqual(["All divisions", "Brand", "Management chat", "Operations"]);
+    expect([...select.options].map((option) => option.textContent)).toEqual(["All divisions", "Brand", "Lead chat", "Operations"]);
     select.value = "Operations";
     select.dispatchEvent(new Event("change"));
     expect(sections()).toEqual([["Blocked", "2"]]);

@@ -87,6 +87,7 @@ import {
 import {
   describeFsListing,
   describeFsReadFile,
+  describeFsReadSaved,
   describeFsStat,
   describeFsWrite,
   FS_LIST_COMMAND,
@@ -97,7 +98,6 @@ import {
   buildFsReadTruncationMarker,
   fsListParams,
   fsPath,
-  fsReadBytes,
   fsReadParams,
   fsReadTempPath,
   fsWriteParams,
@@ -112,6 +112,7 @@ import {
   writeFsReadPayloadToFile,
 } from "./nodes-files.js";
 import { runSidekickFollowUps, type SidekickLegCall } from "./nodes-followups.js";
+import { describeFsReadCut, readFsFile } from "./nodes-fs-read.js";
 import {
   INPUT_ACTION_COMMANDS,
   INPUT_STEP_KINDS,
@@ -571,9 +572,13 @@ async function screenCaptureResult(params: {
  * Text a person could read in a chat goes straight into the result, because a
  * file the model has to fetch from a second place to read at all is a round
  * trip for nothing. Anything longer, and anything binary, goes to the managed
- * temp dir and comes back as `MEDIA:<path>` -- the same convention a screen
- * capture uses. A megabyte of base64 in the transcript is paid for again on
- * every later turn of the session, and a model that cannot read it pays too.
+ * temp dir and comes back as its path. A megabyte of base64 in the transcript
+ * is paid for again on every later turn of the session, and a model that
+ * cannot read it pays too. The file is for the agent's own use, so it is not
+ * marked as media (no `MEDIA:` line, no `details.media`): a marked file rides
+ * the next reply to the person by itself, which sent a 3.2 MB binary to the
+ * operator's chat on mai (A-1125-50). The agent sends it on purpose when it
+ * means to.
  */
 async function fsReadResult(params: {
   gatewayOpts: GatewayCallOptions;
@@ -586,31 +591,41 @@ async function fsReadResult(params: {
   if (unsupported) {
     return unsupported;
   }
-  const raw = await invokeSidekickCommand({
-    gatewayOpts: params.gatewayOpts,
-    computer: params.computer,
-    command: FS_READ_COMMAND,
-    commandParams: fsReadParams({
-      path: params.path,
-      ...(params.offset === undefined ? {} : { offset: params.offset }),
-      ...(params.maxBytes === undefined ? {} : { maxBytes: params.maxBytes }),
-    }),
-  });
-  const read = parseFsReadPayload(raw);
-  const receivedBytes = fsReadBytes(read).length;
+  // Validated before the first call, so a bad offset or size costs nothing on the computer.
+  const asked = {
+    ...(params.offset === undefined ? {} : { offset: params.offset }),
+    ...(params.maxBytes === undefined ? {} : { maxBytes: params.maxBytes }),
+  };
+  fsReadParams({ path: params.path, ...asked });
+  const span = await readFsFile(
+    async (page) =>
+      parseFsReadPayload(
+        await invokeSidekickCommand({
+          gatewayOpts: params.gatewayOpts,
+          computer: params.computer,
+          command: FS_READ_COMMAND,
+          commandParams: fsReadParams({ path: params.path, ...page }),
+        }),
+      ),
+    asked,
+  );
+  const { read, nextOffset } = span;
+  const receivedBytes = span.bytes;
+  const cut = describeFsReadCut(span);
   const details = {
     path: read.path,
     encoding: read.encoding,
     bytes: receivedBytes,
     ...(read.size === undefined ? {} : { size: read.size }),
     ...(read.truncated === undefined ? {} : { truncated: read.truncated }),
+    ...(nextOffset === undefined ? {} : { nextOffset }),
   };
   const overflows = read.content.length > FS_READ_INLINE_CHARS;
   // Text that fits stays in the transcript, whether or not the computer had to
   // stop early: writing a short read to a file the model then has to open
   // would cost a round trip to say what is already in front of it.
   if (read.encoding === "utf8" && !overflows) {
-    if (read.truncated !== true) {
+    if (nextOffset === undefined) {
       return textResult(read.content, details);
     }
     const marker = buildFsReadTruncationMarker({
@@ -618,7 +633,7 @@ async function fsReadResult(params: {
       received: read.content.length,
       receivedBytes,
       ...(read.size === undefined ? {} : { size: read.size }),
-      companionCapped: true,
+      continueAt: nextOffset,
     });
     return textResult(`${read.content}\n${marker}`, details);
   }
@@ -628,6 +643,10 @@ async function fsReadResult(params: {
   const content: AgentToolResult<unknown>["content"] = [
     { type: "text", text: describeFsReadFile(read, written.bytes) },
   ];
+  // A binary file has no head in the transcript to hang a marker on, so its cut is said in a line of its own.
+  if (cut && read.encoding === "base64") {
+    content.push({ type: "text", text: cut });
+  }
   if (read.encoding === "utf8") {
     content.push({ type: "text", text: read.content.slice(0, FS_READ_INLINE_CHARS) });
     content.push({
@@ -637,16 +656,13 @@ async function fsReadResult(params: {
         received: read.content.length,
         receivedBytes,
         ...(read.size === undefined ? {} : { size: read.size }),
-        companionCapped: read.truncated === true,
+        ...(nextOffset === undefined ? {} : { continueAt: nextOffset }),
         filePath: written.path,
       }),
     });
   }
-  content.push({ type: "text", text: `MEDIA:${written.path}` });
-  return {
-    content,
-    details: { ...details, localPath: written.path, media: { mediaUrls: [written.path] } },
-  };
+  content.push({ type: "text", text: describeFsReadSaved(written.path) });
+  return { content, details: { ...details, localPath: written.path } };
 }
 
 /**
@@ -1266,8 +1282,16 @@ const NodesToolSchema = Type.Object({
   ),
   depth: Type.Optional(Type.Number({ description: "fs_list: how many levels down to list. Defaults to 1." })),
   includeHidden: Type.Optional(Type.Boolean({ description: "fs_list: include dotfiles and hidden files." })),
-  offset: Type.Optional(Type.Number({ description: "fs_read: bytes from the start of the file to begin at." })),
-  maxBytes: Type.Optional(Type.Number({ description: "fs_read: how many bytes to read in this call." })),
+  offset: Type.Optional(
+    Type.Number({
+      description: "fs_read: bytes from the start of the file to begin at; leave out to read the whole file.",
+    }),
+  ),
+  maxBytes: Type.Optional(
+    Type.Number({
+      description: "fs_read: how many bytes to read in this call, at most 8 MiB; leave out to read the whole file.",
+    }),
+  ),
   content: Type.Optional(Type.String({ description: "fs_write: the text to write." })),
   append: Type.Optional(Type.Boolean({ description: "fs_write: add to the end instead of replacing the file." })),
   createDirs: Type.Optional(Type.Boolean({ description: "fs_write: create missing parent folders." })),
@@ -1336,6 +1360,7 @@ export function createNodesTool(options?: {
       "input_drag draws and drags between two points or elements, or along dragPath (2 to 500 points) for a curve or a shape: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
       'A refusal that starts "update Sidekick" means that computer\'s Sidekick is too old for the param it names: tell the user. ' +
       "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted (the connection page on a desktop, /etc/sidekick/access.toml on Linux), which the standing line for that computer names; a computer in Full access grants no list and every file its owner can open is reachable. " +
+      "fs_read reads a whole file by itself up to 8 MiB (it is a page of one when given offset or maxBytes); a longer file comes back cut, saying the size and the offset to read on from. " +
       "devices lists the paired computers and forget removes one pairing. rename names a paired computer or browser (node, name) and answers with the name it now has, which is the name its standing line and node use; a name another device already shows is refused, and an empty name gives it its own name back.",
     parameters: NodesToolSchema,
     execute: async (_toolCallId, args, signal) => {

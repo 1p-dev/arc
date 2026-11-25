@@ -1,0 +1,323 @@
+/**
+ * One filed record of an arc's record repo (a `tasks/T-*.md` or a
+ * `decisions/D-*.md` file) read into the item `arc.records.list` answers. Only
+ * the record's own header lines are read: the first `# ` line, the bold
+ * `**Field:**` lines (and the `- **Field:**` bullets a decision repeats them
+ * in) before the first `## ` heading, and a short summary: the first paragraph
+ * of the body, or, when the header runs straight into a `## ` heading (the
+ * task template's `## What`), the first paragraph under that heading.
+ *
+ * Lenient by design: a record is written by people and agents, so a missing
+ * or odd header is a missing field (null or absent), never a failure. Pure:
+ * the walk (`walk.ts`) hands it the text.
+ *
+ * The file is a hostile input (an agent in the workspace can write it), so
+ * nothing runs a regex over more than a line cut to `LINE_CHARS`, every text
+ * field is cut, and text the reader sees is stripped of the characters that
+ * hide or reorder it (`shared/text/control-characters.ts`).
+ */
+
+import {
+  hasControlOrInvisibleCharacter,
+  withoutControlOrInvisibleCharacters,
+} from "../../shared/text/control-characters.js";
+
+export type RecordKind = "task" | "decision";
+
+export type ParsedRecord = {
+  id: string;
+  kind: RecordKind;
+  title: string;
+  status: string | null;
+  owner: string | null;
+  division: string;
+  date: string | null;
+  summary: string;
+  file: string;
+  partOf?: string;
+  waitsOn?: string;
+  blockedBy?: string;
+  /** Every record the header says this one replaces (at most `LINKED_IDS_MAX`), as a record may replace several. */
+  replaces?: string[];
+  replacedBy?: string[];
+};
+
+/** About how long a summary is: the first paragraph, cut at a word near this. */
+export const RECORD_SUMMARY_CHARS = 200;
+/** A title or a header field's text is cut at this, so one long line cannot fill an answer. */
+const FIELD_CHARS = 300;
+/** Each line is cut to this before any pattern runs over it. */
+const LINE_CHARS = 2_000;
+/** The body lines of a summary are gathered until they reach this, a few times what the summary keeps. */
+const PARAGRAPH_CHARS = 1_000;
+/** The most text `plainText` reads, whoever calls it. */
+const PLAIN_TEXT_MAX_CHARS = 4_000;
+/**
+ * The most distinct header fields a record's header is read for. A real record has a dozen; past this, further
+ * `**Field:**` lines are not fields. With `FIELD_CHARS` it bounds the pattern work of one file (the delta look of #191).
+ */
+export const HEADER_FIELDS_MAX = 40;
+/** The most record ids a `Replaces` or `Replaced by` line answers. */
+export const LINKED_IDS_MAX = 10;
+
+// Every pattern below runs only on a line cut to `LINE_CHARS` (or a file name, which the system caps at 255 bytes),
+// and none nests a quantifier inside another or lets two quantifiers compete for the same characters, so each is linear
+// in its input. `parse.hostile.test.ts` times each on a worst-case capped line.
+/** Anchored at both ends; the id's hex run and the free tail are separated by a literal `-`. */
+const ID_OF_FILE = { task: /^(T-[0-9a-f]{6,})(?:-.*)?\.md$/, decision: /^(D-[0-9a-f]{6,})(?:-.*)?\.md$/ } as const;
+// The value is `[\s\S]*`, not `.*`: a line separator (U+2028) inside a value must not make the field vanish.
+/** Anchored; the field name is at most 60 characters and cannot hold a `*`, so it ends at the first `:**`. */
+const HEADER = /^(?:[-*]\s+)?\*\*([^*\n]{1,60}?):\*\*\s*([\s\S]*)$/;
+/** One literal prefix and one hex run: each start is tried once and runs to the first non-hex character. */
+const RECORD_IDS = /\b([TD]-[0-9a-f]{6,})\b/g;
+/** Fixed width: at most ten characters are read from each start. */
+const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
+/**
+ * Up to four words of a status, split by spaces or single hyphens: `in progress`, `done`; not `done - merged`.
+ * Anchored; each word ends at a separator, which no word can contain, so each repeat starts where the last ended.
+ */
+const STATUS_PHRASE = /^[A-Za-z]+(?:[ -][A-Za-z]+){0,3}/;
+/** A "Waits on" or "Blocked by" that says there is nothing to wait for. Anchored alternatives of fixed words. */
+const NOTHING = /^(nothing|none|no one|nobody|n\/a|-)\.?$/i;
+/** Header words a decision uses when it is still a question. */
+const OPEN_DECISION_FIELDS = new Set(["until decided", "answered, not yet resolved", "decides"]);
+
+/** The record id a file name carries, or null for a file that is not a record of `kind`. */
+export function recordIdOfFile(kind: RecordKind, name: string): string | null {
+  // A name that hides or reorders text (a bidi override, an escape) is no record's, whatever else it says.
+  return hasControlOrInvisibleCharacter(name) ? null : (ID_OF_FILE[kind].exec(name)?.[1] ?? null);
+}
+
+/** Markdown links to their text, emphasis and code marks dropped, white space folded, hidden characters removed. */
+export function plainText(text: string): string {
+  const folded = unwrapLinks(text.slice(0, PLAIN_TEXT_MAX_CHARS))
+    .replace(/[*_`]+/g, "")
+    .replace(/\s+/g, " ");
+  // After the white space is folded, so a tab or a line break is a space and not removed.
+  return withoutControlOrInvisibleCharacters(folded).trim();
+}
+
+/** The most characters of a link's text, and of its target, that `unwrapLinks` reads; a longer one is left as it is. */
+const LINK_TEXT_MAX = 300;
+const LINK_TARGET_MAX = 500;
+
+/**
+ * Markdown links and images to their text (`[text](target)` and `![text](target)` to `text`), in one pass of plain
+ * string handling. Where each next `]`, `)` and line break is, is found once from the end, so every `[` is judged in
+ * constant time: a text of brackets costs its length, not its length times the text bound (the delta look of #191,
+ * where the pattern this replaces cost 21 ms on one hostile file). A link whose text or target is past its bound, or
+ * crosses a line break, is left as written.
+ */
+function unwrapLinks(text: string): string {
+  if (!text.includes("](")) {
+    return text;
+  }
+  const n = text.length;
+  const nextClose = new Int32Array(n + 1);
+  const nextParen = new Int32Array(n + 1);
+  const nextBreak = new Int32Array(n + 1);
+  nextClose[n] = n;
+  nextParen[n] = n;
+  nextBreak[n] = n;
+  for (let i = n - 1; i >= 0; i -= 1) {
+    const c = text.charCodeAt(i);
+    nextClose[i] = c === 93 ? i : nextClose[i + 1];
+    nextParen[i] = c === 41 ? i : nextParen[i + 1];
+    nextBreak[i] = c === 10 ? i : nextBreak[i + 1];
+  }
+  let out = "";
+  let from = 0;
+  let i = 0;
+  while (i < n) {
+    const image = text.charCodeAt(i) === 33 && text.charCodeAt(i + 1) === 91;
+    const open = image ? i + 1 : i;
+    if (text.charCodeAt(open) !== 91) {
+      i += 1;
+      continue;
+    }
+    const close = nextClose[open + 1] ?? n;
+    const linkEnd = close + 1 < n && text.charCodeAt(close + 1) === 40 ? (nextParen[close + 2] ?? n) : n;
+    const fits =
+      close < n &&
+      close - open - 1 <= LINK_TEXT_MAX &&
+      (nextBreak[open + 1] ?? n) > linkEnd &&
+      linkEnd < n &&
+      linkEnd - close - 2 <= LINK_TARGET_MAX;
+    if (!fits) {
+      i += 1;
+      continue;
+    }
+    out += text.slice(from, i) + text.slice(open + 1, close);
+    from = linkEnd + 1;
+    i = from;
+  }
+  return out + text.slice(from);
+}
+
+function cut(text: string, max: number): string {
+  if (text.length <= max) {
+    return text;
+  }
+  const head = text.slice(0, max);
+  const space = head.lastIndexOf(" ");
+  return `${(space > max * 0.6 ? head.slice(0, space) : head).trimEnd()}…`;
+}
+
+type Header = { fields: Map<string, string>; rawFields: Map<string, string>; title: string; summary: string };
+
+/** The title, the first value of each header field (lower-cased name), and the summary paragraph. */
+function readHeader(text: string): Header {
+  const fields = new Map<string, string>();
+  const rawFields = new Map<string, string>();
+  let title = "";
+  let underHeading = false;
+  const paragraph: string[] = [];
+  let paragraphChars = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim().slice(0, LINE_CHARS);
+    if (!title && line.startsWith("# ")) {
+      title = cut(plainText(line.slice(2)), FIELD_CHARS);
+      continue;
+    }
+    if (line.startsWith("## ")) {
+      // The header fields end here. A paragraph already begun ends here too; with none, the first paragraph
+      // under this heading is the summary, and the next heading ends the read.
+      if (paragraph.length > 0 || underHeading) {
+        break;
+      }
+      underHeading = true;
+      continue;
+    }
+    const header = underHeading || fields.size >= HEADER_FIELDS_MAX ? null : HEADER.exec(line);
+    if (header && paragraph.length === 0) {
+      const name = header[1].trim().toLowerCase();
+      if (!fields.has(name)) {
+        // The value is cut to what a field keeps before any pattern runs over it: a bound per line alone let one file
+        // of many bracket-filled fields cost a third of a second (the delta look of #191, P2).
+        // The raw line stays whole for the record ids it links (a linear scan); only plainText's input is cut.
+        rawFields.set(name, header[2]);
+        fields.set(name, cut(plainText(header[2].slice(0, FIELD_CHARS * 2)), FIELD_CHARS));
+      }
+      continue;
+    }
+    if (!line) {
+      if (paragraph.length > 0) {
+        break;
+      }
+      continue;
+    }
+    if (line.startsWith("#") || line.startsWith(">") || line.startsWith("|")) {
+      continue;
+    }
+    paragraph.push(line);
+    paragraphChars += line.length;
+    if (paragraphChars >= PARAGRAPH_CHARS) {
+      break;
+    }
+  }
+  return { fields, rawFields, title, summary: cut(plainText(paragraph.join(" ")), RECORD_SUMMARY_CHARS) };
+}
+
+/**
+ * A status line's phrase up to a separator, lower case: `active (queued behind T-...)` is `active`, and
+ * `In progress, day 2` is `in progress`.
+ */
+function statusOf(value: string | undefined): string | null {
+  const phrase = value?.match(STATUS_PHRASE)?.[0];
+  return phrase ? phrase.toLowerCase() : null;
+}
+
+function decisionStatus(header: Header): string {
+  const stated = statusOf(header.fields.get("status"));
+  if (stated) {
+    return stated;
+  }
+  for (const name of header.fields.keys()) {
+    if (OPEN_DECISION_FIELDS.has(name)) {
+      return "open";
+    }
+  }
+  return "decided";
+}
+
+/** The record ids a link field names (`[T-6a4f...](...)`), from its raw text so a link target counts too; each once. */
+function linkedIds(header: Header, name: string): string[] {
+  const ids = [...(header.rawFields.get(name)?.matchAll(RECORD_IDS) ?? [])].map((match) => match[1]);
+  return [...new Set(ids)].slice(0, LINKED_IDS_MAX);
+}
+
+/** A field's text, left out when it is empty or says there is nothing. */
+function presentText(header: Header, name: string): string | undefined {
+  const value = header.fields.get(name);
+  return value && !NOTHING.test(value) ? value : undefined;
+}
+
+/** The first `YYYY-MM-DD` in a header value when it is a day on the calendar, else null (`9999-99-99` is none). */
+function dateOf(value: string | undefined): string | null {
+  const match = value ? ISO_DATE.exec(value) : null;
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const real = date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  return real ? match[0] : null;
+}
+
+/**
+ * The item for one record, or null when `name` is not a record file of `kind`.
+ * `file` is the record's path inside the repo, `division` its top folder.
+ */
+export function parseRecord(params: {
+  kind: RecordKind;
+  division: string;
+  file: string;
+  name: string;
+  text: string;
+}): ParsedRecord | null {
+  const { kind, division, file, name, text } = params;
+  const id = recordIdOfFile(kind, name);
+  if (!id) {
+    return null;
+  }
+  const header = readHeader(text);
+  const fields = header.fields;
+  const item: ParsedRecord = {
+    id,
+    kind,
+    title: header.title || id,
+    status: kind === "task" ? statusOf(fields.get("status")) : decisionStatus(header),
+    owner: (kind === "task" ? fields.get("owner") : fields.get("decided by")) || null,
+    division,
+    date: dateOf(kind === "task" ? (fields.get("raised") ?? fields.get("date")) : fields.get("date")),
+    summary: header.summary,
+    file,
+  };
+  const partOf = linkedIds(header, "part of")[0];
+  const replaces = linkedIds(header, "replaces");
+  const replacedBy = linkedIds(header, "replaced by");
+  const waitsOn = presentText(header, "waits on");
+  const blockedBy = presentText(header, "blocked by");
+  return {
+    ...item,
+    ...(partOf ? { partOf } : {}),
+    ...(waitsOn ? { waitsOn } : {}),
+    ...(blockedBy ? { blockedBy } : {}),
+    ...(replaces.length > 0 ? { replaces } : {}),
+    ...(replacedBy.length > 0 ? { replacedBy } : {}),
+  };
+}
+
+/** The patterns above, for the timing tests that prove each linear on a worst-case line (`parse.hostile.test.ts`). */
+export const RECORD_PATTERNS_FOR_TEST = {
+  ID_OF_FILE,
+  HEADER,
+  RECORD_IDS,
+  ISO_DATE,
+  STATUS_PHRASE,
+  NOTHING,
+  LINE_CHARS,
+  PLAIN_TEXT_MAX_CHARS,
+} as const;

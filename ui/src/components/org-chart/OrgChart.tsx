@@ -1,13 +1,15 @@
-import { useMemo, useRef } from "react";
+import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { NamePopupGroup } from "@/components/name-popup";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
+import { OPEN_FIT_FLOOR } from "@/components/pan-zoom";
 import { PanViewport } from "@/components/PanViewport";
 import type { ZoomWheel } from "@/components/usePanZoom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { OrgChartFullPage } from "./OrgChartFullPage";
 import { OrgChartLines, OrgChartTree } from "./OrgChartTree";
+import { trayColumns } from "./org-chart-layout";
 import { countNodes, defaultFocusId, nodeElement } from "./org-chart-nodes";
 import type { OrgChartNode } from "./types";
 import { useLiveNodes } from "./useLiveNodes";
@@ -32,8 +34,13 @@ export type OrgChartProps = {
    * `focusKey`) is the only pan; nothing else moves the view.
    */
   focusNonce?: number;
-  /** Fit the whole chart in the box (the corner's fit) when it mounts with a value and each time it changes; undefined never. */
+  /** Fit the chart in the box (never below a legible zoom) when it mounts with a value and each time it changes; undefined never. */
   fitNonce?: number;
+  /**
+   * Show `nodes` at once, even while the pointer is on the chart or a node has focus: each new value does it once. For a
+   * change the person asked for (a press that opens a group); any other new tree waits until they let go.
+   */
+  applyNonce?: number;
   /** A press on a node. Without it the chart is read only, and a press shows the node's popup. */
   onOpenNode?: (node: OrgChartNode) => void;
   /** What the page's assistant is told the full page is. */
@@ -70,15 +77,47 @@ export type OrgChartProps = {
  * - **On a phone** the panel draws the tree as indented lines, with the tree on the full page.
  * - A node's popup says its whole name after a 200 ms rest, one at a time.
  */
-export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurface = "Org chart", zoom = true, wheelZoom = "always", focusNonce, fitNonce, className }: OrgChartProps) {
+/** The panel's padding round the chart (`p-4`), and the step a measured box is rounded to, so a pixel of resize redraws nothing. */
+const PANEL_PAD_PX = 32;
+const FRAME_STEP_PX = 16;
+
+/** The box the tree is drawn in, from the panel's own size: what the trays' width is chosen for (`trayColumns`). */
+function useFrame(sectionRef: RefObject<HTMLElement | null>) {
+  const [frame, setFrame] = useState<{ width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+    const read = () => {
+      const step = (px: number) => Math.max(0, Math.round((px - PANEL_PAD_PX) / FRAME_STEP_PX) * FRAME_STEP_PX);
+      const next = { width: step(section.clientWidth), height: step(section.clientHeight) };
+      setFrame((was) => (was && was.width === next.width && was.height === next.height ? was : next));
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(read);
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [sectionRef]);
+  return frame;
+}
+
+export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurface = "Org chart", zoom = true, wheelZoom = "always", focusNonce, fitNonce, applyNonce, className }: OrgChartProps) {
   const isMobile = useIsMobile();
   const linesRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
-  const { shown: nodes, handlers } = useLiveNodes(given, sectionRef);
+  const frame = useFrame(sectionRef);
+  const { shown: nodes, handlers } = useLiveNodes(given, sectionRef, applyNonce);
   const focus = focusId === undefined ? defaultFocusId(nodes) : focusId;
   // A fresh nonce is a fresh key: PanViewport centres each time its key changes, and a null focus holds the view.
   const focusKey = focus !== null && focusNonce ? `${focus}#${focusNonce}` : focus;
   const onFocus = useMemo(() => (viewport: HTMLElement) => nodeElement(viewport, focus), [focus]);
+  // As many nodes across a tray as the box suits: wide rows in a page, fewer in a side panel (Frank, 25 Nov 2026).
+  const columns = useMemo(() => trayColumns(nodes, frame), [nodes, frame]);
+  // A fit on open is done again once the box is measured, since the first draw has the trays' default width, and when
+  // the box changes size, which lays the chart out anew. Never for a new tree in the same box: a group the person
+  // opens widens its tray under their hand, and the view stays where they have it (Frank, 23 Nov: nothing moves under
+  // the pointer).
+  const fitKey = fitNonce ? `${fitNonce}:${frame ? `${frame.width}x${frame.height}` : "unmeasured"}` : undefined;
   if (countNodes(nodes) === 0) return null;
 
   return (
@@ -92,7 +131,7 @@ export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurfa
       <OrgChartFullPage title={title} focus={onFocus} focusKey={focusKey} zoom={zoom} assistSurface={`${assistSurface}, full page`}>
         {/* Its own popups: the same node is drawn under it too, and one id must not open two. */}
         <NamePopupGroup>
-          <OrgChartTree nodes={nodes} title={title} onOpen={onOpenNode} />
+          <OrgChartTree nodes={nodes} title={title} onOpen={onOpenNode} columns={columns} />
         </NamePopupGroup>
       </OrgChartFullPage>
       <NamePopupGroup>
@@ -119,9 +158,11 @@ export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurfa
             nativeTouch
             zoom={zoom}
             zoomWheel={wheelZoom}
-            fitKey={fitNonce}
+            fitKey={fitKey}
+            // It opens fitted, but never below a zoom where a node's name reads; the rest is reached by panning.
+            fitFloor={OPEN_FIT_FLOOR}
           >
-            <OrgChartTree nodes={nodes} title={title} onOpen={onOpenNode} />
+            <OrgChartTree nodes={nodes} title={title} onOpen={onOpenNode} columns={columns} />
           </PanViewport>
         )}
       </NamePopupGroup>

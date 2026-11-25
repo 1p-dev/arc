@@ -35,6 +35,26 @@ vi.mock("./nodes-utils.js", () => ({
 // proves the wiring against the same code the agent runs.
 const { createNodesTool } = await import("./nodes-tool.js");
 const { FS_READ_INLINE_CHARS } = await import("./nodes-files.js");
+const { extractToolResultMediaPaths } = await import("../pi-embedded-subscribe.tools.js");
+
+/**
+ * Where a read that landed in a file put it, checked as the agent and the reply see it: the result names the path for
+ * the agent and marks nothing as media, so the file never rides the next reply to the person by itself (A-1125-50: a
+ * 3.2 MB binary reached the operator's chat on mai).
+ */
+function savedPath(result: unknown): string {
+  const details = (result as { details?: { localPath?: string; media?: unknown } }).details;
+  const filePath = details?.localPath ?? "";
+  const texts = ((result as { content?: unknown[] }).content ?? []).map(
+    (part) => (part as { text?: string }).text ?? "",
+  );
+  expect(texts.at(-1)).toBe(
+    `Saved at ${filePath}. To show it to the person, send it with the message tool or put MEDIA:${filePath} in your reply.`,
+  );
+  expect(details).not.toHaveProperty("media");
+  expect(extractToolResultMediaPaths(result)).toEqual([]);
+  return filePath;
+}
 
 const FILES_COMMANDS = ["fs.list", "fs.stat", "fs.read", "fs.write"];
 
@@ -57,6 +77,52 @@ function answerWith(payloads: Record<string, unknown>) {
     }
     return { payload: payloads[command] };
   });
+}
+
+/**
+ * A file on the computer, answered as Sidekick answers `fs.read` (core/crates/fs): the bytes from `offset`, at most
+ * `maxBytes` (1 MiB when none is named), as text when they read as text, with the file's size and whether it stopped early.
+ */
+function fileOnComputer(filePath: string, bytes: Buffer) {
+  gatewayMocks.callGatewayTool.mockImplementation(async (_method: string, _opts: unknown, args: unknown) => {
+    const { command, params } = args as { command?: string; params?: { offset?: number; maxBytes?: number } };
+    if (command !== "fs.read") {
+      throw new Error(`unexpected command ${command}`);
+    }
+    const offset = params?.offset ?? 0;
+    const page = bytes.subarray(offset, offset + (params?.maxBytes ?? 1024 * 1024));
+    let text: string | undefined;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(page);
+    } catch {
+      text = undefined;
+    }
+    return {
+      payload: {
+        path: filePath,
+        encoding: text === undefined ? "base64" : "utf8",
+        content: text ?? page.toString("base64"),
+        size: bytes.length,
+        truncated: offset + page.length < bytes.length,
+      },
+    };
+  });
+}
+
+function readCalls(): Array<{ offset?: number; maxBytes?: number }> {
+  return gatewayMocks.callGatewayTool.mock.calls
+    .map((args) => args[2] as { command?: string; params?: { offset?: number; maxBytes?: number } })
+    .filter((args) => args.command === "fs.read")
+    .map((args) => ({ offset: args.params?.offset, maxBytes: args.params?.maxBytes }));
+}
+
+/** Bytes no page of which reads as text. */
+function binary(length: number): Buffer {
+  const out = Buffer.alloc(length);
+  for (let i = 0; i < length; i++) {
+    out[i] = i % 2 === 0 ? 0xff : i % 251;
+  }
+  return out;
 }
 
 function invokedWith(command: string): Record<string, unknown> | undefined {
@@ -196,18 +262,91 @@ describe("createNodesTool Sidekick file actions", () => {
     });
     const tool = createNodesTool();
 
-    const result = await tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/big.csv" });
+    // A page the model chose is read as asked, in one call.
+    const result = await tool.execute("call-1", {
+      action: "fs_read",
+      path: "<home>/Documents/big.csv",
+      maxBytes: 20_500,
+    });
 
     const texts = (result?.content ?? []).map((part) => (part as { text?: string }).text ?? "");
     expect(texts[0]).toBe("Read 20,500 of 4,000,000 bytes of text from <home>/Documents/big.csv.");
     expect(texts[1]).toHaveLength(FS_READ_INLINE_CHARS);
     expect(texts[2]).toContain("file truncated: showing first 20,000 of 20,500 chars");
     expect(texts[2]).toContain("so read on with offset=20500");
-    const media = texts[3] ?? "";
-    expect(media.startsWith("MEDIA:")).toBe(true);
-    const filePath = media.slice("MEDIA:".length);
+    const filePath = savedPath(result);
     expect(readFileSync(filePath, "utf8")).toHaveLength(content.length);
-    expect(result?.details).toMatchObject({ localPath: filePath, media: { mediaUrls: [filePath] } });
+  });
+
+  // A-1125-38 (Frank's PC, 25 Nov 2026): a 1.2 MB PDF came back as its first megabyte, said only in passing.
+  it("reads a whole file past the computer's 1 MiB a call by itself, and says nothing is cut", async () => {
+    const pdf = binary(1_258_291);
+    fileOnComputer("<home>/Documents/report.pdf", pdf);
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/report.pdf" });
+
+    expect(readCalls()).toEqual([{}, { offset: 1_048_576, maxBytes: 1_048_576 }]);
+    const texts = (result?.content ?? []).map((part) => (part as { text?: string }).text ?? "");
+    expect(texts[0]).toBe("Read 1,258,291 bytes of binary from <home>/Documents/report.pdf.");
+    expect(texts.some((text) => text.includes("Cut short"))).toBe(false);
+    const filePath = savedPath(result);
+    expect(readFileSync(filePath).equals(pdf)).toBe(true);
+    expect(result?.details).not.toHaveProperty("nextOffset");
+  });
+
+  it("stops a whole read at 8 MiB and says plainly how much is left and where it starts", async () => {
+    const big = binary(9 * 1024 * 1024);
+    fileOnComputer("<home>/Documents/video.mov", big);
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/video.mov" });
+
+    expect(readCalls()).toHaveLength(8);
+    const texts = (result?.content ?? []).map((part) => (part as { text?: string }).text ?? "");
+    expect(texts[0]).toBe("Read 8,388,608 of 9,437,184 bytes of binary from <home>/Documents/video.mov.");
+    expect(texts[1]).toBe(
+      "Cut short: this read holds 8,388,608 of 9,437,184 bytes, and the other 1,048,576 bytes start at offset=8388608. " +
+        "Read on with fs_read offset=8388608 (one call answers at most 8,388,608 bytes, set with maxBytes).",
+    );
+    const filePath = savedPath(result);
+    expect(readFileSync(filePath).equals(big.subarray(0, 8 * 1024 * 1024))).toBe(true);
+    expect(result?.details).toMatchObject({ bytes: 8_388_608, size: 9_437_184, nextOffset: 8_388_608 });
+  });
+
+  it("reads a page the model chose as asked, and counts the rest from the file's start", async () => {
+    fileOnComputer("<home>/Documents/report.pdf", binary(1_000));
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "fs_read",
+      path: "<home>/Documents/report.pdf",
+      offset: 100,
+      maxBytes: 50,
+    });
+
+    expect(readCalls()).toEqual([{ offset: 100, maxBytes: 50 }]);
+    const texts = (result?.content ?? []).map((part) => (part as { text?: string }).text ?? "");
+    expect(texts[1]).toContain(
+      "this read holds 50 of 1,000 bytes from byte 100, and the other 850 bytes start at offset=150.",
+    );
+    expect(texts[1]).toContain("fs_read offset=150");
+  });
+
+  it("reads a whole text file past 1 MiB by itself, as one text", async () => {
+    // A three-byte character sits across the 1 MiB line, so the second page starts inside it.
+    const text = `${"a".repeat(1024 * 1024 - 1)}€${"b".repeat(5_000)}`;
+    fileOnComputer("<home>/Documents/notes.md", Buffer.from(text, "utf8"));
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/notes.md" });
+
+    const texts = (result?.content ?? []).map((part) => (part as { text?: string }).text ?? "");
+    expect(texts[0]).toBe(
+      `Read ${Buffer.byteLength(text).toLocaleString("en-US")} bytes of text from <home>/Documents/notes.md.`,
+    );
+    const filePath = savedPath(result);
+    expect(readFileSync(filePath, "utf8")).toBe(text);
   });
 
   it("never puts binary content in the transcript", async () => {
@@ -221,7 +360,7 @@ describe("createNodesTool Sidekick file actions", () => {
     expect(texts[0]).toBe("Read 5 bytes of binary from <home>/Documents/logo.png.");
     expect(texts).toHaveLength(2);
     expect(texts.some((text) => text.includes(png))).toBe(false);
-    const filePath = (texts[1] ?? "").slice("MEDIA:".length);
+    const filePath = savedPath(result);
     expect(filePath.endsWith(".png")).toBe(true);
     expect([...readFileSync(filePath)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d]);
   });

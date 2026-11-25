@@ -70,6 +70,11 @@ export type PanViewportProps = {
    * passes a number it raises; nothing else fits for it, so a live update never resets a view the person has set.
    */
   fitKey?: unknown;
+  /**
+   * With `fitKey`: the least zoom that fit may choose (`pan-zoom.ts`, `OPEN_FIT_FLOOR`), for a map that opens fitted
+   * and must open legible. The corner's fit button ignores it and fits the whole picture.
+   */
+  fitFloor?: number;
 } & { [data: `data-${string}`]: string | undefined };
 
 /**
@@ -132,6 +137,7 @@ export function PanViewport({
   zoomControls = true,
   zoomWheel = "always",
   fitKey,
+  fitFloor,
   ...data
 }: PanViewportProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -156,8 +162,8 @@ export function PanViewport({
   useLayoutEffect(() => {
     if (!zoom || fitKey === undefined || fittedKey.current === fitKey) return;
     fittedKey.current = fitKey;
-    panZoom.fit();
-  }, [zoom, fitKey, panZoom.fit]);
+    panZoom.fit(fitFloor);
+  }, [zoom, fitKey, fitFloor, panZoom.fit]);
 
   const grabRef = useRef<Grab | null>(null);
   const [grabbing, setGrabbing] = useState(false);
@@ -243,7 +249,7 @@ export function PanViewport({
           "scrollbar-none relative select-none",
           nativeTouch ? "touch-manipulation" : "touch-none",
           frozen ? "overflow-hidden" : "overflow-auto",
-          // The zoom sizer centres itself by auto margins while it is smaller than the box, which needs a flex box.
+          // The zoom sizer is laid from the box's start, with its own drag room round the picture (`usePanZoom`).
           zoom && "flex",
           grabbing ? "cursor-grabbing" : "cursor-grab",
           viewportClassName,
@@ -272,7 +278,7 @@ export function PanViewport({
           max={panZoom.max}
           onZoomIn={panZoom.zoomIn}
           onZoomOut={panZoom.zoomOut}
-          onFit={panZoom.fit}
+          onFit={() => panZoom.fit()}
         />
       ) : null}
     </div>

@@ -309,6 +309,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // but the operator's own connection.
     "arc.tree",
     "arc.waiting",
+    // An arc's filed tasks and decisions, read from its record repo's checkout
+    // (arc-live/records/handler.ts); writes nothing, and the handler answers
+    // only the operator's own connection.
+    "arc.records.list",
     // A session's pins, listed for the operator; `pins.add` and `pins.remove` are WRITE below.
     "pins.list",
     // Operator diagnostics (plugin-registered). These only measure or read, so

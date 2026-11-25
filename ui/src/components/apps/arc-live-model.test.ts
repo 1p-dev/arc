@@ -21,7 +21,9 @@ type Model = {
   divisionNamesOf: (tree: unknown) => Map<string, string>;
   lanesOf: (tree: unknown, waiting?: unknown[]) => Lane[];
   needsOf: (tree: unknown, needItems: unknown[]) => Card[];
-  runningOf: (tree: unknown, entries: Entry[]) => Array<{ key: string; since: number | null }>;
+  runningOf: (tree: unknown, entries: Entry[]) => Array<{ key: string; since: number | null; line: string; division: string }>;
+  divisionName: (index: unknown, laneId: string, name?: string) => string;
+  indexTree: (tree: unknown) => unknown;
   latestChatsOf: (tree: unknown, limit: number) => Array<{ key: string }>;
   feedOf: (tree: unknown, entries: Entry[], limit: number) => Array<{ id: number; who: string; division: string; sessionKey: string }>;
   holdsOf: (tree: unknown, waiting: unknown[]) => { blocked: Array<Row & { since: number }>; onHold: Array<Row & { since: number }> };
@@ -39,13 +41,15 @@ type Timeline = {
 let model: Model;
 let timeline: Timeline;
 let modeFor: (width: number) => string;
+let mountLayout: (stage: HTMLElement, parts: Record<string, HTMLElement>) => { apply: (width: number) => string };
 
 beforeAll(() => {
   runArcLiveScripts(["dom.js", "model.js", "timeline.js", "layout.js"]);
-  const w = window as unknown as { ArcLiveModel: Model; ArcLiveTimeline: Timeline; ArcLiveLayout: { modeFor: (width: number) => string } };
+  const w = window as unknown as { ArcLiveModel: Model; ArcLiveTimeline: Timeline; ArcLiveLayout: { modeFor: (width: number) => string; mount: typeof mountLayout } };
   model = w.ArcLiveModel;
   timeline = w.ArcLiveTimeline;
   modeFor = w.ArcLiveLayout.modeFor;
+  mountLayout = w.ArcLiveLayout.mount;
 });
 
 const NOW = Date.parse("2026-11-23T12:00:00Z");
@@ -98,7 +102,7 @@ describe("the lanes", () => {
   it("put the management chat first, then each division with the ones under it, in the order the tree meets them", () => {
     const lanes = model.lanesOf(tree());
     expect(lanes.map((lane) => [lane.name, lane.depth])).toEqual([
-      ["Management chat", 0],
+      ["Launch", 0],
       ["Arc", 0],
       ["UI", 1],
       ["Runtime", 1],
@@ -146,7 +150,9 @@ describe("the lanes", () => {
     expect(names.sort()).toEqual(["A", "B", "Management chat"]);
   });
 
-  it("are only the management chat's when the arc has no divisions yet", () => {
+  it("are only the management chat's when the arc has no divisions yet, named after the arc's own chat", () => {
+    expect(model.lanesOf({ rootKey: "main", sessions: [session("main", { title: "Launch" })], divisions: [] }).map((lane) => lane.name)).toEqual(["Launch"]);
+    // With no top chat in the read, the lane keeps its plain name.
     expect(model.lanesOf({ sessions: [session("main")], divisions: [] }).map((lane) => lane.name)).toEqual(["Management chat"]);
     expect(model.lanesOf(null).map((lane) => lane.name)).toEqual(["Management chat"]);
   });
@@ -307,8 +313,8 @@ describe("Needs you", () => {
     ]);
     expect(cards.map((card) => [card.who, card.division])).toEqual([
       ["Release helper", "Platform"],
-      ["Unnamed chat", "Management chat"],
-      ["Unnamed chat", "Management chat"],
+      ["Unnamed chat", ""],
+      ["Unnamed chat", ""],
     ]);
   });
 
@@ -342,6 +348,32 @@ describe("the lists", () => {
     ]);
   });
 
+  // Arc lead, 25 Nov 2026 15:29: Running now showed notes and status lines ("#279 is green at 74224f1f10…").
+  it("say what a running chat is doing by its newest plain headline, never its note or its status line", () => {
+    const shown = (sessions: Record<string, unknown>, entries: Entry[]) => {
+      const t = tree();
+      t.sessions = t.sessions.map((s) => (s.key === "designer" ? { ...s, ...sessions } : s));
+      return model.runningOf(t, entries).find((r) => r.key === "designer")?.line;
+    };
+    const busy = { statusLine: "Draft PR 1p-dev/arc#303 (head e7f6c48edb)", latestEntry: { id: 90, at: NOW - MIN, status: "active", note: "#279 is green at 74224f1f10." } };
+    expect(shown(busy, [])).toBe("");
+    expect(shown(busy, [entry("designer", 1, "active", { headline: "Logo for the launch page", note: "#279 is green." }), entry("designer", 5, "active", { headline: "Older task" })])).toBe("Logo for the launch page");
+    expect(shown({ ...busy, latestEntry: { ...busy.latestEntry, headline: "Wordmark drawn" } }, [entry("designer", 1, "active", { headline: "Other" })])).toBe("Wordmark drawn");
+    // A headline that carries a generated id is no plain headline; the runtime's own rows are not the chat's words.
+    expect(shown(busy, [entry("designer", 1, "active", { headline: "Fix for 74224f1f10" })])).toBe("");
+    expect(shown(busy, [entry("designer", 1, "active", { runtime: true, headline: "Run started" })])).toBe("");
+  });
+
+  it("name a row's division in words, nothing for the management chat's lane or a lead its name already places", () => {
+    const index = model.indexTree(tree());
+    expect(model.divisionName(index, "ui-0f8684", "Designer")).toBe("UI");
+    expect(model.divisionName(index, model.TOP, "Launch")).toBe("");
+    expect(model.divisionName(index, "ui-0f8684", "UI lead")).toBe("");
+    expect(model.divisionName(index, "ui-0f8684", "UI")).toBe("");
+    // Only the division's own name or its lead's: a chat whose name merely starts with it keeps it.
+    expect(model.divisionName(index, "ui-0f8684", "UI review")).toBe("UI");
+  });
+
   it("list the chats that spoke last, newest first, and leave out one that never spoke", () => {
     expect(model.latestChatsOf(tree(), 4).map((c) => c.key)).toEqual(["platform-lead", "designer"]);
     expect(model.latestChatsOf(tree(), 1).map((c) => c.key)).toEqual(["platform-lead"]);
@@ -365,7 +397,7 @@ describe("the lists", () => {
     // The key is the entry's own chat: its note opens that chat, and its face is that chat's agent's.
     expect(feed.map((f) => [f.who, f.division, f.sessionKey])).toEqual([
       ["Designer", "UI", "designer"],
-      ["Launch", "Management chat", "main"],
+      ["Launch", "", "main"],
     ]);
   });
 
@@ -386,6 +418,22 @@ describe("the lists", () => {
     ]);
   });
 
+  // Frank, 25 Nov 2026 15:28: rows titled "#254 green at edfaa939b3 (runner-host: …" and "PR #251 at 2be4629e91 (on main …".
+  it("title what is held up and what finished in plain words: the headline, else a first sentence with no id, else the chat", () => {
+    const done = model.doneOf(
+      tree(),
+      [
+        entry("designer", 1, "completed", { taskId: "a", headline: "Logo shipped", note: "Merged at 74224f1f10." }),
+        entry("designer", 2, "completed", { taskId: "b", headline: "Fix in 1p-dev/arc#303", note: "Wordmark drawn. Head e7f6c48edb." }),
+        entry("designer", 3, "completed", { taskId: "c", note: "#254 green at edfaa939b3 (runner-host)." }),
+      ],
+      10,
+    );
+    expect(done.map((row) => row.title)).toEqual(["Logo shipped", "Wordmark drawn.", "Designer"]);
+    const holds = model.holdsOf(tree(), [{ id: 1, taskId: "pr", sessionKey: "designer", status: "waiting", note: "PR #251 at 2be4629e91 (on main a1b17cd16d): tsgo and lint.", since: NOW - MIN }]);
+    expect(holds.onHold.map((row) => [row.title, row.who])).toEqual([["Designer", "Designer"]]);
+  });
+
   it("list what finished lately newest first, each task once, leaving out the runtime's rows and single steps", () => {
     const done = (limit: number) =>
       model.doneOf(
@@ -404,7 +452,7 @@ describe("the lists", () => {
     expect(done(10).map((row) => [row.title, row.who, row.division, row.at])).toEqual([
       ["Logo picked.", "Designer", "UI", NOW - MIN],
       ["Deploy done.", "Platform manager", "Platform", NOW - 6 * MIN],
-      ["Brief written.", "Launch", "Management chat", NOW - 7 * MIN],
+      ["Brief written.", "Launch", "", NOW - 7 * MIN],
     ]);
     expect(done(2).map((row) => row.title)).toEqual(["Logo picked.", "Deploy done."]);
   });
@@ -446,7 +494,30 @@ describe("a row's short title", () => {
 });
 
 describe("the layout", () => {
-  it("is one column on a phone and a side panel, two beside the sidebar, three on a wide page", () => {
-    expect([390, 420, 699, 700, 1139, 1140, 1384].map(modeFor)).toEqual(["one", "one", "one", "two", "two", "three", "three"]);
+  // Frank, 25 Nov 2026 15:28: one column where two would cramp, and never a third column.
+  it("is one column on a phone, a side panel and a narrow page, and two on a page with room for both", () => {
+    expect([390, 420, 699, 859, 860, 1140, 1440, 2200].map(modeFor)).toEqual(["one", "one", "one", "one", "two", "two", "two", "two"]);
+  });
+
+  // The Arc lead, 25 Nov 2026 16:23: on a wide page Needs you is often empty, so Recently done goes under the write box
+  // rather than at the foot of the long right column. One column keeps its order.
+  it("puts Recently done under the write box in two columns, and after what is held in one", () => {
+    const stage = document.createElement("div");
+    const names = ["needs", "message", "lanes", "running", "holds", "done"];
+    const layout = mountLayout(stage, Object.fromEntries(names.map((name) => [name, Object.assign(document.createElement("section"), { id: name })])));
+    const idOf = (wrap: Element) => wrap.firstElementChild?.id;
+    const columns = () => [...stage.children].map((child) => (child.classList.contains("col") ? [...child.children].map(idOf) : idOf(child)));
+    layout.apply(1440);
+    expect(columns()).toEqual([
+      ["needs", "message", "done"],
+      ["lanes", "running", "holds"],
+    ]);
+    layout.apply(420);
+    expect(columns()).toEqual(["needs", "message", "running", "holds", "done", "lanes"]);
+    layout.apply(1024);
+    expect(columns()).toEqual([
+      ["needs", "message", "done"],
+      ["lanes", "running", "holds"],
+    ]);
   });
 });

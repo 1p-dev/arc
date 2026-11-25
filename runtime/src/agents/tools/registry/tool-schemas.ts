@@ -1208,15 +1208,15 @@ export const AppsInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["list", "get", "add", "copy", "remove", "place", "unplace", "placements"],
+      enum: ["list", "get", "add", "copy", "remove", "place", "unplace", "placements", "prefer"],
       description:
-        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the operator's menu (page), in the side panel's add menu (panel), on the Dashboard (tile) or in a window of its own (window), on the operator's own turns. unplace: take it out of one place, or every place. placements: where apps are placed now.",
+        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the operator's menu (page), in the side panel's add menu (panel), on the Dashboard (tile) or in a window of its own (window), on the operator's own turns. unplace: take it out of one place, or every place. placements: where apps are placed now. prefer: how an app opens in the side panel, the whole app (panel whole) or one of its tabs alone (panel tab, with tab); or, with fullMap, where Open full map opens Live arc; on the operator's word and own turns.",
     },
     source: {
       type: "string",
       enum: ["arc", "project"],
       description:
-        "get, copy, remove, place and unplace: arc (Arc's own apps, read only) or project (this chat's project's, the default).",
+        "get, copy, remove, place, unplace and prefer: arc (Arc's own apps, read only) or project (this chat's project's, the default).",
     },
     name: {
       type: "string",
@@ -1237,6 +1237,28 @@ export const AppsInput = {
           content: { type: "string", description: "The file's text." },
         },
       },
+    },
+    panel: {
+      type: "string",
+      enum: ["whole", "tab"],
+      description:
+        "prefer only: whole (the whole app, its own tabs inside) or tab (one of its tabs alone, named in tab).",
+    },
+    fullMap: {
+      type: "string",
+      enum: ["panel", "window", "browser", "default"],
+      description:
+        "prefer only: where the Organisation pop-up's Open full map opens Live arc. panel (the preview pane beside the chat, the default), window (a pop-out window) or browser (a browser tab); default, with scope chat, follows every chat's choice again.",
+    },
+    scope: {
+      type: "string",
+      enum: ["all", "chat"],
+      description: "prefer with fullMap: all (every chat, the default) or chat (this chat only, over every chat's).",
+    },
+    tab: {
+      type: "string",
+      description:
+        "prefer with panel tab: the app's own name for the tab, such as now, organization or decisions for arc-live.",
     },
     place: {
       type: "string",

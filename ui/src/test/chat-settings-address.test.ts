@@ -126,7 +126,7 @@ describe("what a chat is shown", () => {
 });
 
 describe("the modal's own list", () => {
-  it("is This chat (Compaction: Settings, History; Pinned items: Pinned, Add; Messages: Between agents), then All chats (Display, Security, Messages; Voice: Calls, Voice messages, All agents) under its line, opening on This chat", () => {
+  it("is This chat (Compaction: Settings, History; Pinned items: Pinned, Add; Messages: Between agents; Organisation: Full map), then All chats (Display, Security, Messages; Voice: Calls, Voice messages, All agents) under its line, opening on This chat", () => {
     expect(CHAT_SETTINGS_OPENS_ON).toBe("chat");
     expect(
       CHAT_SETTINGS_AREAS.map((area) => [
@@ -144,6 +144,7 @@ describe("the modal's own list", () => {
           ["compaction", "Compaction", ["settings:Settings", "history:History"]],
           ["pinned", "Pinned items", ["items:Pinned", "add:Add"]],
           ["messages", "Messages", ["agents:Between agents"]],
+          ["organisation", "Organisation", ["full-map:Full map"]],
         ],
       ],
       [
