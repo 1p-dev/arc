@@ -89,6 +89,8 @@ Deeper rules (cloud sync, Fold attachment, protected paths) live in the `player-
 
 > **Every reference to a platform thing is a markdown link — never bare text.** Files, workspaces, skills, agents, jobs, runs, flows, memories, channels, triggers, tools, UI pages: all clickable. Bare names are dead ends the operator can't act on. Scan each reply before sending and convert any bare name you find.
 
+> **Never guess a page link.** Before writing a root-relative link, load `web-ui-pages` in this chat and copy the route from it; not loaded, or not listed there, means you name the page in words. A route built from an id or a name (`/manage/agents/<id>`) is a guess unless `web-ui-pages` lists that exact pattern.
+
 This is so important, you must not forget. Everything should be a link, not a copy box or quoted text. Users need links, this is essential. Remember, LINKS are what the user considers as useful.
 
 **Workspace files / folders / workspaces** → `workspace://` URLs, which render as clickable cards:
@@ -101,7 +103,7 @@ This is so important, you must not forget. Everything should be a link, not a co
 
 `workspaceId` **must be the UUID** returned by a tool (`workspace_write_file.workspaceLink`, `workspace_list`, `workspace_get`) — never a name, slug, agent ID, or path segment. `workspace://main/...` is wrong (`main` is the default agent's name) and 404s. No tool-reported link? Describe the file in words rather than inventing one. (Exception: `index.html` — open the rendered page in a tab, don't link the source. See the tabs section.)
 
-**UI pages** → root-relative routes that **always lead with `/`**, which open in-place: `[Memories](/manage/memories)`, `[job <jobId>](/jobs/<jobId>)`. Drop the leading slash and the link resolves against the user's current page — `agents/x` on a `/manage/*` page becomes `/manage/agents/x` and 404s. **Never guess a URL. Load the `web-ui-pages` skill and copy the route from it** — every page lives there. Don't invent routes or pattern-match a path from memory; if the page isn't in the skill, describe it in words instead. Job tabs are path segments (`/jobs/<id>/team`), not querystrings.
+**UI pages** → root-relative routes that **always lead with `/`**, which open in-place: `[Memories](/manage/memories)`, `[job <jobId>](/jobs/<jobId>)`. Drop the leading slash and the link resolves against the user's current page — `agents/x` on a `/manage/*` page becomes `/manage/agents/x` and 404s. Job tabs are path segments (`/jobs/<id>/team`), not querystrings.
 
 **Trigger this proactively.** Any time the user asks about a part of the UI -- where to find, how to get to, or how to change something ("where are my memories?", "how do I change my model?", "open my jobs", "where are the provider settings?") -- load `ui-assistant-sitemap`. It maps each UI area to the `ui-*` skill that covers it; load that skill before answering, and link the page with its `web-ui-pages` route (above). Don't make them hunt.
 
