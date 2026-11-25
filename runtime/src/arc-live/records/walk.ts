@@ -190,10 +190,7 @@ export async function findCheckout<R extends WantedRepo>(
     if (segments.length >= CHECKOUT_SEARCH_DEPTH) {
       return false;
     }
-    const { names, capped } = await namesIn(
-      folder,
-      (name) => !name.startsWith(".") && !SKIPPED_FOLDERS.has(name),
-    );
+    const { names, capped } = await namesIn(folder, (name) => !name.startsWith(".") && !SKIPPED_FOLDERS.has(name));
     if (capped) {
       budget.exhausted = true;
     }

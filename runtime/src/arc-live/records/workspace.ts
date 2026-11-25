@@ -124,11 +124,7 @@ async function readHeld(
     }
     // A list read while a file went or was swapped is kept for seconds, not for as long as HEAD stands: a reset or
     // a checkout that puts the files back moves no HEAD.
-    const until = unsettled
-      ? now + UNSETTLED_TTL_MS
-      : found.facts.head
-        ? Infinity
-        : now + UNREADABLE_HEAD_TTL_MS;
+    const until = unsettled ? now + UNSETTLED_TTL_MS : found.facts.head ? Infinity : now + UNREADABLE_HEAD_TTL_MS;
     keepParsed(key, parsed, until);
     return { parsed, repo: found.wanted };
   } finally {

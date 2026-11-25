@@ -160,7 +160,11 @@ describe("the config reader answers what it did before, for every ordinary confi
     ["a quoted value", `[remote "origin"]\n\turl = "${origin}"\n`, origin],
     ["windows line ends", `[remote "origin"]\r\n\turl = ${origin}\r\n`, origin],
     ["a spaced section header", `[ remote  "origin" ]\n\turl = ${origin}\n`, origin],
-    ["a later section", `[core]\n\tbare = false\n[remote "origin"]\n\tfetch = +refs/*:refs/*\n\turl = ${origin}\n`, origin],
+    [
+      "a later section",
+      `[core]\n\tbare = false\n[remote "origin"]\n\tfetch = +refs/*:refs/*\n\turl = ${origin}\n`,
+      origin,
+    ],
     ["a url equal sign in the value", `[remote "origin"]\n\turl = ${origin}?a=b\n`, `${origin}?a=b`],
     ["an empty url", `[remote "origin"]\n\turl =\n`, null],
     ["a key that only starts with url", `[remote "origin"]\n\turls = ${origin}\n`, null],

@@ -154,7 +154,9 @@ const withoutGitSuffix = (path: string): string =>
 
 /** An owner: one or more slash-separated names, each starting with a letter or digit. */
 function isOwner(owner: string): boolean {
-  return owner.split("/").every((segment) => segment !== "" && startsWithLetterOrDigit(segment) && isNameChars(segment));
+  return owner
+    .split("/")
+    .every((segment) => segment !== "" && startsWithLetterOrDigit(segment) && isNameChars(segment));
 }
 
 function ownerRepoOfPath(path: string): OwnerRepo | null {

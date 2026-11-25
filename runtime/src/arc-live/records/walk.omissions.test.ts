@@ -189,7 +189,10 @@ describe("whatever the walk could not read makes the answer truncated", () => {
   });
 
   it("a folder with more names than the walk lists is read up to the cap, and says so", async () => {
-    const names = Array.from({ length: LIST_NAMES_MAX + 20_000 }, (_, i) => `T-${i.toString(16).padStart(12, "0")}-x.md`);
+    const names = Array.from(
+      { length: LIST_NAMES_MAX + 20_000 },
+      (_, i) => `T-${i.toString(16).padStart(12, "0")}-x.md`,
+    );
     let looked = 0;
     const flooded = (folder: TreeFolder, name = ""): TreeFolder => ({
       ...folder,
@@ -213,14 +216,17 @@ describe("whatever the walk could not read makes the answer truncated", () => {
 });
 
 describe("a checkout's .git that cannot be read in full is not a failure", () => {
-  it.skipIf(process.getuid?.() === 0)("a .git folder that opens but whose files cannot be looked at (mode 0400)", async () => {
-    fs.chmodSync(path.join(checkout, ".git"), 0o400);
-    try {
-      expect(await withRoot(checkout, (folder) => readCheckoutFacts(folder))).toBeNull();
-    } finally {
-      fs.chmodSync(path.join(checkout, ".git"), 0o755);
-    }
-  });
+  it.skipIf(process.getuid?.() === 0)(
+    "a .git folder that opens but whose files cannot be looked at (mode 0400)",
+    async () => {
+      fs.chmodSync(path.join(checkout, ".git"), 0o400);
+      try {
+        expect(await withRoot(checkout, (folder) => readCheckoutFacts(folder))).toBeNull();
+      } finally {
+        fs.chmodSync(path.join(checkout, ".git"), 0o755);
+      }
+    },
+  );
 
   it("a HEAD naming a ref whose file name is too long for the system", async () => {
     fs.writeFileSync(path.join(checkout, ".git", "HEAD"), `ref: refs/heads/${"a".repeat(300)}\n`);

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { hasControlOrInvisibleCharacter } from "../../shared/text/control-characters.js";
 import { LINKED_IDS_MAX, parseRecord, type ParsedRecord, RECORD_PATTERNS_FOR_TEST } from "./parse.js";
-import { DIVISION_NAME } from "./walk.js";
 import { timed } from "./records.test-helpers.js";
+import { DIVISION_NAME } from "./walk.js";
 
 /**
  * A record file is written by whoever can write the workspace, so the parse
@@ -178,8 +178,14 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
   };
   const all = (pattern: RegExp, line: string) => () => [...line.matchAll(pattern)];
   const cases: Array<[string, () => unknown]> = [
-    ["ID_OF_FILE on a 255-byte name of hex that never ends in .md", () => P.ID_OF_FILE.task.exec(`T-${"0".repeat(250)}.mdx`)],
-    ["ID_OF_FILE on a 255-byte name of dashes", () => P.ID_OF_FILE.decision.exec(`D-${"0".repeat(6)}${"-".repeat(240)}`)],
+    [
+      "ID_OF_FILE on a 255-byte name of hex that never ends in .md",
+      () => P.ID_OF_FILE.task.exec(`T-${"0".repeat(250)}.mdx`),
+    ],
+    [
+      "ID_OF_FILE on a 255-byte name of dashes",
+      () => P.ID_OF_FILE.decision.exec(`D-${"0".repeat(6)}${"-".repeat(240)}`),
+    ],
     ["HEADER on bold marks that never close", () => P.HEADER.exec(`- **${"a".repeat(N - 4)}`)],
     ["HEADER on repeated field-like openings", () => P.HEADER.exec("**a:".repeat(N / 4))],
     ["RECORD_IDS on one long hex run", all(P.RECORD_IDS, `T-${"0".repeat(N - 2)}`)],
@@ -201,11 +207,17 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
   it.each([
     ["a line of brackets", (n: number) => "[".repeat(n)],
     ["links whose target never closes", (n: number) => `[a](${"b".repeat(n - 4)}`],
-    ["images whose text runs to its bound", (n: number) => `![${"a".repeat(299)}`.repeat(Math.ceil(n / 301)).slice(0, n)],
-  ])("LINK on %s at the plain-text cap: 20 runs in under 200 ms, and twice the length costs under four times", (_what, line) => {
-    expect(twentyRuns(all(P.LINK, line(M)))).toBeLessThan(200);
-    const half = twentyRuns(all(P.LINK, line(M / 2)));
-    const whole = twentyRuns(all(P.LINK, line(M)));
-    expect(whole).toBeLessThan(Math.max(4 * half, 5));
-  });
+    [
+      "images whose text runs to its bound",
+      (n: number) => `![${"a".repeat(299)}`.repeat(Math.ceil(n / 301)).slice(0, n),
+    ],
+  ])(
+    "LINK on %s at the plain-text cap: 20 runs in under 200 ms, and twice the length costs under four times",
+    (_what, line) => {
+      expect(twentyRuns(all(P.LINK, line(M)))).toBeLessThan(200);
+      const half = twentyRuns(all(P.LINK, line(M / 2)));
+      const whole = twentyRuns(all(P.LINK, line(M)));
+      expect(whole).toBeLessThan(Math.max(4 * half, 5));
+    },
+  );
 });
