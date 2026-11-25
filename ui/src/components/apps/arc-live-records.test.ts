@@ -342,7 +342,8 @@ describe("decisions filed under their whole name", () => {
         ),
         true,
       )
-      .toSorted(records.newestFirst);
+      .slice()
+      .sort(records.newestFirst);
     expect(rows.map((row) => [row.title, (row as { fromJournal?: boolean }).fromJournal === true])).toEqual([
       ["Agents ask Frank before using his own Brave browser", false],
       ["Decisions live in the arc's decision files; the journal is the live log", false],
