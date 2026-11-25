@@ -387,7 +387,10 @@ describe("operator_notes", () => {
     // Any agent that has operator_notes (a contact's or a group's chat
     // included) would otherwise be able to send the operator's email hash to
     // Gravatar. The switch is Admin > User's, on the card.
-    expect(await call({ action: "set_gravatar", on: true })).toMatchObject({ status: "error", error: "invalid_action" });
+    expect(await call({ action: "set_gravatar", on: true })).toMatchObject({
+      status: "error",
+      error: "invalid_action",
+    });
     expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("gravatar");
     // The card holds it, and only the operator's card.
     updateContact(ensureOperatorCard().id, { gravatar: true });
