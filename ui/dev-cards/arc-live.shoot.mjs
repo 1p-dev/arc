@@ -269,7 +269,8 @@ for (const theme of ["light", "dark"]) {
     const found = await page.evaluate(async () => {
       const { data, gw } = window.__arcLive;
       const heading = [...document.querySelectorAll(".sec h2")].find((h2) => h2.firstChild?.textContent === "Blocked and on hold");
-      const cards = () => [...document.querySelectorAll(".rr-slot")].map((slot) => slot.querySelector(".rr")?.getAttribute("aria-label"));
+      // The cards on show, in slots or (main's app) straight in the grid; a card fading in over another is not yet one.
+      const cards = () => [...document.querySelectorAll(".rows .rr:not(.rr-over)")].map((card) => card.getAttribute("aria-label"));
       const before = cards();
       const sessions = data.tree.sessions;
       const leaving = sessions.find((s) => s.state === "running" && !s.halted && before.length && s.title && before.includes(s.title));
