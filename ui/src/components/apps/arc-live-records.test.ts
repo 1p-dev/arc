@@ -479,10 +479,11 @@ describe("the journal's decisions while the records feed is live", () => {
     entry(1, 30, LEAD, "completed", "Decided: Agents ask before using Frank's browser"),
     entry(2, 20, LEAD, "completed", "Ruling: a decision no file holds yet"),
   ];
-  const one = filed([item("D-1125-ask-before-franks-brave", "Agents ask Frank before using his own Brave browser", "decided", { date: "2026-11-25" })], "decision");
+  // Read in each test: the model is loaded in `beforeAll`, after the describe blocks are collected.
+  const one = () => filed([item("D-1125-ask-before-franks-brave", "Agents ask Frank before using his own Brave browser", "decided", { date: "2026-11-25" })], "decision");
 
   it("are not shown at all: only the filed decisions are", () => {
-    const rows = records.decisionRows(TREE, journal, one, true);
+    const rows = records.decisionRows(TREE, journal, one(), true);
     expect(rows.map((row) => row.title)).toEqual(["Agents ask Frank before using his own Brave browser"]);
   });
 
