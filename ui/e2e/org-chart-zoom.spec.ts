@@ -46,6 +46,9 @@ test("the wheel zooms at the cursor: the node under it stays under it, in and ou
   const before = await level();
   expect(before, "each press adds a step").toBeCloseTo(resting + 0.3, 1);
 
+  // The nodes are roomy (112px, padded), so after two steps in, birch may be past the box: bring it into view first, so
+  // the cursor is over the chart where the point is.
+  await node("birch").scrollIntoViewIfNeeded();
   const target = middle(await node("birch").boundingBox());
   const cursor = { x: target.x + 14, y: target.y + 10 };
   await page.mouse.move(cursor.x, cursor.y);
