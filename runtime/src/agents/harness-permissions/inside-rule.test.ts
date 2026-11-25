@@ -774,7 +774,11 @@ describe("the operator's own webchat chat, on every kind of wake (the 25 Nov rol
   });
 
   it("woken by its own exec's completion after a restart, its last turn recorded and stamped, may message a harness", async () => {
-    store.rows.set(WEBCHAT, { sessionId: "s-web", ownerAuthority: true, lastTurnStart: lastTurnStart("s-web", "operator") });
+    store.rows.set(WEBCHAT, {
+      sessionId: "s-web",
+      ownerAuthority: true,
+      lastTurnStart: lastTurnStart("s-web", "operator"),
+    });
     await expectAllowed(WEBCHAT, EXEC_DONE);
     await expectAllowed(WEBCHAT, RUN_NOTICE);
   });
