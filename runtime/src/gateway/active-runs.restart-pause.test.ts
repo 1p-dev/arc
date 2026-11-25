@@ -1,0 +1,111 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const systemEntryMocks = vi.hoisted(() => ({
+  appendSystemEntry: vi.fn(() => ({ ok: true })),
+  appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true })),
+}));
+
+vi.mock("./system-entry.js", () => systemEntryMocks);
+
+import { recoverInterruptedRuns } from "./active-runs.js";
+import { markReleased, readPause } from "./restart-pause-store.js";
+
+/**
+ * The boot sweep notes a session the restart-loop safeguard pauses, and says in
+ * the model-facing notice who can release it (A-1125-32). The pause is noted
+ * where the third restart is delivered and where the fourth is stopped.
+ */
+
+const NOW = Date.now();
+const HOUR_MS = 60 * 60 * 1000;
+const SESSION = "agent:arc-coder:acp:worker-1";
+
+let stateDir: string;
+let previousStateDir: string | undefined;
+
+function seedMarker(recoveryRestartCount: number, instanceId: string, root = "interrupted-run"): void {
+  fs.writeFileSync(
+    path.join(stateDir, "active-runs.json"),
+    JSON.stringify([
+      {
+        sessionKey: SESSION,
+        runId: `${root}:gateway-restart:previous`,
+        instanceId,
+        startedAt: NOW + 123,
+        recovery: "gateway-restart",
+        recoveryRootRunId: root,
+        recoveryRestartCount,
+      },
+    ]),
+  );
+}
+
+const recover = (deliver: Parameters<typeof recoverInterruptedRuns>[0]["deliver"]) =>
+  recoverInterruptedRuns({ deliver, deliverWithRunAuthority: (params) => deliver(params) });
+
+beforeEach(() => {
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-active-runs-pause-"));
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  systemEntryMocks.appendSystemEntry.mockClear();
+});
+
+afterEach(() => {
+  if (previousStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  }
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+describe("the pause is noted when the safeguard pauses a session", () => {
+  it("notes a pause when the third restart's notice is delivered", async () => {
+    seedMarker(2, "third-gateway");
+    const deliver = vi.fn(() => ({ deliveryId: "d", status: "queued" as const }));
+    await recover(deliver);
+    expect(readPause(SESSION)).toMatchObject({ restartCount: 3, rootRunId: "interrupted-run", operatorOnly: false });
+  });
+
+  it("notes a pause when the fourth restart is stopped without a turn", async () => {
+    seedMarker(3, "fourth-gateway");
+    const deliver = vi.fn(() => ({ deliveryId: "never", status: "queued" as const }));
+    await recover(deliver);
+    expect(deliver).not.toHaveBeenCalled();
+    expect(readPause(SESSION)).toMatchObject({ restartCount: 4, rootRunId: "interrupted-run" });
+  });
+
+  it.each([1, 2])("notes nothing for the first or second restart (count %i)", async (previous) => {
+    seedMarker(previous - 1, "next-gateway");
+    const deliver = vi.fn(() => ({ deliveryId: "d", status: "queued" as const }));
+    await recover(deliver);
+    expect(readPause(SESSION)).toBeUndefined();
+  });
+});
+
+describe("the third restart's notice says who can release the session", () => {
+  it("names the operator, the session's lead and the operator's chat", async () => {
+    seedMarker(2, "third-gateway");
+    const deliver = vi.fn(() => ({ deliveryId: "d", status: "queued" as const }));
+    await recover(deliver);
+    const text = (deliver.mock.calls[0] as unknown as [{ input: { text: string } }])[0].input.text;
+    // The earlier wording still stands: the model stops and waits.
+    expect(text).toMatch(/restart loop.*operator has explicitly instructed.*do not resume.*stop and wait.*overrides/is);
+    expect(text).toMatch(/gateway-restart-released/);
+    expect(text).toMatch(/lead/i);
+  });
+
+  it("says only the operator can release a session that looped again after a release", async () => {
+    markReleased({ sessionKey: SESSION, releasedBy: "agent:main:lead", now: NOW - HOUR_MS });
+    seedMarker(2, "third-gateway", "second-run");
+    const deliver = vi.fn(() => ({ deliveryId: "d", status: "queued" as const }));
+    await recover(deliver);
+    const text = (deliver.mock.calls[0] as unknown as [{ input: { text: string } }])[0].input.text;
+    expect(text).toMatch(/released once already/i);
+    expect(text).toMatch(/only the operator can release/i);
+    expect(readPause(SESSION)).toMatchObject({ operatorOnly: true });
+  });
+});

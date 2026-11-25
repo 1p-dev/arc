@@ -414,6 +414,8 @@ describe("a turn the installation took away", () => {
 
     expect(screen.getByText(/stopped resuming it automatically/)).toBeInTheDocument();
     expect(screen.getByText(/Send a message to continue/)).toBeInTheDocument();
+    // A-1125-32: the session's lead can release it too, so the person need not type in its chat.
+    expect(screen.getByText(/or its lead can release it/)).toBeInTheDocument();
     expect(screen.queryByText(/the agent is aware/)).not.toBeInTheDocument();
   });
 
