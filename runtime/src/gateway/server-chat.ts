@@ -1170,6 +1170,10 @@ export function createAgentEventHandler({
           lifecyclePhase !== "start" && typeof evt.data?.stopReason === "string"
             ? ` stopReason=${evt.data.stopReason}`
             : ""
+        }${
+          // The error's own text, cut and on one line (A-1125-49: a halted harness's woken turn logged
+          // `run error` with nothing saying why).
+          lifecyclePhase === "error" && evt.data?.error ? ` error=${JSON.stringify(formatForLog(evt.data.error))}` : ""
         }`,
       );
     }

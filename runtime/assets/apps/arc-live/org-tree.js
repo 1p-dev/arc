@@ -129,7 +129,7 @@
       var name = nameOf(s);
       var latest = latestOf(s);
       var spoke = Date.parse(s.lastActiveAt || "");
-      var sublabel = [roleWord(s.role), isNaN(spoke) ? "" : dom.ago(spoke, now)].filter(Boolean).join(" · ");
+      var sublabel = [roleWord(s.role), dom.when(spoke, now)].filter(Boolean).join(" · ");
       var line = s.statusLine || (latest ? model.titleOf(latest) : "");
       var warning = !!(s.halted || (latest && (latest.status === "failed" || latest.status === "blocked")));
       var agentId = agentOf(s);

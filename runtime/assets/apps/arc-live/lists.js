@@ -2,6 +2,8 @@
  * The live arc's lists on Now: "Running now" (the chats whose run is in progress), "Blocked and on hold" (what waits)
  * and "Recently done", the one feed Now keeps (the journal is the Activity tab's, the latest chats the Chats tab's and
  * the decisions the Decisions tab's). Each keeps its rows by key, so a new row enters and the others move to make room.
+ * A moment reads as a person says it (`ArcLiveDom.when`, the exact moment on hover); how long something has been held
+ * is a span.
  */
 (function () {
   "use strict";
@@ -32,6 +34,7 @@
   }
 
   function mountRunning(openChat) {
+    var now = Date.now();
     var sec = section("Running now");
     var rows = h("div", { class: "rows rows2" });
     var none = emptyLine("Nothing is running. The arc is resting.");
@@ -41,7 +44,7 @@
       row.querySelector(".t .dot").className = "dot " + (DOT[item.status] || "running");
       row.querySelector(".ln").textContent = item.line || STATUS_WORDS[item.status] || "";
       row.querySelector(".role").textContent = [item.role, item.division].filter(Boolean).join(" · ");
-      row.querySelector(".since").textContent = item.since ? "since " + dom.clock(item.since) : "";
+      dom.setTime(row.querySelector(".since"), item.since, now, "started ");
     }
     var draw = dom.keyedList(rows, {
       key: function (item) {
@@ -53,7 +56,7 @@
           { class: "rr", "aria-label": item.name },
           h("div", { class: "t" }, h("h3", null, chatLink(item.name, item.key, openChat)), dot(item.status)),
           h("div", { class: "ln" }),
-          h("div", { class: "ft" }, dom.face(dom.agentOfKey(item.key), item.name, 18), h("span", { class: "role" }), h("span", { class: "grow" }), h("span", { class: "tnum since" })),
+          h("div", { class: "ft" }, dom.face(dom.agentOfKey(item.key), item.name, 18), h("span", { class: "role" }), h("span", { class: "grow" }), h("time", { class: "tnum since" })),
         );
         fill(row, item);
         return row;
@@ -62,8 +65,9 @@
     });
     var more = h("p", { class: "quiet", hidden: true });
     sec.el.appendChild(more);
-    /** The `max` that spoke last; the count says how many run in all. */
-    function update(list, max) {
+    /** The `max` that spoke last; the count says how many run in all. `at` is the time of the read. */
+    function update(list, max, at) {
+      now = at || Date.now();
       sec.note.textContent = list.length ? list.length + " in flight" : "";
       none.hidden = list.length > 0;
       more.hidden = list.length <= max;
@@ -127,7 +131,7 @@
     var none = emptyLine("Nothing is blocked or on hold.");
     var now = Date.now();
     function heldFor(item) {
-      return item.since ? "for " + dom.ago(item.since, now).replace(/ ago$/, "") : "";
+      return item.since ? "for " + dom.span(item.since, now) : "";
     }
     function rows(box, tone) {
       var draw = dom.keyedList(box, {
@@ -185,6 +189,7 @@
 
   /** "Recently done": the tasks that finished lately, newest first (`ArcLiveModel.doneOf`). */
   function mountDone(openChat) {
+    var now = Date.now();
     var sec = section("Recently done");
     var box = h("ul", { class: "xrows", "aria-label": "Recently done" });
     var none = emptyLine("Nothing has finished in the last hour.");
@@ -193,7 +198,7 @@
         return item.key;
       },
       make: function (item) {
-        return openRow(item, dom.clock(item.at), "done", openChat);
+        return openRow(item, dom.time(item.at, now), "done", openChat);
       },
     });
     var list = dom.held(box, draw, function (item) {
@@ -202,7 +207,8 @@
     sec.el.appendChild(list.pill);
     sec.el.appendChild(box);
     sec.el.appendChild(none);
-    function update(items) {
+    function update(items, at) {
+      now = at || Date.now();
       none.hidden = items.length > 0;
       list.update(items);
     }

@@ -119,7 +119,7 @@
             { class: "meta" },
             h("span", { class: "who" }, dom.face(dom.agentOfKey(item.sessionKey), item.who, 18), item.who),
             item.division ? h("span", { class: "dv" }, "· " + item.division) : null,
-            h("span", { class: "tnum age" }),
+            h("time", { class: "tnum age" }),
             item.urgent ? h("span", { class: "chip urgent" }, "Urgent") : null,
           ),
           needs.answerBox(item, {
@@ -157,7 +157,7 @@
     function ages() {
       Array.prototype.forEach.call(list.querySelectorAll("li.ni"), function (row) {
         var age = row.querySelector(".age");
-        if (age && row._since) age.textContent = "· " + dom.ago(row._since, now);
+        if (age && row._since) dom.setTime(age, row._since, now, "· ");
       });
     }
 
@@ -261,16 +261,22 @@
       return node;
     }
 
-    /** A row's line: who decided it, with their face, its division and its day. */
+    /** When a decision was made: the journal's moment, or the day a filed record gives. */
+    function whenOf(row) {
+      if (row.at) return dom.time(row.at, Date.now());
+      return row.date ? kit.day(row.date, Date.now()) : null;
+    }
+
+    /** A row's line: who decided it, with their face, its division and when. */
     function metaOf(row) {
-      return [row.owner ? kit.person(row.owner, null, true) : null, row.division, row.date ? kit.day(row.date) : null, row.fromJournal ? "from the journal" : null];
+      return [row.owner ? kit.person(row.owner, null, true) : null, row.division, whenOf(row), row.fromJournal ? "from the journal" : null];
     }
 
     /** The open row: why, who decided and when, its division, and what it replaces or was replaced by. */
     function fillDetail(detail, row) {
       var list = kit.fields([
         [row.group === "open" ? "Decides" : "Decided by", row.owner ? kit.person(row.owner, ctx.openChat, false) : null],
-        ["Date", row.date ? kit.day(row.date) : null],
+        ["Date", whenOf(row)],
         ["Division", row.division],
         ["Status", row.status],
         ["Replaces", row.replaces.length ? kit.related(row.replaces, find, reveal) : null],

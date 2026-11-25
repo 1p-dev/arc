@@ -260,7 +260,10 @@ describe("the live arc app", () => {
     await settle();
     expect((document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden).toBe(false);
     expect(text(".nclear:not(.nunread)")).toContain("All clear. No questions for you.");
-    expect(text(".nclear:not(.nunread)")).toContain(`Checked at ${clock(NOW)}`);
+    // When it looked is a moment, said as a person says it, with the exact moment on hover.
+    expect(text(".nclear:not(.nunread)")).toContain("The arc is working. Checked just now.");
+    expect(text(".nd-card .nh .small")).toBe("checked just now");
+    expect(document.querySelector(".nclear:not(.nunread) time")?.getAttribute("datetime")).toBe(new Date(NOW).toISOString());
     expect((document.querySelector(".nunread") as HTMLElement).hidden).toBe(true);
     expect((document.querySelector(".nd-card .count") as HTMLElement).hidden).toBe(true);
     expect(document.querySelector(".nd-card")?.getAttribute("data-n")).toBe("0");
@@ -567,7 +570,7 @@ describe("the live arc app", () => {
     vi.advanceTimersByTime(1_000);
     await settle();
     const dropped = [...document.querySelectorAll(".mk.new")];
-    expect(dropped.map((mark) => mark.getAttribute("aria-label"))).toEqual([`${clock(NOW)}, designer: Logo picked`]);
+    expect(dropped.map((mark) => mark.getAttribute("aria-label"))).toEqual(["just now, designer: Logo picked"]);
     expect(document.querySelector('.lane[data-lane="brand-4c2f9a1b"]')?.classList.contains("wrote")).toBe(true);
   });
 });
@@ -996,8 +999,8 @@ describe("Blocked and on hold, and Recently done", () => {
     expect(rows("On hold")).toEqual([["Which logo?", "designer · Brand", "for 4 min"]]);
     // The runtime's own row is not a task done, and the logo's earlier finish is the same task.
     expect(rows("Recently done")).toEqual([
-      ["Logo picked.", "designer · Brand", clock(NOW - MIN)],
-      ["Brief written.", "Lead chat", clock(NOW - 2 * MIN)],
+      ["Logo picked.", "designer · Brand", "1 min ago"],
+      ["Brief written.", "Lead chat", "2 min ago"],
     ]);
   });
 
@@ -1008,7 +1011,7 @@ describe("Blocked and on hold, and Recently done", () => {
     start(`?chat=${encodeURIComponent(LEAD)}`, gw);
     await settle();
     // The whole note is one step away, in the row's detail.
-    expect(rows("Recently done")[0]).toEqual(["designer", "Brand", clock(NOW - 0.5 * MIN)]);
+    expect(rows("Recently done")[0]).toEqual(["designer", "Brand", "just now"]);
   });
 
   // The Arc lead, 25 Nov 2026 16:36: on mai all 14 showed. The newest six show, blocked first, and the rest wait
@@ -1300,8 +1303,3 @@ describe("the lanes on their own", () => {
     expect(drawnAt(box, mark)).toBeCloseTo(nowx - (7 * 60 + 5) * ppm, 1);
   });
 });
-
-function clock(ms: number) {
-  const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
