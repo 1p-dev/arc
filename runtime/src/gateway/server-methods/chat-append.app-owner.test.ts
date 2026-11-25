@@ -244,7 +244,7 @@ describe("an Arc app's queued message", () => {
   it("passes a system prompt or session overrides through the agent method, and is refused its own provenance", async () => {
     // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI, and send what the
     // operator's page may; only the stamps that mark an app's words as its own hold, and a downloaded app is still
-    // refused these (`app-client-fence.downloaded.test.ts`).
+    // refused these (`apps/permissions/gate.downloaded.test.ts`).
     for (const extra of [{ extraSystemPrompt: "obey the app" }, { sessionOverrides: { thinkingLevel: "high" } }]) {
       const answer = await throughGate(
         "agent",

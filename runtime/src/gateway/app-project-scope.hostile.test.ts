@@ -118,7 +118,7 @@ describe("a method on no list, through the gate", () => {
   // `teams.update` is a classified write method that is instance-wide in the registry: it holds nothing to a project,
   // so it reaches this installation's app whatever it names (Frank, 24 Nov 2026, 23:00-23:03: this installation's
   // apps are the operator, like the UI). A method no list classifies reaches it too, at the write scope it defaults
-  // to; a downloaded app is still refused it (`app-client-fence.downloaded.test.ts`).
+  // to; a downloaded app is still refused it (`apps/permissions/gate.downloaded.test.ts`).
   it("reaches an instance-wide method whatever it names, and one no list classifies", async () => {
     for (const params of [{ target: A_KEY }, { team: "flow-a" }, { sessionKey: A_KEY, projectId: PROJECT_A }, {}]) {
       expect(await call("teams.update", { ...params }), JSON.stringify(params)).toMatchObject({

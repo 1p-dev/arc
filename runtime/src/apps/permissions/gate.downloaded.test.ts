@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 // An app that is not this installation's own (a downloaded app; none exist yet) answers no here. Frank, 24 Nov 2026,
 // 23:00-23:03: this installation's apps are the operator, like the UI; every refusal they lost must still hold here.
-vi.mock("../apps/permissions/access.js", async (load) => ({
-  ...(await load<typeof import("../apps/permissions/access.js")>()),
+vi.mock("./access.js", async (load) => ({
+  ...(await load<typeof import("./access.js")>()),
   appIsThisInstallations: () => false,
 }));
 
 // Every session is the Default Project's, the project these apps are scoped to.
-vi.mock("./app-project-lookup.js", () => ({
+vi.mock("../../gateway/app-project-lookup.js", () => ({
   appProjectLookup: {
     projectOfSession: () => "00000000-0000-0000-0000-000000000000",
     canonicalSessionKey: (key: string) => key.toLowerCase(),
@@ -16,14 +16,14 @@ vi.mock("./app-project-lookup.js", () => ({
   },
 }));
 
-const { getAppCredentialStore } = await import("../apps/app-credential.js");
+const { getAppCredentialStore } = await import("../app-credential.js");
 const { APP_METHOD_REFUSED_CODE, APP_REFUSED_METHODS, APP_REFUSED_PARAMS } =
-  await import("../apps/permissions/index.js");
-const { DEFAULT_PROJECT_ID } = await import("../projects/types.js");
-const { createGatewayBroadcaster } = await import("./server-broadcast.js");
-const { handleGatewayRequest } = await import("./server-methods.js");
-type GatewayClient = import("./server-methods/types.js").GatewayClient;
-type GatewayWsClient = import("./server/ws-types.js").GatewayWsClient;
+  await import("./index.js");
+const { DEFAULT_PROJECT_ID } = await import("../../projects/types.js");
+const { createGatewayBroadcaster } = await import("../../gateway/server-broadcast.js");
+const { handleGatewayRequest } = await import("../../gateway/server-methods.js");
+type GatewayClient = import("../../gateway/server-methods/types.js").GatewayClient;
+type GatewayWsClient = import("../../gateway/server/ws-types.js").GatewayWsClient;
 
 const markOf = (credential: string) => ({
   source: "arc" as const,

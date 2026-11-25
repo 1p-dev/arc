@@ -29,7 +29,7 @@ vi.mock("./app-project-lookup.js", () => ({
  * This installation's Arc app is the operator, like the UI (Frank, 24 Nov 2026, 23:00-23:03): its connection reaches
  * what its scopes allow, every call needs its credential still live, and its words are stamped as the app's. Each
  * case goes through `handleGatewayRequest`, the gate every frame takes. A downloaded app keeps every refusal
- * (`app-client-fence.downloaded.test.ts`).
+ * (`apps/permissions/gate.downloaded.test.ts`).
  */
 
 function appClient(scopes: readonly string[] = APP_CREDENTIAL_SCOPES, mintedByOwner = false) {
@@ -335,7 +335,7 @@ describe("an Arc app's parameters at the gate", () => {
 
   it("lets this installation's app send a system prompt, overrides, a billing yes and an app to open", async () => {
     // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI, and send what the
-    // operator's page may; a downloaded app is still refused these (`app-client-fence.downloaded.test.ts`).
+    // operator's page may; a downloaded app is still refused these (`apps/permissions/gate.downloaded.test.ts`).
     const { client } = appClient();
     for (const [method, rule] of Object.entries(APP_REFUSED_PARAMS)) {
       for (const [name, refused] of Object.entries(rule.refused)) {
