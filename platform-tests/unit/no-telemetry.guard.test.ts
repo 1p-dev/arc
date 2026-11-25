@@ -108,9 +108,7 @@ const ALLOWED: Record<string, string> = {
 };
 
 function allowed(name: string): boolean {
-  return Object.keys(ALLOWED).some((key) =>
-    key.endsWith("/*") ? name.startsWith(key.slice(0, -1)) : name === key,
-  );
+  return Object.keys(ALLOWED).some((key) => (key.endsWith("/*") ? name.startsWith(key.slice(0, -1)) : name === key));
 }
 
 /** Every package name a JavaScript lockfile or manifest names. */
@@ -199,18 +197,28 @@ const BUILD_TOOL_OPT_OUTS: ReadonlyArray<{ tool: RegExp; optOut: RegExp; doc: st
   { tool: /^next$/, optOut: /NEXT_TELEMETRY_DISABLED=1/, doc: "https://nextjs.org/telemetry" },
   { tool: /^turbo$/, optOut: /TURBO_TELEMETRY_DISABLED=1/, doc: "https://turborepo.com/docs/telemetry" },
   { tool: /^(nx|@nx\/.+)$/, optOut: /NX_NO_CLOUD=true/, doc: "https://nx.dev/reference/environment-variables" },
-  { tool: /^(storybook|@storybook\/.+)$/, optOut: /STORYBOOK_DISABLE_TELEMETRY=1/, doc: "https://storybook.js.org/docs/configure/telemetry" },
+  {
+    tool: /^(storybook|@storybook\/.+)$/,
+    optOut: /STORYBOOK_DISABLE_TELEMETRY=1/,
+    doc: "https://storybook.js.org/docs/configure/telemetry",
+  },
   { tool: /^@angular\/cli$/, optOut: /NG_CLI_ANALYTICS=false/, doc: "https://angular.dev/cli/analytics" },
   { tool: /^astro$/, optOut: /ASTRO_TELEMETRY_DISABLED=1/, doc: "https://astro.build/telemetry/" },
   { tool: /^nuxt$/, optOut: /NUXT_TELEMETRY_DISABLED=1/, doc: "https://github.com/nuxt/telemetry" },
   { tool: /^gatsby$/, optOut: /GATSBY_TELEMETRY_DISABLED=1/, doc: "https://www.gatsbyjs.com/docs/telemetry/" },
   { tool: /^(expo|@expo\/cli)$/, optOut: /EXPO_NO_TELEMETRY=1/, doc: "https://docs.expo.dev/more/expo-cli/#telemetry" },
-  { tool: /^(prisma|@prisma\/.+)$/, optOut: /CHECKPOINT_DISABLE=1/, doc: "https://www.prisma.io/docs/orm/tools/prisma-cli#telemetry" },
+  {
+    tool: /^(prisma|@prisma\/.+)$/,
+    optOut: /CHECKPOINT_DISABLE=1/,
+    doc: "https://www.prisma.io/docs/orm/tools/prisma-cli#telemetry",
+  },
 ];
 
 describe("a build tool with telemetry of its own is only used with its opt-out (A-1125-41)", () => {
   const names = new Set(JS_MANIFESTS.flatMap((file) => [...jsPackageNames(file)]));
-  const dockerfiles = tracked(/(^|\/)Dockerfile[^/]*$/).map(read).join("\n");
+  const dockerfiles = tracked(/(^|\/)Dockerfile[^/]*$/)
+    .map(read)
+    .join("\n");
   for (const { tool, optOut, doc } of BUILD_TOOL_OPT_OUTS) {
     it(`${tool.source}: present only with ${optOut.source} in the Dockerfiles (${doc})`, () => {
       const present = [...names].some((name) => tool.test(name));

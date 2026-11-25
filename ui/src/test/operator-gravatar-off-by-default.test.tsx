@@ -9,13 +9,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * The operator's Gravatar is off unless they turn it on (A-1125-41, Frank
  * 25 Nov 2026: "gravatar yes"). Off, nothing names gravatar.com: no URL is
  * built, so no picture asks for one, and their face is the card's picture or
- * their initials. The switch on Admin > User writes the card.
+ * their initials (the sidebar, Admin > User and sharing all draw from
+ * `gravatarUrl`). The switch on Admin > User writes the card.
  */
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
 
-import { SidebarUserCard } from "@/components/sidebar/SidebarUserCard";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { OperatorIdentityProvider, useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { GatewayContext } from "@/gateway/store";
@@ -86,7 +86,6 @@ describe("the operator's Gravatar is off by default (A-1125-41)", () => {
       render(
         <Tree client={client}>
           <Probe />
-          <SidebarUserCard />
           <AdminUser />
         </Tree>,
       );

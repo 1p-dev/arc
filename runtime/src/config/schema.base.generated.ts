@@ -10995,7 +10995,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "update.checkOnStart": {
       label: "Update Check on Start",
-      help: "Check for npm updates when the gateway starts (default: true).",
+      help: "Has no effect: Arc updates by image tag, and asks the npm registry for no versions, at start or in status (NPM_REGISTRY_CHECK_DISABLED in infra/update-check.ts).",
       tags: ["automation"],
     },
     "update.auto.enabled": {
@@ -11020,7 +11020,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "diagnostics.enabled": {
       label: "Diagnostics Enabled",
-      help: "Master toggle for diagnostics instrumentation output in logs and telemetry wiring paths. Keep enabled for normal observability, and disable only in tightly constrained environments.",
+      help: "Master toggle for diagnostics instrumentation output in logs and telemetry wiring paths. Off by default. Nothing leaves the machine unless the diagnostics-otel plugin is also enabled and given an endpoint (diagnostics.otel).",
       tags: ["observability"],
     },
     "diagnostics.flags": {
