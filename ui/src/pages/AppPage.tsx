@@ -1,7 +1,5 @@
 import { useCallback, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { AppWindow } from "lucide-react";
-import { PageHeader } from "@/components/PageHeader";
 import { AppInProject, AppView } from "@/components/apps/AppView";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { useAppProject } from "@/components/apps/useAppProject";
@@ -11,7 +9,7 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 /**
- * One of Arc's own apps as a page: `/apps/arc/<name>`, the app's title over its sandboxed frame. The page's own query
+ * One of Arc's own apps as a page: `/apps/arc/<name>`, its sandboxed frame filling the page, with no header. The page's own query
  * goes on to the app (`?chat=<sessionKey>` tells the live arc app which arc to show), and a new query is a new
  * session and a new frame. The app opens in the project of the chat it names (a chat with no readable project opens
  * none), else the selected one, settled once (`useAppProject`). Live arc opened bare (no `?chat=`) opens as if from the
@@ -46,12 +44,13 @@ function AppPageBody({ name, search }: { name: string; search: string }) {
     if (state.status === "ready" || state.status === "ended") setApp(state.app);
   }, []);
 
+  // No header and no box (Frank, 25 Nov 2026, 19:26-19:28): the app fills the page as any page's content does, its
+  // own thin scroll bar at the page's edge, starting under the status corner's row, whose round controls carry the
+  // app menu beside the bell (`menuInCorner`). The title stays for screen readers.
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background" data-app-page={name}>
-      <div className="px-[var(--page-gutter)] pb-4 pt-10">
-        <PageHeader icon={AppWindow} title={app?.title ?? name} description={app?.description || undefined} />
-      </div>
-      <div className="min-h-0 flex-1 px-[var(--page-gutter)] pb-6">
+    <div className="flex h-full min-h-0 flex-col bg-background pt-14" data-app-page={name}>
+      <h1 className="sr-only">{app?.title ?? name}</h1>
+      <div className="min-h-0 flex-1">
         <AppInProject project={project}>
           {(projectId) => (
             <AppView
@@ -62,7 +61,7 @@ function AppPageBody({ name, search }: { name: string; search: string }) {
               initialQuery={search}
               onOpen={(ask) => openInThisWindow(ask, navigate)}
               onState={onState}
-              className="overflow-hidden rounded-lg"
+              menuInCorner
             />
           )}
         </AppInProject>

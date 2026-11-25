@@ -561,7 +561,17 @@ for (const theme of ["light", "dark"]) {
   await kase("page: Live arc as a page, with the same app bar and menu", async () => {
     await goto(page, PAGE_URL);
     await appFrame(page, "page");
-    check((await page.locator("[data-app-bar] [data-app-menu]").count()) === 1, "the page has no app menu in its bar");
+    // No header and no bar on the page (Frank, 25 Nov 2026, 19:26-19:28): the menu is in the corner, before the bell.
+    check((await page.locator("[data-app-bar]").count()) === 0, "the page still draws a bar over the app");
+    check((await page.locator("[data-app-page] h1:not(.sr-only)").count()) === 0, "the page still shows a title");
+    check((await page.locator("[data-gallery-corner] [data-shell-corner-page-slot] [data-app-menu]").count()) === 1, "the app menu is not in the corner");
+    const bleed = await page.evaluate(() => {
+      const frame = document.querySelector("[data-app-place='page'] iframe").getBoundingClientRect();
+      const corner = document.querySelector("[data-gallery-corner]").getBoundingClientRect();
+      return { left: frame.left, right: Math.round(innerWidth - frame.right), bottom: Math.round(innerHeight - frame.bottom), top: frame.top, cornerBottom: corner.bottom };
+    });
+    check(bleed.left === 0 && bleed.right === 0 && bleed.bottom === 0, `the frame is not full-bleed: ${JSON.stringify(bleed)}`);
+    check(bleed.top >= bleed.cornerBottom, `the frame starts under the corner's row: ${JSON.stringify(bleed)}`);
     await shot(page, "page-light");
     await page.click(APP_MENU);
     const ticked = await page.locator('[data-app-place-move][data-state="checked"]').getAttribute("data-app-place-move");

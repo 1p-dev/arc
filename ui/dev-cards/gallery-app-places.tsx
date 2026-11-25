@@ -26,6 +26,8 @@ import PanelHost from "../src/components/panels/PanelHost";
 import type { PanelsApi } from "../src/components/panels/usePanels";
 import type { PanelTab, PanelTabView } from "../src/components/panels/types";
 import AppPage from "../src/pages/AppPage";
+import { setCornerPageSlot } from "../src/components/shell/corner-page-slot";
+import { Bell } from "lucide-react";
 import AppWindowPage from "../src/pages/AppWindowPage";
 import { SiteAssistContext } from "../src/site-assist/SiteAssistContext";
 import { AppWindowOpenListener } from "../src/components/apps/AppWindowOpenListener";
@@ -270,10 +272,18 @@ function Gallery() {
     // The page registers its help with the side chat, which the gallery stands in for.
     <SiteAssistContext.Provider value={{ register: () => () => undefined } as never}>
       {/* As the app's layout gives its pages, the page fills the window's height. */}
-      <div className="h-screen">
+      <div className="relative h-screen">
         <Routes>
           <Route path="/apps/arc/:name" element={<AppPage />} />
         </Routes>
+        {/* A stand-in for the status corner at the page's top right (ShellCorner, PhoneCorner): the real slot the page
+            draws its control into, before a stand-in bell, where the shell puts them. */}
+        <div className="pointer-events-auto absolute right-3 top-3 z-10 flex items-center gap-2" data-gallery-corner>
+          <div ref={setCornerPageSlot} data-shell-corner-page-slot className="contents" />
+          <span className="shell-float flex h-8 w-8 items-center justify-center text-foreground" aria-hidden data-gallery-bell>
+            <Bell className="h-4 w-4" />
+          </span>
+        </div>
       </div>
     </SiteAssistContext.Provider>
   ) : (
