@@ -6,11 +6,17 @@ import { resolveSkillWithContext } from "../skills/resolution.js";
 import { resolveSkillVisibility } from "../skills/visibility-resolve.js";
 /**
  * The skills half of the context phase: the resolved tiers, the disk-safeguard
- * duplicate removal, the forge, flow-editor, channel and attachment
- * injections, and the cache-ordered rendering. Split out of builder-hook.ts
+ * duplicate removal, the forge, flow-editor and channel injections, and the
+ * cache-ordered rendering. Split out of builder-hook.ts
  * (plugin-migration chunk 22, the large-file ruling), body verbatim by line
  * range; the closure's captures are the parameters and the three outer
  * assignments became the return.
+ *
+ * Nothing here may depend on a per-turn fact: these sections are the cached
+ * system prompt (ruling of 2026-09-11, nothing volatile in it). A pending large
+ * upload used to force-load the `attachment` skill here, which moved the
+ * cached prefix when the upload landed and again when it expired; the
+ * UPLOADED_FILES tail now tells the agent to load it (A-1125-69).
  */
 import { getLatestUserText, hasSiteContextMarker } from "./helpers.js";
 import { buildCacheOrderedSkillSections } from "./skills-sections.js";
@@ -38,12 +44,10 @@ export async function buildSkillSections(params: {
   promptSource: string;
   gatewayChannel: string | undefined;
   event: { prompt?: unknown; messages?: unknown[] };
-  pendingLargeUploads: unknown[];
   /** Whether the agent's profile allows the chat-surface skills; omitted means it does. */
   channelSkills?: boolean;
 }): Promise<SkillSections> {
-  const { promptConfig, agentId, sessionKey, workspaceDir, promptSource, gatewayChannel, event, pendingLargeUploads } =
-    params;
+  const { promptConfig, agentId, sessionKey, workspaceDir, promptSource, gatewayChannel, event } = params;
   const skillsVisibility = await resolveSkillVisibility(promptConfig, agentId, sessionKey, workspaceDir);
   // A configured heal-diskspace stays where it is while the disk safeguard is
   // active: removing it then put it back when the disk recovered, moving the
@@ -149,24 +153,6 @@ export async function buildSkillSections(params: {
     }
   } catch (err) {
     console.warn(`[channel-skill] auto-load failed: ${(err as Error).message}`);
-  }
-
-  // Large-attachment handler: a big/archive upload just landed in this
-  // workspace. Force-load the `attachment` skill so the agent has the
-  // decision procedure immediately, without a skills_load round-trip
-  // (mirrors the forge / flow-editor / channel injections above).
-  if (pendingLargeUploads.length > 0) {
-    const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map((s) => s.name));
-    if (!alreadyLoaded.has("attachment")) {
-      const resolved = await resolveAutoSkill("attachment");
-      if (resolved) {
-        skillsVisibility.forceLoaded.push({
-          name: "attachment",
-          content: resolved.content,
-          path: resolved.skillFile,
-        });
-      }
-    }
   }
 
   // The flow-ask-mediator skill is deleted. ask completion no longer

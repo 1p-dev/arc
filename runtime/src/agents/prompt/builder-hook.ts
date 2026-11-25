@@ -460,7 +460,6 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
         promptSource,
         gatewayChannel,
         event,
-        pendingLargeUploads,
         channelSkills: promptBlocks.channelSkills,
       });
       sharedSkillsPrompt = sections.shared;
@@ -716,9 +715,9 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     const buildTrailingModelContext = (jobContextText?: string): string | undefined =>
       // The interrupts go last, the loop-break warning last of all: the
       // closest thing to the model's next token is where an interrupt belongs.
-      // PENDING_FLOW_ASKS and UPLOADED_FILES (the attachment skill stays
-      // force-loaded above), then the disk safeguard's directive and the skill
-      // it names.
+      // PENDING_FLOW_ASKS and UPLOADED_FILES (which tells the agent to load
+      // the attachment skill: force-loading it moved the cached prompt), then
+      // the disk safeguard's directive and the skill it names.
       [
         volatileModelContext,
         jobContextText,

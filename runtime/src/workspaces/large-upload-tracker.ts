@@ -1,7 +1,7 @@
 /**
  * Tracks recent large / archive uploads per workspace so the prompt builder
- * can warn the agent -- and force-load the `attachment` skill -- the
- * next time it builds a prompt for that workspace.
+ * can warn the agent, in the uncached tail, and point it at the `attachment`
+ * skill the next time it builds a prompt for that workspace.
  *
  * Why a tracker and not a tool-result hint: uploads arrive via the
  * `workspace.files.upload` / `job.workspace.upload` runtime RPCs (the UI
@@ -227,7 +227,7 @@ export function renderLargeUploadSection(items: LargeUploadItem[]): string {
     "# UPLOADED_FILES",
     "",
     "Someone just uploaded the file(s) below. This is the start of a task, not",
-    "noise. Follow the `attachment` skill (force-loaded for you this turn):",
+    "noise. First load the `attachment` skill with `skills_load` and follow it:",
     "size it up first (do NOT blindly unpack a big archive), then work out what",
     "they want -- build a memory space / knowledge base from it, organise it,",
     "process or analyse it, or just store it. If the intent isn't already obvious",
