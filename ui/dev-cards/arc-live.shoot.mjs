@@ -286,6 +286,9 @@ for (const theme of ["light", "dark"]) {
     while (!settled().length && performance.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 10));
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const ms = Math.round(performance.now() - t0);
+    // The journal's read lands after the files' and sorts its decisions in: rows leaving and coming overlap for a
+    // moment, so the rows are counted once that has settled.
+    await new Promise((r) => setTimeout(r, 1500));
     const fold = document.querySelector('#panel-decisions .rc-sec[data-section="settled"] .rc-fold');
     const titles = [...settled()].map((row) => row.querySelector(".rc-title")?.textContent);
     return { ms, rows: settled().length, count: document.querySelector('#panel-decisions .rc-sec[data-section="settled"] .rc-n')?.textContent ?? null, fold: fold && !fold.hidden ? fold.textContent : null, twice: titles.length - new Set(titles).size };
