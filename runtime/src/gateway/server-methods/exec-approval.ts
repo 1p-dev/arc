@@ -1,3 +1,4 @@
+import { appResolverName } from "../../apps/permissions/index.js";
 import { presentExecApprovalInChat, settleExecApprovalInChat } from "../../infra/exec-approval-chat.js";
 import { renderExecApprovalRequestForClients } from "../../infra/exec-approval-client-payload.js";
 import { renderExecApprovalCommandText } from "../../infra/exec-approval-command-display.js";
@@ -516,7 +517,8 @@ export function createExecApprovalHandlers(
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE));
         return;
       }
-      const resolvedBy = client?.connect?.client?.displayName ?? client?.connect?.client?.id;
+      // An app's approval is marked with the app it came from (`appResolverName`).
+      const resolvedBy = appResolverName(client) ?? client?.connect?.client?.displayName ?? client?.connect?.client?.id;
       const ok = manager.resolve(approvalId, decision, resolvedBy ?? null);
       if (!ok) {
         // The timeout can fire between the lookup and the resolve, so this is

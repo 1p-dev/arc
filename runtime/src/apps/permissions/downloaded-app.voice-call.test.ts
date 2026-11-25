@@ -19,7 +19,12 @@ vi.mock("./access.js", async (importOriginal) => ({
 const { voiceCallStarterOrigin } = await import("../../voice/call-starter-origin.js");
 
 /** An app connection's mark, with a made-up credential: nothing here checks it. */
-const APP_MARK = { source: "arc", name: "downloaded", credential: "appcred_test" } as const; // secret-scan-ok
+const APP_MARK = {
+  source: "arc",
+  name: "downloaded",
+  scopeProjectId: "proj_test",
+  credential: "appcred_test", // secret-scan-ok -- a test mark, not a value
+} as const;
 
 describe("a call an app that is not this installation's starts", () => {
   it("is api, though the operator's device opened it", () => {

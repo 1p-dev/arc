@@ -7,7 +7,12 @@ import { describe, expect, it } from "vitest";
 import { voiceCallStarterOrigin } from "./call-starter-origin.js";
 
 /** An app connection's mark, with a made-up credential: nothing here checks it. */
-const APP_MARK = { source: "arc", name: "voice-panel", credential: "appcred_test" } as const; // secret-scan-ok
+const APP_MARK = {
+  source: "arc",
+  name: "voice-panel",
+  scopeProjectId: "proj_test",
+  credential: "appcred_test", // secret-scan-ok -- a test mark, not a value
+} as const;
 
 function connection(scopes: string[], app?: { mintedByOwner?: true }) {
   return { connect: { scopes }, ...(app ? { internal: { app: { ...APP_MARK, ...app } } } : {}) };

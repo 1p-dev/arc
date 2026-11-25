@@ -85,9 +85,6 @@ vi.mock("@/components/setup/ProviderSetupScreen", () => ({
   ),
 }));
 
-vi.mock("@/components/setup/ProviderHelpVideo", () => ({
-  ProviderHelpVideo: () => null,
-}));
 
 vi.mock("@/components/ProviderLogo", () => ({
   ProviderLogo: ({ name }: { name: string }) => <span>{name} logo</span>,

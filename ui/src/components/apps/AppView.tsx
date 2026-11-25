@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { appFrameSrc } from "@/lib/app-routes";
 import { cn } from "@/lib/utils";
 import { AppFrame, type AppFrameFault } from "./AppFrame";
+import { useCornerPageSlot } from "@/components/shell/corner-page-slot";
 import { AppPlaceMenu } from "./AppPlaceMenu";
 import { useAppSession, type AppSessionOptions, type AppSessionState } from "./useAppSession";
 import type { AppProject } from "./useAppProject";
@@ -50,6 +52,13 @@ export type AppViewProps = AppSessionOptions & {
   onState?: (state: AppSessionState) => void;
   /** Closes this place once the app menu has moved the app out of it (a tab closes itself). */
   onLeave?: () => void;
+  /**
+   * The app menu sits in the status corner beside the bell, not in a bar above the app (an app's page: Frank, 25 Nov
+   * 2026, 19:26-19:28, "the arc app should work like any other app, not appear like an app in a container"). In full
+   * screen the corner is out of sight, so the bar that hides at the top carries the menu there as it does elsewhere.
+   * With no corner on screen (a test, a page outside the shell) the bar stays.
+   */
+  menuInCorner?: boolean;
 };
 
 
@@ -74,7 +83,7 @@ export function AppInProject({ project, children }: { project: AppProject; child
   return project.status === "refused" ? <Notice role="alert" message={project.message} /> : null;
 }
 
-export function AppView({ initialQuery, className, onState, onLeave, ...options }: AppViewProps) {
+export function AppView({ initialQuery, className, onState, onLeave, menuInCorner = false, ...options }: AppViewProps) {
   const root = useRef<HTMLDivElement | null>(null);
   const fullScreen = useFullScreen(root);
   // In full screen the bar hides until the pointer reaches the top edge. The frame takes the pointer's moves for
@@ -131,6 +140,20 @@ export function AppView({ initialQuery, className, onState, onLeave, ...options 
   }
   const title = state.status === "ready" || state.status === "ended" ? state.app.title : options.name;
   const hidesBar = fullScreen.on;
+  const cornerSlot = useCornerPageSlot();
+  const inCorner = menuInCorner && cornerSlot !== null && !fullScreen.on;
+  const menu = (
+    <AppPlaceMenu
+      name={options.name}
+      title={title}
+      place={options.place}
+      chat={options.chat ?? null}
+      view={() => lastView.current ?? query}
+      onLeave={onLeave}
+      fullScreen={fullScreen}
+      look={inCorner ? "corner" : "bar"}
+    />
+  );
   return (
     <div
       ref={root}
@@ -142,26 +165,22 @@ export function AppView({ initialQuery, className, onState, onLeave, ...options 
       {hidesBar && !barShown ? (
         <div aria-hidden className="absolute inset-x-0 top-0 z-20 h-3" data-app-bar-edge onPointerEnter={() => setBarShown(true)} />
       ) : null}
-      <div
-        data-app-bar
-        data-app-bar-shown={barShown ? "" : undefined}
-        className={cn(
-          "flex h-9 shrink-0 items-center justify-end gap-1 px-1.5 transition-transform duration-150 ease-out",
-          hidesBar && "absolute inset-x-0 top-0 z-10 bg-background shadow-[var(--shadow-floating)]",
-          hidesBar && !barShown && "-translate-y-full",
-        )}
-        onPointerLeave={hidesBar ? () => setBarShown(false) : undefined}
-      >
-        <AppPlaceMenu
-          name={options.name}
-          title={title}
-          place={options.place}
-          chat={options.chat ?? null}
-          view={() => lastView.current ?? query}
-          onLeave={onLeave}
-          fullScreen={fullScreen}
-        />
-      </div>
+      {inCorner && cornerSlot ? (
+        createPortal(menu, cornerSlot)
+      ) : (
+        <div
+          data-app-bar
+          data-app-bar-shown={barShown ? "" : undefined}
+          className={cn(
+            "flex h-9 shrink-0 items-center justify-end gap-1 px-1.5 transition-transform duration-150 ease-out",
+            hidesBar && "absolute inset-x-0 top-0 z-10 bg-background shadow-[var(--shadow-floating)]",
+            hidesBar && !barShown && "-translate-y-full",
+          )}
+          onPointerLeave={hidesBar ? () => setBarShown(false) : undefined}
+        >
+          {menu}
+        </div>
+      )}
       <div className="min-h-0 flex-1">{body}</div>
     </div>
   );

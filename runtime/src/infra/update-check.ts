@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { runCommandWithTimeout } from "../process/exec.js";
 import { detectPackageManager as detectPackageManagerImpl } from "./detect-package-manager.js";
+import { NPM_REGISTRY_CHECK_DISABLED } from "./npm-registry-check.js";
 import { withTimeout } from "./timeout.js";
 import { channelToNpmTag, type UpdateChannel } from "./update-channels.js";
 
@@ -446,19 +447,20 @@ export async function checkUpdateStatus(params: {
 }): Promise<UpdateCheckResult> {
   const timeoutMs = params.timeoutMs ?? 6000;
   const root = params.root ? path.resolve(params.root) : null;
+  const askRegistry = params.includeRegistry === true && !NPM_REGISTRY_CHECK_DISABLED;
   if (!root) {
     return {
       root: null,
       installKind: "unknown",
       packageManager: "unknown",
-      registry: params.includeRegistry ? await fetchNpmLatestVersion({ timeoutMs }) : undefined,
+      registry: askRegistry ? await fetchNpmLatestVersion({ timeoutMs }) : undefined,
     };
   }
 
   const [pm, gitRoot, registry] = await Promise.all([
     detectPackageManager(root),
     detectGitRoot(root),
-    params.includeRegistry ? fetchNpmLatestVersion({ timeoutMs }) : Promise.resolve(undefined),
+    askRegistry ? fetchNpmLatestVersion({ timeoutMs }) : Promise.resolve(undefined),
   ]);
   const isGit = gitRoot && path.resolve(gitRoot) === root;
 

@@ -21,7 +21,7 @@
   var reads = window.ArcLiveReads;
   var MINUTE = timeline.MINUTE;
   var REREAD_DELAY_MS = 400;
-  /** The clock's step: the lanes glide, ages and "last entry" move on. */
+  /** The clock's step: the lanes glide, and every time the page says ("5 min ago", "last entry") moves on. */
   var STEP_MS = 15000;
 
   var byId = function (id) {
@@ -94,7 +94,8 @@
     pages,
     { single: opened.get("single") === "1" },
   );
-  document.querySelector(".c-top").after(tabs.el);
+  // The tabs come first; the arc's name, live line and chooser follow them on the same row (pulse.css, `.c-head`).
+  document.querySelector(".c-top").before(tabs.el);
   byId("panel-now").after.apply(byId("panel-now"), tabs.panels);
   var jump = dom.h("button", { type: "button", class: "jump", hidden: true }, dom.icon("arrow", 14), "Needs you", dom.h("span", { class: "count tnum" }));
   document.body.appendChild(jump);
@@ -149,11 +150,17 @@
     byId("notice").textContent = message || "";
   }
 
+  /** The status pill. It is a live region, so it is written again only when what it says has changed. */
   function liveText(now) {
     var words = STATUS_WORDS[status] || "";
-    var newest = last && last.entries[0];
+    var newest = status === "connected" && last ? last.entries[0] : null;
     byId("live").dataset.status = status;
-    byId("live-text").textContent = status === "connected" && newest ? words + " · last entry " + dom.ago(newest.at, now) : words;
+    var text = byId("live-text");
+    var said = newest ? words + " · last entry " + dom.when(newest.at, now) + "\n" + newest.at : words;
+    if (text._said === said) return;
+    text._said = said;
+    text.textContent = words;
+    if (newest) text.append(" · last entry ", dom.time(newest.at, now));
   }
 
   /** Chats drawn under Running now. */
@@ -183,9 +190,9 @@
     var picture = timeline.timelineOf({ tree: tree, waitingItems: items, entries: read.entries, from: now - (timeline.WINDOW_MIN + 5) * MINUTE, now: now });
     lanes.update({ lanes: model.lanesOf(tree, items), marks: picture.marks, threads: picture.threads, fresh: fresh, now: now });
     var inFlight = model.runningOf(tree, read.entries);
-    running.update(inFlight, RUNNING_LENGTH);
+    running.update(inFlight, RUNNING_LENGTH, now);
     holds.update(model.holdsOf(tree, items), now);
-    done.update(model.doneOf(tree, read.entries, DONE_LENGTH));
+    done.update(model.doneOf(tree, read.entries, DONE_LENGTH), now);
     Object.keys(pages).forEach(function (id) {
       pages[id].update(read, now);
     });
@@ -316,6 +323,7 @@
     expireNeeds(now);
     lanes.step(now, false);
     needs.ages(now);
+    dom.retime(document, now);
     liveText(now);
   }
 
@@ -334,7 +342,9 @@
   });
   window.addEventListener("scroll", checkJump, { passive: true });
   document.addEventListener("visibilitychange", function () {
-    if (!document.hidden) lanes.step(Date.now(), true);
+    if (document.hidden) return;
+    lanes.step(Date.now(), true);
+    dom.retime(document, Date.now());
   });
   window.setInterval(tick, STEP_MS);
   if (window.ResizeObserver) {

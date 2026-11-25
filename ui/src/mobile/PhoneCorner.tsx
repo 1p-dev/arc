@@ -1,4 +1,5 @@
 import OperatorInbox from "@/components/OperatorInbox";
+import { setCornerPageSlot } from "@/components/shell/corner-page-slot";
 import { usePhoneBellStatus } from "./usePhoneBellStatus";
 
 /**
@@ -11,7 +12,9 @@ import { usePhoneBellStatus } from "./usePhoneBellStatus";
 export function PhoneCorner({ activeJobs, scheduledTasks }: { activeJobs: number; scheduledTasks: number }) {
   const { status, overlays } = usePhoneBellStatus({ activeJobs, scheduledTasks });
   return (
-    <div data-shell-corner-root data-shell-corner-mode="bell" className="pointer-events-auto flex items-center">
+    <div data-shell-corner-root data-shell-corner-mode="bell" className="pointer-events-auto flex items-center gap-2">
+      {/* The page's own control, if it has one (corner-page-slot.ts): an app page's menu. */}
+      <div ref={setCornerPageSlot} data-shell-corner-page-slot className="contents" />
       <OperatorInbox status={status} />
       {overlays}
     </div>

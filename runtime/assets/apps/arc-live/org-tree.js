@@ -3,9 +3,10 @@
  * box, from one read of the arc. The arc's own chat is the top row, alone; under it are the chats in no division, then
  * each division with its chats (its lead first) and the divisions under it, nested as the lanes are (`lanesOf`). Every
  * chat is named as the rest of the app names it (`nameOf`) and every division by its name, so no box shows an id
- * (Frank, 25 Nov 2026). A division shows at most 24 chats, the running ones first and then the latest, and the rest
- * fold into one counted box that opens in place (`foldChats`; Frank, 25 Nov 2026: recent chats only, 24 at most, the
- * rest in a group that shows its number). Pure but for the clock words: `now` is an argument.
+ * (Frank, 25 Nov 2026). A division shows at most 24 chats, its lead first, then the running, the waiting, the idle and
+ * the ended (`ArcLiveModel.orderChats`, the order the Chats tab takes), and the rest fold into one counted box that
+ * opens in place (`foldChats`; Frank, 25 Nov 2026: recent chats only, 24 at most, the rest in a group that shows its
+ * number). Pure but for the clock words: `now` is an argument.
  */
 (function () {
   "use strict";
@@ -27,33 +28,20 @@
     return role ? role.charAt(0).toUpperCase() + role.slice(1) : "";
   }
 
-  /** When a chat last spoke or wrote, whichever is later, as the Latest list counts it. */
-  function activeAt(session) {
-    return Math.max(Date.parse(session.lastActiveAt || "") || 0, (session.latestEntry && session.latestEntry.at) || 0);
-  }
-
   function isRunning(session) {
     return session.state === "running" && !session.halted;
   }
 
   /**
-   * A group's chats in the order its boxes take: the lead first whatever its activity, then the running ones, then the
-   * rest, each by latest activity newest first, and the tree's order between equals. Folded (`open` false), it shows
-   * the first `max` (24 unless given) and hides the rest; open, it shows them all. `chats` is every one in that order,
-   * `opened` says the group is one that folds and is open now.
+   * A group's chats in the order its boxes take: the lead first whatever it is doing, then the running, the waiting,
+   * the idle, the finished, the stopped and the failed (`waitingKeys`, `ArcLiveModel.waitingKeysOf`, names the chats
+   * something waits on), each by latest activity newest first, and the tree's order between equals. Folded (`open`
+   * false), it shows the first `max` (24 unless given) and hides the rest; open, it shows them all. `chats` is every
+   * one in that order, `opened` says the group is one that folds and is open now.
    */
-  function foldChats(sessions, open, max, leadKey) {
+  function foldChats(sessions, open, max, leadKey, waitingKeys, starts) {
     var limit = typeof max === "number" && max > 0 ? max : MAX_PER_DIVISION;
-    var chats = (sessions || [])
-      .map(function (s, i) {
-        return { s: s, i: i, lead: leadKey && s.key === leadKey ? 0 : 1, run: isRunning(s) ? 0 : 1, at: activeAt(s) };
-      })
-      .sort(function (a, b) {
-        return a.lead - b.lead || a.run - b.run || b.at - a.at || a.i - b.i;
-      })
-      .map(function (x) {
-        return x.s;
-      });
+    var chats = model.orderChats(sessions, waitingKeys, leadKey, starts);
     var folds = chats.length > limit;
     var cut = folds && !open;
     return { chats: chats, shown: cut ? chats.slice(0, limit) : chats, hidden: cut ? chats.slice(limit) : [], opened: folds && !!open };
@@ -97,6 +85,9 @@
     var order = [];
     var root = index.sessions.get(tree.rootKey) || sessions[0];
     if (!root) return { nodes: [], info: info, order: order, rootKey: null };
+    var waitingKeys = model.waitingKeysOf(read);
+    // A harness chat whose work finished is not ordered as running (`ArcLiveModel.isAtWork`).
+    var starts = model.runStartsOf(read && read.entries);
     var written = new Map();
     ((read && read.entries) || []).forEach(function (e) {
       if (!written.has(e.id)) written.set(e.id, e);
@@ -129,7 +120,7 @@
       var name = nameOf(s);
       var latest = latestOf(s);
       var spoke = Date.parse(s.lastActiveAt || "");
-      var sublabel = [roleWord(s.role), isNaN(spoke) ? "" : dom.ago(spoke, now)].filter(Boolean).join(" · ");
+      var sublabel = [roleWord(s.role), dom.when(spoke, now)].filter(Boolean).join(" · ");
       var line = s.statusLine || (latest ? model.titleOf(latest) : "");
       var warning = !!(s.halted || (latest && (latest.status === "failed" || latest.status === "blocked")));
       var agentId = agentOf(s);
@@ -163,7 +154,7 @@
 
     /** A group's chats in their order (`foldChats`), folded unless the person opened it. */
     function foldOf(group, list, leadKey) {
-      return foldChats(list, !!(open && open.has(group)), MAX_PER_DIVISION, leadKey);
+      return foldChats(list, !!(open && open.has(group)), MAX_PER_DIVISION, leadKey, waitingKeys, starts);
     }
 
     /**

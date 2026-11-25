@@ -345,6 +345,7 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
           ...operatorCardTimeZone(row),
           ...operatorCardLanguage(row),
           ...operatorCardTeamChatDisplay(row),
+          ...(row.gravatar === 1 ? { gravatar: true as const } : {}),
         }
       : {}),
     metadata: parsedMeta && !Array.isArray(parsedMeta) ? parsedMeta : null,
@@ -679,6 +680,8 @@ export interface UpdateContactInput {
    * default. The operator card only.
    */
   teamChatDisplay?: string | null;
+  /** Whether the app may fetch the operator's Gravatar; false or null turns it off. The operator card only. */
+  gravatar?: boolean | null;
 }
 
 /** The card's own columns an update writes; a column left out is not touched. */
@@ -687,6 +690,7 @@ type OperatorCardFieldWrite = {
   timezone?: string | null;
   language?: string | null;
   teamChatDisplay?: string | null;
+  gravatar?: 1 | null;
 };
 
 /**
@@ -699,6 +703,7 @@ function resolveOperatorCardFieldWrite(current: Contact, patch: UpdateContactInp
     patch.timezone !== undefined ||
     patch.language !== undefined ||
     patch.teamChatDisplay !== undefined ||
+    patch.gravatar !== undefined ||
     patch.agentNotesRevision !== undefined;
   if (!touches) {
     return {};
@@ -706,7 +711,7 @@ function resolveOperatorCardFieldWrite(current: Contact, patch: UpdateContactInp
   if (!current.operatorCard) {
     throw new OperatorCardFieldRefusal(
       "invalid_params",
-      "Notes for agents, a time zone, a language and the team message display belong to the operator's own card only; this contact is not it.",
+      "Notes for agents, a time zone, a language, the team message display and the Gravatar switch belong to the operator's own card only; this contact is not it.",
     );
   }
   const write: OperatorCardFieldWrite = {};
@@ -748,6 +753,9 @@ function resolveOperatorCardFieldWrite(current: Contact, patch: UpdateContactInp
       }
       write.teamChatDisplay = check.mode;
     }
+  }
+  if (patch.gravatar !== undefined) {
+    write.gravatar = patch.gravatar === true ? 1 : null;
   }
   if (patch.agentNotes !== undefined) {
     const notes = readAgentNotes(patch.agentNotes);
@@ -810,6 +818,7 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
     ...(cardWrite.timezone !== undefined ? [["timezone", cardWrite.timezone] as const] : []),
     ...(cardWrite.language !== undefined ? [["language", cardWrite.language] as const] : []),
     ...(cardWrite.teamChatDisplay !== undefined ? [["teamChatDisplay", cardWrite.teamChatDisplay] as const] : []),
+    ...(cardWrite.gravatar !== undefined ? [["gravatar", cardWrite.gravatar] as const] : []),
     ...(emojiWrite !== undefined ? [["emoji", emojiWrite] as const] : []),
   ];
   getDb()

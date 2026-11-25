@@ -104,7 +104,8 @@ describe("the app page", () => {
     gw.answers["apps.get"] = manifest(["panel"]);
     openAt("/apps/arc/arc-live");
     expect(await screen.findByRole("alert")).toHaveTextContent("not made to open as a page");
-    expect(gw.request.mock.calls.map((call) => call[0])).toEqual(["apps.get"]);
+    // Live arc opened bare looks for its arc first (`useNewestArcChat`); the journal here has none.
+    expect(gw.request.mock.calls.map((call) => call[0])).toEqual(["journal.query", "apps.get"]);
   });
 
   it("says the runtime's own sentence when it will not mint, and frames nothing", async () => {
@@ -120,6 +121,64 @@ describe("the app page", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
     expect(document.querySelector("iframe")).toBeNull();
     expect(sockets.opened).toEqual([]);
+  });
+});
+
+describe("Live arc opened bare, from the menu", () => {
+  const ARC_ROOT = "agent:arc-lead:main";
+
+  /** The gateway's answers, with `session_index.get` answering each chat's own project. */
+  function answering(journal: unknown, projects: Record<string, string>) {
+    gw.request.mockImplementation(async (method: string, params?: { sessionKey?: string }) => {
+      if (method === "journal.query") return journal instanceof Error ? Promise.reject(journal) : res(journal);
+      if (method === "session_index.get") {
+        const projectId = params?.sessionKey ? projects[params.sessionKey] : undefined;
+        return res(projectId ? { session: { sessionKey: params?.sessionKey, projectId } } : {});
+      }
+      return gw.answers[method] ?? res({ ok: true });
+    });
+  }
+
+  it("opens as if from the chat of the arc that wrote last, in that arc's project, not the selected one", async () => {
+    answering({ entries: [{ arc: ARC_ROOT, rootKey: ARC_ROOT, sessionKey: "agent:arc-coder:acp:1" }] }, { [ARC_ROOT]: "proj-b" });
+    openAt("/apps/arc/arc-live");
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?chat=agent%3Aarc-lead%3Amain`);
+    expect(gw.request.mock.calls).toEqual([
+      // Read on the page's own connection, which reads every project: the app's own read is held to one.
+      ["journal.query", { limit: 1, runtime: true }],
+      ["session_index.get", { sessionKey: ARC_ROOT }],
+      ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
+      ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-b" }],
+    ]);
+  });
+
+  it("takes the root of the entry's tree when the entry names no arc", async () => {
+    answering({ entries: [{ arc: null, rootKey: ARC_ROOT }] }, { [ARC_ROOT]: "proj-b" });
+    openAt("/apps/arc/arc-live");
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?chat=agent%3Aarc-lead%3Amain`);
+  });
+
+  it.each([
+    ["an empty journal", { entries: [] }],
+    ["a journal it may not read", new Error("refused")],
+  ])("opens as before, in the selected project with no chat, for %s", async (_label, journal) => {
+    answering(journal, {});
+    openAt("/apps/arc/arc-live");
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/`);
+    expect(gw.request.mock.calls).toEqual([
+      ["journal.query", { limit: 1, runtime: true }],
+      ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
+      ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }],
+    ]);
+  });
+
+  it("reads no journal when the page names its chat", async () => {
+    openAt("/apps/arc/arc-live?chat=agent:main:main");
+    await screen.findByTitle("Live arc");
+    expect(gw.request.mock.calls.map((call) => call[0])).not.toContain("journal.query");
   });
 });
 

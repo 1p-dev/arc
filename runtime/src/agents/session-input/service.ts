@@ -91,6 +91,13 @@ export type SessionInputPreHaltGuard = {
   shouldDrop: (item: QueuedSessionInput) => boolean;
   /** Called before such a row is dropped, so what a person or a teammate wrote can go to the position's next holder. */
   keep?: (item: QueuedSessionInput) => void | Promise<void>;
+  /**
+   * A teammate's message (`sourceTool` `teammate`) written after the halt by a session that cannot lift it
+   * (A-1125-49): `held` when it is kept on the halted row for the session's resume, `dropped` when it is past the
+   * row's cap, `run` when it runs as before. A held or dropped row starts no turn. Other inter-session sources (a job's
+   * task, a worker's announcement, a harness's own) and the runtime's callbacks and timers still run, as before.
+   */
+  holdAfterHalt?: (item: QueuedSessionInput) => Promise<"held" | "dropped" | "run">;
 };
 
 export type SessionInputDeliveryDeps = {
@@ -516,6 +523,17 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
   const maxAttempts = Math.max(1, deps.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
   const retryDelayMs = deps.retryDelayMs ?? defaultRetryDelayMs;
+  /**
+   * One line per step of a delivery, at info, naming the delivery and the worker (A-1125-51, 25 Nov 2026): one
+   * `manager_respond` row was both dispatched as a turn and armed into it, and with these steps at debug the log could
+   * not say which worker made the second attempt. Lower them again once that race is proved and fixed.
+   */
+  const trace = (step: string, item: QueuedSessionInput, worker: "fifo" | "interrupt", detail = ""): void => {
+    const tail = detail ? ` ${detail}` : "";
+    deps.logger.info?.(
+      `evt=session-input-${step} deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} worker=${worker}${tail}`,
+    );
+  };
   const receiptRetentionMs = Math.max(24 * 60 * 60_000, deps.receiptRetentionMs ?? DEFAULT_RECEIPT_RETENTION_MS);
   const deadLetterTimeoutMs = Math.max(100, deps.deadLetterTimeoutMs ?? DEFAULT_DEAD_LETTER_TIMEOUT_MS);
   const isGatewayDraining = deps.isGatewayDraining ?? (() => false);
@@ -721,6 +739,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (recordedAttempts === null) {
       return;
     }
+    if (!terminal) {
+      deps.logger.info?.(
+        `evt=session-input-retry deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} attempts=${recordedAttempts} ` +
+          `retryInMs=${Math.max(1, retryDelayMs(nextAttempts))} error=${JSON.stringify(failure.slice(0, 200))}`,
+      );
+    }
     if (terminal) {
       deps.logger.warn(
         `session input dropped after ${recordedAttempts} attempts: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} error=${failure}`,
@@ -805,8 +829,43 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     return true;
   };
 
+  /**
+   * A teammate's message to a halted session, written after the halt by a session that cannot lift it, is not run: it
+   * is kept on the halted row for its resume (`pre-halt.ts`, `resumed-inputs.ts`), or past the row's cap dropped with a
+   * receipt. Its sender was told which when it sent (`team-chat/stopped-target.ts`). A hold that fails is retried.
+   */
+  const heldAfterHalt = async (item: QueuedSessionInput): Promise<boolean> => {
+    const hold = deps.preHalt?.holdAfterHalt;
+    if (!hold || item.consumedOnClaim) {
+      return false;
+    }
+    let outcome: "held" | "dropped" | "run";
+    try {
+      outcome = await hold(item);
+    } catch (error) {
+      // Fails closed: a hold that cannot be decided is tried again later, as a failed delivery is, and never wakes the
+      // halted session meanwhile (5d06abdb's review of #319).
+      deps.logger.warn(
+        `session input halt hold failed, retrying later: deliveryId=${item.deliveryId} ${errorText(error)}`,
+      );
+      await fail(item, error);
+      return true;
+    }
+    if (outcome === "run") {
+      return false;
+    }
+    finish(item, outcome === "held" ? "processed" : "dropped");
+    deps.logger.info?.(
+      `evt=session-input-${outcome}-while-halted deliveryId=${item.deliveryId} sessionKey=${item.sessionKey}`,
+    );
+    return true;
+  };
+
   const processOne = async (item: QueuedSessionInput): Promise<void> => {
     if (await discardedBeforeHalt(item)) {
+      return;
+    }
+    if (await heldAfterHalt(item)) {
       return;
     }
     if (!validateStoredPayload(item.payload)) {
@@ -889,6 +948,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                   // the turn it would have started had the handler refused.
                   onExpired: () => settle("not-active"),
                 });
+                trace("steer", item, "fifo", `accepted=${accepted} armed=${armed}`);
                 if (accepted) {
                   // An armed steer has dispatched nothing yet, so it must stay
                   // cancellable; its capacity slot is still freed, because it
@@ -940,6 +1000,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         return;
       }
 
+      trace("dispatch", item, "fifo");
       try {
         await deps.runTurn(item, controller.signal, () => {
           dispatchedDeliveries.add(item.deliveryId);
@@ -985,9 +1046,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       owner,
       now: now(),
     });
-    if (!released) {
-      deps.logger.debug?.(`session input interrupt release lost its lease: deliveryId=${item.deliveryId}`);
-    }
+    trace("release", item, "interrupt", `released=${released}`);
   };
 
   /**
@@ -1011,6 +1070,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (!item) {
       return;
     }
+    trace("claim", item, "interrupt", `attempts=${item.attempts}`);
     // A stop is cutting this session's turn: the halt sweeps what waits. The
     // row goes back, held rather than steered into a turn that is going.
     if (isHeldByHalt(item)) {
@@ -1018,6 +1078,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return;
     }
     if (await discardedBeforeHalt(item)) {
+      return;
+    }
+    if (await heldAfterHalt(item)) {
       return;
     }
     if (
@@ -1091,6 +1154,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             // refused, so the retry budget and the FIFO fallback run as before.
             onExpired: () => settle("not-active"),
           });
+          trace("steer", item, "interrupt", `accepted=${accepted} armed=${armed}`);
           if (accepted) {
             // An armed steer has dispatched nothing yet, so it stays
             // cancellable, exactly as on the FIFO path.
@@ -1329,6 +1393,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         queueStarted(SESSION_INPUT_QUEUE_SERIES, claimedAt - item.createdAt);
         inFlightSessions.add(item.sessionKey);
         capacityHeld.add(item.deliveryId);
+        trace("claim", item, "fifo", `attempts=${item.attempts}`);
         // A fresh claim means we are no longer idle-blocked; let the next block
         // log immediately rather than waiting out the interval.
         lastWaitLogAt = 0;

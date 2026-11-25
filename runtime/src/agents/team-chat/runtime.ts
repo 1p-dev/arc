@@ -638,7 +638,10 @@ export function createAgentChatRuntime(
     // (A-1125-42), rather than reading "accepted" as on its way.
     const stopped =
       action === "send" && exchange.incoming.toSessionKey
-        ? readStoppedTarget(exchange.incoming.toSessionKey, exchange.outgoing.fromSessionKey)
+        ? readStoppedTarget(exchange.incoming.toSessionKey, exchange.outgoing.fromSessionKey, {
+            messageChars: message.length,
+            replyId: exchange.replyId,
+          })
         : undefined;
     return publicResult(
       {
@@ -681,12 +684,15 @@ export const __testing = {
 function readStoppedTarget(
   toSessionKey: string,
   fromSessionKey: string | undefined,
+  message: { messageChars: number; replyId: string | undefined },
 ): ReturnType<typeof stoppedTargetFields> {
   try {
     return stoppedTargetFields({
       entry: loadSessionEntry(toSessionKey).entry,
       fromSessionKey,
       senderHalted: fromSessionKey ? isSessionHalted(fromSessionKey) : false,
+      messageChars: message.messageChars,
+      ...(message.replyId ? { replyId: message.replyId } : {}),
     });
   } catch {
     return undefined;

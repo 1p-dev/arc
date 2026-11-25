@@ -253,13 +253,19 @@ REGISTRATION_BY_NAME = re.compile(
 COMPUTED_KEY = re.compile(r"\[\s*([A-Za-z_][\w]*(?:\.[A-Za-z_]\w*)?)\s*\]\s*:")
 
 
+# Files keyed by method names that register nothing: the method registry's project-scope declarations. They match the
+# dotted-key pattern and sit under `gateway/`, which `preferred` walks first, so they would take the source column from
+# the module that registers the handler.
+NOT_REGISTRARS = {"method-project-scope-declarations.ts"}
+
+
 def source_files(root: str):
     base = os.path.join(root, "runtime", "src")
     for directory, _dirs, files in os.walk(base):
         if "node_modules" in directory:
             continue
         for name in sorted(files):
-            if name.endswith(".ts") and ".test." not in name:
+            if name.endswith(".ts") and ".test." not in name and name not in NOT_REGISTRARS:
                 yield os.path.join(directory, name), os.path.relpath(os.path.join(directory, name), base)
 
 

@@ -38,8 +38,27 @@ export type HarnessPoolYes = { at: number; via: "page" | "card"; phrase: Billing
 
 export type HarnessPoolEntry = { profileId: string; yes?: HarnessPoolYes };
 
-/** A harness's list as stored: the accounts in try order, and the family's plan accounts someone took out. */
-export type HarnessPoolRecord = { accounts: HarnessPoolEntry[]; out?: string[] };
+/**
+ * An operator's choice that overrides a harness setting's default (`reporting.ts`): stored only once chosen, so a
+ * harness nobody set keeps following its default.
+ */
+export type HarnessSettingChoice = "on" | "off";
+
+/**
+ * A harness's list as stored: the accounts in try order, the family's plan accounts someone took out, and the
+ * operator's choices for its reporting to its maker and its maker's connectors (A-1125-41), kept with the list as the
+ * harness's own settings.
+ */
+export type HarnessPoolRecord = {
+  accounts: HarnessPoolEntry[];
+  out?: string[];
+  reporting?: HarnessSettingChoice;
+  connectors?: HarnessSettingChoice;
+};
+
+function readChoice(raw: unknown): HarnessSettingChoice | undefined {
+  return raw === "on" || raw === "off" ? raw : undefined;
+}
 
 export type HarnessListedAccount = {
   profileId: string;
@@ -94,7 +113,14 @@ export function parseHarnessPoolRecord(raw: unknown): HarnessPoolRecord | undefi
   const out = Array.isArray(value.out)
     ? [...new Set(value.out.filter((id): id is string => typeof id === "string" && id.length > 0))]
     : [];
-  return { accounts, ...(out.length > 0 ? { out } : {}) };
+  const reporting = readChoice(value.reporting);
+  const connectors = readChoice(value.connectors);
+  return {
+    accounts,
+    ...(out.length > 0 ? { out } : {}),
+    ...(reporting ? { reporting } : {}),
+    ...(connectors ? { connectors } : {}),
+  };
 }
 
 /** A provider's accounts in the operator's order for it (stored, else configured), then the rest as stored. */

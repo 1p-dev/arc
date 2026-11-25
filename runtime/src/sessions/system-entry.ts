@@ -97,6 +97,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "context-notice",
   "abort", // run interrupted
   "gateway-restart", // runtime went down / came back
+  "gateway-restart-released", // the session's lead or the operator's chat released it from the restart-loop pause
   "mode-change", // a conversation mode was enabled or disabled
   // What the caller asked for on a Fast voice call, passed on by the voice
   // model with its `ask_agent` tool (`voice/fast-voice-tools.ts`): the turn it
@@ -685,6 +686,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "harness-model": "omit",
   abort: "omit",
   "gateway-restart": "omit",
+  "gateway-restart-released": "omit",
   compaction: "omit",
   "compaction-warning": "omit",
   "context-notice": "omit",

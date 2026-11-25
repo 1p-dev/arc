@@ -414,7 +414,32 @@ describe("a turn the installation took away", () => {
 
     expect(screen.getByText(/stopped resuming it automatically/)).toBeInTheDocument();
     expect(screen.getByText(/Send a message to continue/)).toBeInTheDocument();
+    // A-1125-32: the session's lead can release it too, so the person need not type in its chat.
+    expect(screen.getByText(/or its lead can release it/)).toBeInTheDocument();
     expect(screen.queryByText(/the agent is aware/)).not.toBeInTheDocument();
+  });
+
+  // A-1125-32: a session that looped again after a release is the operator's alone to release, so the card must not
+  // offer a lead's release that the runtime would refuse.
+  it("does not offer a lead's release when the session looped again after one", () => {
+    interruption({ restartCount: 4, recoveryStopped: true, loopedAfterRelease: true });
+
+    expect(screen.getByText(/stopped resuming it automatically/)).toBeInTheDocument();
+    expect(screen.getByText(/Send a message to continue\./)).toBeInTheDocument();
+    expect(screen.queryByText(/lead can release it/)).not.toBeInTheDocument();
+  });
+
+  // A-1125-32: a session above it lifted the pause, so the person sees why the session carries on.
+  it("says a session above released it from the restart-loop pause", () => {
+    render(
+      <SystemNoticeCard
+        system={{ type: "gateway-restart-released", severity: "info", data: { releasedBy: "agent:main:main" } }}
+        text="Model-facing text that must not show."
+      />,
+    );
+
+    expect(screen.getByText(/released it from the restart-loop pause, so it is resuming/)).toBeInTheDocument();
+    expect(screen.queryByText(/Model-facing text/)).not.toBeInTheDocument();
   });
 
   // #813: the installation came back more than a day later, so recovery

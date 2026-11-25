@@ -134,5 +134,30 @@ export const CLAUDE_HARNESS = {
    * flags say (Claude Code 2.1.328: `MCP_PROTOCOL_NEGOTIATION` is `legacy` or `auto`).
    */
   spawnEnv: { MCP_PROTOCOL_NEGOTIATION: "auto" },
+  reporting: {
+    maker: "Anthropic",
+    // Claude Code's operational telemetry (usage metrics to Anthropic and Datadog, error reports, `/feedback` uploads,
+    // the session survey): each documented switch, and the umbrella one (code.claude.com/docs/en/data-usage and
+    // /env-vars, read 25 Nov 2026). "Metrics never include your code, prompts, or file paths."
+    off: {
+      env: {
+        DISABLE_TELEMETRY: "1",
+        DISABLE_ERROR_REPORTING: "1",
+        DISABLE_FEEDBACK_COMMAND: "1",
+        CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: "1",
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        DO_NOT_TRACK: "1",
+      },
+    },
+    alsoStops:
+      "Also stops its auto-update and release notes, the /feedback, /bug and /share commands, the session survey, and its feature flags (Remote Control, /restart, /import).",
+    note: "Its error reports go out only on a direct Pro, Max or Ultra sign-in.",
+    sources: ["https://code.claude.com/docs/en/data-usage", "https://code.claude.com/docs/en/env-vars"],
+  },
+  connectors: {
+    service: "claude.ai",
+    off: { env: { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } },
+    source: "https://code.claude.com/docs/en/env-vars",
+  },
   unverified: ["reach.folder", "reach.network", "acp.notices"],
 } as const satisfies HarnessDefinition;

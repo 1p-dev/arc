@@ -230,6 +230,23 @@ afterEach(async () => {
 });
 
 describe("a harness agent's session on its paired computer", () => {
+  // A-1125-41a (Frank, 25 Nov 2026): off by default for all, a paired computer included, read from the harness's
+  // stored settings (none stored here).
+  it("sets Claude Code's reporting opt-outs and stops its claude.ai connectors there by default", async () => {
+    const handle = await onComputer("agent:robin:acp:quiet");
+    await turn(handle, "hello");
+    const opened = logged("session/new")[0];
+    const env = (opened.params._meta as { claudeCode: { options: { env: Record<string, string> } } }).claudeCode.options
+      .env;
+    expect(env).toMatchObject({
+      DISABLE_TELEMETRY: "1",
+      DISABLE_ERROR_REPORTING: "1",
+      DO_NOT_TRACK: "1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+    });
+  });
+
   it("runs in the agent's folder there, in Claude Code's sandbox, reading only the project's settings", async () => {
     const handle = await onComputer("agent:robin:acp:a");
     expect(handle.cwd).toBeUndefined();

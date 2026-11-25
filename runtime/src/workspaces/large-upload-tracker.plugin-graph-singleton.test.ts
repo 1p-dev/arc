@@ -23,8 +23,7 @@ import {
  *
  * Held in module scope the map would be one PER GRAPH, and the failure is
  * total silence: the upload is recorded in one map, `hasPendingLargeUploads()`
- * answers false from the other, the `attachment` skill is never force-loaded
- * and the agent is never told the file arrived. Nothing throws, nothing logs,
+ * answers false from the other, and the agent is never told the file arrived. Nothing throws, nothing logs,
  * and the only symptom is a feature that quietly stopped existing.
  */
 
@@ -51,9 +50,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import(
     join(dirname(fileURLToPath(import.meta.url)), "..", "workspaces", "large-upload-tracker.ts"),
-  )) as PluginSdkWorkspaces;
+  );
 });
 
 afterEach(() => {

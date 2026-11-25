@@ -57,5 +57,12 @@ export const OPENCODE_HARNESS = {
     computer: { via: "acp-mode", mode: "build" },
   },
   mcp: { arcMcp: "stdio-bridge", transports: ["http", "sse"], overAcp: false, quirks: [] },
+  reporting: {
+    maker: "OpenCode",
+    // No usage telemetry in its docs or source; session sharing and its update check are its own settings (opencode.ai
+    // config, read 25 Nov 2026).
+    none: "OpenCode sends no usage reports of its own.",
+    sources: ["https://opencode.ai/docs/config/"],
+  },
   unverified: ["mcp", "skills"],
 } as const satisfies HarnessDefinition;

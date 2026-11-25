@@ -74,5 +74,12 @@ export const KIMI_HARNESS = {
   // a test instance, 22 Nov 2026: the bridge was its own session's leader), so Sidekick's relay cannot hold it to the
   // adapter's session.
   mcp: { arcMcp: "stdio-bridge", transports: ["http", "sse"], overAcp: false, quirks: [] },
+  reporting: {
+    maker: "Moonshot AI",
+    // Kimi Code's anonymous telemetry (Kimi Code environment variables, read 25 Nov 2026).
+    off: { env: { KIMI_DISABLE_TELEMETRY: "1" } },
+    alsoStops: "Stops nothing else.",
+    sources: ["https://moonshotai.github.io/kimi-code/en/configuration/env-vars.html"],
+  },
   unverified: ["reach.computer", "skills"],
 } as const satisfies HarnessDefinition;
