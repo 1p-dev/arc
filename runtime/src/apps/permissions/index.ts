@@ -40,7 +40,8 @@
  * - `ui-cards/index.ts`: `isOperatorChatConnection` is false (a card's answer, its saved values, a Vault ticket).
  * - `gateway/player-one-registrations/flowRuntimeGateway.ts`: `isAppClient`, so a flow run an app starts carries the
  *   maker origin `api` whatever build it names (T-inside-rule, item 11).
- * - `voice/call-starter-origin.ts`: `isAppClient`, so a Fast voice call an app starts is `api` (T-inside-rule, item 23).
+ * - `voice/call-starter-origin.ts`: `appSenderFields(...).ownerConnection`, so a Fast voice call an app the operator
+ *   opened is the operator's, and any other app's is `api` (T-inside-rule, item 23; A-1125-15).
  *
  * The readers of the fields `appSenderFields` builds:
  *
