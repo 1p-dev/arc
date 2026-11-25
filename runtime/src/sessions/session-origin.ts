@@ -1,6 +1,7 @@
 import { loadConfig } from "../config/config.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import { resolveSessionEntryByKey } from "../config/sessions/store.js";
+import { type InputProvenance, isReceivedSessionMessage } from "./input-provenance.js";
 import { isMessageOrigin, type MessageOrigin } from "./message-origin.js";
 import {
   isAcpSessionKey,
@@ -268,8 +269,11 @@ export function lastTurnScheduledJobsOfSessionRow(entry: Record<string, unknown>
     return {};
   }
   // The turn's own field, under either name an older build stored it by (`storedTurnScheduledJobs`).
+  // Never the jobs of a message another session sent it: those judged that turn only (A-1125-28).
+  const provenance = stored.turn?.inputProvenance;
+  const received = isReceivedSessionMessage(provenance as InputProvenance | undefined);
   return mergeScheduledJobsCarriers(
-    normalizeScheduledJobsCarrier(stored.turn?.inputProvenance),
+    received ? {} : normalizeScheduledJobsCarrier(provenance),
     normalizeScheduledJobsCarrier({
       scheduledJobs: storedTurnScheduledJobs(stored.turn),
       scheduledJobMakers: stored.turn?.scheduledJobMakers,

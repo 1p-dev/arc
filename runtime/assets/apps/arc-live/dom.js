@@ -220,7 +220,8 @@
    * field being typed in, a button about to be pressed), what arrives is held, and a pill says how many new rows wait.
    * It is drawn when they leave (after `HOLD_AFTER_MS`), or at once from the pill (Frank, 23 Nov 2026: the screen never
    * moves under someone typing or tapping). `draw(items)` is the list's own drawing (a `keyedList`); `key(item)` names a
-   * row, so the pill counts only rows not already shown. Returns `update(items)`, and `pill`, to place above the list.
+   * row, so the pill counts only rows not already shown. Returns `update(items, now)`, and `pill`, to place above the
+   * list; `now` draws at once whatever the pointer or focus, for a change the person asked for (a group they opened).
    */
   function held(box, draw, key) {
     var shown = new Set();
@@ -262,8 +263,8 @@
         return key(item) !== k;
       });
     }
-    function update(items) {
-      if (!busy()) {
+    function update(items, now) {
+      if (now || !busy()) {
         pending = items;
         return apply();
       }
