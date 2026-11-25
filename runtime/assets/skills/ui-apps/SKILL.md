@@ -88,6 +88,7 @@ The tool always works on the chat's own project; it takes no project argument.
 - At most 30 files and 1 MB in all. No `.env`, `.git` or other secret-bearing files.
 - `add` refuses a name already taken: pick another, or `remove` the old one first.
 - After `add`, call `get` and read `problems` if it does not read.
+- **The org chart is ready made.** Load Arc's own, the one the web UI draws, instead of writing a map: `<link rel="stylesheet" href="__ui/org-chart.css">` and `<script src="__ui/org-chart.js" defer></script>` (the runtime serves both, in any folder, as it serves the SDK), then `PlayerOneUI.orgChart(element, { nodes, focusId, onOpenNode })`. `element` needs a height. A node is `{ id, label, sublabel?, detail?, warning?, face?, children? }`; `face` is an image address, and the name's first letter shows if the picture will not load. It returns `{ update(nodes), focus(id), fit(), destroy() }`: `focus` brings a node into view each time it is called (false for an id it does not hold), and `fit`, or the option `fit: true` on open, fits the whole chart in the box. It drags, zooms at the wheel and the pinch, has + − and fit, and a Full page button; a press on a node is the click (`onOpenNode`), with a hover tone and a keyboard ring; it holds a new tree while the pointer is on it or a node has focus. It needs the accent, popover, sidebar and radius tokens beside the usual ones (`arc-live/tokens.css` has them) and brings React with it (about 85 KB gzipped).
 
 ## The tool's actions
 

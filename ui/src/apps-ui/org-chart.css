@@ -1,0 +1,74 @@
+/*
+ * The stylesheet of the org chart bundle (`org-chart-entry.tsx`): the Tailwind utilities the chart's components use, and
+ * the part of Tailwind's reset they lean on, scoped to the chart's own root so it never reaches the app's page. The
+ * tokens (`--card`, `--muted`, `--accent` and the rest) come from the app's `tokens.css`; nothing here sets a colour.
+ * The full page is portalled into `body`, outside the chart's root, inside the web UI's modal layer
+ * (`[data-player-one-modal-layer]`, `components/ui/modal-portal-layer.tsx`), so that layer gets the same reset.
+ */
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Every corner is a squircle, as the web UI's `index.css` makes it (dev-skills/ui-tokens: "Every corner is an Apple-style
+ * squircle"), so the radii the chart's classes set draw continuous curvature, never a plain arc. In the components layer,
+ * before the utilities, so a circle that opts out (`[corner-shape:round]`, a face) keeps its round shape: ui-surfaces,
+ * "circles stay circles".
+ */
+@layer components {
+  .pou,
+  .pou *,
+  .pou *::before,
+  .pou *::after,
+  [data-player-one-modal-layer],
+  [data-player-one-modal-layer] *,
+  [data-player-one-modal-layer] *::before,
+  [data-player-one-modal-layer] *::after {
+    corner-shape: squircle;
+  }
+}
+
+.pou,
+.pou *,
+.pou *::before,
+.pou *::after,
+[data-player-one-modal-layer],
+[data-player-one-modal-layer] *,
+[data-player-one-modal-layer] *::before,
+[data-player-one-modal-layer] *::after {
+  box-sizing: border-box;
+  border: 0 solid hsl(var(--border));
+}
+.pou,
+[data-player-one-modal-layer] {
+  font-family: var(--font, inherit);
+  -webkit-text-size-adjust: 100%;
+  line-height: 1.5;
+}
+.pou ul,
+[data-player-one-modal-layer] ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pou button,
+[data-player-one-modal-layer] button {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  text-transform: none;
+  cursor: pointer;
+}
+.pou img,
+[data-player-one-modal-layer] img {
+  display: block;
+  max-width: 100%;
+}
+/* The web UI's keyboard ring (`index.css`, `:focus-visible`) for the chart's own controls inside an app, which has no such
+   base rule: a node, the zoom buttons and Full page show where the keyboard is, in the app's own `--focus-ring`. */
+.pou :focus-visible,
+[data-player-one-modal-layer] :focus-visible {
+  outline: 2px solid hsl(var(--focus-ring));
+  outline-offset: 1px;
+}

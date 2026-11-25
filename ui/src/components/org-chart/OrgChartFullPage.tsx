@@ -32,14 +32,15 @@ const FULL_PAGE = cn(
 /**
  * The chart over the whole page, from **Full page** in the chart card's top right corner: titled with the chart's
  * name, with a close at the top right. The same tree as the panel, at every width (a phone's panel draws indented
- * lines; here there is room for the tree), in the shared `PanViewport` with the panel's pan, wheel, keyboard and
- * touch, opened centred on `focusKey`'s node. Escape or the close shuts it and focus goes back to the button. A node
+ * lines; here there is room for the tree), in the shared `PanViewport` with the panel's pan, wheel (zoom, as the panel's),
+ * keyboard and touch, opened centred on `focusKey`'s node. Escape or the close shuts it and focus goes back to the button. A node
  * pressed here runs the chart's action over the full page, which stays open under it.
  */
 export function OrgChartFullPage({
   title,
   focus,
   focusKey,
+  zoom,
   assistSurface,
   children,
 }: {
@@ -47,6 +48,8 @@ export function OrgChartFullPage({
   /** The node to open centred on, found in the viewport. */
   focus: (viewport: HTMLElement) => Element | null;
   focusKey: string | null;
+  /** The chart zooms here as it does in the panel. */
+  zoom: boolean;
   /** What the page's assistant is told the surface is. */
   assistSurface: string;
   /** The chart's tree. */
@@ -72,6 +75,7 @@ export function OrgChartFullPage({
           focus={focus}
           focusKey={focusKey}
           nativeTouch
+          zoom={zoom}
         >
           {/* Centred down the page as well when it all fits; `safe` keeps the top reachable when it does not. */}
           <div className="flex min-h-full flex-col [justify-content:safe_center]">{children}</div>
