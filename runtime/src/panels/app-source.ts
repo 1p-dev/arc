@@ -25,7 +25,7 @@ function refuse(code: string, message: string): PanelRefusal {
 
 /** A view's query: name=value pairs of plain words, at most 512 characters, as an app reads its own view. */
 const APP_QUERY =
-  /^(?:[a-z][a-zA-Z0-9_-]{0,31}=[^&=\s\u0000-\u001f\u007f]{0,200})(?:&[a-z][a-zA-Z0-9_-]{0,31}=[^&=\s\u0000-\u001f\u007f]{0,200}){0,15}$/;
+  /^(?:[a-z][a-zA-Z0-9_-]{0,31}=[^&=\s\p{Cc}]{0,200})(?:&[a-z][a-zA-Z0-9_-]{0,31}=[^&=\s\p{Cc}]{0,200}){0,15}$/u;
 
 /**
  * The shape: `{ appName, query? }`, an app's name as its manifest allows it, and the view to open at: one of its tabs
