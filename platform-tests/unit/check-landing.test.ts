@@ -64,6 +64,18 @@ describe("check-landing", () => {
     }
   }, 120_000);
 
+  it("leaves out of lint what oxlint itself ignores, and keeps the rest", () => {
+    // An app's own scripts (runtime/assets/) are in oxlint's ignorePatterns: a lint list of only those made oxlint
+    // say "No files found to lint" and fail the landing (A-1123-01, 25 Nov 2026).
+    const lintOf = (out: string): string => out.slice(out.indexOf("lint ("), out.indexOf("runtime whole-tree tests"));
+    expect(lintOf(plan("runtime/assets/apps/arc-live/app.js", "runtime/assets/apps/arc-live/model.js"))).toBe("lint (0):\n");
+    expect(lintOf(plan("runtime/assets/apps/arc-live/app.js", "runtime/src/browser/locate/read.runtime.ts"))).toBe(
+      "lint (1):\n  src/browser/locate/read.runtime.ts\n",
+    );
+    // A pattern is taken from runtime/ only: skills/ is runtime/skills/, and src/agents/skills/ is still linted.
+    expect(lintOf(plan("runtime/src/agents/skills/bundled-dir.ts"))).toBe("lint (1):\n  src/agents/skills/bundled-dir.ts\n");
+  }, 120_000);
+
   it("has nothing to check for prose", () => {
     // AGENTS.md is also the name of a workspace file, which dozens of tests mention.
     expect(plan("AGENTS.md", "engram/inbox/note.md")).toContain("Nothing to check.");
