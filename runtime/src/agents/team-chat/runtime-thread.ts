@@ -798,6 +798,8 @@ export async function startTeamChatExchange(params: {
   idempotencyKey?: string;
   jobId?: string;
   taskId?: string;
+  /** The message's headline, already normalized; absent when none. */
+  headline?: string;
   /** Only read on first contact, which is the call that creates the session. */
   pin?: TeamChatSessionPin;
   /** Only read on first contact, for the same reason as `pin`. */
@@ -847,6 +849,7 @@ export async function startTeamChatExchange(params: {
       direction: "incoming",
       jobId: params.jobId,
       taskId: params.taskId,
+      ...(params.headline ? { headline: params.headline } : {}),
       chain: params.chain,
     };
     const provenance = {

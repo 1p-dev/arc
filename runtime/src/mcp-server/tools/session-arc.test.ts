@@ -177,6 +177,22 @@ describe("a harness session's journal on the MCP", () => {
     const read = await call(SESSION_JOURNAL_TOOL, { action: "read", scope: "tree", text: "Should not land" });
     expect((read.structuredContent as { entries: unknown[] }).entries).toEqual([]);
   });
+  it("writes a headline, which comes back on the entry", async () => {
+    const written = await call(SESSION_JOURNAL_TOOL, {
+      action: "write",
+      kind: "status",
+      scale: "task",
+      urgency: "major",
+      status: "waiting",
+      note: "Ready to merge",
+      headline: "Waits on the operator: merge",
+      taskId: "T-headline",
+    });
+    expect(written.isError, JSON.stringify(written)).toBeFalsy();
+    const read = await call(SESSION_JOURNAL_TOOL, { action: "read", scope: "tree", taskId: "T-headline" });
+    const entries = (read.structuredContent as { entries: Array<Record<string, unknown>> }).entries;
+    expect(entries[0]).toMatchObject({ headline: "Waits on the operator: merge" });
+  });
 });
 
 describe("a harness session's lock on the MCP", () => {
