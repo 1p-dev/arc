@@ -303,12 +303,36 @@ describe("what waits on the operator, on Decisions", () => {
 });
 
 describe("the filed decisions", () => {
-  it("reads them once the tab is shown, with the arc's chat, their kind and the method's most", async () => {
+  // The Arc lead, 25 Nov 2026 17:58: arc-arc files thousands of decisions, and 1000 read and drawn at once hung the page.
+  it("reads them once the tab is shown, with the arc's chat and their kind, the newest fifty", async () => {
     const gw = start();
     await settle();
     expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toHaveLength(0);
     await openTab("decisions");
-    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toEqual([["arc.records.list", { sessionKey: LEAD, kind: "decision", limit: 1000 }]]);
+    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toEqual([["arc.records.list", { sessionKey: LEAD, kind: "decision", limit: 50 }]]);
+  });
+
+  it("shows the newest 24 settled, opens the rest in place 24 at a time, then asks the files for older ones", async () => {
+    const many = Array.from({ length: 50 }, (_, i) => record(`D-${String(i).padStart(8, "a")}`, `Decision ${i + 1}`, "decided", "designer", BRAND, `2026-10-${String(30 - Math.floor(i / 2)).padStart(2, "0")}`));
+    const ok = (payload: unknown) => ({ ok: true, payload });
+    const gw = fakeGateway({ records: ok({ ok: true, items: many, truncated: true }) });
+    start(gw);
+    await settle();
+    await openTab("decisions");
+    const fold = panel().querySelector('.rc-sec[data-section="settled"] .rc-fold') as HTMLButtonElement;
+    const count = () => (panel().querySelector('.rc-sec[data-section="settled"] .rc-n') as HTMLElement).textContent;
+    expect(titlesIn("settled")).toHaveLength(24);
+    expect([fold.hidden, fold.textContent, count()]).toEqual([false, "26 more", "50+"]);
+    fold.click();
+    expect(titlesIn("settled")).toHaveLength(48);
+    expect(fold.textContent).toBe("2 more");
+    fold.click();
+    expect(titlesIn("settled")).toHaveLength(50);
+    // All fifty read are shown and the files hold more: the next press asks for the next fifty.
+    expect(fold.textContent).toBe("Older decisions");
+    fold.click();
+    await settle();
+    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list").map(([, params]) => (params as { limit: number }).limit)).toEqual([50, 100]);
   });
 
   it("lists the settled ones newest first, then those not decided yet, each with who decided, its division and its day", async () => {
@@ -391,6 +415,23 @@ describe("the filed decisions", () => {
 
 // Arc lead, 25 Nov 2026: until the records feed (#191) is live, Decisions shows what the journal says was decided.
 describe("the journal's decisions", () => {
+  // The Arc lead, 25 Nov 2026 17:58: Settled 1018, most of it the journal's, with titles twice over.
+  it("with the records feed live, adds only what the files lack: an entry that says it is a decision, once, and never a relayed quote", async () => {
+    const at = (id: number, sessionKey: string, note: string) => ({ ...JOURNAL[0], id, at: NOW - id * MIN, sessionKey, who: sessionKey === LEAD ? "Lead chat" : "designer", note });
+    const journal = [
+      at(31, LEAD, "Decided: the launch page goes out on Friday. The copy is ready."),
+      at(32, WORKER, "Decided: the launch page goes out on Friday. Relayed to the designer."),
+      at(33, LEAD, "Frank 14:23 (direct): agreed, 24 chats a division and the rest behind a group."),
+      at(34, WORKER, "Decided: the wordmark is the logo."),
+    ];
+    start(fakeGateway({ journal }));
+    await settle();
+    await openTab("decisions");
+    const fromJournal = [...panel().querySelectorAll('.rc-sec[data-section="settled"] .rc')].filter((row) => row.textContent?.includes("from the journal")).map((row) => row.querySelector(".rc-title")?.textContent);
+    // The quote is not a decision of its own, the relay says the same, and the wordmark is filed already.
+    expect(fromJournal).toEqual(["The launch page goes out on Friday."]);
+  });
+
   const decided = (id: number, sessionKey: string, note: string) => ({ ...JOURNAL[0], id, at: NOW - id * MIN, sessionKey, who: sessionKey === LEAD ? "Lead chat" : "designer", note });
   const JOURNAL_DECIDED = [...JOURNAL, decided(6, WORKER, "Decided: the launch page goes out on Friday. The copy is ready."), decided(7, LEAD, "Decided D-1111aaaa: the wordmark is the logo.")];
 

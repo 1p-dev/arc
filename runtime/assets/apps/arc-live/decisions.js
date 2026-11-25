@@ -15,6 +15,11 @@
 (function () {
   "use strict";
 
+  /** Settled rows shown at first, and how many more each press of its "N more" shows. */
+  var SETTLED_STEP = 24;
+  /** Filed decisions asked for at first, and how many more once those shown run out (newest first, no cursor). */
+  var RECORDS_PAGE = 50;
+
   var dom = window.ArcLiveDom;
   var model = window.ArcLiveModel;
   var needs = window.ArcLiveNeeds;
@@ -80,7 +85,22 @@
     };
     var drawSettled = dom.keyedList(settledList, spec);
     var drawOpen = dom.keyedList(openList, spec);
-    var settledPart = h("section", { class: "rc-sec", "data-section": "settled", hidden: true }, h("div", { class: "rc-sh" }, h("h2", { id: "dc-h-settled" }, "Settled"), settledCount), settledList);
+    // Settled shows the newest `SETTLED_STEP`; a counted "N more" shows the next ones in place, a step at a time, so
+    // no read ever draws a thousand rows at once (the Arc lead, 25 Nov 2026 17:58: Settled 1018 hung the page).
+    var settledShown = SETTLED_STEP;
+    var settledFold = h("button", { type: "button", class: "btn btn-outline btn-sm xr-fold rc-fold", hidden: true, "aria-expanded": "false" });
+    settledFold.addEventListener("click", function () {
+      if (settledShown < settledTotal) settledShown += SETTLED_STEP;
+      else if (filedTruncated() && reader.more()) settledShown += SETTLED_STEP;
+      else settledShown = SETTLED_STEP;
+      paint();
+    });
+    /** Whether the files hold more decisions than the page has read. */
+    function filedTruncated() {
+      return reader.state().phase === "ok" && reader.state().truncated === true;
+    }
+    var settledTotal = 0;
+    var settledPart = h("section", { class: "rc-sec", "data-section": "settled", hidden: true }, h("div", { class: "rc-sh" }, h("h2", { id: "dc-h-settled" }, "Settled"), settledCount), settledList, settledFold);
     var openPart = h("section", { class: "rc-sec", "data-section": "open", hidden: true }, h("div", { class: "rc-sh" }, h("h2", { id: "dc-h-open" }, "Not decided yet"), openCount), openList);
     var box = h("div", { class: "rc-lists" }, settledPart, openPart);
     var hold = dom.held(
@@ -92,7 +112,7 @@
       keyOf,
     );
     var el = h("section", { class: "rc-page rc-decisions" }, wait, note, h("div", { class: "rc-held" }, hold.pill, box), empty);
-    var reader = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw);
+    var reader = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw, RECORDS_PAGE);
     // The journal's last days, for the decisions it records while the records feed is not live.
     var journal = window.ArcLiveRecordsRead.journalReader(ctx, isShown, draw);
 
@@ -210,7 +230,8 @@
       drawNote();
       if (!last) return;
       var entries = journal.state().phase === "ok" ? journal.state().entries : last.entries;
-      hold.update(records.decisionRows(last.tree, entries, reader.state().phase === "ok" ? reader.state().items : []));
+      var live = reader.state().phase === "ok";
+      hold.update(records.decisionRows(last.tree, entries, live ? reader.state().items : [], live));
     }
 
     function paint() {
@@ -228,11 +249,19 @@
       });
       settled.sort(records.newestFirst);
       open.sort(records.newestFirst);
-      settledCount.textContent = String(settled.length);
+      settledCount.textContent = settled.length + (filedTruncated() ? "+" : "");
       openCount.textContent = String(open.length);
       settledPart.hidden = !settled.length;
       openPart.hidden = !open.length;
-      drawSettled(settled);
+      settledTotal = settled.length;
+      if (settledTotal <= SETTLED_STEP && !filedTruncated()) settledShown = SETTLED_STEP;
+      var left = settledTotal - settledShown;
+      var older = left <= 0 && filedTruncated();
+      settledFold.hidden = settledTotal <= SETTLED_STEP && !filedTruncated();
+      // The count of what is read and not shown; past that, the files' older ones, which have no count until read.
+      settledFold.textContent = left > 0 ? left + " more" : older ? "Older decisions" : "Show fewer";
+      settledFold.setAttribute("aria-expanded", String(left <= 0 && !older));
+      drawSettled(settled.slice(0, settledShown));
       drawOpen(open);
       nodes.forEach(function (node, key) {
         if (!byKey.has(key)) nodes.delete(key);

@@ -394,15 +394,28 @@
    * The decisions the journal records, settled, "from the journal": each event whose note says it is one, unless it
    * names a filed decision, which is that decision already here. They show whether or not the records feed is live.
    */
-  function journalDecisions(index, entries, filed, titles) {
+  function journalDecisions(index, entries, filed, titles, feedLive) {
     var rows = [];
-    // The same ruling written twice (a status line, then an event) is one decision.
+    // One decision says one thing: the same words written twice (a status line, then an event, or the same ruling
+    // relayed by several chats) are one row, and so is a title a filed decision already has.
     var seen = new Set();
+    // Words as said: case, spacing and a closing full stop do not make two decisions ("The wordmark is the logo.").
+    var said = function (text) {
+      return str(text).replace(/\s+/g, " ").trim().replace(/[.!?\u2026]+$/, "").toLowerCase();
+    };
+    filed.forEach(function (record) {
+      seen.add(said(plainTitle(titles.get(record.id) || "")));
+    });
     (entries || []).forEach(function (e) {
-      if (!e || e.runtime || !isDecisionNote(e.note)) return;
-      var said = str(e.note).replace(/\s+/g, " ").trim().toLowerCase();
-      if (seen.has(said)) return;
-      seen.add(said);
+      // With the records feed live, the files hold the arc's decisions: the journal adds only an entry that says it
+      // is one ("Decided:", "Decision:", "Ruling:", "Ruled:"). A quote of Frank's words is relayed by many chats and is
+      // not a decision of its own (25 Nov 2026 17:58: Settled showed titles twice over).
+      if (!e || e.runtime || !(feedLive ? DECISION_NOTE.test(str(e.note)) : isDecisionNote(e.note))) return;
+      var title = plainTitle(readable(model.titleOf(e), titles, index.names));
+      var note = said(e.note);
+      if (seen.has(note) || seen.has(said(title))) return;
+      seen.add(note);
+      seen.add(said(title));
       var known = filed.some(function (record) {
         return mentions(e.note, record.id) || mentions(e.headline, record.id) || (typeof e.taskId === "string" && namesRecord(e.taskId, record.id));
       });
@@ -412,7 +425,7 @@
       rows.push({
         key: "jd:" + e.id,
         id: "jd:" + e.id,
-        title: plainTitle(readable(model.titleOf(e), titles, index.names)),
+        title: title,
         status: "decided",
         group: "settled",
         tone: "done",
@@ -436,7 +449,7 @@
    * Each filed decision: settled or not decided yet, replaced or not, who decided, and the chat that holds it; then
    * the decisions the journal records that no filed one is (`journalDecisions`).
    */
-  function decisionRows(tree, entries, records) {
+  function decisionRows(tree, entries, records, feedLive) {
     var index = model.indexTree(tree);
     var filed = records || [];
     var titles = titlesOf(filed, index.names, "decision");
@@ -462,7 +475,7 @@
         replaces: record.replaces,
         replacedBy: record.replacedBy,
       };
-    }).concat(journalDecisions(index, entries, filed, titles));
+    }).concat(journalDecisions(index, entries, filed, titles, !!feedLive));
   }
 
   /** Newest first; one with no date after every dated one; then by title. */
