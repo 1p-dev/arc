@@ -1,12 +1,15 @@
 /**
  * The header's provider status panel (`ProviderStatusIndicator`), the real control in a stand-in status corner over a
- * fake gateway, in three sets (`?set=`):
+ * fake gateway, in four sets (`?set=`):
  *
  * - `one`: a single Claude account, named "Work", paused over its weekly limit (the case that stood its cooldown
  *   sentence in a tall column of single words while the panel was as narrow as its tiles);
  * - `two`: that account and a ChatGPT sign-in;
  * - `full`: several Claude accounts (paused, in use, idle, and one near its limit), a ChatGPT sign-in and an xAI sign-in
  *   with tokens counted today, then Background services.
+ * - `late`: the full set without the account near its limit, so the paused one is the only warning and comes after
+ *   the active accounts, past the strip's first tiles (Frank, 25 Nov 2026: "it's often stuck to the current warning
+ *   messaged provider").
  *
  * Each account carries the usage, cooldown, Used for answer and catalogue links a live instance would send. Nothing
  * here ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at
@@ -152,6 +155,8 @@ const SETS: Record<string, Account[]> = {
   one: [WORK],
   two: [WORK, CHATGPT],
   full: [WORK, PERSONAL, SIDE, LAB, CHATGPT, XAI],
+  // The paused account the only one with a warning, ordered after the active ones: the strip used to open scrolled to it.
+  late: [WORK, PERSONAL, SIDE, CHATGPT, XAI],
 };
 const ACCOUNTS = SETS[SET] ?? SETS.full!;
 

@@ -1,9 +1,9 @@
 /**
- * The provider status panel's tile strip in a real browser (`gallery-provider-status.html?set=full`: several Claude
- * accounts, one paused, then ChatGPT and xAI), for Frank's 25 Nov 2026 asks: the strip opens at its start whichever
- * account is selected, the account with a warning still selected; the panel holds two more tiles; and the scroll
- * arrows lie over the strip rather than taking room. Starts its own vite (no HTTPS), so it runs the same on a branch
- * and on main:
+ * The provider status panel's tile strip in a real browser (`gallery-provider-status.html`, sets `late`, where the
+ * paused account is the only warning and comes after the first tiles, and `full`), for Frank's 25 Nov 2026 asks: the
+ * strip opens at its start whichever account is selected, the account with a warning still selected; the panel holds
+ * two more tiles; and the scroll arrows lie over the strip rather than taking room. Starts its own vite (no HTTPS), so
+ * it runs the same on a branch and on main:
  *
  *   cd ui && npx playwright install chromium && node dev-cards/gallery-provider-status.strip.mjs .local/provider-strip
  *
@@ -62,10 +62,10 @@ const read = () => {
   };
 };
 
-for (const theme of THEMES) {
+for (const set of ["late", "full"]) for (const theme of THEMES) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
-  page.on("pageerror", (error) => errors.push(`${theme}: ${error.message}`));
-  await page.goto(`${BASE}?set=full&theme=${theme}`);
+  page.on("pageerror", (error) => errors.push(`${set}-${theme}: ${error.message}`));
+  await page.goto(`${BASE}?set=${set}&theme=${theme}`);
   await page.addStyleTag({ content: SANS });
   await page.locator('[data-gallery-corner] button[aria-label^="Provider status"]').click();
   await page.locator('[role="tablist"][aria-label="Provider status"]').waitFor({ timeout: 60000 });
@@ -74,15 +74,15 @@ for (const theme of THEMES) {
     const r = await page.locator("[data-provider-status-panel]").boundingBox();
     return { x: Math.max(0, r.x - 8), y: Math.max(0, r.y - 8), width: r.width + 16, height: Math.min(r.height, 260) + 16 };
   };
-  const measure = { theme, opened: await page.evaluate(read) };
-  await page.screenshot({ path: `${OUT}/strip-opened-${theme}.png`, clip: await clip() });
+  const measure = { set, theme, opened: await page.evaluate(read) };
+  await page.screenshot({ path: `${OUT}/strip-${set}-opened-${theme}.png`, clip: await clip() });
   const right = page.locator('[aria-label="Scroll status tabs right"]');
   if (await right.count()) {
     await right.click();
     await sleep(700);
     measure.afterRight = await page.evaluate(read);
     measure.stripMoved = measure.afterRight.strip.left !== measure.opened.strip.left || measure.afterRight.strip.width !== measure.opened.strip.width;
-    await page.screenshot({ path: `${OUT}/strip-right-${theme}.png`, clip: await clip() });
+    await page.screenshot({ path: `${OUT}/strip-${set}-right-${theme}.png`, clip: await clip() });
   }
   console.log(`MEASURE ${JSON.stringify(measure)}`);
   await page.close();
