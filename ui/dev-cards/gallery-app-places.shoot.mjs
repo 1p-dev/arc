@@ -35,7 +35,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const appDir = path.resolve(here, "../../runtime/assets/apps/arc-live");
 const SDK = read("../../runtime/assets/apps/sdk.js");
-const INTER = readFileSync(path.join(appDir, "inter-latin.woff2"));
+// The app's own Inter when it ships one; the font hosts are otherwise answered empty (the runner has no network).
+const interFile = path.join(appDir, "inter-latin.woff2");
+const INTER = existsSync(interFile) ? readFileSync(interFile) : Buffer.alloc(0);
 // The policy the runtime sends with every app response, and the frame's sandbox, each from its one owner.
 const cspSource = read("../../runtime/src/apps/app-csp.ts");
 const documentSandbox = /APP_DOCUMENT_SANDBOX = "([^"]+)"/.exec(cspSource)?.[1];
