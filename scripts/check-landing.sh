@@ -365,10 +365,10 @@ if [ "$LIST" = 1 ]; then
   [ "$BOUNDARIES" = 1 ] && echo "boundaries: pnpm --dir runtime check:boundaries"
   [ "$DTS" = 1 ] && echo "plugin-sdk-dts: pnpm --dir runtime build:plugin-sdk:dts (TypeScript 5.9)"
   plan "lint (${#LINT[@]}):" ${LINT[@]+"${LINT[@]}"}
-  echo "step limits: ${STEP_LIMIT}, the whole-tree steps ${WHOLE_TREE_LIMIT}"
   plan "runtime whole-tree tests (${#RUNTIME_WHOLE[@]}):" ${RUNTIME_WHOLE[@]+"${RUNTIME_WHOLE[@]}"}
   plan "platform whole-tree tests (${#PLATFORM_WHOLE[@]}):" ${PLATFORM_WHOLE[@]+"${PLATFORM_WHOLE[@]}"}
   [ "$CI_CHANGED" = 1 ] && plan "CI tests:" "${CI_TESTS[@]}"
+  echo "step limits: ${STEP_LIMIT}, the whole-tree steps ${WHOLE_TREE_LIMIT}"
   exit 0
 fi
 
@@ -394,7 +394,10 @@ step() {
   # On a runner the log is inside the container and goes with it, so what the step printed last comes out here, in the
   # run's own log: for a step stopped at its limit, the files it had finished.
   echo "      --- the last ${FAIL_TAIL} lines of ${log#"$ROOT"/}:"
-  sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -av '^[[:space:]]*$' | tail -n "$FAIL_TAIL" | sed 's/^/      | /'
+  # Node's warnings repeat once per fork (SQLite is experimental, and how to trace a warning) and fill a tail on their own.
+  sed 's/\x1b\[[0-9;]*m//g' "$log" \
+    | grep -avE '^[[:space:]]*$|ExperimentalWarning|^\(Use `node --trace-warnings' \
+    | tail -n "$FAIL_TAIL" | sed 's/^/      | /'
   FAILED+=("$name")
 }
 
