@@ -32,7 +32,6 @@ import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { harnessDeliveryFields } from "./harness-delivery.js";
-import { stoppedTargetFields } from "./stopped-target.js";
 import { keepHeadlineHere, postHeadlineWarning } from "./headline-warnings.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { claimLabelFromHolder } from "./label-claim.js";
@@ -54,6 +53,7 @@ import {
 } from "./runtime-thread.js";
 import { resolveStartPosition } from "./start-position.js";
 import { resolveStartTeam, START_TEAM_DEPS, type StartTeam } from "./start-team.js";
+import { stoppedTargetFields } from "./stopped-target.js";
 import {
   checkAgentChatTargetAccess,
   checkAgentChatRequesterAccess,

@@ -28,9 +28,9 @@ import {
   takeHeldHarnessSessionKey,
 } from "../../seat-keys/harness-session-registry.js";
 import type { SeatKeyEndReason } from "../../seat-keys/types.js";
+import { resumeSentence } from "../../sessions/session-stopped.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntime } from "../runtime/types.js";
-import { resumeSentence } from "../../sessions/session-stopped.js";
 
 const log = createSubsystemLogger("acp/harness-endpoint");
 

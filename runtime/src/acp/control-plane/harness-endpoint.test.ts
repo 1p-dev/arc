@@ -224,7 +224,10 @@ describe("a routed session's later turns", () => {
   // A-1125-42 (25 Nov 2026): a stopped session's turn said "Try again in a moment" to a wait that would never end.
   it("of a stopped session are refused, saying it is stopped and who resumes it, never to try again", async () => {
     const LEAD = "agent:arc-manager:subagent:a2a-lead";
-    const d = { ...deps({ wasRouted: true, ensured: false }), stopOf: vi.fn(async () => ({ haltedAt: 1, lead: LEAD })) };
+    const d = {
+      ...deps({ wasRouted: true, ensured: false }),
+      stopOf: vi.fn(async () => ({ haltedAt: 1, lead: LEAD })),
+    };
     const refused = turn(d);
     await expect(refused).rejects.toThrow(/its session is stopped \(halted by its lead or the operator\)/u);
     await expect(turn(d)).rejects.toThrow(`A message from its lead (${LEAD}) or from the operator resumes it.`);

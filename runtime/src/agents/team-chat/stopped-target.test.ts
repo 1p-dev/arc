@@ -22,11 +22,15 @@ describe("a send to a stopped session tells its sender", () => {
   });
 
   it("tells a halted lead too: its message lifts no halt", () => {
-    expect(stoppedTargetFields({ entry: stopped, fromSessionKey: LEAD, senderHalted: true })?.sessionStopped).toBe(true);
+    expect(stoppedTargetFields({ entry: stopped, fromSessionKey: LEAD, senderHalted: true })?.sessionStopped).toBe(
+      true,
+    );
   });
 
   it("says nothing for a session that is not stopped", () => {
-    expect(stoppedTargetFields({ entry: { spawnedBy: LEAD }, fromSessionKey: MAI, senderHalted: false })).toBeUndefined();
+    expect(
+      stoppedTargetFields({ entry: { spawnedBy: LEAD }, fromSessionKey: MAI, senderHalted: false }),
+    ).toBeUndefined();
   });
 
   it("names only the operator for a session with no lead", () => {

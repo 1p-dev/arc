@@ -26,7 +26,6 @@ export function stoppedTargetFields(params: {
   }
   return {
     sessionStopped: true,
-    sessionStoppedNote:
-      `The session is stopped: it got your message, but it will not run until it is resumed. ${resumeSentence(stop)}`,
+    sessionStoppedNote: `The session is stopped: it got your message, but it will not run until it is resumed. ${resumeSentence(stop)}`,
   };
 }
