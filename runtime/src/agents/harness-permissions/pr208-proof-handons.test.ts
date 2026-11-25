@@ -163,7 +163,7 @@ async function doors(sessionKey: string, held: { runId: string; turn: TurnOrigin
       readTarget: () => ({ origin: "operator" }),
       scheduled: {
         readJob: async () => undefined,
-        mayStartHarness: async () => true,
+        makerIsOwnAgent: () => true,
         isSessionSandboxed: async () => false,
       },
     },

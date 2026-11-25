@@ -3,7 +3,9 @@
  * box, from one read of the arc. The arc's own chat is the top row, alone; under it are the chats in no division, then
  * each division with its chats (its lead first) and the divisions under it, nested as the lanes are (`lanesOf`). Every
  * chat is named as the rest of the app names it (`nameOf`) and every division by its name, so no box shows an id
- * (Frank, 25 Nov 2026). Pure but for the clock words: `now` is an argument.
+ * (Frank, 25 Nov 2026). A division shows at most 24 chats, the running ones first and then the latest, and the rest
+ * fold into one counted box that opens in place (`foldChats`; Frank, 25 Nov 2026: recent chats only, 24 at most, the
+ * rest in a group that shows its number). Pure but for the clock words: `now` is an argument.
  */
 (function () {
   "use strict";
@@ -13,6 +15,13 @@
 
   /** A division's box id: kept apart from the session keys the chats' boxes use, and the same on every read. */
   var DIVISION = "division:";
+  /** The most chats a division shows while its group is folded; the chats in no division count as one group too. */
+  var MAX_PER_DIVISION = 24;
+  /** The group of the chats in no division, under the arc's own chat. */
+  var TOP_GROUP = "top";
+  /** A group's folded box, and the box that folds it again once it is open: `more:<group>`, `less:<group>`. */
+  var MORE = "more:";
+  var LESS = "less:";
 
   function roleWord(role) {
     return role ? role.charAt(0).toUpperCase() + role.slice(1) : "";
@@ -21,6 +30,46 @@
   /** When a chat last spoke or wrote, whichever is later, as the Latest list counts it. */
   function activeAt(session) {
     return Math.max(Date.parse(session.lastActiveAt || "") || 0, (session.latestEntry && session.latestEntry.at) || 0);
+  }
+
+  function isRunning(session) {
+    return session.state === "running" && !session.halted;
+  }
+
+  /**
+   * A group's chats in the order its boxes take: the lead first whatever its activity, then the running ones, then the
+   * rest, each by latest activity newest first, and the tree's order between equals. Folded (`open` false), it shows
+   * the first `max` (24 unless given) and hides the rest; open, it shows them all. `chats` is every one in that order,
+   * `opened` says the group is one that folds and is open now.
+   */
+  function foldChats(sessions, open, max, leadKey) {
+    var limit = typeof max === "number" && max > 0 ? max : MAX_PER_DIVISION;
+    var chats = (sessions || [])
+      .map(function (s, i) {
+        return { s: s, i: i, lead: leadKey && s.key === leadKey ? 0 : 1, run: isRunning(s) ? 0 : 1, at: activeAt(s) };
+      })
+      .sort(function (a, b) {
+        return a.lead - b.lead || a.run - b.run || b.at - a.at || a.i - b.i;
+      })
+      .map(function (x) {
+        return x.s;
+      });
+    var folds = chats.length > limit;
+    var cut = folds && !open;
+    return { chats: chats, shown: cut ? chats.slice(0, limit) : chats, hidden: cut ? chats.slice(limit) : [], opened: folds && !!open };
+  }
+
+  /** The box that stands for a group's folded chats: their count, and no face. */
+  function moreNode(group, count) {
+    return { id: MORE + group, kind: "more", count: count, label: count + (count === 1 ? " more chat" : " more chats"), sublabel: "older, by latest activity" };
+  }
+
+  /** What a press on a box does to its group: `{ group, opens }` for a group's "more" or "Show fewer" box, else null. */
+  function toggleOf(id) {
+    var text = String(id);
+    if (text.indexOf(MORE) === 0) return { group: text.slice(MORE.length), opens: true };
+    if (text.indexOf(LESS) === 0) return { group: text.slice(LESS.length), opens: false };
+    return null;
   }
 
   /** The agent a chat belongs to: the tree's own field, else its session key's. */
@@ -34,11 +83,13 @@
   }
 
   /**
-   * The chart's tree (`nodes`), what the page knows of each box by its id (`info`), and the boxes in the map's order top
-   * to bottom (`order`). Ids are the same from read to read (a chat's session key, `division:<id>`), so the chart keeps
-   * its view and moves only what changed.
+   * The chart's tree (`nodes`), what the page knows of each box by its id (`info`), and every chat and division in the
+   * map's order top to bottom (`order`), folded or not, so the search finds them all. `open` holds the groups the person
+   * opened (a division's id, or "top"); a folded chat's `info` names its group (`folded`). Ids are the same from read
+   * to read (a chat's session key, `division:<id>`, `more:<group>`), so the chart keeps its view and moves only what
+   * changed.
    */
-  function picture(read, now) {
+  function picture(read, now, open) {
     var tree = (read && read.tree) || {};
     var sessions = tree.sessions || [];
     var index = model.indexTree(tree);
@@ -74,7 +125,7 @@
       return { at: latest.at, status: latest.status, note: String(latest.note || (full && full.note) || ""), headline: latest.headline || (full && full.headline) || "" };
     }
 
-    function sessionNode(s) {
+    function sessionNode(s, folded) {
       var name = nameOf(s);
       var latest = latestOf(s);
       var spoke = Date.parse(s.lastActiveAt || "");
@@ -103,41 +154,44 @@
         sessions: under.get(s.key) || [],
         chat: s.key,
         warning: warning,
+        folded: folded || "",
         text: [name, agentId, s.role, s.statusLine, latest && latest.headline, latest && latest.note].filter(Boolean).join("\n").toLowerCase(),
       });
       order.push(s.key);
       return node;
     }
 
-    /** Its lead first, then its other managers, then the rest, each group in the tree's order. */
-    function rank(d, s) {
-      if (s.key === d.leadKey) return 0;
-      return s.role === "manager" || (d.managerKeys || []).indexOf(s.key) >= 0 ? 1 : 2;
+    /** A group's chats in their order (`foldChats`), folded unless the person opened it. */
+    function foldOf(group, list, leadKey) {
+      return foldChats(list, !!(open && open.has(group)), MAX_PER_DIVISION, leadKey);
+    }
+
+    /**
+     * A group's chats as boxes: folded, the first 24 and one box counting the rest; open, all of them and a "Show fewer"
+     * box last. A folded chat has no box, but the page still knows it, for the search.
+     */
+    function groupNodes(group, fold) {
+      var nodes = fold.shown.map(function (s) {
+        return sessionNode(s, "");
+      });
+      fold.hidden.forEach(function (s) {
+        sessionNode(s, group);
+      });
+      if (fold.hidden.length) nodes.push(moreNode(group, fold.hidden.length));
+      else if (fold.opened) nodes.push({ id: LESS + group, kind: "more", label: "Show fewer", count: 0 });
+      return nodes;
     }
 
     function divisionNode(d) {
-      var members = (byLane.get(d.id) || [])
-        .map(function (s, i) {
-          return { s: s, i: i };
-        })
-        .sort(function (a, b) {
-          return rank(d, a.s) - rank(d, b.s) || a.i - b.i;
-        })
-        .map(function (x) {
-          return x.s;
-        });
+      var fold = foldOf(d.id, byLane.get(d.id) || [], d.leadKey);
+      var members = fold.chats;
       var counts = d.counts || {};
-      var running =
-        typeof counts.running === "number"
-          ? counts.running
-          : members.filter(function (s) {
-              return s.state === "running" && !s.halted;
-            }).length;
+      var running = typeof counts.running === "number" ? counts.running : members.filter(isRunning).length;
       var chats = typeof counts.sessions === "number" ? counts.sessions : members.length;
       var name = divisionName(d);
       var lead = d.leadKey ? index.sessions.get(d.leadKey) : null;
       var id = DIVISION + d.id;
-      var node = { id: id, label: name, sublabel: running + " running · " + chats + (chats === 1 ? " chat" : " chats") };
+      var node = { id: id, kind: "division", label: name, sublabel: running + " running · " + chats + (chats === 1 ? " chat" : " chats") };
       if (lead) node.detail = "Led by " + nameOf(lead);
       info.set(id, {
         kind: "division",
@@ -157,15 +211,15 @@
         text: name.toLowerCase(),
       });
       order.push(id);
-      node.children = members.map(sessionNode);
+      node.children = groupNodes(d.id, fold);
       return node;
     }
 
-    var top = sessionNode(root);
-    var below = [];
-    (byLane.get(model.TOP) || []).forEach(function (s) {
-      if (s.key !== root.key) below.push(sessionNode(s));
+    var top = sessionNode(root, "");
+    var loose = (byLane.get(model.TOP) || []).filter(function (s) {
+      return s.key !== root.key;
     });
+    var below = groupNodes(TOP_GROUP, foldOf(TOP_GROUP, loose, null));
     // The division last met at each depth: a lane one deeper sits under it, a top lane under the arc's chat.
     var above = [];
     model.lanesOf(tree, []).forEach(function (lane) {
@@ -182,13 +236,22 @@
     return { nodes: [top], info: info, order: order, rootKey: root.key };
   }
 
-  /** Every box of the tree once, top to bottom, with how deep it sits: the plain list's rows. */
+  /**
+   * Every box of the tree once, top to bottom, with how deep it sits: the plain list's rows. A group's "more" or "Show
+   * fewer" box is a row that opens or folds it (`toggle`), open or not (`expanded`).
+   */
   function flatten(nodes, info) {
     var rows = [];
     (function walk(list, depth) {
       list.forEach(function (node) {
         var known = info.get(node.id) || {};
-        rows.push({ id: node.id, name: node.label, sub: node.sublabel || "", depth: depth, warning: !!known.warning, agentId: known.agentId || "" });
+        var toggle = toggleOf(node.id);
+        var row = { id: node.id, name: node.label, sub: node.sublabel || "", depth: depth, warning: !!known.warning, agentId: known.agentId || "" };
+        if (toggle) {
+          row.toggle = true;
+          row.expanded = !toggle.opens;
+        }
+        rows.push(row);
         walk(node.children || [], depth + 1);
       });
     })(nodes, 0);
@@ -207,5 +270,15 @@
     return '[data-org-chart-node="' + safe + '"]';
   }
 
-  window.ArcLiveOrgTree = Object.freeze({ DIVISION: DIVISION, picture: picture, flatten: flatten, selectorOf: selectorOf });
+  window.ArcLiveOrgTree = Object.freeze({
+    DIVISION: DIVISION,
+    MAX_PER_DIVISION: MAX_PER_DIVISION,
+    MORE: MORE,
+    LESS: LESS,
+    foldChats: foldChats,
+    toggleOf: toggleOf,
+    picture: picture,
+    flatten: flatten,
+    selectorOf: selectorOf,
+  });
 })();

@@ -136,10 +136,10 @@ async function doors(sessionKey: string, run: Omit<Run, "sessionKey">) {
       { cfg, targetSessionKey: HARNESS, sender: { sessionKey, sandboxed: false, origin: turn } },
       {
         readTarget: () => ({ origin: "operator" }),
-        // What the scheduled-job rule reads of a timer's maker: a session that may start a harness, not sandboxed.
+        // What the scheduled-job rule reads of a timer's maker: one of this installation's own agents, not sandboxed.
         scheduled: {
           readJob: async () => undefined,
-          mayStartHarness: async () => true,
+          makerIsOwnAgent: () => true,
           isSessionSandboxed: async () => false,
         },
       },
