@@ -94,11 +94,11 @@ for (const width of [1280, 390]) for (const set of ["late", "full"]) for (const 
   const measure = { width, set, theme, opened: await page.evaluate(read) };
   await page.screenshot({ path: `${OUT}/strip-${width}-${set}-opened-${theme}.png`, clip: await clip() });
   const right = page.locator('[aria-label="Scroll status tabs right"]');
-  if (await right.count()) {
+  if ((await right.count()) && (await right.isEnabled())) {
     await right.click();
     await sleep(700);
     measure.afterRight = await page.evaluate(read);
-    if (await right.count()) {
+    if ((await right.count()) && (await right.isEnabled())) {
       await right.click();
       await sleep(700);
       measure.afterRight2 = await page.evaluate(read);

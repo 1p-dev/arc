@@ -253,8 +253,9 @@ export function useProviderStatus() {
     const tiles = Array.from(list.querySelectorAll<HTMLElement>("[data-status-tab-value]"), (item) => item.getBoundingClientRect());
     const whole = tiles.filter((bounds) => bounds.left >= viewport.left - 0.5 && bounds.right <= viewport.right + 0.5);
     const covers: StripCovers = {
-      left: next.canScrollLeft ? Math.max(STRIP_ARROW_ROOM_PX, Math.round((whole[0]?.left ?? viewport.left) - viewport.left)) : 0,
-      right: next.canScrollRight ? Math.max(STRIP_ARROW_ROOM_PX, Math.round(viewport.right - (whole.at(-1)?.right ?? viewport.right))) : 0,
+      // Whole pixels, rounded towards the band, so no sliver of a tile shows at its edge.
+      left: next.canScrollLeft ? Math.max(STRIP_ARROW_ROOM_PX, Math.ceil((whole[0]?.left ?? viewport.left) - viewport.left - 0.01)) : 0,
+      right: next.canScrollRight ? Math.max(STRIP_ARROW_ROOM_PX, Math.ceil(viewport.right - (whole.at(-1)?.right ?? viewport.right) - 0.01)) : 0,
     };
     setStripCovers((current) => (current.left === covers.left && current.right === covers.right ? current : covers));
     setHiddenTabValues((current) =>
