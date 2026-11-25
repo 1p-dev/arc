@@ -17,7 +17,6 @@ import {
 } from "../../agents/harness-permissions/index.js";
 import { createHarnessEventScrub } from "../../agents/tool-result-mask/harness-event-scrub.js";
 import { harnessSecretValues } from "../../agents/tool-result-mask/harness-secrets.js";
-import { readTurnOrigin } from "../../agents/turn-origin.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { logVerbose } from "../../globals.js";
@@ -35,6 +34,7 @@ import type { FinalizedMsgContext } from "../templating.js";
 import { createAcpReplyProjector } from "./acp-projector.js";
 import { createAcpDispatchDeliveryCoordinator } from "./dispatch-acp-delivery.js";
 import { openDispatchTranscript } from "./dispatch-acp-transcript.js";
+import { messageTurnChannel, readMessageTurnOrigin } from "./message-turn-origin.js";
 import type { ReplyDispatcher, ReplyDispatchKind } from "./reply-dispatcher.js";
 
 type DispatchProcessedRecorder = (
@@ -281,14 +281,8 @@ export async function tryDispatchAcpReply(params: {
       cfg: params.cfg,
       commandAuthorized: params.ctx.CommandAuthorized,
     });
-    const turnMessageChannel = params.ctx.OriginatingChannel ?? params.ctx.Surface ?? params.ctx.Provider;
-    const turnOrigin = readTurnOrigin({
-      sessionKey,
-      inputProvenance: params.ctx.InputProvenance,
-      senderIsOwner: authorization.senderIsOwner,
-      ownerAuthoritySource: authorization.ownerAuthoritySource,
-      messageChannel: turnMessageChannel,
-    });
+    const turnMessageChannel = messageTurnChannel(params.ctx);
+    const turnOrigin = readMessageTurnOrigin({ sessionKey, ctx: params.ctx, sender: authorization });
     const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin, params.ctx.InputProvenance);
     if (outsideRefusal) {
       throw new Error(outsideRefusal);
