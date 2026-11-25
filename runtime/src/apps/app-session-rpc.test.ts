@@ -227,32 +227,24 @@ describe("apps.session.mint and apps.session.renew", () => {
     expect(sessions.size()).toBe(1);
   });
 
-  // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI. R7-1 still holds: an app
-  // never gets more than the device that opened it, so one it mints is capped by its own connection's scopes.
-  it("lets an app that is the operator mint, as its minting device and with no scope beyond its own connection's", async () => {
+  // The review of #206 (25 Nov 2026, P3 1): only the operator's own page opens an app. The gate refuses both methods
+  // to every app (`APP_SESSION_METHODS`), and the handler refuses an app's connection on its own too: it has no device.
+  it("refuses an app's own connection, even one an owner's device opened", async () => {
     const { call, sessions } = setup();
-    const parent = sessions.mint({
-      ref: LIVE,
-      title: "Arc live",
-      mintedByDeviceId: "device-1",
-      mintedByOwner: true,
-      scopes: ["operator.read", "operator.write"],
-    });
+    const parent = sessions.mint({ ref: LIVE, title: "Arc live", mintedByDeviceId: "device-1", mintedByOwner: true });
     const app = connection({
       id: "player-one-app",
       mode: "app",
       deviceId: "",
       internal: { app: appConnectionMark(parent) },
     });
-    app.connect.scopes = [...parent.scopes];
-    const result = await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" }, app);
-    expect(result.ok).toBe(true);
-    const child = sessions.get((result.payload as { credential: string }).credential);
-    expect(child?.mintedByDeviceId).toBe(parent.mintedByDeviceId);
-    expect([...(child?.scopes ?? [])].toSorted()).toEqual(["operator.read", "operator.write"]);
-    expect(child?.scopes).not.toContain("operator.admin");
-    // Read and write carry no owner authority, so the child is not the owner either.
-    expect(child?.mintedByOwner).toBeUndefined();
+    const before = sessions.size();
+    const mint = await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" }, app);
+    expect(mint.ok).toBe(false);
+    expect(mint.error?.details).toEqual({ reason: "operator_only" });
+    expect(sessions.size()).toBe(before);
+    const renew = { credential: parent.credential }; // secret-scan-ok -- the wire field, not a value
+    expect((await call(APPS_SESSION_RENEW_METHOD, renew, app)).payload).toMatchObject({ ok: false });
   });
 
   it("needs the minting page's device: a connection with no device can neither mint nor renew, so renew always checks it", async () => {

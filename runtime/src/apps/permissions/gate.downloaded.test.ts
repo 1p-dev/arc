@@ -2,10 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 // An app that is not this installation's own (a downloaded app; none exist yet) answers no here. Frank, 24 Nov 2026,
 // 23:00-23:03: this installation's apps are the operator, like the UI; every refusal they lost must still hold here.
-vi.mock("./access.js", async (load) => ({
-  ...(await load<typeof import("./access.js")>()),
-  appIsThisInstallations: () => false,
-}));
+vi.mock("./installation.js", () => ({ appIsThisInstallations: () => false }));
 
 // Every session is the Default Project's, the project these apps are scoped to.
 vi.mock("../../gateway/app-project-lookup.js", () => ({

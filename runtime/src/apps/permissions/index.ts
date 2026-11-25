@@ -16,8 +16,11 @@
  *   no), `appActsAsOwner` (this installation's app that an owner's device minted: its turns are the operator's, inside)
  *   and `appIsTheOperator`, the answer the operator-only judgements ask. `APP_ACT_METHODS` names the methods that start
  *   agent work, which a downloaded app's settings will gate.
- * - `method-fence.ts`: the credential live on every call, and, for an app that is not this installation's only, the
- *   methods it is refused whatever its scopes. There is no allow-list.
+ * - `installation.ts`: `appIsThisInstallations`, the seam a downloaded app will answer no at, in a module of its own so
+ *   a test standing in for a downloaded app reaches every answer that asks it.
+ * - `method-fence.ts`: the credential live on every call; minting or renewing an app credential, which no app does
+ *   (`APP_SESSION_METHODS`); and, for an app that is not this installation's only, the methods it is refused whatever
+ *   its scopes. There is no allow-list.
  * - `param-rules.ts`: the parameters an app may not send, as tables: the stamps that mark every app's words as its own
  *   (`APP_STAMPED_PARAMS`), and what a downloaded app may not send beside them (`APP_REFUSED_PARAMS`).
  * - `event-fence.ts`: the broadcast events an app hears: what its scopes allow, for this installation's apps.
@@ -93,6 +96,7 @@ export { appHearsEvent } from "./event-fence.js";
 export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
 export {
   APP_ANSWER_METHODS,
+  APP_SESSION_METHODS,
   APP_METHOD_REFUSED_CODE,
   APP_REFUSED_METHODS,
   APP_REFUSED_PREFIXES,

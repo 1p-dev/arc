@@ -16,6 +16,9 @@
 import { READ_SCOPE, WRITE_SCOPE } from "../../gateway/method-scopes.js";
 import type { AppConnectionMark } from "../app-credential.js";
 import { appConnectionOf, type AppMarkedClient } from "./identity.js";
+import { appIsThisInstallations } from "./installation.js";
+
+export { appIsThisInstallations };
 
 /**
  * The scopes an app that is not this installation's is minted with (`appScopesAtMint`), whatever its connect frame
@@ -41,16 +44,6 @@ export function appHoldsFullAccess(_app: AppConnectionMark): boolean {
   return false;
 }
 
-/**
- * Is this one of this installation's own apps: Arc's own, or a project's? Every app is, today. A project's app is the
- * operator's too, not only Arc's (`source: "arc"`): Frank decided it, 24 Nov 2026, "this is the operators agents", so
- * do not narrow this to Arc's own. When apps downloaded from somewhere else exist, this is where they answer no, from
- * their install record, and their per-app permissions are read in its place (Frank, 24 Nov 2026, 23:02: such apps will
- * be outside by default). Not built.
- */
-export function appIsThisInstallations(_app: Pick<AppConnectionMark, "source" | "name" | "projectId">): boolean {
-  return true;
-}
 
 /**
  * May this app's request act as the owner: the session's sticky owner stamp, the owner-only tools, `/approve`,

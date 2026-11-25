@@ -14,10 +14,11 @@
  *   and `{ ok: false, code: "ended" }` otherwise; an app that has gone since ends its credential here.
  *
  * Both are WRITE, and both are the operator's own connection only (`isOperatorCaller`), from a paired device: an
- * agent's tool, the runtime's backend client and a connection with no device are refused (`operator_only`). This
- * installation's app minted by an owner's device is the operator (Frank, 24 Nov 2026, 23:00-23:03) and mints as that
- * device (`callerDeviceId`), with its own connection's scopes as the ceiling (`appScopesAtMint`), so an app never
- * opens one wider than itself. Every credential names the device that minted it, and only that device renews it.
+ * agent's tool, the runtime's backend client, an app's own connection and a connection with no device are refused
+ * (`operator_only`): the method gate refuses both to every app (`APP_SESSION_METHODS`, `apps/permissions/`), and
+ * an app's connection has no device of its own. A credential carries the minting device's scopes for this
+ * installation's apps (`appScopesAtMint`), never more. Every credential names the device that minted it, and only
+ * that device renews it.
  * Malformed parameters are a request error; a refusal about the app is an answer, as the other `apps.*` methods give
  * it.
  */
@@ -97,9 +98,8 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
 
   return {
     [APPS_SESSION_MINT_METHOD]: async ({ params, respond, client }) => {
-      // The operator's page is always a paired device, so a credential always names the device that may renew it. An
-      // app that is the operator mints as the device that minted it, at that device's scopes or fewer (R7-1).
-      const deviceId = callerDeviceId(client, sessions());
+      // The operator's page is always a paired device, so a credential always names the device that may renew it.
+      const deviceId = client?.connect?.device?.id;
       if (!isOperatorCaller(client) || !deviceId) {
         return operatorOnly(respond, APPS_SESSION_MINT_METHOD);
       }
@@ -150,7 +150,7 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
           title: entry.manifest.title,
           mintedByDeviceId: deviceId,
           mintedByOwner,
-          // The device's own scopes for this installation's apps, so an app minted by an app holds no more than it.
+          // The minting device's own scopes for this installation's apps: an app never holds more than that device.
           scopes: appScopesAtMint(ref, client?.connect?.scopes),
           ...(scopeProjectId ? { scopeProjectId } : {}),
         });
@@ -186,7 +186,7 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
         const record = store.get(credential);
         // Another device's credential, or one asked for by a connection with no device, answers as an ended one: only
         // the page that minted it keeps it alive.
-        const deviceId = callerDeviceId(client, store);
+        const deviceId = client?.connect?.device?.id;
         if (!record || !deviceId || record.mintedByDeviceId !== deviceId) {
           respond(true, ENDED);
           return;
@@ -211,19 +211,6 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
       respond(true, { ok: true, projectId: app ? (app.currentProjectId ?? app.scopeProjectId) : null });
     },
   };
-}
-
-/**
- * The device a mint or renew speaks for: the connection's own paired device, or, for an app's connection (which has
- * none), the device that minted the app's credential. So a credential an app mints is renewed by the same device,
- * and its scopes are read from the app's own connection, never wider than the device's.
- */
-function callerDeviceId(
-  client: Parameters<GatewayRequestHandlers[string]>[0]["client"],
-  store: AppCredentialStore,
-): string | undefined {
-  const app = appConnectionOf(client);
-  return app ? store.get(app.credential)?.mintedByDeviceId : client?.connect?.device?.id;
 }
 
 function fault(respond: RespondFn, log: AppsLog, method: string, error: unknown): void {

@@ -2,12 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 
 // An app that is not this installation's own (a downloaded app; none exist yet) answers no here. The seam must
 // still refuse it what this installation's apps reach as the operator.
-vi.mock("./access.js", async (load) => ({
-  ...(await load<typeof import("./access.js")>()),
-  appIsThisInstallations: () => false,
-}));
+vi.mock("./installation.js", () => ({ appIsThisInstallations: () => false }));
 
 const {
+  APP_CREDENTIAL_SCOPES,
+  appActsAsOwner,
+  appScopesAtMint,
   APP_METHOD_REFUSED_CODE,
   appHearsEvent,
   appHostedChatRefusal,
@@ -83,4 +83,13 @@ describe("an app that is not this installation's", () => {
     expect(appHearsEvent(app, ["operator.pairing"], live)).toBe(false);
     expect(appHearsEvent(app, undefined, live)).toBe(true);
   });
+
+  // The review of #206 (25 Nov 2026, P3 2): the seam reaches the owner answer and the mint cap, not only the fences.
+  it("is never the owner, and is minted read and write only, whatever the device that opened it holds", () => {
+    expect(appActsAsOwner({ ...app, mintedByOwner: true })).toBe(false);
+    expect(appScopesAtMint(app, ["operator.admin", "operator.approvals", "operator.pairing", "operator.write"])).toEqual([
+      ...APP_CREDENTIAL_SCOPES,
+    ]);
+  });
 });
+

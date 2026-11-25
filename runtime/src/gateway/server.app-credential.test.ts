@@ -93,8 +93,9 @@ describe("an Arc app's own connection", () => {
         expect(refused.ok, method).toBe(false);
         expect(refused.error?.message, method).toBe(`missing scope: ${scope}`);
       }
+      // Minting an app credential is the operator's own page's alone, held at the gate (`APP_SESSION_METHODS`).
+      expect((await rpcReq(ws, "apps.session.mint", {})).error?.message).toBe("method not permitted for an app: apps.session.mint");
       for (const method of [
-        "apps.session.mint",
         "job.approvePlan",
         "flow.providers.setState",
         "flow.runtime.injectIntoSession",

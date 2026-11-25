@@ -7,6 +7,7 @@ import {
   APP_REFUSED_METHODS,
   APP_REFUSED_PARAMS,
   APP_SESSION_ENDED_CODE,
+  APP_SESSION_METHODS,
   APP_STAMPED_PARAMS,
 } from "../apps/permissions/index.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
@@ -128,13 +129,23 @@ describe("an Arc app's connection at the method gate", () => {
     }
   });
 
-  it("reaches opening apps and the other consents when an owner's device opened it", async () => {
+  it("is refused minting or renewing an app credential, even when an owner's device opened it", async () => {
+    // The review of #206 (25 Nov 2026, P3 1): only the operator's own page opens an app, held at the gate as well as
+    // by the UI's relay.
+    const { client } = appClient(["operator.admin"], true);
+    expect([...APP_SESSION_METHODS].toSorted()).toEqual(["apps.session.mint", "apps.session.renew"]);
+    for (const method of APP_SESSION_METHODS) {
+      const result = await call(method, client, { source: "arc", name: "arc-live" });
+      expect(result.reached, method).toBe(false);
+      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+    }
+  });
+
+  it("reaches the other consents when an owner's device opened it", async () => {
     // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI. The list bites only an
     // app that is not this installation's (`apps/permissions/gate.downloaded.test.ts`).
     const { client } = appClient(["operator.admin"], true);
     expect([...APP_REFUSED_METHODS].toSorted()).toEqual([
-      "apps.session.mint",
-      "apps.session.renew",
       "flow.providers.setState",
       "job.approvePlan",
       "job.rejectPlan",

@@ -3,8 +3,9 @@
  *
  * - The credential must still be live on every call, as a local runtime capability is: a revoked, expired or
  *   removed app's socket answers nothing even before it is closed.
+ * - No app mints or renews an app credential (`APP_SESSION_METHODS`): only the operator's own page opens an app.
  * - This installation's own apps, Arc's and its projects' (`appIsThisInstallations`), are the operator, like the UI
- *   (Frank, 24 Nov 2026, 23:00-23:03: "No fence and no setting"). Nothing here refuses them: the ordinary role and
+ *   (Frank, 24 Nov 2026, 23:00-23:03: "No fence and no setting"). Nothing else here refuses them: the ordinary role and
  *   scope checks hold them to the scopes their minting device gave them (`appScopesAtMint`, R7-1: never more than
  *   that device), so an owner's page gives its app admin, approvals and pairing. The project fence still holds their
  *   project methods to the project they name, as context (`project-fence.ts`), and the gateway marks what they send,
@@ -26,8 +27,6 @@ import { appHoldsFullAccess, appIsThisInstallations } from "./access.js";
 /** Methods only the person's own connection calls. The approvals and pairing groups are refused by group. */
 export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
   "operator.setConfig",
-  "apps.session.mint",
-  "apps.session.renew",
   "job.approvePlan",
   "job.rejectPlan",
   "flow.providers.setState",
@@ -52,6 +51,14 @@ export const APP_ANSWER_METHODS: ReadonlySet<string> = new Set([
   "operator.releaseAction",
 ]);
 
+/**
+ * Minting or renewing an app credential: no app's connection does either, this installation's included. Only the
+ * operator's own page opens an app (`apps/app-session-rpc.ts`), so an app cannot open another or keep itself alive;
+ * the UI's relay refuses them too, and this holds them in the runtime whatever the edge does (the review of #206,
+ * 25 Nov 2026, P3 1).
+ */
+export const APP_SESSION_METHODS: ReadonlySet<string> = new Set(["apps.session.mint", "apps.session.renew"]);
+
 /** Method families an app never reaches. */
 export const APP_REFUSED_PREFIXES: readonly string[] = ["flow.runtime."];
 
@@ -72,8 +79,12 @@ export function appMethodRefusal(
       details: { code: APP_SESSION_ENDED_CODE },
     });
   }
-  // This installation's apps are the operator, like the UI (Frank, 24 Nov 2026, 23:00-23:03): nothing here refuses
-  // them, and the ordinary scope checks hold them to the scopes their minting device gave them (`appScopesAtMint`).
+  if (APP_SESSION_METHODS.has(method)) {
+    return refused(method);
+  }
+  // This installation's apps are the operator, like the UI (Frank, 24 Nov 2026, 23:00-23:03): nothing else here
+  // refuses them, and the ordinary scope checks hold them to the scopes their minting device gave them
+  // (`appScopesAtMint`).
   if (appIsThisInstallations(app)) {
     return null;
   }
