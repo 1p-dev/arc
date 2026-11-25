@@ -154,7 +154,10 @@ export async function releaseRestartPause(
       status: "completed",
       taskId: journalTaskId(pause.rootRunId),
       headline: plain(`Released ${label} from the restart pause`, 60),
-      note: plain(`Released ${label} from the restart-loop pause (after ${pause.restartCount} restarts): ${reason}`, 300),
+      note: plain(
+        `Released ${label} from the restart-loop pause (after ${pause.restartCount} restarts): ${reason}`,
+        300,
+      ),
     },
   });
   if (!journaled.ok) {

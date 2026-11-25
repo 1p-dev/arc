@@ -13,6 +13,7 @@ vi.mock("./system-entry.js", () => systemEntryMocks);
 import {
   markRunActive,
   markRunEnded,
+  prepareGatewayRestartRecoveryForOperatorTurn,
   recoverInterruptedRuns,
   registerGatewayRestartRecoveryRun,
 } from "./active-runs.js";

@@ -347,7 +347,10 @@ describe("two leads, a lost wake, and a retry", () => {
     await releaseRestartPause({ controllerSessionKey: LEAD, targetSessionKey: WORKER, reason: "go on" }, first.deps);
     const tooSoon = fakeDeps({ now: () => T0 + HOUR_MS + 1_000 });
     expect(
-      await releaseRestartPause({ controllerSessionKey: LEAD, targetSessionKey: WORKER, reason: "again" }, tooSoon.deps),
+      await releaseRestartPause(
+        { controllerSessionKey: LEAD, targetSessionKey: WORKER, reason: "again" },
+        tooSoon.deps,
+      ),
     ).toMatchObject({ status: "not_paused" });
     const retry = fakeDeps({ now: () => T0 + HOUR_MS + RETRY_AFTER_MS });
     const result = await releaseRestartPause(
