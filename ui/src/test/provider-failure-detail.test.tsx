@@ -92,7 +92,6 @@ vi.mock("@/site-assist/AssistPrompt", () => ({
 vi.mock("@/components/setup/ProviderSetupScreen", () => ({
   ProviderSetupScreen: () => null,
 }));
-vi.mock("@/components/setup/ProviderHelpVideo", () => ({ ProviderHelpVideo: () => null }));
 vi.mock("@/components/ProviderLogo", () => ({
   ProviderLogo: ({ name }: { name: string }) => <span>{name} logo</span>,
 }));

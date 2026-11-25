@@ -116,8 +116,7 @@ export function buildControlUiCspHeader(opts?: {
     // any https page, because a tab beside the chat shows the page the agent
     // or the person opened there in a frame (private-repo/1p/plans/panels/; operator ruling
     // 2026-10-13, which replaced the 2026-09-26 "no other origins" that had
-    // left every outside page saying "This content is blocked"). https: also
-    // covers the Vimeo player (ProviderHelpVideo). Not http:: an https page
+    // left every outside page saying "This content is blocked"). Not http:: an https page
     // may not frame one anyway (mixed content). This says what the UI may
     // frame, not what may frame the UI: frame-ancestors below is unchanged,
     // and a framed page is its own origin with no reach into Player One's.

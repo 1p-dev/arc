@@ -169,6 +169,7 @@ describe("orchestration schema: a fresh store", () => {
       "language",
       "teamChatDisplay",
       "emoji",
+      "gravatar",
     ]);
     // Merges re-point by the pointer and a deletion takes its tombstones by it.
     expect(hasIndex(getOrchestrationDb(), "idx_contacts_merged_into")).toBe(true);
