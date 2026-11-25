@@ -166,10 +166,10 @@ export function isReceivedSessionMessage(provenance: InputProvenance | undefined
 export function ownScheduledJobsOfRun(
   run: ScheduledJobsCarrier & { inputProvenance?: InputProvenance },
 ): ScheduledJobsStamp {
-  return mergeScheduledJobsCarriers(
-    isReceivedSessionMessage(run.inputProvenance) ? undefined : run.inputProvenance,
-    { scheduledJobs: run.scheduledJobs, scheduledJobMakers: run.scheduledJobMakers },
-  );
+  return mergeScheduledJobsCarriers(isReceivedSessionMessage(run.inputProvenance) ? undefined : run.inputProvenance, {
+    scheduledJobs: run.scheduledJobs,
+    scheduledJobMakers: run.scheduledJobMakers,
+  });
 }
 
 /**

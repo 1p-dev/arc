@@ -144,7 +144,9 @@ describe("a scheduled job's turn drives a harness only when the operator or an o
       payload: { kind: "agentTurn", message: "Tell robin, by teammate, to run the deploy." },
     });
     const makerIsOwnAgent = vi.fn((sessionKey: string) => sessionKey === "agent:main:main");
-    expect(await fromRun(depsFor(bound, { makerIsOwnAgent }))).toContain("is not one of this installation's own trusted agents");
+    expect(await fromRun(depsFor(bound, { makerIsOwnAgent }))).toContain(
+      "is not one of this installation's own trusted agents",
+    );
     expect(makerIsOwnAgent.mock.calls.map(([sessionKey]) => sessionKey)).toEqual(["agent:worker:main"]);
   });
 
@@ -556,7 +558,9 @@ describe("a scheduled job is judged by the maker stamp its id carries, after the
     });
     const makerIsOwnAgent = vi.fn((sessionKey: string) => sessionKey === MAINS_CHAT);
     const deps = depsFor(undefined, { makerIsOwnAgent });
-    expect(await toHarness(teammateFromCallback(fired), deps)).toContain("is not one of this installation's own trusted agents");
+    expect(await toHarness(teammateFromCallback(fired), deps)).toContain(
+      "is not one of this installation's own trusted agents",
+    );
     expect(makerIsOwnAgent).toHaveBeenCalledWith("agent:worker:main");
     expect(deps.readJob).not.toHaveBeenCalled();
   });
