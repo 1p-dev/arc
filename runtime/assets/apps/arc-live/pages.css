@@ -35,6 +35,9 @@
 .org-row .n { font-weight: 500; }
 .org-row small { font-size: 11px; color: hsl(var(--muted-foreground)); }
 .org-row.warn small { color: hsl(var(--tone-warning-fg)); }
+/* A group's row in the plain list ("6 more chats", "Show fewer"): no face, its gap kept so the names line up. */
+.org-gap { width: 24px; height: 24px; }
+.org-more .n { color: hsl(var(--muted-foreground)); }
 
 /* The stage: the map, and the detail beside it */
 .org-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 12px; }
