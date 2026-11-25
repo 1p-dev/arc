@@ -38,7 +38,12 @@ import {
   readOperatorCardNotes,
   updateContact,
 } from "../../flowdown/runtime/contacts.js";
-import { ensureOperatorCard, operatorNameFromText, setOperatorName } from "../../flowdown/runtime/operator-card.js";
+import {
+  ensureOperatorCard,
+  operatorNameFromText,
+  setOperatorGravatar,
+  setOperatorName,
+} from "../../flowdown/runtime/operator-card.js";
 import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { readOperatorLanguageHint } from "../../infra/operator-language.js";
 import { readOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
@@ -205,6 +210,9 @@ function readState() {
       // The language their voice notes are transcribed in; null means the
       // transcriber guesses it each time.
       language: card.language ?? null,
+      // Whether the app fetches their picture from gravatar.com: off unless
+      // they turned it on (A-1125-41).
+      gravatar: card.gravatar === true,
       // The browser's zone: a hint, never the card's. Offered so an agent can
       // confirm it with the operator before setting it.
       ...(hint ? { timezoneHint: hint } : {}),
@@ -239,14 +247,14 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
     name: OPERATOR_NOTES_TOOL_NAME,
     label: "Operator notes",
     description:
-      "Read and keep the notes about the operator that every agent here is given (Markdown on the operator's own card), and set the operator's name, time zone and language. set_name puts the name they asked to be called on their card at once, and the app shows it straight away: call it whenever they give their name or change it, the first-run chat included. action=read returns the notes, their revision and sections, the card's time zone and language, and the browser's timezoneHint and languageHint (hints to confirm with the operator, never the card's). replace_section and append need the revision from your last read and are refused if the notes changed since. replace_section replaces a section's body up to the next heading of the same or a higher level, so a ## section takes its ### parts with it; the note's # title is the exception, whose section is only the intro under it (read lists it as intro). A replace that would cut the notes by more than half is refused: replace a narrower section instead. set_timezone takes a canonical IANA name such as Europe/Malta only. set_language takes the ISO 639-1 code of the language you and the operator actually speak together, such as en or mt, and their voice notes are then transcribed in it; change it only when they have switched language for good, never because of one message in another language.",
+      "Read and keep the notes about the operator that every agent here is given (Markdown on the operator's own card), and set the operator's name, time zone, language and Gravatar switch. set_name puts the name they asked to be called on their card at once, and the app shows it straight away: call it whenever they give their name or change it, the first-run chat included. action=read returns the notes, their revision and sections, the card's time zone and language, and the browser's timezoneHint and languageHint (hints to confirm with the operator, never the card's). replace_section and append need the revision from your last read and are refused if the notes changed since. replace_section replaces a section's body up to the next heading of the same or a higher level, so a ## section takes its ### parts with it; the note's # title is the exception, whose section is only the intro under it (read lists it as intro). A replace that would cut the notes by more than half is refused: replace a narrower section instead. set_timezone takes a canonical IANA name such as Europe/Malta only. set_language takes the ISO 639-1 code of the language you and the operator actually speak together, such as en or mt, and their voice notes are then transcribed in it; change it only when they have switched language for good, never because of one message in another language. set_gravatar (on: true or false) lets the app fetch the operator's picture from gravatar.com when their name is their email; it is off unless they ask, because each fetch tells Gravatar a hash of their email.",
     parameters: {
       type: "object",
       required: ["action"],
       properties: {
         action: {
           type: "string",
-          enum: ["read", "replace_section", "append", "set_name", "set_timezone", "set_language"],
+          enum: ["read", "replace_section", "append", "set_name", "set_timezone", "set_language", "set_gravatar"],
         },
         section: {
           type: "string",
@@ -274,6 +282,10 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
           type: "string",
           description: "set_language: a two-letter ISO 639-1 code in lower case, such as en or mt.",
         },
+        on: {
+          type: "boolean",
+          description: "set_gravatar: true to show the operator's Gravatar, false to stop.",
+        },
       },
     } as const,
     async execute(_id: string, params: Record<string, unknown>, ctx?: { agentId?: unknown; sessionKey?: unknown }) {
@@ -298,6 +310,12 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
           return refuse("missing_field", "name is required: what the operator asked to be called.");
         }
         return { status: "ok", name: setOperatorName(name).displayName };
+      }
+      if (action === "set_gravatar") {
+        if (typeof params.on !== "boolean") {
+          return refuse("missing_field", "on is required: true to show the operator's Gravatar, false to stop.");
+        }
+        return { status: "ok", gravatar: setOperatorGravatar(params.on) };
       }
       if (action === "set_timezone") {
         const hint = readOperatorTimeZoneHint();

@@ -1766,6 +1766,10 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // its name and picture (operator ruling, 2026-10-27). Null on every other
   // contact and on an agent card with none.
   migrateAddColumn(db, "contacts", "emoji", "TEXT");
+  // The operator card's Gravatar switch (A-1125-41, Frank 25 Nov 2026): 1 lets
+  // the app ask gravatar.com for a picture when the operator's name is an
+  // email. Null or 0 is off, the default: nothing reaches Gravatar.
+  migrateAddColumn(db, "contacts", "gravatar", "INTEGER");
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);

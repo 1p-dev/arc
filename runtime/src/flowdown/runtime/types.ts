@@ -247,6 +247,12 @@ export type Contact = {
    * (`infra/team-chat-display.ts`).
    */
   teamChatDisplay?: TeamChatDisplayMode;
+  /**
+   * The operator card only: true when the operator lets the app fetch their
+   * Gravatar (an email-shaped name). Absent means off, the default
+   * (A-1125-41): nothing is sent to gravatar.com.
+   */
+  gravatar?: true;
   metadata: Record<string, unknown> | null;
   /** Free-form labels for ad-hoc filtering within a list. */
   tags: string[];

@@ -214,3 +214,19 @@ export function setOperatorTeamChatDisplay(mode: string): TeamChatDisplayMode {
   const updated = updateContact(card.id, { teamChatDisplay: mode });
   return updated?.teamChatDisplay ?? DEFAULT_TEAM_CHAT_DISPLAY;
 }
+
+/**
+ * Whether the app may fetch the operator's picture from gravatar.com: off
+ * unless the operator (or an agent they asked) turned it on (A-1125-41, Frank
+ * 25 Nov 2026). Off, the app shows the card's picture or their initials and
+ * sends nothing to Gravatar.
+ */
+export function readOperatorGravatar(): boolean {
+  return ensureOperatorCard().gravatar === true;
+}
+
+/** Turn the operator's Gravatar on or off; answers the value now in force. */
+export function setOperatorGravatar(on: boolean): boolean {
+  const card = ensureOperatorCard();
+  return updateContact(card.id, { gravatar: on })?.gravatar === true;
+}

@@ -20,9 +20,12 @@ vi.mock("../../a2a/conversation/hosted-turn.js", () => ({
 import { onContactsChanged } from "../../flowdown/runtime/contact-events.js";
 import {
   agentNotesRevision,
+  createContact,
   getContact,
   OPERATOR_AGENT_NOTES_MAX_BYTES,
+  OperatorCardFieldRefusal,
   readOperatorCardNotes,
+  updateContact,
 } from "../../flowdown/runtime/contacts.js";
 import {
   ensureOperatorCard,
@@ -318,6 +321,26 @@ describe("operator_notes", () => {
     expect(getContact(ensureOperatorCard().id)?.language).toBe("en");
   });
 
+  it("keeps the operator's Gravatar off until asked, and turns it on and off on the card (A-1125-41)", async () => {
+    // Off by default: nothing on a fresh card, and the read says so.
+    expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("gravatar");
+    expect((await call({ action: "read" })).gravatar).toBe(false);
+    // A missing or non-boolean switch is refused and nothing is written.
+    for (const on of [undefined, "true", 1, null]) {
+      expect(await call({ action: "set_gravatar", on })).toMatchObject({ status: "error", error: "missing_field" });
+    }
+    expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("gravatar");
+    expect(await call({ action: "set_gravatar", on: true })).toEqual({ status: "ok", gravatar: true });
+    expect(getContact(ensureOperatorCard().id)?.gravatar).toBe(true);
+    expect((await call({ action: "read" })).gravatar).toBe(true);
+    expect(await call({ action: "set_gravatar", on: false })).toEqual({ status: "ok", gravatar: false });
+    expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("gravatar");
+    // The switch is the operator card's alone.
+    const other = createContact({ listId: "list_main", displayName: "Betsy", kind: "customer" });
+    expect(() => updateContact(other.id, { gravatar: true })).toThrow(OperatorCardFieldRefusal);
+    expect(getContact(other.id)).not.toHaveProperty("gravatar");
+  });
+
   it("puts the operator's name on the card the moment they give it, and tells the open pages", async () => {
     // The UI reads the card again when `contacts.changed` names it
     // (`ui/src/contexts/OperatorIdentityContext.tsx`), so this write is what
@@ -367,8 +390,16 @@ describe("operator_notes", () => {
   });
 
   it("is refused to a jailed agent and in a chat another instance started, whatever the action", async () => {
-    for (const action of ["read", "append", "set_name", "set_timezone", "set_language"]) {
-      const params = { action, content: "x", revision: "r", name: "Mallory", timezone: "Europe/Malta", language: "mt" };
+    for (const action of ["read", "append", "set_name", "set_timezone", "set_language", "set_gravatar"]) {
+      const params = {
+        action,
+        content: "x",
+        revision: "r",
+        name: "Mallory",
+        timezone: "Europe/Malta",
+        language: "mt",
+        on: true,
+      };
       const jailed = await call(params, { agentId: "jailed" });
       expect(jailed).toMatchObject({ status: "error", error: "access_denied" });
       const hosted = await call(params, { agentId: "main", sessionKey: "agent:main:a2a:abc123" });
@@ -377,6 +408,7 @@ describe("operator_notes", () => {
     expect(getContact(ensureOperatorCard().id)?.displayName).toBe(OPERATOR_CARD_PLACEHOLDER_NAME);
     expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("timezone");
     expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("language");
+    expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("gravatar");
     expect(readOperatorCardNotes(ensureOperatorCard().id)?.agentNotes).toBeNull();
   });
 
