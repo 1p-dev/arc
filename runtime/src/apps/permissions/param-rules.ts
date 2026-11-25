@@ -86,7 +86,8 @@ export function appParamsRefusal(method: string, params: unknown, client: AppMar
   if (!rule || !isAppClient(client)) {
     return null;
   }
-  const sent = params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
+  const sent =
+    params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
   for (const [name, refused] of Object.entries(rule.refused)) {
     if (sends(sent[name], refused)) {
       return refusalOf(rule.answer);

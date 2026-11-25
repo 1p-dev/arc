@@ -4,6 +4,9 @@
  * app will answer no there (Frank, 24 Nov 2026, 23:02). The review of #270 (A-1125-15) asked for this case, so the
  * owner check's answer is stood in for as such an app's would be, and the voice door must follow it. It lives here,
  * not beside the voice door, because only this module may stand in for its own parts (`permissions.guard.test.ts`).
+ * It pins that the voice door follows `appActsAsOwner`, not that a non-installation app answers no there:
+ * `appActsAsOwner` calls `appIsThisInstallations` inside `access.ts`, where no mock reaches, so nothing pins that link
+ * until a real install record exists (review of #273).
  */
 import { describe, expect, it, vi } from "vitest";
 

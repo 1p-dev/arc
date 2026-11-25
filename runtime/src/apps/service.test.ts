@@ -33,13 +33,18 @@ describe("the apps service", () => {
       code: "not_found",
     });
     const result = await service.place({ ref: pulse, place: "page" });
-    expect(result).toMatchObject({ ok: true, placements: { page: [{ key: "arc/pulse", title: "App pulse", missing: false }] } });
+    expect(result).toMatchObject({
+      ok: true,
+      placements: { page: [{ key: "arc/pulse", title: "App pulse", missing: false }] },
+    });
     expect(readUiPrefs()[APP_PLACEMENTS_PREFS_KEY]).toMatchObject({ v: 1, page: [pulse] });
   });
 
   it("removing an app also unplaces it; the dry run names the places it would leave", async () => {
     const service = createAppsService({ roots: fixture.roots });
-    expect(await service.add({ projectId: PROJECT_A, name: "board", files: goodFiles("board") })).toMatchObject({ ok: true });
+    expect(await service.add({ projectId: PROJECT_A, name: "board", files: goodFiles("board") })).toMatchObject({
+      ok: true,
+    });
     const board = { source: "project" as const, projectId: PROJECT_A, name: "board" };
     await service.place({ ref: board, place: "tile" });
     await service.place({ ref: board, place: "page" });
@@ -57,7 +62,9 @@ describe("the apps service", () => {
   it("removing an app ends its open sessions, and only its own; a dry run ends nothing", async () => {
     const sessions = createAppCredentialStore({ startSweep: () => () => undefined });
     const service = createAppsService({ roots: fixture.roots, sessions: () => sessions });
-    expect(await service.add({ projectId: PROJECT_A, name: "board", files: goodFiles("board") })).toMatchObject({ ok: true });
+    expect(await service.add({ projectId: PROJECT_A, name: "board", files: goodFiles("board") })).toMatchObject({
+      ok: true,
+    });
     const board = { source: "project" as const, projectId: PROJECT_A, name: "board" };
     const open = sessions.mint({ ref: board, title: "Board" });
     const other = sessions.mint({ ref: { source: "arc", name: "pulse" }, title: "Pulse" });

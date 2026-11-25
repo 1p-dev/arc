@@ -128,9 +128,14 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
       if (!isOperatorCaller(client)) {
         return operatorOnly(respond, APPS_SESSION_RENEW_METHOD);
       }
-      const credential = params && typeof params === "object" ? (params as { credential?: unknown }).credential : undefined;
+      const credential =
+        params && typeof params === "object" ? (params as { credential?: unknown }).credential : undefined;
       if (typeof credential !== "string" || !credential) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `${APPS_SESSION_RENEW_METHOD} needs credential`));
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `${APPS_SESSION_RENEW_METHOD} needs credential`),
+        );
         return;
       }
       try {
@@ -164,6 +169,9 @@ function fault(respond: RespondFn, log: AppsLog, method: string, error: unknown)
   respond(
     false,
     undefined,
-    errorShape(ErrorCodes.UNAVAILABLE, `The apps service could not finish ${method} (${cause}). The runtime log has the line.`),
+    errorShape(
+      ErrorCodes.UNAVAILABLE,
+      `The apps service could not finish ${method} (${cause}). The runtime log has the line.`,
+    ),
   );
 }
