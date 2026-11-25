@@ -808,7 +808,6 @@ describe("an agent created with the coding profile", () => {
       promptSource: "webchat",
       gatewayChannel: undefined,
       event: { prompt: "Hello" },
-      pendingLargeUploads: [],
       // As the prompt builder passes it (prompt/builder-hook.ts).
       channelSkills: resolveAgentPromptBlocks(agentId).channelSkills,
     });
