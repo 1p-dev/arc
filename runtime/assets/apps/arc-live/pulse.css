@@ -6,6 +6,10 @@
 *, *::before, *::after { box-sizing: border-box; corner-shape: squircle; }
 [hidden] { display: none !important; }
 html, body { margin: 0; background: hsl(var(--page)); color: hsl(var(--foreground)); font: 14px/1.4 var(--font); -webkit-font-smoothing: antialiased; }
+/* The scrollbar's room is the same on every page, whether it scrolls or not, so switching tabs never moves the content
+   sideways (Frank, 25 Nov 2026 15:09). Thin, so the room it keeps is small; never hidden, so a long page still shows
+   where the reader is. */
+html { scrollbar-gutter: stable; scrollbar-width: thin; }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 :focus-visible { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 2px; }
 h1, h2, h3, p { margin: 0; }
@@ -34,6 +38,10 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .tabs [role="tab"]:hover { color: hsl(var(--foreground)); }
 .tabs [role="tab"]:focus-visible { outline-offset: -2px; border-radius: 8px; }
 .tabs [role="tab"][aria-selected="true"] { color: hsl(var(--foreground)); font-weight: 500; }
+/* A tab's name keeps the width of its bold self, chosen or not, so choosing it never moves its neighbours: the name and
+   an unseen bold copy (with no spoken text) share one grid column. */
+.tabs .tab-name { display: inline-grid; }
+.tabs .tab-name::after { content: attr(data-name) / ""; font-weight: 500; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; user-select: none; }
 .tabs [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: hsl(var(--primary)); }
 .tabs .count { height: 20px; min-width: 20px; font-size: 11px; }
 /* A count that only says how many (Tasks, Chats) is quiet; only one that waits on the person (Decisions) is red. */

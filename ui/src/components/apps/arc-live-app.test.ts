@@ -577,6 +577,47 @@ describe("the live arc app", () => {
   });
 });
 
+// Frank, 25 Nov 2026 15:13: a question asked with a 5 s lifetime timed out at once, but its card stayed on Now. The
+// runtime marks a request timed out only when its sweep runs, so the page drops one past its deadline itself.
+describe("a question that waits no longer", () => {
+  const cards = () => [...document.querySelectorAll(".nd-card .ni h3")].map((h) => h.textContent);
+
+  it("is not shown, nor counted, once its deadline has passed, and leaves on the clock's step when it passes on screen", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("gone", 3, { deadline: NOW - 1_000 }), asking("soon", 2, { deadline: NOW + 10_000 }), asking("open", 1)] }));
+    await settle();
+    expect(cards()).toEqual(["Question soon?", "Question open?"]);
+    expect(text(".nd-card .count")).toBe("2");
+    // The deadline passes while the page is open: the next step of its clock takes the card away.
+    vi.advanceTimersByTime(20_000);
+    await settle();
+    expect(cards()).toEqual(["Question open?"]);
+    expect(text(".nd-card .count")).toBe("1");
+    expect(sent(gw)).toEqual([]);
+  });
+
+  it("leaves at once when its answer is refused as not waiting, after its line is read, and keeps the box for any other refusal", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("late", 2)], answerError: "already_timed_out" }));
+    await settle();
+    write(card(), "Yes");
+    await settle();
+    expect(statusOf(card())).toBe(ANSWER_FAILURE_WORDS["not-waiting"]);
+    vi.advanceTimersByTime(1_500);
+    await settle();
+    expect(cards()).toEqual([]);
+  });
+
+  it("keeps the card and its box when the answer could not be sent for another reason", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("busy", 2)], answerError: "something_new" }));
+    await settle();
+    write(card(), "Yes");
+    await settle();
+    vi.advanceTimersByTime(1_500);
+    await settle();
+    expect(cards()).toEqual(["Question busy?"]);
+    expect((card().querySelector(".ans-input") as HTMLInputElement).disabled).toBe(false);
+  });
+});
+
 describe("answering on Now", () => {
   // Frank, 25 Nov 2026 12:05: titles are the click, not a button. The question's title opens the chat that asked.
   it("opens the asking chat from the question's title, and has no Open the chat button anywhere", async () => {
@@ -637,7 +678,8 @@ describe("answering on Now", () => {
     ["already_answered", "already-answered"],
     ["not_found", "not-waiting"],
   ];
-  it.each(REFUSALS)("says the UI's words when the runtime refuses an answer (%s), offers the card again and keeps it", async (error, reason) => {
+  // Frank, 25 Nov 2026 15:14: a question that waits no longer leaves once its line is read, never offered again.
+  it.each(REFUSALS)("says the UI's words when the runtime refuses an answer (%s), and the card leaves once they are read", async (error, reason) => {
     const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [ROUTINE], answerError: error }));
     await settle();
     const c = card();
@@ -645,10 +687,13 @@ describe("answering on Now", () => {
     await settle();
     expect(gw.request).toHaveBeenCalledWith("operator.respondToRequest", { requestId: "req-logo", answer: "Wordmark" });
     expect(statusOf(c)).toBe(ANSWER_FAILURE_WORDS[reason]);
-    expect(controls(c).some((control) => control.disabled)).toBe(false);
-    // A refused answer is no answer: the card stays until a read says otherwise.
+    // Nothing can be sent again from a card on its way out.
+    expect(controls(c).every((control) => control.disabled)).toBe(true);
     vi.advanceTimersByTime(1_000);
     expect(titles()).toEqual([QUESTION.question]);
+    vi.advanceTimersByTime(500);
+    await settle();
+    expect(titles()).toEqual([]);
   });
 
   // Frank, 23 Nov 2026 21:48: what is hard to undo is typed in the asking chat for him to send, never sent with one tap.
@@ -1200,6 +1245,19 @@ describe("the row of the arc's pages", () => {
     select.value = "agent:main:other";
     select.dispatchEvent(new Event("change"));
     expect(alone.setView.mock.calls.at(-1)).toEqual([`chat=${encodeURIComponent("agent:main:other")}&tab=organization&single=1`]);
+  });
+
+  // Frank, 25 Nov 2026 15:09: switching tabs never moves the screen sideways, nor the other tabs.
+  it("keeps each tab's room when it is chosen: its name reserves its own bold width, and the scrollbar's room never changes", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    for (const tab of tabs()) {
+      const name = tab.querySelector(".tab-name") as HTMLElement;
+      expect([tab.id, name.getAttribute("data-name"), name.textContent]).toEqual([tab.id, name.textContent, name.textContent]);
+    }
+    const css = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pulse.css"), "utf8");
+    expect(css).toMatch(/html \{[^}]*scrollbar-gutter: stable/);
+    expect(css).toMatch(/\.tabs \.tab-name::after \{[^}]*content: attr\(data-name\) \/ "";[^}]*font-weight: 500/);
   });
 });
 

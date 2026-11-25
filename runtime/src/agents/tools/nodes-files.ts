@@ -355,19 +355,21 @@ export function buildFsReadTruncationMarker(params: {
   received: number;
   receivedBytes: number;
   size?: number;
-  companionCapped: boolean;
+  /** The byte the rest of the file starts at, when the computer stopped before the end. */
+  continueAt?: number;
   filePath?: string;
 }): string {
   const clauses: string[] = [];
   if (params.filePath) {
     clauses.push(`the whole of what the computer sent is at ${params.filePath}`);
   }
-  if (params.companionCapped) {
+  if (params.continueAt !== undefined) {
     const total = params.size !== undefined ? ` of ${formatCount(params.size)}` : "";
     // The offset goes in bare: it is a value to paste into the next call, and a
-    // thousands separator would make it one the tool refuses.
+    // thousands separator would make it one the tool refuses. It counts from the
+    // file's start, so a read that began at an offset continues past it.
     clauses.push(
-      `the computer capped the read at ${formatCount(params.receivedBytes)}${total} bytes, so read on with offset=${params.receivedBytes}`,
+      `the computer stopped the read at ${formatCount(params.receivedBytes)}${total} bytes, so read on with offset=${params.continueAt}`,
     );
   }
   const head = `file truncated: showing first ${formatCount(params.shown)} of ${formatCount(params.received)} chars`;

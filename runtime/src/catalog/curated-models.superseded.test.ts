@@ -42,6 +42,17 @@ describe("superseded models in the shipped catalogue", () => {
     }
   });
 
+  // A superseded id that starts with a current row's id (Copilot's `gpt-4.1-mini` beside its `gpt-4.1` row) was read as
+  // that row, so its pins were never repointed (A-1125, the 25 Nov 2026 battery).
+  it("repoints every superseded id to its successor, even one that starts with a current row's id", () => {
+    for (const { provider, id, successor } of listSupersededModels()) {
+      expect({ ref: `${provider}/${id}`, to: curatedSuccessor(provider, id) }).toEqual({
+        ref: `${provider}/${id}`,
+        to: successor,
+      });
+    }
+  });
+
   it("resolves in one step: no successor is itself superseded", () => {
     for (const { provider, successor } of listSupersededModels()) {
       expect(curatedSuccessor(provider, successor), `${provider}/${successor}`).toBeUndefined();
