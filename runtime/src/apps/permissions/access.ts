@@ -29,7 +29,12 @@ export const APP_CREDENTIAL_SCOPES = [READ_SCOPE, WRITE_SCOPE] as const;
  * that `sessions.send` count as act, not write). `sessions.create` carrying a first message starts work too; it is
  * left to layer 3, which reads its parameters. `access.test.ts` holds every name to a classified gateway method.
  */
-export const APP_ACT_METHODS: ReadonlySet<string> = new Set(["sessions.send", "chat.send", "agent", "chat.appendMessage"]);
+export const APP_ACT_METHODS: ReadonlySet<string> = new Set([
+  "sessions.send",
+  "chat.send",
+  "agent",
+  "chat.appendMessage",
+]);
 
 /** Layer 3's full-access permission. No app holds it in layer 1. */
 export function appHoldsFullAccess(_app: AppConnectionMark): boolean {
@@ -86,5 +91,7 @@ export function appScopesAtMint(
   if (!appIsThisInstallations(app)) {
     return [...APP_CREDENTIAL_SCOPES];
   }
-  return [...new Set((deviceScopes ?? []).filter((scope) => typeof scope === "string" && scope.startsWith("operator.")))];
+  return [
+    ...new Set((deviceScopes ?? []).filter((scope) => typeof scope === "string" && scope.startsWith("operator."))),
+  ];
 }

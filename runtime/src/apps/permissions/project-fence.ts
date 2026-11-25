@@ -35,10 +35,10 @@
  * and session stores (`gateway/app-project-lookup.ts`), so this folder stays a leaf.
  */
 
-import { ErrorCodes, errorShape } from "../../gateway/protocol/schema/error-codes.js";
 import { eventProjectScopeOf } from "../../gateway/event-project-scope.js";
 import { PROJECT_SCOPED_METHODS } from "../../gateway/method-project-scope-declarations.js";
 import { projectScopeOf } from "../../gateway/method-project-scope.js";
+import { ErrorCodes, errorShape } from "../../gateway/protocol/schema/error-codes.js";
 import type { ErrorShape } from "../../gateway/protocol/schema/types.js";
 import type { AppConnectionMark } from "../app-credential.js";
 import { appIsThisInstallations } from "./access.js";
@@ -233,7 +233,9 @@ function refusalOf(
   // The declared filter: what the method acts on must be named, and be the project's.
   const filter = declared.filter;
   if (filter.by === "chat" && !filter.params.some((name) => isText(sent[name]))) {
-    return outside(`${method} names the chat it acts on (${filter.params.join(" or ")}); with none, a default would pick one`);
+    return outside(
+      `${method} names the chat it acts on (${filter.params.join(" or ")}); with none, a default would pick one`,
+    );
   }
   if (filter.by === "job") {
     if (!isText(sent.jobId)) {
@@ -296,7 +298,8 @@ export function appProjectScope(
   if (!app) {
     return { ok: true };
   }
-  const sent = params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
+  const sent =
+    params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
   let project = appCallProject(app, call);
   let refusal: AppProjectScope | null;
   try {
@@ -326,7 +329,9 @@ export function appProjectScope(
     return refusal;
   }
   const pin = Object.hasOwn(APP_PROJECT_PINS, method) ? APP_PROJECT_PINS[method] : undefined;
-  return pin && sent[pin] === undefined ? { ok: true, project, params: { ...sent, [pin]: project } } : { ok: true, project };
+  return pin && sent[pin] === undefined
+    ? { ok: true, project, params: { ...sent, [pin]: project } }
+    : { ok: true, project };
 }
 
 /** The one project a call names in its project parameters, when they agree; undefined when it names none or two. */
@@ -358,7 +363,8 @@ export function appHearsPayload(
   if (declared === "ambient") {
     return true;
   }
-  const sessionKey = payload && typeof payload === "object" ? (payload as { sessionKey?: unknown }).sessionKey : undefined;
+  const sessionKey =
+    payload && typeof payload === "object" ? (payload as { sessionKey?: unknown }).sessionKey : undefined;
   if (!isText(sessionKey)) {
     return declared !== "chat";
   }

@@ -25,11 +25,11 @@
 import { connectionCarriesOwnerAuthority } from "../agents/session-owner-authority.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { isOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
-import { appConnectionOf, appScopesAtMint } from "./permissions/index.js";
 import type { GatewayRequestHandlers, RespondFn } from "../gateway/server-methods/types.js";
+import { getProject } from "../projects/store.js";
 import { getAppCredentialStore, type AppCredentialStore } from "./app-credential.js";
 import { APP_SESSION_MINTED_EVT, APPS_METHOD_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "./apps-log.js";
-import { getProject } from "../projects/store.js";
+import { appConnectionOf, appScopesAtMint } from "./permissions/index.js";
 import { readAppRef, readProjectId } from "./placements.js";
 import { appRefKey, type AppEntry, type AppRef } from "./types.js";
 

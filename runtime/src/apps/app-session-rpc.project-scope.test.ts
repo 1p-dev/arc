@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { appConnectionMark } from "../gateway/server/ws-connection/app-credential-connect.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
+import { appConnectionMark } from "../gateway/server/ws-connection/app-credential-connect.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { createAppCredentialStore } from "./app-credential.js";
 import { APP_INVALID_PROJECT_CODE, APPS_SESSION_MINT_METHOD, createAppSessionHandlers } from "./app-session-rpc.js";
@@ -74,7 +74,9 @@ describe("an app credential's project scope", () => {
   it("is the Default Project when the page names none", async () => {
     const { sessions, mint } = setup();
     const result = await mint({ source: "arc", name: "arc-live" });
-    expect(sessions.get((result.payload as { credential: string }).credential)?.scopeProjectId).toBe(DEFAULT_PROJECT_ID);
+    expect(sessions.get((result.payload as { credential: string }).credential)?.scopeProjectId).toBe(
+      DEFAULT_PROJECT_ID,
+    );
   });
 
   it("refuses a project the store does not hold, or one that is not a project id, and mints nothing", async () => {

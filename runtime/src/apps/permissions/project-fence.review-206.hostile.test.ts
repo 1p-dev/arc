@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { AppConnectionMark } from "../app-credential.js";
-import { appHearsPayload, appMethodRefusal, appParamsRefusal, appProjectScope, type AppProjectLookup } from "./index.js";
+import {
+  appHearsPayload,
+  appMethodRefusal,
+  appParamsRefusal,
+  appProjectScope,
+  type AppProjectLookup,
+} from "./index.js";
 
 /**
  * Review of #206 (option B) at 98bbcd77a3. Each case failed at that head. None applies now: this installation's apps
@@ -51,7 +57,11 @@ describe("#206: agent's delivery target under another name (as in #195)", () => 
   it("replyTo with deliver is not refused", () => {
     // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, and the operator's page may deliver.
     expect(
-      appParamsRefusal("agent", { sessionKey: A_KEY, message: "hi", deliver: true, replyChannel: "telegram", replyTo: "+15550100" }, inA),
+      appParamsRefusal(
+        "agent",
+        { sessionKey: A_KEY, message: "hi", deliver: true, replyChannel: "telegram", replyTo: "+15550100" },
+        inA,
+      ),
     ).toBeNull();
   });
 });

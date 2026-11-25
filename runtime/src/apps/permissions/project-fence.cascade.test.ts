@@ -31,7 +31,12 @@ describe("the reach of a cascade an app's call sets off (chat.abort's subagent s
   });
 
   it("keeps a child out when the lookup fails, and leaves any other caller's cascade alone", () => {
-    const broken: AppProjectLookup = { ...lookup, projectOfSession: () => { throw new Error("store down"); } };
+    const broken: AppProjectLookup = {
+      ...lookup,
+      projectOfSession: () => {
+        throw new Error("store down");
+      },
+    };
     expect(appCascadeFilter({ internal: { app } }, broken)?.("agent:main:subagent:in-a")).toBe(false);
     expect(appCascadeFilter({ internal: {} }, lookup)).toBeUndefined();
     expect(appCascadeFilter(undefined, lookup)).toBeUndefined();

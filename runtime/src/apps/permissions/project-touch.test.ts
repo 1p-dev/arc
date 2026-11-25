@@ -41,7 +41,8 @@ const LINKED: Record<string, string[]> = {
 };
 const lookup: AppProjectLookup = {
   projectOfSession: (key) => FILED[key] ?? DEFAULT_PROJECT_ID,
-  canonicalSessionKey: (key) => (key.includes(":") ? key.trim().toLowerCase() : `agent:main:${key.trim().toLowerCase()}`),
+  canonicalSessionKey: (key) =>
+    key.includes(":") ? key.trim().toLowerCase() : `agent:main:${key.trim().toLowerCase()}`,
   filedProjectOfSession: (key) => FILED[key] ?? null,
   jobInProject: (jobId, projectId) => LINKED[jobId]?.includes(projectId) ?? false,
   entityProjects: (id) => LINKED[id] ?? [],
@@ -74,7 +75,15 @@ describe("a method that is instance-wide or declares no scope", () => {
   it("reaches this installation's app whatever it names, held to the project it names or its own, and pins nothing", () => {
     // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator. The project is context: a call that
     // names one the store holds is held to it, and one that names none stays on the app's own.
-    for (const method of ["cron.list", "cron.add", "agents.list", "agents.update", "teams.update", "health", "apps.list"]) {
+    for (const method of [
+      "cron.list",
+      "cron.add",
+      "agents.list",
+      "agents.update",
+      "teams.update",
+      "health",
+      "apps.list",
+    ]) {
       expect(appMethodRefusal(method, mark, live), method).toBeNull();
       for (const [params, project] of [
         [{}, PROJECT_A],

@@ -202,7 +202,14 @@ describe("apps.session.mint and apps.session.renew", () => {
       [
         "app",
         connection({
-          internal: { app: { source: "arc", name: "arc-live", scopeProjectId: "00000000-0000-0000-0000-000000000000", credential: minted.credential } }, // secret-scan-ok -- the wire field, not a value
+          internal: {
+            app: {
+              source: "arc",
+              name: "arc-live",
+              scopeProjectId: "00000000-0000-0000-0000-000000000000",
+              credential: minted.credential, // secret-scan-ok -- the wire field, not a value
+            },
+          },
         }),
       ],
       ["no connection", null],
