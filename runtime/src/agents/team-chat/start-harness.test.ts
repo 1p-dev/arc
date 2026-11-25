@@ -11,7 +11,6 @@ import type { SpawnAcpContext, SpawnAcpParams } from "../acp-spawn.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
 import type { HarnessChatModels } from "../harness-chat-model/chat-models.js";
 import { harnessTargetRefusal } from "../harness-permissions/index.js";
-import { holdRunTurnOrigin } from "../turn-origin.js";
 import { startHarnessTeammate, type StartHarnessDeps } from "./start-harness.js";
 
 // The stores the pin writer's check reads, stood in for: the one rule's verdict, the switch and the operator's yes.
@@ -581,7 +580,6 @@ describe("teammate start of a harness agent: project", () => {
     projectName: (id: string) => (id === TESTING ? "Harness Testing" : "Player One"),
     memberAgents: (id: string) => new Set(members[id] ?? []),
     sessionProject: () => "proj-home",
-    sessionHasProject: () => true,
   });
 
   it("files the harness chat under the project it names, and keeps the starter as its lead", async () => {
@@ -675,28 +673,6 @@ describe("teammate start of a harness agent: project", () => {
 
     expect(answer).toMatchObject({ status: "error" });
     expect(spawned).toHaveLength(0);
-  });
-
-  it("refuses a harness start an Arc app drove that names another project, and files nothing", async () => {
-    const release = holdRunTurnOrigin(
-      "run-app-h",
-      { origin: "operator", passedOn: false, viaApp: true },
-      "agent:main:main",
-    );
-    try {
-      const { deps, spawned } = setup({ startProject: projectDeps({ [TESTING]: ["main", "claude"] }) });
-
-      const answer = await startHarnessTeammate(
-        { ...START, project: TESTING },
-        { agentSessionKey: "agent:main:main", runId: "run-app-h", config: {} },
-        deps,
-      );
-
-      expect(answer).toMatchObject({ status: "forbidden" });
-      expect(spawned).toHaveLength(0);
-    } finally {
-      release();
-    }
   });
 
   it("leaves the harness start rules where they were: a starter the rules refuse starts nothing in any project", async () => {

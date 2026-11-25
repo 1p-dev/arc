@@ -6,8 +6,6 @@ import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-d
 import { clearProjectEntityPresenceChecks } from "../../projects/entity-presence.js";
 import {
   createProject,
-  DEFAULT_PROJECT_ID,
-  hasSessionProjectAssignment,
   linkEntity,
   reconcileRequiredAgentProjectLinks,
   setSessionProjectId,
@@ -86,12 +84,5 @@ describe("a start's project against the real store", () => {
         DEFAULT_START_PROJECT_DEPS,
       ),
     ).toEqual({ ok: true });
-  });
-
-  it("knows whether a chat has a project on record, for an app's turn", () => {
-    expect(DEFAULT_START_PROJECT_DEPS.sessionHasProject("agent:main:aa:new")).toBe(false);
-    setSessionProjectId("agent:main:aa:new", DEFAULT_PROJECT_ID);
-    expect(DEFAULT_START_PROJECT_DEPS.sessionHasProject("agent:main:aa:new")).toBe(true);
-    expect(hasSessionProjectAssignment("agent:main:aa:new")).toBe(true);
   });
 });

@@ -6,7 +6,6 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { LEGAL } from "../../teams/placement/placement.test-helpers.js";
 import type { Team } from "../../teams/types.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
-import { holdRunTurnOrigin } from "../turn-origin.js";
 import { createAgentChatRuntime } from "./runtime.js";
 import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "./thread-store.js";
 
@@ -81,7 +80,6 @@ function setup(starterAgent = "main") {
         projectName: (id: string) => (id === TESTING ? "Harness Testing" : "Player One"),
         memberAgents: (id: string) => new Set(MEMBERS[id] ?? []),
         sessionProject: () => HOME,
-        sessionHasProject: () => true,
       },
     },
   );
@@ -261,7 +259,6 @@ function fullSetup(
         projectName: (id: string) => (id === TESTING ? "Harness Testing" : "Player One"),
         memberAgents: (id: string) => new Set(MEMBERS[id] ?? []),
         sessionProject: () => HOME,
-        sessionHasProject: () => true,
       },
     },
   );
@@ -347,48 +344,5 @@ describe("a label's position is not taken over across projects", () => {
     expect(gateway).not.toHaveBeenCalledWith(expect.objectContaining({ method: "sessions.create" }));
     expect(claim).not.toHaveBeenCalled();
     expect(deliver).not.toHaveBeenCalled();
-  });
-});
-
-describe("a chat an Arc app drives starts chats in its own project only", () => {
-  const held: Array<() => void> = [];
-
-  afterEach(() => {
-    while (held.length > 0) {
-      held.pop()?.();
-    }
-  });
-
-  const appRun = (runId: string, viaApp: boolean) => {
-    held.push(
-      holdRunTurnOrigin(runId, { origin: "operator", passedOn: false, ...(viaApp ? { viaApp: true } : {}) }, STARTER),
-    );
-    return fullSetup({ runId });
-  };
-
-  it("refuses an app-driven start that names another project, its agent being linked to it", async () => {
-    const { run, gateway, deliver } = appRun("run-app-1", true);
-
-    const result = await run({ action: "start", agentId: "researcher", message: "Probe it", project: TESTING });
-
-    expect(result.details).toMatchObject({ status: "forbidden" });
-    expect(gateway).not.toHaveBeenCalled();
-    expect(deliver).not.toHaveBeenCalled();
-  });
-
-  it("allows an app-driven start that names the app's own project, and files it there", async () => {
-    const { run } = appRun("run-app-2", true);
-
-    const result = await run({ action: "start", agentId: "researcher", message: "Probe it", project: HOME });
-
-    expect(result.details).toMatchObject({ status: "accepted" });
-  });
-
-  it("leaves the operator's own turn alone: the same start from a turn no app drove files in the named project", async () => {
-    const { run } = appRun("run-operator-1", false);
-
-    const result = await run({ action: "start", agentId: "researcher", message: "Probe it", project: TESTING });
-
-    expect(result.details).toMatchObject({ status: "accepted" });
   });
 });

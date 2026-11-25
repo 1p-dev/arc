@@ -22,7 +22,6 @@
 import {
   getProject,
   getSessionProjectId,
-  hasSessionProjectAssignment,
   projectMembershipSet,
   resolveProjectIdByIdOrName,
 } from "../../projects/store.js";
@@ -35,8 +34,6 @@ export type StartProjectDeps = {
   /** The agents linked to the project. */
   memberAgents: (projectId: string) => ReadonlySet<string>;
   sessionProject: (sessionKey: string) => string;
-  /** Whether the session has a project on record (`sessionProject` answers the Default Project for one without). */
-  sessionHasProject: (sessionKey: string) => boolean;
 };
 
 export const DEFAULT_START_PROJECT_DEPS: StartProjectDeps = {
@@ -44,7 +41,6 @@ export const DEFAULT_START_PROJECT_DEPS: StartProjectDeps = {
   projectName: (projectId) => getProject(projectId)?.name ?? null,
   memberAgents: (projectId) => projectMembershipSet(projectId, "agent"),
   sessionProject: getSessionProjectId,
-  sessionHasProject: hasSessionProjectAssignment,
 };
 
 export type StartProjectAnswer =
@@ -61,8 +57,6 @@ export function readStartProject(
     raw: unknown;
     starterKey: string;
     targetAgentId: string;
-    /** The turn that starts this was started by an Arc app's message (`TurnOrigin.viaApp`). */
-    viaApp?: boolean;
   },
   deps: StartProjectDeps = DEFAULT_START_PROJECT_DEPS,
 ): StartProjectAnswer {
@@ -93,24 +87,6 @@ export function readStartProject(
     return refuse("error", "The project could not be looked up, so nothing was started.");
   }
   const starterKey = params.starterKey.trim();
-  if (params.viaApp === true) {
-    // An app reaches its own project and nothing in another, and the chat it drives is filed there:
-    // a turn its message started may file a new chat only where its own chat is. Asked before the starter's links:
-    // no roster is read for an app's turn. A chat with no project on record may not name one, its default included.
-    if (!starterKey || !deps.sessionHasProject(starterKey)) {
-      return refuse(
-        "forbidden",
-        "A chat an app drives has no project on record, so it cannot name one. Nothing was started.",
-      );
-    }
-    if (deps.sessionProject(starterKey) !== projectId) {
-      return refuse(
-        "forbidden",
-        `A chat an app drives starts chats in its own project only, and "${deps.projectName(projectId) ?? named}" is another. Nothing was started.`,
-      );
-    }
-    return { ok: true };
-  }
   if (starterKey && deps.sessionProject(starterKey) === projectId) {
     // Where the starter already is: the same as naming none.
     return { ok: true };

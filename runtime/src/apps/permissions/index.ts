@@ -82,12 +82,6 @@
  * - `auto-reply/command-auth.ts`: `SenderIsApp` is never the owner nor a command's sender, a wildcard included.
  * - `auto-reply/reply/agent-runner.ts`: `SenderIsApp` never steers into a running turn, which may be the owner's.
  *
- * The turn an app's message starts, held to the app's project (A-1125-54, the Arc lead's ruling): `isArcAppProvenance`
- * reads the stamp the app doors give, and the turn carries it as `viaApp` (the field is `sessions/message-origin.ts`'s,
- * set only in `agents/turn-origin.ts`). A `teammate` start reads it and files its new chat in its own chat's project
- * only: `agents/team-chat/runtime.ts` and `agents/team-chat/start-harness.ts` pass it on, and
- * `agents/team-chat/start-project.ts` decides.
- *
  * A new door is added to this list in the change that adds it: `permissions.guard.test.ts` fails an app check (the
  * mark, `isAppClient`, `fromApp`, `SenderIsApp`) in any file this header does not name.
  */
@@ -138,7 +132,6 @@ export {
   appAnswerer,
   appResolverName,
   appInputProvenance,
-  isArcAppProvenance,
   appProvenanceMayCommand,
   appSenderFields,
   type AppSenderFields,

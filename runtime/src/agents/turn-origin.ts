@@ -1,4 +1,3 @@
-import { isArcAppProvenance } from "../apps/permissions/index.js";
 import {
   readJobOrigin,
   readJobOriginForSession,
@@ -193,8 +192,6 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
     ...(receivedOnly.length > 0 ? { receivedScheduledJobs: receivedOnly } : {}),
     ...unreadableMark,
     ...(messageOrigin ? { messageOrigin } : {}),
-    // A turn an Arc app's message started (A-1125-54): from the turn's own provenance, and on the turn only.
-    ...(isArcAppProvenance(provenance) ? { viaApp: true as const } : {}),
   };
 }
 

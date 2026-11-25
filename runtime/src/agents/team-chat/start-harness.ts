@@ -265,10 +265,7 @@ export async function startHarnessTeammate(
   // Where the harness chat is filed: the starter's project unless the start names another its own agent is linked to
   // and this harness agent works in (`start-project.ts`), refused before anything exists. The harness start rules
   // above have already passed: the project decides where the chat is filed, and nothing else.
-  const filing = readStartProject(
-    { raw: args.project, starterKey, targetAgentId: subject.agentId, viaApp: startingTurn.viaApp === true },
-    deps.startProject,
-  );
+  const filing = readStartProject({ raw: args.project, starterKey, targetAgentId: subject.agentId }, deps.startProject);
   if (!filing.ok) {
     return refuse(filing.error, filing.status);
   }
