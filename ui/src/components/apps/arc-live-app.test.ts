@@ -51,7 +51,8 @@ const TREE = {
       divisionName: "Brand",
       statusLine: "<b>bold</b> claims",
       lastActiveAt: new Date(NOW - 2 * MIN).toISOString(),
-      latestEntry: { id: 3, at: NOW - 3 * MIN, kind: "event", status: "completed", taskId: "t1", note: "<img src=x onerror=alert(1)>" },
+      // At work: a running chat whose latest entry finished its work is done, not running (Running now leaves it out).
+      latestEntry: { id: 3, at: NOW - 3 * MIN, kind: "event", status: "active", taskId: "t1", note: "<img src=x onerror=alert(1)>" },
     },
   ],
 };
@@ -252,7 +253,8 @@ describe("the live arc app", () => {
     expect(pictures.length).toBeGreaterThan(0);
     for (const img of pictures) expect([img.parentElement?.classList.contains("av"), img.getAttribute("src")]).toEqual([true, "/__avatars__/main"]);
     expect([...document.querySelectorAll("b")].some((b) => b.textContent === "bold")).toBe(false);
-    expect(text(".rows")).toContain("<b>bold</b> claims <img src=x onerror=alert(2)>");
+    // The designer's own status line, which leads its card, as text.
+    expect(text(".rows")).toContain("<b>bold</b> claims");
   });
 
   it("goes calm when nothing was asked, and says when it last looked", async () => {

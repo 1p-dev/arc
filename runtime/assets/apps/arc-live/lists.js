@@ -33,6 +33,14 @@
     } }, text);
   }
 
+  /**
+   * "Running now": the chats whose run is in progress, the first `max` of them as cards in fixed slots (Frank, 25 Nov
+   * 2026 17:18: "'running now' card swaps ... are the transitions" that made Blocked and on hold jump). A card keeps its
+   * slot while its chat stays among those shown, and a chat that comes in takes the slot of one that went: its card
+   * cross-fades over the old one in place, the slot holding its height, so nothing below moves. Every card has the same
+   * height, and "And N more running." keeps its room while the slots are full. Only when fewer run than there are slots
+   * does a slot go, after its card has faded out.
+   */
   function mountRunning(openChat) {
     var now = Date.now();
     var sec = section("Running now");
@@ -40,38 +48,109 @@
     var none = emptyLine("Nothing is running. The arc is resting.");
     sec.el.appendChild(rows);
     sec.el.appendChild(none);
-    function fill(row, item) {
-      row.querySelector(".t .dot").className = "dot " + (DOT[item.status] || "running");
-      row.querySelector(".ln").textContent = item.line || STATUS_WORDS[item.status] || "";
-      row.querySelector(".role").textContent = [item.role, item.division].filter(Boolean).join(" · ");
-      dom.setTime(row.querySelector(".since"), item.since, now, "started ");
+    function fill(card, item) {
+      card.querySelector(".t .dot").className = "dot " + (DOT[item.status] || "running");
+      card.querySelector(".ln").textContent = item.line || STATUS_WORDS[item.status] || "";
+      card.querySelector(".role").textContent = [item.role, item.division].filter(Boolean).join(" · ");
+      dom.setTime(card.querySelector(".since"), item.since, now, "started ");
     }
-    var draw = dom.keyedList(rows, {
-      key: function (item) {
-        return item.key;
-      },
-      make: function (item) {
-        var row = h(
-          "article",
-          { class: "rr", "aria-label": item.name },
-          h("div", { class: "t" }, h("h3", null, chatLink(item.name, item.key, openChat)), dot(item.status)),
-          h("div", { class: "ln" }),
-          h("div", { class: "ft" }, dom.face(dom.agentOfKey(item.key), item.name, 18), h("span", { class: "role" }), h("span", { class: "grow" }), h("time", { class: "tnum since" })),
-        );
-        fill(row, item);
-        return row;
-      },
-      update: fill,
-    });
-    var more = h("p", { class: "quiet", hidden: true });
+    function cardOf(item) {
+      var card = h(
+        "article",
+        { class: "rr", "aria-label": item.name },
+        h("div", { class: "t" }, h("h3", null, chatLink(item.name, item.key, openChat)), dot(item.status)),
+        h("div", { class: "ln" }),
+        h("div", { class: "ft" }, dom.face(dom.agentOfKey(item.key), item.name, 18), h("span", { class: "role" }), h("span", { class: "grow" }), h("time", { class: "tnum since" })),
+      );
+      fill(card, item);
+      return card;
+    }
+    /** The slots in order: `{ el, card, key, settle }`; `settle` ends a cross-fade still under way at once. */
+    var slots = [];
+    function newSlot() {
+      var slot = { el: h("div", { class: "rr-slot" }), card: null, key: null, settle: null };
+      rows.appendChild(slot.el);
+      slots.push(slot);
+      return slot;
+    }
+    /** Shows `item` in `slot`: at once in a new slot, else by a cross-fade in place that holds the slot's height. */
+    function put(slot, item) {
+      if (slot.settle) slot.settle();
+      var next = cardOf(item);
+      var old = slot.card;
+      slot.card = next;
+      slot.key = item.key;
+      if (!old) {
+        slot.el.appendChild(next);
+        return;
+      }
+      if (dom.reduce || typeof next.animate !== "function") {
+        old.replaceWith(next);
+        return;
+      }
+      slot.el.style.height = slot.el.offsetHeight + "px";
+      next.classList.add("rr-over");
+      slot.el.appendChild(next);
+      var fading = old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: "ease-out", fill: "forwards" });
+      var coming = next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-in" });
+      slot.settle = function () {
+        slot.settle = null;
+        fading.cancel();
+        coming.cancel();
+        if (old.parentNode) old.remove();
+        next.classList.remove("rr-over");
+        slot.el.style.height = "";
+      };
+      coming.onfinish = function () {
+        if (slot.settle) slot.settle();
+      };
+    }
+    /** A slot nothing is left to show in: its card fades out, then the slot goes. */
+    function drop(slot) {
+      if (slot.settle) slot.settle();
+      slots.splice(slots.indexOf(slot), 1);
+      var gone = function () {
+        slot.el.remove();
+      };
+      if (dom.reduce || !slot.card || typeof slot.card.animate !== "function") return gone();
+      slot.card.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease-in", fill: "forwards" }).onfinish = gone;
+    }
+    function draw(shown) {
+      var byKey = new Map();
+      shown.forEach(function (item) {
+        byKey.set(item.key, item);
+      });
+      var kept = new Set();
+      slots.forEach(function (slot) {
+        if (byKey.has(slot.key)) kept.add(slot.key);
+      });
+      var coming = shown.filter(function (item) {
+        return !kept.has(item.key);
+      });
+      var empty = [];
+      slots.slice().forEach(function (slot) {
+        if (kept.has(slot.key)) fill(slot.card, byKey.get(slot.key));
+        else if (coming.length) put(slot, coming.shift());
+        else empty.push(slot);
+      });
+      coming.forEach(function (item) {
+        var slot = newSlot();
+        put(slot, item);
+        dom.enter(slot.el);
+      });
+      empty.forEach(drop);
+    }
+    var more = h("p", { class: "quiet rr-more", hidden: true });
     sec.el.appendChild(more);
     /** The `max` that spoke last; the count says how many run in all. `at` is the time of the read. */
     function update(list, max, at) {
       now = at || Date.now();
       sec.note.textContent = list.length ? list.length + " in flight" : "";
       none.hidden = list.length > 0;
-      more.hidden = list.length <= max;
-      more.textContent = "And " + (list.length - max) + " more running.";
+      // The line keeps its room while every slot is in use, so one more or one fewer running moves nothing.
+      more.hidden = list.length < max;
+      more.style.visibility = list.length > max ? "" : "hidden";
+      more.textContent = list.length > max ? "And " + (list.length - max) + " more running." : "";
       draw(list.slice(0, max));
     }
     return { el: sec.el, update: update };
