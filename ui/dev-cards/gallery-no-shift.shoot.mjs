@@ -6,7 +6,9 @@
  *
  *   cd ui && npx playwright install chromium && node dev-cards/gallery-no-shift.shoot.mjs .local/no-shift
  *
- * Writes a PNG per piece and theme, and prints one `MEASURE` line of JSON per theme.
+ * Native scroll bars are kept (Playwright hides them by default) and a proportional face forced (the runner's sans is
+ * monospace), so a bar's room and a bold tab's width show. Writes a PNG per piece and theme, and prints one `MEASURE`
+ * line of JSON per theme.
  */
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -42,7 +44,10 @@ await server.listen();
 const { port } = server.httpServer.address();
 const BASE = `http://127.0.0.1:${port}/dev-cards/gallery-no-shift.html`;
 
-const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu"] });
+// Playwright's headless default hides scroll bars, which would hide the very room measured here; and the runner's
+// sans-serif is a monospace face, where a bold glyph is as wide as a regular one: a proportional face is forced.
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu"], ignoreDefaultArgs: ["--hide-scrollbars"] });
+const SANS = 'body, button, input, textarea { font-family: "Liberation Sans", "DejaVu Sans", Arial, Helvetica, sans-serif !important; }';
 const errors = [];
 const clip = async (page, selector) => {
   const box = await page.locator(selector).boundingBox();
@@ -54,8 +59,9 @@ for (const theme of THEMES) {
   page.on("pageerror", (error) => errors.push(`${theme}: ${error.message}`));
   await page.goto(`${BASE}?theme=${theme}`);
   await page.waitForSelector("[data-card]", { timeout: 60000 });
+  await page.addStyleTag({ content: SANS });
   await sleep(300);
-  const measure = { theme };
+  const measure = { theme, font: await page.$eval('[role="tab"]', (el) => getComputedStyle(el).fontFamily) };
 
   // Tabs: every tab's left and width, with the first selected and then the second.
   const tabs = () => page.$$eval('[data-section="tabs"] [role="tab"]', (els) => els.map((el) => ({ name: el.textContent, left: Math.round(el.getBoundingClientRect().left * 100) / 100, width: Math.round(el.getBoundingClientRect().width * 100) / 100, weight: getComputedStyle(el).fontWeight })));
