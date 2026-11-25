@@ -47,3 +47,20 @@ export function fitZoom(box: { width: number; height: number }, content: { width
   const fit = Math.min((box.width - pad * 2) / content.width, (box.height - pad * 2) / content.height);
   return clampZoom(Math.min(1, fit));
 }
+
+/**
+ * The least zoom a map opens at, when it opens fitted: a node's 12px name is still about 9px on screen, which reads.
+ * A picture that does not fit at it opens at it, and the rest is reached by panning (Frank, 25 Nov 2026: the org chart
+ * opened at 21%, where nothing could be read). The fit button still fits the whole picture, at any zoom.
+ */
+export const OPEN_FIT_FLOOR = 0.75;
+
+/** `fitZoom`, but never below `floor` (and never past 1): the zoom a map opens at. */
+export function floorFitZoom(
+  box: { width: number; height: number },
+  content: { width: number; height: number },
+  pad = 0,
+  floor = OPEN_FIT_FLOOR,
+): number {
+  return Math.max(fitZoom(box, content, pad), clampZoom(Math.min(1, floor)));
+}

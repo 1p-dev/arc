@@ -1,0 +1,674 @@
+/**
+ * Proof in a real Chromium that the branch's own components show Arc's app `arc-live` where it may be shown, and do
+ * what the operator ruled (23 Nov 2026): in a side panel tab beside a chat, in a window of its own, moved from the one
+ * to the other by the pop-out; the four opens (`{ t: "open", kind: chat|session|agent|job, ref, draft? }`) opened, and
+ * refused for a crafted key, a window message, a trashed chat, another project's chat, an agent not on the list, a job
+ * `job.get` does not find, and a flood of opens (one at a time); Arc's theme reaching the frame; and the frame never
+ * reloaded or resized under the person's input while it updates live or the theme changes.
+ *
+ * The page is `gallery-app-places.html` (the real PanelHost, AppTabBody, AppWindowPage, AppView and everything under
+ * them, over a stand-in for the page's own gateway). This script plays the runtime: it serves the app's files and the
+ * SDK under the frame address the page was minted (`/__files__/app_<id>/`), with the head the runtime writes
+ * (`runtime/src/apps/app-head.ts`) and the headers of `runtime/src/apps/app-csp.ts`, read from that file; it answers
+ * the app's own gateway socket (the challenge, the credential-only connect, and `arc.tree`, `arc.waiting` and
+ * `journal.query` over the sample arc of `arc-live-sample.js`); and it serves the gallery at the app window's real
+ * address, so the pop-out opens a real window at its real route. Run vite from `ui/` on a free port, then:
+ *
+ *   VITE_NO_HTTPS=1 npx vite --port 3478 --strictPort --host 127.0.0.1
+ *   GALLERY_BASE_URL=http://127.0.0.1:3478 node dev-cards/gallery-app-places.shoot.mjs /path/to/out
+ *
+ * It prints PASS or FAIL for each case, then every console error and page error, and exits non-zero on any failure or
+ * error. Meant for a runner (RUN_ON_IMAGE=browser): never start vite on the dev machine.
+ */
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const base = (process.env.GALLERY_BASE_URL ?? "http://127.0.0.1:3478").replace(/\/+$/, "");
+const out = path.resolve(process.argv[2] ?? "app-places-shots");
+mkdirSync(out, { recursive: true });
+const read = (file) => readFileSync(path.resolve(here, file), "utf8");
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const appDir = path.resolve(here, "../../runtime/assets/apps/arc-live");
+const SDK = read("../../runtime/assets/apps/sdk.js");
+// The app's own Inter when it ships one; the font hosts are otherwise answered empty (the runner has no network).
+const interFile = path.join(appDir, "inter-latin.woff2");
+const INTER = existsSync(interFile) ? readFileSync(interFile) : Buffer.alloc(0);
+// The policy the runtime sends with every app response, and the frame's sandbox, each from its one owner.
+const cspSource = read("../../runtime/src/apps/app-csp.ts");
+const documentSandbox = /APP_DOCUMENT_SANDBOX = "([^"]+)"/.exec(cspSource)?.[1];
+const directives = [...(/APP_DOCUMENT_DIRECTIVES = \[([\s\S]*?)\]/.exec(cspSource)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+const frameSandbox = /APP_FRAME_SANDBOX = "([^"]+)"/.exec(read("../src/components/apps/AppFrame.tsx"))?.[1];
+if (!documentSandbox || directives.length < 5 || !frameSandbox) throw new Error("could not read the app CSP or the frame sandbox");
+const APP_HEADERS = {
+  "Content-Security-Policy": [documentSandbox, ...directives].join("; "),
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Cache-Control": "no-store",
+  "Access-Control-Allow-Origin": "*",
+};
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
+
+// Kept in step with gallery-app-places.tsx.
+const SOCKET_URL = "ws://gateway.app-places.test/ws";
+const ROOT = "agent:main:main";
+const PANEL_URL = (theme) => `${base}/dev-cards/gallery-app-places.html?place=panel&theme=${theme}`;
+const WINDOW_URL = `${base}/apps/window/arc/arc-live?chat=${encodeURIComponent(ROOT)}`;
+const PAGE_URL = `${base}/dev-cards/gallery-app-places.html?place=page&theme=light`;
+// The app menu in the app's bar (`AppPlaceMenu`), and its "In its own window".
+const APP_MENU = '[data-app-menu]';
+const POP_OUT = '[data-app-place-move="window"]';
+
+/** A fresh sample arc, from the same file the arc-live shots use, run here rather than in a page. */
+function sampleArc() {
+  const sandbox = { window: {} };
+  vm.runInNewContext(read("arc-live-sample.js"), sandbox);
+  return JSON.parse(JSON.stringify(sandbox.window.__arcLiveSample(Date.now(), {})));
+}
+
+/** The app's reads on its own connection, answered over the sample as the runtime shapes them. */
+function appAnswer(data, method, params) {
+  if (method === "arc.tree") return params.limit === 1 ? { ...data.tree, sessions: data.tree.sessions.slice(0, 1) } : data.tree;
+  if (method === "arc.waiting") return data.waiting;
+  if (method === "arc.needs" && data.needs) return data.needs;
+  // The host's own call to say which project the person is in; the runtime answers it ok.
+  if (method === "apps.session.context") return { ok: true, projectId: null };
+  if (method === "journal.query") {
+    return { ok: true, scope: "tree", project: null, entries: data.entries.slice(0, params.limit || 20), nextCursor: null, next: null, scanned: data.entries.length };
+  }
+  return null;
+}
+
+// ---- reporting ---------------------------------------------------------------------------------------------------
+
+const results = [];
+const errors = [];
+function check(condition, message) {
+  if (!condition) throw new Error(message);
+}
+async function kase(name, run) {
+  try {
+    const detail = await run();
+    results.push(true);
+    console.log(`PASS ${name}${detail ? ` (${detail})` : ""}`);
+  } catch (error) {
+    results.push(false);
+    console.log(`FAIL ${name}: ${String(error?.message ?? error).split("\n")[0]}`);
+  }
+}
+async function shot(page, name) {
+  await page.evaluate(() => document.fonts.ready);
+  // A menu fades in and the full screen bar slides: shoot once every animation and transition has ended.
+  await page
+    .waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"), null, { timeout: 3000 })
+    .catch(() => undefined);
+  await page.screenshot({ path: path.join(out, `${name}.png`) });
+  if (process.env.SHOTS_AS_BASE64 === "1") console.log(`SHOT ${name} ${readFileSync(path.join(out, `${name}.png`)).toString("base64")}`);
+}
+
+// ---- the runtime's side --------------------------------------------------------------------------------------------
+
+// The gallery's pages and the app's files are fulfilled by routes, which Chrome treats as a public address, so its
+// local network checks block them from the loopback dev server (vite's socket, "ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_
+// CHECKS"). A dev machine's Chrome does not ask for that permission; the checks are off for this browser only.
+const LOCAL_NETWORK_CHECKS = ["LocalNetworkAccessChecks", "BlockInsecurePrivateNetworkRequests", "PrivateNetworkAccessSendPreflights"];
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu", `--disable-features=${LOCAL_NETWORK_CHECKS.join(",")}`] });
+
+/** A browser context with the runtime's side wired: the app's files, the window's address and the app's socket. */
+async function openContext(label) {
+  const state = { data: sampleArc(), sockets: new Set(), connects: [], connectFrames: [], appRequests: [], appMethods: [], docLoads: {}, seq: 0 };
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  // The runner's sans-serif resolves to a monospace face; a real browser draws a sans, so the shots do too.
+  await context.addInitScript((css) => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = css;
+      document.head.appendChild(style);
+    });
+  }, 'body, button, input, textarea { font-family: "Liberation Sans", "DejaVu Sans", Arial, Helvetica, sans-serif !important; }');
+  context.on("page", (page) => {
+    page.on("pageerror", (error) => errors.push(`${label}: pageerror: ${String(error).slice(0, 300)}`));
+    page.on("console", (message) => {
+      if (message.type() === "error" || /Content Security Policy/.test(message.text())) errors.push(`${label}: console: ${message.text().slice(0, 300)}`);
+    });
+  });
+
+  // Arc's page takes Inter from Google Fonts (`ui/index.html`); the runner has no network for it, so the same variable face
+  // the app bundles stands in, and the page's own text wears Inter as it does for the person.
+  await context.route(/^https:\/\/fonts\.googleapis\.com\//, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/css; charset=utf-8",
+      body: '@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url(https://fonts.gstatic.com/s/inter/inter-latin.woff2) format("woff2")}',
+    }),
+  );
+  await context.route(/^https:\/\/fonts\.gstatic\.com\//, (route) =>
+    route.fulfill({ status: 200, contentType: "font/woff2", body: INTER, headers: { "Access-Control-Allow-Origin": "*" } }),
+  );
+
+  // The app instance's files, as `app-serve.ts` serves them: the page with the instance and the SDK in its head.
+  await context.route(/\/__files__\/app_[0-9a-f]{32}\//, async (route) => {
+    const url = new URL(route.request().url());
+    const [, instance, rest] = /^\/__files__\/(app_[0-9a-f]{32})\/(.*)$/.exec(url.pathname) ?? [];
+    let body = null;
+    let type = TYPES[".html"];
+    if (rest === "" || rest === "index.html") {
+      state.docLoads[instance] = (state.docLoads[instance] ?? 0) + 1;
+      body = readFileSync(path.join(appDir, "index.html"), "utf8").replace(
+        /<head(\s[^>]*)?>/i,
+        (tag) => `${tag}<meta name="player-one-app-instance" content="${instance}"><script src="__sdk.js"></script>`,
+      );
+    } else if (rest === "__sdk.js") {
+      body = SDK;
+      type = TYPES[".js"];
+    } else {
+      const file = path.join(appDir, path.basename(rest));
+      if (path.basename(rest) === rest && existsSync(file)) {
+        body = readFileSync(file);
+        type = TYPES[path.extname(file)] ?? "application/octet-stream";
+      }
+    }
+    if (body === null) return route.fulfill({ status: 404, body: "", headers: APP_HEADERS });
+    return route.fulfill({ status: 200, body, headers: { ...APP_HEADERS, "Content-Type": type } });
+  });
+
+  // The app's own window: the gallery, at the window's real address, so the pop-out opens a real window at its route.
+  await context.route(/\/apps\/window\/arc\//, async (route) => {
+    if (route.request().resourceType() !== "document") return route.fallback();
+    const response = await route.fetch({ url: `${base}/dev-cards/gallery-app-places.html` });
+    return route.fulfill({ response });
+  });
+
+  // The app's own gateway connection, as the runtime answers it: the challenge, the credential-only connect, the reads.
+  await context.routeWebSocket(SOCKET_URL, (ws) => {
+    state.sockets.add(ws);
+    ws.onClose(() => state.sockets.delete(ws));
+    const send = (frame) => ws.send(JSON.stringify(frame));
+    setTimeout(() => send({ type: "event", event: "connect.challenge", payload: { nonce: "gallery", ts: Date.now() } }), 20);
+    ws.onMessage((raw) => {
+      let frame;
+      try {
+        frame = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      if (frame?.type !== "req") return;
+      if (frame.method === "connect") {
+        state.connectFrames.push(frame);
+        state.connects.push(frame.params);
+        return send({ type: "res", id: frame.id, ok: true, payload: { type: "hello-ok", protocol: 3, policy: { tickIntervalMs: 0 } } });
+      }
+      state.appMethods.push(frame.method);
+      // The request frames as the runtime reads them: the project the host stamped, and the app's own params.
+      state.appRequests.push({ method: frame.method, project: frame.project ?? null, params: frame.params ?? {}, keys: Object.keys(frame).sort() });
+      const payload = appAnswer(state.data, frame.method, frame.params ?? {});
+      send(payload ? { type: "res", id: frame.id, ok: true, payload } : { type: "res", id: frame.id, ok: false, error: { code: "UNKNOWN_METHOD", message: `unknown method ${frame.method}` } });
+    });
+  });
+  return { context, state };
+}
+
+/** A new journal entry in the arc, told to every open app as the runtime's `arc.changed`. */
+function liveUpdate(state, note) {
+  const top = state.data.entries[0];
+  state.data.entries.unshift({ ...top, id: 900 + state.seq, at: Date.now(), status: "completed", note, sessionKey: "agent:main:designer", who: "Design worker", divisions: ["ui-0f868447db37"], taskId: "mock-b", runtime: false });
+  for (const ws of state.sockets) {
+    state.seq += 1;
+    ws.send(JSON.stringify({ type: "event", event: "arc.changed", seq: state.seq, payload: { what: "journal", rootKey: ROOT, sessionKey: "agent:main:designer", divisionIds: [], entry: {}, ts: Date.now() } }));
+  }
+}
+
+// ---- the page's side -----------------------------------------------------------------------------------------------
+
+async function goto(page, url) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await page.goto(url, { waitUntil: "load", timeout: 60_000 });
+      return;
+    } catch (error) {
+      if (attempt >= 20) throw error;
+      await sleep(2000);
+    }
+  }
+}
+
+/**
+ * The app's frame in a place, once the app is connected and has drawn its lanes. A tab other than Now has its lanes
+ * hidden, so a window opened at one waits for the tab instead (`tab`, the tab's id).
+ */
+async function appFrame(page, place, tab = "now") {
+  const handle = await page.waitForSelector(`[data-app-place="${place}"] iframe`, { timeout: 60_000 });
+  const frame = await handle.contentFrame();
+  check(frame, "the frame has no document");
+  if (tab === "now") await frame.waitForSelector(".lane", { timeout: 30_000 });
+  else await frame.waitForSelector(`#tab-${tab}[aria-selected="true"]`, { timeout: 30_000 });
+  await frame.waitForFunction(() => document.getElementById("live")?.dataset.status === "connected", null, { timeout: 15_000 });
+  return { handle, frame };
+}
+
+const hook = (page, expression) => page.evaluate(`window.__appPlaces.${expression}`);
+const navigations = (page) => hook(page, "navigations.slice()");
+const callsSince = (page, from) => page.evaluate((n) => window.__appPlaces.calls.slice(n), from);
+const callCount = (page) => hook(page, "calls.length");
+const pathFor = (page, kind, ref) => page.evaluate(([k, r]) => window.__appPlaces.pathFor(k, r), [kind, ref]);
+/**
+ * The person's hand on the page: a real key press (user activation, which the page demands of every ask), and a second
+ * since the last ask, since the page takes one a second.
+ */
+async function aHand(page) {
+  await sleep(1100);
+  await page.keyboard.press("Shift");
+}
+/** What the app asks through the real SDK, over its real port, with the person's hand on the page. */
+const appOpen = async (frame, kind, ref, options = null) => {
+  await aHand(frame.page());
+  return frame.evaluate(([k, r, o]) => window.PlayerOne.connect().then((gw) => void gw.open(k, r, o ?? undefined)), [kind, ref, options]);
+};
+
+async function expectOpened(page, before, expected) {
+  await page.waitForFunction((n) => window.__appPlaces.navigations.length > n, before, { timeout: 5000 }).catch(() => undefined);
+  await sleep(150);
+  const navs = await navigations(page);
+  check(navs.length === before + 1, `${navs.length - before} navigations, not 1`);
+  const went = navs.at(-1);
+  check(Array.isArray(expected) ? expected.includes(went) : went === expected, `went to ${went}, not ${expected}`);
+  return went;
+}
+
+/** Nothing happens: no navigation, and the app is still there and connected. */
+async function expectRefused(page, frame, before) {
+  await sleep(1200);
+  const navs = await navigations(page);
+  check(navs.length === before, `it opened ${navs.slice(before).join(", ")}`);
+  check((await frame.evaluate(() => document.getElementById("live")?.dataset.status)) === "connected", "the app is no longer connected");
+}
+
+// ---- the cases -----------------------------------------------------------------------------------------------------
+
+// (a) The side panel tab beside a chat, light and dark.
+for (const theme of ["light", "dark"]) {
+  const { context, state } = await openContext(`panel-${theme}`);
+  const page = await context.newPage();
+  await kase(`panel-${theme}: arc-live live in an app tab beside the chat`, async () => {
+    await goto(page, PANEL_URL(theme));
+    const { handle, frame } = await appFrame(page, "panel");
+    check((await handle.getAttribute("sandbox")) === frameSandbox, `sandbox is "${await handle.getAttribute("sandbox")}"`);
+    check((await frame.evaluate(() => self.origin)) === "null", "the frame's origin is not opaque");
+    const connect = state.connects[0];
+    check(connect && JSON.stringify(Object.keys(connect.auth ?? {})) === '["appCredential"]' && connect.client?.mode === "app", "the app's connect was not credential-only");
+    check(state.appMethods.includes("arc.tree") && state.appMethods.includes("arc.waiting"), `the app read ${state.appMethods.join(", ")}`);
+    const main = await page.locator("[data-gallery-main]").boundingBox();
+    const box = await handle.boundingBox();
+    check(main && box && box.x >= main.x + main.width - 1 && box.width > 300, `the tab does not stand beside the chat (${JSON.stringify({ main, box })})`);
+    const tab = await page.locator("[data-panels-tab] button[aria-current='true']").first().textContent({ timeout: 2000 }).catch(() => null);
+    check(tab?.trim() === "Live arc", `the tab is titled "${tab?.trim()}", not "Live arc"`);
+    const frameTheme = await frame.evaluate(() => document.documentElement.dataset.theme);
+    check(frameTheme === theme, `the frame wears ${frameTheme}`);
+    check((await page.evaluate(() => document.documentElement.classList.contains("dark"))) === (theme === "dark"), "the page does not wear the theme");
+    await shot(page, `panel-${theme}`);
+    return `tab "${tab?.trim()}", ${await frame.locator(".lane").count()} lanes, frame ${Math.round(box.width)}x${Math.round(box.height)}`;
+  });
+
+  if (theme === "light") {
+    // Frank's rule: the frame is never reloaded or resized under the person's input, through a live update and a theme switch.
+    let handle;
+    let frame;
+    const measure = async () => {
+      const box = await handle.boundingBox();
+      const inside = await frame.evaluate(() => ({ w: innerWidth, h: innerHeight, mark: window.__galleryMark ?? null, focused: document.activeElement?.id ?? null, theme: document.documentElement.dataset.theme }));
+      const outside = await page.evaluate(() => ({ mark: document.querySelector("[data-app-view] iframe")?.dataset.galleryMark ?? null, frameFocused: document.activeElement?.tagName === "IFRAME" }));
+      return { box: box && [box.x, box.y, box.width, box.height].map(Math.round).join(","), ...inside, ...outside, loads: { ...state.docLoads } };
+    };
+    const same = (a, b) => {
+      for (const key of ["box", "w", "h", "mark", "focused", "frameFocused"]) check(a[key] === b[key], `${key} ${JSON.stringify(a[key])} -> ${JSON.stringify(b[key])}`);
+      check(JSON.stringify(a.loads) === JSON.stringify(b.loads), `the app's page was loaded again (${JSON.stringify(a.loads)} -> ${JSON.stringify(b.loads)})`);
+    };
+    let before;
+    await kase("input-stability: a live update with focus inside the frame", async () => {
+      ({ handle, frame } = await appFrame(page, "panel"));
+      await frame.evaluate(() => {
+        window.__galleryMark = "kept";
+      });
+      await handle.evaluate((el) => {
+        el.dataset.galleryMark = "kept";
+      });
+      await frame.click("#tab-now");
+      before = await measure();
+      check(before.focused === "tab-now" && before.frameFocused, `focus is not in the frame (${before.focused}, ${before.frameFocused})`);
+      await shot(page, "input-stability-before");
+      const note = "Mockup B is open: the living map";
+      liveUpdate(state, note);
+      await frame.waitForFunction((text) => document.body.innerText.includes(text), note, { timeout: 5000 });
+      await sleep(400);
+      const after = await measure();
+      same(before, after);
+      await shot(page, "input-stability-after-update");
+      return `box ${after.box}, focus on #${after.focused}, the new entry drawn`;
+    });
+    await kase("theme: a switch to dark reaches the frame, which is not reloaded, resized or unfocused", async () => {
+      await page.evaluate(() => window.__appPlaces.setTheme("dark"));
+      await frame.waitForFunction(() => document.documentElement.dataset.theme === "dark", null, { timeout: 5000 });
+      await sleep(300);
+      const after = await measure();
+      same(before, after);
+      await shot(page, "input-stability-after-theme");
+      await page.evaluate(() => window.__appPlaces.setTheme("light"));
+      await frame.waitForFunction(() => document.documentElement.dataset.theme === "light", null, { timeout: 5000 });
+      same(before, await measure());
+      return "light -> dark -> light on <html data-theme>";
+    });
+  }
+  await context.close();
+}
+
+// (b) The app's own window, opened at its address.
+{
+  const { context } = await openContext("window");
+  const page = await context.newPage();
+  await kase("window-light: arc-live live in a window of its own, with no shell", async () => {
+    await goto(page, WINDOW_URL);
+    const { handle, frame } = await appFrame(page, "window");
+    check((await page.evaluate(() => document.documentElement.dataset.appWindow)) === "arc-live", "the window is not marked as the app's");
+    check((await page.locator("[data-panels-host], [data-gallery-main]").count()) === 0, "the window has the shell or a chat in it");
+    const box = await handle.boundingBox();
+    check(box && box.width >= 1400 && box.height >= 860, `the frame does not fill the window (${JSON.stringify(box)})`);
+    check((await frame.evaluate(() => document.documentElement.dataset.theme)) === "light", "the frame does not wear light");
+    await shot(page, "window-light");
+    return `frame ${Math.round(box.width)}x${Math.round(box.height)}`;
+  });
+  await context.close();
+}
+
+// (c) The pop-out moves the app from the tab to a window at its view; then (d) an open from the window reaches the chat's window.
+{
+  const { context, state } = await openContext("popout");
+  const page = await context.newPage();
+  let popup;
+  let popupFrame;
+  await kase("popout: the tab's app moves to its own window, at the view it showed", async () => {
+    await goto(page, PANEL_URL("light"));
+    const { frame } = await appFrame(page, "panel");
+    // An app with tabs pops out at the tab it showed; one without (Live arc before its tabs land) at its one view.
+    const tabbed = (await frame.$("#tab-organization")) !== null;
+    if (tabbed) {
+      await frame.click("#tab-organization");
+      await page.waitForFunction(() => window.__appPlaces.views.some((v) => String(v.query).includes("tab=organization")), null, { timeout: 5000 });
+    }
+    await shot(page, "popout-before");
+    const mintsBefore = (await callsSince(page, 0)).filter((c) => c.method === "apps.session.mint").length;
+    [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(APP_MENU).then(() => page.click(POP_OUT))]);
+    await popup.waitForLoadState("load");
+    const at = new URL(popup.url());
+    check(at.pathname === "/apps/window/arc/arc-live", `the window opened at ${at.pathname}`);
+    check(at.searchParams.get("chat") === ROOT && (!tabbed || at.searchParams.get("tab") === "organization"), `the window's view is ${at.search}`);
+    await page.waitForSelector("[data-gallery-no-tabs]", { timeout: 5000 });
+    check((await page.locator("[data-app-view]").count()) === 0, "the tab's app is still there: it was copied, not moved");
+    ({ frame: popupFrame } = await appFrame(popup, "window", tabbed ? "organization" : "now"));
+    if (tabbed) {
+      const shown = await popupFrame.evaluate(() => document.querySelector('[role="tab"][aria-selected="true"]')?.id ?? null);
+      check(shown === "tab-organization", `the window shows ${shown}`);
+    }
+    await sleep(300);
+    check(state.sockets.size === 1, `${state.sockets.size} app connections open, not 1 (the tab's should have closed)`);
+    check(mintsBefore === 1, `${mintsBefore} sessions minted for the tab`);
+    await shot(popup, "popout-after");
+    await shot(page, "popout-after-chat");
+    return `window at ${at.pathname}${at.search}`;
+  });
+  await kase("open from the window: a chat the app asks for opens in the Arc window that opened it", async () => {
+    check(popupFrame, "no window");
+    const before = (await navigations(page)).length;
+    await appOpen(popupFrame, "chat", "agent:main:ui");
+    const went = await expectOpened(page, before, await pathFor(page, "chat", "agent:main:ui"));
+    check(context.pages().length === 2, `${context.pages().length} pages open: the window opened Arc again`);
+    await page.bringToFront();
+    await shot(page, "open-from-window");
+    return went;
+  });
+  await context.close();
+}
+
+// (c2) The pop-out's project is the tab's, however the app words its view (review of #195, P1).
+{
+  const { context } = await openContext("popout-project");
+  const page = await context.newPage();
+  await kase("popout project: an app that names another project's chat in its view still pops out into the tab's project", async () => {
+    await goto(page, PANEL_URL("light"));
+    const { frame } = await appFrame(page, "panel");
+    await frame.evaluate(() => window.PlayerOne.connect().then((gw) => gw.setView("chat=agent:main:garden-beds&tab=organization")));
+    await page.waitForFunction(() => window.__appPlaces.views.some((v) => String(v.query).includes("garden-beds")), null, { timeout: 5000 });
+    const tabMints = (await callsSince(page, 0)).filter((c) => c.method === "apps.session.mint");
+    const [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(APP_MENU).then(() => page.click(POP_OUT))]);
+    await popup.waitForLoadState("load");
+    const at = new URL(popup.url());
+    check(at.searchParams.get("Chat") === ROOT, `the window's host chat is ${at.searchParams.get("Chat")}, not ${ROOT}`);
+    check(at.searchParams.get("chat") === "agent:main:garden-beds", `the app's own view was not kept: ${at.search}`);
+    await appFrame(popup, "window", "organization");
+    const calls = await callsSince(popup, 0);
+    const mints = calls.filter((c) => c.method === "apps.session.mint");
+    check(tabMints.length === 1 && mints.length === 1 && mints[0].params.projectId === tabMints[0].params.projectId, `the window minted ${JSON.stringify(mints.map((c) => c.params))}, the tab ${JSON.stringify(tabMints.map((c) => c.params))}`);
+    const read = calls.filter((c) => c.method === "session_index.get").map((c) => c.params.sessionKey);
+    check(read.length > 0 && read.every((key) => key === ROOT), `the window read the project from ${JSON.stringify(read)}, not from the host's chat only`);
+    await shot(popup, "popout-project-window");
+    return `window minted for ${mints[0].params.projectId}, read ${read[0]}`;
+  });
+  await context.close();
+}
+
+// (d) The four opens, and every refusal, from the tab.
+{
+  const { context } = await openContext("opens");
+  const page = await context.newPage();
+  await goto(page, PANEL_URL("light"));
+  const { frame } = await appFrame(page, "panel");
+  const opened = async (name, run, expected) =>
+    kase(`open ${name}`, async () => {
+      const before = (await navigations(page)).length;
+      await run();
+      const went = await expectOpened(page, before, expected);
+      await shot(page, `open-${name.split(":")[0].replace(/\W+/g, "-")}`);
+      return went;
+    });
+
+  // A question's title opens its chat (Frank, 25 Nov 2026, 12:05: titles are the click; Live arc has no Open the chat
+  // button since #276, as its own test pins).
+  {
+    const title = ".nd-card .ni h3 > button.title-link";
+    await opened("chat: a question's title in the app", async () => (await aHand(page), frame.click(title)), [await pathFor(page, "chat", "agent:main:ui"), await pathFor(page, "chat", "agent:main:orch")]);
+  }
+  const draft = "Yes, start the first real test task now.";
+  await opened("chat-draft: a chat with its composer prefilled, not sent", () => appOpen(frame, "chat", "agent:main:designer", { draft }), await pathFor(page, "chat", "agent:main:designer"));
+  await kase("open chat-draft: the draft is in the chat's composer, and only there", async () => {
+    const drafts = await hook(page, "drafts.slice()");
+    check(drafts.length === 1 && drafts[0].sessionKey === "agent:main:designer" && drafts[0].text === draft, `drafts offered: ${JSON.stringify(drafts)}`);
+    check((await page.evaluate((key) => window.__appPlaces.draftOf(key), "agent:main:designer")) === draft, "the composer draft is not saved");
+    check((await page.locator("[data-gallery-draft]").count()) === 1, "the chat does not show the draft");
+  });
+  await opened("session", () => appOpen(frame, "session", "agent:main:platform"), await pathFor(page, "session", "agent:main:platform"));
+  await opened("agent", () => appOpen(frame, "agent", "scout"), await pathFor(page, "agent", "scout"));
+  await opened("job", () => appOpen(frame, "job", "job-weekly-report"), await pathFor(page, "job", "job-weekly-report"));
+
+  /** A refusal: nothing opens; `asked` is what the page's own connection must have been asked (null: nothing at all). */
+  const refusal = (name, run, asked) =>
+    kase(`refuse ${name}`, async () => {
+      const before = (await navigations(page)).length;
+      const from = await callCount(page);
+      await run();
+      await expectRefused(page, frame, before);
+      const calls = (await callsSince(page, from)).filter((c) => ["session_index.get", "agents.list", "job.get", "project.links.list"].includes(c.method));
+      if (asked) check(calls.some((c) => c.method === asked.method && (!asked.key || Object.values(c.params).includes(asked.key))), `the page's own connection was not asked ${asked.method}`);
+      else check(calls.length === 0, `the page checked ${calls.map((c) => c.method).join(", ")} for an ask it should have read as nothing`);
+      return asked ? `${asked.method} said no` : "never checked";
+    });
+
+  await refusal("a crafted key", () => appOpen(frame, "chat", "agent:main:../../admin"), null);
+  await refusal("a crafted key with a path in it", () => appOpen(frame, "session", "agent:main:x/../../agents/main"), null);
+  await refusal("an open sent as a window message, not over the port", () => frame.evaluate(() => window.parent.postMessage({ t: "open", kind: "chat", ref: "agent:main:ui" }, "*")), null);
+  await refusal("a trashed chat", () => appOpen(frame, "chat", "agent:main:old-plan"), { method: "session_index.get", key: "agent:main:old-plan" });
+  await refusal("another project's chat", () => appOpen(frame, "chat", "agent:main:garden-beds"), { method: "session_index.get", key: "agent:main:garden-beds" });
+  await refusal("an agent not on the list", () => appOpen(frame, "agent", "nobody"), { method: "agents.list" });
+  await refusal("a job job.get does not find", () => appOpen(frame, "job", "job-missing"), { method: "job.get", key: "job-missing" });
+  await refusal("a job another project holds, though job.get finds it", () => appOpen(frame, "job", "job-garden"), { method: "project.links.list", key: "job" });
+  await kase("refuse an ask with no hand on the page: activation lapses, and then nothing is checked or opened", async () => {
+    // The driver's own evaluate may count as a gesture, so the ask is sent from a timer, after activation has lapsed.
+    const before = (await navigations(page)).length;
+    const from = await callCount(page);
+    await frame.evaluate(() => window.PlayerOne.connect().then((gw) => void setTimeout(() => gw.open("chat", "agent:main:ui"), 6500)));
+    await sleep(8000);
+    check((await navigations(page)).length === before, "an ask with no user activation moved the main pane");
+    check((await callsSince(page, from)).length === 0, "an ask with no user activation was checked");
+    return "no activation: not even checked";
+  });
+  await shot(page, "refusals");
+
+  await kase("refuse a flood of opens: one at a time, the rest dropped, not queued", async () => {
+    const flood = ["agent:main:arc", "agent:main:memory", "agent:main:ui", "agent:main:orch", "agent:main:platform", "agent:main:designer"];
+    const before = (await navigations(page)).length;
+    const from = await callCount(page);
+    await aHand(page);
+    await frame.evaluate((keys) => window.PlayerOne.connect().then((gw) => keys.forEach((key) => gw.open("chat", key))), flood);
+    await sleep(2000);
+    const navs = (await navigations(page)).slice(before);
+    check(navs.length === 1 && navs[0] === (await pathFor(page, "chat", flood[0])), `the flood opened ${JSON.stringify(navs)}`);
+    const checks = (await callsSince(page, from)).filter((c) => c.method === "session_index.get");
+    check(checks.length === 1, `${checks.length} checks on the page's connection for ${flood.length} asks`);
+    await shot(page, "refuse-flood");
+    return `${flood.length} asks, 1 opened (${navs[0]})`;
+  });
+  await context.close();
+}
+
+
+// (e) The app menu Arc draws in the bar of every app (Frank, 25 Nov 2026, 15:00): the same in the pane, on a page and
+// in a window, with the places, full screen, and the bar that hides in full screen until the pointer nears the top.
+{
+  const { context } = await openContext("menu");
+  const page = await context.newPage();
+  await kase("menu-panel: the app menu in the pane's app bar, with the three places and the pane ticked", async () => {
+    await goto(page, PANEL_URL("light"));
+    await appFrame(page, "panel");
+    await page.click(APP_MENU);
+    const ticked = await page.locator('[data-app-place-move][data-state="checked"]').getAttribute("data-app-place-move");
+    check(ticked === "panel", `the menu ticks ${ticked}`);
+    check((await page.locator("[data-app-place-move]").count()) === 3, "the menu does not list the three places");
+    await shot(page, "menu-panel");
+    await page.keyboard.press("Escape");
+  });
+  await kase("page: Live arc as a page, with the same app bar and menu", async () => {
+    await goto(page, PAGE_URL);
+    await appFrame(page, "page");
+    check((await page.locator("[data-app-bar] [data-app-menu]").count()) === 1, "the page has no app menu in its bar");
+    await shot(page, "page-light");
+    await page.click(APP_MENU);
+    const ticked = await page.locator('[data-app-place-move][data-state="checked"]').getAttribute("data-app-place-move");
+    check(ticked === "page", `the menu ticks ${ticked}`);
+    await shot(page, "menu-page");
+    await page.keyboard.press("Escape");
+  });
+  await context.close();
+}
+{
+  const { context } = await openContext("full-screen");
+  const page = await context.newPage();
+  await kase("full screen: the app fills the screen, the bar slides away and comes back near the top", async () => {
+    await goto(page, WINDOW_URL);
+    await appFrame(page, "window");
+    await page.click(APP_MENU);
+    await page.click("[data-app-full-screen]");
+    await page.waitForFunction(() => document.fullscreenElement !== null, null, { timeout: 5000 });
+    await page.waitForSelector("[data-app-view][data-app-full-screen]", { timeout: 5000 }).catch(() => undefined);
+    check((await page.locator("[data-app-view][data-app-full-screen]").count()) === 1, "the app's view is not the full screen element");
+    await page.mouse.move(400, 500);
+    await sleep(400);
+    const state = await page.locator("[data-app-bar]").evaluate((bar) => ({
+      bottom: bar.getBoundingClientRect().bottom,
+      cls: bar.className,
+      shown: bar.getAttribute("data-app-bar-shown"),
+      fs: document.fullscreenElement?.getAttribute("data-app-view") ?? null,
+      active: document.activeElement?.getAttribute("data-app-menu") ?? document.activeElement?.tagName,
+    }));
+    check(state.bottom <= 1, `the bar did not slide away with the pointer below it: ${JSON.stringify(state)}`);
+    await shot(page, "full-screen-bar-hidden");
+    await page.mouse.move(400, 2);
+    await sleep(400);
+    const shown = await page.locator("[data-app-bar]").evaluate((bar) => bar.getBoundingClientRect().top >= 0 && bar.getBoundingClientRect().bottom > 20);
+    await page.mouse.move(400, 20);
+    check(shown, "the bar did not come back with the pointer near the top");
+    const solid = await page.locator("[data-app-bar]").evaluate((bar) => getComputedStyle(bar).backgroundColor);
+    check(!/(,|\/)\s*0?\.\d+\)$/.test(solid), `the bar lets the app show through: ${solid}`);
+    const focused = await page.evaluate(() => document.activeElement?.hasAttribute("data-app-menu") ?? false);
+    check(!focused, "the menu's button holds focus in full screen, so the bar shows a ring");
+    await shot(page, "full-screen-bar-shown");
+  });
+  await context.close();
+}
+
+// ---- the page context (Frank, 24 Nov 2026) -------------------------------------------------------------------------
+
+{
+  const { context, state } = await openContext("context");
+  const page = await context.newPage();
+  const DEFAULT = "00000000-0000-0000-0000-000000000000";
+  const GARDEN = "project-garden";
+  const contextOf = (frame) => frame.evaluate(() => window.PlayerOne.context());
+  let frame;
+
+  await kase("context at open: the page's project, agent, chat, theme and language reach the app, and every request carries the project", async () => {
+    await goto(page, PANEL_URL("light"));
+    ({ frame } = await appFrame(page, "panel"));
+    const now = await contextOf(frame);
+    check(now && now.projectId === DEFAULT && now.agentId === "main" && now.sessionKey === ROOT, `the app's context is ${JSON.stringify(now)}`);
+    check(now.theme === "light" && typeof now.locale === "string" && now.locale.length > 0 && now.person === null, `theme, locale or person is wrong in ${JSON.stringify(now)}`);
+    check(state.connectFrames.length >= 1 && state.connectFrames.every((f) => !("project" in f)), "the connect request carries a project");
+    check(state.appRequests.length > 0 && state.appRequests.every((r) => r.project === DEFAULT), `a request was not stamped with ${DEFAULT}: ${JSON.stringify(state.appRequests.find((r) => r.project !== DEFAULT))}`);
+    check(state.appRequests.some((r) => r.method === "apps.session.context" && r.project === DEFAULT), "the gateway was not told the project when the app connected");
+    check(state.appRequests.every((r) => JSON.stringify(r.keys) === JSON.stringify(["id", "method", "params", "project", "type"])), "a request frame has a field beyond id, method, params, project and type");
+    return `project ${now.projectId.slice(0, 8)}, agent ${now.agentId}, ${state.appRequests.length} requests stamped`;
+  });
+
+  await kase("a project switch: the app hears it, the gateway is told, and the next request carries the new project", async () => {
+    const from = state.appRequests.length;
+    await page.evaluate((id) => window.__appPlaces.switchProject(id), GARDEN);
+    await frame.waitForFunction((id) => window.PlayerOne.context()?.projectId === id, GARDEN, { timeout: 15_000 });
+    await sleep(800);
+    const after = state.appRequests.slice(from);
+    const told = after.find((r) => r.method === "apps.session.context");
+    check(told && told.project === GARDEN, `the gateway was told ${JSON.stringify(told)}`);
+    check(after.length > 1 && after.every((r) => r.project === GARDEN), `a request after the switch carries ${JSON.stringify(after.find((r) => r.project !== GARDEN))}`);
+    check(after.some((r) => r.method === "arc.tree"), "the app did not read again for the new project");
+    await shot(page, "context-switched");
+    return `${after.length} requests, all ${GARDEN}; the app read the new project's arc`;
+  });
+
+  await kase("the app cannot set the project: a project in its params or on its call changes nothing", async () => {
+    const from = state.appRequests.length;
+    const answers = await frame.evaluate(async () => {
+      const gw = await window.PlayerOne.connect();
+      const own = await gw.request("journal.query", { project: "project-evil", projectId: "project-evil" });
+      const ctx = await gw.request("apps.session.context", { projectId: "project-evil" });
+      const mint = await gw.request("apps.session.mint", { source: "arc", name: "arc-live", projectId: "project-evil" });
+      return { own: own.ok, ctxCode: ctx.error?.code, mintCode: mint.error?.code, still: window.PlayerOne.context().projectId };
+    });
+    const after = state.appRequests.slice(from);
+    const journal = after.find((r) => r.method === "journal.query" && r.params.project === "project-evil");
+    check(journal && journal.project === GARDEN, `the stamp on the app's own project parameter was ${journal?.project}`);
+    check(!after.some((r) => r.method === "apps.session.context" && r.params.projectId === "project-evil"), "the app told the gateway a project");
+    check(!after.some((r) => r.method === "apps.session.mint"), "the app's mint reached the gateway");
+    check(answers.ctxCode === "not_allowed" && answers.mintCode === "not_allowed", `the host answered ${JSON.stringify(answers)}`);
+    check(answers.still === GARDEN, `the context became ${answers.still}`);
+    return "stamp stays on the host's project; apps.session.* answered not_allowed by the host";
+  });
+
+  await context.close();
+}
+
+await browser.close();
+const failed = results.filter((ok) => !ok).length;
+console.log(`console and page errors: ${errors.length}`);
+for (const error of errors) console.log(` - ${error}`);
+console.log(`${results.length - failed} of ${results.length} cases passed; shots in ${out}`);
+process.exitCode = failed || errors.length ? 1 : 0;

@@ -25,9 +25,16 @@ import { isWithin } from "../../canon/paths.js";
 
 export type PermissionOptionView = { optionId: string; kind: string };
 
+/**
+ * Why a prompt was refused: the session is read-only and the call changes something, the call would leave the folder
+ * the session is held to, or the prompt offered no option that allows the one call.
+ */
+export type ApprovalRefusal = "read-only" | "outside-folder" | "no-allow-option";
+
 export type PermissionDecision =
-  | { outcome: "selected"; optionId: string; allowed: boolean }
-  | { outcome: "cancelled"; allowed: false };
+  | { outcome: "selected"; optionId: string; allowed: true }
+  | { outcome: "selected"; optionId: string; allowed: false; refusal: ApprovalRefusal }
+  | { outcome: "cancelled"; allowed: false; refusal: ApprovalRefusal };
 
 /** The tool kinds a read-only session never allows. */
 const READ_ONLY_REFUSED_KINDS: ReadonlySet<string> = new Set(["edit", "delete", "move", "execute", "switch_mode"]);
@@ -61,11 +68,11 @@ function leavesFolder(toolKind: string | undefined, locations: readonly string[]
 }
 
 /** A refusal of this one call; never the always kind either, which a harness may keep as a rule of its home. */
-function rejectOnce(options: readonly PermissionOptionView[]): PermissionDecision {
+function rejectOnce(options: readonly PermissionOptionView[], refusal: ApprovalRefusal): PermissionDecision {
   const reject = options.find((option) => option.kind === "reject_once");
   return reject
-    ? { outcome: "selected", optionId: reject.optionId, allowed: false }
-    : { outcome: "cancelled", allowed: false };
+    ? { outcome: "selected", optionId: reject.optionId, allowed: false, refusal }
+    : { outcome: "cancelled", allowed: false, refusal };
 }
 
 export function decideHarnessPermission(params: {
@@ -78,14 +85,14 @@ export function decideHarnessPermission(params: {
   locations?: readonly string[];
 }): PermissionDecision {
   if (params.readOnly && params.toolKind !== undefined && READ_ONLY_REFUSED_KINDS.has(params.toolKind)) {
-    return rejectOnce(params.options);
+    return rejectOnce(params.options, "read-only");
   }
   if (params.folders && leavesFolder(params.toolKind, params.locations ?? [], params.folders)) {
-    return rejectOnce(params.options);
+    return rejectOnce(params.options, "outside-folder");
   }
   const allowOnce = params.options.find((option) => option.kind === "allow_once");
   if (allowOnce) {
     return { outcome: "selected", optionId: allowOnce.optionId, allowed: true };
   }
-  return rejectOnce(params.options);
+  return rejectOnce(params.options, "no-allow-option");
 }

@@ -355,6 +355,11 @@ async function emitToolResultOutput(params: {
     return;
   }
   const mediaUrls = filterToolResultMediaUrls(toolName, mediaReply.mediaUrls, result);
+  if (mediaUrls.length < mediaReply.mediaUrls.length) {
+    ctx.log.debug(
+      `tool media kept off the reply: tool=${toolName} kept=${mediaUrls.length} of=${mediaReply.mediaUrls.length}`,
+    );
+  }
   if (mediaUrls.length === 0) {
     return;
   }

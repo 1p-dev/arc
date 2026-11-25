@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { appFilePathProblem, APP_MAX_FILES } from "./app-files.js";
 import { goodFiles, PROJECT_A, PROJECT_NONE, tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
 import { getApp } from "./registry.js";
-import { appFilePathProblem, APP_MAX_FILES } from "./app-files.js";
 import { addApp, copyApp, removeAppFolder } from "./write.js";
 
 let fixture: ReturnType<typeof tempAppRoots>;
@@ -87,7 +87,9 @@ describe("writing project apps", () => {
 
   it("copies an Arc app into the project with its name rewritten, and never over an existing app", async () => {
     writeAppFolder(fixture.arc, "pulse");
-    expect(await copyApp({ from: { source: "arc", name: "pulse" }, projectId: PROJECT_A }, fixture.roots)).toMatchObject({
+    expect(
+      await copyApp({ from: { source: "arc", name: "pulse" }, projectId: PROJECT_A }, fixture.roots),
+    ).toMatchObject({
       ok: true,
       ref: { name: "pulse-copy" },
     });
@@ -95,7 +97,10 @@ describe("writing project apps", () => {
     expect(copied.name).toBe("pulse-copy");
     const original = readFileSync(path.join(fixture.project(PROJECT_A), "pulse-copy", "app.json"));
     expect(
-      await copyApp({ from: { source: "arc", name: "pulse" }, projectId: PROJECT_A, name: "pulse-copy" }, fixture.roots),
+      await copyApp(
+        { from: { source: "arc", name: "pulse" }, projectId: PROJECT_A, name: "pulse-copy" },
+        fixture.roots,
+      ),
     ).toMatchObject({ ok: false, code: "already_exists" });
     expect(readFileSync(path.join(fixture.project(PROJECT_A), "pulse-copy", "app.json"))).toEqual(original);
   });

@@ -7,8 +7,10 @@ import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTe
 import { clearConfigCache, type PlayerOneConfig } from "../config/config.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { type HarnessSubagentSessionDeps, recordHarnessSubagentSession } from "../gateway/harness-subagent-session.js";
 import { validateSessionsPatchParams } from "../gateway/protocol/index.js";
 import { applySessionsPatchToStore } from "../gateway/sessions-patch.js";
+import { harnessSubagentSessionKey } from "./harness-subagent.js";
 import { projectSessionLineage } from "./session-lineage-stamp.js";
 
 /**
@@ -216,7 +218,7 @@ describe("every spawn path stamps helper lineage", () => {
     // Then the spawn-lineage patch.
     const second = await applyAndProject({
       storeKey: SUBAGENT_KEY,
-      patch: { key: SUBAGENT_KEY, spawnedBy: LEAD_KEY, rootSessionKey: LEAD_KEY },
+      patch: { key: SUBAGENT_KEY, spawnedBy: LEAD_KEY },
       store,
     });
     expect(second.spawnDepth).toBe(1);
@@ -233,16 +235,78 @@ describe("every spawn path stamps helper lineage", () => {
     seedCatalogueRow(ACP_KEY, LEAD_AGENT);
     const acp = await applyAndProject({
       storeKey: ACP_KEY,
-      patch: { key: ACP_KEY, spawnedBy: LEAD_KEY, rootSessionKey: LEAD_KEY, label: "claude" },
+      patch: { key: ACP_KEY, spawnedBy: LEAD_KEY, label: "claude" },
     });
-    // acp-spawn.ts sends spawnedBy and rootSessionKey and no spawnDepth at all;
-    // before the choke point the column simply stayed NULL.
+    // acp-spawn.ts sends spawnedBy and neither depth nor root (A-1125-13);
+    // before the choke point the depth column simply stayed NULL.
     expect(acp.spawnDepth).toBe(1);
     expect(projectionOf(ACP_KEY)).toEqual({
       leadKey: LEAD_KEY,
       rootKey: LEAD_KEY,
       depth: 1,
       chatKind: "helper",
+    });
+  });
+
+  // A-1125-13 (25 Nov 2026): a harness chat in an arc has a lead, and its key is no helper's. Rooted by
+  // `resolveRootSessionKey`, which takes such a key as its own root, every chat it started was rooted at the harness
+  // chat, out of the arc's tree. The one derivation reads the spawner's own stored root instead.
+  describe("a chat started by a harness chat that has a lead", () => {
+    const TOP = `agent:${LEAD_AGENT}:aa:top`;
+    const HARNESS = "agent:arc-coder:acp:harness-in-arc";
+    const MANAGER = "agent:arc-manager:subagent:a2a-manager";
+    beforeEach(() => {
+      seedAgentStore("arc-coder", {
+        [HARNESS]: entry({ spawnedBy: TOP, reportsTo: MANAGER, rootSessionKey: TOP, spawnDepth: 2 }),
+      });
+    });
+
+    it("the subagent spawn path: the root is the harness chat's root", async () => {
+      seedCatalogueRow(SUBAGENT_KEY, LEAD_AGENT);
+      const child = await applyAndProject({
+        storeKey: SUBAGENT_KEY,
+        patch: { key: SUBAGENT_KEY, spawnedBy: HARNESS, spawnDepth: 3 },
+      });
+      expect(child).toMatchObject({ reportsTo: HARNESS, rootSessionKey: TOP, spawnDepth: 3 });
+      expect(projectionOf(SUBAGENT_KEY)).toEqual({ leadKey: HARNESS, rootKey: TOP, depth: 3, chatKind: "helper" });
+    });
+
+    it("the ACP spawn path: the root is the harness chat's root, the depth one below it", async () => {
+      seedCatalogueRow(ACP_KEY, LEAD_AGENT);
+      const child = await applyAndProject({ storeKey: ACP_KEY, patch: { key: ACP_KEY, spawnedBy: HARNESS } });
+      expect(child).toMatchObject({ reportsTo: HARNESS, rootSessionKey: TOP, spawnDepth: 3 });
+      expect(projectionOf(ACP_KEY)).toMatchObject({ leadKey: HARNESS, rootKey: TOP, depth: 3 });
+    });
+
+    it("the harness subagent recorder: the root is the harness chat's root", async () => {
+      const store = new Map<string, SessionEntry>();
+      const projected: Array<[string, unknown]> = [];
+      const deps: HarnessSubagentSessionDeps = {
+        readParent: () =>
+          ({ cfg: {}, storePath: "/store", sessionKey: HARNESS, entry: { sessionId: "p", updatedAt: 1 } }) as never,
+        gateway: (async () => ({ ok: true })) as never,
+        mutate: (async ({ sessionKey, mutate }: { sessionKey: string; mutate: (e?: SessionEntry) => SessionEntry }) => {
+          const next = mutate(store.get(sessionKey));
+          store.set(sessionKey, next);
+          return next;
+        }) as never,
+        openTranscript: async () => ({ append: async () => {}, sessionFile: "/child.jsonl" }),
+        announce: () => {},
+        inheritProject: () => {},
+        projectLineage: (sessionKey, lineage) => void projected.push([sessionKey, lineage]),
+        secretValues: async () => [],
+        now: () => 1,
+      };
+      recordHarnessSubagentSession({ parentSessionKey: HARNESS, harness: "claude", childSessionId: "task-1" }, deps);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const key = harnessSubagentSessionKey(HARNESS, "task-1") as string;
+      expect(store.get(key)).toMatchObject({
+        spawnedBy: HARNESS,
+        reportsTo: HARNESS,
+        rootSessionKey: TOP,
+        spawnDepth: 3,
+      });
+      expect(projected).toEqual([[key, expect.objectContaining({ leadKey: HARNESS, rootKey: TOP, depth: 3 })]]);
     });
   });
 

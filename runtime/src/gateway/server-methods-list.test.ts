@@ -52,6 +52,7 @@ const ADVERTISED = [
   "apps.placements",
   "apps.remove",
   // An Arc app opened as its own client: the operator's page mints and renews its credential.
+  "apps.session.context",
   "apps.session.mint",
   "apps.session.renew",
   "apps.unplace",

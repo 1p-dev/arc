@@ -9,9 +9,24 @@
 
 import { describe, expect, it } from "vitest";
 import { resolveTurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
-import { appActsAsOwner, appInputProvenance, appParamsRefusal, appProvenanceMayCommand, appSenderFields } from "./index.js";
+import {
+  appActsAsOwner,
+  appInputProvenance,
+  appParamsRefusal,
+  appProvenanceMayCommand,
+  appSenderFields,
+} from "./index.js";
 
-const APP_CLIENT = { internal: { app: { source: "arc" as const, name: "arc-live", credential: `appcred_${"0".repeat(32)}`, mintedByOwner: true as const } } };
+const APP_CLIENT = {
+  internal: {
+    app: {
+      source: "arc" as const,
+      name: "arc-live",
+      credential: `appcred_${"0".repeat(32)}`,
+      mintedByOwner: true as const,
+    },
+  },
+};
 const OPERATOR_CLIENT = { internal: undefined };
 
 describe("an Arc app's turn origin", () => {
@@ -60,19 +75,26 @@ describe("an Arc app's turn origin", () => {
       { kind: "external_user", driverSessionKey: "agent:main:main" },
       { kind: "external_user", treeWake: true },
     ]) {
-      expect(appParamsRefusal("agent", { message: "x", inputProvenance }, APP_CLIENT), inputProvenance.kind).not.toBeNull();
+      expect(
+        appParamsRefusal("agent", { message: "x", inputProvenance }, APP_CLIENT),
+        inputProvenance.kind,
+      ).not.toBeNull();
       expect(
         appParamsRefusal("chat.send", { message: "x", systemInputProvenance: inputProvenance }, APP_CLIENT),
         inputProvenance.kind,
       ).not.toBeNull();
     }
-    expect(appParamsRefusal("chat.send", { message: "x", systemProvenanceReceipt: "[Source Receipt]" }, APP_CLIENT)).not.toBeNull();
+    expect(
+      appParamsRefusal("chat.send", { message: "x", systemProvenanceReceipt: "[Source Receipt]" }, APP_CLIENT),
+    ).not.toBeNull();
   });
 
   it("control: the same parameters pass the gate from the person's own connection, and an app's plain message passes", () => {
     const inputProvenance = { kind: "external_user" };
     expect(appParamsRefusal("agent", { message: "x", inputProvenance }, OPERATOR_CLIENT)).toBeNull();
-    expect(appParamsRefusal("chat.send", { message: "x", systemInputProvenance: inputProvenance }, OPERATOR_CLIENT)).toBeNull();
+    expect(
+      appParamsRefusal("chat.send", { message: "x", systemInputProvenance: inputProvenance }, OPERATOR_CLIENT),
+    ).toBeNull();
     expect(appParamsRefusal("agent", { message: "x" }, APP_CLIENT)).toBeNull();
     expect(appParamsRefusal("chat.send", { message: "x" }, APP_CLIENT)).toBeNull();
   });

@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../gateway/method-scopes.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
+import { appConnectionMark } from "../gateway/server/ws-connection/app-credential-connect.js";
 import { APP_CREDENTIAL_TTL_MS, createAppCredentialStore } from "./app-credential.js";
 import {
+  APPS_SESSION_CONTEXT_METHOD,
   APPS_SESSION_METHODS,
   APPS_SESSION_MINT_METHOD,
   APPS_SESSION_RENEW_METHOD,
   createAppSessionHandlers,
 } from "./app-session-rpc.js";
-import { appConnectionMark } from "../gateway/server/ws-connection/app-credential-connect.js";
 import { PROJECT_A } from "./apps.test-helpers.js";
 import { appActsAsOwner, appSenderFields } from "./permissions/index.js";
 import type { AppEntry, AppRef } from "./types.js";
@@ -23,7 +24,9 @@ const goodEntry = (ref: AppRef): AppEntry => ({
   manifest: { name: ref.name, title: "Arc live", description: "The arc, live.", places: ["page"] },
 });
 
-function connection(overrides: Partial<GatewayClient> & { id?: string; mode?: string; displayName?: string; deviceId?: string } = {}): GatewayClient {
+function connection(
+  overrides: Partial<GatewayClient> & { id?: string; mode?: string; displayName?: string; deviceId?: string } = {},
+): GatewayClient {
   const { id = "player-one-control-ui", mode = "ui", displayName, deviceId = "device-1", ...rest } = overrides;
   return {
     connect: {
@@ -59,11 +62,12 @@ function setup(apps: Record<string, AppEntry | null> = { "arc-live": goodEntry(L
 }
 
 describe("apps.session.mint and apps.session.renew", () => {
-  it("are the two methods, both WRITE", () => {
+  it("are the two methods, both WRITE, beside the host's no-op context", () => {
     const { sessions } = setup();
-    expect(Object.keys(createAppSessionHandlers({ sessions: () => sessions, getApp: async () => null })).toSorted()).toEqual(
-      [...APPS_SESSION_METHODS].toSorted(),
-    );
+    expect(
+      Object.keys(createAppSessionHandlers({ sessions: () => sessions, getApp: async () => null })).toSorted(),
+    ).toEqual([...APPS_SESSION_METHODS, APPS_SESSION_CONTEXT_METHOD].toSorted());
+    expect(resolveRequiredOperatorScopeForMethod(APPS_SESSION_CONTEXT_METHOD)).toBe(WRITE_SCOPE);
     for (const method of APPS_SESSION_METHODS) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(WRITE_SCOPE);
     }
@@ -73,8 +77,18 @@ describe("apps.session.mint and apps.session.renew", () => {
     const { call, sessions } = setup();
     const result = await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" });
     expect(result.ok).toBe(true);
-    const payload = result.payload as { ok: true; credential: string; instanceId: string; src: string; expiresAt: number };
-    expect(payload).toMatchObject({ ok: true, src: `/__files__/${payload.instanceId}/`, expiresAt: 10_000 + APP_CREDENTIAL_TTL_MS });
+    const payload = result.payload as {
+      ok: true;
+      credential: string;
+      instanceId: string;
+      src: string;
+      expiresAt: number;
+    };
+    expect(payload).toMatchObject({
+      ok: true,
+      src: `/__files__/${payload.instanceId}/`,
+      expiresAt: 10_000 + APP_CREDENTIAL_TTL_MS,
+    });
     expect(sessions.get(payload.credential)).toMatchObject({
       ref: LIVE,
       title: "Arc live",
@@ -122,7 +136,12 @@ describe("apps.session.mint and apps.session.renew", () => {
   it("answers an app it does not hold, or one that does not read, without minting", async () => {
     const { call, sessions } = setup({
       "arc-live": goodEntry(LIVE),
-      broken: { ref: { source: "arc", name: "broken" }, key: "arc/broken", ok: false, problems: ["/title: is required"] },
+      broken: {
+        ref: { source: "arc", name: "broken" },
+        key: "arc/broken",
+        ok: false,
+        problems: ["/title: is required"],
+      },
     });
     expect((await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "nope" })).payload).toMatchObject({
       ok: false,
@@ -188,8 +207,9 @@ describe("apps.session.mint and apps.session.renew", () => {
     expect(sessions.size()).toBe(0);
     // A credential with no minting device (made straight in the store) is renewed by nobody, deviceless or not.
     const orphan = sessions.mint({ ref: LIVE, title: "Arc live" });
+    const renewOrphan = { credential: orphan.credential }; // secret-scan-ok -- the wire field, not a value
     for (const who of [deviceless, connection()]) {
-      expect((await call(APPS_SESSION_RENEW_METHOD, { credential: orphan.credential }, who)).payload).toMatchObject({ // secret-scan-ok -- the wire field, not a value
+      expect((await call(APPS_SESSION_RENEW_METHOD, renewOrphan, who)).payload).toMatchObject({
         ok: false,
         code: "ended",
       });
@@ -203,7 +223,10 @@ describe("apps.session.mint and apps.session.renew", () => {
     };
     advance(APP_CREDENTIAL_TTL_MS - 5);
     const renewed = await call(APPS_SESSION_RENEW_METHOD, { credential: minted.credential }); // secret-scan-ok -- the wire field, not a value
-    expect(renewed.payload).toEqual({ ok: true, expiresAt: 10_000 + APP_CREDENTIAL_TTL_MS - 5 + APP_CREDENTIAL_TTL_MS });
+    expect(renewed.payload).toEqual({
+      ok: true,
+      expiresAt: 10_000 + APP_CREDENTIAL_TTL_MS - 5 + APP_CREDENTIAL_TTL_MS,
+    });
   });
 
   it("does not renew an expired credential, another device's, or one whose app has gone, which ends it", async () => {
@@ -231,7 +254,8 @@ describe("apps.session.mint and apps.session.renew", () => {
     });
     expect(sessions.isLive(theirs)).toBe(false);
 
-    expect((await call(APPS_SESSION_RENEW_METHOD, { credential: "appcred_nope" })).payload).toMatchObject({ // secret-scan-ok -- the wire field, not a value
+    const renewUnknown = { credential: "appcred_nope" }; // secret-scan-ok -- a made-up credential
+    expect((await call(APPS_SESSION_RENEW_METHOD, renewUnknown)).payload).toMatchObject({
       ok: false,
       code: "ended",
     });

@@ -263,6 +263,13 @@ export type HarnessDefinition = {
      */
     backgroundWork?: { inputFlag?: string; titles?: readonly string[] };
     /**
+     * A message steered into its running turn stops a tool call that is still running, and the harness answers that
+     * call with `stoppedWith`, words that read as the user refusing it. Arc's steer then tells the harness that a call
+     * stopped so was the message arriving, not a refusal (`acp/harness-client/steer-cut-note.ts`), so it never reads
+     * Arc's own delivery as an operator stop (A-1125-27). `seen`: where that was seen. Absent: its steer cuts nothing.
+     */
+    steerCutsToolCalls?: { stoppedWith: string; seen: string };
+    /**
      * How a turn the harness starts on its own, with no prompt of Arc's (a background task ending, a message from
      * another of its sessions, a timer of its own), ends and says what started it: the update that ends it and the
      * `_meta` key on that update holding the cause (`acp/harness-client/own-turn.ts`). Without it, such a turn ends

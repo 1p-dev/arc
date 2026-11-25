@@ -226,6 +226,7 @@ Every input verb but `input_drag` runs in the background by default and leaves t
 
 ### What bites on Windows
 
+- **Load `windows-powershell` before the first command** whenever PowerShell is the shell. Its quirks fail quietly (`$w` and `$W` are one variable, there is no `grep`), and checking what a script made comes before relying on it.
 - A hotkey is refused outright on a modern app (Notepad, Settings, Calculator) unless it exposes the accelerator. Click the element instead.
 - Text aimed at a window rather than an element does not arrive on those apps. Always pass `element` to `input_type`.
 - Clear or overwrite a field with `input_type` and `replace: true`. Do not select its text with `ctrl+a` in the background: on some apps it types a literal "a" into the field.
@@ -317,7 +318,7 @@ Paths are absolute, or start with `~`. There is no working directory here the wa
 
 - `oc_nodes { action: "fs_list", path: "~/Documents" }` -- name, kind and size, folders first. `depth` goes further down, 1 by default; `includeHidden` adds dotfiles. A listing that says the computer stopped early has more in it than you can see: list a subfolder rather than assuming the rest is not there.
 - `oc_nodes { action: "fs_stat", path: "~/Documents/march.pdf" }` -- kind, size, modified time, and whether it can be written.
-- `oc_nodes { action: "fs_read", path: "~/Documents/notes.txt" }` -- text short enough to read comes straight back. Anything longer, and anything binary, is written to a file on this side and you get its path; open that rather than asking for the file again. `offset` and `maxBytes` read one range, in bytes.
+- `oc_nodes { action: "fs_read", path: "~/Documents/notes.txt" }` -- text short enough to read comes straight back. Anything longer, and anything binary, is written to a file on this side and you get its path; open that rather than asking for the file again. That file is for your own use and is not attached to the person's chat; send it with the message tool when they should have it. A read with no `offset` or `maxBytes` takes the whole file, up to 8 MiB; a bigger file comes back cut, with a line giving the size and the offset to read on from, and `offset` and `maxBytes` (at most 8 MiB) read one range, in bytes.
 - `oc_nodes { action: "fs_write", path: "~/Documents/notes.txt", content: "..." }` -- replaces the file. `append: true` adds to the end, `createDirs: true` makes missing parent folders. The result says how many bytes landed.
 
 `node` names the computer, and matters only when more than one is attached.

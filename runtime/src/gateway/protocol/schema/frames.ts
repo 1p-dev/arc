@@ -160,6 +160,12 @@ export const RequestFrameSchema = Type.Object(
     id: NonEmptyString,
     method: NonEmptyString,
     params: Type.Optional(Type.Unknown()),
+    /**
+     * The project an app's host holds, stamped on each call it relays over the app's own connection (the host page
+     * sets it, never the app). Accepted and not yet read: the project fence that holds an app's call to it comes with
+     * #206 (A-1123-01's second PR).
+     */
+    project: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

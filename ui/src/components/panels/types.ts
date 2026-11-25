@@ -5,7 +5,7 @@
  * than dropped, so a newer runtime never makes a tab vanish.
  */
 
-export const PANEL_TAB_KINDS = ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card", "team"] as const;
+export const PANEL_TAB_KINDS = ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card", "team", "app"] as const;
 export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
 
 export type PanelTabView = Record<string, string | number | boolean | null>;
@@ -25,6 +25,10 @@ export type PanelTab = {
     uiId?: string;
     /** A team tab's team, drawn live as its managers and workers. */
     teamId?: string;
+    /** An app tab's app: one of Arc's own, by name (AppTabBody). */
+    appName?: string;
+    /** An app tab's view to open at: one of its tabs alone (`tab=decisions&single=1`), when the person chose that. */
+    query?: string;
     /** A file tab's highlighted lines, 1-based: what the agent pointed the person at. */
     line?: number;
     lineEnd?: number;

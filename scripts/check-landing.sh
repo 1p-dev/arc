@@ -36,6 +36,15 @@
 #                      is not a list to keep up to date. With them, the changed
 #                      test files and the PINS below, which import what they
 #                      check, so the rules do not find them
+#   boot canaries      for a change to what a gateway boot runs (gateway boot,
+#                      the core tool registry, config loading and defaults:
+#                      BOOT_PATHS), the tests that boot one and check what it did
+#                      (BOOT_CANARIES), in the whole-tree step. They import what
+#                      they check, so the rules never select them, and two reds
+#                      reached main that way, first seen by the battery's gateway
+#                      lanes (A-1125-33, 25 Nov 2026: #228's first-start config
+#                      write broke the wizard test, and a tool factory count was
+#                      left stale)
 #   CI tests           the ci-* platform tests, only when the CI scripts changed:
 #                      they walk the repository, so the rules select them for
 #                      every change, and they test nothing else
@@ -62,6 +71,20 @@ SCOPE="$ROOT/scripts/lane-scope.py"
 PINS=(
   'platform-tests/unit/agent-tool-reachability-inventory.test.ts'
   'platform-tests/unit/tool-registry-advertised-list.test.ts'
+)
+# Every runtime change runs this too: it pins the core registration surface (the methods and the tool factories) by
+# import, as the PINS above do, and a factory removed without its count reached main (A-1125-33).
+RUNTIME_PINS=(
+  'runtime/src/gateway/player-one-registrations/install.test.ts'
+)
+# What a gateway boot runs: a change here adds BOOT_CANARIES to the whole-tree tests. Narrow on purpose: `vitest
+# related` on these files selects most of src/gateway, the cost that keeps `related` out of this script.
+BOOT_PATHS='^runtime/src/(gateway/(server\.impl|server-startup[^/]*|server-lanes|boot|boot-jobs|turn-limit-seed)\.ts|gateway/player-one-registrations/[^/]+\.(ts|json)|config/(io|mutate|defaults|config|schema|zod-schema[^/]*|types\.[^/]+|agent-limits)\.ts)$'
+# The tests that boot a gateway and check what it did: the wizard's config write over ws, and the core registration
+# surface. A gateway test boots fully unless it opts into the minimal boot (canon/test-gateway-mode.ts).
+BOOT_CANARIES=(
+  'runtime/src/gateway/gateway.test.ts'
+  'runtime/src/gateway/player-one-registrations/install.test.ts'
 )
 # The whole-tree tests to add when the rules cannot narrow a lane.
 FALLBACK_TESTS=(
@@ -209,11 +232,16 @@ EOF
 [ $? -eq 0 ] || exit 2
 
 # One list per line of what to run, from the changed files and the rules' hits.
-python3 - "$ROOT" "$CHANGED" "$WORK" "${#PINS[@]}" "${PINS[@]}" "${FALLBACK_TESTS[@]}" <<'EOF'
+python3 - "$ROOT" "$CHANGED" "$WORK" "$BOOT_PATHS" "${#PINS[@]}" "${PINS[@]}" "${#RUNTIME_PINS[@]}" "${RUNTIME_PINS[@]}" "${#BOOT_CANARIES[@]}" "${BOOT_CANARIES[@]}" "${FALLBACK_TESTS[@]}" <<'EOF'
 import json, os, re, subprocess, sys
 
-root, changed_path, work, pin_count, *rest = sys.argv[1:]
-pins, fallback = rest[: int(pin_count)], rest[int(pin_count) :]
+root, changed_path, work, boot_paths, *rest = sys.argv[1:]
+def take(items):
+    count = int(items[0])
+    return items[1 : 1 + count], items[1 + count :]
+pins, rest = take(rest)
+runtime_pins, rest = take(rest)
+boot_canaries, fallback = take(rest)
 changed, deleted = [], set()
 for line in open(changed_path, encoding="utf-8"):
     line = line.rstrip("\n")
@@ -226,6 +254,17 @@ scopes = dict(line.rstrip("\n").split("\t", 1) for line in open(f"{work}/scopes.
 hits = json.load(open(f"{work}/hits.json", encoding="utf-8"))
 
 MODULE = re.compile(r"\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$")
+
+# What oxlint itself skips (runtime/.oxlintrc.json, ignorePatterns, a JSON file with comments): a lint list of only
+# such files makes oxlint say "No files found to lint" and fail, as an app's own scripts under runtime/assets/ did
+# (A-1123-01, 25 Nov 2026), so they never go in the list. Each pattern is taken from runtime/ only (assets/ is
+# runtime/assets/), never at any depth: src/agents/skills/ is linted, and must stay in the list.
+_oxlintrc = open(os.path.join(root, "runtime", ".oxlintrc.json"), encoding="utf-8").read()
+_ignore_block = re.search(r'"ignorePatterns"\s*:\s*\[(.*?)\]', _oxlintrc, re.S)
+OXLINT_IGNORES = [p.rstrip("/") for p in re.findall(r'"([^"]+)"', _ignore_block.group(1))] if _ignore_block else []
+
+def oxlint_ignores(rel):
+    return any(rel == name or rel.startswith(name + "/") for name in OXLINT_IGNORES)
 TEST = re.compile(r"\.test\.tsx?$")
 CI_PATH = re.compile(r"^(scripts/|\.github/|ops/ci-runner/)")
 
@@ -250,6 +289,7 @@ platform_whole = from_rules("tests-unit", "platform-tests/")
 runtime_changed = [p for p in live if p.startswith("runtime/")]
 if runtime_changed:
     platform_whole |= set(pins)
+    runtime_whole |= set(runtime_pins)
 # The changed test files themselves.
 runtime_whole |= {p for p in runtime_changed if is_runnable(p)}
 platform_whole |= {p for p in live if p.startswith("platform-tests/") and is_runnable(p)}
@@ -261,8 +301,12 @@ platform_whole = {p for p in platform_whole if not os.path.basename(p).startswit
 # still reach one, and a path they cannot narrow adds every test under the tree.
 platform_whole = {p for p in platform_whole if not p.startswith("platform-tests/smoke/")}
 
+# The boot canaries, for a change to what a gateway boot runs.
+if any(re.search(boot_paths, p) for p in changed):
+    runtime_whole |= set(boot_canaries)
+
 lists = {
-    "lint": [p[len("runtime/"):] for p in runtime_changed if MODULE.search(p) and not p.startswith("runtime/.generated/")],
+    "lint": [p[len("runtime/"):] for p in runtime_changed if MODULE.search(p) and not p.startswith("runtime/.generated/") and not oxlint_ignores(p[len("runtime/"):])],
     "runtime-whole": sorted(p[len("runtime/"):] for p in runtime_whole),
     "platform-whole": sorted(p[len("platform-tests/"):] for p in platform_whole),
 }

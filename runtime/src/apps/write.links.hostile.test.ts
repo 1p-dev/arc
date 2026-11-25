@@ -20,7 +20,10 @@ afterEach(() => {
 });
 
 const copyArc = (name: string, newName?: string) =>
-  copyApp({ from: { source: "arc", name }, projectId: PROJECT_A, ...(newName ? { name: newName } : {}) }, fixture.roots);
+  copyApp(
+    { from: { source: "arc", name }, projectId: PROJECT_A, ...(newName ? { name: newName } : {}) },
+    fixture.roots,
+  );
 
 describe("a copy reads only the app's own plain files", () => {
   it("refuses a file hard-linked to a protected file outside the folder, and copies none of it", async () => {
@@ -73,13 +76,27 @@ describe("every write and remove takes only a plain app name", () => {
     writeAppFolder(fixture.arc, "pulse");
     const outside = path.join(fixture.base, "victim");
     writeAppFolder(fixture.base, "victim");
-    for (const name of ["../victim", outside, "%2e%2e%2fvictim", "%252e%252e%252fvictim", "..\\victim", "Pulse", "pulsé"]) {
-      expect(await addApp({ projectId: PROJECT_A, name, files: goodFiles("board") }, fixture.roots), name).toMatchObject({
+    for (const name of [
+      "../victim",
+      outside,
+      "%2e%2e%2fvictim",
+      "%252e%252e%252fvictim",
+      "..\\victim",
+      "Pulse",
+      "pulsé",
+    ]) {
+      expect(
+        await addApp({ projectId: PROJECT_A, name, files: goodFiles("board") }, fixture.roots),
+        name,
+      ).toMatchObject({
         ok: false,
         code: "invalid_name",
       });
       expect(await copyArc("pulse", name), name).toMatchObject({ ok: false, code: "invalid_name" });
-      const removed = await removeAppFolder({ ref: { source: "project", projectId: PROJECT_A, name }, confirm: true }, fixture.roots);
+      const removed = await removeAppFolder(
+        { ref: { source: "project", projectId: PROJECT_A, name }, confirm: true },
+        fixture.roots,
+      );
       expect(removed.ok, name).toBe(false);
     }
     expect(existsSync(path.join(outside, "app.json"))).toBe(true);
@@ -88,12 +105,17 @@ describe("every write and remove takes only a plain app name", () => {
 
 describe("a confirmed remove obeys the workspace's protection list", () => {
   it("refuses an app folder the list protects, and deletes nothing", async () => {
-    expect(await addApp({ projectId: PROJECT_A, name: "locked", files: goodFiles("locked") }, fixture.roots)).toMatchObject({
+    expect(
+      await addApp({ projectId: PROJECT_A, name: "locked", files: goodFiles("locked") }, fixture.roots),
+    ).toMatchObject({
       ok: true,
     });
     fixture.protectedPaths.push("apps/locked");
     const ref = { source: "project" as const, projectId: PROJECT_A, name: "locked" };
-    expect(await removeAppFolder({ ref, confirm: true }, fixture.roots)).toMatchObject({ ok: false, code: "protected_path" });
+    expect(await removeAppFolder({ ref, confirm: true }, fixture.roots)).toMatchObject({
+      ok: false,
+      code: "protected_path",
+    });
     expect(existsSync(path.join(fixture.project(PROJECT_A), "locked", "app.json"))).toBe(true);
   });
 });

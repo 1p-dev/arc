@@ -76,6 +76,14 @@ export type SidekickTool = (typeof SIDEKICK_TOOLS)[number];
 export const SIDEKICK_TOOL_CAP_PREFIX = "sidekick.tool:";
 
 /**
+ * What one `fs.read` answers: 1 MiB when it names no `maxBytes`, and at most 8 MiB however many it names
+ * (`DEFAULT_READ_BYTES` and `MAX_READ_BYTES` in Sidekick's `core/crates/fs`). The gateway reads a whole file in calls of
+ * the default size up to the most one call may answer, and no further (`agents/tools/nodes-fs-read.ts`).
+ */
+export const SIDEKICK_FS_READ_DEFAULT_BYTES = 1024 * 1024;
+export const SIDEKICK_FS_READ_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
  * The verbs each tool covers, and the whole set of verbs a companion serves.
  *
  * By TOOL rather than by mode since the ruling of 2026-09-07: a tick is what

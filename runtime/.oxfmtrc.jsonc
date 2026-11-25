@@ -11,7 +11,8 @@
   "tabWidth": 2,
   "useTabs": false,
   "ignorePatterns": [
-    "apps/",
+    // Anchored: a bare "apps/" also matched src/apps/, which then went unformatted (A-1125-31).
+    "/apps/",
     "assets/",
     "CLAUDE.md",
     "docker-compose.yml",

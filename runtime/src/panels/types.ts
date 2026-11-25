@@ -17,6 +17,7 @@ export const PANEL_TAB_KINDS = [
   "provider-approval",
   "card",
   "team",
+  "app",
 ] as const;
 export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
 
@@ -50,6 +51,9 @@ export type PanelProviderApprovalSource = { providerId: string };
 export type PanelCardSource = { uiId: string };
 /** A team from Teams, drawn live as its managers and workers: it redraws on each change to the team, so the person watches it grow. */
 export type PanelTeamSource = { teamId: string };
+/** One of Arc's own apps, live in its sandboxed frame; the page opens it on its own connection (`app-source.ts`). */
+/** An app tab: the app by name, and optionally the view it opens at (its query, such as `tab=decisions&single=1`). */
+export type PanelAppSource = { appName: string; query?: string };
 
 export type PanelSourceByKind = {
   file: PanelFileSource;
@@ -61,6 +65,7 @@ export type PanelSourceByKind = {
   "provider-approval": PanelProviderApprovalSource;
   card: PanelCardSource;
   team: PanelTeamSource;
+  app: PanelAppSource;
 };
 
 export type PanelTabView = Record<string, string | number | boolean | null>;

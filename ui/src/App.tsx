@@ -20,6 +20,7 @@ import { NotesProvider } from "./contexts/NotesContext";
 import { PresentationProvider } from "./contexts/PresentationContext";
 import { SidekickRouteGuard } from "./components/sidekick/SidekickRouteGuard";
 import { SidekickFrameBridge } from "./components/sidekick/SidekickFrameBridge";
+import { AppWindowOpenListener } from "./components/apps/AppWindowOpenListener";
 import { DocumentTitle } from "./components/shell/DocumentTitle";
 import { Favicon } from "./components/shell/Favicon";
 import { LEGACY_SIDEKICK_ROUTE, LEGACY_SIDEKICK_VIEW_ROUTE } from "./lib/chat-routes";
@@ -72,6 +73,7 @@ const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 const SearchPage = lazyWithRetry(() => import("./pages/Search"));
 const Trash = lazyWithRetry(() => import("./pages/Trash"));
 const AppPage = lazyWithRetry(() => import("./pages/AppPage"));
+const AppWindowPage = lazyWithRetry(() => import("./pages/AppWindowPage"));
 const Apps = lazyWithRetry(() => import("./pages/Apps"));
 const AdminOverview = lazyWithRetry(() => import("./pages/admin/AdminOverview"));
 const AdminSectionHub = lazyWithRetry(() => import("./pages/admin/AdminSectionHub"));
@@ -365,6 +367,8 @@ export const appRoutes = (
         sign-in, outside <Layout>, it asks for the copy's one-time code and
         leaves for the copy's own page (sharing/readonly/signin.ts). */}
     <Route path="/read/:token" element={<ReadonlyCopyOpen />} />
+    {/* One of Arc's own apps in a window of its own (a panel tab's pop-out): outside <Layout>, the app alone. */}
+    <Route path="/apps/window/arc/:name" element={<AppWindowPage />} />
     <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
     <Route path="*" element={<NotFound />} />
   </Routes>
@@ -408,6 +412,8 @@ const App = () => {
         {/* The side panel framed by the browser extension asks its host for a
             sign in from here, above the gate that would show the login form. */}
         <SidekickFrameBridge />
+        {/* What an app's own window asks this window to open (components/apps/app-open-actions.ts). */}
+        <AppWindowOpenListener />
         <ProjectProvider>
         {/* The browser tab's icon: the open agent's face, else the project's
             icon, else Branding's, for every route and gate. */}

@@ -29,6 +29,8 @@
  * - `gateway/server-methods/agent.ts`: `appSenderFields(...).ownerConnection`, for the owner resolver, and `textMayCommand` with `appProvenanceMayCommand`, so an app's text, sent now or queued, is never a command.
  * - `apps/app-credential.ts`: mints every credential with `APP_CREDENTIAL_SCOPES`.
  * - `gateway/app-connections.ts`: `appConnectionOf`, to close an ended credential's sockets.
+ * - `gateway/server-methods/operator.ts`: `appAnswerer`, so an answer an app gives an operator request is recorded as
+ *   the operator's from that app (`via: "arc-app"`, its key and title), never as the channel the params name.
  * - `gateway/server-methods/onboard-copilot-sign-in.ts`: `appCallerKey`, so an app's "Sign in with GitHub" is its
  *   own starter: it holds its own cap of pending sign-ins and reads only its own, never the operator's or an agent's
  *   (security review of lane O3, finding 3).
@@ -44,7 +46,8 @@
  * - `ui-cards/index.ts`: `isOperatorChatConnection` is false (a card's answer, its saved values, a Vault ticket).
  * - `gateway/player-one-registrations/flowRuntimeGateway.ts`: `isAppClient`, so a flow run an app starts carries the
  *   maker origin `api` whatever build it names (T-inside-rule, item 11).
- * - `voice/call-starter-origin.ts`: `isAppClient`, so a Fast voice call an app starts is `api` (T-inside-rule, item 23).
+ * - `voice/call-starter-origin.ts`: `appSenderFields(...).ownerConnection`, so a Fast voice call an app the operator
+ *   opened is the operator's, and any other app's is `api` (T-inside-rule, item 23; A-1125-15).
  *
  * The readers of the fields `appSenderFields` builds:
  *
@@ -61,6 +64,7 @@ export { APP_CREDENTIAL_SCOPES, appActsAsOwner, appIsThisInstallations } from ".
 export { appHearsEvent } from "./event-fence.js";
 export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
 export {
+  APP_ANSWER_METHODS,
   APP_METHOD_REFUSED_CODE,
   APP_REFUSED_METHODS,
   APP_REFUSED_PREFIXES,
@@ -78,6 +82,7 @@ export {
 } from "./param-rules.js";
 export {
   ARC_APP_SOURCE_CHANNEL,
+  appAnswerer,
   appInputProvenance,
   appProvenanceMayCommand,
   appSenderFields,

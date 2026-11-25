@@ -37,12 +37,13 @@ describe("a turn's start on its session's row", () => {
     expect(written?.lastTurnStart).toEqual({ sessionId: "s1" });
   });
 
-  it("records the turn's stamped origin and its scheduled jobs", async () => {
+  it("records the turn's stamped origin and its own scheduled jobs", async () => {
     const { written } = await startOn(
       { sessionId: "s1" },
       {
         inputProvenance: {
-          kind: "inter_session",
+          kind: "internal_system",
+          sourceTool: "timer-callback",
           origin: "operator",
           scheduledJobs: ["t1"],
           scheduledJobMakers: { t1: { writtenBy: "operator", timer: true } },
@@ -55,6 +56,23 @@ describe("a turn's start on its session's row", () => {
       scheduledJobs: ["t1"],
       scheduledJobMakers: { t1: { writtenBy: "operator", timer: true } },
     });
+  });
+
+  // A-1125-28: a message another session sent carries its sender's jobs, which judge this turn only. A later system
+  // entry continues what this records, so it records none of them.
+  it("records none of the jobs a message from another session carried", async () => {
+    const { written } = await startOn(
+      { sessionId: "s1" },
+      {
+        inputProvenance: {
+          kind: "inter_session",
+          origin: "operator",
+          scheduledJobs: ["t1"],
+          scheduledJobMakers: { t1: { makerSessionKey: "agent:ops-manager:subagent:lead", timer: true } },
+        },
+      },
+    );
+    expect(written?.lastTurnStart).toEqual({ sessionId: "s1", origin: "operator" });
   });
 
   it("never writes onto another transcript's row, and writes nothing for a run that is not a turn", async () => {

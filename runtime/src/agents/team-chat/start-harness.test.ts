@@ -521,7 +521,7 @@ describe("teammate start naming a harness agent", () => {
 describe("a teammate start from a scheduled job's turn", () => {
   const scheduled = (mayStart: boolean) => ({
     readJob: vi.fn(async () => undefined),
-    mayStartHarness: vi.fn(async () => mayStart),
+    makerIsOwnAgent: vi.fn(() => mayStart),
     isSessionSandboxed: vi.fn(async () => false),
   });
   const fromTimer = (makers?: Record<string, { makerSessionKey: string; timer: true }>) => ({
@@ -546,18 +546,18 @@ describe("a teammate start from a scheduled job's turn", () => {
     expect(deps.spawn).not.toHaveBeenCalled();
   });
 
-  it("is refused when the timer's maker could not start a harness", async () => {
+  it("is refused when the timer's maker is not one of this installation's own trusted agents", async () => {
     const { deps } = setup({ scheduled: scheduled(false) });
     const answer = await startHarnessTeammate(
       START,
       fromTimer({ "timer-1": { makerSessionKey: "agent:helper:main", timer: true } }),
       deps,
     );
-    expect(answer.error).toContain("do not include coding harnesses");
+    expect(answer.error).toContain("is not one of this installation's own trusted agents");
     expect(deps.spawn).not.toHaveBeenCalled();
   });
 
-  it("goes ahead when a timer set in the operator's turn was made by a session that may start one", async () => {
+  it("goes ahead when a timer set in the operator's turn was made by one of this installation's own agents", async () => {
     const { deps } = setup({ scheduled: scheduled(true) });
     const answer = await startHarnessTeammate(
       START,

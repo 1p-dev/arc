@@ -1,8 +1,9 @@
 /*
  * A sample arc shaped exactly as the gateway answers `arc.tree`, `arc.waiting`, `arc.needs` and `journal.query`, for
  * shots of the live arc app (`runtime/assets/apps/arc-live/`) without a gateway. A plain script for the page: it defines
- * `window.__arcLiveSample(now, { calm })` and `window.__arcLiveFakeSdk(sample)`, the SDK's shape over the sample.
- * Times are minutes before `now`, so the lanes are full whenever it runs. Names are neutral examples.
+ * `window.__arcLiveSample(now, { calm, many })` and `window.__arcLiveFakeSdk(sample)`, the SDK's shape over the sample.
+ * `many` (a number) adds that many helpers to the UI division, a few of them running, so the Organization page folds
+ * its chats past 24. Times are minutes before `now`, so the lanes are full whenever it runs. Names are neutral examples.
  */
 (function () {
   "use strict";
@@ -12,6 +13,7 @@
 
   function sample(now, opts) {
     var calm = !!(opts && opts.calm);
+    var many = opts && opts.many > 0 ? Math.floor(opts.many) : 0;
     var at = function (minAgo) {
       return now - minAgo * MIN;
     };
@@ -37,10 +39,27 @@
       s("reviewer", "orch", 3, null, "Reviewer", "worker", D.orch, "done", 14),
       s("fold", "main", 1, "Fold", "Fold manager", "manager", D.fold, "done", 80, { leads: [D.fold] }),
     ];
+    // A crowded division: every sixth helper running, the others last heard from further and further back.
+    for (var n = 1; n <= many; n += 1) {
+      var running = n % 6 === 1;
+      sessions.push(s("helper-" + n, "ui", 3, null, "Design helper " + n, "worker", D.ui, running ? "running" : "done", 3 + n * 9, running ? { statusLine: "Drafting page " + n + " of the launch site" } : null));
+    }
     var div = function (id, name, lead) {
       return { id: id, name: name, leadKey: "agent:main:" + lead, managerKeys: ["agent:main:" + lead], counts: { sessions: 1, managers: 1, workers: 0, running: 0 } };
     };
     var divisions = [div(D.company, "Company", "company"), div(D.platform, "Platform", "platform"), div(D.arc, "Arc", "arc"), div(D.runtime, "Runtime", "runtime"), div(D.ui, "UI", "ui"), div(D.memory, "Memory", "memory"), div(D.orch, "Orchestration", "orch"), div(D.fold, "Fold", "fold")];
+    if (many) {
+      // The UI division's counts as the gateway gives them, its helpers in.
+      var ui = sessions.filter(function (x) {
+        return x.divisionId === D.ui;
+      });
+      var uiRunning = ui.filter(function (x) {
+        return x.state === "running";
+      }).length;
+      divisions.find(function (v) {
+        return v.id === D.ui;
+      }).counts = { sessions: ui.length, managers: 1, workers: ui.length - 1, running: uiRunning };
+    }
     sessions.forEach(function (x) {
       var d = divisions.find(function (v) {
         return v.id === x.divisionId;

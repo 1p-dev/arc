@@ -7,6 +7,9 @@
     <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="pulse.css" />
     <link rel="stylesheet" href="lanes.css" />
+    <!-- The org chart Arc ships to apps (the runtime serves __ui/ in any app folder), and each page's own look. -->
+    <link rel="stylesheet" href="__ui/org-chart.css" />
+    <link rel="stylesheet" href="pages.css" />
   </head>
   <body>
     <main class="c">
@@ -18,8 +21,10 @@
         </div>
         <p id="notice" class="notice" role="status"></p>
       </header>
-      <div id="stage" class="cstage"></div>
-      <p id="truncated" class="quiet" hidden>The arc is larger than this page shows.</p>
+      <div id="panel-now">
+        <div id="stage" class="cstage"></div>
+        <p id="truncated" class="quiet" hidden>The arc is larger than this page shows.</p>
+      </div>
     </main>
     <!-- After the SDK the runtime puts in the head: deferred scripts run in document order, once parsing ends. -->
     <script src="dom.js" defer></script>
@@ -31,6 +36,22 @@
     <script src="lanes.js" defer></script>
     <script src="lists.js" defer></script>
     <script src="layout.js" defer></script>
+    <!-- Each page beside Now sets its global (app.js, PAGES); one that is not loaded has no tab. -->
+    <script src="__ui/org-chart.js" defer></script>
+    <script src="org-tree.js" defer></script>
+    <script src="org.js" defer></script>
+    <script src="activity-model.js" defer></script>
+    <script src="activity-rows.js" defer></script>
+    <script src="activity.js" defer></script>
+    <script src="chats-model.js" defer></script>
+    <script src="chats.js" defer></script>
+    <!-- Tasks and Decisions: the pure model first, then the read, the rows they share, and each page. -->
+    <script src="records-model.js" defer></script>
+    <script src="records-read.js" defer></script>
+    <script src="records-rows.js" defer></script>
+    <script src="tasks.js" defer></script>
+    <script src="decisions.js" defer></script>
+    <script src="tabs.js" defer></script>
     <script src="app.js" defer></script>
   </body>
 </html>

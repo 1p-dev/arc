@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { useNavigate } from "react-router-dom";
 import { Layers, Search, X } from "lucide-react";
+import { useOpenFullMap } from "@/components/apps/useOpenFullMap";
 import { Button } from "@/components/ui/button";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { useAgentList } from "@/monitors/hooks";
@@ -12,9 +12,8 @@ import { OrgSearchResults } from "./OrgSearchResults";
 import { OrgTreeRows } from "./OrgTreeRows";
 import { RecentRows } from "./RecentRows";
 import { WaitingOnOthers } from "./WaitingOnOthers";
-import { rememberAnswer, withAnswered, type AnsweredNeeds } from "./answered-needs";
-import { fullMapPath } from "./org-links";
-import { buildTree, needsOf, searchSnapshot, summaryLine, waitingOnOthersOf } from "./org-model";
+import { ANSWERED_SHOWN_MS, rememberAnswer, rememberLeft, withAnswered, type AnsweredNeeds } from "./answered-needs";
+import { buildTree, needsOf, searchSnapshot, summaryLine, waitingOnOthersOf, type OrgNeed } from "./org-model";
 import { flattenOpen, initiallyOpen } from "./org-tree";
 import { useHeldValue } from "./useHeldValue";
 import { useOrgActions } from "./useOrgActions";
@@ -31,35 +30,55 @@ const isField = (target: EventTarget | null): boolean => target instanceof HTMLI
  * The screen never moves under input (operator, 21:51): while a text field has focus
  * or the pointer is over the rows, a live update waits and applies when the
  * person is done. Rows that are added, removed or reordered are animated (`OrgMotion`).
+ * A card answered here says so for a moment and then leaves (`answered-needs.ts`);
+ * while a box has focus its leaving waits too, so the box being typed in never moves.
  */
 export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { sessionKey: string; onClose: () => void; sheet?: boolean }) {
   const { snapshot, failed } = useOrgSnapshot(sessionKey, true);
   const { status } = useGatewayStatus();
-  const navigate = useNavigate();
   const agents = useAgentList();
   const actions = useOrgActions(onClose);
   const [query, setQuery] = useState("");
   const [typing, setTyping] = useState(false);
   const [over, setOver] = useState(false);
   const [openKeys, setOpenKeys] = useState<Set<string> | null>(null);
-  // What was answered here stays on its card until the pop-up closes (`answered-needs.ts`).
+  // What was answered here, and which of those cards have since left (`answered-needs.ts`).
   const [answered, setAnswered] = useState<AnsweredNeeds>(() => new Map());
+  const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set());
   const { value: shown, pending } = useHeldValue(snapshot, typing || over);
+  // An answered card's leaving waits while a box has focus, as a live change does; the pointer does not hold it,
+  // since the person's own answer is what moves it.
+  const { value: shownLeft } = useHeldValue(left, typing);
   const rootRef = useRef<HTMLDivElement>(null);
+  const leaveTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = leaveTimers.current;
+    return () => timers.forEach((timer) => clearTimeout(timer));
+  }, []);
   // A focused box that leaves the page (its card says Answered) sends no blur. A hold is only ever tested against a
-  // live change, so ask where focus is when one arrives: a hold never outlives its box.
+  // live change or an answer, so ask where focus is when one arrives: a hold never outlives its box.
   useEffect(() => {
     if (!typing) return;
     const active = document.activeElement;
     if (!(active instanceof HTMLElement) || !rootRef.current?.contains(active) || !isField(active)) setTyping(false);
-  }, [typing, snapshot]);
+  }, [typing, snapshot, answered]);
+
+  const onAnswered = useCallback((need: OrgNeed, answer: string) => {
+    setAnswered((previous) => rememberAnswer(previous, need, answer));
+    const timer = setTimeout(() => {
+      leaveTimers.current.delete(timer);
+      setLeft((previous) => rememberLeft(previous, need.id));
+    }, ANSWERED_SHOWN_MS);
+    leaveTimers.current.add(timer);
+  }, []);
 
   const agentOf = useCallback(
     (agentId: string): AgentEntry => agents.find((agent) => agent.id === agentId) ?? ({ id: agentId, isDefault: false } as AgentEntry),
     [agents],
   );
+  const openFullMap = useOpenFullMap(sessionKey);
   const tree = useMemo(() => buildTree(shown?.sessions ?? []), [shown]);
-  const needs = useMemo(() => withAnswered(shown ? needsOf(shown) : [], answered), [shown, answered]);
+  const needs = useMemo(() => withAnswered(shown ? needsOf(shown) : [], answered, shownLeft), [shown, answered, shownLeft]);
   const unanswered = needs.filter((need) => !answered.has(need.id)).length;
   const others = useMemo(() => (shown ? waitingOnOthersOf(shown) : []), [shown]);
   const open = useMemo(() => openKeys ?? initiallyOpen(tree, sessionKey), [openKeys, tree, sessionKey]);
@@ -86,9 +105,10 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
       event.currentTarget.blur();
     }
   };
+  // Full map opens Live arc where the person chose: the preview pane by default, never a page in this window.
   const fullMap = () => {
     onClose();
-    navigate(fullMapPath(sessionKey));
+    void openFullMap();
   };
 
   return (
@@ -137,7 +157,8 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
           <OrgSearchResults query={q} result={results} now={now} agentOf={agentOf} onOpen={actions.open} />
         ) : (
           <>
-            {needs.length > 0 ? (
+            {/* Kept once something was answered here, so the last card leaves by its own exit. */}
+            {needs.length > 0 || answered.size > 0 ? (
               <section aria-label="Needs you">
                 <h3 className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   {unanswered > 0 ? `Needs you · ${unanswered}${shown.needsTruncated ? "+" : ""}` : "Needs you"}
@@ -150,10 +171,17 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
                         now={now}
                         actions={actions}
                         answered={answered.get(need.id)?.answer ?? null}
-                        onAnswered={(item, answer) => setAnswered((previous) => rememberAnswer(previous, item, answer))}
+                        onAnswered={onAnswered}
                       />
                     </OrgRow>
                   ))}
+                  {needs.length === 0 ? (
+                    <OrgRow key="needs-none" id="needs:none">
+                      <p data-testid="org-needs-none" className="px-2 py-1 text-[13px] text-muted-foreground">
+                        Nothing else needs you.
+                      </p>
+                    </OrgRow>
+                  ) : null}
                 </OrgRows>
               </section>
             ) : null}

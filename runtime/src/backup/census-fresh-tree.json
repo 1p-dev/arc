@@ -26,6 +26,7 @@
     "1p.json.good.*",
     "extensions",
     "gws",
+    "HARNESS-AGENTS.md",
     "identity",
     "inbound-media-context-cutover.json",
     "inbound-media-note-cutover.json",

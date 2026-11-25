@@ -1,4 +1,5 @@
 import { deliverPassiveSystemEntry } from "../agents/session-input/passive-entry.js";
+import { appTabForUrl } from "./app-source.js";
 import { cardBelongsToSession } from "./card-owner.js";
 import { emitPanelsChanged } from "./events.js";
 import { createPanelNotices, type PanelNotices } from "./notices.js";
@@ -136,10 +137,14 @@ export function createPanelsService(
       return readPanels(sessionKey, now());
     },
 
-    async open({ sessionKey, kind, title, source, opener, focus, fresh }) {
-      if (!isPanelTabKind(kind)) {
+    async open({ sessionKey, kind: askedKind, title, source: askedSource, opener, focus, fresh }) {
+      if (!isPanelTabKind(askedKind)) {
         return refuse("invalid_kind", `kind must be one of: ${PANEL_TAB_KINDS.join(", ")}.`);
       }
+      // An Arc app's own page asked for as a URL tab opens as that app's tab: the page cannot be framed (`appTabForUrl`).
+      const asApp = askedKind === "url" ? appTabForUrl(askedSource.url) : null;
+      const kind: PanelTabKind = asApp ? "app" : askedKind;
+      const source = asApp ? { ...asApp } : askedSource;
       const checked = await checkedSource(kind, source, opener, sessionKey);
       if (!checked.ok) {
         return checked;

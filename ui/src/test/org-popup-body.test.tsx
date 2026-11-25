@@ -3,13 +3,23 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OrgPopupBody from "@/components/org-popup/OrgPopupBody";
+import { RecentRows } from "@/components/org-popup/RecentRows";
+import { ANSWERED_SHOWN_MS } from "@/components/org-popup/answered-needs";
 import type { OrgNeedItem, OrgSession, OrgWaitingItem } from "@/components/org-popup/org-types";
 import { GatewayContext } from "@/gateway/store";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import type { AgentEntry } from "@/monitors/agents";
 import { ADA, ARCM, MAI, NOW, SESSIONS, UIM, need, session, waiting } from "./org-popup-fixtures";
 
-const mocks = vi.hoisted(() => ({ openChat: vi.fn() }));
+const mocks = vi.hoisted(() => ({ openChat: vi.fn(), openFullMap: vi.fn(async () => "panel") }));
+vi.mock("@/components/apps/useOpenFullMap", () => ({ useOpenFullMap: () => mocks.openFullMap }));
 vi.mock("@/hooks/useOpenChat", () => ({ useOpenChat: () => mocks.openChat }));
-vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [{ id: "main", name: "Mia" }] }));
+vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [
+    { id: "main", name: "Mia" },
+    { id: "coder", name: "Hawk", identity: { avatarUrl: "/__avatars__/coder.png" } },
+  ],
+}));
 vi.mock("@/gateway/hooks", async (original) => ({ ...(await original<object>()), useGatewayStatus: () => ({ status: "connected", error: null }) }));
 // Rows appear and leave at once, so a test reads the list the moment it changes.
 vi.mock("framer-motion", async (original) => ({ ...(await original<typeof import("framer-motion")>()), useReducedMotion: () => true }));
@@ -85,6 +95,7 @@ const needTitles = () => screen.queryAllByTestId("org-need").map((card) => card.
 
 beforeEach(() => {
   mocks.openChat.mockClear();
+  mocks.openFullMap.mockClear();
 });
 afterEach(cleanup);
 
@@ -123,20 +134,48 @@ describe("the organisation pop-up", () => {
     expect(answers).toEqual([{ requestId: "req-1", answer: "Merge after lunch", via: "in-app" }]);
   });
 
-  it("an answered card stays, saying Answered, after the runtime stops listing the question, and no longer counts as needing you", async () => {
-    const { gw } = mount();
+  it("an answered card says Answered for a moment, then leaves by its row's exit, and stops counting as needing you at once", async () => {
+    mount();
     fireEvent.click(await screen.findByRole("button", { name: "Merge" }));
-    await screen.findByTestId("org-need-answered");
-    // The answer announces a question change, and the next read no longer lists the request.
-    const needsReads = () => gw.request.mock.calls.filter(([method]) => method === "arc.needs").length;
-    await waitFor(() => expect(needsReads()).toBeGreaterThan(1), { timeout: 4000 });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    expect((await screen.findByTestId("org-need-answered")).textContent).toContain("Answered: Merge");
+    // The count drops with the answer; the card is still there, saying what was sent.
     expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 1 failed");
-    expect(screen.getByTestId("org-need-answered").textContent).toContain("Answered: Merge");
+    expect(needTitles()).toEqual(["Merge #178 into main?"]);
+    await waitFor(() => expect(needTitles()).toEqual([]), { timeout: ANSWERED_SHOWN_MS + 2500 });
+    // The section stays, so the last card left by its own exit, and says so.
     expect(screen.getByText("Needs you")).toBeTruthy();
     expect(screen.queryByText(/Needs you ·/)).toBeNull();
+    expect(screen.getByTestId("org-needs-none").textContent).toBe("Nothing else needs you.");
+  }, 10_000);
+
+  it("an answered card leaves though the pointer is over the rows: the person's own answer moves it, not a live change", async () => {
+    mount();
+    fireEvent.pointerEnter(await screen.findByTestId("org-popup-body"));
+    fireEvent.click(await screen.findByRole("button", { name: "Hold" }));
+    await screen.findByTestId("org-need-answered");
+    await waitFor(() => expect(needTitles()).toEqual([]), { timeout: ANSWERED_SHOWN_MS + 2500 });
+  }, 10_000);
+
+  it("while another card's box has focus an answered card does not leave, so the box being typed in never moves; it leaves on blur", async () => {
+    const first = need({ id: "req-1", question: "Merge #178 into main?", since: NOW - 10 * 60_000 });
+    const second = need({ id: "req-2", question: "Release v0.4.12 to tenants?", options: ["Release now", "Wait"], since: NOW - 5 * 60_000 });
+    mount({ sessions: SESSIONS, waiting: [], needs: [first, second] });
+    await screen.findByText("Release v0.4.12 to tenants?");
+    const box = screen.getByLabelText(/Your answer to Release/) as HTMLInputElement;
+    act(() => box.focus());
+    fireEvent.change(box, { target: { value: "Release after the" } });
+    fireEvent.click(within(screen.getAllByTestId("org-need")[0]).getByRole("button", { name: "Merge" }));
+    await screen.findByTestId("org-need-answered");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, ANSWERED_SHOWN_MS + 500));
+    });
+    expect(needTitles()).toEqual(["Merge #178 into main?", "Release v0.4.12 to tenants?"]);
+    expect(document.activeElement).toBe(box);
+    expect(box.value).toBe("Release after the");
+
+    act(() => box.blur());
+    await waitFor(() => expect(needTitles()).toEqual(["Release v0.4.12 to tenants?"]));
+    expect((screen.getByLabelText(/Your answer to Release/) as HTMLInputElement).value).toBe("Release after the");
   }, 10_000);
 
   it("a question that cannot be answered any more says why in the card's words", async () => {
@@ -165,20 +204,69 @@ describe("the organisation pop-up", () => {
     expect(within(screen.getAllByTestId("org-need")[0]).getByRole("button", { name: "Merge" })).toBeTruthy();
   });
 
-  it("Open on a card opens the asking chat and closes the pop-up", async () => {
-    const { onClose } = mount();
-    await screen.findByTestId("org-need");
-    fireEvent.click(within(screen.getByTestId("org-need")).getByRole("button", { name: "Open" }));
+  it("a question's title opens the asking chat through the open hook and closes the pop-up", async () => {
+    const { onClose, answers } = mount();
+    const card = await screen.findByTestId("org-need");
+    fireEvent.click(within(card).getByRole("button", { name: "Merge #178 into main?" }));
+    expect(mocks.openChat).toHaveBeenCalledTimes(1);
     expect(mocks.openChat).toHaveBeenCalledWith(ARCM);
     expect(onClose).toHaveBeenCalled();
+    expect(answers).toEqual([]);
   });
 
-  it("a click on a row opens its chat and closes the pop-up", async () => {
+  it("no separate Open the chat button is left anywhere in the pop-up: the titles and rows are the click", async () => {
+    mount({ sessions: SESSIONS, waiting: [waiting()], needs: [need()] });
+    await screen.findByTestId("org-need");
+    fireEvent.click(screen.getByRole("button", { name: /Waiting on others/ }));
+    await screen.findByTestId("org-waiting-row");
+    const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "");
+    expect(names.filter((name) => /^open\b/i.test(name))).toEqual(["Open full map"]);
+    expect(screen.queryByRole("button", { name: /open (the )?chat/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /open (the )?chat/i })).toBeNull();
+  });
+
+  it("a tree row's title opens its chat and closes the pop-up, and does not open or close the team under it", async () => {
     const { onClose } = mount();
     const rows = await screen.findAllByTestId("org-tree-row");
     fireEvent.click(within(rows[3]).getByText("Ada"));
     expect(mocks.openChat).toHaveBeenCalledWith(ADA);
     expect(onClose).toHaveBeenCalled();
+    mocks.openChat.mockClear();
+    fireEvent.click(within(rows[0]).getByTestId("org-tree-title"));
+    expect(mocks.openChat).toHaveBeenCalledTimes(1);
+    expect(mocks.openChat).toHaveBeenCalledWith(MAI);
+    expect(screen.getAllByTestId("org-tree-row")).toHaveLength(4);
+  });
+
+  it("the rest of a tree row with a team opens and closes the team and opens no chat; on a row with none it opens the chat", async () => {
+    mount({ sessions: [SESSIONS[0], { ...SESSIONS[1], parentKey: MAI }, { ...SESSIONS[2], parentKey: ARCM }], waiting: [], needs: [] });
+    const rows = await screen.findAllByTestId("org-tree-row");
+    expect(rows).toHaveLength(3);
+    // The face of Mai's row: not the title, not the chevron.
+    fireEvent.click(rows[0].querySelector("img") as HTMLImageElement);
+    await waitFor(() => expect(screen.getAllByTestId("org-tree-row")).toHaveLength(1));
+    expect(screen.getAllByTestId("org-tree-row")[0].getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(screen.getAllByTestId("org-tree-row")[0]);
+    await waitFor(() => expect(screen.getAllByTestId("org-tree-row")).toHaveLength(3));
+    expect(mocks.openChat).not.toHaveBeenCalled();
+    // The UI manager has no team: the rest of its row opens its chat.
+    fireEvent.click(screen.getAllByTestId("org-tree-row")[2].querySelector("img") as HTMLImageElement);
+    expect(mocks.openChat).toHaveBeenCalledWith(UIM);
+  });
+
+  it("a tree row's title is a real button reached by Tab, so Enter opens the chat, with a hover and a focus state", async () => {
+    mount();
+    const titles = await screen.findAllByTestId("org-tree-title");
+    for (const title of titles as HTMLButtonElement[]) {
+      // A native button turns Enter and Space into its click; jsdom does not, so this pins that it is one.
+      expect(title.tagName).toBe("BUTTON");
+      expect(title.type).toBe("button");
+      expect(title.tabIndex).toBe(0);
+      expect(title.className).toMatch(/focus-visible:ring-2/);
+      expect(title.querySelector("b")?.className).toMatch(/group-hover\/title:underline/);
+    }
+    act(() => titles[3].focus());
+    expect(document.activeElement).toBe(titles[3]);
   });
 
   it("the chevron opens and closes the sessions under a row", async () => {
@@ -213,6 +301,45 @@ describe("the organisation pop-up", () => {
     fireEvent.keyDown(box, { key: "Escape" });
     expect(outer).toHaveBeenCalled();
     document.removeEventListener("keydown", outer);
+  });
+});
+
+describe("no internal ids on screen, and every face a real picture", () => {
+  const roster: Record<string, AgentEntry> = { coder: { id: "coder", name: "Hawk", isDefault: false } as unknown as AgentEntry };
+  const agentOf = (agentId: string): AgentEntry => roster[agentId] ?? ({ id: agentId, isDefault: false } as AgentEntry);
+
+  it("a recent chat with no role or division shows its agent's roster name under its title, never the agent's id, and the whole row opens it", () => {
+    const onOpen = vi.fn();
+    render(
+      <RecentRows
+        recent={[
+          { key: "agent:coder:chat:a", agentId: "coder", title: "Lunch plan", sub: "", state: "idle", at: NOW - 60_000 },
+          { key: "agent:ghost:chat:b", agentId: "ghost", title: "ghost chat", sub: "", state: "idle", at: NOW - 120_000 },
+          { key: ADA, agentId: "coder", title: "Ada", sub: "Worker · Arc UI", state: "failed", at: NOW - 180_000 },
+        ]}
+        now={NOW}
+        agentOf={agentOf}
+        onOpen={onOpen}
+      />,
+    );
+    const rows = screen.getAllByTestId("org-recent-row");
+    expect(within(rows[0]).getByText("Hawk")).toBeTruthy();
+    // An agent the roster does not know has no line under its name rather than its id.
+    expect(within(rows[1]).queryByText("ghost")).toBeNull();
+    expect(within(rows[2]).getByText("Worker · Arc UI")).toBeTruthy();
+    for (const row of rows) expect(row.textContent).not.toMatch(/agent:|\bcoder\b/);
+    fireEvent.click(rows[0]);
+    expect(onOpen).toHaveBeenCalledWith("agent:coder:chat:a");
+  });
+
+  it("every face is the agent's own picture from the roster, through the UI's avatar helper, never initials", async () => {
+    mount({ sessions: SESSIONS.map((one) => (one.key === ADA ? { ...one, agentId: "coder" } : one)), waiting: [], needs: [need()] });
+    const rows = await screen.findAllByTestId("org-tree-row");
+    for (const row of rows) expect(row.querySelector("img")).toBeTruthy();
+    expect(rows[3].querySelector("img")?.getAttribute("src")).toBe("/__avatars__/coder.png");
+    expect(rows[0].querySelector("img")?.getAttribute("src")).toBe(getAgentAvatarUrl({ id: "main", name: "Mia" }));
+    const ada = screen.getAllByTestId("org-recent-row").find((row) => row.textContent?.includes("Ada"));
+    expect(ada?.querySelector("img")?.getAttribute("src")).toBe("/__avatars__/coder.png");
   });
 });
 
@@ -371,3 +498,14 @@ describe("the screen never moves under input", () => {
     await waitFor(() => expect(treeNames()).toEqual(["Mai", "UI manager", "Arc manager"]));
   }, 10_000);
 });
+
+describe("Full map", () => {
+  // Frank, 23 Nov 2026, 21:34: "Full map opens the app in the side panel".
+  it("closes the pop-up and opens Live arc where the person chose, the preview pane by default", async () => {
+    const { onClose } = mount();
+    fireEvent.click(screen.getByRole("button", { name: /open full map/i }));
+    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => expect(mocks.openFullMap).toHaveBeenCalledTimes(1));
+  });
+});
+

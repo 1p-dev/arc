@@ -167,7 +167,11 @@ export async function checkAppFolder(root: AppsRoot, name: string): Promise<AppD
   // sits inside the boundary; one that resolves anywhere else (its apps folder swapped since) is refused.
   return found !== "unsafe" && sameReal(found.real, dir)
     ? { ok: true, dir, root }
-    : { ok: false, code: "unsafe_folder", message: `"${name}" is a link, not a folder, or not inside its apps folder.` };
+    : {
+        ok: false,
+        code: "unsafe_folder",
+        message: `"${name}" is a link, not a folder, or not inside its apps folder.`,
+      };
 }
 
 /** The checked real directory of an app, or why not. Part 2 serves an app from this folder and nothing else. */

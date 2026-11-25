@@ -3,9 +3,13 @@
  * (`app.js` sets `data-layout` from the page's own width), Needs you, the lists and the small parts they share. The
  * lanes are `lanes.css`. Motion is transform and opacity only, and none of it plays under reduced motion.
  */
-* { box-sizing: border-box; corner-shape: squircle; }
+*, *::before, *::after { box-sizing: border-box; corner-shape: squircle; }
 [hidden] { display: none !important; }
 html, body { margin: 0; background: hsl(var(--page)); color: hsl(var(--foreground)); font: 14px/1.4 var(--font); -webkit-font-smoothing: antialiased; }
+/* The scrollbar's room is the same on every page, whether it scrolls or not, so switching tabs never moves the content
+   sideways (Frank, 25 Nov 2026 15:09). Thin, so the room it keeps is small; never hidden, so a long page still shows
+   where the reader is. */
+html { scrollbar-gutter: stable; scrollbar-width: thin; }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 :focus-visible { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 2px; }
 h1, h2, h3, p { margin: 0; }
@@ -27,6 +31,21 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .pick { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; font-size: 12px; color: hsl(var(--muted-foreground)); }
 .pick select { height: 32px; min-width: 0; max-width: 280px; padding: 0 12px; border: 0; border-radius: 999px; corner-shape: round; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: var(--shadow-surface); text-overflow: ellipsis; }
 .notice { font-size: 13px; color: hsl(var(--tone-warning-fg)); }
+/* The row of the arc's pages (tabs.js): one tab per page that is built, the chosen one underlined. */
+.tabs { display: flex; gap: 2px; margin-top: 4px; overflow-x: auto; scrollbar-width: none; box-shadow: inset 0 -1px 0 hsl(var(--divider)); }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs [role="tab"] { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 42px; padding: 0 12px; font-size: 13px; color: hsl(var(--muted-foreground)); white-space: nowrap; transition: color 0.12s var(--ease); }
+.tabs [role="tab"]:hover { color: hsl(var(--foreground)); }
+.tabs [role="tab"]:focus-visible { outline-offset: -2px; border-radius: 8px; }
+.tabs [role="tab"][aria-selected="true"] { color: hsl(var(--foreground)); font-weight: 500; }
+/* A tab's name keeps the width of its bold self, chosen or not, so choosing it never moves its neighbours: the name and
+   an unseen bold copy (with no spoken text) share one grid column. */
+.tabs .tab-name { display: inline-grid; }
+.tabs .tab-name::after { content: attr(data-name) / ""; font-weight: 500; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; user-select: none; }
+.tabs [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: hsl(var(--primary)); }
+.tabs .count { height: 20px; min-width: 20px; font-size: 11px; }
+/* A count that only says how many (Tasks, Chats) is quiet; only one that waits on the person (Decisions) is red. */
+.count.quiet { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
 .notice:empty { display: none; }
 
 /* Layouts: one column, two (Needs you and the journal beside the lanes), three (the mock-up's page). */
@@ -45,7 +64,11 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .sec h2 small { font-weight: 400; font-size: 12px; color: hsl(var(--muted-foreground)); }
 
 /* Faces, dots, counts, chips */
-.av { flex: none; display: inline-grid; place-items: center; width: var(--s, 28px); height: var(--s, 28px); border-radius: 30%; background: hsl(var(--h) var(--av-bg-l)); color: hsl(var(--h) var(--av-fg-l)); font-size: calc(var(--s, 28px) * 0.36); font-weight: 600; letter-spacing: 0.01em; }
+.av { position: relative; overflow: hidden; flex: none; display: inline-grid; place-items: center; width: var(--s, 28px); height: var(--s, 28px); border-radius: 30%; background: hsl(var(--h) var(--av-bg-l)); color: hsl(var(--h) var(--av-fg-l)); font-size: calc(var(--s, 28px) * 0.36); font-weight: 600; letter-spacing: 0.01em; }
+/* An agent's own picture over its initials (dom.js, face): the initials show only until it loads, or if it cannot. */
+.av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+/* A picture with see-through parts never shows the initials under it. */
+.av.has-img { color: transparent; }
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: hsl(var(--status-idle)); }
 .dot.running { background: hsl(var(--status-running)); }
 .dot.done { background: hsl(var(--status-done)); }
@@ -81,6 +104,67 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .ni .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
 .ni .who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: hsl(var(--foreground)); }
 .ni .how { margin-top: 4px; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+/* How a question is answered (needs.js, answerBox): a button per choice (an agent's words: they wrap, never leave the
+   card), and a box with Send for the person's own words, always shown. The same box sends a message to the arc's chat. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 12px; font-weight: 500; white-space: nowrap; transition: background-color 0.12s var(--ease); }
+.btn-sm { height: 28px; padding: 0 10px; }
+.btn-outline { background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--button-border)); }
+.btn-outline:hover { background: hsl(var(--button-hover)); }
+.btn-primary { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.btn-primary:hover { background: color-mix(in srgb, hsl(var(--primary)) 86%, hsl(var(--card))); }
+/* Off while an answer is on its way: the muted ground and text (ui-surfaces), never opacity. */
+.btn:disabled, .btn[aria-disabled="true"], .btn:disabled:hover { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); box-shadow: none; cursor: default; }
+.ans-input:disabled, .ans-input[aria-disabled="true"] { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+.ni .ans-area { margin-top: 8px; }
+.ni .ans-area .opts { align-items: center; margin-top: 0; }
+.ni .ans-area .opt { height: auto; min-height: 28px; padding: 4px 10px; border-radius: 8px; white-space: normal; text-align: left; line-height: 18px; font-size: 12px; color: hsl(var(--foreground)); }
+.ans-other { display: flex; gap: 6px; margin-top: 6px; }
+.ans-input { flex: 1; min-width: 0; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--input)); }
+.ans-input:focus { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 1px; }
+.ni .how.done { color: hsl(var(--tone-success-fg)); font-weight: 500; }
+/* A question's title is the way into the chat that asked: a button that reads as the title (Frank, 25 Nov 12:05). */
+.title-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.title-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.title-link:focus-visible { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 2px; }
+/* About 44px to touch on a phone (ui-responsive), by size where a control can grow and by a hit area where text sits close. */
+@media (pointer: coarse) {
+  .btn, .btn-sm, .ni .ans-area .opt { min-height: 44px; }
+  .ans-input { height: 44px; }
+  .xr-more { width: 44px; height: 44px; }
+  .title-link { position: relative; }
+  .title-link::after, .held-pill::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
+}
+
+/* What a list held while the person was on it (dom.js, held): a quiet pill above the list, one press to take it. */
+/* It lies over the list's top edge and takes no room: showing it moves nothing (ui-motion). */
+.held-pill { position: absolute; z-index: 2; display: block; margin: 2px 0 0 8px; padding: 3px 10px; border: 0; border-radius: 999px; corner-shape: round; font: 600 12px/18px var(--font); color: hsl(var(--primary-foreground)); background: hsl(var(--primary)); box-shadow: var(--shadow-raised); cursor: pointer; }
+.held-pill[hidden] { display: none; }
+
+/* Rows that open in place (lists.js, openRow): Blocked and on hold, Recently done. The title opens the chat that wrote
+   it; the rest of the row opens its whole note. */
+.xrows { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.xr { display: grid; }
+.xr-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "dot title title more" ". meta when when"; align-items: center; column-gap: 8px; padding: 7px 8px; border-radius: 12px; cursor: pointer; }
+/* The Hover tone, opaque under the row's text (ui-surfaces). */
+.xr-row:hover, .xr-row:focus-within { background: hsl(var(--muted)); }
+.xr-row .dot { grid-area: dot; }
+.xr-title { grid-area: title; justify-self: start; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.xr-meta { grid-area: meta; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+.xr-when { grid-area: when; justify-self: end; font-size: 12px; color: hsl(var(--muted-foreground)); white-space: nowrap; }
+.xr-more { grid-area: more; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; color: hsl(var(--muted-foreground)); }
+.xr-more:hover { background: hsl(var(--button-hover)); color: hsl(var(--foreground)); }
+.xr-more .ic { transform: rotate(180deg); transition: transform 0.15s var(--ease); }
+.xr-more[aria-expanded="true"] .ic { transform: none; }
+@media (prefers-reduced-motion: reduce) { .xr-more .ic { transition: none; } }
+.xr-detail { display: grid; gap: 6px; padding: 2px 8px 10px 24px; }
+.xr-note { font-size: 13px; line-height: 18px; white-space: pre-line; overflow-wrap: anywhere; }
+.lh[hidden], .xrows[hidden] { display: none; }
+
+/* The message to the arc's own chat (needs.js, mountMessage): a quiet card with one box and its Send. */
+.msg-card { padding: 14px 16px; border-radius: 16px; background: hsl(var(--card)); box-shadow: var(--shadow-surface); }
+.msg-card h2 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 6px; }
+.msg-card .how { margin-top: 4px; font-size: 12px; color: hsl(var(--muted-foreground)); }
+.msg-card .how.done { color: hsl(var(--tone-success-fg)); font-weight: 500; }
 .nmore { padding: 0 20px 12px; font-size: 12px; color: hsl(var(--muted-foreground)); }
 .nclear { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; padding: 6px 16px 16px 20px; }
 .nclear .ok { grid-row: 1 / 3; width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; background: hsl(var(--status-done) / 0.14); color: hsl(var(--tone-success-fg)); }
@@ -91,9 +175,11 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 /* Running now */
 .rows { display: grid; gap: 6px; align-items: start; }
 @container (min-width: 340px) { .rows2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.rr { display: grid; gap: 5px; min-width: 0; padding: 10px 12px; border-radius: 14px; background: hsl(var(--card)); box-shadow: var(--shadow-surface); }
-.rr .t { display: flex; align-items: center; gap: 8px; }
-.rr h3 { flex: 1; min-width: 0; font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0; padding: 10px 12px; border-radius: 14px; background: hsl(var(--card)); box-shadow: var(--shadow-surface); }
+.rr .t { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rr h3 { flex: 1; min-width: 0; font-size: 13px; line-height: 18px; font-weight: 600; }
+/* The name cuts short on the button itself, so its focus ring is never clipped. */
+.rr h3 .title-link { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rr .ln { font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .rr .ft { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: hsl(var(--muted-foreground)); }
 .rr .role { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -119,7 +205,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .lt { display: grid; gap: 2px; }
 .lr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 12px; font-size: 13px; }
 .lr .tt { min-width: 0; }
-.lr .n, .lr small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A button sizes to its text, so a long name is held to its column and cut short there. */
+.lr .n, .lr small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lr small, .lr .tm { font-size: 11px; color: hsl(var(--muted-foreground)); }
 
 /* The popover over a mark or a thread */

@@ -30,6 +30,7 @@ import { isTruthyEnvValue } from "../infra/env.js";
 import type { loadPlayerOnePlugins } from "../plugins/loader.js";
 import { type PluginServicesHandle, startPluginServices } from "../plugins/services.js";
 import { repairCatalogueLineage } from "../sessions/catalogue-lineage-repair.js";
+import { repairHarnessSubagentRoots } from "../sessions/harness-subagent-root-repair.js";
 import { resolveLineageBackfillStorePaths, runLineageBackfill } from "../sessions/session-lineage-backfill.js";
 import { installGatewayVoiceRuntime } from "../voice/gateway-install.js";
 import type { BootJobs } from "./boot-jobs.js";
@@ -303,6 +304,12 @@ export async function startGatewaySidecars(params: {
         repairCatalogueLineage();
       } catch (err) {
         params.log.warn(`catalogue lineage repair failed: ${String(err)}`);
+      }
+      // And the harness subagents an earlier build rooted at their harness chat (A-1125-13).
+      try {
+        await repairHarnessSubagentRoots();
+      } catch (err) {
+        params.log.warn(`harness subagent root repair failed: ${String(err)}`);
       }
     });
   }
