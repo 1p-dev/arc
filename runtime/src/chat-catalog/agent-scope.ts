@@ -5,19 +5,22 @@
  * search, and the sidebar's `sidebar.chats.list`), so the two cannot disagree
  * about what an agent's chats are.
  *
- * A chat is the agent's when its key names the agent. A coding-harness chat
- * (`agent:claude:acp:*`, `agent:codex:acp:*`) is run by `claude` or `codex`,
- * which are not agents the sidebar can select, so it is also the agent's whose
- * chat started it (its `rootKey`), in two views:
+ * A chat is the agent's when its key names the agent. That holds for a
+ * coding-harness chat too: `agent:arc-coder:acp:*` is the chat of the harness
+ * agent `arc-coder`, and `agent:claude:acp:*` and `agent:codex:acp:*` are the
+ * chats of the seeded harness agents `claude` and `codex`, each a real agent the
+ * sidebar can pick. Whichever chat started it and whoever manages it now, such a
+ * chat lists under its own agent and under no other (operator, 2026-11-24: Claude
+ * Code chats were listed under the main agent). It replaces the rule of
+ * 2026-11-13 (D-d1e4a96b9ac9), which listed a harness chat under the agent whose
+ * chat started it, made before harness agents.
  *
- * - The Helpers view takes every helper the agent's chats started, whatever
- *   agent runs it.
- * - The default Lead view and All take the harness chats the agent's chats
- *   started (a row with a `harnessMode`). The kind filter beside this keeps the
- *   ones the operator can type into in Lead and the one-shot ones in Helpers.
+ * The one widening is the Helpers view: it takes every helper the agent's chats
+ * started (its `rootKey`), whatever agent runs it, since that view is the team a
+ * chat started. The kind filter beside this keeps the one-shot harness tasks in
+ * it and the harness chats the operator can type into out of it.
  *
- * Every other view stays on the agent's own chats (operator, 2026-11-13: the
- * harness chats "are not showing up in a session history").
+ * Every other view stays on the agent's own chats.
  */
 
 function escapeLike(value: string): string {
@@ -32,15 +35,10 @@ export function agentScopeCondition(params: {
   column?: string;
 }): { sql: string; bindings: string[] } {
   const c = params.column ?? "";
-  const kinds = params.kinds ?? [];
-  const rooted = `${c}rootKey LIKE ? ESCAPE '\\'`;
-  const rootPattern = `${escapeLike(`agent:${params.agentId}:`)}%`;
-  if (kinds.includes("helper")) {
-    return { sql: `(${c}agentId = ? OR ${rooted})`, bindings: [params.agentId, rootPattern] };
-  }
-  if (kinds.length === 0 || kinds.includes("chat")) {
+  if (params.kinds?.includes("helper")) {
+    const rootPattern = `${escapeLike(`agent:${params.agentId}:`)}%`;
     return {
-      sql: `(${c}agentId = ? OR (${c}harnessMode IS NOT NULL AND ${c}depth > 0 AND ${rooted}))`,
+      sql: `(${c}agentId = ? OR ${c}rootKey LIKE ? ESCAPE '\\')`,
       bindings: [params.agentId, rootPattern],
     };
   }

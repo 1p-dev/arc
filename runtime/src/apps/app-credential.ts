@@ -42,6 +42,11 @@ export type AppConnectionMark = {
   name: string;
   projectId?: string;
   credential: string;
+  /**
+   * The device that minted the credential carried owner authority (`AppCredentialRecord.mintedByOwner`). An app never
+   * gets more than the device that opened it: only then may it act as the owner (`apps/permissions/access.ts`).
+   */
+  mintedByOwner?: true;
 };
 
 export type AppCredentialRecord = {
@@ -51,6 +56,8 @@ export type AppCredentialRecord = {
   instanceId: string;
   scopes: readonly string[];
   mintedByDeviceId?: string;
+  /** The minting connection carried owner authority (`connectionCarriesOwnerAuthority`), read once, at mint. */
+  mintedByOwner?: true;
   mintedAt: number;
   expiresAt: number;
 };
@@ -69,7 +76,7 @@ export type AppCredentialDeps = {
 };
 
 export type AppCredentialStore = {
-  mint: (input: { ref: AppRef; title: string; mintedByDeviceId?: string }) => AppCredentialRecord;
+  mint: (input: { ref: AppRef; title: string; mintedByDeviceId?: string; mintedByOwner?: boolean }) => AppCredentialRecord;
   /** Extends a live credential by a whole lifetime; null when it is unknown or has ended. */
   renew: (credential: string) => AppCredentialRecord | null;
   /** The live record, or undefined when the value is not a credential, is unknown, or has ended. */
@@ -187,7 +194,7 @@ export function createAppCredentialStore(deps: AppCredentialDeps = {}): AppCrede
   }
 
   return {
-    mint({ ref, title, mintedByDeviceId }) {
+    mint({ ref, title, mintedByDeviceId, mintedByOwner }) {
       const at = now();
       if (!Number.isFinite(at)) {
         throw new Error("app credential clock is not a number");
@@ -199,6 +206,7 @@ export function createAppCredentialStore(deps: AppCredentialDeps = {}): AppCrede
         instanceId: freshId("app_", (id) => byInstance.has(id) || !APP_INSTANCE_ID_PATTERN.test(id)),
         scopes: [...APP_CREDENTIAL_SCOPES],
         ...(mintedByDeviceId ? { mintedByDeviceId } : {}),
+        ...(mintedByOwner === true ? { mintedByOwner: true as const } : {}),
         mintedAt: at,
         expiresAt: at + ttlMs,
       };

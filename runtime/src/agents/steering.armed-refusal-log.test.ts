@@ -97,6 +97,8 @@ function steerReply(text: string, onExpired?: () => void): boolean {
   return steerIntoActiveRun(SESSION_ID, text, {
     source: "inter_session",
     steerId: `steer-${text}`,
+    // An inside agent's reply, stamped with its turn's origin as the team chat stamps it (`team-chat/runtime.ts`).
+    inputProvenance: { kind: "inter_session", sourceSessionKey: incoming.fromSessionKey, origin: "operator" },
     teamChat: incoming,
     displayText: text,
     nextRun: { sessionKey: SESSION_KEY, ...(onExpired ? { onExpired } : {}) },

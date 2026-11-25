@@ -78,19 +78,26 @@ beforeEach(async () => {
   } as PlayerOneConfig;
   seed(stateDir, "main", {
     [MAIN]: { sessionId: "s-main", updatedAt: 1, label: "main-chat", ownerAuthority: true },
-    [MANAGER]: { sessionId: "s-manager", updatedAt: 1, spawnedBy: MAIN, label: "lead" },
+    [MANAGER]: { sessionId: "s-manager", updatedAt: 1, spawnedBy: MAIN, messageOrigin: "operator", label: "lead" },
     // A row from the build before this one, with the old list of pinned paths.
     [SIBLING]: {
       sessionId: "s-sibling",
       updatedAt: 1,
       spawnedBy: MAIN,
+      messageOrigin: "operator",
       pinnedFiles: ["arc/KEEP.md"],
     } as Partial<SessionEntry>,
     [DM]: { sessionId: "s-dm", updatedAt: 1 },
     [QUIET_ROOT]: { sessionId: "s-quiet", updatedAt: 1 },
   });
   seed(stateDir, "worker", {
-    [WORKER]: { sessionId: "s-worker", updatedAt: 1, spawnedBy: MANAGER, label: "release-writer" },
+    [WORKER]: {
+      sessionId: "s-worker",
+      updatedAt: 1,
+      spawnedBy: MANAGER,
+      messageOrigin: "operator",
+      label: "release-writer",
+    },
   });
   clearConfigCache();
   await writeConfigFile(cfg);

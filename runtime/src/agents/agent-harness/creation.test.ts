@@ -29,7 +29,7 @@ const MACHINES: Record<string, MachineRecord> = {
 function deps(overrides: Partial<HarnessCreationDeps> = {}): HarnessCreationDeps {
   const cfg = { mcp: { servers: { github: { command: "gh-mcp" } } } } as unknown as PlayerOneConfig;
   return {
-    isTurnFromInside: () => true,
+    drives: () => true,
     mayStartHarness: async () => true,
     isSessionSandboxed: () => false,
     config: () => cfg,
@@ -357,7 +357,7 @@ describe("a harness agent's default model, given by an agent", () => {
 
 describe("who may make a harness agent", () => {
   it("the operator, without the agent gates", async () => {
-    const using = deps({ isTurnFromInside: () => false, mayStartHarness: async () => false });
+    const using = deps({ drives: () => false, mayStartHarness: async () => false });
     expect((await plan("claude", OPERATOR, using)).ok).toBe(true);
   });
 
@@ -373,9 +373,7 @@ describe("who may make a harness agent", () => {
   // Hostile: a turn a contact, a peer, a hook or a job started.
   it("not an agent in a turn from outside this installation", async () => {
     const mayStart = vi.fn(async () => true);
-    expect(
-      await plan("claude", AGENT, deps({ isTurnFromInside: () => false, mayStartHarness: mayStart })),
-    ).toMatchObject({
+    expect(await plan("claude", AGENT, deps({ drives: () => false, mayStartHarness: mayStart }))).toMatchObject({
       error: "harness_creator_forbidden",
       message: expect.stringContaining("from inside this installation"),
     });

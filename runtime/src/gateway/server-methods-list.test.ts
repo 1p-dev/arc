@@ -95,6 +95,7 @@ const ADVERTISED = [
   "arc.approve",
   "arc.move",
   // A live arc for the operator's pages (arc-live/rpc.ts).
+  "arc.needs",
   "arc.tree",
   "arc.waiting",
   "browser.request",
@@ -599,6 +600,7 @@ const ADVERTISED = [
   "surface.presence",
   "system-event",
   "system-presence",
+  "system.queues.status",
   "system.resources.cleanup.request",
   "system.resources.cpuTestOverride.clear",
   "system.resources.cpuTestOverride.set",

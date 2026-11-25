@@ -345,6 +345,47 @@ describe("runWithAuthProfileRotation", () => {
   });
 });
 
+describe("a call held to its account (turn-end compaction, account placement part 6)", () => {
+  /** Three accounts, so a placer's choice is visible against the order's next. */
+  function threeAccounts(over: Partial<AuthProfileStore> = {}): AuthProfileStore {
+    const base = makeStore();
+    return {
+      ...base,
+      profiles: {
+        ...base.profiles,
+        "anthropic:three": { type: "api_key", provider: "anthropic", key: "sk-three" },
+      },
+      order: { anthropic: ["anthropic:one", "anthropic:two", "anthropic:three"] },
+      ...over,
+    } as AuthProfileStore;
+  }
+
+  it("a compaction's move goes where the placer says, not to the order's next account", async () => {
+    loadAuthProfileStoreForRuntime.mockReturnValue(threeAccounts());
+    const seen: (string | undefined)[] = [];
+    const offered: string[][] = [];
+    const result = await runWithAuthProfileRotation({
+      model: MODEL,
+      preferredProfileId: "anthropic:one",
+      fallback: { apiKey: "inherited" },
+      chooseMove: (available) => {
+        offered.push([...available]);
+        return "anthropic:three";
+      },
+      attempt: async (binding) => {
+        seen.push(binding.profileId);
+        if (binding.profileId === "anthropic:one") {
+          throw new Error("429 rate limit exceeded");
+        }
+        return "summary";
+      },
+    });
+    expect(result).toBe("summary");
+    expect(seen).toEqual(["anthropic:one", "anthropic:three"]);
+    expect(offered.at(-1)).toEqual(["anthropic:two", "anthropic:three"]);
+  });
+});
+
 describe("isAuthProfileRotationWorthy", () => {
   it.each([
     ["403 terminated", "auth"],

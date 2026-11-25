@@ -22,11 +22,12 @@ import {
 } from "../../plugins/provider-runtime.js";
 import type { PluginHookBeforeAgentStartResult } from "../../plugins/types.js";
 import { CommandLaneWithdrawnError, enqueueCommandInLane, type LaneQueuedInfo } from "../../process/command-queue.js";
-import { withTurnSlot } from "../../process/turn-budget.js";
+import { isTurnLimitOperatorFirst, withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
 import { addHandedOverRunCost } from "../../sessions/run-cost.js";
 import { mergeScheduledJobsCarriers } from "../../sessions/turn-scheduled-jobs.js";
+import { turnStartIdForRun } from "../../sessions/turn-start-transcript.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
@@ -45,6 +46,7 @@ import {
   selectAuthProfile,
 } from "../auth-profiles.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
+import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
 import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
 import {
   subscribeToAuthProfileCredentialUpdates,
@@ -121,6 +123,7 @@ import {
 import { providerDisplayName } from "../providers/provider-issue.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
+import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
@@ -130,6 +133,7 @@ import { resolveEmbeddedContextEngineForAgent } from "./context-engine-policy.js
 import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "./lanes.js";
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
+import { isOperatorRun } from "./operator-run.js";
 import { clearRunQueued, noteRunQueued } from "./queued-runs.js";
 import { refreshedSignInAuth } from "./refreshed-sign-in.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
@@ -141,7 +145,7 @@ import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
-import { persistSessionLastTurn } from "./run/session-last-turn-store.js";
+import { persistSessionLastTurn, persistSessionTurnStart } from "./run/session-last-turn-store.js";
 import { recordSessionLastTurn } from "./run/session-last-turn.js";
 import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";
 import { passthroughStopReason } from "./runtime-stop-reason.js";
@@ -438,23 +442,31 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // origin from here on, persisted with it, unless it already had one. A turn
   // with no provenance keeps it as its run's `messageOrigin`, so the session's
   // last turn records it for the runtime's own entries that continue it.
-  const turnOrigin = readTurnOrigin(input);
-  const params: RunEmbeddedPiAgentParams = input.inputProvenance
+  // Marked when its session may not pass an inside origin on (a group, a contact's chat), so nothing it sends, starts
+  // or schedules carries the operator's origin (`withSessionPassOnMark`; the #208 second look, item 1).
+  const turnOrigin = withSessionPassOnMark(readTurnOrigin(input), input.sessionKey);
+  // This turn's start id, minted here and never taken from the caller; a resumed failed turn keeps the one its
+  // persisted message carries (`sessions/turn-start-transcript.ts`, `turnStartIdForRun`).
+  const minted: RunEmbeddedPiAgentParams = { ...input, turnStartId: turnStartIdForRun(input) };
+  const params: RunEmbeddedPiAgentParams = minted.inputProvenance
     ? {
-        ...input,
+        ...minted,
         inputProvenance: {
-          ...stampInputProvenanceOrigin(input.inputProvenance, turnOrigin.messageOrigin),
+          ...stampInputProvenanceOrigin(minted.inputProvenance, turnOrigin.messageOrigin),
           // And the scheduled jobs the turn descends from, persisted with it, so an entry that later continues this
           // turn (a lock's grant, a restart's resume) carries them as it carries its origin.
           ...mergeScheduledJobsCarriers(input.inputProvenance, turnOrigin),
         },
       }
     : turnOrigin.messageOrigin && !input.messageOrigin
-      ? { ...input, messageOrigin: turnOrigin.messageOrigin }
-      : input;
+      ? { ...minted, messageOrigin: turnOrigin.messageOrigin }
+      : minted;
   // What shaped this turn's request, for a run that only compacts to repeat
   // (run/session-last-turn.ts).
   recordSessionLastTurn(params);
+  // And on its row, before the run, so a system entry after a restart continues this turn and not the one before it
+  // (run/session-last-turn-store.ts, `persistSessionTurnStart`).
+  await persistSessionTurnStart(params);
   // A turn queued cancels the session's idle check; its end arms it again
   // from the row (agents/compaction-idle-turns.ts).
   noteIdleTurnQueued(params);
@@ -495,6 +507,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // Every kind of agent work funnels through here — chat, subagent, worker,
   // teammate, cron, engram — so one budget bounds them all.
   const turnClass = turnClassForRun(params.lane, globalLane);
+  // The operator's own message goes first in this chat's lane and in the
+  // turn limit's queue, behind only their messages already waiting (#224b).
+  // Only under the one limit: "lanes" is the older order, unchanged.
+  const operator = isTurnLimitOperatorFirst() && isOperatorRun(params, turnOrigin);
   const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey);
   // The operator's own words, for a tool that checks an agent was told to choose a model (agents/agent-model-choice.ts).
   const releaseOperatorText = holdRunOperatorText(params.runId, operatorTextOfRun(params));
@@ -503,6 +519,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // behind. The record goes when the run starts or ends.
   // A compaction-only run is not a turn: the chat shows compaction its own way,
   // and it never emits the lifecycle start that would clear the record.
+  // What holds or waits on a lane, in the lane snapshot and lines
+  // (process/command-queue.ts): ids only, never content.
+  const laneSource = `${params.compactOnly ? "compaction" : "turn"}@${params.sessionKey ?? params.sessionId}#${params.runId.slice(0, 8)}`;
   const queuedIn = (lane: string) => (info: LaneQueuedInfo) => {
     if (!params.compactOnly) {
       noteRunQueued({ runId: params.runId, sessionKey: params.sessionKey, sessionId: params.sessionId, lane, info });
@@ -521,6 +540,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 sessionKey: params.sessionKey,
                 lane: globalLane,
                 runId: params.runId,
+                operator,
               }
             : null,
           async (): Promise<EmbeddedPiRunResult> => {
@@ -771,6 +791,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // Accounts already tried this run -- `selectAuthProfile` excludes these so a
             // failed/rotated-off account is never re-picked within the same run.
             const triedProfiles = new Set<string>();
+            // Accounts this run saw a genuine limit on: the move off one is kept even before its usage cooldown is
+            // written (T-b9d12684d84c).
+            const limitedProfiles = new Set<string>();
+            const movesAtLimit = (profileId: string): boolean =>
+              limitedProfiles.has(profileId) || isProfileInUsageCooldown(authStore, profileId);
             // #732: an account that refused THIS model inside the memo window
             // starts the run already passed over, so a pinned chat stops
             // knocking on the same door every turn. When every account has
@@ -1300,6 +1325,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   exclude: triedProfiles,
                   allowCooldownProbe: cooldownProbeAvailable,
                   routableFor: "chat",
+                  // A session leaving its account at a real limit goes where the placer says, not to the first
+                  // free account; any other pass-over (a model the account refuses, a transient error, a run that
+                  // only compacts and would refuse the move) takes the order's next, as before, and counts no
+                  // placement.
+                  chooseMove: (available) =>
+                    preferredProfileId && !params.compactOnly && movesAtLimit(preferredProfileId)
+                      ? placeMovingSession({ cfg: params.config, store: authStore, provider, among: available })
+                      : undefined,
                 });
                 announceTerminalExclusions(sel.order);
                 if (sel.profileId === undefined) {
@@ -1720,13 +1753,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       };
                     }
                   }
-                  return {
-                    ...(await attemptFailureReporter.report(failure, {
-                      verdict: verdictFromAssessment(assessment),
-                      injected: Boolean(assessment.injected),
-                    })),
-                    rescued: false as const,
-                  };
+                  const reported = await attemptFailureReporter.report(failure, {
+                    verdict: verdictFromAssessment(assessment),
+                    injected: Boolean(assessment.injected),
+                  });
+                  if (reported.genuineRateLimit && attemptProfileId && !assessment.injected) {
+                    limitedProfiles.add(attemptProfileId);
+                  }
+                  return { ...reported, rescued: false as const };
                 };
                 // #489: the OpenAI-compatible surfaces must report the model
                 // that is actually producing output, and THIS is the only moment
@@ -1848,6 +1882,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   onAgentEvent: trackedOnAgentEvent,
                   extraSystemPrompt: params.extraSystemPrompt,
                   clientMessageId: params.clientMessageId,
+                  turnStartId: params.turnStartId,
                   uiResponse: params.uiResponse,
                   replyToMessage: params.replyToMessage,
                   inputProvenance: params.inputProvenance,
@@ -3017,6 +3052,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     startedOn: preferredProfileId,
                     startedOnSource: preferredSource,
                     servedOn: lastProfileId,
+                    limitedThisRun: limitedProfiles,
                   }),
                 });
 
@@ -3203,7 +3239,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
         ),
         // The global lane is where a turn waits behind other sessions' runs:
         // `main` is a few wide and FIFO (protocol test 3: 82 s behind four).
-        { onQueued: queuedIn(globalLane) },
+        { onQueued: queuedIn(globalLane), source: laneSource },
       );
       if (!terminalLifecycleObserved) {
         const terminalError = resolveResolvedRunTerminalError(queuedResult, lastAttemptError);
@@ -3246,6 +3282,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
       // scheduled run whose job timed out or was stopped while it waited
       // (cron/isolated-agent/run.ts).
       signal: params.withdrawSignal,
+      source: laneSource,
+      operator,
     },
   ).finally(() => {
     clearRunQueued(params.runId);

@@ -10,6 +10,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
   noticeOriginForSession: () => "operator",
+  readSessionNoticeOrigin: () => "operator",
   readSessionOrigin: () => {
     throw new Error("store unreadable");
   },

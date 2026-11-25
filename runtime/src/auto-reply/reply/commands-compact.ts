@@ -103,7 +103,6 @@ export const handleCompactCommand: CommandHandler = async (params) => {
           sessionStore: params.sessionStore,
           sessionKey: params.sessionKey,
           storePath: params.storePath,
-          isNewSession: false,
         });
         const result = await compactEmbeddedPiSession({
           sessionId,

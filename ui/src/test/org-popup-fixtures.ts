@@ -1,4 +1,4 @@
-import type { OrgSession, OrgSnapshot, OrgWaitingItem } from "@/components/org-popup/org-types";
+import type { OrgNeedItem, OrgSession, OrgSnapshot, OrgWaitingItem } from "@/components/org-popup/org-types";
 
 export const NOW = Date.parse("2026-11-23T21:00:00Z");
 export const MAI = "agent:main:chat:mai";
@@ -35,6 +35,7 @@ export const SESSIONS: OrgSession[] = [
   session(ADA, { title: "Ada", role: "worker", parentKey: UIM, depth: 3, divisionId: "ui", divisionName: "Arc UI", state: "failed", statusLine: "Lint failed" }),
 ];
 
+/** A journal entry that waits: work status. It is never a question, whatever it says or who wrote it. */
 export function waiting(over: Partial<OrgWaitingItem> = {}): OrgWaitingItem {
   return {
     id: 1,
@@ -47,13 +48,27 @@ export function waiting(over: Partial<OrgWaitingItem> = {}): OrgWaitingItem {
     kind: "status",
     scale: "task",
     urgency: "routine",
-    note: "Compaction cache reuse is green and checked. Merge #178?",
+    note: "Compaction cache reuse is green and checked. Waiting for the runner.",
     since: NOW - 4 * 60_000,
-    headline: "Waits on Sam: merge #178",
+    headline: "Waits on the runner",
+    ...over,
+  };
+}
+
+/** A question an agent asked the person through the operator inbox, as `arc.needs` lists it. */
+export function need(over: Partial<OrgNeedItem> = {}): OrgNeedItem {
+  return {
+    id: "req-1",
+    sessionKey: ARCM,
+    label: "arc-manager",
+    divisionId: "mgmt",
+    divisionName: "Management",
+    question: "Merge #178 into main?",
+    context: "I recommend Merge: the tests pass on afl. With no answer by 22:00 I hold the release.",
     options: ["Merge", "Hold"],
-    recommendation: "Merge",
-    default: "Hold",
-    defaultBy: new Date(NOW + 3_600_000).toISOString(),
+    urgency: "normal",
+    since: NOW - 4 * 60_000,
+    deadline: NOW + 3_600_000,
     ...over,
   };
 }
@@ -63,9 +78,12 @@ export function snapshot(over: Partial<OrgSnapshot> = {}): OrgSnapshot {
     rootKey: MAI,
     inArc: true,
     sessions: SESSIONS,
-    waiting: [waiting()],
+    needs: [need()],
+    needsTruncated: false,
+    waiting: [],
     recent: [],
     truncated: false,
+    waitingTruncated: false,
     at: NOW,
     ...over,
   };

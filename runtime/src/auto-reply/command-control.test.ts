@@ -124,7 +124,8 @@ describe("resolveCommandAuthorization", () => {
     expect(otherAuth.isAuthorizedSender).toBe(false);
   });
 
-  it("uses owner allowlist override from context when configured", () => {
+  // T-inside-rule, item 21: a channel's own users list lets a sender in; it does not make them the operator.
+  it("does not take owner authority from a channel's own users list in the context", () => {
     setActivePluginRegistry(
       createTestRegistry([
         {
@@ -155,8 +156,8 @@ describe("resolveCommandAuthorization", () => {
       commandAuthorized: true,
     });
 
-    expect(auth.senderIsOwner).toBe(true);
-    expect(auth.ownerList).toEqual(["123"]);
+    expect(auth.senderIsOwner).toBe(false);
+    expect(auth.ownerList).toEqual([]);
   });
 
   it("does not infer a provider from channel allowlists for webchat command contexts", () => {
@@ -181,7 +182,7 @@ describe("resolveCommandAuthorization", () => {
     expect(auth.isAuthorizedSender).toBe(true);
   });
 
-  it("falls back to channel allowFrom when provider allowlist resolution throws", () => {
+  it("falls back to channel allowFrom for who may send when provider allowlist resolution throws", () => {
     setActivePluginRegistry(
       createTestRegistry([
         {
@@ -220,8 +221,9 @@ describe("resolveCommandAuthorization", () => {
       commandAuthorized: true,
     });
 
-    expect(auth.ownerList).toEqual(["123"]);
-    expect(auth.senderIsOwner).toBe(true);
+    // The channel's allowFrom still lets the sender run commands, but names no owner (T-inside-rule, item 21).
+    expect(auth.ownerList).toEqual([]);
+    expect(auth.senderIsOwner).toBe(false);
     expect(auth.isAuthorizedSender).toBe(true);
   });
 
@@ -648,7 +650,9 @@ describe("resolveCommandAuthorization", () => {
         commandAuthorized: true,
       });
 
-      expect(auth.ownerList).toEqual(["123"]);
+      // The default account's allowFrom still authorises the sender's commands; it never names an owner
+      // (T-inside-rule, item 21: owner authority comes only from commands.ownerAllowFrom).
+      expect(auth.ownerList).toEqual([]);
       expect(auth.isAuthorizedSender).toBe(true);
     });
 

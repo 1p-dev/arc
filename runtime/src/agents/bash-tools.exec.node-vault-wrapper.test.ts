@@ -23,14 +23,25 @@ vi.mock("./tools/nodes-utils.js", async (importOriginal) => ({
 }));
 
 const { createExecTool } = await import("./bash-tools.exec.js");
+const { holdRunTurnOrigin } = await import("./turn-origin.js");
 const { nodeVaultWrapperRefusal } = await import("./bash-tools.exec-node-shell-vault.js");
 
 beforeEach(() => {
   listNodes.mockClear();
 });
 
+/**
+ * The real caller: a turn of the operator's own dashboard chat. Production builds exec with the run's session and run
+ * id (`pi-tools.ts:442-448`, from `attempt.ts:1979-1981`) and holds the run's origin (`run.ts:505`).
+ */
 function tool() {
-  return createExecTool({ security: "full", ask: "off", agentId: "main", operatorDeviceTurn: {} });
+  holdRunTurnOrigin("run-vault-operator", { origin: "operator", passedOn: false }, "agent:main:main");
+  return createExecTool({
+    security: "full",
+    ask: "off",
+    agentId: "main",
+    operatorDeviceTurn: { sessionKey: "agent:main:main", runId: "run-vault-operator" },
+  });
 }
 
 describe("a Vault shape for this machine, sent to a paired computer", () => {

@@ -1,7 +1,7 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
-import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   executeInstalledFlowRuntimeCredentialRequest,
   isEmailSenderAllowed,
@@ -36,9 +36,9 @@ describe("executeInstalledFlowRuntimeCredentialRequest", () => {
   /** No executor installed is a refusal by name, not a silent undefined. */
   it("refuses by name when no executor is installed", () => {
     setFlowRuntimeCredentialExecutor(undefined);
-    expect(() =>
-      executeInstalledFlowRuntimeCredentialRequest({ runId: "r" } as never),
-    ).toThrow(/Flowdown credential executor is unavailable/u);
+    expect(() => executeInstalledFlowRuntimeCredentialRequest({ runId: "r" } as never)).toThrow(
+      /Flowdown credential executor is unavailable/u,
+    );
   });
 
   it("delegates to the installed executor and returns what it answers", async () => {
@@ -47,9 +47,7 @@ describe("executeInstalledFlowRuntimeCredentialRequest", () => {
       seen.push(input);
       return { ok: true };
     }) as never);
-    await expect(
-      executeInstalledFlowRuntimeCredentialRequest({ runId: "r" } as never),
-    ).resolves.toEqual({ ok: true });
+    await expect(executeInstalledFlowRuntimeCredentialRequest({ runId: "r" } as never)).resolves.toEqual({ ok: true });
     expect(seen).toEqual([{ runId: "r" }]);
   });
 });
@@ -155,10 +153,8 @@ describe("validateAgentSafeFlowArtifact", () => {
    * operator reading it has to know what to do next, not merely that it failed.
    */
   it("refuses a raw secret from the environment, naming the skill and the approved route", () => {
-    const paths = writeArtifact('const token = process.env.STRIPE_API_KEY;\n');
-    expect(() => validateAgentSafeFlowArtifact(paths)).toThrow(
-      /heal-vault-migration[\s\S]*rt\.credentials/u,
-    );
+    const paths = writeArtifact("const token = process.env.STRIPE_API_KEY;\n");
+    expect(() => validateAgentSafeFlowArtifact(paths)).toThrow(/heal-vault-migration[\s\S]*rt\.credentials/u);
   });
 });
 
@@ -203,6 +199,10 @@ describe("the flow runtime gateway's export surface", () => {
       "createFlowRuntimeHandlers",
       "createFlowdownCompilerBuildAdmission",
       "executeInstalledFlowRuntimeCredentialRequest",
+      // T-inside-rule (#208): a flow's maker origin and its run's starter, read by the runtime and pinned by tests.
+      "flowRunInputProvenance",
+      "flowRunStarterOrigin",
+      "gatewayRuntimeParams",
       "injectMessageIntoSession",
       "isEmailSenderAllowed",
       "registerFlowRuntimeGateway",

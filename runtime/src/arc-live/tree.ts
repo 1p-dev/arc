@@ -63,7 +63,6 @@ export function divisionRowOf(row: SessionTeamRow): DivisionRow {
 export function buildArcTree(params: {
   tree: { rootKey: string; rows: SessionTeamRow[]; truncated: boolean };
   latest: ReadonlyMap<string, ArcLatestEntry>;
-  isRecordKeeper: (key: string) => boolean;
 }): ArcTree {
   const { tree } = params;
   const divisionRows = tree.rows.map(divisionRowOf);
@@ -91,7 +90,7 @@ export function buildArcTree(params: {
   return {
     rootKey: tree.rootKey,
     sessions,
-    divisions: summariseDivisions(divisionRows, placed, params.isRecordKeeper),
+    divisions: summariseDivisions(divisionRows, placed),
     truncated: tree.truncated,
   };
 }

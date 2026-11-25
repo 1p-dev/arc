@@ -128,7 +128,6 @@ async function resolveRuntimeModel(params: {
   sessionStore?: Record<string, SessionEntry>;
   sessionKey?: string;
   storePath?: string;
-  isNewSession: boolean;
 }): Promise<{
   model: Model<Api>;
   authProfileId?: string;
@@ -155,7 +154,6 @@ async function resolveRuntimeModel(params: {
     sessionStore: params.sessionStore,
     sessionKey: params.sessionKey,
     storePath: params.storePath,
-    isNewSession: params.isNewSession,
   });
   return {
     model,
@@ -247,7 +245,6 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     sessionStore: params.sessionStore,
     sessionKey: params.sessionKey,
     storePath: params.storePath,
-    isNewSession: params.isNewSession,
   });
   const apiKeyInfo = await getApiKeyForModel({
     model,

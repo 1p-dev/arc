@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { appConnectionMark } from "../server/ws-connection/app-credential-connect.js";
 import type { GatewayRequestContext } from "./types.js";
 
 /**
@@ -85,7 +86,11 @@ function createContext(): GatewayRequestContext {
 }
 
 function appClient() {
-  const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Live arc" });
+  const record = getAppCredentialStore().mint({
+    ref: { source: "arc", name: "arc-live" },
+    title: "Live arc",
+    mintedByOwner: true,
+  });
   return {
     connect: {
       minProtocol: 3,
@@ -95,7 +100,8 @@ function appClient() {
       client: { id: "player-one-app", mode: "app", displayName: "Live arc", version: "1", platform: "web" },
     },
     connId: "app-conn",
-    internal: { app: { source: "arc", name: "arc-live", credential: record.credential } }, // secret-scan-ok -- the wire field, not a value
+    // The mark the connect handler sets, from the credential an owner's device minted.
+    internal: { app: appConnectionMark(record) },
   };
 }
 
@@ -154,16 +160,17 @@ describe("chat.send from an Arc app's connection", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("is never the owner's, nor a command, even with every sender named an owner", async () => {
+  // An app on this installation is the operator (Frank, 24 Nov 2026, 23:02-23:03): its chat.send is the owner's, and
+  // its text may be a command, exactly as the person's own page's is (the control below).
+  it("is the owner's, and its text may command, as the person's own page is", async () => {
     const ctx = await send(appClient(), "app-send-1", "/config set gateway.mode open");
-    expect(ctx.SenderIsApp).toBe(true);
-    expect(ctx.SessionOwnerAuthority).toBeUndefined();
-    expect(ctx.CommandAuthorized).toBe(false);
-    const auth = resolveCommandAuthorization({ ctx, cfg: WILDCARD_OWNERS, commandAuthorized: true });
-    expect(auth.senderIsOwner).toBe(false);
-    expect(auth.isAuthorizedSender).toBe(false);
-    // It keeps the steer hooks, which hold this dispatch open through a queued follow-up (one user row, Remove still
-    // works); the runner never steers an app's text (`SenderIsApp`, agent-runner.misc.runreplyagent.test.ts).
+    expect(ctx.SenderIsApp).toBeUndefined();
+    expect(ctx.SessionOwnerAuthority).toBe(true);
+    expect(ctx.CommandAuthorized).toBe(true);
+    expect(resolveCommandAuthorization({ ctx, cfg: WILDCARD_OWNERS, commandAuthorized: true }).senderIsOwner).toBe(
+      true,
+    );
+    expect(ctx.InputProvenance).toMatchObject({ origin: "operator" });
     expect(state.replyOptions.at(-1)?.midTurnSteer).toBeDefined();
   });
 

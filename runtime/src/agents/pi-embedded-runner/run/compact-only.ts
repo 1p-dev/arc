@@ -109,6 +109,11 @@ export function decideCompactOnlyRoute(params: {
     return { compacted: false, reason: "route_unavailable", detail: "model_moved" };
   }
   const askedAccount = asked.authProfileId?.trim();
+  // Asked for no account while the run chose one: the cache's account is not known, so any account could be spent on
+  // (part 6, detail.md section 6 gap 2). A route with no accounts at all (an env key) has nothing to mismatch.
+  if (!askedAccount && resolved.authProfileId) {
+    return { compacted: false, reason: "route_unavailable", detail: "account_unknown" };
+  }
   if (askedAccount && askedAccount !== resolved.authProfileId) {
     return { compacted: false, reason: "route_unavailable", detail: "account_unavailable" };
   }

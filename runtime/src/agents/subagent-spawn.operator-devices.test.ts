@@ -137,7 +137,7 @@ describe("spawnSubagentDirect and the origin of the turn that spawns", () => {
 
   it("reads the origin the spawning run holds", async () => {
     const { holdRunTurnOrigin } = await import("./turn-origin.js");
-    holdRunTurnOrigin("run-spawning", { origin: "remote", passedOn: true });
+    holdRunTurnOrigin("run-spawning", { origin: "remote", passedOn: true }, "agent:main:main");
     const result = await spawnFrom({ sessionKey: "agent:main:main", runId: "run-spawning" });
     expect(result.status, JSON.stringify(result)).toBe("accepted");
     expect(lineagePatch()).toMatchObject({ messageOrigin: "remote" });
@@ -155,7 +155,11 @@ describe("spawnSubagentDirect and the origin of the turn that spawns", () => {
   // its message to a coding harness was judged as the operator's.
   it("records on a helper a scheduled turn spawns the jobs that turn descends from, and its first task carries them", async () => {
     const { holdRunTurnOrigin } = await import("./turn-origin.js");
-    holdRunTurnOrigin("run-scheduled", { origin: "operator", passedOn: false, scheduledJobs: ["job-worker"] });
+    holdRunTurnOrigin(
+      "run-scheduled",
+      { origin: "operator", passedOn: false, scheduledJobs: ["job-worker"] },
+      "agent:main:main",
+    );
     const result = await spawnFrom({ sessionKey: "agent:main:main", runId: "run-scheduled" });
     expect(result.status, JSON.stringify(result)).toBe("accepted");
     expect(lineagePatch()).toMatchObject({ messageOrigin: "operator", scheduledJobs: ["job-worker"] });
@@ -163,9 +167,39 @@ describe("spawnSubagentDirect and the origin of the turn that spawns", () => {
   });
 
   it("records nothing on a helper a turn with no origin spawns, and leaves its first task unstamped", async () => {
-    const result = await spawnFrom({ sessionKey: "agent:main:main", runId: "run-nobody-holds" });
+    const { holdRunTurnOrigin } = await import("./turn-origin.js");
+    holdRunTurnOrigin("run-no-origin", { passedOn: true }, "agent:main:main");
+    const result = await spawnFrom({ sessionKey: "agent:main:main", runId: "run-no-origin" });
     expect(result.status, JSON.stringify(result)).toBe("accepted");
     expect(lineagePatch()?.messageOrigin).toBeUndefined();
     expect(firstTask()?.inputProvenance).not.toHaveProperty("origin");
+  });
+
+  // T-inside-rule, item 7: a caller (a plugin, any caller of spawn) naming another session's operator run borrowed its
+  // origin. A run must be a live run of the requesting session, as the runtime holds it.
+  it("refuses a run of another session, and starts nothing", async () => {
+    const { holdRunTurnOrigin } = await import("./turn-origin.js");
+    holdRunTurnOrigin("run-of-frank", { origin: "operator", passedOn: false }, "agent:main:telegram:direct:597");
+    const result = await spawnFrom({ sessionKey: "agent:main:main", runId: "run-of-frank" });
+    expect(result.status).toBe("forbidden");
+    expect(lineagePatch()).toBeUndefined();
+  });
+
+  it("refuses a run nobody holds, even with an origin stated beside it", async () => {
+    const result = await spawnFrom({
+      sessionKey: "agent:main:main",
+      runId: "run-nobody-holds",
+      origin: { origin: "operator", passedOn: false },
+    });
+    expect(result.status).toBe("forbidden");
+    expect(lineagePatch()).toBeUndefined();
+  });
+
+  it("control: a live run of the requesting session spawns with that run's origin", async () => {
+    const { holdRunTurnOrigin } = await import("./turn-origin.js");
+    holdRunTurnOrigin("run-own", { origin: "operator", passedOn: false }, "agent:main:main");
+    const result = await spawnFrom({ sessionKey: "agent:main:main", runId: "run-own" });
+    expect(result.status, JSON.stringify(result)).toBe("accepted");
+    expect(lineagePatch()).toMatchObject({ messageOrigin: "operator" });
   });
 });

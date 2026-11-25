@@ -7,7 +7,12 @@ import { loadConfig } from "../../config/config.js";
 import type { SessionParticipant } from "../../config/sessions/types.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { findChannelContactRef, touchContactLastSeen } from "../../flowdown/runtime/contacts.js";
-import { type TurnOrigin, turnProvenanceStamp } from "../../sessions/message-origin.js";
+import {
+  type MessageOrigin,
+  moreOutsideOrigin,
+  type TurnOrigin,
+  turnProvenanceStamp,
+} from "../../sessions/message-origin.js";
 import {
   buildHarnessSessionRemoteAuthor,
   buildMcpHarnessRemoteAuthor,
@@ -18,6 +23,7 @@ import {
 } from "../../sessions/remote-author.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
+import { readSessionOrigin } from "../../sessions/session-origin.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { type ApiKeyCaller, callerHasScope } from "../api-key-caller.js";
 import {
@@ -257,9 +263,10 @@ export async function sendHarnessChatMessage(
  * was. A harness the operator's turn started reports as the operator's, so
  * the starter may answer it with `teammate` (Frank, 22 Nov 2026: "that
  * follow-up should be allowed"); one a job or an outside turn drove reports as
- * that, and is refused as before. A report between turns
- * speaks from its last settled turn (`readHarnessReportTurn`), and a harness no
- * turn of this process settled reports as outside.
+ * that, and is refused as before. A report is the runtime's report on the
+ * harness's work (`readHarnessReportTurn`, `reportTurnFor`): its current or
+ * latest run's origin, never wider than its session's own record, so a
+ * harness an outside turn started reports as outside after any turn.
  *
  * AND ITS TURN'S TEAM-CHAT CHAIN, one hop on. With an origin that lets the
  * starter answer, the two can answer each other with nobody there, so the
@@ -293,7 +300,7 @@ export async function sendHarnessSessionReport(
         }),
         idempotencyScope: params.speaker.speakerKey,
         steerMode: "interrupt",
-        turn: params.turn,
+        turn: harnessReportTurn(params.speaker.speakerKey, params.turn),
         chain: params.chain,
       },
       sessionKey: params.speaker.starterSessionKey,
@@ -302,6 +309,41 @@ export async function sendHarnessSessionReport(
     },
     { sanitize: sanitizeChatSendMessageInput, isChatBusy: () => false, ...deps },
   );
+}
+
+/** A turn with its origin taken away, the rest kept. */
+function withoutOrigin(turn: TurnOrigin): TurnOrigin {
+  const copy = { ...turn };
+  delete copy.origin;
+  return copy;
+}
+
+/**
+ * The turn a harness session's report speaks from, as its starter's turn will read it: the report turn's own origin
+ * (`reportTurnFor`), only ever narrowed by the origin the harness session's row explicitly records (`readSessionOrigin`,
+ * no default), the origin of the turn that started it: the more outside of the two. An outside row origin wins, so a
+ * harness an outside turn started reports as outside whatever its turn says. The row never fills a turn with none: a
+ * report turn with no origin stays without one, as do a turn whose records would not read and a row that will not
+ * read, so the report is unstamped, which is outside (T-inside-rule, trust point 3; the #208 second look, item 17).
+ */
+export function harnessReportTurn(
+  harnessSessionKey: string,
+  turn: TurnOrigin,
+  readOrigin: (sessionKey: string) => MessageOrigin | undefined = readSessionOrigin,
+): TurnOrigin {
+  if (turn.unreadable === true) {
+    return withoutOrigin(turn);
+  }
+  if (turn.origin === undefined) {
+    return turn;
+  }
+  let rowOrigin: MessageOrigin | undefined;
+  try {
+    rowOrigin = readOrigin(harnessSessionKey);
+  } catch {
+    return { ...withoutOrigin(turn), unreadable: true };
+  }
+  return rowOrigin === undefined ? turn : { ...turn, origin: moreOutsideOrigin(turn.origin, rowOrigin) };
 }
 
 async function deliverHarnessMessage(

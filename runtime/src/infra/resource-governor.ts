@@ -3,6 +3,7 @@ import { loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { redrainAllLanes, setLaneWidthGovernor } from "../process/command-queue.js";
 import { CommandLane } from "../process/lanes.js";
+import { oneLimitBackgroundCap } from "../process/turn-budget.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { joinPressureStates } from "./resource-cpu.js";
 import {
@@ -114,6 +115,9 @@ const POSTURE_RANK: Record<GovernorPosture, number> = {
  *  (narrowing it wedges running cron jobs), session/probe lanes are width-1
  *  serialization lanes. */
 const GOVERNED_LANES = new Set<string>([CommandLane.Subagent, CommandLane.Cron, CommandLane.Engram, CommandLane.Open]);
+
+/** The subagent lane by name, for comparing with a lane string. */
+const SUBAGENT_LANE: string = CommandLane.Subagent;
 
 /** Minimum spacing between worker spawns while conserving. */
 const WORKER_PACING_INTERVAL_MS = 15_000;
@@ -324,7 +328,11 @@ export function governLaneWidth(lane: string, configured: number, stats?: { queu
     return configured;
   }
   const mode: GovernorMode = floor ? "enforce" : cfg.mode;
-  const narrowed = posture === "conserve" ? Math.max(1, Math.ceil(configured / 2)) : Math.min(configured, 1);
+  // Under the one turn limit `subagent` is opened up and never binds, so it
+  // is narrowed from the most background turns the limit lets run instead:
+  // half of those at conserve, as half its old width was.
+  const base = lane === SUBAGENT_LANE ? Math.min(configured, oneLimitBackgroundCap() ?? configured) : configured;
+  const narrowed = posture === "conserve" ? Math.max(1, Math.ceil(base / 2)) : Math.min(base, 1);
   if (narrowed >= configured) {
     return configured;
   }

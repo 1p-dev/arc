@@ -12,11 +12,12 @@ type Lane = { id: string; name: string; depth: number; gap: boolean; running: st
 type Thread = { key: string; lane: string; start: number; end: number | null; state: string; before: boolean; slot: number; sessionKey: string };
 type Mark = { id: number; lane: string; kind: string; major: boolean; who: string };
 
+type Card = { id: string; note: string; context: string; options: string[]; who: string; division: string; since: number; urgent: boolean };
 type Model = {
   TOP: string;
   nameOf: (session?: Session | null, entry?: { who?: string } | null) => string;
   lanesOf: (tree: unknown, waiting?: unknown[]) => Lane[];
-  needsOf: (tree: unknown, waiting: unknown[]) => Array<{ id: number; kind: string; who: string; division: string; urgent: boolean }>;
+  needsOf: (tree: unknown, needItems: unknown[]) => Card[];
   runningOf: (tree: unknown, entries: Entry[]) => Array<{ key: string; since: number | null }>;
   latestChatsOf: (tree: unknown, limit: number) => Array<{ key: string }>;
   feedOf: (tree: unknown, entries: Entry[], limit: number) => Array<{ id: number; who: string; division: string }>;
@@ -44,9 +45,26 @@ beforeAll(() => {
 const NOW = Date.parse("2026-11-23T12:00:00Z");
 const MIN = 60_000;
 const session = (key: string, extra: Record<string, unknown> = {}): Session => ({ key, parentKey: null, title: null, label: key, state: "done", halted: false, divisionId: null, role: null, statusLine: null, lastActiveAt: null, latestEntry: null, ...extra });
-const division = (id: string, name: string, leadKey: string) => ({ id, name, leadKey, managerKeys: [leadKey], recordKeeperKeys: [], counts: {} });
+const division = (id: string, name: string, leadKey: string) => ({ id, name, leadKey, managerKeys: [leadKey], counts: {} });
 let ids = 0;
 const entry = (sessionKey: string, minAgo: number, status: string, extra: Record<string, unknown> = {}): Entry => ({ id: (ids += 1), at: NOW - minAgo * MIN, who: sessionKey, sessionKey, status, urgency: "routine", taskId: null, note: `${status} ${minAgo}`, divisions: [], runtime: false, ...extra });
+
+/** One `arc.needs` item, as the gateway answers it: a question the chat asked the operator through the inbox. */
+let asked = 0;
+const need = (sessionKey: string, minAgo: number, extra: Record<string, unknown> = {}) => ({
+  id: `req-${(asked += 1)}`,
+  sessionKey,
+  label: null,
+  divisionId: null,
+  divisionName: null,
+  question: `Question ${minAgo}`,
+  context: null,
+  options: [],
+  urgency: "normal",
+  since: NOW - minAgo * MIN,
+  deadline: null,
+  ...extra,
+});
 
 /** An arc: a management chat, Arc (with UI and Runtime under it, through their leads' manager) and Platform. */
 function tree() {
@@ -227,18 +245,75 @@ describe("the time scale", () => {
   });
 });
 
-describe("the lists", () => {
-  it("say what waits on the operator oldest first, a block as a block, and never show a chat's key as its name", () => {
-    const needs = model.needsOf(tree(), [
-      { id: 1, sessionKey: "designer", divisionId: "ui-0f8684", status: "waiting", urgency: "routine", since: NOW - MIN, note: "Which logo?" },
-      { id: 2, sessionKey: "agent:main:gone", label: "agent:main:gone", divisionId: null, status: "blocked", urgency: "major", since: NOW - 9 * MIN, note: "Out of credit" },
+describe("Needs you", () => {
+  it("makes a card of each question the operator was asked: the question, its context and choices, who asked and where", () => {
+    const [card] = model.needsOf(tree(), [
+      need("designer", 3, {
+        question: "Which logo should the launch page use?",
+        context: "I recommend the wordmark. With no answer I keep the placeholder.",
+        options: ["Wordmark", "Monogram"],
+        divisionId: "ui-0f8684",
+      }),
     ]);
-    expect(needs.map((n) => [n.id, n.kind, n.who, n.division, n.urgent])).toEqual([
-      [2, "block", "Unnamed chat", "Management chat", true],
-      [1, "question", "Designer", "UI", false],
+    expect(card).toMatchObject({
+      note: "Which logo should the launch page use?",
+      context: "I recommend the wordmark. With no answer I keep the placeholder.",
+      options: ["Wordmark", "Monogram"],
+      who: "Designer",
+      division: "UI",
+      since: NOW - 3 * MIN,
+      urgent: false,
+    });
+  });
+
+  it("lists them oldest first, keeping the server's order for two asked at the same moment", () => {
+    const cards = model.needsOf(tree(), [need("designer", 1, { id: "newest" }), need("designer", 9, { id: "tie-a" }), need("designer", 9, { id: "tie-b" }), need("designer", 20, { id: "oldest" })]);
+    expect(cards.map((card) => card.id)).toEqual(["oldest", "tie-a", "tie-b", "newest"]);
+  });
+
+  it("is urgent only when the question is critical", () => {
+    const cards = model.needsOf(tree(), ["critical", "normal", "fyi", undefined, "major", "emergency"].map((urgency, i) => need("designer", 10 - i, { urgency })));
+    expect(cards.map((card) => card.urgent)).toEqual([true, false, false, false, false, false]);
+  });
+
+  it("is empty when the operator was asked nothing", () => {
+    expect(model.needsOf(tree(), [])).toEqual([]);
+  });
+
+  it("names an asking chat the tree does not hold by the item's own label, else Unnamed chat, never by its key", () => {
+    const cards = model.needsOf(tree(), [
+      need("agent:main:gone", 9, { label: "Release helper", divisionId: "platform-9f8e7d" }),
+      need("agent:main:gone", 8, { label: "agent:main:gone" }),
+      need("agent:main:gone", 7, { label: null, divisionId: "no-such-1234ab" }),
+    ]);
+    expect(cards.map((card) => [card.who, card.division])).toEqual([
+      ["Release helper", "Platform"],
+      ["Unnamed chat", "Management chat"],
+      ["Unnamed chat", "Management chat"],
     ]);
   });
 
+  it("keeps every choice as text and drops what is not text, whatever the count", () => {
+    const fifty = Array.from({ length: 50 }, (_, i) => `Choice ${i + 1}`);
+    const [many, junk, none, absent] = model.needsOf(tree(), [
+      need("designer", 4, { options: fifty }),
+      need("designer", 3, { options: [null, "", 7, { a: 1 }, "Keep it"] }),
+      need("designer", 2, { options: [] }),
+      need("designer", 1, { options: undefined }),
+    ]);
+    expect(many.options).toEqual(fifty);
+    expect(junk.options).toEqual(["Keep it"]);
+    expect([none.options, absent.options]).toEqual([[], []]);
+  });
+
+  it("carries hostile question, context and choices through untouched, as plain strings", () => {
+    const hostile = "<img src=x onerror=alert(1)>" + "W".repeat(5000);
+    const [card] = model.needsOf(tree(), [need("designer", 1, { question: hostile, context: hostile, options: [hostile] })]);
+    expect([card.note, card.context, card.options]).toEqual([hostile, hostile, [hostile]]);
+  });
+});
+
+describe("the lists", () => {
   it("list the chats running now, the one that spoke last first, with when its run started", () => {
     const running = model.runningOf(tree(), [entry("designer", 12, "active", { runtime: true }), entry("designer", 40, "active", { runtime: true })]);
     expect(running.map((r) => [r.key, r.since])).toEqual([

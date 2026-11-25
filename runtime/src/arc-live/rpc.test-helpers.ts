@@ -1,5 +1,5 @@
+import type { OperatorRequest } from "../channels/operator/registry.js";
 import type { SessionTeamRow } from "../chat-catalog/session-team.js";
-import type { SessionEntry } from "../config/sessions/types.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../gateway/protocol/client-info.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { entry, memoryJournal } from "../journal/journal.test-helpers.js";
@@ -8,7 +8,7 @@ import type { ArcLiveDeps } from "./deps.js";
 
 /**
  * A small arc for the live arc's method tests: main at the top, a manager
- * leading arc-ui with a record keeper and a worker under it, as the team tree
+ * leading arc-ui with a specialist and a worker under it, as the team tree
  * returns them, and a journal on its own in-memory database.
  */
 
@@ -65,15 +65,34 @@ export const ROWS: SessionTeamRow[] = [
   }),
 ];
 
+let requestCount = 0;
+
+/** A question in the operator inbox, asked from a chat in the arc and still waiting. */
+export function inboxRequest(fields: Partial<OperatorRequest> = {}): OperatorRequest {
+  requestCount += 1;
+  return {
+    id: `req-${requestCount}`,
+    token: "token-for-tests", // secret-scan-ok -- a made-up value
+    question: `Question ${requestCount}?`,
+    source: { kind: "agent", agentId: "main", sessionKey: KEYS.w1 },
+    urgency: "normal",
+    channels: ["in-app"],
+    status: "pending",
+    createdAt: new Date(Date.UTC(2026, 10, 24, 10, 0, requestCount)).toISOString(),
+    ...fields,
+  };
+}
+
 export async function liveDeps(
   journal: Array<Partial<NewJournalEntry>> = [],
-  options: { rows?: SessionTeamRow[]; truncated?: boolean } = {},
+  options: { rows?: SessionTeamRow[]; truncated?: boolean; requests?: OperatorRequest[] } = {},
 ) {
   const { db, store } = memoryJournal();
   for (const row of journal) {
     await store.append(entry(row));
   }
   const asked: Array<{ sessionKey: string; limit: number }> = [];
+  const inboxReads: number[] = [];
   const rows = options.rows ?? ROWS;
   const deps: ArcLiveDeps = {
     readTree: (sessionKey, limit) => {
@@ -82,15 +101,13 @@ export async function liveDeps(
         ? { rootKey: KEYS.main, rows, truncated: options.truncated ?? false }
         : { rootKey: sessionKey, rows: [], truncated: false };
     },
-    loadEntries: (keys) =>
-      Object.fromEntries(
-        keys
-          .filter((key) => key === KEYS.rk)
-          .map((key) => [key, { sessionId: "s", updatedAt: 1, loadedSkills: ["arc-record-keeper"] } as SessionEntry]),
-      ),
     journalDb: () => db,
+    pendingRequests: (limit) => {
+      inboxReads.push(limit);
+      return (options.requests ?? []).slice(0, limit);
+    },
   };
-  return { deps, asked };
+  return { deps, asked, inboxReads };
 }
 
 export const dashboard = {

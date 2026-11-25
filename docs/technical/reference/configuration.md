@@ -155,8 +155,8 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.imageModel` | string \| object |  |  | next read |
 | `agents.defaults.imageModel.fallbacks` | string[] |  | Ordered fallback image models (provider/model). | next read |
 | `agents.defaults.imageModel.primary` | string |  | Optional image model (provider/model) used when the primary model lacks image input. | next read |
-| `agents.defaults.maxConcurrent` | integer |  |  | next read |
-| `agents.defaults.maxConcurrentTurns` | integer |  |  | next read |
+| `agents.defaults.maxConcurrent` | integer | `6` | Width of the main lane. Binds only when agents.defaults.turnLimitMode is "lanes"; under the one turn limit (the default) agents.defaults.maxConcurrentTurns is the limit instead. | next read |
+| `agents.defaults.maxConcurrentTurns` | integer |  | The one limit on turns running at once, of every kind (chat, manager, worker, cron, engram, a visitor's). | next read |
 | `agents.defaults.mediaMaxMb` | number |  |  | next read |
 | `agents.defaults.model` | string \| object |  |  | hot |
 | `agents.defaults.model.fallbacks` | string[] |  | Ordered fallback models (provider/model). | hot |
@@ -178,9 +178,11 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.sentry.suppressToolErrorWarnings` | boolean |  | Suppress tool error warning payloads during sentry runs. | hot |
 | `agents.defaults.skipBootstrap` | boolean |  |  | next read |
 | `agents.defaults.subagents` | object |  |  | next read |
+| `agents.defaults.subagents.maxConcurrent` | integer | `15` | Width of the subagent lane for spawned subagent runs. | next read |
 | `agents.defaults.thinkingDefault` | `off` \| `minimal` \| `low` \| `medium` \| `high` \| `xhigh` \| `max` \| `adaptive` |  |  | next read |
 | `agents.defaults.timeFormat` | `auto` \| `12` \| `24` |  |  | next read |
 | `agents.defaults.timeoutSeconds` | integer |  |  | next read |
+| `agents.defaults.turnLimitMode` | `global` \| `lanes` |  | Which limit binds turns: "global" (default) makes agents.defaults.maxConcurrentTurns the one limit, opens up the main and subagent lane widths, so every turn waits in one queue, chat ahead of background work; "lanes" restores the older... | next read |
 | `agents.defaults.typingIntervalSeconds` | integer |  |  | next read |
 | `agents.defaults.typingMode` | `never` \| `instant` \| `thinking` \| `message` |  |  | next read |
 | `agents.defaults.userTimezone` | string |  |  | next read |

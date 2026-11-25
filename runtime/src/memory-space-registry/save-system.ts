@@ -2,7 +2,7 @@
  * How a note is saved to a memory space connected from an account: a
  * repository space by its repository's save system (`repository-save.ts`),
  * any other by its provider's (`MemoryProvider.save`), or not from here at
- * all. `save_memory`'s route (`memory-providers/accounts/connected.ts`) and
+ * all. `save_memory`'s route (`memory-providers/accounts/save-rule.ts`) and
  * the MCP server's list of memory spaces (`listing.ts`) both read this one
  * answer, so an agent is told one way to save to a space wherever it asks.
  */

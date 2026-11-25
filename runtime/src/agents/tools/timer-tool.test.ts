@@ -118,6 +118,38 @@ describe("timer tool", () => {
     );
   });
 
+  // An unknown turn never becomes inside one hop on (T-inside-rule): a timer set in a turn the inside rule refuses for
+  // its marks records no origin, so its callback is outside; an unmarked operator turn's timer records the operator.
+  for (const [mark, recorded] of [
+    ["doorDefault", undefined],
+    ["unreadable", undefined],
+    ["none", "operator"],
+  ] as const) {
+    it(`a timer set in an operator turn marked ${mark} records ${recorded ?? "no"} origin`, async () => {
+      const callGatewayTool = vi.fn(async (method: string) =>
+        method === "cron.add" ? { id: "timer-4", state: { nextRunAtMs: NOW + 60_000 } } : {},
+      );
+      const tool = createTimerTool(
+        {
+          agentSessionKey: SESSION_KEY,
+          config: CONFIG,
+          operatorDeviceTurn: {
+            sessionKey: SESSION_KEY,
+            origin: { origin: "operator", passedOn: false, ...(mark === "none" ? {} : { [mark]: true as const }) },
+          },
+        },
+        { callGatewayTool: callGatewayTool as never, nowMs: () => NOW },
+      );
+      await tool.execute("timer-call", { system_message: "Check again.", ui_message: "Checking", delay_seconds: 60 });
+      const add = callGatewayTool.mock.calls.find(([method]) => method === "cron.add") as unknown as [
+        string,
+        unknown,
+        { payload?: { origin?: unknown } },
+      ];
+      expect(add[2].payload?.origin).toBe(recorded);
+    });
+  }
+
   it("records the channel route it was set from, so the callback answers there too", async () => {
     const callGatewayTool = vi.fn(async (method: string) =>
       method === "cron.add" ? { id: "timer-2", state: { nextRunAtMs: NOW + 60_000 } } : {},

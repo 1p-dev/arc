@@ -113,6 +113,8 @@ describe("resolveTelephonyTurn: first turn", () => {
       sessionKey: "agent:main:voice:vapi-1",
       callId: "vapi-1",
       transport: "telephony",
+      // A phone line is outside, the operator's own number included (T-inside-rule, item 26).
+      startedByOrigin: "contact",
       metadata: {
         lineId: "line_1",
         direction: "inbound",

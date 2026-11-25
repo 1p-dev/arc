@@ -3,10 +3,13 @@ import {
   getSessionEntry,
   mutateSessionStoreEntry,
   resolveStorePath,
+  type SessionAccountMoveCause,
   type SessionEntry,
   type SessionLastRequest,
   type StoredSessionLastTurn,
 } from "../../../config/sessions.js";
+import { isMessageOrigin } from "../../../sessions/message-origin.js";
+import { mergeScheduledJobsCarriers, scheduledJobsStamp } from "../../../sessions/turn-scheduled-jobs.js";
 import { resolveSessionAgentIds } from "../../agent-scope.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
 import { log } from "../logger.js";
@@ -142,17 +145,99 @@ function movedAccountFields(
   existing: SessionEntry,
   movedFrom: string | undefined,
   servedOn: string | undefined,
-): Pick<SessionEntry, "authProfileOverride" | "authProfileOverrideSource"> | undefined {
+  move: { at: number; cause: SessionAccountMoveCause },
+): Pick<SessionEntry, "authProfileOverride" | "authProfileOverrideSource" | "authProfileMove"> | undefined {
   if (!movedFrom || !servedOn || movedFrom === servedOn) {
     return undefined;
   }
   if (existing.authProfileOverride !== movedFrom || existing.authProfileOverrideSource !== "auto") {
     return undefined;
   }
-  return { authProfileOverride: servedOn, authProfileOverrideSource: "auto" };
+  return {
+    authProfileOverride: servedOn,
+    authProfileOverrideSource: "auto",
+    authProfileMove: { from: movedFrom, to: servedOn, at: move.at, cause: move.cause },
+  };
+}
+
+/**
+ * Writes a move a compaction made on the session's row (part 6: an overflow compaction that could not run on the
+ * turn's own account and was placed on another). The same rule as a turn's move: only off the row's own placed
+ * account (`auto`), never off an account the user named. Never throws.
+ */
+export async function persistSessionAccountMove(
+  params: {
+    config: PlayerOneConfig | undefined;
+    sessionKey: string | undefined;
+    agentId?: string;
+    from: string;
+    to: string;
+    cause: SessionAccountMoveCause;
+    now?: number;
+  },
+  deps?: PersistSessionLastTurnDeps,
+): Promise<void> {
+  const sessionKey = params.sessionKey?.trim();
+  if (!sessionKey) {
+    return;
+  }
+  try {
+    await (deps?.mutateSessionStoreEntry ?? mutateSessionStoreEntry)({
+      storePath: storePathFor(params.config, sessionKey, params.agentId),
+      sessionKey,
+      mutate: (existing) => {
+        const fields = existing
+          ? movedAccountFields(existing, params.from, params.to, {
+              at: params.now ?? Date.now(),
+              cause: params.cause,
+            })
+          : undefined;
+        return existing && fields ? { ...existing, ...fields } : undefined;
+      },
+    });
+  } catch (error) {
+    log.warn(`evt=session_account_move_not_stored error=${error instanceof Error ? error.name : typeof error}`);
+  }
 }
 
 export type PersistSessionLastTurnDeps = { mutateSessionStoreEntry: typeof mutateSessionStoreEntry };
+
+/**
+ * Records a turn's origin and scheduled jobs on its session's row as it starts (`lastTurnStart`), before the run,
+ * whether or not it ends with a measured reply: a turn that errors, is stopped or is cut off by a restart still
+ * replaces the one before it, with no origin when it had none. A system entry after a restart continues what this
+ * records (`sessions/session-origin.ts`), never `lastTurn`, which may be an earlier turn's. A failed write is logged;
+ * the row then still shows an earlier start with an earlier turn-start id, which no longer matches the id this run
+ * stamps on its messages in the transcript, so the read gives no origin (`sessions/turn-start-transcript.ts`).
+ */
+export async function persistSessionTurnStart(
+  run: RunEmbeddedPiAgentParams,
+  deps?: PersistSessionLastTurnDeps,
+): Promise<void> {
+  try {
+    const sessionKey = run.sessionKey?.trim();
+    const sessionId = run.sessionId;
+    if (!sessionKey || !sessionId || !isRepeatableSessionTurn(run)) {
+      return;
+    }
+    const origin = run.inputProvenance?.origin ?? run.messageOrigin;
+    const jobs = scheduledJobsStamp(mergeScheduledJobsCarriers(run.inputProvenance, run));
+    const turnStartId = run.turnStartId?.trim();
+    const lastTurnStart = {
+      sessionId,
+      ...(turnStartId ? { turnStartId } : {}),
+      ...(isMessageOrigin(origin) ? { origin } : {}),
+      ...jobs,
+    };
+    await (deps?.mutateSessionStoreEntry ?? mutateSessionStoreEntry)({
+      storePath: storePathFor(run.config, sessionKey, run.agentId),
+      sessionKey,
+      mutate: (existing) => (existing && existing.sessionId === sessionId ? { ...existing, lastTurnStart } : undefined),
+    });
+  } catch (error) {
+    log.warn(`evt=session-turn-start-not-recorded error=${error instanceof Error ? error.name : "unknown"}`);
+  }
+}
 
 /**
  * Writes a run's last turn and its last measured request on the session's row,
@@ -198,7 +283,10 @@ export async function persistSessionLastTurn(
         return {
           ...existing,
           lastTurn: toStoredSessionLastTurn({ turn, request, rowSkillsSnapshot: existing.skillsSnapshot }),
-          ...movedAccountFields(existing, params.accountMovedFrom, params.authProfileId),
+          ...movedAccountFields(existing, params.accountMovedFrom, params.authProfileId, {
+            at: Date.now(),
+            cause: "limit",
+          }),
         };
       },
     });

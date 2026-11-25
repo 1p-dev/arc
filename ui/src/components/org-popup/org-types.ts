@@ -1,8 +1,7 @@
 /**
- * What `arc.tree` and `arc.waiting` answer, as the org pop-up reads them
- * (`runtime/src/arc-live/tree.ts`, `waiting.ts`). The runtime's fields that
- * orchestration adds (T-211471ed0c1c: `headline` and the answer options) are
- * optional here, since an older row carries none of them.
+ * What `arc.tree`, `arc.waiting` and `arc.needs` answer, as the org pop-up
+ * reads them (`runtime/src/arc-live/`). The journal's `headline` is optional
+ * here, since an older row carries none.
  */
 
 export type OrgLatestEntry = {
@@ -50,13 +49,38 @@ export type OrgWaitingItem = {
   note: string;
   since: number;
   headline?: string | null;
-  /** One to five labels, each at most 40 characters. */
-  options?: string[] | null;
-  recommendation?: string | null;
-  default?: string | null;
-  /** ISO time the default applies, only with `default`. */
-  defaultBy?: string | null;
 };
+
+/** The most `arc.waiting` answers. The pop-up asks for all of it: the entries are filtered here, so a note must not sit past the cut behind newer ones. */
+export const WAITING_LIMIT = 200;
+
+export type OrgNeedUrgency = "critical" | "normal" | "fyi";
+
+/**
+ * A question an agent asked the person through the operator inbox (`operator.ask`), as `arc.needs` lists it: the
+ * same requests the bell holds. The server owns what counts as one; the journal's waiting entries are never questions.
+ */
+export type OrgNeedItem = {
+  /** The operator request's id: what an answer goes to. */
+  id: string;
+  /** The chat that asked. */
+  sessionKey: string;
+  label: string | null;
+  divisionId: string | null;
+  divisionName: string | null;
+  question: string;
+  /** The asker's own words: its recommendation and what happens with no answer. */
+  context: string | null;
+  /** The choices, as the asker wrote them; empty when it offered none. */
+  options: string[];
+  urgency: OrgNeedUrgency;
+  since: number;
+  /** When it expires unanswered (ms), or null. */
+  deadline: number | null;
+};
+
+/** The most `arc.needs` answers. Open questions are few, so this is a ceiling the read says it hit (`needsTruncated`). */
+export const NEEDS_LIMIT = 200;
 
 export type OrgTreeRead = {
   rootKey: string;
@@ -83,9 +107,16 @@ export type OrgSnapshot = {
   /** True when the chat's tree has divisions, which is what makes it an arc. */
   inArc: boolean;
   sessions: OrgSession[];
+  /** What the person is asked, from `arc.needs`: the only source of Needs you. */
+  needs: OrgNeedItem[];
+  /** The needs read stopped at its limit. */
+  needsTruncated: boolean;
+  /** What waits in the journal: work status, listed under Waiting on others. */
   waiting: OrgWaitingItem[];
   recent: OrgRecent[];
   truncated: boolean;
+  /** The waiting read stopped at its limit, so the waiting list is a part of what waits. */
+  waitingTruncated: boolean;
   /** When it was read (ms). */
   at: number;
 };

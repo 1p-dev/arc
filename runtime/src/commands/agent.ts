@@ -10,11 +10,7 @@
 import { withHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "../acp/harness-heartbeat.js";
-import {
-  buildHarnessManagerInputText,
-  inputFromHarnessManager,
-  teamChatFromHarnessManager,
-} from "../acp/harness-manager.js";
+import { buildHarnessInputText } from "../acp/harness-input-text.js";
 import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/harness-system-notice.js";
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
@@ -55,7 +51,7 @@ import {
   resolveAgentWorkspaceDir,
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
-import { ensureSessionAccount } from "../agents/auth-profiles/place-session-account.js";
+import { settleSessionAccountForTurn } from "../agents/auth-profiles/place-moving-session.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
 import { askAutoBeforeTurn } from "../agents/auto-model/ask.js";
 import { autoMayAsk } from "../agents/auto-model/due.js";
@@ -110,6 +106,8 @@ import { noModelToRunOnFailure } from "../agents/no-model-failure.js";
 import { didAgentRunAnswerSuccessfully } from "../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../agents/pi-embedded-runner/compact.js";
 import { turnCarriesImageInput } from "../agents/pi-embedded-runner/run/images.js";
+import { sessionCacheColdAt } from "../agents/pi-embedded-runner/run/session-cache-cold.js";
+import { isEmbeddedPiRunActive } from "../agents/pi-embedded-runner/runs.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
@@ -122,7 +120,6 @@ import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
 import { isSkillsSnapshotStale, resolveAgentSkillsSnapshotForRun } from "../agents/skills/session-snapshot-policy.js";
 import { normalizeSpawnedRunMetadata } from "../agents/spawned-context.js";
-import { harnessTeammateTool } from "../agents/team-chat/reply-tool.js";
 import { resolveAgentTimeoutMs } from "../agents/timeout.js";
 import { readTurnOrigin } from "../agents/turn-origin.js";
 import { ensureAgentWorkspace } from "../agents/workspace.js";
@@ -209,12 +206,7 @@ import {
   holdTeamChatTurnChain,
   takeQueuedTeamChatChain,
 } from "../sessions/team-chat-turn-chain.js";
-import {
-  buildTeamChatInboundSystemContext,
-  buildTeamChatModelText,
-  type TeamChatRecord,
-  type TeamChatReplyTool,
-} from "../sessions/team-chat.js";
+import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/message-channel.js";
@@ -473,22 +465,6 @@ function harnessTurnCut(params: { supersededBy?: string; signal?: AbortSignal })
   return signal?.aborted && isOperatorStopAbortReason(readAbortReason(signal.reason))
     ? { by: "operator", why: "stop" }
     : undefined;
-}
-
-/**
- * A teammate's message as a harness reads it: the message with its sender and metadata, then the reply route and
- * rules an embedded agent reads in its hidden guidance entry (`buildTeamChatInboundSystemContext`), in the same words.
- * A harness keeps no Arc entries of its own, so they ride the prompt. Nothing is sent back for it: it answers with the
- * tool named here, or not at all.
- */
-function buildHarnessTeamChatPrompt(
-  body: string,
-  record: TeamChatRecord,
-  options: { fromManager?: string; replyTool: TeamChatReplyTool },
-): string {
-  const text = buildTeamChatModelText(body, record, { fromManager: options.fromManager });
-  const guidance = buildTeamChatInboundSystemContext(record, options.replyTool);
-  return guidance ? `${text}\n\n[How to answer this message] ${guidance}` : text;
 }
 
 function runAgentAttempt(params: {
@@ -1496,7 +1472,7 @@ async function agentCommandInternalAdmitted(
           ownerAuthoritySource: opts.ownerAuthoritySource,
           messageChannel: opts.replyChannel ?? opts.channel,
         });
-        const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin);
+        const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin, opts.inputProvenance);
         if (outsideRefusal) {
           throw new Error(outsideRefusal);
         }
@@ -1512,22 +1488,18 @@ async function agentCommandInternalAdmitted(
           throw new Error(scheduledRefusal);
         }
 
-        // A message from the session that started this harness is tagged as
-        // its manager's, its start's directive included, so the harness acts
-        // on it (`acp/harness-manager.ts`); anyone else's keeps the teammate tag.
-        const managerOutsideTeamChat = opts.teamChat
-          ? undefined
-          : inputFromHarnessManager({ entry: sessionEntry, provenance: opts.inputProvenance });
+        // A teammate's message with its reply route, the manager's tagged as
+        // its manager's, anyone else's as sent: the one builder a steered
+        // message uses too (`acp/harness-input-text.ts`).
         const acpPrompt = systemEntries
           ? buildHarnessSystemNoticeText(systemEntries)
-          : opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)
-            ? buildHarnessTeamChatPrompt(body, opts.teamChat.record, {
-                fromManager: teamChatFromHarnessManager({ entry: sessionEntry, record: opts.teamChat.record }),
-                replyTool: harnessTeammateTool(sessionAgentId),
-              })
-            : managerOutsideTeamChat
-              ? buildHarnessManagerInputText(body, managerOutsideTeamChat)
-              : body;
+          : buildHarnessInputText({
+              body,
+              sessionEntry,
+              sessionAgentId,
+              ...(opts.teamChat ? { teamChat: opts.teamChat } : {}),
+              ...(opts.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
+            });
         const timedPrompt = buildAgentTurnPromptWithTimeContext({
           requestSystemContext,
           prompt: acpPrompt,
@@ -1567,6 +1539,10 @@ async function agentCommandInternalAdmitted(
               requestId: runId,
               signal: opts.abortSignal,
               ...(sentBy ? { sentBy } : {}),
+              // A queued message cuts only a turn older than itself (`AcpRunTurnInput.queuedAt`).
+              ...(opts.queuedAt !== undefined ? { queuedAt: opts.queuedAt } : {}),
+              // A message steered into this turn is written by this turn's writer, in place.
+              onSteered: (row) => turnTranscript.writeSteered(row),
               skipTurn,
               onEvent: (event) => {
                 if (event.type === "done") {
@@ -2269,18 +2245,26 @@ async function agentCommandInternalAdmitted(
       }
     }
 
-    // A session started on the agent path (a teammate, a spawned helper, a job
-    // worker) is placed once, at its first run, and keeps that account: the
-    // placer's choice is written on the row as `auto`, so the run's selector
-    // holds it while it is healthy and yields from it at a limit. Without it
-    // every turn took the first free account. An account named on purpose, or
-    // one already placed, is left alone; a temporary voice route places nothing.
+    // The session's account, by the same rule as the chat path
+    // (`settleSessionAccount`): placed at its first run, then kept until it
+    // cannot serve (a limit or an error), when it is placed again. A compaction
+    // moves nothing on either path, so a chat whose turns arrive by both paths
+    // stays on one account and keeps its prompt cache. The placer's choice is
+    // written on the row as `auto`; an account named on purpose is left alone;
+    // a temporary voice route places nothing. A placed session whose cache has
+    // gone cold, on an account past its stop point, may move now for free
+    // (part 6), but never while a run is active for the session: its requests
+    // keep the cache warm though the row's last turn is old.
     if (sessionEntry && !voiceRouteOverridesSessionModel && sessionStore && sessionKey) {
-      const placed = ensureSessionAccount({
+      const runActive = Boolean(sessionEntry.sessionId && isEmbeddedPiRunActive(sessionEntry.sessionId));
+      const placed = settleSessionAccountForTurn({
         entry: sessionEntry,
         cfg,
         store: ensureAuthProfileStore(),
         provider: authProfileProvider,
+        ...(runActive
+          ? {}
+          : { coldMove: { cacheColdAt: sessionCacheColdAt({ cfg, entry: sessionEntry, agentId: sessionAgentId }) } }),
       });
       if (placed) {
         await persistSessionEntry({

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { descriptionBesideSteps, isProviderDescription } from "../../memory-space-registry/describe.js";
+import { REPOSITORY_MEMORY_NOTE } from "../../memory-space-registry/repository-save.js";
 import { McpToolError, defineMcpTool, type McpToolContext, type McpToolDefinition } from "../tool-definition.js";
 import { memorySearchShape } from "./search-shape.js";
 
@@ -163,7 +164,8 @@ function spaceLines(space: SpaceEntry): string[] {
 async function listSpaces(ctx: McpToolContext, ref: string | undefined) {
   if (ref) {
     const { space } = await ctx.call<{ space: SpaceEntry }>("memory_spaces.list", { ref });
-    return { text: spaceLines(space).join("\n"), structured: { space } };
+    const lines = [...spaceLines(space), ...(space.kind === "repository" ? [REPOSITORY_MEMORY_NOTE] : [])];
+    return { text: lines.join("\n"), structured: { space } };
   }
   const { spaces } = await ctx.call<{ spaces: SpaceEntry[] }>("memory_spaces.list", {});
   if (spaces.length === 0) {
@@ -172,6 +174,8 @@ async function listSpaces(ctx: McpToolContext, ref: string | undefined) {
   return {
     text: [
       `${spaces.length} memory spaces. Search them with memory_search; name one in sources by its ref.`,
+      // How repository memory works, once, ahead of the spaces (`repository-save.ts`).
+      ...(spaces.some((space) => space.kind === "repository") ? [REPOSITORY_MEMORY_NOTE] : []),
       ...spaces.flatMap(spaceLines),
     ].join("\n"),
     structured: { spaces },

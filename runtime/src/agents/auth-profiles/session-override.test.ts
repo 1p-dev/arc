@@ -51,7 +51,6 @@ describe("resolveSessionAuthProfileOverride", () => {
         sessionStore,
         sessionKey: "agent:main:main",
         storePath: undefined,
-        isNewSession: false,
       });
 
       expect(resolved).toBe("zai:work");
@@ -95,13 +94,94 @@ describe("a new chat's account comes from the placer", () => {
             sessionStore: { [sessionKey]: sessionEntry },
             sessionKey,
             storePath: undefined,
-            isNewSession: true,
           }),
         );
         expect(sessionEntry.authProfileOverrideSource).toBe("auto");
       }
 
       expect(new Set(placed)).toEqual(new Set(ids));
+    });
+  });
+});
+
+// Cause A of the operator chat's cache break (25 Nov 2026): the chat path moved a
+// session to the next account after each compaction, the agent path did not, so
+// a chat whose turns came by both paths changed account mid-chat and read
+// nothing from the new account's cache.
+describe("a chat keeps its account for life", () => {
+  const ids = ["anthropic:d3", "anthropic:d2", "anthropic:d1"];
+
+  async function writeAnthropicStore(agentDir: string, usageStats: Record<string, unknown> = {}) {
+    const expires = Date.now() + 60 * 60 * 1000;
+    await fs.writeFile(
+      path.join(agentDir, "auth-profiles.json"),
+      JSON.stringify({
+        version: 1,
+        profiles: Object.fromEntries(
+          ids.map((id) => [
+            id,
+            { type: "oauth", provider: "anthropic", access: `at-${id}`, refresh: `rt-${id}`, expires },
+          ]),
+        ),
+        order: { anthropic: ids },
+        usageStats,
+      }),
+      "utf-8",
+    );
+  }
+
+  async function resolveFor(agentDir: string, sessionEntry: SessionEntry) {
+    const sessionKey = "agent:main:aa:chat";
+    return resolveSessionAuthProfileOverride({
+      cfg: {} as PlayerOneConfig,
+      provider: "anthropic",
+      agentDir,
+      sessionEntry,
+      sessionStore: { [sessionKey]: sessionEntry },
+      sessionKey,
+      storePath: undefined,
+    });
+  }
+
+  it("stays on its account after a compaction", async () => {
+    await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
+      const agentDir = path.join(stateDir, "agent");
+      await fs.mkdir(agentDir, { recursive: true });
+      await writeAnthropicStore(agentDir);
+      const sessionEntry: SessionEntry = {
+        sessionId: "s1",
+        updatedAt: Date.now(),
+        authProfileOverride: "anthropic:d1",
+        authProfileOverrideSource: "auto",
+        authProfileOverrideCompactionCount: 3,
+        compactionCount: 4,
+      };
+
+      expect(await resolveFor(agentDir, sessionEntry)).toBe("anthropic:d1");
+      expect(sessionEntry).toMatchObject({ authProfileOverride: "anthropic:d1", authProfileOverrideSource: "auto" });
+    });
+  });
+
+  it("moves when its account is at a usage limit, and only then", async () => {
+    await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
+      const agentDir = path.join(stateDir, "agent");
+      await fs.mkdir(agentDir, { recursive: true });
+      await writeAnthropicStore(agentDir, {
+        "anthropic:d1": { usageCooldownUntil: Date.now() + 60 * 60 * 1000, usageCooldownReason: "5h-limit" },
+      });
+      const sessionEntry: SessionEntry = {
+        sessionId: "s1",
+        updatedAt: Date.now(),
+        authProfileOverride: "anthropic:d1",
+        authProfileOverrideSource: "auto",
+        authProfileOverrideCompactionCount: 0,
+        compactionCount: 0,
+      };
+
+      const moved = await resolveFor(agentDir, sessionEntry);
+      expect(moved).not.toBe("anthropic:d1");
+      expect(ids).toContain(moved);
+      expect(sessionEntry).toMatchObject({ authProfileOverride: moved, authProfileOverrideSource: "auto" });
     });
   });
 });

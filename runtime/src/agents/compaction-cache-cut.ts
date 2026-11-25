@@ -65,6 +65,17 @@ export function cacheCallMaxRequestAgeMs(lifetime: PromptCacheLifetime): number 
   return lifetime * (1 - CACHE_CALL_LIFETIME_MARGIN);
 }
 
+/**
+ * When a request sent at `startedAt` stops being counted on to be in the
+ * route's cache: the one sum idle compaction arms by and the placer re-places a
+ * quiet session by. `-Infinity` where the route caches nothing, which is cold
+ * from the start: a move then costs nothing either way.
+ */
+export function requestCacheColdAt(startedAt: number, lifetime: PromptCacheLifetime): number {
+  const age = cacheCallMaxRequestAgeMs(lifetime);
+  return age === undefined ? Number.NEGATIVE_INFINITY : startedAt + age;
+}
+
 type MeasuredRequest = { index: number; promptTokens: number; timestamp: number | undefined };
 
 function readRecord(message: AgentMessage): Record<string, unknown> {

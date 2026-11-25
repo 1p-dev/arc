@@ -53,6 +53,26 @@ export const HARNESS_JOURNAL_SEARCH_BRIEF =
   "Before you start a piece of work, search Arc's memory with `context_search` on the Player One MCP. Write a journal entry with `journal` there when you start it and when you finish it: the journal is how Arc and the people in it see your work.";
 
 /**
+ * How a workspace file is read: with `workspace_read_file`, never from disk. A
+ * harness on a paired computer ran `cat` on the gateway's paths a search gave
+ * it (T-7b503022539d); `arc-harness` said this until the arc skills redesign
+ * (24 Nov 2026), and it holds for every harness, so it is said here now.
+ */
+export const HARNESS_WORKSPACE_FILES_BRIEF =
+  "A workspace file (a `ws:<id> <path>` row in a search, or a path a brief puts in a workspace) is read with `workspace_read_file` on the Player One MCP, never from disk: a disk path in a search result is the gateway's.";
+
+/**
+ * That it saves what it learned, to the right space, and can from its first
+ * call: `save_memory` is listed from the start (`HARNESS_TOOL_KERNEL`), and
+ * `{ target_slug }` gives one space's instructions, which is all a save needs
+ * (Frank, 24 Nov 2026: workers look up one space's instructions, never the
+ * whole list; repos are indexed by themselves, so save only what the code
+ * doesn't hold). Said beside the search and journal line, for the same reason.
+ */
+export const HARNESS_SAVE_MEMORY_BRIEF =
+  "When you finish, save what you learned that the work itself does not hold (what was tried, why, a trap) with `save_memory`, already in your tool list: to the memory space your brief names for it, after reading that one space's instructions with `save_memory({ target_slug: \"<its ref>\" })`. A repository's space is indexed from the repository itself, so save there only what its code does not say. With no space named, `save_memory({})` lists where you may save.";
+
+/**
  * What a connected harness session nobody started is told in place of
  * `MANAGER_RESPOND_BRIEF`: a chat the operator opened with a harness agent has
  * no manager to report to (harness agents plan, part 5), so it answers in its
@@ -131,8 +151,8 @@ export function harnessManagerIdentityBrief(managerName: string): string {
  * the process after each), so the command survives; Arc wakes the session only
  * with a message or its own notices, and whether the harness wakes itself when
  * a command ends is the harness's own (Claude Code can; its turn then shows in
- * the chat, `acp/harness-client/own-turn.ts`). A harness in an arc reads this
- * in `arc-harness` instead.
+ * the chat, `acp/harness-client/own-turn.ts`). A harness in an arc is told
+ * this too: `arc-worker` is the same for every kind of worker.
  */
 export const HARNESS_TURN_ENDS_BRIEF =
   "Your session stays open between turns, and so does a command you started in the background. " +
@@ -150,25 +170,24 @@ export const HARNESS_TURN_ENDS_BRIEF =
 export const OPERATOR_MAY_NOT_BE_WATCHING_BRIEF =
   "The operator may not be watching this chat, so never wait for them to answer here: send every question and report to your manager.";
 
-/** Who its manager is, that the operator may not be watching, and that nothing wakes it after its turn: what a harness outside an arc is told. */
+/** Who its manager is, that the operator may not be watching, and that nothing wakes it after its turn: what every harness another session started is told, in an arc or not. */
 export function harnessManagerBrief(managerName: string): string {
   return `${harnessManagerIdentityBrief(managerName)} ${OPERATOR_MAY_NOT_BE_WATCHING_BRIEF} ${HARNESS_TURN_ENDS_BRIEF}`;
 }
 
 /**
- * The lines that give a harness in an arc the arc's basics: the `arc-harness`
- * skill, which holds how it reports, journals, messages others and stops, in
- * full with its notes (`arc-harness-skill.ts`). It is carried, never named by
- * a path: a harness on a paired computer cannot read the gateway's disk, and
- * on Frank's PC (23 Nov 2026) the path it was sent to did not exist there. Its
- * task, brief and the files its manager's directive names come after, in the
- * task.
+ * The lines that give a harness in an arc its role: the `arc-worker` skill, in
+ * full with its notes (`arc-worker-skill.ts`), since a harness takes no pins.
+ * It is carried, never named by a path: a harness on a paired computer cannot
+ * read the gateway's disk, and on Frank's PC (23 Nov 2026) the path it was
+ * sent to did not exist there. Its task, brief and the files its lead's
+ * directive names come after, in the task.
  */
-export function arcHarnessBrief(skill: string): string {
+export function arcWorkerBrief(skill: string): string {
   return (
-    "Your arc's basics for a harness, covering how you report, journal, message others and stop, are the `arc-harness` skill, given in full below with its notes: there is no file to read for them. " +
+    "You are a worker in an arc, and your manager is your lead. Your role is the `arc-worker` skill, given in full below with its notes: there is no file to read for it, so keep your working note as a file of your own and re-read both after a compaction. " +
     "First write your start in the journal (the journal tool, status active), then read what your task below names.\n\n" +
-    `<arc-harness skill>\n${skill.trim()}\n</arc-harness skill>`
+    `<arc-worker skill>\n${skill.trim()}\n</arc-worker skill>`
   );
 }
 
@@ -217,10 +236,10 @@ export function withKeyFileNotice(text: string, notice: string | undefined): str
  * reply (`NO_PLAYER_ONE_MCP_BRIEF`).
  *
  * A harness in an arc (`arcSkill`, the skill's text, given when its tree is an
- * arc's, it is connected, since `arc-harness` speaks of the tools the
- * connection brings, and the skill resolved) is told who its manager is and
- * given the skill, in place of the lines the skill holds: how to report and
- * that nothing wakes it after its turn.
+ * arc's, it is connected, since `arc-worker` speaks of the tools the
+ * connection brings, and the skill resolved) is told all of that too, and is
+ * given its role skill last: `arc-worker` is domain-free, so what is particular
+ * to a harness (how to report, that nothing wakes it) stays in these lines.
  */
 export function withHarnessFirstPromptBrief(
   task: string,
@@ -230,32 +249,28 @@ export function withHarnessFirstPromptBrief(
     managerName: string | undefined;
     connected: boolean;
     keys?: readonly HarnessKeyRef[];
-    /** The `arc-harness` skill with its notes, for a harness in an arc (`loadArcHarnessSkill`). */
+    /** The `arc-worker` skill with its notes, for a harness in an arc (`loadArcWorkerSkill`). */
     arcSkill?: string;
   },
 ): string {
   const handOver = params.handOver?.trim() || undefined;
   const keys = params.keys && params.keys.length > 0 ? harnessKeysBrief(params.keys) : undefined;
-  // Only a connected session has the tools, an arc harness's included (it may never open `arc-harness`).
-  const journal = params.connected ? HARNESS_JOURNAL_SEARCH_BRIEF : undefined;
+  // Only a connected session has the tools, an arc harness's included.
+  const memory = params.connected
+    ? `${HARNESS_JOURNAL_SEARCH_BRIEF} ${HARNESS_WORKSPACE_FILES_BRIEF} ${HARNESS_SAVE_MEMORY_BRIEF}`
+    : undefined;
   const arcSkill = params.arcSkill?.trim() || undefined;
-  const lead = arcSkill
+  const lead = params.managerName
     ? [
-        params.managerName ? harnessManagerIdentityBrief(params.managerName) : undefined,
+        harnessManagerBrief(params.managerName),
         keys,
-        journal,
+        params.connected ? MANAGER_RESPOND_BRIEF : NO_PLAYER_ONE_MCP_BRIEF,
+        memory,
         // Last, as the longest: the lines a harness acts on first stay at the top.
-        arcHarnessBrief(arcSkill),
+        arcSkill ? arcWorkerBrief(arcSkill) : undefined,
       ]
-    : params.managerName
-      ? [
-          harnessManagerBrief(params.managerName),
-          keys,
-          params.connected ? MANAGER_RESPOND_BRIEF : NO_PLAYER_ONE_MCP_BRIEF,
-          journal,
-        ]
-      : // No manager: a chat opened with the agent directly. A turn is still its whole run.
-        [HARNESS_TURN_ENDS_BRIEF, keys, params.connected ? NO_MANAGER_MCP_BRIEF : NO_PLAYER_ONE_MCP_BRIEF, journal];
+    : // No manager: a chat opened with the agent directly. A turn is still its whole run.
+      [HARNESS_TURN_ENDS_BRIEF, keys, params.connected ? NO_MANAGER_MCP_BRIEF : NO_PLAYER_ONE_MCP_BRIEF, memory];
   const lines = [handOver, ...lead].filter((line): line is string => Boolean(line));
   return lines.length > 0 ? `${lines.join("\n")}\n\n${task}` : task;
 }

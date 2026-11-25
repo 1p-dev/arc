@@ -15,6 +15,7 @@
 // See private-repo/1p/plans/flow-review/PLAN.md (cheap patch) +
 // plugin/src/flowRuntimeGateway.ts (runFlowPatchConfig).
 
+import { readRunTurnOrigin } from "../../../agents/turn-origin.js";
 import { runFlowPatchConfig } from "../flowRuntimeGateway.js";
 
 type ToolResult = { status: "ok"; [k: string]: unknown } | { status: "error"; error: string; message: string };
@@ -27,7 +28,8 @@ function err(code: string, message: string): ToolResult {
   return { status: "error", error: code, message };
 }
 
-export function createFlowPatchTool() {
+/** `runId`: the run this tool set serves, whose origin the new build records as its maker's (`flowdown/builds/maker-origin.ts`). */
+export function createFlowPatchTool(runId?: string) {
   return {
     name: "flow_patch",
     label: "Patch Flow Config",
@@ -71,6 +73,7 @@ export function createFlowPatchTool() {
       }
       try {
         const result = await runFlowPatchConfig({
+          patchingTurn: readRunTurnOrigin(runId),
           workspaceId: ws,
           flowName,
           set: set as Record<string, unknown>,

@@ -173,12 +173,15 @@ describe("owner authority on a harness's turn", () => {
     // author block at all, and without one there is no key to look up.
     harnessKey(["mcp.chat", "mcp.owner"]);
 
-    await invokeAgent(
+    const respond = await invokeAgent(
       { message: "please redeploy", inputProvenance: { kind: "remote_peer", sourceChannel: "mcp" } },
       { connect: { role: "operator", scopes: ["operator.write"] } },
     );
 
-    expect(dispatchedRun()).toMatchObject({ senderIsOwner: false, ownerAuthoritySource: "none" });
+    // Refused at the door now (T-inside-rule, item 13): a client may state only an external user's provenance, so
+    // the declared harness runs nothing at all, let alone with the owner switch.
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(commandSpy).not.toHaveBeenCalled();
   });
 });
 

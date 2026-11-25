@@ -7,7 +7,7 @@
  * a turn (a user message chunk replayed by `session/load`, an unknown kind) maps to nothing.
  */
 
-import { boundHarnessText } from "../../agents/tool-result-mask/harness-text.js";
+import { boundHarnessStepInput, boundHarnessText } from "../../agents/tool-result-mask/harness-text.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import type { AcpRuntimeEvent, AcpSessionUpdateTag } from "../runtime/types.js";
 
@@ -178,7 +178,8 @@ function toolCallEvent(update: Fields, tag: AcpSessionUpdateTag, facts?: Harness
     ...(kind ? { kind } : {}),
     ...(subagent ? { subagent: true } : {}),
     ...(childSessionId ? { childSessionId } : {}),
-    ...(input ? { input: boundHarnessText(input, HARNESS_STEP_INPUT_MAX_CHARS) } : {}),
+    // An input that is JSON (a call's arguments) stays JSON when it is long: it is cut inside its values (`harness-json.ts`).
+    ...(input ? { input: boundHarnessStepInput(input, HARNESS_STEP_INPUT_MAX_CHARS) } : {}),
     ...(output ? { output: boundHarnessText(output, HARNESS_STEP_OUTPUT_MAX_CHARS) } : {}),
   };
 }
