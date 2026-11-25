@@ -266,7 +266,8 @@ describe("Arc's ACP client as the arc backend", () => {
     "DO_NOT_TRACK",
   ];
   const sessionEnv = (entry: Logged | undefined) =>
-    (entry?.params._meta as { claudeCode: { options: { env: Record<string, string> } } }).claudeCode.options.env;
+    ((entry as Logged).params._meta as { claudeCode: { options: { env: Record<string, string> } } }).claudeCode.options
+      .env;
 
   it("sets every Claude Code opt-out, and stops its claude.ai connectors, by default", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });

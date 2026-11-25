@@ -21,13 +21,13 @@ describe("a harness's reporting settings", () => {
   });
 
   it("are kept with the list, and a choice put back on its default leaves the accounts alone", () => {
-    const record = withHarnessSetting({ accounts: ["anthropic:work"], out: ["x"] }, "reporting", "on");
+    const record = withHarnessSetting({ accounts: [{ profileId: "anthropic:work" }], out: ["x"] }, "reporting", "on");
     expect(parseHarnessPoolRecord(JSON.parse(JSON.stringify(record)))).toMatchObject({
-      accounts: ["anthropic:work"],
+      accounts: [{ profileId: "anthropic:work" }],
       out: ["x"],
       reporting: "on",
     });
-    expect(withHarnessSetting(record, "reporting", "default")).toEqual({ accounts: ["anthropic:work"], out: ["x"] });
+    expect(withHarnessSetting(record, "reporting", "default")).toEqual({ accounts: [{ profileId: "anthropic:work" }], out: ["x"] });
     // Anything else stored there reads as no choice, so off.
     expect(parseHarnessPoolRecord({ accounts: [], reporting: "maybe" })?.reporting).toBeUndefined();
   });
