@@ -71,6 +71,7 @@ gw.open("chat", sessionKey, { draft: "..." });               // a chat, session,
 - The app acts as the operator, with read and write access and nothing beyond it: no admin, approvals or pairing. It reaches the paired computers, their browsers and the Trash as the operator's own page does, since the operator or their own agents wrote it. Apps downloaded from someone else will later be outside by default, with per-app permissions; that is not available yet. What it may call is decided by Arc for every call, so an app lists no methods.
 - Read only after the status says `connected`, and read again each time it does, since what changed while it was down was missed.
 - Write the page with `textContent`, never `innerHTML`: what agents wrote reaches the app as text.
+- Never use a `<form>` to send: the app's frame allows no forms (its sandbox has no `allow-forms`, and its policy closes `form-action`), on the page, beside a chat and in a window alike, so a browser blocks the submit before any handler runs. Send from a button's click, and handle Enter in the box in script. `alert`, `confirm`, pop-ups and leaving the page are blocked the same way.
 
 ## app.json
 
