@@ -390,7 +390,7 @@ for (const theme of ["light", "dark"]) {
       result.past = [...row.querySelectorAll("*")].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > box.right + 0.5).length;
       return result;
     });
-    const ok = found.skipped || (found.row && found.pill === "Waiting" && found.waits.length === 1 && /^Latest journal entry, 4 h ago$/.test(found.heading) && found.entry === "Finished" && found.kids.length === 3 && /^Gemini live check · .+ · running$/.test(found.kids[0]) && found.kids[2] === "2 more" && found.opened.length === 5 && found.past === 0);
+    const ok = found.skipped || (found.row && found.pill === "Waiting" && found.waits.length === 1 && /^Latest journal entry, 4 h ago$/.test(found.heading) && found.entry === "Finished" && found.kids.length === 2 && /^Gemini live check · .+ · running$/.test(found.kids[0]) && found.kids[1] === "2 more" && found.opened.length === 4 && found.opened[3] === "Show fewer" && found.past === 0);
     console.log(JSON.stringify({ check: `chats-lead-row-${width}`, ...found, ok }));
     if (!ok) errors.push(`chats lead row at ${width}: ${JSON.stringify(found)}`);
     await page.screenshot({ path: path.join(out, `arc-live-chats-lead-row-${width}-light.png`), fullPage: false });
