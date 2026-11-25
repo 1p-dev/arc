@@ -200,6 +200,7 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   user_prompt: "Asking you",
   operator_ask: "Asking you",
   operator_answer: "Passing on your answer",
+  questions: "Managing your questions",
   operator_notify: "Notifying you",
   operator_open_chat: "Opening a chat",
   message: "Sending message",

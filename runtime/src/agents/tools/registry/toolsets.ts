@@ -97,6 +97,7 @@ const TOOLSET_LIST: readonly Toolset[] = [
       "job_request_input",
       "job_provide_input",
       "operator_ask",
+      "questions",
       "operator_notify",
       "operator_open_chat",
     ],
@@ -221,7 +222,7 @@ const TOOLSET_LIST: readonly Toolset[] = [
     label: "Operator channel",
     description:
       "Ask the operator for guidance, notify them of an event, or drop a one-click 'open a chat' nudge into their inbox.",
-    tools: ["operator_ask", "operator_answer", "operator_notify", "operator_open_chat"],
+    tools: ["operator_ask", "questions", "operator_answer", "operator_notify", "operator_open_chat"],
   },
   {
     id: "import-export",

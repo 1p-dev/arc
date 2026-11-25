@@ -251,6 +251,17 @@ describe("agent tool allowlists", () => {
       expect(SANDBOX_BUILTINS).not.toContain("operator_ask");
     });
 
+    // The questions tool asks and manages a chat's questions to the operator, so
+    // it goes wherever operator_ask does and to no other role: a role that cannot
+    // ask has no questions of its own to manage.
+    it("gives the questions tool to the roles that can ask, and to no other role", () => {
+      expect(MAIN_EXTRA_TOOLS).toContain("questions");
+      expect(COORDINATOR_TOOLS).toContain("questions");
+      expect(WORKER_TOOLS).not.toContain("questions");
+      expect(SUPPORT_TOOLS).not.toContain("questions");
+      expect(SANDBOX_BUILTINS).not.toContain("questions");
+    });
+
     it("limits open-chat invitations to trusted main and coordinator roles", () => {
       expect(MAIN_EXTRA_TOOLS).toContain("operator_open_chat");
       // Passing on the operator's answer from a channel conversation: main's.

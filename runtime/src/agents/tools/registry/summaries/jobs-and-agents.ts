@@ -82,6 +82,8 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
   // ── Operator channel ──────────────────────────────────────────────────
   operator_ask:
     "Asks the human operator a question across their configured channels and waits about a minute; a late answer arrives in this chat. Use it when the work is blocked on a decision; operator_notify is for one-way news.",
+  questions:
+    "Manages the questions you put to the operator from this chat: ask one (quiet, normal or urgent), list, update, replace or withdraw your open ones, record an answer they gave you here, and move a quiet question's reminder. Your own questions only.",
   operator_answer:
     "Relays the operator's reply to an open question that another chat sent them and that was delivered into this conversation. Only when their message here clearly answers it; otherwise ask them first.",
   operator_notify:

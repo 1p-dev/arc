@@ -1,0 +1,212 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  clearOperatorChannelAdapters,
+  getOperatorRequest,
+  listOperatorRequests,
+  respondToOperatorRequest,
+  setOperatorConfigReader,
+  setOperatorOutboundSender,
+} from "../../../channels/operator/registry.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
+import { createQuestionsTool } from "./questions.js";
+
+/**
+ * The `questions` tool: its contract, and that each action reaches the
+ * registry as the chat that called it, whatever the arguments say. The
+ * ownership rules themselves are pinned in
+ * `channels/operator/own-questions.test.ts`.
+ */
+
+const CHAT = "agent:main:aa:chat-1";
+const OTHER_CHAT = "agent:main:aa:chat-2";
+
+let sends: string[];
+
+beforeEach(() => {
+  setOrchestrationDbPathForTests(":memory:");
+  clearOperatorChannelAdapters();
+  sends = [];
+  setOperatorConfigReader(() => ({ channels: { telegram: [{ chat_id: "c-1" }] }, routing: { normal: ["telegram"] } }));
+  setOperatorOutboundSender(async ({ channel }) => {
+    sends.push(channel);
+    return { ok: true, messageId: `m-${sends.length}`, conversationId: "c-1" };
+  });
+});
+
+afterEach(() => {
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
+  setOperatorConfigReader(null);
+  setOperatorOutboundSender(null);
+  clearOperatorChannelAdapters();
+});
+
+async function call(tool: ReturnType<typeof createQuestionsTool>, params: Record<string, unknown>) {
+  const result = (await tool.execute("id", params)) as { content: Array<{ type: string; text: string }> };
+  expect(result.content).toHaveLength(1);
+  expect(result.content[0].type).toBe("text");
+  return JSON.parse(result.content[0].text) as Record<string, any>;
+}
+
+describe("the questions tool's contract", () => {
+  const tool = createQuestionsTool("main", CHAT);
+
+  it("is one tool called questions, whose only required argument is the action", () => {
+    expect(tool.name).toBe("questions");
+    expect(tool.parameters.required).toEqual(["action"]);
+    expect(tool.parameters.properties.action.enum).toEqual([
+      "ask",
+      "list",
+      "update",
+      "replace",
+      "withdraw",
+      "answered_here",
+      "remind",
+    ]);
+    expect(tool.parameters.properties.urgency.enum).toEqual(["quiet", "normal", "urgent"]);
+    expect(tool.parameters.properties.reason.enum).toEqual(["answered_in_chat", "out_of_date"]);
+  });
+
+  it("offers no way to switch a reminder off or to name the channels", () => {
+    const names = Object.keys(tool.parameters.properties);
+    expect(names).not.toEqual(expect.arrayContaining(["channels"]));
+    expect(names.filter((name) => /off|disable|channel|remind$/i.test(name))).toEqual([]);
+  });
+
+  it("works only from a chat", async () => {
+    expect(await call(createQuestionsTool("main"), { action: "list" })).toMatchObject({ ok: false, error: "no_chat" });
+    expect(await call(createQuestionsTool("main", "  "), { action: "ask", question: "Ship it?" })).toMatchObject({
+      ok: false,
+      error: "no_chat",
+    });
+    expect(listOperatorRequests()).toEqual([]);
+  });
+
+  it("names the actions when asked for one it does not have", async () => {
+    const answer = await call(tool, { action: "delete" });
+    expect(answer).toMatchObject({ ok: false, error: "bad_action" });
+    expect(answer.message).toContain("withdraw");
+  });
+});
+
+describe("the questions tool, action by action", () => {
+  it("ask: quiet goes to Now only, and says when it will be pushed and what to do next", async () => {
+    const answer = await call(createQuestionsTool("main", CHAT), {
+      action: "ask",
+      question: "Ship it?",
+      context: "I recommend yes",
+      urgency: "quiet",
+      remindAfterMinutes: 5,
+    });
+    expect(answer).toMatchObject({ ok: true, urgency: "quiet", reachedChannels: [] });
+    expect(answer.hint).toContain("arrives in this chat");
+    expect(sends).toEqual([]);
+    const request = getOperatorRequest(answer.requestId);
+    expect(request).toMatchObject({ context: "I recommend yes", source: { kind: "agent", agentId: "main", sessionKey: CHAT } });
+    expect(Date.parse(answer.remindAt) - Date.parse(request?.createdAt ?? "")).toBe(5 * 60_000);
+  });
+
+  it("ask: returns at once for a normal question, which goes to the channels, and for an urgent one", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    expect(await call(tool, { action: "ask", question: "Ship it?" })).toMatchObject({
+      ok: true,
+      urgency: "normal",
+      reachedChannels: ["telegram"],
+    });
+    expect(await call(tool, { action: "ask", question: "Disk is full", urgency: "urgent" })).toMatchObject({
+      ok: true,
+      urgency: "urgent",
+    });
+  });
+
+  it("ask: a refusal says what to do, in a message", async () => {
+    const answer = await call(createQuestionsTool("main", CHAT), { action: "ask", question: "Ship it?", urgency: "critical" });
+    expect(answer).toMatchObject({ ok: false, error: "bad_urgency", message: "urgency is quiet, normal or urgent." });
+  });
+
+  it("list, update, withdraw: a chat sees and changes only its own", async () => {
+    const mine = createQuestionsTool("main", CHAT);
+    const theirs = createQuestionsTool("main", OTHER_CHAT);
+    const asked = await call(mine, { action: "ask", question: "Ship it?", urgency: "quiet" });
+    await call(theirs, { action: "ask", question: "Theirs?", urgency: "quiet" });
+
+    const listed = await call(mine, { action: "list" });
+    expect(listed.questions).toEqual([
+      expect.objectContaining({ requestId: asked.requestId, question: "Ship it?", urgency: "quiet", sentToChannels: false }),
+    ]);
+
+    expect(await call(theirs, { action: "update", requestId: asked.requestId, question: "Hijacked?" })).toMatchObject({
+      ok: false,
+      error: "not_found",
+    });
+    expect(await call(mine, { action: "update", requestId: asked.requestId, question: "Ship 4.0.39?" })).toMatchObject({ ok: true });
+    expect(getOperatorRequest(asked.requestId)?.question).toBe("Ship 4.0.39?");
+
+    expect(await call(theirs, { action: "withdraw", requestId: asked.requestId })).toMatchObject({ ok: false, error: "not_found" });
+    expect(await call(mine, { action: "withdraw", requestId: asked.requestId })).toMatchObject({ ok: true, status: "withdrawn" });
+    expect(getOperatorRequest(asked.requestId)).toMatchObject({
+      status: "cancelled",
+      cancelReason: "withdrawn by the asking chat: out of date",
+    });
+    expect((await call(mine, { action: "list" })).questions).toEqual([]);
+  });
+
+  it("withdraw: takes the reason it knows and falls back to out of date for one it does not", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const first = await call(tool, { action: "ask", question: "One?", urgency: "quiet" });
+    const second = await call(tool, { action: "ask", question: "Two?", urgency: "quiet" });
+    await call(tool, { action: "withdraw", requestId: first.requestId, reason: "answered_in_chat" });
+    await call(tool, { action: "withdraw", requestId: second.requestId, reason: "because" });
+    expect(getOperatorRequest(first.requestId)?.cancelReason).toContain("answered it in the chat");
+    expect(getOperatorRequest(second.requestId)?.cancelReason).toContain("out of date");
+  });
+
+  it("replace: the new question is on Now and the old one is off", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const old = await call(tool, { action: "ask", question: "Ship 4.0.38?", urgency: "quiet" });
+    const replaced = await call(tool, { action: "replace", requestId: old.requestId, question: "Ship 4.0.39?", urgency: "quiet" });
+    expect(replaced).toMatchObject({ ok: true, replaced: old.requestId });
+    expect((await call(tool, { action: "list" })).questions.map((entry: { requestId: string }) => entry.requestId)).toEqual([
+      replaced.requestId,
+    ]);
+  });
+
+  it("answered_here: records the answer the operator gave in the chat, and a second try is told the first answer", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const asked = await call(tool, { action: "ask", question: "Ship it?", urgency: "quiet" });
+    expect(await call(tool, { action: "answered_here", requestId: asked.requestId, answer: "Yes" })).toMatchObject({
+      ok: true,
+      status: "answered",
+      answer: "Yes",
+    });
+    expect(getOperatorRequest(asked.requestId)).toMatchObject({ status: "answered", answeredVia: "chat" });
+    const again = await call(tool, { action: "answered_here", requestId: asked.requestId, answer: "No" });
+    expect(again).toMatchObject({ ok: false, error: "already_answered", answer: "Yes", answeredVia: "chat" });
+    expect(again.message).toContain("already answered");
+  });
+
+  it("answered_here: a question answered on a channel first keeps that answer", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const asked = await call(tool, { action: "ask", question: "Ship it?" });
+    await respondToOperatorRequest({ requestId: asked.requestId, answer: "Hold", via: "telegram" });
+    expect(await call(tool, { action: "answered_here", requestId: asked.requestId, answer: "Ship" })).toMatchObject({
+      ok: false,
+      error: "already_answered",
+      answer: "Hold",
+      answeredVia: "telegram",
+    });
+  });
+
+  it("remind: moves a quiet question's push, and says plainly when there is none to move", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const quiet = await call(tool, { action: "ask", question: "Ship it?", urgency: "quiet" });
+    const moved = await call(tool, { action: "remind", requestId: quiet.requestId, remindAfterMinutes: 30 });
+    expect(moved).toMatchObject({ ok: true });
+    expect(Date.parse(moved.remindAt) - Date.parse(getOperatorRequest(quiet.requestId)?.createdAt ?? "")).toBe(30 * 60_000);
+
+    const normal = await call(tool, { action: "ask", question: "Deploy?" });
+    const none = await call(tool, { action: "remind", requestId: normal.requestId, remindAfterMinutes: 30 });
+    expect(none).toMatchObject({ ok: false, error: "no_reminder_waiting" });
+    expect(none.message).toContain("no reminder waiting");
+  });
+});

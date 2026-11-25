@@ -1,0 +1,263 @@
+/**
+ * Tool: questions
+ *
+ * One tool for the questions a chat puts to the operator and the ones it has
+ * open: ask, list, update, replace, withdraw, answered_here and remind. It
+ * only ever acts on questions this chat asked (`channels/operator/own-questions.ts`
+ * reads that from the stored question, not from anything the caller says).
+ * `operator_ask` and `operator_notify` stay beside it as working aliases for
+ * two releases; both go through the same registry.
+ *
+ * Every action answers with one JSON object: `ok: true` and what happened, or
+ * `ok: false`, an `error` code and a plain `message` saying what to do instead.
+ */
+
+import {
+  answerOwnQuestionHere,
+  askOwnQuestion,
+  listOwnQuestions,
+  moveOwnReminder,
+  MAX_OPEN_QUESTIONS_PER_CHAT,
+  questionReachedAChannel,
+  replaceOwnQuestion,
+  updateOwnQuestion,
+  withdrawOwnQuestion,
+  WITHDRAW_REASONS,
+  QUESTION_URGENCIES,
+  type OwnQuestionFailure,
+  type QuestionUrgency,
+  type WithdrawReason,
+} from "../../../channels/operator/own-questions.js";
+import {
+  QUIET_ASK_DEFAULT_REMIND_MS,
+  QUIET_ASK_MIN_REMIND_MS,
+} from "../../../channels/operator/question.js";
+import type { OperatorRequest } from "../../../channels/operator/registry.js";
+
+const ACTIONS = ["ask", "list", "update", "replace", "withdraw", "answered_here", "remind"] as const;
+type Action = (typeof ACTIONS)[number];
+
+const MINUTE_MS = 60_000;
+
+const QuestionsInput = {
+  type: "object",
+  required: ["action"],
+  properties: {
+    action: {
+      type: "string",
+      enum: [...ACTIONS],
+      description: "What to do: ask, list, update, replace, withdraw, answered_here or remind.",
+    },
+    requestId: {
+      type: "string",
+      description: "The question to act on, from ask or list. Needed for every action except ask and list.",
+    },
+    question: {
+      type: "string",
+      description: "The question, for ask and replace. For update, the new wording.",
+    },
+    context: {
+      type: "string",
+      description:
+        "What the operator needs to answer: your recommendation, and what happens if nobody answers. It shows under the question on their Now page.",
+    },
+    options: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "Two to ten short choices. The operator gets buttons where the channel has them and a numbered list elsewhere.",
+    },
+    urgency: {
+      type: "string",
+      enum: [...QUESTION_URGENCIES],
+      description:
+        "quiet: their Now page and bell only. normal: also their channels. urgent: their channels at once. Default normal.",
+    },
+    expiresInMinutes: {
+      type: "number",
+      description: "How long the question stays open. Default 1440 (24 hours).",
+    },
+    remindAfterMinutes: {
+      type: "number",
+      description: `For a quiet question: how long it may stay unanswered before it is pushed to their channels. For remind: the new wait. Default ${QUIET_ASK_DEFAULT_REMIND_MS / MINUTE_MS}, at least ${QUIET_ASK_MIN_REMIND_MS / MINUTE_MS}, never past half the time left.`,
+    },
+    answer: {
+      type: "string",
+      description:
+        "For answered_here: what the operator said, in their words. For a question with choices, the choice's text or number.",
+    },
+    reason: {
+      type: "string",
+      enum: [...WITHDRAW_REASONS],
+      description:
+        "For withdraw: answered_in_chat (they answered it here and you need no record of it) or out_of_date. Default out_of_date.",
+    },
+  },
+} as const;
+
+type Input = {
+  action?: unknown;
+  requestId?: unknown;
+  question?: unknown;
+  context?: unknown;
+  options?: unknown;
+  urgency?: unknown;
+  expiresInMinutes?: unknown;
+  remindAfterMinutes?: unknown;
+  answer?: unknown;
+  reason?: unknown;
+};
+
+/** What to do next, in plain words, for each way an action can fail. */
+const MESSAGES: Record<string, string> = {
+  not_found: "This chat has no open question with that requestId. Use list to see this chat's own questions.",
+  already_answered: "That question was already answered; the answer is in this result. Nothing was changed.",
+  already_cancelled: "That question was already taken off.",
+  already_timed_out: "That question has expired.",
+  already_sent_to_channels:
+    "That question has already gone to the operator's channels, so its text cannot change. Use replace to ask a new one in its place.",
+  no_reminder_waiting:
+    "That question has no reminder waiting: it was not asked quiet, or it was already pushed to their channels.",
+  missing_question: "Give the question's text.",
+  missing_answer: "Give what the operator said as the answer.",
+  answer_too_long: "That answer is too long. Give a short version of what the operator said.",
+  bad_urgency: "urgency is quiet, normal or urgent.",
+  bad_expiry: "expiresInMinutes must be more than 0 and at most 43200 (30 days).",
+  no_chat: "questions works only from a chat, so the answer has somewhere to go.",
+  too_many_open_questions: `This chat already has ${MAX_OPEN_QUESTIONS_PER_CHAT} open questions. Withdraw or answer some before asking more.`,
+};
+
+export function createQuestionsTool(agentId?: string, sessionKey?: string) {
+  return {
+    name: "questions",
+    label: "Questions",
+    description:
+      "Ask the operator questions and manage the ones you have open, from this chat. ask puts a question on their Now page: urgency quiet keeps it off their channels (it is pushed to them once if still unanswered after remindAfterMinutes), normal also sends it to their channels, urgent pings them at once. It returns at once, and the answer arrives in this chat. list shows your open questions. update changes a question's wording or choices before it reaches a channel. replace asks a new question in place of an old one. withdraw takes a question off because it was answered or is out of date. answered_here records an answer the operator gave you in this chat, so its card comes off. remind moves when a quiet question is pushed. You can only act on questions this chat asked.",
+    parameters: QuestionsInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const input = params as Input;
+      const action = ACTIONS.find((candidate) => candidate === input.action);
+      if (!action) {
+        return fail("bad_action", `action is one of: ${ACTIONS.join(", ")}.`);
+      }
+      const caller = sessionKey?.trim();
+      if (!caller) {
+        return fail("no_chat");
+      }
+      return await run(action, input, agentId ?? "unknown", caller);
+    },
+  };
+}
+
+async function run(action: Action, input: Input, agentId: string, sessionKey: string) {
+  const requestId = text(input.requestId);
+  switch (action) {
+    case "ask": {
+      const asked = await askOwnQuestion({ agentId, sessionKey, ...askFields(input) });
+      return asked.ok
+        ? ok({
+            requestId: asked.requestId,
+            urgency: asked.urgency,
+            reachedChannels: asked.notifiedChannels.filter((channel) => channel !== "in-app"),
+            ...(asked.failedChannels.length > 0 ? { failedChannels: asked.failedChannels } : {}),
+            ...(asked.remindAt ? { remindAt: asked.remindAt } : {}),
+            hint: "Do not wait or ask again: the answer arrives in this chat when the operator gives it.",
+          })
+        : failure(asked);
+    }
+    case "list":
+      return ok({ questions: listOwnQuestions(sessionKey).map(summary) });
+    case "update": {
+      const result = updateOwnQuestion({
+        requestId,
+        sessionKey,
+        ...(input.question !== undefined ? { question: text(input.question) } : {}),
+        ...(input.context !== undefined ? { context: text(input.context) } : {}),
+        ...(Array.isArray(input.options) ? { options: input.options as string[] } : {}),
+      });
+      return result.ok ? ok({ requestId }) : failure(result);
+    }
+    case "replace": {
+      const replaced = await replaceOwnQuestion({ agentId, sessionKey, requestId, ...askFields(input) });
+      return replaced.ok
+        ? ok({
+            requestId: replaced.requestId,
+            urgency: replaced.urgency,
+            ...(replaced.replaced ? { replaced: replaced.replaced } : {}),
+            ...(replaced.old ? { oldQuestion: { error: replaced.old.error, answer: replaced.old.answer } } : {}),
+            ...(replaced.remindAt ? { remindAt: replaced.remindAt } : {}),
+          })
+        : failure(replaced);
+    }
+    case "withdraw": {
+      const reason = WITHDRAW_REASONS.find((candidate) => candidate === input.reason) ?? "out_of_date";
+      const result = await withdrawOwnQuestion({ requestId, sessionKey, reason: reason as WithdrawReason });
+      return result.ok ? ok({ requestId, status: "withdrawn" }) : failure(result);
+    }
+    case "answered_here": {
+      const result = await answerOwnQuestionHere({ requestId, sessionKey, answer: text(input.answer) });
+      return result.ok ? ok({ requestId, status: "answered", answer: result.answer }) : failure(result);
+    }
+    case "remind": {
+      const result = moveOwnReminder({ requestId, sessionKey, delayMs: minutes(input.remindAfterMinutes) });
+      return result.ok ? ok({ requestId, remindAt: result.remindAt }) : failure(result);
+    }
+  }
+}
+
+function askFields(input: Input) {
+  return {
+    question: text(input.question),
+    ...(typeof input.context === "string" ? { context: input.context } : {}),
+    ...(Array.isArray(input.options) ? { options: input.options as string[] } : {}),
+    ...(typeof input.urgency === "string" ? { urgency: input.urgency as QuestionUrgency } : {}),
+    ...optional("expiresInMs", minutes(input.expiresInMinutes)),
+    ...optional("remindAfterMs", minutes(input.remindAfterMinutes)),
+  };
+}
+
+function optional<K extends string>(key: K, value: number | undefined): { [P in K]?: number } {
+  return (value === undefined ? {} : { [key]: value }) as { [P in K]?: number };
+}
+
+/** One open question, as `list` shows it. */
+function summary(request: OperatorRequest) {
+  const waitingForReminder = Boolean(request.remindAt) && !request.escalatedAt;
+  return {
+    requestId: request.id,
+    question: request.question,
+    urgency: request.urgency === "critical" ? "urgent" : request.remindAt ? "quiet" : "normal",
+    sentToChannels: questionReachedAChannel(request),
+    ...(waitingForReminder ? { remindAt: request.remindAt } : {}),
+    ...(request.deadline ? { expiresAt: request.deadline } : {}),
+    askedAt: request.createdAt,
+  };
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/** A number of minutes as milliseconds; nothing for a value that is not a number, so the default applies. */
+function minutes(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value * MINUTE_MS : undefined;
+}
+
+function failure(result: OwnQuestionFailure) {
+  return fail(result.error, undefined, {
+    ...(result.answer !== undefined ? { answer: result.answer } : {}),
+    ...(result.answeredVia ? { answeredVia: result.answeredVia } : {}),
+  });
+}
+
+function fail(error: string, message?: string, extra: Record<string, unknown> = {}) {
+  return reply({ ok: false, error, message: message ?? MESSAGES[error] ?? error, ...extra });
+}
+
+function ok(data: Record<string, unknown>) {
+  return reply({ ok: true, ...data });
+}
+
+function reply(data: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
+}
