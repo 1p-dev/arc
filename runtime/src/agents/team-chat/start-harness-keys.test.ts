@@ -174,7 +174,13 @@ describe("the keys a manager starts a harness with", () => {
   // is where the harness reads its keys at every turn (`harness-key-files.ts`), not in the starter's.
   describe("when the start names the project the harness works in", () => {
     const askIn = (projectId: string) =>
-      resolveHarnessStartKeys({ keys: [`vault:{${itemId}}`], harness: "claude", starterKey: STARTER, config, projectId });
+      resolveHarnessStartKeys({
+        keys: [`vault:{${itemId}}`],
+        harness: "claude",
+        starterKey: STARTER,
+        config,
+        projectId,
+      });
 
     it("allows a grant held in the named project, though the starter's own project holds none", async () => {
       await grantHarness("claude", "project-b");

@@ -3,10 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { LEGAL } from "../../teams/placement/placement.test-helpers.js";
+import type { Team } from "../../teams/types.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { holdRunTurnOrigin } from "../turn-origin.js";
-import type { Team } from "../../teams/types.js";
-import { LEGAL } from "../../teams/placement/placement.test-helpers.js";
 import { createAgentChatRuntime } from "./runtime.js";
 import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "./thread-store.js";
 
@@ -205,7 +205,9 @@ describe("what is refused starts nothing", () => {
 });
 
 /** A start with everything the new cases need under the test's hand: the starter's row, teams, takeover, placement. */
-function fullSetup(params: { starterTeam?: string; runId?: string; plan?: unknown; place?: ReturnType<typeof vi.fn> } = {}) {
+function fullSetup(
+  params: { starterTeam?: string; runId?: string; plan?: unknown; place?: ReturnType<typeof vi.fn> } = {},
+) {
   const gateway = vi.fn(async (_request: { method: string; params?: Record<string, unknown> }) => ({ ok: true }));
   const deliver = vi.fn(async (_params: DeliverSessionInputParams) => ({
     deliveryId: "delivery-1",
@@ -225,7 +227,10 @@ function fullSetup(params: { starterTeam?: string; runId?: string; plan?: unknow
         cfg: {},
         storePath: "",
         store: {},
-        entry: key === STARTER ? { sessionId: "s-main", updatedAt: 1, ...(params.starterTeam ? { team: params.starterTeam } : {}) } : undefined,
+        entry:
+          key === STARTER
+            ? { sessionId: "s-main", updatedAt: 1, ...(params.starterTeam ? { team: params.starterTeam } : {}) }
+            : undefined,
         canonicalKey: key,
       })) as never,
     },
@@ -355,7 +360,9 @@ describe("a chat an Arc app drives starts chats in its own project only", () => 
   });
 
   const appRun = (runId: string, viaApp: boolean) => {
-    held.push(holdRunTurnOrigin(runId, { origin: "operator", passedOn: false, ...(viaApp ? { viaApp: true } : {}) }, STARTER));
+    held.push(
+      holdRunTurnOrigin(runId, { origin: "operator", passedOn: false, ...(viaApp ? { viaApp: true } : {}) }, STARTER),
+    );
     return fullSetup({ runId });
   };
 

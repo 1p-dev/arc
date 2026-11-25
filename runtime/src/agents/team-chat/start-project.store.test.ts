@@ -3,9 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
-import {
-  clearProjectEntityPresenceChecks,
-} from "../../projects/entity-presence.js";
+import { clearProjectEntityPresenceChecks } from "../../projects/entity-presence.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
@@ -83,7 +81,10 @@ describe("a start's project against the real store", () => {
     setSessionProjectId("agent:main:main", one.id);
 
     expect(
-      readStartProject({ raw: one.id, starterKey: "agent:main:main", targetAgentId: "claude" }, DEFAULT_START_PROJECT_DEPS),
+      readStartProject(
+        { raw: one.id, starterKey: "agent:main:main", targetAgentId: "claude" },
+        DEFAULT_START_PROJECT_DEPS,
+      ),
     ).toEqual({ ok: true });
   });
 

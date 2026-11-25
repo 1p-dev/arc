@@ -28,7 +28,13 @@ export type HarnessStartKeys = (params: {
 
 const refuse = (error: string) => ({ ok: false as const, error: `${error} Nothing was started.` });
 
-export const resolveHarnessStartKeys: HarnessStartKeys = async ({ keys, harness, starterKey, config, projectId: named }) => {
+export const resolveHarnessStartKeys: HarnessStartKeys = async ({
+  keys,
+  harness,
+  starterKey,
+  config,
+  projectId: named,
+}) => {
   const parsed = parseHarnessKeyRefs(keys);
   if (!parsed.ok) {
     return refuse(parsed.error);

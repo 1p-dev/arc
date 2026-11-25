@@ -51,8 +51,8 @@ import {
   type TeamChatRuntimeDeps,
   type TeamChatSessionPin,
 } from "./runtime-thread.js";
-import { resolveStartPosition } from "./start-position.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
+import { resolveStartPosition } from "./start-position.js";
 import { readStartProject } from "./start-project.js";
 import { resolveStartTeam, START_TEAM_DEPS, type StartTeam } from "./start-team.js";
 import { stoppedTargetFields } from "./stopped-target.js";
@@ -435,11 +435,12 @@ export function createAgentChatRuntime(
             raw: args.project,
             starterKey: context.requesterSessionKey,
             targetAgentId: named,
-            viaApp: resolveSenderTurnOrigin({
-              agentSessionKey: context.requesterSessionKey,
-              runId: options.runId,
-              operatorDeviceTurn: options.operatorDeviceTurn,
-            }).viaApp === true,
+            viaApp:
+              resolveSenderTurnOrigin({
+                agentSessionKey: context.requesterSessionKey,
+                runId: options.runId,
+                operatorDeviceTurn: options.operatorDeviceTurn,
+              }).viaApp === true,
           },
           deps.startProject,
         );

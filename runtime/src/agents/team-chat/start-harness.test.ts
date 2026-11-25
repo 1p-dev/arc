@@ -632,7 +632,10 @@ describe("teammate start of a harness agent: project", () => {
   });
 
   it("checks and records the harness's keys in the project it is filed under, and the starter's when none is named", async () => {
-    const resolve = vi.fn(async () => ({ ok: true as const, keys: [{ itemId: "item-1", env: "P1_KEY_FILE_X", label: "x" }] }));
+    const resolve = vi.fn(async () => ({
+      ok: true as const,
+      keys: [{ itemId: "item-1", env: "P1_KEY_FILE_X", label: "x" }],
+    }));
     const record = vi.fn(async () => {});
     const { deps } = setup({
       harnessKeys: { resolve, write: async () => true, record },
@@ -655,7 +658,10 @@ describe("teammate start of a harness agent: project", () => {
   });
 
   it("starts nothing when the keys are refused in the named project", async () => {
-    const resolve = vi.fn(async () => ({ ok: false as const, error: "x is not granted to the claude harness in project Harness Testing. Nothing was started." }));
+    const resolve = vi.fn(async () => ({
+      ok: false as const,
+      error: "x is not granted to the claude harness in project Harness Testing. Nothing was started.",
+    }));
     const { deps, spawned } = setup({
       harnessKeys: { resolve, write: async () => true },
       startProject: projectDeps({ [TESTING]: ["main", "claude"] }),
@@ -672,7 +678,11 @@ describe("teammate start of a harness agent: project", () => {
   });
 
   it("refuses a harness start an Arc app drove that names another project, and files nothing", async () => {
-    const release = holdRunTurnOrigin("run-app-h", { origin: "operator", passedOn: false, viaApp: true }, "agent:main:main");
+    const release = holdRunTurnOrigin(
+      "run-app-h",
+      { origin: "operator", passedOn: false, viaApp: true },
+      "agent:main:main",
+    );
     try {
       const { deps, spawned } = setup({ startProject: projectDeps({ [TESTING]: ["main", "claude"] }) });
 
