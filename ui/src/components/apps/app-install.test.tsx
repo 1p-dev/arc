@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listenForInstallOffer, promptInstall, resetInstallOfferForTests } from "@/lib/install-prompt";
@@ -100,12 +100,10 @@ describe("Install as an app, in the app menu", () => {
   it("is not there on a page or beside a chat, where the manifest is Arc's", async () => {
     offer();
     for (const place of ["page", "panel"] as const) {
-      const view = render(<div />);
-      view.unmount();
       menu(place);
       await screen.findByRole("menuitem", { name: "Full screen" });
       expect([place, screen.queryByRole("menuitem", { name: "Install as an app" })]).toEqual([place, null]);
-      document.body.innerHTML = "";
+      cleanup();
     }
   });
 });
