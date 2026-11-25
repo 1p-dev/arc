@@ -976,7 +976,15 @@ describe("AcpSessionManager", () => {
 
   // 25 Nov 2026: a restart's resume met the harness's computer not connected, fell back to a fresh session, and the next
   // message ran on it, writing its id over the stored one. Frank: fail, hold it, resume it on its original session.
-  it("holds a session whose stored id cannot be resumed: the turn fails, nothing fresh is opened, the stored id stays", async () => {
+  it.each([
+    ["the adapter fails to resume it", "failed to resume persisted ACP session"],
+    // The case both of that day's failed resumes hit (10:29:14 Malta, 09:29:14Z): the harness's computer was away for
+    // a few seconds at the boot resume. The text is `checkHarnessComputer`'s, as `computer-session.ts` throws it.
+    [
+      "its computer is not connected",
+      "host.example.com-wsl is not connected now, so Claude Code cannot start there. Open Sidekick on it, then send again.",
+    ],
+  ])("holds a session whose stored id cannot be resumed (%s): the turn fails, nothing fresh is opened, the stored id stays", async (_case, reason) => {
     const runtimeState = createRuntime();
     runtimeState.ensureSession.mockImplementation(async (inputUnknown: unknown) => {
       const input = inputUnknown as {
@@ -986,7 +994,7 @@ describe("AcpSessionManager", () => {
         resumeSessionId?: string;
       };
       if (input.resumeSessionId) {
-        throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "failed to resume persisted ACP session");
+        throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", reason);
       }
       return {
         sessionKey: input.sessionKey,
@@ -1052,7 +1060,7 @@ describe("AcpSessionManager", () => {
       });
     await expect(turn()).rejects.toMatchObject({
       code: "ACP_SESSION_INIT_FAILED",
-      message: expect.stringContaining("could not be resumed: failed to resume persisted ACP session. It is held"),
+      message: expect.stringContaining(`could not be resumed: ${reason.replace(/\.$/u, "")}. It is held`),
     });
 
     // Only the stored session was asked for, never one in its place, and its id is as it was.
