@@ -13,6 +13,7 @@ import {
   runningCheck,
   type PlaceItemResult,
   type TeammatePlaceResult,
+  passesInsideOn,
 } from "./teammate-place-batch.js";
 import { undoArcPlace } from "./teammate-place-undo.js";
 
@@ -150,7 +151,7 @@ async function detachBatch(params: {
     }
     await eachItem(params.results, sessionKey, async () => {
       const detached = await runArcMoveSerially(() =>
-        detachArcSession({ callerKey: params.callerKey, sessionKey, isRunning, dryRun: params.dryRun }),
+        detachArcSession({ callerKey: params.callerKey, sessionKey, isRunning, passesInsideOn, dryRun: params.dryRun }),
       );
       if (!detached.ok) {
         params.results.push({ sessionKey, status: detached.status, error: detached.error });

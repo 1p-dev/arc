@@ -38,6 +38,7 @@ export type ArcPlaceRefusalStatus =
   | "unknown_session"
   | "running"
   | "in_trash"
+  | "outside_branch"
   | "not_placeable"
   | "conflict";
 
@@ -61,6 +62,12 @@ export type ArcDetachFacts = {
   running: string[];
   /** The session is in the Trash: detached, its restore would no longer find the parent it records. */
   inTrash?: boolean;
+  /**
+   * The session may not pass an inside origin on now (the inside rule, `insideSessionPassesOn`): it is, or descends
+   * from, a group, a contact's or a hosted chat. Detached, it would be its own root, and the rule would no longer see
+   * the chat it came from, so it keeps its place.
+   */
+  outsideBranch?: boolean;
   /** Why this session is not one to detach: another instance's chat. */
   closed?: string;
 };
@@ -96,6 +103,12 @@ export function decideArcDetach(facts: ArcDetachFacts): { ok: true; plan: ArcDet
   ) {
     // By key only: a label is the row's own, and the caller may not be shown it.
     return refuse("not_below", `${sessionKey} is not below you, so you cannot detach it.`);
+  }
+  if (facts.outsideBranch) {
+    return refuse(
+      "outside_branch",
+      `${sessionKey} descends from a group, a contact's or a hosted chat, and stays under it: detached, it would lose what keeps it outside.`,
+    );
   }
   if (facts.inTrash) {
     return refuse("in_trash", `${sessionKey} is in the Trash: restore it first, or leave it there.`);

@@ -23,9 +23,7 @@ import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { clearAgentRunContext, registerAgentRunContext } from "../../infra/agent-events.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { readArcPlaceRecord } from "../../sessions/arc-place-log.js";
-import { isInsideOrigin } from "../../sessions/message-origin.js";
 import { leadKeyOf, TOP_LEVEL_MARKER } from "../../sessions/session-lineage.js";
-import { noticeOriginForSession, readSessionCreatorOrigin, readSessionOrigin } from "../../sessions/session-origin.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
 import {
@@ -48,7 +46,8 @@ import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from ".
  *   TOP > DONE (finished) > LIVE (a session below it that runs)
  *   OTHER (a top-level chat of its own), SECOND (the top of another approved arc)
  *   DM (a channel's direct chat), HARNESS (a coding harness the operator opened)
- *   GROUP (a channel's group chat) > GROUP_HELPER (started by a contact's turn there)
+ *   GROUP (a channel's group chat) > GROUP_HELPER; DM (a contact's chat) > DM_HELPER; HOSTED > HOSTED_HELPER
+ *   OUTSIDER (detached, started by a contact's turn)
  */
 
 const notices: Array<{ sessionKey: string; type: string; text: string }> = [];
@@ -60,7 +59,15 @@ vi.mock("../../gateway/system-entry.js", async (importOriginal) => ({
   },
 }));
 
+// The hosted chat, as the A2A store would answer for it.
+vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../a2a/conversation/hosted-turn.js")>()),
+  resolveA2aHostedTurn: (sessionKey: string | null | undefined) =>
+    sessionKey === "agent:main:a2a:hosted-chat" ? { context: null } : null,
+}));
+
 const { runTeammatePlace } = await import("./teammate-place.js");
+const { insideSessionMayDrive } = await import("../tools/policy/inside-session.js");
 
 const TOP = "agent:main:main";
 const A = "agent:main:subagent:manager-a";
@@ -77,6 +84,10 @@ const DM = "agent:main:telegram:direct:4242";
 const HARNESS = "agent:main:acp:operator-harness";
 const GROUP = "agent:main:telegram:group:-100";
 const GROUP_HELPER = "agent:main:subagent:group-helper";
+const DM_HELPER = "agent:main:subagent:dm-helper";
+const HOSTED = "agent:main:a2a:hosted-chat";
+const HOSTED_HELPER = "agent:main:subagent:hosted-helper";
+const OUTSIDER = "agent:main:subagent:outsider";
 
 const ROWS: Record<string, Partial<SessionEntry>> = {
   [TOP]: { arcApprovedAt: 1 },
@@ -93,7 +104,12 @@ const ROWS: Record<string, Partial<SessionEntry>> = {
   [DM]: {},
   [HARNESS]: {},
   [GROUP]: {},
-  [GROUP_HELPER]: { spawnedBy: GROUP, spawnDepth: 1, messageOrigin: "contact" },
+  // As #208 records a helper the operator's own message in a group started: no origin (`originToRecord`).
+  [GROUP_HELPER]: { spawnedBy: GROUP, spawnDepth: 1 },
+  [DM_HELPER]: { spawnedBy: DM, spawnDepth: 1 },
+  [HOSTED]: {},
+  [HOSTED_HELPER]: { spawnedBy: HOSTED, spawnDepth: 1 },
+  [OUTSIDER]: { reportsTo: TOP_LEVEL_MARKER, spawnedBy: B, messageOrigin: "contact" },
 };
 
 let tempRoot = "";
@@ -143,9 +159,10 @@ beforeEach(async () => {
       sessionId: `sid-${key}`,
       updatedAt: 1,
       ...fields,
-      ...(lead ? { reportsTo: lead, rootSessionKey: rootOf(key) } : {}),
+      ...(lead && !fields.reportsTo ? { reportsTo: lead, rootSessionKey: rootOf(key) } : {}),
     } as SessionEntry);
-    sessionIndexSetLineage(key, { leadKey: lead ?? null, rootKey: rootOf(key), depth: fields.spawnDepth ?? 0 });
+    const placed = fields.reportsTo ? null : (lead ?? null);
+    sessionIndexSetLineage(key, { leadKey: placed, rootKey: placed ? rootOf(key) : key, depth: fields.spawnDepth ?? 0 });
     sessionIndexOnMessage({ sessionKey: key, text: `the chat called ${key.split(":").at(-1)}`, role: "user" });
   }
   await SessionStore.update(storePath(), A, async () => ({ childSessionKeys: [WORKER] }));
@@ -347,21 +364,26 @@ describe("teammate action=place, detaching", () => {
     expect(leadKeyOf(row(WORKER))).toBe(A);
   });
 
-  // #245's second look, P2-2: a detach re-roots the branch, so the fence that reads the root no longer sees the
-  // group. The session's own recorded origin, which no place changes, keeps it outside.
-  it("leaves a helper detached from a group chat outside: its recorded origin stays the contact's", async () => {
-    expect(readSessionOrigin(GROUP_HELPER)).toBe("contact");
-    const result = await place(GROUP, { sessionKeys: [GROUP_HELPER], top: true });
-    expect(result.results).toEqual([expect.objectContaining({ sessionKey: GROUP_HELPER, status: "detached" })]);
-    expect(row(GROUP_HELPER)).toMatchObject({
-      reportsTo: TOP_LEVEL_MARKER,
-      rootSessionKey: GROUP_HELPER,
-      messageOrigin: "contact",
-    });
-    expect(readSessionOrigin(GROUP_HELPER)).toBe("contact");
-    expect(isInsideOrigin(readSessionOrigin(GROUP_HELPER))).toBe(false);
-    expect(noticeOriginForSession(GROUP_HELPER)).toBe("contact");
-    expect(readSessionCreatorOrigin(GROUP_HELPER)).toBe("contact");
+  // #245's second look, P2-2, against #208's rule: a helper's root is what keeps it outside, and a detach would make
+  // it its own root. So a session the rule refuses now keeps its place, and stays outside.
+  it("leaves a helper of a group, a contact's or a hosted chat where it is, and outside", async () => {
+    const helpers = [GROUP_HELPER, DM_HELPER, HOSTED_HELPER];
+    expect(helpers.map((key) => insideSessionMayDrive(key))).toEqual([false, false, false]);
+    for (const [chat, helper] of [
+      [GROUP, GROUP_HELPER],
+      [DM, DM_HELPER],
+      [HOSTED, HOSTED_HELPER],
+    ]) {
+      expect((await place(chat, { sessionKeys: [helper], top: true })).results).toEqual([
+        expect.objectContaining({ sessionKey: helper, status: "outside_branch" }),
+      ]);
+      expect(leadKeyOf(row(helper))).toBe(chat);
+    }
+    expect(helpers.map((key) => insideSessionMayDrive(key))).toEqual([false, false, false]);
+    // A helper of the operator's own chat is detached, and the rule still answers for it as before.
+    expect(insideSessionMayDrive(WORKER)).toBe(true);
+    await place(TOP, { sessionKeys: [WORKER], top: true });
+    expect(insideSessionMayDrive(WORKER)).toBe(true);
   });
 
   it("files the detached sessions into a chat folder, made when none has the name", async () => {
@@ -466,12 +488,11 @@ describe("teammate action=place, attaching", () => {
     expect(result.results).toEqual(
       [OTHER, DM, HARNESS, GROUP].map((sessionKey) => expect.objectContaining({ sessionKey, status: "not_placeable" })),
     );
-    // A helper a contact's turn started, detached from its group, stays out of the arc too.
-    await place(GROUP, { sessionKeys: [GROUP_HELPER], top: true });
-    expect((await place(TOP, { sessionKeys: [GROUP_HELPER], under: "b" })).results).toEqual([
-      expect.objectContaining({ sessionKey: GROUP_HELPER, status: "not_placeable" }),
+    // A detached session a contact's turn started stays out of the arc too.
+    expect((await place(TOP, { sessionKeys: [OUTSIDER], under: "b" })).results).toEqual([
+      expect.objectContaining({ sessionKey: OUTSIDER, status: "not_placeable" }),
     ]);
-    expect(places().filter(([key]) => key !== GROUP_HELPER)).toEqual(before.filter(([key]) => key !== GROUP_HELPER));
+    expect(places()).toEqual(before);
   });
 
   it("is the approved arc's top chat's alone, and never takes another arc's top", async () => {

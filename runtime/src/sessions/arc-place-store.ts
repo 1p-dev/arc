@@ -29,6 +29,8 @@ export type ArcDetachRequest = {
   sessionKey: string;
   /** Does this session run now: a turn going or queued, a spawned run, a harness turn. */
   isRunning: (sessionKey: string) => boolean;
+  /** May this session pass an inside origin on now (the inside rule, `insideSessionPassesOn`)? */
+  passesInsideOn: (sessionKey: string) => boolean;
   /** Decide only: nothing is written. */
   dryRun?: boolean;
 };
@@ -49,6 +51,7 @@ export async function detachArcSession(
     isAbove,
     running: [request.sessionKey, ...branch.map((node) => node.key)].filter((key) => request.isRunning(key)),
     inTrash: Boolean(sessionIndexGet(request.sessionKey)?.deletedAt),
+    outsideBranch: !request.passesInsideOn(request.sessionKey),
     ...(isA2aSessionKeyShape(request.sessionKey)
       ? { closed: "A chat another instance opened stays where it is: it is not made a chat of your own." }
       : {}),

@@ -18,6 +18,7 @@ import {
   followArcDetach,
   type PlaceItemResult,
   type TeammatePlaceResult,
+  passesInsideOn,
 } from "./teammate-place-batch.js";
 
 /**
@@ -159,6 +160,7 @@ async function undoAttach(step: UndoStep): Promise<void> {
       callerKey: step.callerKey,
       sessionKey: entry.sessionKey,
       isRunning: step.isRunning,
+      passesInsideOn,
       dryRun: step.dryRun,
     }),
   );

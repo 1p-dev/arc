@@ -175,3 +175,6 @@ export async function eachItem(
     results.push({ sessionKey, status: "error", error: formatErrorMessage(error) });
   }
 }
+
+/** The inside rule's session half (#208), for a detach: a session that may not pass an inside origin on keeps its place. */
+export { insideSessionPassesOn as passesInsideOn } from "../tools/policy/inside-session.js";
