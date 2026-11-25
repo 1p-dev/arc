@@ -1101,6 +1101,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "harnesses.pool.add",
     "harnesses.pool.remove",
     "harnesses.pool.order",
+    // A harness's settings: whether its sessions report to its maker and load its maker's connectors. The tool sets
+    // them only on the operator's own message in the turn, checked in the tool.
+    "harnesses.settings.set",
     "providers.confirmPlaces",
     "providers.redeemPlaceGrant",
     // Accepts a credential (writes the api_key to auth-profiles) + saves the

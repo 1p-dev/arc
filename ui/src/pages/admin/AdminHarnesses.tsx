@@ -9,7 +9,13 @@ import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
-import { harnessesInTable, useHarnessPool, type HarnessOnLimit } from "@/gateway/harnessPool";
+import {
+  harnessesInTable,
+  setHarnessSetting,
+  useHarnessPool,
+  type HarnessOnLimit,
+  type HarnessSettingChoice,
+} from "@/gateway/harnessPool";
 import { useGateway } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
 import { saveRoutingProfile } from "@/gateway/routingProfiles";
@@ -20,6 +26,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { HarnessAccountsSection } from "./harnesses/HarnessAccountsSection";
 import { HarnessLimitSection } from "./harnesses/HarnessLimitSection";
 import { HarnessModelSection } from "./harnesses/HarnessModelSection";
+import { HarnessReportingSection } from "./harnesses/HarnessReportingSection";
 import { HarnessSessionsSection } from "./harnesses/HarnessSessionsSection";
 import { HarnessesSkeleton } from "./harnesses/HarnessesSkeleton";
 import { useDeadlineTick } from "./harnesses/use-deadline-tick";
@@ -29,10 +36,11 @@ import { RoutingProfilesSection } from "./harnesses/RoutingProfilesSection";
 /**
  * Admin > AI Providers > Harnesses (`/admin/harnesses`): the coding harnesses Arc runs (Claude Code, Codex, Kimi Code,
  * OpenCode, and any other with a rule of its own), a tab each, at its own address. Each tab is that harness's own list of accounts (the
- * operator adds, takes out and orders them) and where each stands, what it does at a limit, its model, and its live
- * sessions. It reads `harnesses.pool.get`, edits the list through `harnesses.pool.add`, `.remove` and `.order`, and
+ * operator adds, takes out and orders them) and where each stands, what it does at a limit, its model, whether it
+ * reports to its maker (and, for Claude Code, loads the claude.ai connectors), and its live sessions. It reads `harnesses.pool.get`, edits the list through `harnesses.pool.add`, `.remove` and `.order`, and
  * saves the harness's model and option at a limit on its built-in routing profile (its rule, scope `harness:<name>`)
- * through `routing.profiles.set`, the call the routing tool makes. A last tab, Profiles (`/admin/harnesses/profiles`),
+ * through `routing.profiles.set`, the call the routing tool makes, and its reporting settings through
+ * `harnesses.settings.set`. A last tab, Profiles (`/admin/harnesses/profiles`),
  * lists every routing profile and edits the custom ones. Accounts is where accounts are connected, renamed and turned off.
  */
 const HARNESSES_ASSIST = defineAssist({
@@ -41,14 +49,16 @@ const HARNESSES_ASSIST = defineAssist({
   coverage: {
     level: "full",
     notes:
-      "The agent can explain the list and what cooling and waiting mean, and do what the page does: add, remove and reorder the harness's accounts with the harness_pools tool, change the option at a limit and the model with the routing tool, and lift one account's cooldown with the providers tool. The one thing it cannot do for the operator is say yes to an account that bills: it raises a card in the chat, and the operator's Allow there (or Add account on this page) is the yes. Connecting, renaming and turning accounts off are Accounts'.",
+      "The agent can explain the list and what cooling and waiting mean, and do what the page does: add, remove and reorder the harness's accounts with the harness_pools tool, change the option at a limit and the model with the routing tool, lift one account's cooldown with the providers tool, and turn Reporting and connectors on or off with the harness_pools tool, but only when the operator asks in their own message. The one thing it cannot do for the operator is say yes to an account that bills: it raises a card in the chat, and the operator's Allow there (or Add account on this page) is the yes. Connecting, renaming and turning accounts off are Accounts'.",
   },
   summary:
     "Admin > AI Providers > Harnesses: a tab for each coding harness Arc runs, such as Claude Code and Codex. A tab shows the harness's " +
     "Accounts (its own list, tried in order with a cooling account last; each Ready or Cooling with the reason and when it returns, " +
     "with Clear cooldown, Add account, Remove in a row's menu, drag or the grip's menu to reorder, a Pay per use mark on an account that bills " +
     "and the operator's yes before one is added, Joined by itself on a plan account of the harness's own family, and Allow on one that needs the operator's OK), " +
-    "At a limit (Switch account or Wait, kept in the harness's routing rule), its Model, and its Sessions " +
+    "At a limit (Switch account or Wait, kept in the harness's routing rule), its Model, " +
+    "Reporting (whether the harness sends its maker usage and error reports, off by default for every harness, with what off also stops; " +
+    "and for Claude Code, Load my claude.ai connectors, off by default too), and its Sessions " +
     "(what each is doing, the account it is on, and whether it waits for an account to come back). " +
     "A last tab, Profiles, lists every routing profile (a named list of models with its option at a limit that harness agents run on): " +
     "the built-in one of each harness, edited on that harness's tab, and the custom ones, made, edited and deleted there.",
@@ -167,6 +177,20 @@ function HarnessTab({ harness }: { harness: string }) {
     return saveRule({ models }, `${name}'s model saved`);
   };
 
+  const saveSetting = async (setting: "reporting" | "connectors", value: HarnessSettingChoice | "default") => {
+    const what = setting === "reporting" ? `Reporting to ${view?.settings?.maker ?? "its maker"}` : "Connectors";
+    try {
+      await setHarnessSetting(gw, harness, setting, value);
+      await reload();
+      toast.success(
+        value === "default" ? `${what} for ${name} is back on its default, off` : `${what} for ${name} is ${value} from its next turn`,
+      );
+    } catch (failure) {
+      toast.error(`Couldn't save ${name}'s setting: ${failure instanceof Error ? failure.message : String(failure)}`);
+      throw failure;
+    }
+  };
+
   const stickyHeader = <HarnessesTabs open={harness} />;
 
   let body: ReactNode;
@@ -206,6 +230,7 @@ function HarnessTab({ harness }: { harness: string }) {
         <HarnessAccountsSection key={harness} view={view} now={now} reload={reload} />
         <HarnessLimitSection view={view} now={now} onChange={saveOnLimit} />
         <HarnessModelSection view={view} onSave={saveModels} />
+        <HarnessReportingSection view={view} onChange={saveSetting} />
         <HarnessSessionsSection view={view} now={now} />
       </>
     );

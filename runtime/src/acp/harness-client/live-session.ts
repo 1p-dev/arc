@@ -101,6 +101,11 @@ export type LiveSessionDeps = {
   sessionOfProcess?: (pid: number, startedBy?: number) => string | undefined;
   /** Where the harness's own subagents are kept as sessions of their own (`subagent-sessions.ts`); none keeps none. */
   subagents?: HarnessSubagentRecorder;
+  /**
+   * Whether a session of the harness starting now reports to its maker and loads its maker's connectors
+   * (`gateway/harness-pool/reporting.ts`); both off, the default, when absent.
+   */
+  reporting?: (harness: HarnessDefinition["id"]) => { reporting: boolean; connectors: boolean };
 };
 
 /** A turn's sink: what the session hears while a turn runs. */

@@ -175,6 +175,7 @@ function answer(
       return { ok: true, payload: shown(String(params?.harness)) };
     }
     if (method === "cooldowns.clear") return { ok: true, payload: {} };
+    if (method === "harnesses.settings.set") return { ok: true, payload: { ok: true } };
     if (method === "routing.profiles.set") return { ok: true, payload: { profile: { id: params?.id } } };
     if (method === "routing.profiles.list") return { ok: true, payload: { profiles: PROFILES } };
     if (POOL_WRITES.includes(method)) {
@@ -660,5 +661,77 @@ describe("the Profiles tab", () => {
       models: ["anthropic/claude-haiku-5"],
       onLimit: "fallover",
     });
+  });
+});
+
+// A-1125-41a (Frank, 25 Nov 2026): reporting to the maker, on the harness page, off by default for every harness.
+const CLAUDE_SETTINGS: NonNullable<HarnessPoolView["settings"]> = {
+  maker: "Anthropic",
+  reporting: {
+    on: false,
+    source: "default",
+    switches: "DISABLE_TELEMETRY=1, DO_NOT_TRACK=1",
+    alsoStops: "Also stops its auto-update and release notes.",
+    note: "Its error reports go out only on a direct Pro, Max or Ultra sign-in.",
+    sources: ["https://code.claude.com/docs/en/data-usage"],
+  },
+  connectors: {
+    on: false,
+    source: "default",
+    service: "claude.ai",
+    switches: "ENABLE_CLAUDEAI_MCP_SERVERS=false",
+    doc: "https://code.claude.com/docs/en/env-vars",
+  },
+};
+
+describe("Reporting", () => {
+  const settingWrites = () => state.gateway.request.mock.calls.filter(([method]) => method === "harnesses.settings.set");
+  const rowNamed = async (name: string) => (await screen.findByRole("heading", { name })).closest("section") as HTMLElement;
+
+  it("shows reporting to the maker and the claude.ai connectors off by default, with what off sets and also stops", async () => {
+    answer(poolView({ settings: CLAUDE_SETTINGS }));
+    open();
+    const row = await rowNamed("Reporting to Anthropic");
+    expect(within(row).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    expect(row.textContent).toContain("DISABLE_TELEMETRY=1");
+    expect(row.textContent).toContain("auto-update");
+    expect(row.textContent).toContain("Pro, Max or Ultra");
+    expect(row.textContent).toContain("Off by default.");
+    expect(within(row).queryByRole("button", { name: "Use default" })).toBeNull();
+    const connectors = await rowNamed("Load my claude.ai connectors");
+    expect(within(connectors).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    expect(connectors.textContent).toContain("ENABLE_CLAUDEAI_MCP_SERVERS=false");
+  });
+
+  it("turns reporting on through harnesses.settings.set, and puts a choice back on its default", async () => {
+    answer(poolView({ settings: CLAUDE_SETTINGS }));
+    open();
+    fireEvent.click(within(await rowNamed("Reporting to Anthropic")).getByRole("switch"));
+    await waitFor(() => expect(settingWrites()).toHaveLength(1));
+    expect(settingWrites()[0]?.[1]).toEqual({ harness: "claude", setting: "reporting", value: "on" });
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalled());
+
+    cleanup();
+    forgetHarnessPools();
+    answer(
+      poolView({
+        settings: { ...CLAUDE_SETTINGS, reporting: { ...CLAUDE_SETTINGS.reporting!, on: true, source: "chosen", choice: "on" } },
+      }),
+    );
+    open();
+    const chosen = await rowNamed("Reporting to Anthropic");
+    expect(within(chosen).getByRole("switch")).toHaveAttribute("aria-checked", "true");
+    expect(chosen.textContent).toContain("You turned it on.");
+    fireEvent.click(within(chosen).getByRole("button", { name: "Use default" }));
+    await waitFor(() => expect(settingWrites()).toHaveLength(2));
+    expect(settingWrites()[1]?.[1]).toEqual({ harness: "claude", setting: "reporting", value: "default" });
+  });
+
+  it("shows OpenCode's line with no switch, since it sends no reports of its own", async () => {
+    answer(poolView({ harness: "opencode", settings: { maker: "OpenCode", noReporting: "OpenCode sends no usage reports of its own." } }));
+    open("/admin/harnesses/opencode");
+    const row = await rowNamed("Reporting to OpenCode");
+    expect(row.textContent).toContain("OpenCode sends no usage reports of its own.");
+    expect(within(row).queryByRole("switch")).toBeNull();
   });
 });
