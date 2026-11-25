@@ -16,7 +16,7 @@ import { WaitingOnOthers } from "./WaitingOnOthers";
 import { ANSWERED_SHOWN_MS, rememberAnswer, rememberLeft, withAnswered, type AnsweredNeeds } from "./answered-needs";
 import { fullMapPath } from "./org-links";
 import { buildTree, needsOf, searchSnapshot, summaryLine, waitingOnOthersOf, type OrgNeed } from "./org-model";
-import { flattenOpen, initiallyOpen } from "./org-tree";
+import { flattenOpen, initiallyOpen, initiallyUnfolded } from "./org-tree";
 import { useHeldValue } from "./useHeldValue";
 import { useOrgActions } from "./useOrgActions";
 import { useOrgSnapshot } from "./useOrgSnapshot";
@@ -27,7 +27,9 @@ const isField = (target: EventTarget | null): boolean => target instanceof HTMLI
  * The organisation pop-up: the questions agents asked you through the operator
  * inbox (with answer buttons), the chats that spoke last, and the organisation
  * as an outline whose rows show the latest and open down. It opens from the last
- * snapshot with no spinner and refreshes behind it.
+ * snapshot with no spinner and refreshes behind it. Each parent shows at most 24
+ * chats, the rest behind a row that opens them in place (`org-tree.ts`); what the
+ * person opened stays open from read to read.
  *
  * The screen never moves under input (operator, 21:51): while a text field has focus
  * or the pointer is over the rows, a live update waits and applies when the
@@ -45,6 +47,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
   const [typing, setTyping] = useState(false);
   const [over, setOver] = useState(false);
   const [openKeys, setOpenKeys] = useState<Set<string> | null>(null);
+  const [unfoldedKeys, setUnfoldedKeys] = useState<Set<string> | null>(null);
   // What was answered here, and which of those cards have since left (`answered-needs.ts`).
   const [answered, setAnswered] = useState<AnsweredNeeds>(() => new Map());
   const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set());
@@ -85,7 +88,8 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
   const unanswered = needs.filter((need) => !answered.has(need.id)).length;
   const others = useMemo(() => (shown ? waitingOnOthersOf(shown) : []), [shown]);
   const open = useMemo(() => openKeys ?? initiallyOpen(tree, sessionKey), [openKeys, tree, sessionKey]);
-  const rows = useMemo(() => flattenOpen(tree, open), [tree, open]);
+  const unfolded = useMemo(() => unfoldedKeys ?? initiallyUnfolded(tree, sessionKey), [unfoldedKeys, tree, sessionKey]);
+  const rows = useMemo(() => flattenOpen(tree, open, unfolded), [tree, open, unfolded]);
   const q = query.trim();
   const results = useMemo(() => (shown && q ? searchSnapshot(shown, q) : null), [shown, q]);
   const summary = shown
@@ -97,6 +101,11 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
     const next = new Set(open);
     if (!next.delete(key)) next.add(key);
     setOpenKeys(next);
+  };
+  const fold = (parent: string) => {
+    const next = new Set(unfolded);
+    if (!next.delete(parent)) next.add(parent);
+    setUnfoldedKeys(next);
   };
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape" && query) {
@@ -197,7 +206,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
                 {shown.inArc ? "Organisation" : "This chat's team"}
               </h3>
               <div role="tree">
-                <OrgTreeRows rows={rows} currentKey={sessionKey} now={now} agentOf={agentOf} onToggle={toggle} onOpen={actions.open} />
+                <OrgTreeRows rows={rows} currentKey={sessionKey} now={now} agentOf={agentOf} onToggle={toggle} onOpen={actions.open} onFold={fold} />
               </div>
             </section>
           </>
