@@ -1,9 +1,13 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
 
 afterEach(() => {
   cleanup();
@@ -19,9 +23,11 @@ afterEach(() => {
  */
 describe("a key pressed puts tooltips away", () => {
   const shown = (text: string) => screen.queryAllByText(text).length > 0;
+  // Radix opens on a timer even at no delay, so every test runs on fake timers and lets them run after a hover.
   const hover = (trigger: HTMLElement) => {
     fireEvent.pointerEnter(trigger);
     fireEvent.pointerMove(trigger);
+    act(() => vi.advanceTimersByTime(50));
   };
 
   function Plain() {
@@ -71,7 +77,6 @@ describe("a key pressed puts tooltips away", () => {
   });
 
   it("puts away a tooltip still waiting out its delay, so it does not arrive under the typing", () => {
-    vi.useFakeTimers();
     render(
       <ComposerActionTooltip icon={<span />} title="Model" description="Choose which model answers in this chat." delayMs={700}>
         <button type="button">GPT 5.6</button>
@@ -79,7 +84,7 @@ describe("a key pressed puts tooltips away", () => {
     );
     const model = screen.getByRole("button", { name: "GPT 5.6" });
     hover(model);
-    act(() => vi.advanceTimersByTime(300));
+    act(() => vi.advanceTimersByTime(250));
     fireEvent.keyDown(document.body, { key: "a" });
     act(() => vi.advanceTimersByTime(2000));
     expect(shown("Choose which model answers in this chat.")).toBe(false);
