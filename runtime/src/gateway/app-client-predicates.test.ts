@@ -98,7 +98,9 @@ describe("an Arc app's connection in the operator-only judgements", () => {
       ["memory_accounts.copy_start", { space: "s", account: "a" }],
     ] as const) {
       // Refused by the app's parameter table (`operator_only`) or by the handler's operator-only check.
-      expect(await call(method, { ...params }, app), `${method} ${JSON.stringify(params)}`).toMatchObject({ ok: false });
+      expect(await call(method, { ...params }, app), `${method} ${JSON.stringify(params)}`).toMatchObject({
+        ok: false,
+      });
     }
   });
 });

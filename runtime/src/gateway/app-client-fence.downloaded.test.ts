@@ -17,9 +17,8 @@ vi.mock("./app-project-lookup.js", () => ({
 }));
 
 const { getAppCredentialStore } = await import("../apps/app-credential.js");
-const { APP_METHOD_REFUSED_CODE, APP_REFUSED_METHODS, APP_REFUSED_PARAMS } = await import(
-  "../apps/permissions/index.js"
-);
+const { APP_METHOD_REFUSED_CODE, APP_REFUSED_METHODS, APP_REFUSED_PARAMS } =
+  await import("../apps/permissions/index.js");
 const { DEFAULT_PROJECT_ID } = await import("../projects/types.js");
 const { createGatewayBroadcaster } = await import("./server-broadcast.js");
 const { handleGatewayRequest } = await import("./server-methods.js");

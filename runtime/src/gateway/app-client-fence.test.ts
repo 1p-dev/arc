@@ -33,7 +33,11 @@ vi.mock("./app-project-lookup.js", () => ({
  */
 
 function appClient(scopes: readonly string[] = APP_CREDENTIAL_SCOPES, mintedByOwner = false) {
-  const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Arc live", mintedByOwner });
+  const record = getAppCredentialStore().mint({
+    ref: { source: "arc", name: "arc-live" },
+    title: "Arc live",
+    mintedByOwner,
+  });
   const client: GatewayClient = {
     connect: {
       minProtocol: 1,
@@ -85,7 +89,17 @@ describe("an Arc app's connection at the method gate", () => {
   it("reaches every instance-wide method, as the operator's page does: this installation's app is the operator", async () => {
     // Frank, 24 Nov 2026, 23:00-23:03: the project fence may scope a call to its project, never take authority away.
     const { client } = appClient();
-    for (const method of ["apps.list", "health", "cron.list", "agents.list", "teams.update", "sessions.list", "job.clear", "project.link", "memory_accounts.set_place"]) {
+    for (const method of [
+      "apps.list",
+      "health",
+      "cron.list",
+      "agents.list",
+      "teams.update",
+      "sessions.list",
+      "job.clear",
+      "project.link",
+      "memory_accounts.set_place",
+    ]) {
       for (const params of [{}, { sessionKey: "agent:main:main" }]) {
         expect(await call(method, client, params), method).toMatchObject({ ok: true, reached: true });
       }

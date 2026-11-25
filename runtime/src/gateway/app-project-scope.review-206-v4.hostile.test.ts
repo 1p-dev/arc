@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { appProjectScope, type AppProjectLookup } from "../apps/permissions/index.js";
 import type { AppConnectionMark } from "../apps/app-credential.js";
+import { appProjectScope, type AppProjectLookup } from "../apps/permissions/index.js";
 import { filterAppRows, type RowsLookup } from "./app-result-filters.js";
 import { projectScopeOf } from "./method-project-scope.js";
 
@@ -60,7 +60,12 @@ describe("#206 v4, P2 2 holds: the team-tree scrub", () => {
 
 describe("#206 v4, P2 1 holds: project.members.list", () => {
   it("tells an app its project's own members as the linked list, whatever the handler adds", () => {
-    const out = filterAppRows("members", { entityIds: ["flow-a"], linkedEntityIds: ["flow-a", "ws-b::secret"] }, PROJECT_A, rowsLookup);
+    const out = filterAppRows(
+      "members",
+      { entityIds: ["flow-a"], linkedEntityIds: ["flow-a", "ws-b::secret"] },
+      PROJECT_A,
+      rowsLookup,
+    );
     expect(JSON.stringify(out)).not.toContain("secret");
   });
 });

@@ -1,3 +1,4 @@
+import { appAnswerer } from "../../apps/permissions/index.js";
 import {
   askOperator,
   cancelOperatorRequest,
@@ -16,7 +17,6 @@ import {
   type OperatorRequestSource,
   type Urgency,
 } from "../../channels/operator/registry.js";
-import { appAnswerer } from "../../apps/permissions/index.js";
 import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../channels/operator/store.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
 import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";

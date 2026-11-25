@@ -30,7 +30,6 @@ import {
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { appCascadeFilter, appSenderFields } from "../../apps/permissions/index.js";
-import { appProjectLookup } from "../app-project-lookup.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { stopSubagentsForRequesterYielding } from "../../auto-reply/reply/abort.js";
@@ -81,6 +80,7 @@ import {
 import { peekAcceptPending } from "../accept-pending.js";
 import { markRunEnded, prepareGatewayRestartRecoveryForOperatorTurn } from "../active-runs.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
+import { appProjectLookup } from "../app-project-lookup.js";
 import { peekAutoContinuationPending } from "../auto-continuation.js";
 import {
   abortChatRunById,
