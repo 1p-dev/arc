@@ -7,8 +7,18 @@ import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
 import type { VaultAuthorizationContext } from "../../vault/types.js";
 
-const holder = vi.hoisted(() => ({ service: undefined as unknown }));
+const holder = vi.hoisted(() => ({ service: undefined as unknown, contexts: [] as Array<{ projectId?: string }> }));
 vi.mock("../../vault/runtime.js", () => ({ getVaultService: async () => holder.service }));
+vi.mock("../../vault/access.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../vault/access.js")>();
+  return {
+    ...actual,
+    createVaultHarnessContext: (...args: Parameters<typeof actual.createVaultHarnessContext>) => {
+      holder.contexts.push({ projectId: args[0].projectId });
+      return actual.createVaultHarnessContext(...args);
+    },
+  };
+});
 vi.mock("../../projects/store.js", () => ({
   getSessionProjectId: () => "project-a",
   getProject: () => ({ name: "Site" }),
@@ -158,6 +168,47 @@ describe("the keys a manager starts a harness with", () => {
       detailCode: "folder:parser by:main",
     });
     expect(JSON.stringify(store.listAudit(1000))).not.toContain("start-keys-secret");
+  });
+
+  // A-1125-54: a start that files the harness chat under another project is checked, and recorded, in that project, which
+  // is where the harness reads its keys at every turn (`harness-key-files.ts`), not in the starter's.
+  describe("when the start names the project the harness works in", () => {
+    const askIn = (projectId: string) =>
+      resolveHarnessStartKeys({ keys: [`vault:{${itemId}}`], harness: "claude", starterKey: STARTER, config, projectId });
+
+    it("allows a grant held in the named project, though the starter's own project holds none", async () => {
+      await grantHarness("claude", "project-b");
+      expect(await askIn("project-b")).toMatchObject({ ok: true });
+    });
+
+    it("refuses a grant held only in the starter's project, naming the project it is checked in", async () => {
+      await grantHarness("claude", "project-a");
+      const answer = await askIn("project-b");
+      expect(answer).toMatchObject({ ok: false });
+      expect((answer as { error: string }).error).toContain("in project");
+      expect(await ask([`vault:{${itemId}}`])).toMatchObject({ ok: true });
+    });
+
+    it("builds the Vault's check from the named project, and the starter's when none is named", async () => {
+      await grantHarness("claude", "project-b");
+      holder.contexts.length = 0;
+      await askIn("project-b");
+      await ask([`vault:{${itemId}}`]);
+      expect(holder.contexts).toEqual([{ projectId: "project-b" }, { projectId: "project-a" }]);
+    });
+
+    it("records the audit row of the start under the named project", async () => {
+      await grantHarness("claude", "project-b");
+      holder.contexts.length = 0;
+      await recordHarnessKeyStart({
+        keys: [{ itemId, env: "P1_KEY_FILE_NPM_PUBLISH_TOKEN", label: "npm publish token" }],
+        harness: "claude",
+        cwd: "/work/shop-api",
+        starterKey: STARTER,
+        projectId: "project-b",
+      });
+      expect(holder.contexts).toEqual([{ projectId: "project-b" }]);
+    });
   });
 
   it("asks nothing of the Vault for an empty list", async () => {

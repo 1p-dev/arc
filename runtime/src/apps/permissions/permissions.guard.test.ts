@@ -50,8 +50,10 @@ function codeOf(text: string): string {
 }
 
 // `appTurnIsOutside` reads the mark for a door that only needs that one answer (the flow runtime's run stamp).
+// `isArcAppProvenance` reads a turn's provenance for an app's door, and `viaApp` is what a turn that door started
+// carries: a new reader of either is named in the header, as every other app check is (A-1125-54).
 const APP_CHECK =
-  /\binternal\??\.app\b|\bisAppClient\(|\bappConnectionOf\(|\bappTurnIsOutside\(|\bfromApp\b|\bSenderIsApp\b/;
+  /\binternal\??\.app\b|\bisAppClient\(|\bappConnectionOf\(|\bappTurnIsOutside\(|\bfromApp\b|\bSenderIsApp\b|\bisArcAppProvenance\(|\bviaApp\b/;
 
 /** The `runtime/src`-relative paths `index.ts`'s header names. */
 function listedDoors(): Set<string> {

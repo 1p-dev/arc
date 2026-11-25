@@ -37,6 +37,7 @@ function deps(overrides: Partial<StartProjectDeps> = {}): StartProjectDeps {
     projectName: (id) => NAMES[id] ?? null,
     memberAgents: (id) => new Set(MEMBERS[id] ?? []),
     sessionProject: () => HOME,
+    sessionHasProject: () => true,
     ...overrides,
   };
 }
@@ -123,6 +124,62 @@ describe("what is refused, plainly, before anything is started", () => {
     expect(readStartProject({ ...START, starterKey: "", raw: TESTING }, deps())).toMatchObject({
       ok: false,
       status: "forbidden",
+    });
+  });
+});
+
+/**
+ * A turn an Arc app drives (A-1125-54, the Arc lead's ruling): an app reaches its own project and nothing in another
+ *, and the chat it drives is filed in that project, so a turn started by an app's message may file a
+ * new chat only where its own chat is. A chat with no project on record cannot name one.
+ */
+describe("a turn an Arc app drives", () => {
+  const FROM_APP = { ...START, viaApp: true };
+
+  it("may not name another project, though its agent is linked to it", () => {
+    const answer = readStartProject({ ...FROM_APP, raw: TESTING }, deps());
+    expect(answer).toMatchObject({ ok: false, status: "forbidden" });
+    expect(answer.ok === false && answer.error).toMatch(/app/i);
+    expect(answer.ok === false && answer.error).toMatch(/its own project/);
+  });
+
+  it("may name its own project: the same as naming none", () => {
+    expect(readStartProject({ ...FROM_APP, raw: HOME }, deps())).toEqual({ ok: true });
+    expect(readStartProject({ ...FROM_APP, raw: null }, deps())).toEqual({ ok: true });
+  });
+
+  it("fails closed: a chat with no project on record may not name one, its own default included", () => {
+    const unfiled = deps({ sessionHasProject: () => false });
+    expect(readStartProject({ ...FROM_APP, raw: HOME }, unfiled)).toMatchObject({ ok: false, status: "forbidden" });
+    expect(readStartProject({ ...FROM_APP, raw: TESTING }, unfiled)).toMatchObject({ ok: false, status: "forbidden" });
+  });
+
+  it("is refused before the starter's links are asked, so no roster is read for an app's turn", () => {
+    let read = 0;
+    readStartProject(
+      { ...FROM_APP, raw: TESTING },
+      deps({
+        memberAgents: () => {
+          read += 1;
+          return new Set(["main", "claude"]);
+        },
+      }),
+    );
+    expect(read).toBe(0);
+  });
+
+  it("leaves the operator's own turn alone: the same start, from a turn no app drove, files in the named project", () => {
+    expect(readStartProject({ ...START, viaApp: false, raw: TESTING }, deps())).toEqual({
+      ok: true,
+      projectId: TESTING,
+    });
+    expect(readStartProject({ ...START, raw: TESTING }, deps())).toEqual({ ok: true, projectId: TESTING });
+  });
+
+  it("still says a project that does not exist does not exist", () => {
+    expect(readStartProject({ ...FROM_APP, raw: "No Such Project" }, deps())).toMatchObject({
+      ok: false,
+      status: "error",
     });
   });
 });

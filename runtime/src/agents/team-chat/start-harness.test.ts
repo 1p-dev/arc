@@ -11,6 +11,7 @@ import type { SpawnAcpContext, SpawnAcpParams } from "../acp-spawn.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
 import type { HarnessChatModels } from "../harness-chat-model/chat-models.js";
 import { harnessTargetRefusal } from "../harness-permissions/index.js";
+import { holdRunTurnOrigin } from "../turn-origin.js";
 import { startHarnessTeammate, type StartHarnessDeps } from "./start-harness.js";
 
 // The stores the pin writer's check reads, stood in for: the one rule's verdict, the switch and the operator's yes.
@@ -580,6 +581,7 @@ describe("teammate start of a harness agent: project", () => {
     projectName: (id: string) => (id === TESTING ? "Harness Testing" : "Player One"),
     memberAgents: (id: string) => new Set(members[id] ?? []),
     sessionProject: () => "proj-home",
+    sessionHasProject: () => true,
   });
 
   it("files the harness chat under the project it names, and keeps the starter as its lead", async () => {
@@ -627,6 +629,64 @@ describe("teammate start of a harness agent: project", () => {
     expect(answer).toMatchObject({ status: "forbidden" });
     expect(String(answer.error)).toMatch(/not linked/);
     expect(spawned).toHaveLength(0);
+  });
+
+  it("checks and records the harness's keys in the project it is filed under, and the starter's when none is named", async () => {
+    const resolve = vi.fn(async () => ({ ok: true as const, keys: [{ itemId: "item-1", env: "P1_KEY_FILE_X", label: "x" }] }));
+    const record = vi.fn(async () => {});
+    const { deps } = setup({
+      harnessKeys: { resolve, write: async () => true, record },
+      startProject: projectDeps({ [TESTING]: ["main", "claude"] }),
+    });
+
+    await startHarnessTeammate(
+      { ...START, project: TESTING, keys: ["vault:{item-1}"] },
+      { ...TURN, agentSessionKey: "agent:main:main" },
+      deps,
+    );
+    expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ projectId: TESTING }));
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ projectId: TESTING }));
+
+    resolve.mockClear();
+    record.mockClear();
+    await startHarnessTeammate({ ...START, keys: ["vault:{item-1}"] }, TURN, deps);
+    expect(resolve.mock.calls[0]?.[0]).not.toHaveProperty("projectId");
+    expect(record.mock.calls[0]?.[0]).not.toHaveProperty("projectId");
+  });
+
+  it("starts nothing when the keys are refused in the named project", async () => {
+    const resolve = vi.fn(async () => ({ ok: false as const, error: "x is not granted to the claude harness in project Harness Testing. Nothing was started." }));
+    const { deps, spawned } = setup({
+      harnessKeys: { resolve, write: async () => true },
+      startProject: projectDeps({ [TESTING]: ["main", "claude"] }),
+    });
+
+    const answer = await startHarnessTeammate(
+      { ...START, project: TESTING, keys: ["vault:{item-1}"] },
+      { ...TURN, agentSessionKey: "agent:main:main" },
+      deps,
+    );
+
+    expect(answer).toMatchObject({ status: "error" });
+    expect(spawned).toHaveLength(0);
+  });
+
+  it("refuses a harness start an Arc app drove that names another project, and files nothing", async () => {
+    const release = holdRunTurnOrigin("run-app-h", { origin: "operator", passedOn: false, viaApp: true }, "agent:main:main");
+    try {
+      const { deps, spawned } = setup({ startProject: projectDeps({ [TESTING]: ["main", "claude"] }) });
+
+      const answer = await startHarnessTeammate(
+        { ...START, project: TESTING },
+        { agentSessionKey: "agent:main:main", runId: "run-app-h", config: {} },
+        deps,
+      );
+
+      expect(answer).toMatchObject({ status: "forbidden" });
+      expect(spawned).toHaveLength(0);
+    } finally {
+      release();
+    }
   });
 
   it("leaves the harness start rules where they were: a starter the rules refuse starts nothing in any project", async () => {

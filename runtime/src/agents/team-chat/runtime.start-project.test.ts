@@ -4,6 +4,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
+import { holdRunTurnOrigin } from "../turn-origin.js";
+import type { Team } from "../../teams/types.js";
+import { LEGAL } from "../../teams/placement/placement.test-helpers.js";
 import { createAgentChatRuntime } from "./runtime.js";
 import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "./thread-store.js";
 
@@ -78,6 +81,7 @@ function setup(starterAgent = "main") {
         projectName: (id: string) => (id === TESTING ? "Harness Testing" : "Player One"),
         memberAgents: (id: string) => new Set(MEMBERS[id] ?? []),
         sessionProject: () => HOME,
+        sessionHasProject: () => true,
       },
     },
   );
@@ -197,5 +201,187 @@ describe("what is refused starts nothing", () => {
     expect(result.details).toMatchObject({ status: "error" });
     expect(String((result.details as { error?: string }).error)).toMatch(/project/);
     expect(gateway).not.toHaveBeenCalled();
+  });
+});
+
+/** A start with everything the new cases need under the test's hand: the starter's row, teams, takeover, placement. */
+function fullSetup(params: { starterTeam?: string; runId?: string; plan?: unknown; place?: ReturnType<typeof vi.fn> } = {}) {
+  const gateway = vi.fn(async (_request: { method: string; params?: Record<string, unknown> }) => ({ ok: true }));
+  const deliver = vi.fn(async (_params: DeliverSessionInputParams) => ({
+    deliveryId: "delivery-1",
+    status: "queued" as const,
+  }));
+  const written: Array<{ sessionKey: string; team: string }> = [];
+  const place = params.place ?? vi.fn(async () => ({ ok: false as const, message: "no placement here" }));
+  const listTeams = vi.fn((projectId: string): readonly Team[] => (projectId === HOME ? [LEGAL] : []));
+  const claim = vi.fn();
+  const run = createAgentChatRuntime(
+    {
+      agentSessionKey: STARTER,
+      config: config(),
+      callGateway: gateway as never,
+      ...(params.runId ? { runId: params.runId } : {}),
+      loadSessionEntry: ((key: string) => ({
+        cfg: {},
+        storePath: "",
+        store: {},
+        entry: key === STARTER ? { sessionId: "s-main", updatedAt: 1, ...(params.starterTeam ? { team: params.starterTeam } : {}) } : undefined,
+        canonicalKey: key,
+      })) as never,
+    },
+    {
+      deliverSessionInput: deliver,
+      inheritSessionProjectId: vi.fn(() => HOME),
+      setSessionProjectId: vi.fn(),
+      resolveAgentProjectScope: () => ({ projectId: HOME, agentIds: new Set(MEMBERS[HOME]) }),
+      teams: {
+        list: listTeams,
+        writeSessionTeam: async (write: { sessionKey: string; team: string }) => {
+          written.push(write);
+          return true;
+        },
+        place,
+      } as never,
+      ...(params.plan ? { labelTakeover: { plan: vi.fn(async () => params.plan), claim } as never } : {}),
+      startProject: {
+        resolveProject: (value: string) => {
+          if (value === TESTING || value.toLowerCase() === "harness testing") {
+            return TESTING;
+          }
+          if (value === HOME) {
+            return HOME;
+          }
+          throw new Error("project_not_found");
+        },
+        projectName: (id: string) => (id === TESTING ? "Harness Testing" : "Player One"),
+        memberAgents: (id: string) => new Set(MEMBERS[id] ?? []),
+        sessionProject: () => HOME,
+        sessionHasProject: () => true,
+      },
+    },
+  );
+  return { run, gateway, deliver, written, place, listTeams, claim };
+}
+
+describe("a start in another project does not carry the starter's core team there", () => {
+  it("writes no team on a session filed in another project, though the starter is in one", async () => {
+    const { run, written } = fullSetup({ starterTeam: LEGAL.id });
+
+    const result = await run({ action: "start", agentId: "researcher", message: "Probe it", project: TESTING });
+
+    expect(result.details).toMatchObject({ status: "accepted" });
+    expect(written).toEqual([]);
+  });
+
+  it("asks the named project's teams, not the starter's", async () => {
+    const { run, listTeams } = fullSetup({ starterTeam: LEGAL.id });
+
+    await run({ action: "start", agentId: "researcher", message: "Probe it", project: TESTING });
+
+    expect(listTeams).not.toHaveBeenCalledWith(HOME);
+  });
+
+  it("is unchanged without a project: the session joins the starter's team as before", async () => {
+    const { run, written } = fullSetup({ starterTeam: LEGAL.id });
+
+    await run({ action: "start", agentId: "researcher", message: "Probe it" });
+
+    expect(written).toEqual([expect.objectContaining({ team: LEGAL.id })]);
+  });
+});
+
+describe("the project is read before anything costs", () => {
+  it("a project with no agent named is refused before the placement model is asked", async () => {
+    const { run, place, gateway } = fullSetup();
+
+    const result = await run({ action: "start", message: "Probe it", project: TESTING });
+
+    expect(result.details).toMatchObject({ status: "error" });
+    expect(String((result.details as { error?: string }).error)).toMatch(/agentId/);
+    expect(place).not.toHaveBeenCalled();
+    expect(gateway).not.toHaveBeenCalled();
+  });
+
+  it("a project refusal comes before the placement model even when a team is named", async () => {
+    const { run, place } = fullSetup();
+
+    const result = await run({ action: "start", message: "Probe it", project: "Nowhere", team: "Legal" });
+
+    expect(result.details).toMatchObject({ status: "error" });
+    expect(place).not.toHaveBeenCalled();
+  });
+});
+
+describe("a label's position is not taken over across projects", () => {
+  const planned = {
+    kind: "planned",
+    mode: "take-over",
+    label: "release-notes-writer",
+    holderKey: "agent:researcher:subagent:a2a-old",
+    agentId: "researcher",
+    movedTo: "release-notes-writer~s-old",
+    claimLabel: "release-notes-writer~new-1234abcd",
+    parentKey: STARTER,
+    position: {},
+    endedAs: "stopped",
+  } as const;
+
+  it("refuses a start in another project that would take a position over, before anything exists", async () => {
+    const { run, gateway, claim, deliver } = fullSetup({ plan: planned });
+
+    const result = await run({
+      action: "start",
+      agentId: "researcher",
+      message: "Probe it",
+      label: "release-notes-writer",
+      project: TESTING,
+    });
+
+    expect(result.details).toMatchObject({ status: "error" });
+    expect(String((result.details as { error?: string }).error)).toMatch(/project/);
+    expect(gateway).not.toHaveBeenCalledWith(expect.objectContaining({ method: "sessions.create" }));
+    expect(claim).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+  });
+});
+
+describe("a chat an Arc app drives starts chats in its own project only", () => {
+  const held: Array<() => void> = [];
+
+  afterEach(() => {
+    while (held.length > 0) {
+      held.pop()?.();
+    }
+  });
+
+  const appRun = (runId: string, viaApp: boolean) => {
+    held.push(holdRunTurnOrigin(runId, { origin: "operator", passedOn: false, ...(viaApp ? { viaApp: true } : {}) }, STARTER));
+    return fullSetup({ runId });
+  };
+
+  it("refuses an app-driven start that names another project, its agent being linked to it", async () => {
+    const { run, gateway, deliver } = appRun("run-app-1", true);
+
+    const result = await run({ action: "start", agentId: "researcher", message: "Probe it", project: TESTING });
+
+    expect(result.details).toMatchObject({ status: "forbidden" });
+    expect(gateway).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("allows an app-driven start that names the app's own project, and files it there", async () => {
+    const { run } = appRun("run-app-2", true);
+
+    const result = await run({ action: "start", agentId: "researcher", message: "Probe it", project: HOME });
+
+    expect(result.details).toMatchObject({ status: "accepted" });
+  });
+
+  it("leaves the operator's own turn alone: the same start from a turn no app drove files in the named project", async () => {
+    const { run } = appRun("run-operator-1", false);
+
+    const result = await run({ action: "start", agentId: "researcher", message: "Probe it", project: TESTING });
+
+    expect(result.details).toMatchObject({ status: "accepted" });
   });
 });
