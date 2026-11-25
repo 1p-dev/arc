@@ -25,7 +25,9 @@ import "../src/index.css";
 import PanelHost from "../src/components/panels/PanelHost";
 import type { PanelsApi } from "../src/components/panels/usePanels";
 import type { PanelTab, PanelTabView } from "../src/components/panels/types";
+import AppPage from "../src/pages/AppPage";
 import AppWindowPage from "../src/pages/AppWindowPage";
+import { SiteAssistContext } from "../src/site-assist/SiteAssistContext";
 import { AppWindowOpenListener } from "../src/components/apps/AppWindowOpenListener";
 import { appOpenPath, type AppOpenKind } from "../src/components/apps/app-open";
 import { TooltipProvider } from "../src/components/ui/tooltip";
@@ -60,6 +62,8 @@ if (params.get("place") === "window") {
   window.history.replaceState(null, "", arcAppWindowHref(APP_NAME, new URLSearchParams({ chat }).toString(), chat));
 }
 const isWindow = window.location.pathname.startsWith("/apps/window/");
+/** `?place=page`: the app as a page, the real `AppPage` at `/apps/arc/<name>`, as its menu row opens it. */
+const isPage = params.get("place") === "page";
 
 type GalleryHook = {
   /** Every place the main pane went after it first showed the chat. */
@@ -262,6 +266,13 @@ function Gallery() {
     <Routes>
       <Route path="/apps/window/arc/:name" element={<AppWindowPage />} />
     </Routes>
+  ) : isPage ? (
+    // The page registers its help with the side chat, which the gallery stands in for.
+    <SiteAssistContext.Provider value={{ register: () => () => undefined } as never}>
+      <Routes>
+        <Route path="/apps/arc/:name" element={<AppPage />} />
+      </Routes>
+    </SiteAssistContext.Provider>
   ) : (
     <Routes>
       <Route path="*" element={<PanelPlace />} />
@@ -286,7 +297,10 @@ function Gallery() {
             {isWindow ? (
               <BrowserRouter future={{ v7_relativeSplatPath: true }}>{inside}</BrowserRouter>
             ) : (
-              <MemoryRouter future={{ v7_relativeSplatPath: true }} initialEntries={[chatPathForSessionKey(ROOT_CHAT)]}>
+              <MemoryRouter
+                future={{ v7_relativeSplatPath: true }}
+                initialEntries={[isPage ? `/apps/arc/arc-live?chat=${encodeURIComponent(ROOT_CHAT)}` : chatPathForSessionKey(ROOT_CHAT)]}
+              >
                 {inside}
               </MemoryRouter>
             )}

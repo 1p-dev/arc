@@ -58,6 +58,7 @@ const SOCKET_URL = "ws://gateway.app-places.test/ws";
 const ROOT = "agent:main:main";
 const PANEL_URL = (theme) => `${base}/dev-cards/gallery-app-places.html?place=panel&theme=${theme}`;
 const WINDOW_URL = `${base}/apps/window/arc/arc-live?chat=${encodeURIComponent(ROOT)}`;
+const PAGE_URL = `${base}/dev-cards/gallery-app-places.html?place=page&theme=light`;
 // The app menu in the app's bar (`AppPlaceMenu`), and its "In its own window".
 const APP_MENU = '[data-app-menu]';
 const POP_OUT = '[data-app-place-move="window"]';
@@ -532,6 +533,58 @@ for (const theme of ["light", "dark"]) {
   await context.close();
 }
 
+
+// (e) The app menu Arc draws in the bar of every app (Frank, 25 Nov 2026, 15:00): the same in the pane, on a page and
+// in a window, with the places, full screen, and the bar that hides in full screen until the pointer nears the top.
+{
+  const { context } = await openContext("menu");
+  const page = await context.newPage();
+  await kase("menu-panel: the app menu in the pane's app bar, with the three places and the pane ticked", async () => {
+    await goto(page, PANEL_URL("light"));
+    await appFrame(page, "panel");
+    await page.click(APP_MENU);
+    const ticked = await page.locator('[data-app-place-move][data-state="checked"]').getAttribute("data-app-place-move");
+    check(ticked === "panel", `the menu ticks ${ticked}`);
+    check((await page.locator("[data-app-place-move]").count()) === 3, "the menu does not list the three places");
+    await shot(page, "menu-panel");
+    await page.keyboard.press("Escape");
+  });
+  await kase("page: Live arc as a page, with the same app bar and menu", async () => {
+    await goto(page, PAGE_URL);
+    await appFrame(page, "page");
+    check((await page.locator("[data-app-bar] [data-app-menu]").count()) === 1, "the page has no app menu in its bar");
+    await shot(page, "page-light");
+    await page.click(APP_MENU);
+    const ticked = await page.locator('[data-app-place-move][data-state="checked"]').getAttribute("data-app-place-move");
+    check(ticked === "page", `the menu ticks ${ticked}`);
+    await shot(page, "menu-page");
+    await page.keyboard.press("Escape");
+  });
+  await context.close();
+}
+{
+  const { context } = await openContext("full-screen");
+  const page = await context.newPage();
+  await kase("full screen: the app fills the screen, the bar slides away and comes back near the top", async () => {
+    await goto(page, WINDOW_URL);
+    await appFrame(page, "window");
+    await page.click(APP_MENU);
+    await page.click("[data-app-full-screen]");
+    await page.waitForFunction(() => document.fullscreenElement !== null, null, { timeout: 5000 });
+    check((await page.locator("[data-app-view][data-app-full-screen]").count()) === 1, "the app's view is not the full screen element");
+    await page.mouse.move(400, 500);
+    await sleep(400);
+    const hidden = await page.locator("[data-app-bar]").evaluate((bar) => bar.getBoundingClientRect().bottom <= 1);
+    check(hidden, "the bar did not slide away with the pointer below it");
+    await shot(page, "full-screen-bar-hidden");
+    await page.mouse.move(400, 10);
+    await sleep(400);
+    const shown = await page.locator("[data-app-bar]").evaluate((bar) => bar.getBoundingClientRect().top >= 0 && bar.getBoundingClientRect().bottom > 20);
+    check(shown, "the bar did not come back with the pointer near the top");
+    await shot(page, "full-screen-bar-shown");
+  });
+  await context.close();
+}
 
 // ---- the page context (Frank, 24 Nov 2026) -------------------------------------------------------------------------
 
