@@ -321,8 +321,12 @@ export function handleMessageEnd(ctx: EmbeddedPiSubscribeContext, evt: AgentEven
     queueMicrotask(() => notifyMidTurnSteerDrained(msg));
   }
   if (msg?.role !== "assistant") {
-    // The handler tests call this with a bare context that has no params.
-    noteCacheBreakInput(ctx.params?.sessionKey, msg);
+    // The handler tests call this with a bare context that has no params. A diagnostic never fails the reply.
+    try {
+      noteCacheBreakInput(ctx.params?.sessionKey, msg);
+    } catch {
+      // ignore
+    }
     return;
   }
   if (isTranscriptOnlyPlayerOneAssistantMessage(msg)) {
@@ -333,7 +337,11 @@ export function handleMessageEnd(ctx: EmbeddedPiSubscribeContext, evt: AgentEven
   ctx.noteLastAssistant(assistantMessage);
   const assistantUsage = (assistantMessage as { usage?: unknown }).usage;
   ctx.recordAssistantUsage(assistantUsage);
-  observeModelCallUsage({ sessionKey: ctx.params.sessionKey, message: assistantMessage });
+  try {
+    observeModelCallUsage({ sessionKey: ctx.params?.sessionKey, message: assistantMessage });
+  } catch {
+    // A diagnostic never fails the reply.
+  }
   const promptTokens = derivePromptTokens(normalizeUsage(assistantUsage as UsageLike)); // secret-scan-ok
   if (promptTokens !== undefined) {
     // A reply carrying tool calls is followed by a tool batch and another
