@@ -78,6 +78,8 @@ type GalleryHook = {
   switchProject: ((projectId: string) => void) | null;
   pathFor: (kind: AppOpenKind, ref: string) => string;
   draftOf: (sessionKey: string) => string | null;
+  /** The pane's own `panels.open`, as the runtime would add the tab: set by the side panel stand-in. */
+  openPaneTab: ((tab: { title: string; source: PanelTab["source"] }) => string) | null;
 };
 const hook: GalleryHook = {
   navigations: [],
@@ -88,6 +90,7 @@ const hook: GalleryHook = {
   switchProject: null,
   pathFor: (kind, ref) => appOpenPath({ kind, ref }),
   draftOf: (sessionKey) => readComposerDraft(sessionKey),
+  openPaneTab: null,
 };
 (window as unknown as { __appPlaces: GalleryHook }).__appPlaces = hook;
 window.addEventListener(CHAT_DRAFT_OFFERED_EVENT, (event) => hook.drafts.push((event as CustomEvent<ChatDraftOffered>).detail));
@@ -138,6 +141,12 @@ async function appAnswer(method: string, p: Record<string, unknown>): Promise<Re
       const id = hex32();
       // The runtime's instance ids are `app_<32 hex>` and the frame address names the folder.
       return res(method, { ok: true, credential: `appcred_${hex32()}`, instanceId: `app_${id}`, src: `/__files__/app_${id}/`, expiresAt: Date.now() + 15 * 60_000 }); // A random stand-in per open, not a secret: secret-scan-ok
+    }
+    // The real usePanels (useOpenAppInPanel) opens a tab through the gateway: the side panel stand-in adds it.
+    case "panels.open": {
+      if (!hook.openPaneTab) return null;
+      const tabId = hook.openPaneTab({ title: String(p.title ?? ""), source: p.source as PanelTab["source"] });
+      return res(method, { ok: true, tabId });
     }
     case "apps.session.renew":
       return res(method, { ok: true, expiresAt: Date.now() + 15 * 60_000 });
@@ -228,6 +237,17 @@ const APP_TAB: PanelTab = { id: "app-1", kind: "app", title: "Live arc", source:
 function PanelPlace() {
   const [tabs, setTabs] = useState<PanelTab[]>([APP_TAB]);
   const [activeTabId, setActive] = useState<string | null>(APP_TAB.id);
+  useEffect(() => {
+    hook.openPaneTab = ({ title, source }) => {
+      const id = `app-${Date.now()}`;
+      setTabs((current) => [...current, { id, kind: "app", title, source, openedBy: "agent", openedAt: Date.now() }]);
+      setActive(id);
+      return id;
+    };
+    return () => {
+      hook.openPaneTab = null;
+    };
+  }, []);
   const panels = useMemo<PanelsApi>(
     () => ({
       state: { tabs, activeTabId, rev: 1 },
