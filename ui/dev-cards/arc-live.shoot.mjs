@@ -283,6 +283,26 @@ for (const tab of await tabsBesideNow()) {
   await context.close();
 }
 
+// A crowded division (MANY=<n>): a press on its group opens it in place with the pointer still on the chart, on the
+// chart this branch ships (runtime/assets/apps/org-chart.js). Mai, 25 Nov 2026 14:40: on mai the press only selected it.
+if (many) {
+  const { context, page } = await open({ width: 1440, height: 900, theme: "light", calm: false, query: "tab=organization" });
+  await sleep(900);
+  const before = await page.locator("[data-org-chart-node]").count();
+  await page.locator('[data-org-chart-node^="more:"]').first().click();
+  await sleep(900);
+  const facts = await page.evaluate(() => ({
+    less: !!document.querySelector('[data-org-chart-node^="less:"]'),
+    boxes: document.querySelectorAll("[data-org-chart-node]").length,
+    detail: !!document.querySelector(".org-panel:not([hidden])"),
+  }));
+  await page.screenshot({ path: path.join(out, "arc-live-organization-opened.png"), fullPage: false });
+  const ok = facts.less && facts.boxes > before && !facts.detail;
+  console.log(JSON.stringify({ shot: "arc-live-organization-opened.png", before, ...facts, ok }));
+  if (!ok) errors.push(`opening a group: ${JSON.stringify({ before, ...facts })}`);
+  await context.close();
+}
+
 await browser.close();
 console.log(errors.length ? `ERRORS (${errors.length}):\n${errors.join("\n")}` : "no console errors");
 console.log(sideways.length ? `SIDEWAYS: ${sideways.join(", ")}` : "nothing scrolls sideways");

@@ -326,21 +326,58 @@
       showState(state);
       if (state === "plain") plainList.update(orgTree.flatten(nodes, info), !!atOnce);
       if (state !== "map") return;
-      // A group the person opened or closed is their own doing: the chart draws it at once rather than holding it while
-      // the pointer is on it (Ada 995f2f59's chart takes { now: true }; an older chart ignores the option).
-      if (chart) return atOnce ? chart.update(nodes, { now: true }) : chart.update(nodes);
+      if (chart && !atOnce) return chart.update(nodes);
+      if (chart) {
+        // A group the person opened or folded is their own doing and is drawn at once. A chart that takes { now: true }
+        // does so; one that does not (main's, before Ada 995f2f59's) holds the update while the pointer is on it, so
+        // when the box the press asked for is not drawn by the next frame, a fresh chart draws the tree, on that box.
+        chart.update(nodes, { now: true });
+        var expect = atOnce && atOnce.expect;
+        if (expect) {
+          var check = window.requestAnimationFrame || function (fn) {
+            return window.setTimeout(fn, 16);
+          };
+          check(function () {
+            if (chart && !drawnBox(expect)) remount(expect);
+          });
+        }
+        return;
+      }
       if (!visible()) return;
       measure();
+      mount(rootKey, true);
+    }
+
+    /** The chart's own box for this node id, when it has drawn one. */
+    function drawnBox(id) {
+      return Array.prototype.some.call(chartBox.querySelectorAll("[data-org-chart-node]"), function (box) {
+        return box.getAttribute("data-org-chart-node") === id;
+      });
+    }
+
+    /** A fresh chart over the current tree, brought to `focusId`; it draws at once, whatever the pointer is doing. */
+    function remount(focusId) {
+      try {
+        chart.destroy();
+      } catch (error) {
+        // Already gone: a new one is made below either way.
+      }
+      chart = null;
+      chartBox.textContent = "";
+      mount(focusId, false);
+    }
+
+    function mount(focusId, fit) {
       try {
         chart = chartApi().orgChart(chartBox, {
           nodes: nodes,
           title: "Organization",
-          focusId: rootKey,
+          focusId: focusId,
           onOpenNode: function (node) {
             pressBox(node.id);
           },
           zoom: true,
-          fit: true,
+          fit: fit,
         });
       } catch (error) {
         chart = null;
@@ -368,7 +405,8 @@
       else expanded.delete(group);
       var inList = plainRows.contains(document.activeElement);
       take(orgTree.picture(lastRead, now, expanded));
-      drawMap(true);
+      // The box that shows the change: Show fewer at the end of an opened group, the count again on a folded one.
+      drawMap({ expect: (open ? orgTree.LESS : orgTree.MORE) + group });
       search();
       var toggle = inList && plainRows.querySelector(orgTree.selectorOf((open ? orgTree.LESS : orgTree.MORE) + group) + " .n");
       if (toggle) toggle.focus({ preventScroll: true });
