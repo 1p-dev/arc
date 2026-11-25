@@ -40,6 +40,9 @@ const { recordSessionLastTurn, resetSessionLastTurnsForTests } =
   await import("./pi-embedded-runner/run/session-last-turn.js");
 const { turnProvenanceStamp } = await import("../sessions/message-origin.js");
 const { ownScheduledJobsOfRun } = await import("../sessions/input-provenance.js");
+const { parentLineageOf } = await import("../cron/scheduled-lineage.js");
+const { holdRunTurnOrigin, reportTurnFor, resetRunTurnOriginsForTest } = await import("./turn-origin.js");
+const { narrowStatedOrigin } = await import("../sessions/message-origin.js");
 
 const OPS_LEAD = "agent:ops-manager:subagent:a2a-lead";
 const ARC_LEAD = "agent:arc-manager:subagent:a2a-lead";
@@ -61,6 +64,7 @@ function message(from: string, stamp: ReturnType<typeof turnProvenanceStamp>) {
 
 afterEach(() => {
   resetSessionLastTurnsForTests();
+  resetRunTurnOriginsForTest();
 });
 
 describe("a scheduled job's mark goes one hop", () => {
@@ -130,3 +134,34 @@ function readOpsCallback() {
     },
   });
 }
+
+// The review of #282 (5d06abdb): three more places a turn's jobs travel on.
+describe("what a woken turn makes or reports carries none of the jobs it only received", () => {
+  const woken = () => readTurnOrigin({ sessionKey: ARC_LEAD, ...message(OPS_LEAD, turnProvenanceStamp(readOpsCallback())) });
+
+  // P2: a timer the woken turn sets would carry the received job at every callback, one hop later.
+  it("gives a timer or job it sets no received job as a parent, and keeps its own", () => {
+    expect(woken().scheduledJobs).toEqual([OPS_TIMER]);
+    expect(parentLineageOf(woken())).toEqual({});
+    expect(parentLineageOf({ scheduledJobs: ["own-job"], scheduledJobMakers: { "own-job": { writtenBy: "operator" } } })).toEqual(
+      { parentJobs: ["own-job"], parentJobMakers: { "own-job": { writtenBy: "operator" } } },
+    );
+  });
+
+  // P3: a report on the woken turn's work goes to its parent.
+  it("reports none of them to the session's parent", () => {
+    const release = holdRunTurnOrigin("run-woken", woken(), ARC_LEAD);
+    try {
+      expect(reportTurnFor({ runId: "run-woken", sessionKey: ARC_LEAD }).scheduledJobs).toBeUndefined();
+    } finally {
+      release();
+    }
+  });
+
+  // P3: a caller's stated origin narrowed by the held one keeps the received mark, so its stamp still drops them.
+  it("keeps them received when a stated origin is narrowed by the held one", () => {
+    const narrowed = narrowStatedOrigin({ origin: "operator", passedOn: false }, woken());
+    expect(narrowed.scheduledJobs).toEqual([OPS_TIMER]);
+    expect(turnProvenanceStamp(narrowed).scheduledJobs).toBeUndefined();
+  });
+});

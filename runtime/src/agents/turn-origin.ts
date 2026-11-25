@@ -37,6 +37,7 @@ import {
   type ScheduledJobsCarrier,
   type ScheduledJobsStamp,
   scheduledJobOfEventContext,
+  scheduledJobsStamp,
   timerCallbackScheduledJobs,
 } from "../sessions/turn-scheduled-jobs.js";
 import { readSessionPredatesTurnStarts, readSessionTurnStartIsLatest } from "../sessions/turn-start-transcript.js";
@@ -560,7 +561,8 @@ export function reportTurnFor(params: { runId?: string; sessionKey?: string }): 
       ...(run?.sessionRefused ? { sessionRefused: true as const } : {}),
       origin,
       passedOn: true,
-      ...mergeScheduledJobsCarriers(run, session),
+      // The run's own jobs only: never those it received in a message (A-1125-28, the review of #282).
+      ...mergeScheduledJobsCarriers(scheduledJobsStamp(run), session),
     }),
     passedOn: true,
     ...(stamp.kind === "outside" && stamp.unreadable ? { unreadable: true as const } : {}),
