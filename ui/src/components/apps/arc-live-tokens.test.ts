@@ -57,6 +57,9 @@ describe("the live arc app's tokens", () => {
     const page = read("../runtime/assets/apps/arc-live/index.html");
     const sheets = [...page.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((match) => match[1]);
     expect(sheets[0]).toBe("tokens.css");
-    for (const sheet of sheets) expect([sheet, existsSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live", sheet))]).toEqual([sheet, true]);
+    // A sheet under `__ui/` is one Arc ships to every app (`runtime/src/apps/app-ui-assets.ts`), from `runtime/assets/apps/`.
+    const where = (sheet: string) =>
+      sheet.startsWith("__ui/") ? path.join(process.cwd(), "../runtime/assets/apps", sheet.slice("__ui/".length)) : path.join(process.cwd(), "../runtime/assets/apps/arc-live", sheet);
+    for (const sheet of sheets) expect([sheet, existsSync(where(sheet))]).toEqual([sheet, true]);
   });
 });
