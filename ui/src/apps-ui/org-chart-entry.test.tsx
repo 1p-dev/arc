@@ -9,7 +9,7 @@ import "./org-chart-entry";
  * real pan is driven in a browser (`ui/dev-cards/org-chart-app.shoot.mjs`); jsdom has no layout, so this pins the contract.
  */
 
-type Handle = { update: (nodes: unknown[]) => void; focus: (id: string) => boolean; destroy: () => void };
+type Handle = { update: (nodes: unknown[]) => void; focus: (id: string) => boolean; fit: () => boolean; destroy: () => void };
 const PlayerOneUI = (window as unknown as { PlayerOneUI: { orgChart: (el: HTMLElement, options: unknown) => Handle } }).PlayerOneUI;
 
 const NODES = [
@@ -67,5 +67,29 @@ describe("the handle PlayerOneUI.orgChart returns", () => {
       gone = chart.focus("birch");
     });
     expect(gone).toBe(false);
+  });
+});
+
+describe("the chart's fit", () => {
+  it("is asked for on open with `fit: true`, and again by chart.fit(), which says whether there was a chart to fit", () => {
+    const { chart } = mount({ fit: true });
+    let first = false;
+    act(() => {
+      first = chart.fit();
+    });
+    expect(first).toBe(true);
+  });
+
+  it("moves nothing for a chart with no nodes, one that does not zoom, or one that is gone", () => {
+    const empty = mount({ nodes: [] });
+    const still = mount({ zoom: false });
+    const gone = mount();
+    act(() => gone.chart.destroy());
+    mounted.splice(mounted.indexOf(gone.chart), 1);
+    const answers: boolean[] = [];
+    act(() => {
+      answers.push(empty.chart.fit(), still.chart.fit(), gone.chart.fit());
+    });
+    expect(answers).toEqual([false, false, false]);
   });
 });

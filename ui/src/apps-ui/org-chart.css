@@ -46,3 +46,10 @@
   display: block;
   max-width: 100%;
 }
+/* The web UI's keyboard ring (`index.css`, `:focus-visible`) for the chart's own controls inside an app, which has no such
+   base rule: a node, the zoom buttons and Full page show where the keyboard is, in the app's own `--focus-ring`. */
+.pou :focus-visible,
+[data-player-one-modal-layer] :focus-visible {
+  outline: 2px solid hsl(var(--focus-ring));
+  outline-offset: 1px;
+}

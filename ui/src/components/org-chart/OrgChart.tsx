@@ -32,6 +32,8 @@ export type OrgChartProps = {
    * `focusKey`) is the only pan; nothing else moves the view.
    */
   focusNonce?: number;
+  /** Fit the whole chart in the box (the corner's fit) when it mounts with a value and each time it changes; undefined never. */
+  fitNonce?: number;
   /** A press on a node. Without it the chart is read only, and a press shows the node's popup. */
   onOpenNode?: (node: OrgChartNode) => void;
   /** What the page's assistant is told the full page is. */
@@ -68,7 +70,7 @@ export type OrgChartProps = {
  * - **On a phone** the panel draws the tree as indented lines, with the tree on the full page.
  * - A node's popup says its whole name after a 200 ms rest, one at a time.
  */
-export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurface = "Org chart", zoom = true, wheelZoom = "always", focusNonce, className }: OrgChartProps) {
+export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurface = "Org chart", zoom = true, wheelZoom = "always", focusNonce, fitNonce, className }: OrgChartProps) {
   const isMobile = useIsMobile();
   const linesRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -117,6 +119,7 @@ export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurfa
             nativeTouch
             zoom={zoom}
             zoomWheel={wheelZoom}
+            fitKey={fitNonce}
           >
             <OrgChartTree nodes={nodes} title={title} onOpen={onOpenNode} />
           </PanViewport>

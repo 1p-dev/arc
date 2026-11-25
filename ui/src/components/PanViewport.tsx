@@ -64,6 +64,12 @@ export type PanViewportProps = {
    * page needs. The corner controls and a mouse drag still work.
    */
   zoomWheel?: ZoomWheel;
+  /**
+   * With `zoom`: fits the whole picture in the view, as the corner's fit button does, each time this changes, and when it
+   * mounts with one (`undefined` never fits). A caller that wants a fit on open, or after the content is replaced,
+   * passes a number it raises; nothing else fits for it, so a live update never resets a view the person has set.
+   */
+  fitKey?: unknown;
 } & { [data: `data-${string}`]: string | undefined };
 
 /**
@@ -125,6 +131,7 @@ export function PanViewport({
   zoom = false,
   zoomControls = true,
   zoomWheel = "always",
+  fitKey,
   ...data
 }: PanViewportProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -143,6 +150,14 @@ export function PanViewport({
     if (!viewport || focusKey === null) return;
     centreOn(viewport, focusRef.current?.(viewport) ?? null);
   }, [focusKey]);
+
+  // After the centring above, so a fit asked with a new focus wins: the whole picture is in view then.
+  const fittedKey = useRef<unknown>(UNCENTRED);
+  useLayoutEffect(() => {
+    if (!zoom || fitKey === undefined || fittedKey.current === fitKey) return;
+    fittedKey.current = fitKey;
+    panZoom.fit();
+  }, [zoom, fitKey, panZoom.fit]);
 
   const grabRef = useRef<Grab | null>(null);
   const [grabbing, setGrabbing] = useState(false);

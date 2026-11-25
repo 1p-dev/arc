@@ -6,7 +6,7 @@
  * canvas's. jsdom has no layout, so the boxes are stubbed here; the real thing, with a pinch, a drag and Full page, is
  * driven in a browser: `ui/e2e/org-chart-zoom.spec.ts`.
  */
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PanViewport } from "@/components/PanViewport";
@@ -21,9 +21,9 @@ function stubBoxes({ view = [1000, 500], picture = [2000, 400] }: { view?: [numb
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(picture[1]);
 }
 
-function board(zoom: boolean, extra: { scrollLeft?: number; scrollTop?: number; nativeTouch?: boolean; zoomWheel?: "always" | "modifier" } = {}) {
+function board(zoom: boolean, extra: { scrollLeft?: number; scrollTop?: number; nativeTouch?: boolean; zoomWheel?: "always" | "modifier"; fitKey?: unknown } = {}) {
   const view = render(
-    <PanViewport data-testid="board" zoom={zoom} nativeTouch={extra.nativeTouch} zoomWheel={extra.zoomWheel}>
+    <PanViewport data-testid="board" zoom={zoom} nativeTouch={extra.nativeTouch} zoomWheel={extra.zoomWheel} fitKey={extra.fitKey}>
       <div>the picture</div>
     </PanViewport>,
   );
@@ -193,5 +193,39 @@ describe("a PanViewport with zoom reads its own scroll back", () => {
     stubBoxes();
     const { el } = board(false);
     expect(el.style.scrollBehavior).toBe("");
+  });
+});
+
+describe("a PanViewport asked to fit", () => {
+  const picture = (fitKey: unknown) => (
+    <PanViewport data-testid="board" zoom fitKey={fitKey}>
+      <div>the picture</div>
+    </PanViewport>
+  );
+
+  it("fits the whole picture when it mounts with a key, as the fit button does, and not before one is given", () => {
+    stubBoxes({ view: [1000, 500], picture: [2000, 400] });
+    expect(level(board(true).el)).toBe("1.00");
+    cleanup();
+    expect(level(board(true, { fitKey: 1 }).el)).toBe("0.48");
+  });
+
+  it("fits again each time the key changes, and a render with the same key leaves the person's own zoom alone", () => {
+    stubBoxes({ view: [1000, 500], picture: [2000, 400] });
+    const view = render(picture(1));
+    const el = view.getByTestId("board");
+    expect(level(el)).toBe("0.48");
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(level(el)).toBe("0.63");
+    view.rerender(picture(1));
+    expect(level(el), "a live update re-renders with the key it had").toBe("0.63");
+    view.rerender(picture(2));
+    expect(level(el), "a new key fits again").toBe("0.48");
+  });
+
+  it("fits nothing in a box that does not zoom", () => {
+    stubBoxes();
+    const { el } = board(false, { fitKey: 1 });
+    expect(level(el)).toBeNull();
   });
 });
