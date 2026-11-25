@@ -28,8 +28,8 @@ import {
 } from "../../config/config.js";
 import { clearConfigSnapshotCache } from "../../config/io.js";
 import { REDACTED_SENTINEL } from "../../config/redact-snapshot.js";
-import { configHandlers } from "./config.js";
 import { describeConfigWrite } from "./config-write-changes.js";
+import { configHandlers } from "./config.js";
 
 const SECRET_BEFORE = "old-gateway-token-value-0000";
 const SECRET_AFTER = "new-gateway-token-value-1111";

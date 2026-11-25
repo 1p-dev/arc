@@ -48,7 +48,15 @@ describe("a config write's tool result", () => {
     changeCount: 1,
     truncated: false,
     hash: "hash-2",
-    restart: { ok: true, pid: 1, signal: "SIGUSR1", delayMs: 2000, mode: "emit", coalesced: false, cooldownMsApplied: 0 },
+    restart: {
+      ok: true,
+      pid: 1,
+      signal: "SIGUSR1",
+      delayMs: 2000,
+      mode: "emit",
+      coalesced: false,
+      cooldownMsApplied: 0,
+    },
     sentinel: { path: "/state/restart.json", payload: { note: "n" } },
   };
 
@@ -58,7 +66,7 @@ describe("a config write's tool result", () => {
       callGatewayTool.mockImplementation(async (method: string) =>
         method === "config.get" ? { hash: "hash-1" } : answer,
       );
-      const result = await tool.execute("call", { action, raw: "{ logging: { level: \"debug\" } }" });
+      const result = await tool.execute("call", { action, raw: '{ logging: { level: "debug" } }' });
       expect(result.details, action).toEqual({
         ok: true,
         result: {
