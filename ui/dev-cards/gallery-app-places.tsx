@@ -8,7 +8,7 @@
  * drives it. Nothing here ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at
  * `/dev-cards/gallery-app-places.html`.
  *
- * Query parameters: `place=panel|window` (default panel), `theme=light|dark`, `chat=<sessionKey>` (the window's
+ * Query parameters: `place=panel|window` (default panel), `theme=light|dark|system` (system, as App.tsx allows), `chat=<sessionKey>` (the window's
  * chat, default the arc's root). The shooter opens the window at its real address, which it serves this page for.
  *
  * `window.__appPlaces` is for the shooter: where the main pane went (each allowed open), the drafts handed to a chat,
@@ -55,7 +55,7 @@ const PANEL_WIDTH = 560;
 
 const params = new URLSearchParams(window.location.search);
 const themeParam = params.get("theme");
-if (themeParam === "light" || themeParam === "dark") window.localStorage.setItem(THEME_KEY, themeParam);
+if (themeParam === "light" || themeParam === "dark" || themeParam === "system") window.localStorage.setItem(THEME_KEY, themeParam);
 // `?place=window` straight from the gallery's own address: the window's route, as a pop-out opens it.
 if (params.get("place") === "window") {
   const chat = params.get("chat") || ROOT_CHAT;
@@ -293,7 +293,7 @@ function Gallery() {
     </>
   );
   return (
-    <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey={THEME_KEY}>
+    <ThemeProvider attribute="class" defaultTheme="light" storageKey={THEME_KEY}>
       <GatewayContext.Provider value={gateway}>
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
