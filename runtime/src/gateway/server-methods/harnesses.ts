@@ -6,7 +6,9 @@ import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { listLiveSeatKeys } from "../../seat-keys/store.js";
 import { isChatGenerationTrashed } from "../../trash/store.js";
+import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { defaultHarnessPoolEditDeps, editHarnessPool, type HarnessPoolEdit } from "../harness-pool/edits.js";
+import { writeHarnessSetting } from "../harness-pool/reporting-store.js";
 import { defaultHarnessPoolViewDeps, readHarnessPoolView } from "../harness-pool/view.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
@@ -21,6 +23,10 @@ import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
  * account (at a place in the list, or the end), take one out, set the order. Anyone with the method may make them,
  * except that an account that can bill goes in only with the operator's yes: their own add from the page, which is
  * recorded as their yes, or their Allow on the `harness-pool` card an agent raises (applied in the gateway, not here).
+ *
+ * And its two settings (`harness-pool/reporting.ts`): whether its sessions report to its maker, and load its maker's
+ * connectors (`harnesses.settings.set`: on, off, or back to the default, off). The page sets them
+ * for the operator; the `harness_pools` tool only on the operator's own message in the turn, checked in the tool.
  */
 
 function isTrashed(sessionKey: string, sessionId: string): boolean {
@@ -114,7 +120,44 @@ const editHandler =
     }
   };
 
+const SETTINGS = ["reporting", "connectors"] as const;
+const SETTING_VALUES = ["on", "off", "default"] as const;
+
+const setSetting: GatewayRequestHandler = async ({ params, respond, client }) => {
+  const harness = harnessOf(params);
+  const definition = harness ? harnessDefinitionOf(harness) : undefined;
+  const setting = SETTINGS.find((one) => one === params.setting);
+  const value = SETTING_VALUES.find((one) => one === params.value);
+  const problem = !harness
+    ? "harnesses.settings.set needs a harness name, such as claude or codex"
+    : !definition
+      ? `harnesses.settings.set: Arc defines no harness ${harness}`
+      : !setting
+        ? "harnesses.settings.set needs setting: reporting or connectors"
+        : !value
+          ? "harnesses.settings.set needs value: on, off, or default"
+          : setting === "reporting" && !("off" in definition.reporting)
+            ? `${definition.displayName} sends no reports of its own: there is nothing to turn off`
+            : setting === "connectors" && !definition.connectors
+              ? `${definition.displayName} loads no connectors of its own: there is nothing to turn off`
+              : undefined;
+  if (problem || !harness || !setting || !value) {
+    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, problem ?? "harnesses.settings.set: bad params"));
+    return;
+  }
+  try {
+    writeHarnessSetting(harness, setting, value);
+    log.info(
+      `evt=harness-setting-set harness=${harness} setting=${setting} value=${value} by=${isOperatorCaller(client) ? "operator" : "agent"}`,
+    );
+    respond(true, { ok: true, harness, setting, value }, undefined);
+  } catch (err) {
+    respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+  }
+};
+
 export const harnessesHandlers: GatewayRequestHandlers = {
+  "harnesses.settings.set": setSetting,
   "harnesses.pool.add": editHandler("harnesses.pool.add"),
   "harnesses.pool.remove": editHandler("harnesses.pool.remove"),
   "harnesses.pool.order": editHandler("harnesses.pool.order"),

@@ -226,6 +226,7 @@ const ADVERTISED = [
   "harnesses.pool.get",
   "harnesses.pool.order",
   "harnesses.pool.remove",
+  "harnesses.settings.set",
   "health",
   "health.ready",
   "inbox.read",

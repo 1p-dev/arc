@@ -11,6 +11,8 @@ import type { GatewayClient } from "./types.js";
 
 const NOW = 1_800_000_000_000;
 const world = vi.hoisted(() => ({ records: new Map<string, unknown>() }));
+const settings = vi.hoisted(() => ({ write: vi.fn() }));
+vi.mock("../harness-pool/reporting-store.js", () => ({ writeHarnessSetting: settings.write }));
 
 vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
@@ -117,5 +119,32 @@ describe("harnesses.pool edits: who may put an account that bills in a harness's
     expect((await send("harnesses.pool.add", operatorUi, { harness: "Claude Code", profileId: "x" }))[0]).toBe(false);
     expect((await send("harnesses.pool.remove", operatorUi, { harness: "claude" }))[0]).toBe(false);
     expect((await send("harnesses.pool.order", operatorUi, { harness: "claude", order: "x" }))[0]).toBe(false);
+  });
+
+  it("keeps the harness's reporting settings through an edit of its accounts", async () => {
+    world.records.set("claude", { accounts: [], reporting: "off", connectors: "on" });
+    await send("harnesses.pool.add", operatorUi, { harness: "claude", profileId: "anthropic:work" });
+    expect(world.records.get("claude")).toMatchObject({ reporting: "off", connectors: "on" });
+  });
+});
+
+describe("harnesses.settings.set", () => {
+  beforeEach(() => settings.write.mockClear());
+
+  it("sets reporting and Claude Code's connectors, or puts one back on its default", async () => {
+    expect((await send("harnesses.settings.set", operatorUi, { harness: "claude", setting: "reporting", value: "off" }))[0]).toBe(true);
+    expect(settings.write).toHaveBeenLastCalledWith("claude", "reporting", "off");
+    expect((await send("harnesses.settings.set", operatorUi, { harness: "claude", setting: "connectors", value: "default" }))[0]).toBe(true);
+    expect(settings.write).toHaveBeenLastCalledWith("claude", "connectors", "default");
+  });
+
+  it("refuses a setting a harness does not have, an unknown value, and a harness Arc does not define", async () => {
+    const refused = async (params: Record<string, unknown>) =>
+      (await send("harnesses.settings.set", operatorUi, params))[0];
+    expect(await refused({ harness: "opencode", setting: "reporting", value: "off" })).toBe(false);
+    expect(await refused({ harness: "codex", setting: "connectors", value: "off" })).toBe(false);
+    expect(await refused({ harness: "claude", setting: "reporting", value: "maybe" })).toBe(false);
+    expect(await refused({ harness: "cursor", setting: "reporting", value: "off" })).toBe(false);
+    expect(settings.write).not.toHaveBeenCalled();
   });
 });
