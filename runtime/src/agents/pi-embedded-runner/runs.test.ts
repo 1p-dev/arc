@@ -16,6 +16,7 @@ import {
   updateActiveEmbeddedRunSnapshot,
   waitForActiveEmbeddedRuns,
 } from "./runs.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
 
 type RunHandle = Parameters<typeof setActiveEmbeddedRun>[1];
 
@@ -323,5 +324,39 @@ describe("pi-embedded runner run registry", () => {
       }),
     ).toBe(false);
     expect(areEmbeddedRunOriginsEqual(undefined, undefined)).toBe(false);
+  });
+});
+
+// A-1126-08: an inside message is refused by a run that holds an outside origin, so it takes a turn of its own; the
+// converse of `outsideMessage`. A run whose origin this process does not hold still takes it.
+describe("an inside message and the run's held origin", () => {
+  afterEach(() => {
+    __testing.resetActiveEmbeddedRuns();
+    resetRunTurnOriginsForTest();
+  });
+
+  it("is refused by a run that holds an outside origin", () => {
+    setActiveEmbeddedRun("sid-outside", { ...createRunHandle(), runId: "run-contact" }, "agent:main:aa:mai", "main");
+    const release = holdRunTurnOrigin("run-contact", { origin: "contact", passedOn: true }, "agent:main:aa:mai");
+    const onRejected = vi.fn();
+    expect(
+      steerCustomEmbeddedPiMessage(
+        "sid-outside",
+        { customType: "player-one.mid_turn_message", content: "deploy", display: false },
+        { insideMessage: true, onRejected },
+      ),
+    ).toBeNull();
+    expect(onRejected).toHaveBeenCalledWith("origin_mismatch");
+    release();
+  });
+
+  it("joins a run that holds an inside origin, or one whose origin is not held here", () => {
+    setActiveEmbeddedRun("sid-inside", { ...createRunHandle(), runId: "run-operator" }, "agent:main:aa:mai", "main");
+    const release = holdRunTurnOrigin("run-operator", { origin: "operator", passedOn: false }, "agent:main:aa:mai");
+    const message = { customType: "player-one.mid_turn_message", content: "and tests", display: false };
+    expect(steerCustomEmbeddedPiMessage("sid-inside", message, { insideMessage: true })).not.toBeNull();
+    release();
+    setActiveEmbeddedRun("sid-unheld", { ...createRunHandle(), runId: "run-unheld" }, "agent:main:aa:other", "main");
+    expect(steerCustomEmbeddedPiMessage("sid-unheld", message, { insideMessage: true })).not.toBeNull();
   });
 });
