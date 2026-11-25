@@ -3,14 +3,14 @@ import os from "node:os";
 import path from "node:path";
 import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HaltedInput } from "../../agents/halted-inputs.js";
+import { setResumedInputDelivery } from "../../agents/session-input/resumed-inputs.js";
+import type { DeliverSessionInputParams } from "../../agents/session-input/types.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import { getSessionEntry, mutateSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { ADMIN_SCOPE, WRITE_SCOPE } from "../method-scopes.js";
-import type { HaltedInput } from "../../agents/halted-inputs.js";
-import { setResumedInputDelivery } from "../../agents/session-input/resumed-inputs.js";
-import type { DeliverSessionInputParams } from "../../agents/session-input/types.js";
 import { liftSessionHalt } from "../session-lifecycle-state.js";
 import type { GatewayRequestContext } from "./types.js";
 
