@@ -67,6 +67,25 @@ describe("reading the pop-up's snapshot", () => {
     expect(read?.recent.map((r) => r.title)).toEqual(["Lunch plan"]);
   });
 
+  it("outside an arc no internal id is shown: a recent chat is named by nameOf, and its line is never the agent's id", async () => {
+    const lone = SESSIONS.map((s) => ({ ...s, divisionId: null, divisionName: null }));
+    const rows = [
+      { sessionKey: "agent:coder:chat:a", agentId: "coder", title: "Lunch plan", updatedAt: "2026-11-23T20:00:00Z" },
+      { sessionKey: "agent:coder:chat:b", agentId: "coder", title: null, firstText: "Collect the open review threads. Then tell me.", updatedAt: "2026-11-23T19:00:00Z" },
+      { sessionKey: "agent:record-keeper:chat:c", agentId: "record-keeper", title: "agent:record-keeper:chat:c", firstText: null, updatedAt: "2026-11-23T18:00:00Z" },
+    ];
+    const request = requests({
+      "arc.tree": ok({ ok: true, rootKey: MAI, sessions: lone, divisions: [], truncated: false }),
+      "arc.waiting": ok({ ok: true, items: [] }),
+      "arc.needs": ok({ ok: true, items: [] }),
+      "session_index.list": ok({ sessions: rows, total: 3 }),
+    });
+    const read = await readSnapshot(request, MAI, NOW);
+    expect(read?.recent.map((r) => r.title)).toEqual(["Lunch plan", "Collect the open review threads.", "record-keeper chat"]);
+    expect(read?.recent.map((r) => r.sub)).toEqual(["", "", ""]);
+    expect(read?.recent.map((r) => r.agentId)).toEqual(["coder", "coder", "record-keeper"]);
+  });
+
   it("falls back to the team tree when arc.tree is refused, and to nothing when both are", async () => {
     const rows = [{ key: MAI, depth: 0, agentId: "main", displayName: "Mai", status: "running" }];
     const fallback = await readSnapshot(requests({ "session_team.tree": ok({ tree: { rootKey: MAI, rows, truncated: false } }), "arc.needs": NEEDS }), MAI, NOW);
