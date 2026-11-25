@@ -246,8 +246,8 @@ describe("an ACP harness turn in its transcript", () => {
       toolCallId: "long1",
       input: JSON.stringify({ command, description: "a long one" }),
     });
-    const call = (written[0]?.content as Array<{ arguments: { input: string } }>)[0];
-    const input = call?.arguments.input ?? "";
+    const content = (written[0]?.content ?? []) as Array<{ arguments: { input: string } }>;
+    const input = content[0]?.arguments.input ?? "";
     expect(input.length).toBeLessThanOrEqual(4_000);
     const parsed = JSON.parse(input) as { command: string; description: string };
     expect(parsed.description).toBe("a long one");
