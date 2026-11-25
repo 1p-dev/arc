@@ -211,11 +211,6 @@ function key(target: Element, name: string) {
   target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
 }
 
-function clock(ms: number) {
-  const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
@@ -249,15 +244,18 @@ describe("the live arc's Activity tab", () => {
     expect(titles()).toEqual(["Asks which logo to use", "Copied the press kit into the shared folder and checked…", "Drawing the logo.", "Run started", "Waiting on the brand brief"]);
     for (const title of titles()) expect(Array.from(title ?? "").length).toBeLessThanOrEqual(60);
     expect(rows().map(meta)).toEqual([
-      `designer · Brand · ${clock(NOW - 2 * MIN)}`,
-      `Helper · ${clock(NOW - 5 * MIN)}`,
-      `designer · Brand · ${clock(NOW - 9 * MIN)}`,
-      `Lead chat · ${clock(NOW - 12 * MIN)}`,
-      `Lead chat · ${clock(NOW - 20 * MIN)}`,
+      "designer · Brand · 2 min ago",
+      "Helper · 5 min ago",
+      "designer · Brand · 9 min ago",
+      "Lead chat · 12 min ago",
+      "Lead chat · 20 min ago",
     ]);
     // A chat in no division has no division word on its row, and no dot for one (Arc lead, 25 Nov 2026).
     const helper = rows()[1];
     expect([(helper.querySelector(".act-dv") as HTMLElement).hidden, (helper.querySelector(".act-dvs") as HTMLElement).hidden]).toEqual([true, true]);
+    // The time is a moment as a person says it, with the exact moment on hover (Frank, 25 Nov 2026: human time).
+    const at = rows()[0].querySelector(".act-at") as HTMLElement;
+    expect([at.tagName, at.getAttribute("datetime"), at.getAttribute("title")]).toEqual(["TIME", new Date(NOW - 2 * MIN).toISOString(), "Wed 25 Nov 2026, 11:58:00"]);
     expect(rows().map((row) => row.querySelector(".act-w")?.textContent)).toEqual(["waiting", "finished", "working", "working", "blocked"]);
     expect(rows().map((row) => row.querySelector(".act-s .dot")?.className)).toEqual(["dot warn", "dot done", "dot running", "dot running", "dot bad"]);
     // The agent's own picture, from the gateway, over the name's initials, which show only if it cannot load.
@@ -278,7 +276,7 @@ describe("the live arc's Activity tab", () => {
       entry(1, 4, "agent:ops:other", "active", "Still here.", { who: "ops-manager-5e0f9a3c" }),
     ];
     await shown(fakeSdk(named));
-    expect(rows().map(meta)).toEqual([`Ops lead · ${clock(NOW - MIN)}`, `ops chat · Ops · ${clock(NOW - 2 * MIN)}`, `Ops lead · ${clock(NOW - 3 * MIN)}`, `Unnamed chat · ${clock(NOW - 4 * MIN)}`]);
+    expect(rows().map(meta)).toEqual(["Ops lead · 1 min ago", "ops chat · Ops · 2 min ago", "Ops lead · 3 min ago", "Unnamed chat · 4 min ago"]);
     expect(rows().map(faceOf)).toEqual(["/__avatars__/ops", "/__avatars__/ops", "/__avatars__/ops", "/__avatars__/ops"]);
     expect(options("Division")).toEqual(["All divisions", "Lead chat", "Brand", "Ops"]);
     expect(options("Person")).toEqual(["Everyone", "Lead chat", "designer", "Helper", "Ops lead", "ops chat"]);
@@ -329,7 +327,9 @@ describe("the live arc's Activity tab", () => {
     // The titles are the way in: no button reads Open, and none carries it as a tip.
     const names = [...document.querySelectorAll<HTMLButtonElement>(".act button")].map((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim());
     expect(names.filter((name) => /^open\b/i.test(name))).toEqual([]);
-    expect(document.querySelectorAll(".act [title]")).toHaveLength(0);
+    // No tooltip says Open; a time's own title is the exact moment it stands for (human time).
+    expect(document.querySelectorAll(".act [title]:not(time)")).toHaveLength(0);
+    for (const time of document.querySelectorAll(".act time[title]")) expect(time.getAttribute("title")).toMatch(/^\w{3} \d{1,2} \w{3} \d{4}, \d{2}:\d{2}:\d{2}$/);
     // An entry with no task has no task history; one its task has moved past says where the task is now.
     expect(buttonIn(second, "Task history")).toBeUndefined();
     expect(buttonIn(third, "Task history")).toBeDefined();
@@ -484,7 +484,7 @@ describe("the live arc's Activity tab", () => {
     expect(lastRead(sdk)).toEqual({ sessionKey: ROOT, scope: "tree", taskId: "logo", history: true, runtime: true, limit: 100 });
     const lines = [...row.querySelectorAll(".act-hist .act-hi")];
     expect(lines.map((li) => li.querySelector(".act-ht")?.textContent)).toEqual(["Asks which logo to use", "Drawing the logo."]);
-    expect(lines.map((li) => li.querySelector(".act-hm")?.textContent)).toEqual([`designer · waiting · ${clock(NOW - 2 * MIN)}`, `designer · working · ${clock(NOW - 9 * MIN)}`]);
+    expect(lines.map((li) => li.querySelector(".act-hm")?.textContent)).toEqual(["designer · waiting · 2 min ago", "designer · working · 9 min ago"]);
     // The row it was opened from is marked in its task's history.
     expect(lines.map((li) => li.getAttribute("aria-current"))).toEqual([null, "true"]);
     toggle.click();
@@ -522,6 +522,8 @@ describe("the live arc's Activity tab", () => {
     await shown(fakeSdk(days));
     const lines = [...document.querySelectorAll(".act-list > li")].map((li) => (li.classList.contains("act-day") ? `# ${li.textContent}` : li.querySelector(".act-t")?.textContent));
     expect(lines).toEqual(["# Today", "This morning.", "# Yesterday", "Yesterday at noon.", "# Mon 23 Nov", "Two days back."]);
+    // Each row's own time follows the same rule: the hour first, then the day.
+    expect(rows().map((row) => row.querySelector(".act-at")?.textContent)).toEqual(["an hour ago", "yesterday 12:00", "Mon 23 Nov"]);
   });
 
   it("says when nothing is written yet", async () => {
