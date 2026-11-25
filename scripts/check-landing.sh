@@ -226,6 +226,17 @@ scopes = dict(line.rstrip("\n").split("\t", 1) for line in open(f"{work}/scopes.
 hits = json.load(open(f"{work}/hits.json", encoding="utf-8"))
 
 MODULE = re.compile(r"\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$")
+
+# What oxlint itself skips (runtime/.oxlintrc.json, ignorePatterns, a JSON file with comments): a lint list of only
+# such files makes oxlint say "No files found to lint" and fail, as an app's own scripts under runtime/assets/ did
+# (A-1123-01, 25 Nov 2026), so they never go in the list. Each pattern is taken from runtime/ only (assets/ is
+# runtime/assets/), never at any depth: src/agents/skills/ is linted, and must stay in the list.
+_oxlintrc = open(os.path.join(root, "runtime", ".oxlintrc.json"), encoding="utf-8").read()
+_ignore_block = re.search(r'"ignorePatterns"\s*:\s*\[(.*?)\]', _oxlintrc, re.S)
+OXLINT_IGNORES = [p.rstrip("/") for p in re.findall(r'"([^"]+)"', _ignore_block.group(1))] if _ignore_block else []
+
+def oxlint_ignores(rel):
+    return any(rel == name or rel.startswith(name + "/") for name in OXLINT_IGNORES)
 TEST = re.compile(r"\.test\.tsx?$")
 CI_PATH = re.compile(r"^(scripts/|\.github/|ops/ci-runner/)")
 
@@ -262,7 +273,7 @@ platform_whole = {p for p in platform_whole if not os.path.basename(p).startswit
 platform_whole = {p for p in platform_whole if not p.startswith("platform-tests/smoke/")}
 
 lists = {
-    "lint": [p[len("runtime/"):] for p in runtime_changed if MODULE.search(p) and not p.startswith("runtime/.generated/")],
+    "lint": [p[len("runtime/"):] for p in runtime_changed if MODULE.search(p) and not p.startswith("runtime/.generated/") and not oxlint_ignores(p[len("runtime/"):])],
     "runtime-whole": sorted(p[len("runtime/"):] for p in runtime_whole),
     "platform-whole": sorted(p[len("platform-tests/"):] for p in platform_whole),
 }
