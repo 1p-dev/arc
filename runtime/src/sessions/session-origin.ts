@@ -205,6 +205,28 @@ export function readSessionScheduledJobs(sessionKey: string): ScheduledJobsStamp
   return scheduledJobsOfSessionRow(readSessionRow(sessionKey));
 }
 
+/**
+ * Pure. The origin of the last turn a row records the end of (its `lastTurn`, for its current transcript): read only
+ * for a session that predates turn starts (`readSessionPredatesTurnStarts`), whose `lastTurn` is its latest turn.
+ */
+export function lastTurnOriginOfSessionRow(entry: Record<string, unknown> | undefined): MessageOrigin | undefined {
+  const stored = entry?.lastTurn as
+    | { sessionId?: unknown; turn?: { inputProvenance?: { origin?: unknown }; messageOrigin?: unknown } }
+    | undefined;
+  if (!stored || stored.sessionId !== entry?.sessionId) {
+    return undefined;
+  }
+  const origin = stored.turn?.inputProvenance?.origin ?? stored.turn?.messageOrigin;
+  return isMessageOrigin(origin) ? origin : undefined;
+}
+
+/** The origin and scheduled jobs of the last turn a row records the end of (above). Throws as the store throws. */
+export function readSessionEndedLastTurn(sessionKey: string): { origin?: MessageOrigin } & ScheduledJobsStamp {
+  const entry = readSessionRow(sessionKey);
+  const origin = lastTurnOriginOfSessionRow(entry);
+  return { ...(origin ? { origin } : {}), ...lastTurnScheduledJobsOfSessionRow(entry) };
+}
+
 /** Pure. The scheduled jobs the last turn a row records carried (its `lastTurn`, for its current transcript). */
 export function lastTurnScheduledJobsOfSessionRow(entry: Record<string, unknown> | undefined): ScheduledJobsStamp {
   const stored = entry?.lastTurn as

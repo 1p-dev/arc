@@ -740,3 +740,79 @@ describe("wake kinds seen live on mai (wake-kinds-ask.md, 24 Nov 12:42)", () => 
     }
   });
 });
+
+// Live on mai at 01:15 on 25 Nov 2026, right after #208 rolled: the operator's own webchat chat, woken by its own
+// background exec's completion, was refused a teammate send to a harness ("passed on"). The chat's row was written by
+// the build before, which records no turn start, so the first wake after the roll could not verify its last turn, and
+// recorded no origin for every wake after it. The operator's chats, and their agents' sessions, stay inside on every
+// kind of wake; only a turn that really came from outside, or carries outside work, is refused.
+describe("the operator's own webchat chat, on every kind of wake (the 25 Nov roll)", () => {
+  /** Mai's own chat as mai holds it: a dashboard chat with owner authority, and no origin of its own on the row. */
+  const WEBCHAT = "agent:main:aa:2fc3bbe1-d0af-4d1f-a577-9d9ebdaf2a96";
+  const OPERATOR_TURN = { inputProvenance: { kind: "external_user", origin: "operator" } };
+  const EXEC_DONE = { inputSystemEntry: { type: "exec-event", text: "Exec finished (shell-1, code 0)" } };
+  const RUN_NOTICE = { inputSystemEntry: { type: "run-result", text: "A run you started reported back: it passed." } };
+
+  /** The transcript as the build before wrote it: a user message with no turn-start stamp. */
+  function unstampedTranscript(sessionId: string): void {
+    store.transcripts.set(
+      sessionId,
+      JSON.stringify({ type: "message", id: `m-${sessionId}`, message: { role: "user", content: "run it" } }),
+    );
+  }
+
+  it("woken by its own exec's completion right after the roll (a row the build before wrote) may message a harness", async () => {
+    store.rows.set(WEBCHAT, {
+      sessionId: "s-web",
+      ownerAuthority: true,
+      lastTurn: { sessionId: "s-web", turn: OPERATOR_TURN },
+    });
+    unstampedTranscript("s-web");
+    await expectAllowed(WEBCHAT, EXEC_DONE);
+    await expectAllowed(WEBCHAT, RUN_NOTICE);
+    await expectAllowed(WEBCHAT, RESTART_RESUME);
+  });
+
+  it("woken by its own exec's completion after a restart, its last turn recorded and stamped, may message a harness", async () => {
+    store.rows.set(WEBCHAT, { sessionId: "s-web", ownerAuthority: true, lastTurnStart: lastTurnStart("s-web", "operator") });
+    await expectAllowed(WEBCHAT, EXEC_DONE);
+    await expectAllowed(WEBCHAT, RUN_NOTICE);
+  });
+
+  it("woken by a timer it set, and by a teammate message from an arc-coder harness, may message a harness", async () => {
+    store.rows.set(WEBCHAT, { sessionId: "s-web", ownerAuthority: true });
+    await expectAllowed(WEBCHAT, {
+      inputProvenance: { kind: "internal_system", sourceTool: "timer-callback", origin: "operator" } as InputProvenance,
+      inputSystemEntry: { type: "timer-callback", text: "Check the run." },
+    });
+    await expectAllowed(WEBCHAT, fromSession("agent:arc-coder:acp:7f1f312c-15ce-46f8-a7a5-a2a580b6fc08", "operator"));
+  });
+
+  it("control: a row the build before wrote, whose last turn was a contact's, stays outside", async () => {
+    store.rows.set(WEBCHAT, {
+      sessionId: "s-web",
+      ownerAuthority: true,
+      lastTurn: { sessionId: "s-web", turn: { inputProvenance: { kind: "external_user", origin: "contact" } } },
+    });
+    unstampedTranscript("s-web");
+    await expectRefused(WEBCHAT, EXEC_DONE);
+  });
+
+  it("control: never the row's last ended turn once a turn start is stamped in the transcript, which the row may not show", async () => {
+    // A turn ran on this build (its message is stamped) whose start write failed: the row still holds only `lastTurn`.
+    store.rows.set(WEBCHAT, {
+      sessionId: "s-web",
+      ownerAuthority: true,
+      lastTurn: { sessionId: "s-web", turn: OPERATOR_TURN },
+    });
+    store.transcripts.set(
+      "s-web",
+      JSON.stringify({
+        type: "message",
+        id: "m-web",
+        message: { role: "user", content: "outside words", playerOneTurnStart: "turn-unrecorded" },
+      }),
+    );
+    await expectRefused(WEBCHAT, EXEC_DONE);
+  });
+});

@@ -25,30 +25,60 @@ import { parseAgentSessionKey } from "./session-key-utils.js";
 import { readTranscriptTailText } from "./transcript-tail-text.js";
 import { latestTurnStartIdOfTranscriptText, turnStartIdOfSessionRow } from "./turn-start-stamp.js";
 
+/** The session's row and its transcript's tail text, as the two reads below take them. Throws as the store throws. */
+function readRowAndTail(
+  sessionKey: string,
+): { entry: Record<string, unknown> | undefined; tail: string | undefined } | undefined {
+  const agentId = parseAgentSessionKey(sessionKey)?.agentId;
+  if (!agentId) {
+    return undefined;
+  }
+  const storePath = resolveStorePath(loadConfig().session?.store, { agentId });
+  const entry = resolveSessionEntryByKey(storePath, sessionKey)?.entry as Record<string, unknown> | undefined;
+  const sessionId = typeof entry?.sessionId === "string" ? entry.sessionId : undefined;
+  if (!sessionId) {
+    return { entry, tail: undefined };
+  }
+  const transcriptPath = resolveSessionFilePath(
+    sessionId,
+    entry as { sessionFile?: string },
+    resolveSessionFilePathOptions({ agentId, storePath }),
+  );
+  return { entry, tail: readTranscriptTailText(transcriptPath) };
+}
+
 /**
  * Whether the start a session's row records is its transcript's latest turn: the same turn-start id on both. False
  * for anything else, a row or transcript that will not read included. Never throws.
  */
 export function readSessionTurnStartIsLatest(sessionKey: string): boolean {
   try {
-    const agentId = parseAgentSessionKey(sessionKey)?.agentId;
-    if (!agentId) {
+    const read = readRowAndTail(sessionKey);
+    const rowId = turnStartIdOfSessionRow(read?.entry);
+    if (!rowId || read?.tail === undefined) {
       return false;
     }
-    const storePath = resolveStorePath(loadConfig().session?.store, { agentId });
-    const entry = resolveSessionEntryByKey(storePath, sessionKey)?.entry as Record<string, unknown> | undefined;
-    const rowId = turnStartIdOfSessionRow(entry);
-    const sessionId = typeof entry?.sessionId === "string" ? entry.sessionId : undefined;
-    if (!rowId || !sessionId) {
+    return latestTurnStartIdOfTranscriptText(read.tail) === rowId;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a session predates turn starts: its row records no turn start at all, and its transcript, which reads,
+ * holds no message stamped with one. No build that writes them has run a turn in it, since such a build records the
+ * start on the row before the turn runs and stamps every user message it persists. Its latest turn is then the one the
+ * row's `lastTurn` records, as it was before turn starts existed (the roll of #208: an operator's chat woken by its own
+ * exec's completion was refused, 25 Nov 2026). False for anything else, a row or transcript that will not read
+ * included. Never throws.
+ */
+export function readSessionPredatesTurnStarts(sessionKey: string): boolean {
+  try {
+    const read = readRowAndTail(sessionKey);
+    if (!read?.entry || read.entry.lastTurnStart !== undefined || read.tail === undefined) {
       return false;
     }
-    const transcriptPath = resolveSessionFilePath(
-      sessionId,
-      entry as { sessionFile?: string },
-      resolveSessionFilePathOptions({ agentId, storePath }),
-    );
-    const tail = readTranscriptTailText(transcriptPath);
-    return tail !== undefined && latestTurnStartIdOfTranscriptText(tail) === rowId;
+    return latestTurnStartIdOfTranscriptText(read.tail) === undefined;
   } catch {
     return false;
   }

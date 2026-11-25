@@ -21,6 +21,7 @@ import { isAcpSessionKey, isSubagentSessionKey } from "../sessions/session-key-u
 import {
   readSessionAgentCreated,
   readSessionCreatorOrigin,
+  readSessionEndedLastTurn,
   readSessionLastTurnOrigin,
   readSessionLastTurnRecorded,
   readSessionLastTurnScheduledJobs,
@@ -36,7 +37,7 @@ import {
   scheduledJobOfEventContext,
   timerCallbackScheduledJobs,
 } from "../sessions/turn-scheduled-jobs.js";
-import { readSessionTurnStartIsLatest } from "../sessions/turn-start-transcript.js";
+import { readSessionPredatesTurnStarts, readSessionTurnStartIsLatest } from "../sessions/turn-start-transcript.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isDeliverableMessageChannel, normalizeMessageChannel } from "../utils/message-channel.js";
 import { readSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
@@ -305,6 +306,13 @@ function readLastTurnStamp(sessionKey: string): { origin?: MessageOrigin; record
     // (`sessions/turn-start-transcript.ts`). A start write that failed leaves an earlier turn's id on the row, so the
     // entry is outside.
     if (recorded && !readSessionTurnStartIsLatest(sessionKey)) {
+      // A session no build that writes turn starts has run a turn in (the rows a roll onto #208 finds): its latest turn
+      // is the one its row's `lastTurn` records, as before turn starts existed. Never when a turn start is on the row or
+      // stamped in the transcript: then a turn ran that the row may not show, and the entry is outside.
+      if (readSessionPredatesTurnStarts(sessionKey)) {
+        const ended = readSessionEndedLastTurn(sessionKey);
+        return { ...turnProvenanceStamp({ ...ended, passedOn: false }), recorded: true };
+      }
       return { recorded: true };
     }
     return {
