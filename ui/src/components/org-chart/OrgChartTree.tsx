@@ -4,10 +4,18 @@ import { OrgChartNodeLine, OrgChartNodeView } from "./OrgChartNodeView";
 import type { OrgChartNode } from "./types";
 
 /**
- * The connector lines. A muted tone at 30% rather than `--border`, which nearly vanishes on the dark page; a line
- * carries no text, so the alpha is allowed (ui-tokens: no translucent fill under text).
+ * The connector lines: thin and dotted, as an org chart's are drawn (Frank, 25 Nov 2026), in the muted tone at half
+ * strength rather than `--border`, which nearly vanishes on the dark page; a line carries no text, so the alpha is
+ * allowed (ui-tokens: no translucent fill under text). A stub down from a node, and in a row of branches a stub up to
+ * each one and the bar joining them, from the first one's centre to the last one's, so every line meets the next.
  */
-const LINE = "bg-muted-foreground/30";
+const DOWN = "h-4 w-0 border-l border-dotted border-muted-foreground/50";
+const ROW_LINES = [
+  "before:absolute before:left-1/2 before:top-0 before:h-4 before:w-0 before:border-l before:border-dotted",
+  "after:absolute after:left-0 after:right-0 after:top-0 after:h-0 after:border-t after:border-dotted",
+  "first:after:left-1/2 last:after:right-1/2 only:after:hidden",
+  "before:border-muted-foreground/50 after:border-muted-foreground/50",
+];
 
 /** A screen reader's name for the list under a node: whose nodes these are. */
 function underLabel(node: OrgChartNode): string {
@@ -23,7 +31,7 @@ function Branch({ node, onOpen, columns }: BranchProps) {
   return (
     <div className="flex flex-col items-center">
       <OrgChartNodeView node={node} onOpen={press(node)} />
-      {below.length > 0 ? <span aria-hidden className={cn("h-4 w-px", LINE)} /> : null}
+      {below.length > 0 ? <span aria-hidden data-org-chart-line="down" className={DOWN} /> : null}
       {tray ? (
         // A recessed track on the sidebar tone, as many nodes across as the chart's box suits (`trayColumns`): 24px
         // corners around 12px nodes over 12px of padding (concentric radii, ui-tokens), and 8px between the nodes, so no
@@ -45,15 +53,8 @@ function Branch({ node, onOpen, columns }: BranchProps) {
           {below.map((child) => (
             <li
               key={child.id}
-              className={cn(
-                // The stub up from each node, and the bar joining the row: from the first one's centre to the
-                // last one's.
-                "relative flex flex-col items-center px-2 pt-4",
-                "before:absolute before:left-1/2 before:top-0 before:h-4 before:w-px",
-                "after:absolute after:left-0 after:right-0 after:top-0 after:h-px",
-                "first:after:left-1/2 last:after:right-1/2 only:after:hidden",
-                "before:bg-muted-foreground/30 after:bg-muted-foreground/30",
-              )}
+              data-org-chart-line="row"
+              className={cn("relative flex flex-col items-center px-2 pt-4", ...ROW_LINES)}
             >
               <Branch node={child} onOpen={onOpen} columns={columns} />
             </li>

@@ -11,7 +11,7 @@ import type { OrgChartNode } from "./types";
 
 /** A node's width (`w-28`), and about the height it takes: a name of two lines (three at most) and a line under it. */
 export const NODE_W = 112;
-export const NODE_H = 128;
+export const NODE_H = 136;
 /** Between the nodes of a tray (`gap-2`), and the tray's own padding (`p-3`). */
 const TRAY_GAP = 8;
 const TRAY_PAD = 12;

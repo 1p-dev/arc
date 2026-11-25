@@ -38,6 +38,15 @@
   box-sizing: border-box;
   border: 0 solid hsl(var(--border));
 }
+/*
+ * What Tailwind's base layer gives every pseudo-element, which this sheet does not load: the empty `content` the
+ * `before:` and `after:` utilities read. Without it no `::before` or `::after` is drawn, and in an app the chart's
+ * connectors were short stubs that never joined (Frank, 25 Nov 2026, 15:03).
+ */
+:where(.pou, .pou *, [data-player-one-modal-layer], [data-player-one-modal-layer] *)::before,
+:where(.pou, .pou *, [data-player-one-modal-layer], [data-player-one-modal-layer] *)::after {
+  --tw-content: "";
+}
 :where(.pou, [data-player-one-modal-layer]) {
   font-family: var(--font, inherit);
   -webkit-text-size-adjust: 100%;
@@ -60,6 +69,21 @@
 :where(.pou, [data-player-one-modal-layer]) :where(img) {
   display: block;
   max-width: 100%;
+}
+/*
+ * The web UI's `scrollbar-none` (`index.css`), which this sheet does not load: the chart's box hides the browser's own
+ * bars and shows the thin overlay bar that fades in while it moves (`OverlayScrollbar`). Without it an app showed both,
+ * a wide track with arrow buttons around the thin thumb (Frank, 25 Nov 2026, 15:04). The same three declarations:
+ * `apps-ui-bundle.test.ts` checks them against `index.css`.
+ */
+.pou .scrollbar-none,
+[data-player-one-modal-layer] .scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.pou .scrollbar-none::-webkit-scrollbar,
+[data-player-one-modal-layer] .scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 /* The web UI's keyboard ring (`index.css`, `:focus-visible`) for the chart's own controls inside an app, which has no such
    base rule: a node, the zoom buttons and Full page show where the keyboard is, in the app's own `--focus-ring`. */

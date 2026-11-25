@@ -45,7 +45,7 @@ describe("how wide an org chart's trays are drawn", () => {
   });
 
   it("sizes a tray by its rows", () => {
-    expect(traySize(25, 5)).toEqual({ width: 5 * 112 + 4 * 8 + 24, height: 5 * 128 + 4 * 8 + 24 });
+    expect(traySize(25, 5)).toEqual({ width: 5 * 112 + 4 * 8 + 24, height: 5 * 136 + 4 * 8 + 24 });
     // Fewer nodes than columns: as wide as the nodes, one row.
     expect(traySize(2, 8).width).toBe(2 * 112 + 8 + 24);
   });

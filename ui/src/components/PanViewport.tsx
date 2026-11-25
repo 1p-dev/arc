@@ -249,7 +249,7 @@ export function PanViewport({
           "scrollbar-none relative select-none",
           nativeTouch ? "touch-manipulation" : "touch-none",
           frozen ? "overflow-hidden" : "overflow-auto",
-          // The zoom sizer centres itself by auto margins while it is smaller than the box, which needs a flex box.
+          // The zoom sizer is laid from the box's start, with its own drag room round the picture (`usePanZoom`).
           zoom && "flex",
           grabbing ? "cursor-grabbing" : "cursor-grab",
           viewportClassName,

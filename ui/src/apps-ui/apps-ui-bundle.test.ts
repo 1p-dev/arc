@@ -77,6 +77,22 @@ describe("the org chart bundle for apps", () => {
     expect(css).toMatch(/:where\([^)]*\.pou[^)]*\)\s*:where\(ul\)\s*\{[^}]*padding:0/);
   });
 
+  // Frank, 25 Nov 2026, 15:03 and 15:04: in an app the connectors were stubs that never joined, and the browser's own
+  // scroll bars showed round the thin overlay one. Both rules are the web UI's base and index.css, which apps lack.
+  it("gives the chart's pseudo-elements their content, so the connectors are drawn in an app", () => {
+    const css = read("org-chart.css").toString("utf8");
+    expect(css).toMatch(/:before[^{]*\{[^}]*--tw-content:""/);
+  });
+
+  it("hides the browser's scroll bars as the web UI does, with the same rule as index.css", () => {
+    const css = read("org-chart.css").toString("utf8");
+    expect(css).toMatch(/\.scrollbar-none[^{]*\{[^}]*scrollbar-width:none/);
+    expect(css).toMatch(/\.scrollbar-none::-webkit-scrollbar[^{]*\{[^}]*display:none/);
+    const web = readFileSync(path.join(process.cwd(), "src/index.css"), "utf8");
+    expect(web).toMatch(/\.scrollbar-none \{\s*-ms-overflow-style: none;\s*scrollbar-width: none;\s*\}/);
+    expect(web).toMatch(/\.scrollbar-none::-webkit-scrollbar \{\s*display: none;\s*\}/);
+  });
+
   it("draws every corner as a squircle, and leaves a circle a circle (dev-skills/ui-tokens, ui-surfaces)", () => {
     const css = read("org-chart.css").toString("utf8");
     const squircle = css.indexOf("corner-shape:squircle");

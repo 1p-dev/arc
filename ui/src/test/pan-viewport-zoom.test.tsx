@@ -250,6 +250,24 @@ describe("a PanViewport asked to fit", () => {
     expect(level(view.getByTestId("board"))).toBe("0.87");
   });
 
+  // Frank, 25 Nov 2026, 15:04: "there should always be some allowed room for people to drag something to the center".
+  it("keeps half the box of room on every side, so any edge or corner can be dragged to the middle, and no further", () => {
+    stubBoxes({ view: [1000, 500], picture: [2000, 400] });
+    const view = render(picture(1));
+    const el = view.getByTestId("board");
+    const sizer = el.firstElementChild as HTMLElement;
+    expect(level(el)).toBe("0.48");
+    // The picture, 960 by 192 at 0.48, with 500 either side across and 250 above and below.
+    expect(sizer.style.width).toBe(`${500 + Math.ceil(2000 * 0.48) + 500}px`);
+    expect(sizer.style.height).toBe(`${250 + Math.ceil(400 * 0.48) + 250}px`);
+    const layer = sizer.firstElementChild as HTMLElement;
+    expect(layer.style.left).toBe("500px");
+    expect(layer.style.top).toBe("250px");
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(sizer.style.width, "the room stays round the picture at every zoom").toMatch(/px$/);
+    expect(parseInt(sizer.style.width, 10)).toBeGreaterThanOrEqual(1000 + Math.ceil(2000 * 0.63));
+  });
+
   it("fits nothing in a box that does not zoom", () => {
     stubBoxes();
     const { el } = board(false, { fitKey: 1 });

@@ -89,6 +89,18 @@ describe("the chart draws any tree of nodes", () => {
     expect(face.textContent).toBe("");
   });
 
+  // Frank, 25 Nov 2026, 15:03: "lines between sections ... should be nice thin dotted lines".
+  it("joins a node to the row under it with thin dotted lines, and never cuts a name", () => {
+    render(<OrgChart nodes={TREE} title="Lines" />);
+    const down = document.querySelector('[data-org-chart-line="down"]')!;
+    expect(down.className).toMatch(/border-dotted/);
+    expect(down.className).toMatch(/border-l/);
+    const row = document.querySelector('[data-org-chart-line="row"]')!;
+    expect(row.className).toMatch(/before:border-dotted/);
+    expect(row.className).toMatch(/after:border-dotted/);
+    expect(document.querySelector('[data-org-chart-node] [class*="line-clamp"]')).toBeNull();
+  });
+
   it("sizes a tray by the columns it is given, not a fixed width", () => {
     const leaves = Array.from({ length: 10 }, (_, i) => node(`l${i}`));
     render(<OrgChart nodes={[node("top", leaves)]} title="Tray" />);

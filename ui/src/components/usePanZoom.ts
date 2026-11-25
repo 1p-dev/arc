@@ -15,13 +15,24 @@ export type ZoomWheel = "always" | "modifier";
 
 /** Room added round the picture on each side, in pixels: scroll range beyond the picture, for a zoom that needs it. */
 type Room = { left: number; top: number; right: number; bottom: number };
-const NO_ROOM: Room = { left: 0, top: 0, right: 0, bottom: 0 };
+
+/**
+ * The room a zoomable picture always has round it: half the box on each side, so any part of it, an edge or a corner
+ * too, can be dragged to the middle of the box at every zoom, and no further (Frank, 25 Nov 2026: "there should always
+ * be some allowed room for people to drag something to the center").
+ */
+function dragRoom(viewport: HTMLElement | null): Room {
+  const x = Math.round((viewport?.clientWidth ?? 0) / 2);
+  const y = Math.round((viewport?.clientHeight ?? 0) / 2);
+  return { left: x, top: y, right: x, bottom: y };
+}
 
 /**
  * The zoom of a `PanViewport` that opts in (`zoom`). The viewport still pans by scrolling; the picture is drawn in a
- * layer scaled from its top left corner, inside a sizer the size of the scaled picture, so the scroll range follows the
- * zoom and the overlay bars still read right. The sizer centres itself by auto margins while it is smaller than the
- * viewport and scrolls from its start once it is larger, so nothing is out of reach at any zoom.
+ * layer scaled from its top left corner, inside a sizer the size of the scaled picture and the room round it, so the
+ * scroll range follows the zoom and the overlay bars still read right. The room is half the box on each side
+ * (`dragRoom`): any part of the picture, an edge or a corner, can be dragged to the middle of the box at every zoom,
+ * and the view never strays further than that into empty canvas.
  *
  * - **Nothing moves under the pointer** (Frank's rule): a zoom keeps the picture point under the cursor under it, at every
  *   zoom and every scroll. A scroll position cannot go below 0 or past the content's end, so a zoom out at an edge wants a
@@ -41,18 +52,16 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
   const layerRef = useRef<HTMLDivElement | null>(null);
   const zoomRef = useRef(1);
   const natural = useRef({ width: 0, height: 0 });
-  const room = useRef<Room>(NO_ROOM);
-  /** An axis placed from its start, not centred by the sizer's auto margins: set once a zoom needs room on that axis. */
-  const placed = useRef({ x: false, y: false });
+  /** The room round the picture: half the box each side (`dragRoom`), and more where a zoom at an edge needs it. */
+  const room = useRef<Room>({ left: 0, top: 0, right: 0, bottom: 0 });
+  /** Whether the room is laid yet: the first measure lays it and places the picture in view. */
+  const laid = useRef(false);
   const [level, setLevel] = useState(1);
   const frame = useRef<number | null>(null);
   const pointers = useRef(new Map<number, Point>());
   const pinch = useRef<{ distance: number; mid: Point } | null>(null);
 
-  /**
-   * Draw the layer at the current zoom: its transform, the sizer the scroll range comes from, and the room round the
-   * picture. A placed axis starts at the sizer's start, not centred: room is measured from the picture's own edge.
-   */
+  /** Draw the layer at the current zoom: its transform, the sizer the scroll range comes from, and the room round the picture. */
   const draw = useCallback(() => {
     const sizer = sizerRef.current;
     const layer = layerRef.current;
@@ -64,7 +73,7 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
     layer.style.top = top ? `${top}px` : "";
     sizer.style.width = `${left + Math.ceil(natural.current.width * zoom) + right}px`;
     sizer.style.height = `${top + Math.ceil(natural.current.height * zoom) + bottom}px`;
-    sizer.style.margin = `${placed.current.y ? "0" : "auto"} ${placed.current.x ? "0" : "auto"}`;
+    sizer.style.margin = "0";
     viewportRef.current?.setAttribute("data-pan-zoom", zoom.toFixed(2));
   }, [viewportRef]);
 
@@ -76,13 +85,26 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
     });
   }, []);
 
-  /** The picture's size, before the zoom, drawn into the sizer. */
+  /**
+   * The picture's size, before the zoom, drawn into the sizer. The first time, the room is laid and the picture put in
+   * view: centred on an axis where it is smaller than the box, from its start where it is larger.
+   */
   const measure = useCallback(() => {
     const layer = layerRef.current;
+    const viewport = viewportRef.current;
     if (!layer) return;
     natural.current = { width: layer.offsetWidth, height: layer.offsetHeight };
+    if (!laid.current && viewport) {
+      laid.current = true;
+      room.current = dragRoom(viewport);
+      draw();
+      const zoom = zoomRef.current;
+      viewport.scrollLeft = room.current.left + Math.min(0, (natural.current.width * zoom - viewport.clientWidth) / 2);
+      viewport.scrollTop = room.current.top + Math.min(0, (natural.current.height * zoom - viewport.clientHeight) / 2);
+      return;
+    }
     draw();
-  }, [draw]);
+  }, [draw, viewportRef]);
 
   // After every render of the viewport, in the commit itself: a chart that grows is in its new size before the frame is
   // drawn, and before a caller's own layout effect measures it (the org chart's glide to its new places).
@@ -124,8 +146,7 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
       const cx = (viewport.scrollLeft + fromX - sizer.offsetLeft - room.current.left) / before;
       const cy = (viewport.scrollTop + fromY - sizer.offsetTop - room.current.top) / before;
       zoomRef.current = zoom;
-      room.current = NO_ROOM;
-      placed.current = { x: false, y: false };
+      room.current = dragRoom(viewport);
       for (let pass = 0; pass < MAX_PLACE_PASSES; pass += 1) {
         draw();
         const wantX = cx * zoom + sizer.offsetLeft + room.current.left - toX;
@@ -135,20 +156,16 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
         const lacksX = Math.abs(wantX - viewport.scrollLeft) > SCROLL_TOLERANCE_PX;
         const lacksY = Math.abs(wantY - viewport.scrollTop) > SCROLL_TOLERANCE_PX;
         if ((!lacksX && !lacksY) || pass === MAX_PLACE_PASSES - 1) break;
-        // First place the axis from its start, since a picture smaller than the box is centred by auto margins and
-        // that centre is not where the room is measured from. If it still falls short, add room: before the picture for
-        // a scroll below 0 (it moves the picture on, so the scroll becomes 0), after it for a scroll past the end, by
-        // what the content lacks to reach it. That is measured from where the content ends, not from the scroll the
-        // browser allowed: a picture smaller than the box has no scroll range, and the allowed scroll says nothing then.
+        // Past the drag room (a zoom far out at a corner): add room before the picture for a scroll below 0 (it moves
+        // the picture on, so the scroll becomes 0), after it for a scroll past the end, by what the content lacks to
+        // reach it, measured from where the content ends, not from the scroll the browser allowed.
         const grown = { ...room.current };
         if (lacksX) {
-          if (!placed.current.x) placed.current = { ...placed.current, x: true };
-          else if (wantX < 0) grown.left -= wantX;
+          if (wantX < 0) grown.left -= wantX;
           else grown.right += Math.max(0, wantX - (sizer.offsetLeft + sizer.offsetWidth - viewport.clientWidth));
         }
         if (lacksY) {
-          if (!placed.current.y) placed.current = { ...placed.current, y: true };
-          else if (wantY < 0) grown.top -= wantY;
+          if (wantY < 0) grown.top -= wantY;
           else grown.bottom += Math.max(0, wantY - (sizer.offsetTop + sizer.offsetHeight - viewport.clientHeight));
         }
         room.current = grown;
@@ -211,13 +228,15 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
       height: viewport.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0),
     };
     zoomRef.current = floor === undefined ? fitZoom(fitRoom, natural.current, FIT_PAD_PX) : floorFitZoom(fitRoom, natural.current, FIT_PAD_PX, floor);
-    // The whole picture is in view, as the sizer lays it out with no room, centred where it is smaller than the box.
-    // A floored picture wider than the box shows its middle across (an org chart's top node sits there), from the top.
-    room.current = NO_ROOM;
-    placed.current = { x: false, y: false };
+    // The picture centred in the box, inside its drag room; a floored one taller than the box shows its top (an org
+    // chart's top node), and one wider shows its middle across, where that top node sits.
+    laid.current = true;
+    room.current = dragRoom(viewport);
     draw();
-    viewport.scrollLeft = Math.max(0, (viewport.scrollWidth - viewport.clientWidth) / 2);
-    viewport.scrollTop = 0;
+    const width = natural.current.width * zoomRef.current;
+    const height = natural.current.height * zoomRef.current;
+    viewport.scrollLeft = room.current.left + width / 2 - viewport.clientWidth / 2;
+    viewport.scrollTop = room.current.top + (height <= viewport.clientHeight ? height / 2 - viewport.clientHeight / 2 : -FIT_PAD_PX);
     commitLevel();
   }, [viewportRef, draw, commitLevel]);
 

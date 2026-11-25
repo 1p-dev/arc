@@ -80,11 +80,11 @@ export function OrgChartNodeView({ node, onOpen }: OrgChartNodeProps) {
         className="flex w-28 flex-col items-center gap-1 rounded-xl p-2 text-center transition-colors duration-150 hover:bg-accent"
       >
         <NodeFace node={node} className="h-11 w-11" />
-        {/* The name wraps inside the node, up to three lines, and the line under it up to two, even a name with no
-            break in it (an id): it is never cut at the node's edge (Frank, 25 Nov 2026). The popup says the whole of both. */}
-        <span className="line-clamp-3 w-full text-xs font-medium leading-4 text-foreground [overflow-wrap:anywhere]">{node.label}</span>
+        {/* The name and the line under it wrap inside the node, whole, even a name with no break in it (an id): never
+            cut short with "…" (Frank, 25 Nov 2026). The popup says both too. */}
+        <span className="w-full text-xs font-medium leading-4 text-foreground [overflow-wrap:anywhere]">{node.label}</span>
         {node.sublabel ? (
-          <span className={cn("line-clamp-2 w-full text-[10px] leading-3 [overflow-wrap:anywhere]", node.warning ? WARNING_TEXT : "text-muted-foreground")}>
+          <span className={cn("w-full text-[10px] leading-3 [overflow-wrap:anywhere]", node.warning ? WARNING_TEXT : "text-muted-foreground")}>
             {node.sublabel}
           </span>
         ) : null}
@@ -103,10 +103,10 @@ export function OrgChartNodeLine({ node, onOpen }: OrgChartNodeProps) {
     >
       <button type="button" data-org-chart-node={node.id} className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg px-1 py-1 text-left">
         <NodeFace node={node} className="h-7 w-7" small />
-        {/* The name wraps, two lines at most, and the line under it sits beneath: in a side panel a name cut at the box's
+        {/* The name wraps, whole, and the line under it sits beneath: in a side panel a name cut at the box's
             edge told nobody which chat it was (Frank, 25 Nov 2026). */}
         <span className="flex min-w-0 flex-col">
-          <span className="line-clamp-2 text-sm leading-5 text-foreground [overflow-wrap:anywhere]">{node.label}</span>
+          <span className="text-sm leading-5 text-foreground [overflow-wrap:anywhere]">{node.label}</span>
           {node.sublabel ? <span className={cn("truncate text-xs leading-4", node.warning ? WARNING_TEXT : "text-muted-foreground")}>{node.sublabel}</span> : null}
         </span>
       </button>
