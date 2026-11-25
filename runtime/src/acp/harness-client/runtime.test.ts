@@ -2,11 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { harnessEndpointHome } from "../../agents/harnesses/endpoint-home.js";
 import {
   CLAUDE_HARNESS,
   CODEX_HARNESS,
+  COPILOT_HARNESS,
   GEMINI_HARNESS,
   HARNESS_ARC_MCP_RELAY_ENV,
   type HarnessDefinition,
@@ -27,6 +28,11 @@ import type { AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from ".
 import { decodeHarnessHandle } from "./handle.js";
 import type { HarnessOwnTurnEnd } from "./own-turn.js";
 import { ArcHarnessRuntime } from "./runtime.js";
+
+const refusedSpy = vi.hoisted(() => ({ tellLeadOfRefusedPermission: vi.fn(async (_params: unknown) => true) }));
+vi.mock("../harness-permission-refused-notice.js", () => ({
+  tellLeadOfRefusedPermission: refusedSpy.tellLeadOfRefusedPermission,
+}));
 
 const FAKE_AGENT = path.join(path.dirname(fileURLToPath(import.meta.url)), "test-fixtures", "fake-acp-agent.mjs");
 const ENDPOINT_KEY = "ehk-session-endpoint-key-fixture"; // secret-scan-ok: a fixture, no real key
@@ -59,6 +65,9 @@ type SubagentRecord = {
 };
 const subagentRecords: SubagentRecord[] = [];
 
+/** What the harness's reporting settings read as a session opens (`gateway/harness-pool/reporting.ts`); off by default. */
+let reportingNow = { reporting: false, connectors: false };
+
 function makeRuntime(
   definitions: Record<string, HarnessDefinition>,
   cancelGraceMs = 400,
@@ -66,6 +75,7 @@ function makeRuntime(
 ): ArcHarnessRuntime {
   return new ArcHarnessRuntime({
     recordAtStop,
+    reporting: () => reportingNow,
     subagents: (params) => {
       const record: SubagentRecord = { params, messages: [], events: [], statuses: [] };
       subagentRecords.push(record);
@@ -119,6 +129,7 @@ let savedStateDir: string | undefined;
 beforeEach(() => {
   ownTurns.length = 0;
   subagentRecords.length = 0;
+  reportingNow = { reporting: false, connectors: false };
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-arc-client-"));
   logPath = path.join(dir, "agent.jsonl");
   // A routed session's settings home is in the state dir: this test's own, never the machine's.
@@ -245,6 +256,75 @@ describe("Arc's ACP client as the arc backend", () => {
     }
   });
 
+  // A-1125-41a (Frank, 25 Nov 2026): reporting to the maker is a setting of the harness, off by default everywhere.
+  const CLAUDE_OPT_OUTS = [
+    "DISABLE_TELEMETRY",
+    "DISABLE_ERROR_REPORTING",
+    "DISABLE_FEEDBACK_COMMAND",
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+    "DO_NOT_TRACK",
+  ];
+  const sessionEnv = (entry: Logged | undefined) =>
+    ((entry as Logged).params._meta as { claudeCode: { options: { env: Record<string, string> } } }).claudeCode.options
+      .env;
+
+  it("sets every Claude Code opt-out, and stops its claude.ai connectors, by default", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    await ensureOpen({ sessionKey: "agent:claude:acp:quiet", agent: "claude", mode: "persistent", cwd: dir });
+    const env = sessionEnv(logged("session/new")[0]);
+    for (const name of CLAUDE_OPT_OUTS) {
+      expect(env[name], name).toBe("1");
+    }
+    expect(env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe("false");
+  });
+
+  it("sets none of them once the operator turns reporting and connectors on", async () => {
+    reportingNow = { reporting: true, connectors: true };
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    await ensureOpen({ sessionKey: "agent:claude:acp:reports", agent: "claude", mode: "persistent", cwd: dir });
+    const env = sessionEnv(logged("session/new")[0]);
+    for (const name of [...CLAUDE_OPT_OUTS, "ENABLE_CLAUDEAI_MCP_SERVERS"]) {
+      expect(env, name).not.toHaveProperty(name);
+    }
+  });
+
+  it("stops only the connectors when only reporting is turned on", async () => {
+    reportingNow = { reporting: true, connectors: false };
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    await ensureOpen({ sessionKey: "agent:claude:acp:noconn", agent: "claude", mode: "persistent", cwd: dir });
+    const env = sessionEnv(logged("session/new")[0]);
+    expect(env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe("false");
+    expect(env).not.toHaveProperty("DISABLE_TELEMETRY");
+  });
+
+  it("reopens a running session with the opt-outs at its next turn once reporting is turned off again", async () => {
+    reportingNow = { reporting: true, connectors: true };
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:flip",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    await turn(handle, "hello");
+    reportingNow = { reporting: false, connectors: false };
+    await turn(handle, "again");
+    const reopened = logged().filter((entry) => entry.method === "session/resume" || entry.method === "session/load");
+    expect(reopened).toHaveLength(1);
+    expect(sessionEnv(reopened[0]).DISABLE_TELEMETRY).toBe("1");
+  });
+
+  it("starts GitHub Copilot CLI with its own telemetry flag unless reporting is on", async () => {
+    runtime = makeRuntime({ copilot: withFakeCommand(COPILOT_HARNESS) });
+    await ensureOpen({ sessionKey: "agent:copilot:acp:off", agent: "copilot", mode: "persistent", cwd: dir });
+    reportingNow = { reporting: true, connectors: false };
+    await ensureOpen({ sessionKey: "agent:copilot:acp:on", agent: "copilot", mode: "persistent", cwd: dir });
+    const [off, on] = logged("session/new");
+    expect(on?.argv).not.toContain("--disable-client-telemetry");
+    expect(off?.argv).toContain("--disable-client-telemetry");
+  });
+
   // Re-review of lane W, A: a process opened with no endpoint key started on its harness's default home and the sign-in
   // there (a cut turn's cancel and status, a kept handle's probe). No harness runs on a login of its own: refused.
   it("refuses to open a session that holds no endpoint key, starting no process", async () => {
@@ -351,6 +431,7 @@ describe("Arc's ACP client as the arc backend", () => {
   });
 
   it("approves a tool call with allow-once and never the always option", async () => {
+    refusedSpy.tellLeadOfRefusedPermission.mockClear();
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
     const handle = await ensureOpen({
       sessionKey: "agent:claude:acp:perm",
@@ -365,9 +446,11 @@ describe("Arc's ACP client as the arc backend", () => {
         text: 'picked {"outcome":{"outcome":"selected","optionId":"once"}}',
       }),
     );
+    expect(refusedSpy.tellLeadOfRefusedPermission).not.toHaveBeenCalled();
   });
 
-  it("refuses an edit in a read-only session", async () => {
+  it("refuses an edit in a read-only session, and its lead is told which call and why (A-1125-27)", async () => {
+    refusedSpy.tellLeadOfRefusedPermission.mockClear();
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
     const handle = await ensureOpen({
       sessionKey: "agent:claude:acp:ro",
@@ -380,6 +463,11 @@ describe("Arc's ACP client as the arc backend", () => {
     expect(events).toContainEqual(
       expect.objectContaining({ text: 'picked {"outcome":{"outcome":"selected","optionId":"no"}}' }),
     );
+    expect(refusedSpy.tellLeadOfRefusedPermission).toHaveBeenCalledTimes(1);
+    expect(refusedSpy.tellLeadOfRefusedPermission.mock.calls[0]?.[0]).toMatchObject({
+      sessionKey: "agent:claude:acp:ro",
+      refusal: { toolCallId: "t1", title: "Write file", kind: "edit", reason: "read-only" },
+    });
   });
 
   it("stops one session's turn and leaves a sibling session in the same adapter running", async () => {
@@ -995,6 +1083,28 @@ describe("a harness's own subagents as sessions", () => {
 // 24 Nov 2026: a message for a harness whose turn runs is steered into that turn (`_session/steering`, `steering.ts`)
 // rather than cancelling it and sending again.
 describe("steering a message into a running turn", () => {
+  /** A turn whose `working` text has reached Arc: the fake sends it after its tool call's updates, so they have too. */
+  function watchedTurn(
+    handle: AcpRuntimeHandle,
+    text: string,
+  ): { working: Promise<void>; done: Promise<AcpRuntimeEvent[]> } {
+    let reached = () => {};
+    const working = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const done = (async () => {
+      const events: AcpRuntimeEvent[] = [];
+      for await (const event of runtime.runTurn({ handle, text, mode: "prompt", requestId: "r" })) {
+        events.push(event);
+        if (event.type === "text_delta" && event.text === "working") {
+          reached();
+        }
+      }
+      return events;
+    })();
+    return { working, done };
+  }
+
   async function untilPrompted(count: number): Promise<void> {
     for (let tries = 0; logged("session/prompt").length < count; tries++) {
       if (tries > 200) {
@@ -1013,12 +1123,13 @@ describe("steering a message into a running turn", () => {
       cwd: dir,
     });
     expect(runtime.offersSteering({ handle })).toBe(true);
-    const running = turn(handle, "#steerable");
-    await untilPrompted(1);
+    // Its tool call has finished, so the message goes as sent.
+    const watched = watchedTurn(handle, "#steerable #tool-done");
+    await watched.working;
 
     expect(await runtime.steer({ handle, text: "also this" })).toBe("injected");
 
-    const events = await running;
+    const events = await watched.done;
     expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", text: "steered: also this" }));
     expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
     expect(logged("session/cancel")).toEqual([]);
@@ -1030,6 +1141,30 @@ describe("steering a message into a running turn", () => {
       },
     ]);
     expect(logged("session/prompt")).toHaveLength(1);
+  });
+
+  // A-1125-27: Claude Code stops a call still running to take a steered message, and answers it with its own
+  // refusal words; Ops' worker read that as an operator stop and halted for 70 minutes.
+  it("tells Claude Code, in the steered message, that a call it stopped for the message was no refusal", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--steering") });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:steer-cut",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    // The turn's tool call (t1) still runs when the message arrives.
+    const watched = watchedTurn(handle, "#steerable");
+    await watched.working;
+
+    expect(await runtime.steer({ handle, text: "From your lead: go on." })).toBe("injected");
+    await watched.done;
+    const sent = logged("_session/steering")[0]?.params as { prompt: Array<{ text: string }> } | undefined;
+    const text = sent?.prompt[0]?.text ?? "";
+    // The fake's call t1 is "Read file".
+    expect(text.startsWith('[Arc, not the operator] Your tool call "Read file" was still running')).toBe(true);
+    expect(text).toContain("It was NOT the operator, nobody refused it");
+    expect(text.endsWith("From your lead: go on.")).toBe(true);
   });
 
   it("waits for a turn that is still opening to send its prompt, then joins it rather than finding no turn", async () => {
@@ -1046,7 +1181,10 @@ describe("steering a message into a running turn", () => {
 
     expect(await steered).toBe("injected");
     const events = await running;
-    expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", text: "steered: early" }));
+    // Whether its tool call had reached Arc by then is a race here, so only the message's end is checked.
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "text_delta", text: expect.stringMatching(/^steered: [\s\S]*early$/) }),
+    );
     expect(logged("session/cancel")).toEqual([]);
   });
 

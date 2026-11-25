@@ -71,7 +71,8 @@ export function Progress({ steps, stage, brand }: { steps: ConnectionStep[]; sta
               {done ? <Check className="h-3 w-3" /> : index + 1}
             </span>
             <span
-              className={cn("truncate", current ? "font-medium text-foreground" : "text-muted-foreground")}
+              // One weight for every step, so the current one never moves the steps after it.
+              className={cn("truncate font-medium", current ? "text-foreground" : "text-muted-foreground")}
               aria-current={current ? "step" : undefined}
             >
               {label}

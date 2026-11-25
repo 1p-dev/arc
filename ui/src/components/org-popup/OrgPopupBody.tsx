@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { useNavigate } from "react-router-dom";
 import { Layers, Search, X } from "lucide-react";
-import { useOpenAppInPanel } from "@/components/apps/useOpenAppInPanel";
+import { useOpenFullMap } from "@/components/apps/useOpenFullMap";
 import { Button } from "@/components/ui/button";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { useAgentList } from "@/monitors/hooks";
@@ -14,7 +13,6 @@ import { OrgTreeRows } from "./OrgTreeRows";
 import { RecentRows } from "./RecentRows";
 import { WaitingOnOthers } from "./WaitingOnOthers";
 import { ANSWERED_SHOWN_MS, rememberAnswer, rememberLeft, withAnswered, type AnsweredNeeds } from "./answered-needs";
-import { fullMapPath } from "./org-links";
 import { buildTree, needsOf, searchSnapshot, summaryLine, waitingOnOthersOf, type OrgNeed } from "./org-model";
 import { flattenOpen, initiallyOpen, initiallyUnfolded } from "./org-tree";
 import { useHeldValue } from "./useHeldValue";
@@ -40,7 +38,6 @@ const isField = (target: EventTarget | null): boolean => target instanceof HTMLI
 export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { sessionKey: string; onClose: () => void; sheet?: boolean }) {
   const { snapshot, failed } = useOrgSnapshot(sessionKey, true);
   const { status } = useGatewayStatus();
-  const navigate = useNavigate();
   const agents = useAgentList();
   const actions = useOrgActions(onClose);
   const [query, setQuery] = useState("");
@@ -82,7 +79,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
     (agentId: string): AgentEntry => agents.find((agent) => agent.id === agentId) ?? ({ id: agentId, isDefault: false } as AgentEntry),
     [agents],
   );
-  const openAppInPanel = useOpenAppInPanel(sessionKey);
+  const openFullMap = useOpenFullMap(sessionKey);
   const tree = useMemo(() => buildTree(shown?.sessions ?? []), [shown]);
   const needs = useMemo(() => withAnswered(shown ? needsOf(shown) : [], answered, shownLeft), [shown, answered, shownLeft]);
   const unanswered = needs.filter((need) => !answered.has(need.id)).length;
@@ -117,12 +114,10 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
       event.currentTarget.blur();
     }
   };
-  // Full map opens Live arc in the side panel beside this chat; the app's page is the way when the panel cannot.
+  // Full map opens Live arc where the person chose: the preview pane by default, never a page in this window.
   const fullMap = () => {
     onClose();
-    void openAppInPanel("arc-live", "Live arc").then((opened) => {
-      if (!opened) navigate(fullMapPath(sessionKey));
-    });
+    void openFullMap();
   };
 
   return (

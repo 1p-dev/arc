@@ -5,6 +5,7 @@ const app = {
   source: "arc" as const,
   name: "arc-live",
   title: "Live arc",
+  scopeProjectId: "proj_test",
   credential: "appcred_test", // secret-scan-ok -- a test mark, not a value
 };
 

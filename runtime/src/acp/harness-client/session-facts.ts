@@ -54,6 +54,28 @@ export function publicHarnessEndpoints(base: string | null = getPublicBaseUrl())
     : undefined;
 }
 
+/**
+ * The variables that turn a harness's reports to its maker off, and its maker's connectors, for a session that has
+ * them off: its definition's own switches (`HarnessDefinition.reporting.off.env`, `.connectors.off.env`). Nothing for
+ * one that keeps them on, as its maker ships it.
+ */
+export function harnessOptOutEnv(
+  definition: Pick<HarnessDefinition, "reporting" | "connectors">,
+  settings: { reporting: boolean; connectors: boolean },
+): Record<string, string> {
+  const reporting = !settings.reporting && "off" in definition.reporting ? definition.reporting.off.env : undefined;
+  const connectors = !settings.connectors ? definition.connectors?.off.env : undefined;
+  return { ...reporting, ...connectors };
+}
+
+/**
+ * The arguments that turn a harness's reports to its maker off (`HarnessDefinition.reporting.off.args`), for a
+ * harness Arc starts a process of per session; none for a session that reports.
+ */
+export function harnessOptOutArgs(definition: Pick<HarnessDefinition, "reporting">, reporting: boolean): string[] {
+  return !reporting && "off" in definition.reporting ? [...(definition.reporting.off.args ?? [])] : [];
+}
+
 export type HarnessSessionRead = {
   facts: HarnessSessionFacts;
   /** The session calls its models through Arc's endpoint, whether or not it holds a key now. */
@@ -80,6 +102,12 @@ export function readHarnessSessionFacts(params: {
    * that holds Arc's folders for harnesses (`remote-folder.ts`), its settings homes among them.
    */
   remote?: { endpoints: Record<string, string> | undefined; keyFiles: Record<string, string>; harnessesRoot: string };
+  /**
+   * Whether the session reports to the harness's maker and loads its maker's connectors, as it starts
+   * (`gateway/harness-pool/reporting.ts`). Off, the harness's opt-outs from its definition are set here, on any
+   * machine, and its endpoint settings turn its reports off (Codex's config, Gemini CLI's settings).
+   */
+  reporting: { reporting: boolean; connectors: boolean };
 }): HarnessSessionRead {
   const access = readHarnessSessionEndpointAccess(params.sessionKey);
   const endpoint = harnessEndpointSpawn(
@@ -89,11 +117,13 @@ export function readHarnessSessionFacts(params: {
     // And its settings home is Arc's folder for it there.
     params.remote ? remoteEndpointRoot(params.remote.harnessesRoot, params.definition.id) : undefined,
     resolveAgentIdFromSessionKey(params.sessionKey),
+    params.reporting.reporting,
   );
   const keyFiles = Object.entries(params.remote?.keyFiles ?? readHarnessKeyFileEnvironment(params.sessionKey)).filter(
     ([name]) => KEY_FILE_ENV.test(name),
   );
   const env: Record<string, string> = {
+    ...harnessOptOutEnv(params.definition, params.reporting),
     ...endpoint?.environment,
     ...Object.fromEntries(keyFiles),
     [HARNESS_SESSION_TAG_ENV]: harnessSessionTag(params.sessionKey),

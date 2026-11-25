@@ -98,3 +98,299 @@
 @media (prefers-reduced-motion: reduce) {
   .org-results, .org-panel { animation-name: org-fade; }
 }
+
+/* ---- Activity (activity-model.js, activity-rows.js, activity.js) ---- */
+/*
+ * The Activity tab of the live arc (activity.js, activity-rows.js): the filters above, then the journal newest first
+ * with a line before each day. Sizes are pulse.css's; urgency is drawn as the Now tab's journal draws it: routine
+ * muted, notable plain, major and emergency raised on a card with a red left edge; the runtime's own rows muted. One
+ * column at every width. In a side panel or on a phone the filters take whole rows and nothing scrolls sideways: a long
+ * name is cut short in its column, and an agent's words wrap. Every tone is opaque; motion is pulse.css's.
+ */
+.act { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; padding-top: 14px; }
+
+/* Filters */
+.act-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.act-search { display: block; width: 100%; max-width: 380px; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--input)); -webkit-appearance: none; appearance: none; }
+.act-search::placeholder { color: hsl(var(--muted-foreground)); }
+.act-search:focus { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 1px; }
+.act-kinds, .act-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+/* A chip keeps one weight chosen or not, so choosing one never moves its neighbours. */
+.act-chip { position: relative; display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; corner-shape: round; font-size: 12px; font-weight: 500; white-space: nowrap; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); transition: background-color 0.12s var(--ease), color 0.12s var(--ease); }
+.act-chip:hover { color: hsl(var(--foreground)); }
+.act-chip[aria-checked="true"], .act-chip[aria-pressed="true"] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+/* A select shows the chosen name cut short; its options are names of any length. */
+.act-sel { flex: 0 1 auto; min-width: 0; max-width: min(220px, 100%); height: 32px; padding: 0 10px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--button-border)); text-overflow: ellipsis; transition: background-color 0.12s var(--ease); }
+.act-sel:hover { background: hsl(var(--button-hover)); }
+@container (max-width: 560px) {
+  .act-search { max-width: none; }
+  .act-picks .act-sel { flex: 1 1 140px; max-width: 100%; }
+}
+
+/* The list */
+.act-body { min-width: 0; }
+.act-state:empty { padding: 0; }
+.act-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
+.act-day { padding: 12px 2px 4px; }
+.act-day:first-child { padding-top: 2px; }
+.act-day h3 { font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+.act-row { position: relative; min-width: 0; border-radius: 12px; transition: background-color 0.15s var(--ease), box-shadow 0.15s var(--ease); }
+/* The title opens the chat; the rest of the row, or its chevron, opens the row in place. */
+.act-h { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "face title more" "face meta meta"; align-items: start; gap: 2px 10px; min-width: 0; padding: 8px 10px; border-radius: 12px; cursor: pointer; transition: background-color 0.12s var(--ease); }
+.act-h > .av { grid-area: face; }
+/* The Hover tone, opaque under the row's text (ui-surfaces), and while the keyboard is on the row; on a card, the step
+   that still reads in dark. */
+.act-h:hover, .act-h:has(:focus-visible) { background: hsl(var(--muted)); }
+.act-row[data-u="major"] .act-h:hover, .act-row[data-u="emergency"] .act-h:hover, .act-row.open .act-h:hover,
+.act-row[data-u="major"] .act-h:has(:focus-visible), .act-row[data-u="emergency"] .act-h:has(:focus-visible), .act-row.open .act-h:has(:focus-visible) { background: hsl(var(--button-hover)); }
+/* A headline is an agent's words, of any length: it wraps, even unbroken, and never leaves the row. */
+.act-t { grid-area: title; justify-self: start; max-width: 100%; font-size: 14px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
+.act-h .xr-more { align-self: start; }
+/* Who · division · time, and the status at the end: a long name or division is cut short, the time never. */
+.act-m { grid-area: meta; display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); }
+.act-who, .act-dv { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-who { font-weight: 500; color: hsl(var(--foreground)); }
+.act-sep, .act-at { flex: none; }
+.act-s { flex: none; display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding-left: 8px; white-space: nowrap; }
+
+/* Urgency */
+.act-row[data-u="routine"] .act-t, .act-row[data-u="runtime"] .act-t { font-weight: 400; color: hsl(var(--muted-foreground)); }
+.act-row[data-u="major"], .act-row[data-u="emergency"] { background: hsl(var(--card)); box-shadow: var(--shadow-surface); }
+.act-row[data-u="major"]::before, .act-row[data-u="emergency"]::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; corner-shape: round; background: hsl(var(--destructive)); }
+.act-row[data-u="major"] .act-t, .act-row[data-u="emergency"] .act-t { font-weight: 600; }
+
+/* A row opened in place: it rises a tier (ui-surfaces), and its body opens by dom.reveal. */
+.act-row.open { background: hsl(var(--card)); box-shadow: var(--shadow-raised); }
+.act-d { display: grid; gap: 8px; min-width: 0; padding: 4px 12px 12px 48px; }
+@container (max-width: 480px) { .act-d { padding-left: 12px; } }
+.act-n { font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.act-now { font-size: 12px; color: hsl(var(--muted-foreground)); }
+.act-k { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.act-l { font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+.act-task { min-width: 0; }
+.act-files { display: grid; gap: 2px; min-width: 0; }
+.act-x { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* A task's history, inside its row: recessed in the page's tone, which sits under the card in both themes. */
+.act-hist { display: grid; gap: 6px; min-width: 0; padding: 8px 10px; border-radius: 8px; background: hsl(var(--page)); }
+.act-hist .quiet { padding: 0; }
+.act-hl { display: grid; gap: 6px; min-width: 0; }
+.act-hi { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0 8px; }
+.act-hi .dot { margin-top: 6px; }
+.act-hb { display: grid; min-width: 0; }
+.act-ht { font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.act-hm { font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+.act-hi[aria-current="true"] .act-ht { font-weight: 600; }
+
+/* Paging */
+.act-foot { display: flex; justify-content: center; padding-top: 6px; }
+.act-foot:has(.act-older[hidden]) { display: none; }
+.act-older-note { text-align: center; }
+
+/* About 44px to touch (ui-responsive): by size where a control can grow, by a hit area on the chips. */
+@media (pointer: coarse) {
+  .act-search, .act-sel { height: 44px; }
+  .act-kinds, .act-picks { gap: 10px 8px; }
+  .act-chip { height: 32px; }
+  .act-chip::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
+}
+
+/* ---- Chats (chats-model.js, chats.js) ---- */
+/*
+ * The Chats tab of the live arc (chats.js): the count line, the search and its filters, and one row per chat that
+ * opens in place. In a side panel or on a phone a row is its name and age over where it sits and how its run stands,
+ * with what it says under them; from 760px of room it is one line of columns that line up row to row, so a wide page
+ * uses its width instead of a thin column. Names cut short in their column and agents' words wrap, however long, so
+ * nothing scrolls sideways. Arc's tokens only (`tokens.css`); the title links, the chevron and the faces are
+ * `pulse.css`'s. Hover and open are opaque tones, and motion is colour, transform and opacity, none under reduced motion.
+ */
+.chats { container-type: inline-size; display: grid; gap: 10px; min-width: 0; padding-top: 14px; }
+.ch-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.ch-h { font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+.ch-count { font-size: 12px; color: hsl(var(--muted-foreground)); }
+.ch-hold { display: grid; gap: 8px; min-width: 0; }
+.ch-listbox { min-width: 0; }
+
+/* The search and the filters: one row when there is room, wrapping when there is not. */
+.ch-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.ch-search { flex: 1 1 240px; min-width: 0; max-width: 480px; }
+.ch-search input { display: block; width: 100%; height: 34px; padding: 0 12px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--input)); -webkit-appearance: none; appearance: none; }
+.ch-search input::placeholder { color: hsl(var(--muted-foreground)); }
+.ch-search input:focus-visible { outline-offset: 0; }
+.ch-select { flex: 0 1 auto; min-width: 0; max-width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--input)); text-overflow: ellipsis; }
+.ch-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ch-chip { position: relative; display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; corner-shape: round; font-size: 12px; font-weight: 500; white-space: nowrap; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); transition: background-color 0.12s var(--ease), color 0.12s var(--ease); }
+.ch-chip:hover { color: hsl(var(--foreground)); }
+.ch-chip[aria-pressed="true"] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+
+/* The rows. Each is its own grid, so a column's width is the same in every row: names and ages line up. */
+.ch-list { display: grid; gap: 2px; min-width: 0; }
+.ch-row { position: relative; min-width: 0; border-radius: 12px; transition: background-color 0.15s var(--ease), box-shadow 0.15s var(--ease); }
+/* Open in place: the row rises to a card on the surface tier (ui-surfaces: a tier change, never a box). */
+.ch-row.open { background: hsl(var(--card)); box-shadow: var(--shadow-surface); }
+/* A halted or failed chat: the destructive tone, as a bar at its edge and on its pill. */
+.ch-row.bad::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 999px; corner-shape: round; background: hsl(var(--destructive)); }
+.ch-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "face name when more" "face sub run more" ". line line line"; gap: 2px 12px; align-items: center; min-width: 0; padding: 10px 8px 10px 12px; border-radius: 12px; cursor: pointer; transition: background-color 0.12s var(--ease); }
+/* The Hover tone, opaque under the row's words. */
+.ch-main:hover { background: hsl(var(--muted)); }
+.ch-row.open .ch-main:hover { background: none; }
+.ch-main > .av { grid-area: face; align-self: start; }
+/* A button sizes to its text: held to its column, and cut short there, on the words inside it, so its ring shows whole. */
+.ch-name { grid-area: name; justify-self: start; display: block; min-width: 0; max-width: 100%; font-size: 14px; line-height: 20px; font-weight: 600; }
+.ch-nt { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ch-ago { grid-area: when; justify-self: end; font-size: 12px; color: hsl(var(--muted-foreground)); white-space: nowrap; }
+.ch-ago:empty { display: none; }
+.ch-sub { grid-area: sub; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-width: 0; font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); }
+.ch-where { min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ch-hit { flex: none; font-size: 11px; font-weight: 500; color: hsl(var(--tone-info-fg)); }
+.ch-line { grid-area: line; margin-top: 2px; font-size: 13px; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* The chevron is the rows' own (`.xr-more`): 24px, 44px to a finger, turning as the row opens. */
+.ch-more { grid-area: more; }
+
+/* How a chat's run stands: a round pill, its tint mixed into the card so the words sit on opaque paint. Idle, the
+   usual state, is quiet words with no fill. */
+.ch-run { grid-area: run; justify-self: end; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 999px; corner-shape: round; font-size: 11px; font-weight: 500; white-space: nowrap; background: none; color: hsl(var(--muted-foreground)); }
+.ch-run::before { content: ""; width: 6px; height: 6px; border-radius: 50%; corner-shape: round; background: currentColor; }
+.ch-run[data-run="running"], .ch-run[data-run="queued"] { background: color-mix(in srgb, hsl(var(--status-running)) 14%, hsl(var(--card))); color: hsl(var(--tone-info-fg)); }
+.ch-run[data-run="queued"]::before { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+.ch-run[data-run="waiting"] { background: color-mix(in srgb, hsl(var(--status-warn)) 16%, hsl(var(--card))); color: hsl(var(--tone-warning-fg)); }
+.ch-run[data-run="halted"], .ch-run[data-run="failed"] { background: color-mix(in srgb, hsl(var(--destructive)) 14%, hsl(var(--card))); color: hsl(var(--tone-danger-fg)); }
+
+/* A row opened in place: its latest entry, then the chat it reports to, the chats under it and its agent. */
+.ch-detail { display: grid; gap: 12px; min-width: 0; padding: 0 12px 12px; font-size: 13px; line-height: 18px; }
+.ch-entry, .ch-rels { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.ch-dl { margin-top: 2px; font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+.ch-dt { font-weight: 600; overflow-wrap: anywhere; }
+.ch-dn { white-space: pre-line; overflow-wrap: anywhere; }
+.ch-dm, .ch-dnone { font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+.ch-rel { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+.ch-rl { flex: none; font-size: 12px; color: hsl(var(--muted-foreground)); }
+.ch-kids { display: flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; }
+.ch-kids li { min-width: 0; max-width: 100%; }
+.ch-rel .title-link { max-width: 100%; font-weight: 500; overflow-wrap: anywhere; }
+.ch-deep { color: hsl(var(--tone-warning-fg)); }
+
+/* Room enough: the opened row's words start under the name, past the face. */
+@container (min-width: 480px) {
+  .ch-detail { padding-left: 52px; }
+}
+
+/* A wide page: one line of columns per chat, and an opened row's entry beside who it works with. */
+@container (min-width: 760px) {
+  .ch-main { grid-template-columns: auto minmax(0, 3fr) minmax(0, 2fr) minmax(0, 5fr) 88px 88px auto; grid-template-areas: "face name sub line run when more"; gap: 0 12px; }
+  .ch-main > .av { align-self: center; }
+  .ch-run { justify-self: start; }
+  .ch-line { margin-top: 0; -webkit-line-clamp: 1; }
+  .ch-detail { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; }
+}
+
+/* About 44px to touch (ui-responsive): the fields by size, and the chips by a hit area over their row. */
+@media (pointer: coarse) {
+  .ch-search input, .ch-select { height: 44px; font-size: 16px; }
+  .ch-chips { gap: 12px 4px; }
+  .ch-chip { height: 32px; padding: 0 12px; font-size: 13px; }
+  .ch-chip::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ch-row, .ch-main, .ch-chip { transition: none; }
+}
+
+/* ---- Tasks and Decisions (records-model.js, records-read.js, records-rows.js, tasks.js, decisions.js) ---- */
+/*
+ * The live arc's Tasks and Decisions pages (tasks.js, decisions.js, records-rows.js): one column of sections, each a
+ * card of rows that open in place. Arc's tokens and pulse.css's parts only (the dot, chip, button, title link, face,
+ * held pill, and Needs you's question rows); radii 8 for fields and buttons, 12 for rows, 16 for cards. Anything under
+ * text is opaque: a tone is the card mixed with a status colour, never a see-through fill or opacity. Nothing scrolls
+ * sideways at a side panel's 420px or a phone's 390px: every title, note and name is an agent's or a person's words,
+ * of any length, and wraps however long its words are; every grid column can shrink. Motion is the keyed lists' and
+ * dom.reveal's (transform, opacity and a measured height), with pulse.css's reduced-motion rule over every transition.
+ */
+.rc-page { display: grid; gap: 16px; max-width: 960px; min-width: 0; padding-top: 14px; }
+.rc-held { min-width: 0; }
+.rc-lists { display: grid; gap: 18px; min-width: 0; }
+.rc-note { padding: 0 4px; overflow-wrap: anywhere; }
+.rc-empty { padding: 0 4px; }
+
+/* The filters: a search over titles and names, and the division */
+.rc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.rc-search { flex: 1 1 200px; min-width: 0; max-width: 100%; height: 34px; padding: 0 12px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--input)); }
+.rc-search::placeholder { color: hsl(var(--muted-foreground)); }
+.rc-search:focus, .rc-pick select:focus { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 1px; }
+.rc-pick { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; font-size: 12px; color: hsl(var(--muted-foreground)); }
+.rc-pick select { min-width: 0; max-width: 240px; height: 34px; padding: 0 10px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--input)); text-overflow: ellipsis; }
+@media (max-width: 560px) {
+  .rc-pick { flex: 1 1 100%; }
+  .rc-pick select { flex: 1; max-width: none; }
+}
+
+/* Sections: a heading with its count over a card of rows */
+.rc-sec { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.rc-sh { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; padding: 0 4px; }
+.rc-sh h2 { font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+.rc-n { font-size: 11px; font-weight: 600; color: hsl(var(--foreground)); }
+/* A button sizes to its text: held to the row, so it never pushes the page wide. */
+.rc-fold { flex: none; margin-left: auto; max-width: 100%; }
+.rc-list { display: grid; gap: 2px; min-width: 0; padding: 4px; border-radius: 16px; background: hsl(var(--card)); box-shadow: var(--shadow-surface); }
+
+/* A row: the dot, the title (the way into its chat), the chevron, and under them its status and line */
+.rc { display: grid; min-width: 0; }
+.rc-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "dot title more" ". line line"; align-items: center; gap: 2px 10px; min-width: 0; padding: 8px 6px 8px 12px; border-radius: 12px; cursor: pointer; transition: background-color 0.12s var(--ease); }
+/* The Hover tone, opaque under the row's text (ui-surfaces). */
+.rc-row:hover, .rc-row:focus-within { background: hsl(var(--muted)); }
+.rc-row .dot { grid-area: dot; }
+.rc-title { grid-area: title; min-width: 0; font-size: 14px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.rc-title .title-link { max-width: 100%; overflow-wrap: anywhere; }
+.rc-more { grid-area: more; }
+.rc-line { grid-area: line; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: 12px; line-height: 18px; color: hsl(var(--muted-foreground)); }
+.rc-meta { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.rc-person { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; vertical-align: middle; color: hsl(var(--foreground)); }
+.rc-person .rc-name { min-width: 0; overflow-wrap: anywhere; }
+
+/* A status: its words on its own tone, the card mixed with the status colour (opaque under the text) */
+.rc-chip { display: inline-block; max-width: 100%; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-chip[data-tone="running"] { background: color-mix(in srgb, hsl(var(--status-running)) 14%, hsl(var(--card))); color: hsl(var(--tone-info-fg)); }
+.rc-chip[data-tone="warn"] { background: color-mix(in srgb, hsl(var(--status-warn)) 16%, hsl(var(--card))); color: hsl(var(--tone-warning-fg)); }
+.rc-chip[data-tone="bad"] { background: color-mix(in srgb, hsl(var(--destructive)) 14%, hsl(var(--card))); color: hsl(var(--tone-danger-fg)); }
+.rc-chip[data-tone="done"] { background: color-mix(in srgb, hsl(var(--status-done)) 14%, hsl(var(--card))); color: hsl(var(--tone-success-fg)); }
+
+/* An open row */
+.rc-detail { display: grid; gap: 10px; min-width: 0; padding: 2px 12px 12px 30px; }
+.rc-body { display: grid; gap: 8px; min-width: 0; }
+.rc-text { font-size: 13px; line-height: 18px; white-space: pre-line; overflow-wrap: anywhere; }
+.rc-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; min-width: 0; font-size: 13px; line-height: 18px; }
+.rc-fields dt { font-size: 12px; color: hsl(var(--muted-foreground)); }
+.rc-fields dd { margin: 0; min-width: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.rc-at { color: hsl(var(--muted-foreground)); }
+/* A record this one names, by its title: a press that opens its row here, underlined in the line it sits in. */
+.rc-ref { display: inline; text-decoration: underline; text-decoration-color: hsl(var(--muted-foreground)); text-underline-offset: 2px; overflow-wrap: anywhere; }
+
+/* A task's history, newest first */
+.rc-hist { display: grid; gap: 4px; min-width: 0; }
+.rc-hh { margin: 0; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+.rc-hlist { display: grid; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.rc-he { display: grid; gap: 2px; min-width: 0; padding: 6px 0; }
+.rc-he + .rc-he { box-shadow: inset 0 1px 0 hsl(var(--divider)); }
+.rc-hm { min-width: 0; font-size: 12px; line-height: 18px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+.rc-hn { font-size: 13px; line-height: 18px; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* Decisions: what waits on the operator, the card Needs you is (pulse.css draws its question rows, `.ni`) */
+.rc-wait { position: relative; min-width: 0; border-radius: 16px; background: hsl(var(--card)); box-shadow: var(--shadow-raised); overflow: hidden; transition: box-shadow 0.2s var(--ease); }
+.rc-wait::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: hsl(var(--status-warn)); transition: opacity 0.2s var(--ease); }
+.rc-wait[data-n="0"] { box-shadow: var(--shadow-surface); }
+.rc-wait[data-n="0"]::before { opacity: 0; }
+.rc-wh { display: flex; align-items: center; gap: 10px; padding: 14px 16px 4px 20px; }
+.rc-wh h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
+.rc-wh h2:focus { outline: none; }
+.rc-calm { padding: 4px 20px 14px; overflow-wrap: anywhere; }
+
+/* A side panel or a phone: the open row's fields one under another, its detail at the row's own edge. */
+@media (max-width: 440px) {
+  .rc-detail { padding-left: 12px; }
+  .rc-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .rc-fields dd { margin-bottom: 6px; }
+}
+/* About 44px to touch on a phone (ui-responsive); the chevron, the buttons and the title links get theirs in pulse.css. */
+@media (pointer: coarse) {
+  .rc-search, .rc-pick select { height: 44px; }
+}

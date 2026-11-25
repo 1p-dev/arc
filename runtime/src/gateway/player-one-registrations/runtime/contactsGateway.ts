@@ -57,6 +57,7 @@ import {
   ensureOperatorCard,
   getOperatorIdentity,
   readOperatorCardFactsFromStore,
+  readOperatorGravatar,
   readOperatorTeamChatDisplay,
 } from "../../../flowdown/runtime/operator-card.js";
 import type { Contact, ContactKind } from "../../../flowdown/runtime/types.js";
@@ -366,6 +367,11 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
           return fail(respond, check.code, check.message, { expected: check.expected });
         }
       }
+      if (typeof params?.gravatar === "boolean" || params?.gravatar === null) {
+        patch.gravatar = params.gravatar;
+      } else if (params?.gravatar !== undefined) {
+        return fail(respond, "invalid_params", "gravatar is true or false.");
+      }
       const contact = updateContact(id, patch);
       if (!contact) {
         return fail(respond, "not_found", `Contact '${id}' not found`);
@@ -643,6 +649,10 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
       contact: withOperatorCardNotes(ensureOperatorCard()),
       identity: getOperatorIdentity(),
       teamChatDisplay: readOperatorTeamChatDisplay(),
+      // Whether the app may fetch the operator's Gravatar; off by default
+      // (A-1125-41). Beside `identity`, like the display mode: a setting of
+      // this operator's screen, never told to other instances.
+      gravatar: readOperatorGravatar(),
       ...(timezoneHint ? { timezoneHint } : {}),
       agentNotesMaxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES,
     });

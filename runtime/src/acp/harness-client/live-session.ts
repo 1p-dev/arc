@@ -27,7 +27,9 @@
 
 import { randomBytes } from "node:crypto";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notice.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import { resumeHeldError } from "../runtime/resume-held.js";
 import type { AcpRuntimeComputer, AcpRuntimeMcpServer, AcpRuntimeSessionMode } from "../runtime/types.js";
@@ -43,6 +45,7 @@ import { type PreparedHarnessOpen, prepareHarnessOpen } from "./session-open-pla
 import { holdHarnessSessionSecret } from "./session-secrets.js";
 import { type HarnessSessionState, sessionStateAfterUpdate, sessionStateFromAnswer } from "./session-state.js";
 import { type HarnessSubagentRecorder, HarnessSubagentSessions } from "./subagent-sessions.js";
+import { ToolCallsInFlight } from "./tool-calls-in-flight.js";
 import type { AcpChannelKeyFiles, AcpLaunch, AcpTransport } from "./transport.js";
 import { describeHarnessFailure } from "./turn-failure.js";
 
@@ -98,6 +101,11 @@ export type LiveSessionDeps = {
   sessionOfProcess?: (pid: number, startedBy?: number) => string | undefined;
   /** Where the harness's own subagents are kept as sessions of their own (`subagent-sessions.ts`); none keeps none. */
   subagents?: HarnessSubagentRecorder;
+  /**
+   * Whether a session of the harness starting now reports to its maker and loads its maker's connectors
+   * (`gateway/harness-pool/reporting.ts`); both off, the default, when absent.
+   */
+  reporting?: (harness: HarnessDefinition["id"]) => { reporting: boolean; connectors: boolean };
 };
 
 /** A turn's sink: what the session hears while a turn runs. */
@@ -114,6 +122,8 @@ export class HarnessLiveSession {
   private opened: Opened | undefined;
   private state: HarnessSessionState = { configOptions: [] };
   private sink: TurnSink | undefined;
+  /** The running turn's tool calls that have not finished, for the steer (`steer-cut-note.ts`). */
+  private readonly turnToolCalls = new ToolCallsInFlight();
   /** Turns the harness starts on its own, between Arc's. */
   private readonly ownTurns: HarnessOwnTurns;
   /** The harness's own subagents, as sessions of their own. */
@@ -264,6 +274,11 @@ export class HarnessLiveSession {
     return this.sink !== undefined;
   }
 
+  /** The titles of the tool calls of Arc's running turn that have not finished (`tool-calls-in-flight.ts`). */
+  get toolCallsInFlight(): string[] {
+    return this.sink ? this.turnToolCalls.titles : [];
+  }
+
   get sessionState(): HarnessSessionState {
     return this.state;
   }
@@ -295,6 +310,7 @@ export class HarnessLiveSession {
     if (sink) {
       this.ownTurns.end("prompt");
     }
+    this.turnToolCalls.clear();
     this.sink = sink;
   }
 
@@ -617,10 +633,24 @@ export class HarnessLiveSession {
         // A message between the parent and a subagent is the parent's step for it.
         const update = (this.opening ? undefined : this.subagents.stepFor(heard)) ?? heard;
         if (this.sink) {
+          this.turnToolCalls.heard(update);
           this.sink.update(update);
         } else if (!this.opening) {
           this.ownTurns.heard(update);
         }
+      },
+      refused: (refusal) => {
+        void tellLeadOfRefusedPermission({
+          sessionKey: this.plan.sessionKey,
+          entry: (() => {
+            try {
+              return loadSessionEntry(this.plan.sessionKey).entry;
+            } catch {
+              return undefined;
+            }
+          })(),
+          refusal,
+        });
       },
       lost: (reason) => {
         this.lostReason = reason;

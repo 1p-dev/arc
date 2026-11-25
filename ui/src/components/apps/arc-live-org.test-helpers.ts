@@ -182,7 +182,11 @@ export function crowdedRead(looseCount = 0) {
 }
 
 /** Arc's org chart for apps, faked: what it was given, its fits and focuses, and each node drawn as a button. */
-export function fakeChart() {
+/**
+ * `holds`: the chart as main's was before Ada 995f2f59's, which keeps every update while the pointer is on it and knows
+ * no { now: true }: an update is recorded but not drawn.
+ */
+export function fakeChart({ holds = false }: { holds?: boolean } = {}) {
   const made: Array<{ el: HTMLElement; options: ChartOptions }> = [];
   const updates: OrgNode[][] = [];
   const focused: string[] = [];
@@ -208,7 +212,7 @@ export function fakeChart() {
     return {
       update: (nodes: OrgNode[]) => {
         updates.push(nodes);
-        draw(el, nodes);
+        if (!holds) draw(el, nodes);
       },
       focus: (id: string) => {
         focused.push(id);

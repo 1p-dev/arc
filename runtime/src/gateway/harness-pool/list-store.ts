@@ -23,6 +23,8 @@ export function writeHarnessPoolRecord(harness: string, record: HarnessPoolRecor
   writeHarnessPoolValue(harness, {
     accounts: record.accounts,
     ...(record.out && record.out.length > 0 ? { out: record.out } : {}),
+    ...(record.reporting ? { reporting: record.reporting } : {}),
+    ...(record.connectors ? { connectors: record.connectors } : {}),
   });
 }
 

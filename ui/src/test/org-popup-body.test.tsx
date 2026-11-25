@@ -11,8 +11,8 @@ import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import type { AgentEntry } from "@/monitors/agents";
 import { ADA, ARCM, CROWD, CROWD_ORDER, MAI, NOW, SESSIONS, UIM, helper, need, session, waiting } from "./org-popup-fixtures";
 
-const mocks = vi.hoisted(() => ({ openChat: vi.fn(), openAppInPanel: vi.fn(async () => true) }));
-vi.mock("@/components/apps/useOpenAppInPanel", () => ({ useOpenAppInPanel: () => mocks.openAppInPanel }));
+const mocks = vi.hoisted(() => ({ openChat: vi.fn(), openFullMap: vi.fn(async () => "panel") }));
+vi.mock("@/components/apps/useOpenFullMap", () => ({ useOpenFullMap: () => mocks.openFullMap }));
 vi.mock("@/hooks/useOpenChat", () => ({ useOpenChat: () => mocks.openChat }));
 vi.mock("@/monitors/hooks", () => ({
   useAgentList: () => [
@@ -95,8 +95,7 @@ const needTitles = () => screen.queryAllByTestId("org-need").map((card) => card.
 
 beforeEach(() => {
   mocks.openChat.mockClear();
-  mocks.openAppInPanel.mockClear();
-  mocks.openAppInPanel.mockImplementation(async () => true);
+  mocks.openFullMap.mockClear();
 });
 afterEach(cleanup);
 
@@ -559,11 +558,11 @@ describe("a parent with many chats", () => {
 
 describe("Full map", () => {
   // Frank, 23 Nov 2026, 21:34: "Full map opens the app in the side panel".
-  it("closes the pop-up and opens Live arc in the side panel beside this chat", async () => {
+  it("closes the pop-up and opens Live arc where the person chose, the preview pane by default", async () => {
     const { onClose } = mount();
     fireEvent.click(screen.getByRole("button", { name: /open full map/i }));
     expect(onClose).toHaveBeenCalled();
-    await waitFor(() => expect(mocks.openAppInPanel).toHaveBeenCalledWith("arc-live", "Live arc"));
+    await waitFor(() => expect(mocks.openFullMap).toHaveBeenCalledTimes(1));
   });
 });
 

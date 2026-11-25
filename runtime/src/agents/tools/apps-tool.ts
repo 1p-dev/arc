@@ -7,7 +7,8 @@
  * - `add`, `copy` and `remove` write the project's default workspace, so they need `manage` on it, as the hosting
  *   tool's `mount` does. `remove` without `confirm: true` only answers what it would remove.
  * - `place` and `unplace` change the operator's own layout, so they run only on the operator's turns
- *   (`inside-turn.ts`), exactly as the panels tool's `side` does.
+ *   (`inside-turn.ts`), exactly as the panels tool's `side` does. So does `prefer`, the person's choice of how an app
+ *   opens in the side panel (the whole app, or one of its tabs: `apps/panel-view.ts`).
  * - A coding agent (the `coding` profile) may only list, get, add and copy (the rule set for part 1, recorded in
  *   engram/inbox/2026-11-20-apps-registry.md): it writes apps and carries nothing of the web interface, so removing
  *   an app and the operator's placements are not its to touch. Without this, a coding worker the operator's turn
@@ -22,6 +23,16 @@
  */
 
 import { APPS_TOOL_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "../../apps/apps-log.js";
+import {
+  APP_TAB_PATTERN,
+  FULL_MAP_TARGETS,
+  isFullMapTarget,
+  setAppPanelView,
+  setFullMapOpens,
+  type AppPanelView,
+  type FullMapOpens,
+  type FullMapTarget,
+} from "../../apps/panel-view.js";
 import { getAppsService, type AppsService } from "../../apps/service.js";
 import { APP_PLACES, type AppRef } from "../../apps/types.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
@@ -36,7 +47,17 @@ import { AppsInput } from "./registry/tool-schemas.js";
 
 export const APPS_TOOL_NAME = "apps";
 
-export const APPS_TOOL_ACTIONS = ["list", "get", "add", "copy", "remove", "place", "unplace", "placements"] as const;
+export const APPS_TOOL_ACTIONS = [
+  "list",
+  "get",
+  "add",
+  "copy",
+  "remove",
+  "place",
+  "unplace",
+  "placements",
+  "prefer",
+] as const;
 
 /** What a coding agent may do with apps. */
 export const CODING_APPS_ACTIONS: readonly string[] = ["list", "get", "add", "copy"];
@@ -44,7 +65,7 @@ export const CODING_APPS_ACTIONS: readonly string[] = ["list", "get", "add", "co
 export const APPS_TOOL_DESCRIPTION =
   "Arc apps: small web apps (a folder with index.html and app.json) the operator can place as a Page on the menu, a Side panel beside a chat, a Dashboard tile, or a Window on its own URL. " +
   "list and get show Arc's own apps and this project's, with why one does not read; add writes a new app into the project, copy copies one under a new name, remove deletes one (confirm: true; without it you see what would go). " +
-  "place and unplace put an app where the operator asked (page, panel, tile or window), on their own turns only; placements shows where apps are. A coding agent may only list, get, add and copy. " +
+  "place and unplace put an app where the operator asked (page, panel, tile or window), on their own turns only; placements shows where apps are. prefer sets how an app opens in the side panel, the whole app or one of its tabs, and where the Organisation pop-up's Full map opens (fullMap: panel, window or browser; for this chat with scope chat), on the operator's word and turn only. A coding agent may only list, get, add and copy. " +
   "Not hosting's managed apps (host_site). Load the ui-apps skill before writing an app.";
 
 export type AppsToolContext = WorkspaceCallerContext & {
@@ -53,7 +74,22 @@ export type AppsToolContext = WorkspaceCallerContext & {
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
 };
 
+/** The side panel choice `prefer` asks for: the whole app, or one tab by the app's own name for it. */
+function preferredView(params: Record<string, unknown>): AppPanelView | null {
+  if (params.panel === "whole") {
+    return { panel: "whole" };
+  }
+  if (params.panel === "tab" && typeof params.tab === "string" && APP_TAB_PATTERN.test(params.tab)) {
+    return { panel: "tab", tab: params.tab };
+  }
+  return null;
+}
+
 export type AppsToolDeps = {
+  /** Writes where Full map opens (`apps/panel-view.ts`); a test hands in its own. */
+  setFullMapOpens?: (change: { target: FullMapTarget | null; chat?: string }) => FullMapOpens;
+  /** Writes the side panel choice (`apps/panel-view.ts`); a test hands in its own. */
+  setPanelView?: (ref: AppRef, view: AppPanelView) => AppPanelView;
   service?: () => AppsService;
   projectOf?: (sessionKey: string) => string;
   /** Throws unless the caller may manage the project's default workspace. */
@@ -118,6 +154,32 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
     return refusal ? err("owner_only", refusal === "reach" ? PLACE_NOT_AVAILABLE : PLACE_FROM_OUTSIDE) : null;
   };
 
+  /**
+   * Where the Organisation pop-up's Full map opens Live arc: for every chat (`scope: "all"`, the default) or for this
+   * chat alone (`scope: "chat"`, where `fullMap: "default"` follows every chat's again). The operator's word and turn
+   * only, as every layout choice here.
+   */
+  function preferFullMap(params: Record<string, unknown>) {
+    const chat = params.scope === "chat";
+    const choice = params.fullMap;
+    if (!(isFullMapTarget(choice) || (chat && choice === "default"))) {
+      return err(
+        "invalid_view",
+        `fullMap must be one of ${FULL_MAP_TARGETS.join(", ")}${chat ? ", or default to follow every chat" : ""}.`,
+      );
+    }
+    if (chat && !ctx.sessionKey) {
+      return err("no_chat", "This run has no chat to set Full map for; leave scope out to set it for every chat.");
+    }
+    const refused = placeRefusal();
+    if (refused) {
+      return refused;
+    }
+    const write = deps.setFullMapOpens ?? setFullMapOpens;
+    const target = isFullMapTarget(choice) ? choice : null;
+    return ok({ fullMapOpens: write(chat ? { target, chat: ctx.sessionKey } : { target }) });
+  }
+
   async function run(params: Record<string, unknown>) {
     if (
       typeof params.action === "string" &&
@@ -177,6 +239,26 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
         }
         const result = await apps.remove({ ref: target, confirm: params.confirm === true });
         return result.ok ? ok(result) : err(result.code, result.message);
+      }
+      case "prefer": {
+        if (params.fullMap !== undefined) {
+          return preferFullMap(params);
+        }
+        if (!target) {
+          return err("invalid_app", NO_REF);
+        }
+        const view = preferredView(params);
+        if (!view) {
+          return err(
+            "invalid_view",
+            "panel must be whole, or tab with tab set to one of the app's tabs (such as now or decisions).",
+          );
+        }
+        const refused = placeRefusal();
+        if (refused) {
+          return refused;
+        }
+        return ok({ app: target, panelView: (deps.setPanelView ?? setAppPanelView)(target, view) });
       }
       case "place":
       case "unplace": {

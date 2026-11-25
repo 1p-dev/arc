@@ -32,6 +32,10 @@ import { __testing as rescueTesting } from "../auth-profiles/oauth-refresh-rescu
 import { resolveAuthStorePath } from "../auth-profiles/paths.js";
 
 const PROVIDER = "player-one-test-harness";
+// A sign-in goes only to a provider Arc knows, over its own API (`providers/sign-in-destination.ts`, 22 Nov 2026), so
+// the OAuth rescue runs on a known sign-in provider: with the test-harness provider every binding was refused before
+// the rescue ran (the 25 Nov 2026 battery, agents-3of3).
+const OAUTH_PROVIDER = "anthropic";
 
 function arrangeStore(
   agentDir: string,
@@ -273,22 +277,22 @@ describe("combination: oauth refresh rescue in the real walk (#498)", () => {
       version: AUTH_STORE_VERSION,
       profiles: {
         // The lie shape: a week of claimed validity, a provider that says 401.
-        [`${PROVIDER}:a`]: {
-          provider: PROVIDER,
+        [`${OAUTH_PROVIDER}:a`]: {
+          provider: OAUTH_PROVIDER,
           type: "oauth",
           access: "stale-a",
           refresh: "alive-a",
           expires: Date.now() + WEEK,
         },
-        [`${PROVIDER}:b`]: {
-          provider: PROVIDER,
+        [`${OAUTH_PROVIDER}:b`]: {
+          provider: OAUTH_PROVIDER,
           type: "oauth",
           access: "ok-b",
           refresh: "alive-b",
           expires: Date.now() + WEEK,
         },
       },
-      order: { [PROVIDER]: [`${PROVIDER}:a`, `${PROVIDER}:b`] },
+      order: { [OAUTH_PROVIDER]: [`${OAUTH_PROVIDER}:a`, `${OAUTH_PROVIDER}:b`] },
     } as unknown as AuthProfileStore;
     saveAuthProfileStore(store, agentDir);
   }
@@ -297,7 +301,7 @@ describe("combination: oauth refresh rescue in the real walk (#498)", () => {
     const events: AuthProfileRotationEvent[] = [];
     const bindings: Array<{ profileId?: string; apiKey?: string }> = [];
     const result = await runWithAuthProfileRotation<string>({
-      model: { id: "alpha", provider: PROVIDER } as never,
+      model: { id: "alpha", provider: OAUTH_PROVIDER, api: "anthropic-messages" } as never,
       agentDir,
       attempt: async (binding: { profileId?: string; apiKey?: string }) => {
         bindings.push({ profileId: binding.profileId, apiKey: binding.apiKey });
@@ -322,11 +326,11 @@ describe("combination: oauth refresh rescue in the real walk (#498)", () => {
       // The exchange succeeds: same store shape with a fresh access token.
       const storePath = resolveAuthStorePath(agentDir);
       const fresh = JSON.parse(fs.readFileSync(storePath, "utf8"));
-      fresh.profiles[`${PROVIDER}:a`].access = "fresh-a";
+      fresh.profiles[`${OAUTH_PROVIDER}:a`].access = "fresh-a";
       return {
         status: "updated",
         store: fresh,
-        credential: fresh.profiles[params.profileId ?? `${PROVIDER}:a`],
+        credential: fresh.profiles[params.profileId ?? `${OAUTH_PROVIDER}:a`], // secret-scan-ok: a fixture's lookup
       };
     }) as never);
 
@@ -336,10 +340,10 @@ describe("combination: oauth refresh rescue in the real walk (#498)", () => {
     // Rescue, not rotation: the same profile twice -- and the second attempt
     // ran on the REFRESHED credential, which is the flow-level proof the
     // retry resolved against the post-refresh snapshot.
-    expect(bindings.map((b) => b.profileId)).toEqual([`${PROVIDER}:a`, `${PROVIDER}:a`]);
+    expect(bindings.map((b) => b.profileId)).toEqual([`${OAUTH_PROVIDER}:a`, `${OAUTH_PROVIDER}:a`]);
     expect(bindings[0]?.apiKey).toBe("stale-a");
     expect(bindings[1]?.apiKey).toBe("fresh-a");
-    expect(events).toEqual([{ kind: "refresh_rescue", profileId: `${PROVIDER}:a`, outcome: "refreshed" }]);
+    expect(events).toEqual([{ kind: "refresh_rescue", profileId: `${OAUTH_PROVIDER}:a`, outcome: "refreshed" }]);
   });
 
   it("terminal half: a failed refresh benches and rotates, exactly as pre-rescue", async () => {
@@ -356,16 +360,16 @@ describe("combination: oauth refresh rescue in the real walk (#498)", () => {
 
     expect(result).toBe("served");
     // Rotation: a failed, b served.
-    expect(bindings.map((b) => b.profileId)).toEqual([`${PROVIDER}:a`, `${PROVIDER}:b`]);
+    expect(bindings.map((b) => b.profileId)).toEqual([`${OAUTH_PROVIDER}:a`, `${OAUTH_PROVIDER}:b`]);
     // The real composition reports BOTH halves: the failed rescue, then the
     // rotation it earned -- richer than the seam test's mocked wiring, and
     // exactly what "bench and rotate" should tell the operator.
     expect(events[0]).toEqual({
       kind: "refresh_rescue",
-      profileId: `${PROVIDER}:a`,
+      profileId: `${OAUTH_PROVIDER}:a`,
       outcome: "refresh_failed",
     });
-    expect(events[1]).toEqual(expect.objectContaining({ from: `${PROVIDER}:a` }));
+    expect(events[1]).toEqual(expect.objectContaining({ from: `${OAUTH_PROVIDER}:a` }));
     expect(events).toHaveLength(2);
   });
 });

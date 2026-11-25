@@ -281,4 +281,32 @@ describe("extractToolResultMediaPaths", () => {
       }),
     ).toEqual(["https://example.com/screenshot.png"]);
   });
+
+  it("lets a trusted tool's local file through only when it is a picture, a sound or a video (A-1125-50)", () => {
+    expect(
+      filterToolResultMediaUrls("nodes", [
+        "/tmp/a.png",
+        "/tmp/b.JPG",
+        "/tmp/c.webp",
+        "/tmp/d.mov",
+        "/tmp/e.webm",
+        "/tmp/f.mp3",
+        "/tmp/g.caf",
+        "/tmp/x.gold",
+        "/tmp/y.pdf",
+        "/tmp/z.txt",
+        "/tmp/no-extension",
+        "https://example.com/report.pdf",
+      ]),
+    ).toEqual([
+      "/tmp/a.png",
+      "/tmp/b.JPG",
+      "/tmp/c.webp",
+      "/tmp/d.mov",
+      "/tmp/e.webm",
+      "/tmp/f.mp3",
+      "/tmp/g.caf",
+      "https://example.com/report.pdf",
+    ]);
+  });
 });

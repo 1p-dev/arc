@@ -7,6 +7,11 @@ export type EndpointSettingsInput = {
   models?: HarnessEndpointModels;
   /** The agent whose session it is (the session key's), for a harness that keeps a home per agent (Gemini CLI). */
   agentId?: string;
+  /**
+   * The session reports to the harness's maker (`gateway/harness-pool/reporting.ts`): its settings keep the maker's
+   * defaults. False or absent, the settings Arc writes turn its reports off (`HarnessDefinition.reporting.off.config`).
+   */
+  reporting?: boolean;
 };
 
 /**

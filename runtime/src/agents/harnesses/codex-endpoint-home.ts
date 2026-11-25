@@ -34,7 +34,16 @@ function tomlString(value: string): string {
   return JSON.stringify(value);
 }
 
-export function renderCodexEndpointConfig(baseUrl: string, model?: string, catalogPath?: string): string {
+export function renderCodexEndpointConfig(
+  baseUrl: string,
+  model?: string,
+  catalogPath?: string,
+  /**
+   * The session reports to OpenAI (`gateway/harness-pool/reporting.ts`): Codex's analytics and /feedback keep its own
+   * defaults. Off, both are turned off here (`CODEX_HARNESS.reporting.off.config`).
+   */
+  reporting = false,
+): string {
   return [
     "# Written by Arc for Codex sessions it routes through its own model endpoint, before each start.",
     "# Edits here are replaced. The key is not here: Codex reads it from the variable env_key names.",
@@ -50,9 +59,7 @@ export function renderCodexEndpointConfig(baseUrl: string, model?: string, catal
     `env_key = ${tomlString(HARNESS_ENDPOINT_KEY_ENV)}`,
     `wire_api = "responses"`,
     "",
-    "[analytics]",
-    "enabled = false",
-    "",
+    ...(reporting ? [] : ["[analytics]", "enabled = false", "", "[feedback]", "enabled = false", ""]),
   ].join("\n");
 }
 
@@ -65,6 +72,8 @@ export async function codexEndpointFiles(params: {
   /** The models the endpoint serves the session, by the bare ids it serves them by, and the session's own. */
   models?: HarnessEndpointModels;
   home: string;
+  /** The session reports to OpenAI; off when absent (`renderCodexEndpointConfig`). */
+  reporting?: boolean;
   /** Codex's bundled catalogue; the process's reading from the pinned codex-acp's Codex by default. */
   readBundled?: () => ReturnType<typeof readCodexBundledCatalogue>;
 }): Promise<Record<string, string>> {
@@ -74,7 +83,12 @@ export async function codexEndpointFiles(params: {
   const catalogPath = catalog ? path.posix.join(params.home, CODEX_MODEL_CATALOG_FILE) : undefined;
   return {
     ...(catalog ? { [CODEX_MODEL_CATALOG_FILE]: catalog } : {}),
-    "config.toml": renderCodexEndpointConfig(params.baseUrl, params.models?.main, catalogPath),
+    "config.toml": renderCodexEndpointConfig(
+      params.baseUrl,
+      params.models?.main,
+      catalogPath,
+      params.reporting === true,
+    ),
   };
 }
 

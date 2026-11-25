@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { fallbackHeadline, rowHeadline } from "@/components/org-popup/org-headline";
-import { fullMapPath } from "@/components/org-popup/org-links";
 import { MAX_CHILDREN, ROOTS, flattenOpen, foldChildren, foldLabel, initiallyOpen, initiallyUnfolded, type FlatRow } from "@/components/org-popup/org-tree";
 import { buildTree, needsOf, nameOf, recentFromTree, searchSnapshot, stateOf, summaryLine, waitingOnOthersOf } from "@/components/org-popup/org-model";
 import type { OrgSession, OrgUrgency, OrgWaitingItem } from "@/components/org-popup/org-types";
@@ -266,9 +265,5 @@ describe("the org pop-up's model", () => {
   it("the search still finds a chat its group has folded away", () => {
     expect(keysOf(flattenOpen(buildTree(CROWD), new Set([MAI])))).not.toContain(helper(23));
     expect(searchSnapshot(snapshot({ sessions: CROWD, needs: [] }), "helper 23").agents.map((node) => node.key)).toEqual([helper(23)]);
-  });
-
-  it("sends Full map to the arc-live page on this chat's arc, with the key encoded", () => {
-    expect(fullMapPath("agent:main:chat:a b&c")).toBe("/apps/arc/arc-live?chat=agent%3Amain%3Achat%3Aa%20b%26c#org");
   });
 });

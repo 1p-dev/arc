@@ -50,6 +50,14 @@ export const CLAUDE_HARNESS = {
     // A Bash step with `run_in_background: true` and a Monitor step keep running after the step returns, and report
     // back as a turn Claude Code starts itself; both die with its process (Arc's transcript on mai, 24 Nov 2026).
     backgroundWork: { inputFlag: "run_in_background", titles: ["Monitor"] },
+    // claude-agent-acp pushes a steered message at priority `now` (`acp-agent.js`, `_session/steering`), which stops
+    // the running generation: a Bash step moves to the background, and an MCP call is answered with Claude Code's
+    // interrupt words, which are its user-refusal words (Ops' worker on 25 Nov 2026, 10:36 UTC, read them as a stop).
+    steerCutsToolCalls: {
+      stoppedWith:
+        "The user doesn't want to take this action right now. STOP what you are doing and wait for the user to tell you how to proceed.",
+      seen: "claude-agent-acp 0.109.0, Claude Code 2.1.328, live, 25 Nov 2026",
+    },
     // A turn Claude Code starts itself ends at its result's usage, which alone carries a cost; the result's origin
     // (a peer session's message, a task's notification) rides that update (claude-agent-acp 0.109.0, `acp-agent.js`).
     ownTurns: { endsOn: "usage-with-cost", originMeta: "_claude/origin" },
@@ -126,5 +134,30 @@ export const CLAUDE_HARNESS = {
    * flags say (Claude Code 2.1.328: `MCP_PROTOCOL_NEGOTIATION` is `legacy` or `auto`).
    */
   spawnEnv: { MCP_PROTOCOL_NEGOTIATION: "auto" },
+  reporting: {
+    maker: "Anthropic",
+    // Claude Code's operational telemetry (usage metrics to Anthropic and Datadog, error reports, `/feedback` uploads,
+    // the session survey): each documented switch, and the umbrella one (code.claude.com/docs/en/data-usage and
+    // /env-vars, read 25 Nov 2026). "Metrics never include your code, prompts, or file paths."
+    off: {
+      env: {
+        DISABLE_TELEMETRY: "1",
+        DISABLE_ERROR_REPORTING: "1",
+        DISABLE_FEEDBACK_COMMAND: "1",
+        CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: "1",
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        DO_NOT_TRACK: "1",
+      },
+    },
+    alsoStops:
+      "Also stops its auto-update and release notes, the /feedback, /bug and /share commands, the session survey, and its feature flags (Remote Control, /restart, /import).",
+    note: "Its error reports go out only on a direct Pro, Max or Ultra sign-in.",
+    sources: ["https://code.claude.com/docs/en/data-usage", "https://code.claude.com/docs/en/env-vars"],
+  },
+  connectors: {
+    service: "claude.ai",
+    off: { env: { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } },
+    source: "https://code.claude.com/docs/en/env-vars",
+  },
   unverified: ["reach.folder", "reach.network", "acp.notices"],
 } as const satisfies HarnessDefinition;

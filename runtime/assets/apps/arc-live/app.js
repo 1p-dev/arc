@@ -48,12 +48,10 @@
   var message = window.ArcLiveNeeds.mountMessage(connection, arcChat);
   var lanes = window.ArcLiveLanes.mount(openChat);
   var running = window.ArcLiveLists.mountRunning(openChat);
-  var feed = window.ArcLiveLists.mountFeed(openChat);
-  var latest = window.ArcLiveLists.mountLatest(openChat);
   var holds = window.ArcLiveLists.mountHolds(openChat);
   var done = window.ArcLiveLists.mountDone(openChat);
   var stage = byId("stage");
-  var layout = window.ArcLiveLayout.mount(stage, { needs: needs.el, message: message.el, lanes: lanes.el, running: running.el, holds: holds.el, done: done.el, feed: feed.el, latest: latest.el });
+  var layout = window.ArcLiveLayout.mount(stage, { needs: needs.el, message: message.el, lanes: lanes.el, running: running.el, holds: holds.el, done: done.el });
   layout.apply(stage.clientWidth);
 
   /**
@@ -67,6 +65,10 @@
       return rootKey || chat;
     },
     openChat: openChat,
+    /** A page drew between reads: the numbers on the row are counted again. */
+    recount: function () {
+      recount();
+    },
     /** Ask the page to open a chat, session, agent or job: it checks the ask before it goes (`sdk.js`, `gw.open`). */
     open: function (kind, ref) {
       if (gw && ref && typeof gw.open === "function") gw.open(kind, ref);
@@ -104,6 +106,17 @@
   /** The project the arc on screen belongs to, as the page last said; a read that began before a switch is not shown. */
   var project = null;
   var epoch = 0;
+
+  /**
+   * The numbers on the row, from the last read and the pages as drawn: Tasks counts the tasks under way as its page
+   * sorts them (filed and journalled), Decisions the questions waiting, Chats the chats. A page that draws between
+   * reads (Tasks, when its filed tasks arrive) asks for this again.
+   */
+  function recount() {
+    if (!last) return;
+    var running = model.runningOf(last.tree, last.entries).length;
+    tabs.counts({ tasks: pages.tasks && pages.tasks.count ? pages.tasks.count() : running, decisions: last.needs ? model.needsOf(last.tree, last.needs.items, Date.now()).length : 0, chats: last.tree.sessions.length });
+  }
 
   /** The view this app shows, as its address would carry it: the arc's chat and the tab. Its place keeps it. */
   function saveView() {
@@ -143,8 +156,6 @@
     byId("live-text").textContent = status === "connected" && newest ? words + " · last entry " + dom.ago(newest.at, now) : words;
   }
 
-  /** Journal entries drawn; one column shows the first few (`pulse.css`), so what follows is not pages away. */
-  var FEED_LENGTH = 14;
   /** Chats drawn under Running now. */
   var RUNNING_LENGTH = 6;
   /** Tasks drawn under Recently done. */
@@ -167,19 +178,18 @@
     byId("arc-title").textContent = arcName;
     message.update(top ? { key: tree.rootKey || top.key, name: arcName } : null);
     // A needs read that failed is null: the card says it could not be read, and never claims all clear.
-    needs.update(read.needs ? model.needsOf(tree, read.needs.items) : null, read.needs ? read.needs.truncated : false, now, now);
+    needs.update(read.needs ? model.needsOf(tree, read.needs.items, now) : null, read.needs ? read.needs.truncated : false, now, now);
+    lastAt = now;
     var picture = timeline.timelineOf({ tree: tree, waitingItems: items, entries: read.entries, from: now - (timeline.WINDOW_MIN + 5) * MINUTE, now: now });
     lanes.update({ lanes: model.lanesOf(tree, items), marks: picture.marks, threads: picture.threads, fresh: fresh, now: now });
     var inFlight = model.runningOf(tree, read.entries);
     running.update(inFlight, RUNNING_LENGTH);
     holds.update(model.holdsOf(tree, items), now);
     done.update(model.doneOf(tree, read.entries, DONE_LENGTH));
-    tabs.counts({ tasks: inFlight.length, decisions: read.needs ? read.needs.items.length : 0, chats: tree.sessions.length });
-    feed.update(model.feedOf(tree, read.entries, FEED_LENGTH));
-    latest.update(model.latestChatsOf(tree, 4));
     Object.keys(pages).forEach(function (id) {
       pages[id].update(read, now);
     });
+    recount();
     byId("truncated").hidden = !tree.truncated;
     liveText(now);
     checkJump();
@@ -288,9 +298,22 @@
     if (gw && status === "connected") load();
   }
 
+  /** When the arc was last read: the calm card's "checked at". */
+  var lastAt = 0;
+
+  /** A question whose deadline has passed since the last read leaves Needs you and the counts on the clock's step. */
+  function expireNeeds(now) {
+    if (!last || !last.needs) return;
+    var open = model.needsOf(last.tree, last.needs.items, now);
+    if (open.length === needs.count()) return;
+    needs.update(open, last.needs.truncated, now, lastAt || now);
+    recount();
+  }
+
   function tick() {
     if (document.hidden) return;
     var now = Date.now();
+    expireNeeds(now);
     lanes.step(now, false);
     needs.ages(now);
     liveText(now);

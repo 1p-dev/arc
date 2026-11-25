@@ -263,6 +263,13 @@ export type HarnessDefinition = {
      */
     backgroundWork?: { inputFlag?: string; titles?: readonly string[] };
     /**
+     * A message steered into its running turn stops a tool call that is still running, and the harness answers that
+     * call with `stoppedWith`, words that read as the user refusing it. Arc's steer then tells the harness that a call
+     * stopped so was the message arriving, not a refusal (`acp/harness-client/steer-cut-note.ts`), so it never reads
+     * Arc's own delivery as an operator stop (A-1125-27). `seen`: where that was seen. Absent: its steer cuts nothing.
+     */
+    steerCutsToolCalls?: { stoppedWith: string; seen: string };
+    /**
      * How a turn the harness starts on its own, with no prompt of Arc's (a background task ending, a message from
      * another of its sessions, a timer of its own), ends and says what started it: the update that ends it and the
      * `_meta` key on that update holding the cause (`acp/harness-client/own-turn.ts`). Without it, such a turn ends
@@ -393,6 +400,17 @@ export type HarnessDefinition = {
   /** Compatibility flags added to its environment at every start. No credential is ever one. */
   spawnEnv?: Readonly<Record<string, string>>;
   /**
+   * What the harness reports to its maker by itself, and the documented way to stop it, which Arc applies when its
+   * "Reporting to <maker>" setting resolves to off (`gateway/harness-pool/reporting.ts`; A-1125-41, 25 Nov 2026).
+   * Required, so a harness cannot ship without saying: one with nothing to stop says so in `none`.
+   */
+  reporting: HarnessReporting;
+  /**
+   * The person's own connectors the harness loads from its maker's account by itself (Claude Code's claude.ai MCP
+   * servers), and the documented way to stop it, applied when "Load my <maker> connectors" is off.
+   */
+  connectors?: { service: string; off: { env: Readonly<Record<string, string>> }; source: string };
+  /**
    * Fields believed but not yet seen through its ACP adapter, or absent because its way is not yet known (decision 23).
    */
   unverified: readonly (
@@ -401,3 +419,20 @@ export type HarnessDefinition = {
     | `acp.${"subagentSessions" | "subagentTools" | "ownTurns" | "notices"}`
   )[];
 };
+
+/**
+ * A harness's reporting to its maker: who, the documented opt-outs (variables in its environment, arguments of a
+ * process that is the session's own, or a key of the config Arc writes for it), what they also stop, and the pages
+ * that document them. Or `none`, with why, for a harness that reports nothing by itself.
+ */
+export type HarnessReporting =
+  | {
+      maker: string;
+      off: { env?: Readonly<Record<string, string>>; args?: readonly string[]; config?: string };
+      /** What turning reporting off also stops, in a few words, for the page's help line. */
+      alsoStops?: string;
+      /** Anything else the operator should know to choose, in a sentence, for the help line. */
+      note?: string;
+      sources: readonly string[];
+    }
+  | { maker: string; none: string; sources: readonly string[] };

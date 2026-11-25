@@ -309,6 +309,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // but the operator's own connection.
     "arc.tree",
     "arc.waiting",
+    // An arc's filed tasks and decisions, read from its record repo's checkout
+    // (arc-live/records/handler.ts); writes nothing, and the handler answers
+    // only the operator's own connection.
+    "arc.records.list",
     // A session's pins, listed for the operator; `pins.add` and `pins.remove` are WRITE below.
     "pins.list",
     // Operator diagnostics (plugin-registered). These only measure or read, so
@@ -549,8 +553,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // (`isOperatorCaller`, apps/app-session-rpc.ts). WRITE as the app's own scopes are; never reachable from an app.
     "apps.session.mint",
     "apps.session.renew",
-    // A no-op an app's host sends over the app's own connection when the person switches project, answering the project
-    // the page holds. Harmless from any caller.
+    // A no-op an app's host sends over the app's own connection when the person switches project, so the gateway's
+    // current project for that connection follows the picker (apps/permissions/). Harmless from any other caller.
     "apps.session.context",
     // UI cards: what the person types into an open card, saved as they type so the agent can read it
     // (private-repo task card-edits-reach-the-agent). The owner chat's only, checked in `ui-cards/card-edits.ts`.
@@ -1097,6 +1101,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "harnesses.pool.add",
     "harnesses.pool.remove",
     "harnesses.pool.order",
+    // A harness's settings: whether its sessions report to its maker and load its maker's connectors. The tool sets
+    // them only on the operator's own message in the turn, checked in the tool.
+    "harnesses.settings.set",
     "providers.confirmPlaces",
     "providers.redeemPlaceGrant",
     // Accepts a credential (writes the api_key to auth-profiles) + saves the
@@ -1195,6 +1202,11 @@ const METHOD_SCOPE_BY_NAME = new Map<string, OperatorScope>(
     methods.map((method) => [method, scope as OperatorScope]),
   ),
 );
+
+/** Every method named in the scope table: the registry's declarations are held to this list (`method-project-scope.test.ts`). */
+export function listClassifiedGatewayMethods(): string[] {
+  return [...METHOD_SCOPE_BY_NAME.keys()];
+}
 
 function resolveScopedMethod(method: string): OperatorScope | undefined {
   const explicitScope = METHOD_SCOPE_BY_NAME.get(method);
