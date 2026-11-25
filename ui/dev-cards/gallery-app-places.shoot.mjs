@@ -58,7 +58,10 @@ const SOCKET_URL = "ws://gateway.app-places.test/ws";
 const ROOT = "agent:main:main";
 const PANEL_URL = (theme) => `${base}/dev-cards/gallery-app-places.html?place=panel&theme=${theme}`;
 const WINDOW_URL = `${base}/apps/window/arc/arc-live?chat=${encodeURIComponent(ROOT)}`;
-const POP_OUT = '[aria-label="Pop out to a window of its own"]';
+const PAGE_URL = `${base}/dev-cards/gallery-app-places.html?place=page&theme=light`;
+// The app menu in the app's bar (`AppPlaceMenu`), and its "In its own window".
+const APP_MENU = '[data-app-menu]';
+const POP_OUT = '[data-app-place-move="window"]';
 
 /** A fresh sample arc, from the same file the arc-live shots use, run here rather than in a page. */
 function sampleArc() {
@@ -99,6 +102,10 @@ async function kase(name, run) {
 }
 async function shot(page, name) {
   await page.evaluate(() => document.fonts.ready);
+  // A menu fades in and the full screen bar slides: shoot once every animation and transition has ended.
+  await page
+    .waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"), null, { timeout: 3000 })
+    .catch(() => undefined);
   await page.screenshot({ path: path.join(out, `${name}.png`) });
   if (process.env.SHOTS_AS_BASE64 === "1") console.log(`SHOT ${name} ${readFileSync(path.join(out, `${name}.png`)).toString("base64")}`);
 }
@@ -393,7 +400,7 @@ for (const theme of ["light", "dark"]) {
     }
     await shot(page, "popout-before");
     const mintsBefore = (await callsSince(page, 0)).filter((c) => c.method === "apps.session.mint").length;
-    [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(POP_OUT)]);
+    [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(APP_MENU).then(() => page.click(POP_OUT))]);
     await popup.waitForLoadState("load");
     const at = new URL(popup.url());
     check(at.pathname === "/apps/window/arc/arc-live", `the window opened at ${at.pathname}`);
@@ -435,7 +442,7 @@ for (const theme of ["light", "dark"]) {
     await frame.evaluate(() => window.PlayerOne.connect().then((gw) => gw.setView("chat=agent:main:garden-beds&tab=organization")));
     await page.waitForFunction(() => window.__appPlaces.views.some((v) => String(v.query).includes("garden-beds")), null, { timeout: 5000 });
     const tabMints = (await callsSince(page, 0)).filter((c) => c.method === "apps.session.mint");
-    const [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(POP_OUT)]);
+    const [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(APP_MENU).then(() => page.click(POP_OUT))]);
     await popup.waitForLoadState("load");
     const at = new URL(popup.url());
     check(at.searchParams.get("Chat") === ROOT, `the window's host chat is ${at.searchParams.get("Chat")}, not ${ROOT}`);
@@ -467,7 +474,12 @@ for (const theme of ["light", "dark"]) {
       return went;
     });
 
-  await opened("chat: the app's own Open the chat button", async () => (await aHand(page), frame.click(".ni .btn")), [await pathFor(page, "chat", "agent:main:ui"), await pathFor(page, "chat", "agent:main:orch")]);
+  // A question's title opens its chat (Frank, 25 Nov 2026, 12:05: titles are the click; Live arc has no Open the chat
+  // button since #276, as its own test pins).
+  {
+    const title = ".nd-card .ni h3 > button.title-link";
+    await opened("chat: a question's title in the app", async () => (await aHand(page), frame.click(title)), [await pathFor(page, "chat", "agent:main:ui"), await pathFor(page, "chat", "agent:main:orch")]);
+  }
   const draft = "Yes, start the first real test task now.";
   await opened("chat-draft: a chat with its composer prefilled, not sent", () => appOpen(frame, "chat", "agent:main:designer", { draft }), await pathFor(page, "chat", "agent:main:designer"));
   await kase("open chat-draft: the draft is in the chat's composer, and only there", async () => {
@@ -530,6 +542,70 @@ for (const theme of ["light", "dark"]) {
   await context.close();
 }
 
+
+// (e) The app menu Arc draws in the bar of every app (Frank, 25 Nov 2026, 15:00): the same in the pane, on a page and
+// in a window, with the places, full screen, and the bar that hides in full screen until the pointer nears the top.
+{
+  const { context } = await openContext("menu");
+  const page = await context.newPage();
+  await kase("menu-panel: the app menu in the pane's app bar, with the three places and the pane ticked", async () => {
+    await goto(page, PANEL_URL("light"));
+    await appFrame(page, "panel");
+    await page.click(APP_MENU);
+    const ticked = await page.locator('[data-app-place-move][data-state="checked"]').getAttribute("data-app-place-move");
+    check(ticked === "panel", `the menu ticks ${ticked}`);
+    check((await page.locator("[data-app-place-move]").count()) === 3, "the menu does not list the three places");
+    await shot(page, "menu-panel");
+    await page.keyboard.press("Escape");
+  });
+  await kase("page: Live arc as a page, with the same app bar and menu", async () => {
+    await goto(page, PAGE_URL);
+    await appFrame(page, "page");
+    check((await page.locator("[data-app-bar] [data-app-menu]").count()) === 1, "the page has no app menu in its bar");
+    await shot(page, "page-light");
+    await page.click(APP_MENU);
+    const ticked = await page.locator('[data-app-place-move][data-state="checked"]').getAttribute("data-app-place-move");
+    check(ticked === "page", `the menu ticks ${ticked}`);
+    await shot(page, "menu-page");
+    await page.keyboard.press("Escape");
+  });
+  await context.close();
+}
+{
+  const { context } = await openContext("full-screen");
+  const page = await context.newPage();
+  await kase("full screen: the app fills the screen, the bar slides away and comes back near the top", async () => {
+    await goto(page, WINDOW_URL);
+    await appFrame(page, "window");
+    await page.click(APP_MENU);
+    await page.click("[data-app-full-screen]");
+    await page.waitForFunction(() => document.fullscreenElement !== null, null, { timeout: 5000 });
+    await page.waitForSelector("[data-app-view][data-app-full-screen]", { timeout: 5000 }).catch(() => undefined);
+    check((await page.locator("[data-app-view][data-app-full-screen]").count()) === 1, "the app's view is not the full screen element");
+    await page.mouse.move(400, 500);
+    await sleep(400);
+    const state = await page.locator("[data-app-bar]").evaluate((bar) => ({
+      bottom: bar.getBoundingClientRect().bottom,
+      cls: bar.className,
+      shown: bar.getAttribute("data-app-bar-shown"),
+      fs: document.fullscreenElement?.getAttribute("data-app-view") ?? null,
+      active: document.activeElement?.getAttribute("data-app-menu") ?? document.activeElement?.tagName,
+    }));
+    check(state.bottom <= 1, `the bar did not slide away with the pointer below it: ${JSON.stringify(state)}`);
+    await shot(page, "full-screen-bar-hidden");
+    await page.mouse.move(400, 2);
+    await sleep(400);
+    const shown = await page.locator("[data-app-bar]").evaluate((bar) => bar.getBoundingClientRect().top >= 0 && bar.getBoundingClientRect().bottom > 20);
+    await page.mouse.move(400, 20);
+    check(shown, "the bar did not come back with the pointer near the top");
+    const solid = await page.locator("[data-app-bar]").evaluate((bar) => getComputedStyle(bar).backgroundColor);
+    check(!/(,|\/)\s*0?\.\d+\)$/.test(solid), `the bar lets the app show through: ${solid}`);
+    const focused = await page.evaluate(() => document.activeElement?.hasAttribute("data-app-menu") ?? false);
+    check(!focused, "the menu's button holds focus in full screen, so the bar shows a ring");
+    await shot(page, "full-screen-bar-shown");
+  });
+  await context.close();
+}
 
 // ---- the page context (Frank, 24 Nov 2026) -------------------------------------------------------------------------
 

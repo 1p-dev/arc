@@ -37,7 +37,11 @@ Each of Arc's own apps placed as a Page has a row on the menu under its title, o
 
 ## Beside a chat, and in a window
 
+**The app menu is Arc's, not the app's.** Every app shows under a slim bar Arc draws above it, the same in the preview pane, on a page and in a window, with the app menu (⋯) at its right: **Beside the chat**, **As a page** or **In its own window** (the current one ticked; choosing another moves the app there and closes where it was), **Full screen** (the bar then slides away and comes back when the pointer nears the top), and for Live arc **In the preview pane** (whole, or one tab alone). An app never draws its own menu, pop-out or full screen button: when writing one, leave that corner and those controls to the frame.
+
 An app made for a side panel opens as a tab beside the chat, live and in its own frame; **Open full map** in the Organisation pop-up opens Live arc there. A side panel asked to show an app's page (`/apps/arc/<name>`, as a link or a preview) shows the app's tab instead, since Arc's own pages never sit in a frame. The tab's pop-out moves the app to a window of its own (`/apps/window/arc/<name>`) that the person can drag to any screen, still live. Live arc is on the menu from the start, until the operator takes it off.
+
+**Whole app or one tab: the person's choice.** Live arc opens in the side panel either whole, its own tab row inside, or as one of its tabs alone (Now, Organization, Activity, Tasks, Decisions or Chats), whichever the person chose. They choose on the Apps page (**In the side panel** on Live arc's row: **Whole app**, or **<tab> alone**), or tell you, and you set it with `prefer` (below) on their own turn. Full map opens it that way; an open that way already is brought forward. A link opens one tab alone too: `/apps/arc/arc-live?tab=decisions&single=1`.
 
 **Answers from an app are the operator's.** An app that answers or cancels a question the operator was asked does so as the operator, and the request records it as from that app by its title (Alerts shows "App · Live arc", and the agent reads that the operator answered from the Live arc app).
 
@@ -115,6 +119,7 @@ The tool always works on the chat's own project; it takes no project argument.
 - `copy`: `source` and `name` of the app to copy, optional `newName` (default `<name>-copy`). An app holding a link or a hard-linked file is not copied.
 - `remove`: without `confirm: true` it answers the files, bytes and places it would leave; with it the folder is deleted (there is no trash) and the app leaves every place.
 - `place`: `place` (`page`, `panel`, `tile` or `window`), optional `position` (0 first) and `replaces` (an app to swap out in the same spot, such as an older version). Only on the operator's own turns, when they asked.
+- `prefer`: how an app opens in the side panel, `panel: "whole"` or `panel: "tab"` with `tab` (the app's own name for it: `now`, `organization`, `activity`, `tasks`, `decisions` or `chats` for Live arc). Only on the operator's own turns, when they asked: it is their choice. With `fullMap` (`panel`, `window` or `browser`; `scope: "chat"` for this chat alone, where `default` follows every chat again) it sets where the Organisation pop-up's Open full map shows Live arc, the same choice as Chat settings › Organisation.
 - `unplace`: from one `place`, or every place when none is given.
 - `placements`: where apps are placed now, each with its title and `missing` when the app has gone.
 
