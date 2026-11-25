@@ -72,9 +72,9 @@ describe("an arc's own decision files all show", () => {
   });
 
   it("keeps the short id of a hex-named decision, the form Replaces lines link by", () => {
-    expect(recordIdOfFile("decision", "D-0253de06be8c-idle-compaction-is-off-on-managers-until-it-is-account-aware.md")).toBe(
-      "D-0253de06be8c",
-    );
+    expect(
+      recordIdOfFile("decision", "D-0253de06be8c-idle-compaction-is-off-on-managers-until-it-is-account-aware.md"),
+    ).toBe("D-0253de06be8c");
     expect(recordIdOfFile("decision", "D-1125-job-origin-one-hop.md")).toBe("D-1125-job-origin-one-hop");
   });
 

@@ -318,7 +318,12 @@ export async function readRecordFiles(
   }
   // The arc's own decisions, at the repo's top (`decisions/`), with no division (25 Nov 2026).
   if (!full) {
-    await withSubfolder(repo, "decisions", async (records) => readRecordFolder(records, "decision", "", "decisions"), left);
+    await withSubfolder(
+      repo,
+      "decisions",
+      async (records) => readRecordFolder(records, "decision", "", "decisions"),
+      left,
+    );
   }
   return { files, truncated, unsettled };
 }
