@@ -261,16 +261,22 @@
       return node;
     }
 
-    /** A row's line: who decided it, with their face, its division and its day. */
+    /** When a decision was made: the journal's moment, or the day a filed record gives. */
+    function whenOf(row) {
+      if (row.at) return dom.time(row.at, Date.now());
+      return row.date ? kit.day(row.date, Date.now()) : null;
+    }
+
+    /** A row's line: who decided it, with their face, its division and when. */
     function metaOf(row) {
-      return [row.owner ? kit.person(row.owner, null, true) : null, row.division, row.date ? kit.day(row.date) : null, row.fromJournal ? "from the journal" : null];
+      return [row.owner ? kit.person(row.owner, null, true) : null, row.division, whenOf(row), row.fromJournal ? "from the journal" : null];
     }
 
     /** The open row: why, who decided and when, its division, and what it replaces or was replaced by. */
     function fillDetail(detail, row) {
       var list = kit.fields([
         [row.group === "open" ? "Decides" : "Decided by", row.owner ? kit.person(row.owner, ctx.openChat, false) : null],
-        ["Date", row.date ? kit.day(row.date) : null],
+        ["Date", whenOf(row)],
         ["Division", row.division],
         ["Status", row.status],
         ["Replaces", row.replaces.length ? kit.related(row.replaces, find, reveal) : null],

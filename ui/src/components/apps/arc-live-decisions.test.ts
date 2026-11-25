@@ -302,10 +302,10 @@ describe("the filed decisions", () => {
     expect(titlesIn("settled")).toEqual(["The wordmark is the logo", "The monogram is the logo", "Ship on Fridays"]);
     expect(titlesIn("open")).toEqual([SCRIPT]);
     const line = (title: string) => [rowOf(title).querySelector(".rc-chip")?.textContent, lineOf(rowOf(title))];
-    expect(line("The wordmark is the logo")).toEqual(["decided", "Frank · Brand · 24 Nov 2026"]);
-    expect(line("The monogram is the logo")).toEqual(["superseded", "designer · Brand · 20 Nov 2026"]);
+    expect(line("The wordmark is the logo")).toEqual(["decided", "Frank · Brand · yesterday"]);
+    expect(line("The monogram is the logo")).toEqual(["superseded", "designer · Brand · Fri 20 Nov"]);
     expect(line("Ship on Fridays")).toEqual(["decided", "Brand"]);
-    expect(line(SCRIPT)).toEqual(["open", "Operations · 23 Nov 2026"]);
+    expect(line(SCRIPT)).toEqual(["open", "Operations · Mon 23 Nov"]);
   });
 
   // Frank, 25 Nov 2026 12:05: the title is the click, never a separate Open button.
@@ -334,7 +334,7 @@ describe("the filed decisions", () => {
     expect(detail.querySelector(".rc-text")?.textContent).toBe("It reads at small sizes; the monogram did not.");
     expect(fieldsOf(wordmark)).toEqual([
       ["Decided by", "Frank"],
-      ["Date", "24 Nov 2026"],
+      ["Date", "yesterday"],
       ["Division", "Brand"],
       ["Status", "decided"],
       ["Replaces", "The monogram is the logo, and one not listed here"],
@@ -385,6 +385,10 @@ describe("the journal's decisions", () => {
     // No record id shows: one the page cannot name reads as "another decision". Both are today's, so they go by title.
     expect(titlesIn("settled")).toEqual(["Decided another decision: the wordmark is the logo.", "Decided: the launch page goes out on Friday."]);
     for (const row of panel().querySelectorAll('.rc-sec[data-section="settled"] .rc')) expect(row.textContent).toContain("from the journal");
+    // Each says when it was written as the page says every moment, with the exact stamp on hover (Frank: human time).
+    const times = [...panel().querySelectorAll('.rc-sec[data-section="settled"] .rc time')] as HTMLElement[];
+    expect(times.map((t) => t.textContent)).toEqual(["7 min ago", "6 min ago"]);
+    expect(times.every((t) => /2026/.test(t.title))).toBe(true);
     expect(questionTitles()).toEqual([QUESTION.question]);
   });
 

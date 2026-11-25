@@ -1,7 +1,7 @@
 /*
  * What the Tasks and Decisions pages draw alike (`tasks.js`, `decisions.js`): a row that opens in place, as Now's rows
  * do (`lists.js`), the labelled fields of an open row, a person with their face, the records one record names, and the
- * words for a record's day (a moment is `ArcLiveDom.time`'s). A row's title is the way into the chat that holds it,
+ * words for a record's day as a person says it (a moment is `ArcLiveDom.time`'s). A row's title is the way into the chat that holds it,
  * when there is one (Frank, 25 Nov 2026 12:05: the title is the click, never a separate Open button); a press anywhere
  * else on the row, or its chevron, opens its detail under it. Text only: every title, note and name here was written
  * by an agent or a person.
@@ -11,15 +11,18 @@
 
   var dom = window.ArcLiveDom;
   var h = dom.h;
-  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   /** A name on a row's line is cut here; the open row has it whole. */
   var NAME_CHARS = 48;
   var serial = 0;
 
-  /** "24 Nov 2026" from a record's day (`YYYY-MM-DD`): a day on the calendar, the same wherever it is read. */
-  function day(iso) {
+  /**
+   * A record's day (`YYYY-MM-DD`, a day on the calendar with no hour) as a person says it, as of `now` (Frank, 25 Nov
+   * 2026: human time across the live app): "today", "yesterday", "Mon 23 Nov" earlier this year, else "23 Nov 2025"
+   * (`ArcLiveDom.day`, the words Activity's day lines use).
+   */
+  function day(iso, now) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
-    return m ? Number(m[3]) + " " + (MONTHS[Number(m[2]) - 1] || m[2]) + " " + m[1] : "";
+    return m ? dom.day(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime(), now) : "";
   }
 
   function cut(text, max) {

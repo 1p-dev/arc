@@ -404,6 +404,8 @@
         owner: { name: model.nameOf(session, e, index.names), sessionKey: e.sessionKey || null, agentId: str(session && session.agentId) || (agent ? agent[1] : "") },
         division: laneName(index, e),
         date: dayOfMoment(e.at),
+        // The moment it was written: the page says it as it says every moment, with the exact stamp on hover.
+        at: typeof e.at === "number" && e.at > 0 ? e.at : 0,
         summary: readable(str(e.note), titles, index.names),
         replaces: [],
         replacedBy: [],
