@@ -717,7 +717,7 @@ describe("wake kinds seen live on mai (wake-kinds-ask.md, 24 Nov 12:42)", () => 
     }
   });
 
-  it("harness to harness stays refused (#186): a harness's own turn starts no harness and messages none", async () => {
+  it("a harness's own turn starts no harness and reaches no computer, but messages another harness", async () => {
     const OTHER_HARNESS = "agent:claude:acp:22222222-2222-4222-8222-222222222222";
     store.rows.set(OTHER_HARNESS, { sessionId: "s-h2", spawnedBy: LYRA, messageOrigin: "operator" });
     const turn = readTurnOrigin({ sessionKey: HARNESS, ...fromSession(LYRA, "operator") });
@@ -728,16 +728,163 @@ describe("wake kinds seen live on mai (wake-kinds-ask.md, 24 Nov 12:42)", () => 
       expect(
         await harnessTeammateStartRefusal({ starterKey: HARNESS, runId, cfg }, { mayStartHarness: async () => true }),
       ).not.toBeNull();
+      expect(resolveOperatorDeviceDenial({ sessionKey: HARNESS, origin: turn, turnAct: true })).toBe("harness-session");
       expect(
         await harnessTargetRefusal({
           cfg,
           targetSessionKey: OTHER_HARNESS,
           sender: { sessionKey: HARNESS, sandboxed: false, origin: turn },
         }),
-      ).toBeDefined();
+      ).toBeUndefined();
     } finally {
       release();
     }
+  });
+});
+
+// Live on mai at 09:45 on 25 Nov 2026, after #208 and #248: an arc-coder harness, in its own turn, was refused a
+// teammate send to another arc-coder harness ("this is a coding harness's own session, which reaches neither the
+// operator's computers nor other harnesses through Arc"). Frank, 09:48: "workers can message each other ANYWHERE". A
+// harness's session passes an inside origin on (`insideSessionPassesOn`), so its inside turn messages any harness; it
+// still starts none and reaches no computer, and a harness descended from a group or a contact's chat stays refused.
+describe("workers message each other anywhere (Frank, 25 Nov 2026, 09:48)", () => {
+  const MAI = "agent:main:aa:2fc3bbe1-d0af-4d1f-a577-9d9ebdaf2a96";
+  const SENDER = "agent:arc-coder:acp:82d228ef-0000-4000-8000-000000000001";
+  const TARGET = "agent:arc-coder:acp:6b38e823-0000-4000-8000-000000000002";
+
+  function seedHarnesses(senderRow: Record<string, unknown> = { sessionId: "s-82d", spawnedBy: MAI }): void {
+    store.rows.set(MAI, { sessionId: "s-mai", ownerAuthority: true, messageOrigin: "operator" });
+    store.rows.set(SENDER, { messageOrigin: "operator", ...senderRow });
+    store.rows.set(TARGET, { sessionId: "s-6b3", spawnedBy: MAI, messageOrigin: "operator" });
+  }
+
+  /** The send and the door that delivers it, for a turn of SENDER read from `run`, to `target`. */
+  async function sendFrom(run: Omit<Run, "sessionKey">, target = TARGET) {
+    const turn = readTurnOrigin({ sessionKey: SENDER, ...run });
+    const runId = `run:sender:${Math.random()}`;
+    const release = holdRunTurnOrigin(runId, turn, SENDER);
+    try {
+      const send = await harnessTargetRefusal(
+        { cfg, targetSessionKey: target, sender: { sessionKey: SENDER, sandboxed: false, origin: turn } },
+        { readTarget: () => ({ origin: "operator" }) },
+      );
+      const door = harnessTurnOutsideRefusal(
+        target,
+        { ...turnProvenanceStamp(turn), passedOn: true },
+        {
+          driverSessionKey: SENDER,
+        },
+      );
+      const start = await harnessTeammateStartRefusal(
+        { starterKey: SENDER, runId, cfg },
+        { mayStartHarness: async () => true },
+      );
+      return { turn, send, door, start };
+    } finally {
+      release();
+    }
+  }
+
+  it("the live case: harness 82d228ef, in its own turn, messages harness 6b38e823", async () => {
+    seedHarnesses();
+    const answer = await sendFrom(fromSession(MAI, "operator"));
+    expect(answer.turn.origin).toBe("operator");
+    expect(answer.send).toBeUndefined();
+    expect(answer.door).toBeUndefined();
+    // Messages only: it still starts no harness.
+    expect(answer.start).not.toBeNull();
+  });
+
+  it("whatever woke its turn: Mai's chat, its lead, another harness, a timer it set, a restart resume", async () => {
+    seedHarnesses();
+    const wakes: Omit<Run, "sessionKey">[] = [
+      fromSession(MAI, "operator"),
+      fromSession(LYRA, "operator"),
+      fromSession(HARNESS, "operator"),
+      {
+        inputProvenance: {
+          kind: "internal_system",
+          sourceTool: "timer-callback",
+          origin: "operator",
+        } as InputProvenance,
+        inputSystemEntry: { type: "timer-callback", text: "Check the run." },
+      },
+    ];
+    for (const wake of wakes) {
+      const answer = await sendFrom(wake);
+      expect(answer.send).toBeUndefined();
+      expect(answer.door).toBeUndefined();
+    }
+    store.rows.set(SENDER, {
+      sessionId: "s-82d",
+      spawnedBy: MAI,
+      messageOrigin: "operator",
+      lastTurnStart: lastTurnStart("s-82d", "operator"),
+    });
+    expect((await sendFrom(RESTART_RESUME)).send).toBeUndefined();
+  });
+
+  it("its reply to Mai's chat or to a lead that is a harness passes", async () => {
+    seedHarnesses();
+    // Mai's chat is no harness: nothing in the harness rules stands in the way.
+    expect((await sendFrom(fromSession(MAI, "operator"), MAI)).send).toBeUndefined();
+    // A lead that is itself a harness.
+    expect((await sendFrom(fromSession(TARGET, "operator"), TARGET)).send).toBeUndefined();
+  });
+
+  it("between Arc's prompts it speaks as its report on its work: inside for a harness started inside", async () => {
+    seedHarnesses();
+    const report: TurnOrigin = { origin: "operator", passedOn: true };
+    expect(
+      await harnessTargetRefusal(
+        { cfg, targetSessionKey: TARGET, sender: { sessionKey: SENDER, sandboxed: false, origin: report } },
+        { readTarget: () => ({ origin: "operator" }) },
+      ),
+    ).toBeUndefined();
+  });
+
+  it("still refused: an outside or unstamped turn, a harness from a group or a contact's chat, a sandboxed one", async () => {
+    seedHarnesses();
+    for (const wake of [fromSession(MAI, "contact"), fromSession(MAI, undefined)]) {
+      const answer = await sendFrom(wake);
+      expect(answer.send).toBeDefined();
+      expect(answer.door).toBeDefined();
+    }
+    // A harness the operator's group chat started: its session passes no inside origin on, whoever woke it.
+    store.rows.set(TELEGRAM_GROUP, { sessionId: "s-g", chatType: "group", ownerAuthority: true });
+    seedHarnesses({ sessionId: "s-82d", spawnedBy: TELEGRAM_GROUP });
+    store.rows.set(SENDER, { sessionId: "s-82d", spawnedBy: TELEGRAM_GROUP, messageOrigin: "operator" });
+    const fromGroup = await sendFrom(fromSession(MAI, "operator"));
+    expect(fromGroup.send).toBeDefined();
+    expect(fromGroup.door).toBeDefined();
+    // A contact's own chat started it.
+    const CONTACT_DM = "agent:main:telegram:direct:111";
+    store.rows.set(CONTACT_DM, { sessionId: "s-c" });
+    store.rows.set(SENDER, { sessionId: "s-82d", spawnedBy: CONTACT_DM, messageOrigin: "operator" });
+    expect((await sendFrom(fromSession(MAI, "operator"))).send).toBeDefined();
+    // Further up: a harness another harness started, which a helper of the group started.
+    const GROUP_HELPER = "agent:main:subagent:group-helper";
+    const MIDDLE = "agent:arc-coder:acp:middle00-0000-4000-8000-000000000003";
+    store.rows.set(GROUP_HELPER, { sessionId: "s-gh", spawnedBy: TELEGRAM_GROUP, messageOrigin: "operator" });
+    store.rows.set(MIDDLE, { sessionId: "s-mid", spawnedBy: GROUP_HELPER, messageOrigin: "operator" });
+    store.rows.set(SENDER, { sessionId: "s-82d", spawnedBy: MIDDLE, messageOrigin: "operator" });
+    expect((await sendFrom(fromSession(MAI, "operator"))).send).toBeDefined();
+    // The same chain from Mai's chat passes (keys of its own: a helper's root is cached until a move).
+    const MAI_HELPER = "agent:main:subagent:mai-helper";
+    const MAI_MIDDLE = "agent:arc-coder:acp:middle00-0000-4000-8000-000000000004";
+    store.rows.set(MAI_HELPER, { sessionId: "s-mh", spawnedBy: MAI, messageOrigin: "operator" });
+    store.rows.set(MAI_MIDDLE, { sessionId: "s-mm", spawnedBy: MAI_HELPER, messageOrigin: "operator" });
+    store.rows.set(SENDER, { sessionId: "s-82d", spawnedBy: MAI_MIDDLE, messageOrigin: "operator" });
+    expect((await sendFrom(fromSession(MAI, "operator"))).send).toBeUndefined();
+    // A sandboxed sender.
+    seedHarnesses();
+    const turn = readTurnOrigin({ sessionKey: SENDER, ...fromSession(MAI, "operator") });
+    expect(
+      await harnessTargetRefusal(
+        { cfg, targetSessionKey: TARGET, sender: { sessionKey: SENDER, sandboxed: true, origin: turn } },
+        { readTarget: () => ({ origin: "operator" }) },
+      ),
+    ).toBeDefined();
   });
 });
 

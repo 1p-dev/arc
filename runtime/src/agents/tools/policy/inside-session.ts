@@ -10,7 +10,7 @@ import { type ExternalDirectChat, externalDirectChatOf } from "../../../sessions
 import type { TurnOrigin } from "../../../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../../../sessions/root-session-key.js";
 import { deriveSessionChatType, isAcpSessionKey, isSubagentSessionKey } from "../../../sessions/session-key-utils.js";
-import { readSessionSharedChat } from "../../../sessions/session-origin.js";
+import { readSessionLeadKey, readSessionSharedChat } from "../../../sessions/session-origin.js";
 import { resolveAgentLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 
 /** Is this chat, or the chat a helper was started from, hosted for somebody else? */
@@ -70,6 +70,8 @@ export type InsideRuleDeps = {
   isSharedChat: (sessionKey: string) => boolean;
   /** A contact's own chat (`isContactsChat`). */
   isContactsChat: (sessionKey: string) => boolean;
+  /** The session a coding harness's session reports to (`readSessionLeadKey`); the store's when not given. */
+  leadOf?: (sessionKey: string) => string | undefined;
 };
 
 export const defaultInsideRuleDeps: InsideRuleDeps = {
@@ -78,6 +80,33 @@ export const defaultInsideRuleDeps: InsideRuleDeps = {
   isSharedChat: readSessionSharedChat,
   isContactsChat,
 };
+
+/** How many coding harnesses above one another a chain may climb before it is refused. */
+const MAX_HARNESS_HOPS = 8;
+
+/**
+ * The chats a session's standing is judged by: itself, the chat a helper descends from (its root), and for a coding
+ * harness, whose key names no root, the sessions it reports to up to the first that is not a harness, with that one's
+ * root. So a harness started from a group or a contact's chat, or from a helper of one, is judged by it. A chain longer
+ * than `MAX_HARNESS_HOPS` harnesses throws, which refuses.
+ */
+function chatsOf(key: string, leadOf: (sessionKey: string) => string | undefined): string[] {
+  const chats = [key];
+  let cursor = key;
+  for (let hop = 0; isAcpSessionKey(cursor); hop += 1) {
+    if (hop >= MAX_HARNESS_HOPS) {
+      throw new Error("harness chain too long");
+    }
+    const lead = leadOf(cursor)?.trim();
+    if (!lead || chats.includes(lead)) {
+      return chats;
+    }
+    chats.push(lead);
+    cursor = lead;
+  }
+  const root = isSubagentSessionKey(cursor) ? resolveRootSessionKey(cursor) : undefined;
+  return root && !chats.includes(root) ? [...chats, root] : chats;
+}
 
 /**
  * Whether a session's turns may pass an inside origin on to other work: a chat of this instance (not hosted for
@@ -91,9 +120,7 @@ export function insideSessionPassesOn(sessionKey: string, deps: InsideRuleDeps =
     return false;
   }
   try {
-    const root = isSubagentSessionKey(key) ? resolveRootSessionKey(key) : undefined;
-    const chats = root && root !== key ? [key, root] : [key];
-    return chats.every(
+    return chatsOf(key, deps.leadOf ?? readSessionLeadKey).every(
       (chat) =>
         !deps.isHosted(chat) &&
         deps.isLocalAgent(resolveAgentIdFromSessionKey(chat)) &&

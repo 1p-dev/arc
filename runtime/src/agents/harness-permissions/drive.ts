@@ -51,7 +51,7 @@ import { mergeScheduledJobsCarriers, type ScheduledJobsCarrier } from "../../ses
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import {
   describeOperatorDeviceDenial,
-  insideSessionMayDrive,
+  insideSessionPassesOn,
   resolveOperatorDeviceDenial,
   turnIsInside,
 } from "../tools/policy/operator-devices.js";
@@ -66,7 +66,10 @@ export type HarnessTurnDriver = { driverSessionKey?: string };
  * The refusal for a turn that may not drive a harness, or undefined when it
  * may. Logged once here, where the turn is refused. A message the runtime
  * stamped with its driver (`harnessDriverStamp`) passes only when that session
- * may drive too: not hosted, not sandboxed or public, not a group chat.
+ * may pass an inside origin on too (`insideSessionPassesOn`): not hosted, not
+ * sandboxed or public, not a group or a contact's chat, nor descended from one.
+ * Another coding harness is such a session: workers message each other
+ * anywhere (Frank, 25 Nov 2026, 09:48).
  */
 export function harnessTurnOutsideRefusal(
   sessionKey: string,
@@ -74,9 +77,9 @@ export function harnessTurnOutsideRefusal(
   driver?: HarnessTurnDriver,
 ): string | undefined {
   // The inside rule (`insideTurnDrives`): the turn as the harness reads it, and the session the runtime stamped as
-  // its sender, when there is one, which must itself be one that may drive.
+  // its sender, when there is one, which must itself be one whose turns pass an inside origin on.
   const driverSessionKey = driver?.driverSessionKey?.trim();
-  if (turnIsInside(origin) && (!driverSessionKey || insideSessionMayDrive(driverSessionKey))) {
+  if (turnIsInside(origin) && (!driverSessionKey || insideSessionPassesOn(driverSessionKey))) {
     return undefined;
   }
   log.info(
@@ -169,11 +172,12 @@ export async function harnessTargetRefusal(
   if (sandboxed) {
     return "A sandboxed session cannot message a coding harness: a harness runs on the host, outside the sandbox. Nothing was sent.";
   }
-  // The inside rule, with the reason its refusal names.
+  // The inside rule, with the reason its refusal names. A harness may message another harness (`harnessMessage`).
   const denial = resolveOperatorDeviceDenial({
     sessionKey: sender.sessionKey,
     origin: sender.origin,
     turnAct: true,
+    harnessMessage: true,
   });
   if (denial) {
     return `This session may not message a coding harness, because ${describeOperatorDeviceDenial(denial)}. Nothing was sent.`;

@@ -152,8 +152,9 @@ describe("a turn, by its origin", () => {
   });
 });
 
-// The #208 second look, item 18: a coding harness's own session reaches neither the computers nor other harnesses, and
-// is told so in those words; it may still ask the operator for its own access (the mcp_servers card for a Vault key).
+// The #208 second look, item 18: a coding harness's own session reaches no computer and starts no harness, and is told
+// so in those words; it may still ask the operator for its own access (the mcp_servers card for a Vault key), and
+// message another harness (Frank, 25 Nov 2026, 09:48: "workers can message each other ANYWHERE").
 describe("a coding harness's own session", () => {
   const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
 
@@ -178,6 +179,31 @@ describe("a coding harness's own session", () => {
     ).toBeDefined();
     // The flag lifts only the harness-session refusal: another session asking with it is judged as before.
     expect(resolveOperatorDeviceDenial({ sessionKey: HOSTED, origin: OPERATOR, harnessOwnAsk: true })).toBe(
+      "hosted-chat",
+    );
+  });
+
+  it("may message another harness from an inside turn, and only from one", () => {
+    expect(
+      resolveOperatorDeviceDenial({ sessionKey: HARNESS, origin: OPERATOR, turnAct: true, harnessMessage: true }),
+    ).toBeUndefined();
+    expect(
+      resolveOperatorDeviceDenial({
+        sessionKey: HARNESS,
+        origin: { origin: "contact", passedOn: true },
+        turnAct: true,
+        harnessMessage: true,
+      }),
+    ).toBeDefined();
+    expect(
+      resolveOperatorDeviceDenial({
+        sessionKey: HARNESS,
+        origin: { passedOn: true },
+        turnAct: true,
+        harnessMessage: true,
+      }),
+    ).toBeDefined();
+    expect(resolveOperatorDeviceDenial({ sessionKey: HOSTED, origin: OPERATOR, harnessMessage: true })).toBe(
       "hosted-chat",
     );
   });
