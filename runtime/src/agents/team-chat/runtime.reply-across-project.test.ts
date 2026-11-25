@@ -70,7 +70,13 @@ function config(): PlayerOneConfig {
 }
 
 /** `senderKey` in a project that links only `linked` (as Harness Testing links neither arc-manager nor ops-manager). */
-function sendFrom(senderKey: string, linked: string[] = ["main", "coder"], projects: Record<string, string> = {}) {
+function sendFrom(
+  senderKey: string,
+  linked: string[] = ["main", "coder"],
+  projects: Record<string, string> = {},
+  /** The agents each session's own project links, where it is not `linked` (the other side's project, relinked). */
+  scopes: Record<string, string[]> = {},
+) {
   const deliver = vi.fn(async (_params: DeliverSessionInputParams) => ({
     deliveryId: "delivery-1",
     status: "queued" as const,
