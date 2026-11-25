@@ -494,3 +494,30 @@ describe("the journal's decisions while the records feed is live", () => {
     ]);
   });
 });
+
+// The Arc lead, 25 Nov 2026: "Some filed decisions are not shown here." showed above Settled whenever the page held only
+// its first page, and read as an error. With the method's total (#327), paging is the page's own "more"; the line stays
+// for files the walk left out.
+describe("the line that says some filed records are not shown", () => {
+  const answer = (items: unknown[], truncated: boolean, total?: number) => ({
+    ok: true,
+    payload: { ok: true, items, truncated, ...(total === undefined ? {} : { total }) },
+  });
+  const two = [item("D-1111aaaa", "One", "decided"), item("D-2222bbbb", "Two", "decided")];
+  const noteFor = (res: unknown) => records.noteOf(records.answerOf(res, "decision"), "decision");
+
+  it("is not shown for a first page of many: more pages follow, and the page's own more says so", () => {
+    expect(noteFor(answer(two, true, 3070))).toBe("");
+    // Still truncated, for the page's own paging.
+    expect(records.answerOf(answer(two, true, 3070), "decision").truncated).toBe(true);
+  });
+
+  it("is shown when the answer holds every match and is still truncated: the walk left files out", () => {
+    expect(noteFor(answer(two, true, 2))).toBe("Some filed decisions are not shown here.");
+  });
+
+  it("is not shown for a whole answer, and is shown as before by a gateway that answers no total", () => {
+    expect(noteFor(answer(two, false, 2))).toBe("");
+    expect(noteFor(answer(two, true))).toBe("Some filed decisions are not shown here.");
+  });
+});

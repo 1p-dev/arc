@@ -94,7 +94,14 @@
       items.push(record);
     });
     // The method says `truncated` for more than it answers, and for a record file it left out (its size, a second name).
-    return { phase: "ok", items: items, truncated: payload.truncated === true };
+    var truncated = payload.truncated === true;
+    // `total` is how many matched, all pages together (#327). An answer that holds them all and is still truncated had
+    // files left out by the walk; one that holds fewer has more pages, which the page's "more" reads, so that is no
+    // gap. A gateway that answers no total says only `truncated`, read as before.
+    var answered = payload.items.length;
+    var total = typeof payload.total === "number" && payload.total >= 0 ? payload.total : null;
+    var leftOut = truncated && (total === null || answered >= total);
+    return { phase: "ok", items: items, truncated: truncated, leftOut: leftOut };
   }
 
   /** Why the filed records are not shown, by the method's refusal code; `{n}` is "tasks" or "decisions". */
@@ -112,7 +119,9 @@
   function noteOf(state, kind) {
     var words = "";
     if (state.phase === "reading") words = "Reading the filed {n}…";
-    else if (state.phase === "ok") words = state.truncated ? "Some filed {n} are not shown here." : "";
+    // Only for files the walk left out (its caps, a file it could not read): a page that holds the first of many says
+    // how many more in its own "more", and this line above Settled read as an error (the Arc lead, 25 Nov 2026).
+    else if (state.phase === "ok") words = state.leftOut ? "Some filed {n} are not shown here." : "";
     else if (state.phase === "refused") words = REFUSED[state.code] || "The filed {n} could not be read.";
     // An error answer that is not the gateway being down is a gateway with no records feed yet (an unknown method, or
     // one not open to apps): what shows is the journal's, for now.
