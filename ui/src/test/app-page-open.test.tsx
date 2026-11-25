@@ -79,8 +79,10 @@ function openApp() {
 const fromApp = (data: unknown) => frame.port.onmessage?.({ data });
 const callsOf = (name: string) => gw.request.mock.calls.filter(([method]) => method === name);
 const catalogueReads = () => callsOf("session_index.get");
+/** The calls that open the app: bare, the page first looks for the arc that wrote last (`useNewestArcChat`). */
+const OPENING = new Set(["journal.query", "apps.get", "apps.session.mint"]);
 /** Every call the page's own connection made after the app was opened. */
-const checks = () => gw.request.mock.calls.filter(([method]) => method !== "apps.get" && method !== "apps.session.mint");
+const checks = () => gw.request.mock.calls.filter(([method]) => !OPENING.has(method as string));
 const settle = async () => {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
 };
