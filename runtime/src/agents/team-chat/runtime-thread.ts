@@ -9,7 +9,6 @@ import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
-import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { findArcTeamLeadInTree, writeArcTeam } from "../../sessions/arc-team-store.js";
 import {
@@ -25,6 +24,7 @@ import {
   type TurnOrigin,
 } from "../../sessions/message-origin.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
+import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
 import { type ScheduledJobsCarrier, scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";

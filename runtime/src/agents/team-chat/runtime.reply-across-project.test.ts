@@ -21,8 +21,11 @@ import { closeTeamChatThreadStore, openTeamChatThread, setTeamChatDbPathForTests
 
 const LEAD = "agent:arc-manager:subagent:lead";
 const OPS = "agent:ops-manager:subagent:ops";
-const TESTER = "agent:coder:acp:tester-1";
 const SESSION = "agent:main:aa:tester";
+/** A session the lead started and that no thread was ever opened to: a harness start, a relay. */
+const STARTED = "agent:main:aa:started-by-lead";
+/** A session nobody started and nobody wrote to, but another chat was written to. */
+const PLAIN = "agent:main:aa:plain";
 const STRANGER = "agent:researcher:main";
 
 const ROWS: Record<string, Partial<SessionEntry>> = {
@@ -31,7 +34,8 @@ const ROWS: Record<string, Partial<SessionEntry>> = {
   [STRANGER]: {},
   // A session in the test project, started by the lead (it names the lead as its lead).
   [SESSION]: { spawnedBy: LEAD, parentSessionKey: LEAD },
-  [TESTER]: { spawnedBy: LEAD },
+  [STARTED]: { spawnedBy: LEAD, reportsTo: LEAD },
+  [PLAIN]: {},
 };
 
 let tempDir = "";
@@ -125,7 +129,7 @@ describe("a session answers the session that wrote to it", () => {
   });
 
   it("replies to the session that started it, though no thread was ever opened (a harness start, a manager_respond relay)", async () => {
-    const { run, deliver } = sendFrom(TESTER);
+    const { run, deliver } = sendFrom(STARTED);
 
     const result = await run({ action: "send", sessionKey: LEAD, message: "Running the probe now." });
 
@@ -178,7 +182,7 @@ describe("what stays refused", () => {
 
   it("a thread the other session opened to a different session of mine grants nothing here", async () => {
     wroteTo(LEAD, "arc-manager", "agent:main:aa:other-chat", "main");
-    const { run, deliver } = sendFrom(SESSION);
+    const { run, deliver } = sendFrom(PLAIN);
 
     const result = await run({ action: "send", sessionKey: LEAD, message: "Hello" });
 
@@ -197,7 +201,7 @@ describe("what stays refused", () => {
     expect(deliver).not.toHaveBeenCalled();
   });
 
-  it("a session that did not start this one is not its lead because it claims a thread name", async () => {
+  it("a session that did not start this one is not its lead", async () => {
     const { run, deliver } = sendFrom(SESSION);
 
     const result = await run({ action: "send", sessionKey: OPS, message: "Hello" });
