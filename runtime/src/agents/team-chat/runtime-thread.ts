@@ -1,9 +1,9 @@
 import crypto from "node:crypto";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import type { callGateway } from "../../gateway/call.js";
 import { stampReportToLead } from "../../gateway/session-report-stamp.js";
-import type { SessionEntry } from "../../config/sessions/types.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { redactSensitiveText } from "../../logging/redact.js";
