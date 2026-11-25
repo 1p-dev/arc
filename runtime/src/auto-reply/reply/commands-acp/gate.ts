@@ -25,9 +25,9 @@
  */
 
 import { harnessTargetRefusal, isHarnessSession } from "../../../agents/harness-permissions/index.js";
-import { readTurnOrigin } from "../../../agents/turn-origin.js";
 import { requireGatewayClientScope } from "../command-gates.js";
 import type { CommandHandlerResult, HandleCommandsParams } from "../commands-types.js";
+import { readMessageTurnOrigin } from "../message-turn-origin.js";
 import type { AcpAction } from "./shared.js";
 
 /** The actions that act on a session, and so on a harness when the session is one. */
@@ -80,13 +80,8 @@ export async function acpSessionTargetRefusal(
   params: AcpSessionGateParams,
   targetSessionKey: string,
 ): Promise<string | undefined> {
-  const origin = readTurnOrigin({
-    sessionKey: params.sessionKey,
-    inputProvenance: params.ctx.InputProvenance,
-    senderIsOwner: params.command.senderIsOwner,
-    ownerAuthoritySource: params.command.ownerAuthoritySource,
-    messageChannel: params.ctx.OriginatingChannel ?? params.ctx.Surface ?? params.ctx.Provider,
-  });
+  // The same turn the delivering door reads (`dispatch-acp.ts`), from the same build of its input.
+  const origin = readMessageTurnOrigin({ sessionKey: params.sessionKey, ctx: params.ctx, sender: params.command });
   return await harnessTargetRefusal({
     cfg: params.cfg,
     targetSessionKey,

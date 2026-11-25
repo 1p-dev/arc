@@ -29,7 +29,10 @@ describe("the placements an installation starts with", () => {
   });
 
   it("keep Live arc off the menu once the operator takes it off", () => {
-    updateAppPlacements((current) => ({ ok: true, placements: unplaceApp(current, { ref: { source: "arc", name: "arc-live" } }) }), db);
+    updateAppPlacements(
+      (current) => ({ ok: true, placements: unplaceApp(current, { ref: { source: "arc", name: "arc-live" } }) }),
+      db,
+    );
     expect(readAppPlacements(db).page).toEqual([]);
   });
 });

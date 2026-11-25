@@ -108,5 +108,8 @@ export function fallbackHeadline(text: string): string | null {
   const space = room.lastIndexOf(" ");
   // A word boundary when there is one in the second half; else the cut itself, a word too long to keep whole.
   const kept = space >= room.length / 2 ? room.slice(0, space) : room;
-  return `${kept.trimEnd().replace(/[\s,;:.!?-]+$/u, "")}…`;
+  const shown = kept.trimEnd().replace(/[\s,;:.!?-]+$/u, "");
+  // Nothing left but the ellipsis: a first grapheme longer than the room (a letter under dozens of marks, which
+  // `normalizeHeadline` also gives no headline), or a run of punctuation. A bare "…" is no headline.
+  return shown ? `${shown}…` : null;
 }

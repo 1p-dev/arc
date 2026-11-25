@@ -130,16 +130,12 @@ export async function tryServeAppInstance(
   }
   if (path.posix.basename(rel) === APP_SDK_FILE) {
     const sdk = await deps.readSdk();
-    return sdk
-      ? answer(res, 200, sdk, "text/javascript; charset=utf-8", {}, head)
-      : answer(res, 404, "file not found");
+    return sdk ? answer(res, 200, sdk, "text/javascript; charset=utf-8", {}, head) : answer(res, 404, "file not found");
   }
   const uiFile = appUiFileOf(rel);
   if (uiFile) {
     const shipped = await deps.readUiFile(uiFile);
-    return shipped
-      ? answer(res, 200, shipped, APP_UI_FILES[uiFile], {}, head)
-      : answer(res, 404, "file not found");
+    return shipped ? answer(res, 200, shipped, APP_UI_FILES[uiFile], {}, head) : answer(res, 404, "file not found");
   }
   const dir = await deps.resolveDir(record.ref).catch(() => null);
   if (!dir?.ok) {
