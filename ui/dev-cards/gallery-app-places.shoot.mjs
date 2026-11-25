@@ -577,8 +577,14 @@ for (const theme of ["light", "dark"]) {
     check((await page.locator("[data-app-view][data-app-full-screen]").count()) === 1, "the app's view is not the full screen element");
     await page.mouse.move(400, 500);
     await sleep(400);
-    const hidden = await page.locator("[data-app-bar]").evaluate((bar) => bar.getBoundingClientRect().bottom <= 1);
-    check(hidden, "the bar did not slide away with the pointer below it");
+    const state = await page.locator("[data-app-bar]").evaluate((bar) => ({
+      bottom: bar.getBoundingClientRect().bottom,
+      cls: bar.className,
+      shown: bar.getAttribute("data-app-bar-shown"),
+      fs: document.fullscreenElement?.getAttribute("data-app-view") ?? null,
+      active: document.activeElement?.getAttribute("data-app-menu") ?? document.activeElement?.tagName,
+    }));
+    check(state.bottom <= 1, `the bar did not slide away with the pointer below it: ${JSON.stringify(state)}`);
     await shot(page, "full-screen-bar-hidden");
     await page.mouse.move(400, 2);
     await sleep(400);
