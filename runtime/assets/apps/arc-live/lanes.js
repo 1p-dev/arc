@@ -1,6 +1,7 @@
 /*
  * The lanes: one per division, time flowing left to right towards a "now" line. Each journal entry is a mark on its
- * division's lane, each task a thread along it; a new entry drops in and washes its lane. Positions are minutes from a
+ * division's lane, each task a thread along it; a new entry drops in and washes its lane, and a press on a mark opens
+ * the chat that wrote it (`openChat`, the SDK's ask to the page). Positions are minutes from a
  * fixed origin (`--t`, `--s`, `--len`) times the scale (`--ppm`), and the whole picture slides by one transform
  * (`--tx`), so a step of the clock moves one layer and lays nothing out again.
  */
@@ -17,7 +18,8 @@
   var ICON = { done: "check", bad: "x", q: "question", block: "block", stop: "pause", start: "chat" };
   var STATE_WORDS = { run: "running", wait: "waiting", done: "finished", bad: "failed", stop: "stopped" };
 
-  function mount() {
+  /** `openChat(sessionKey)` asks the page to open a chat. */
+  function mount(openChat) {
     var origin = 0;
     var scale = line.scaleFor(0);
     var trackWidth = 0;
@@ -48,7 +50,7 @@
     var el = h(
       "section",
       { class: "sec lanes-sec", "aria-labelledby": "lanes-heading" },
-      h("h2", { id: "lanes-heading" }, "The arc, over time", h("small", null, "press a mark for what it says")),
+      h("h2", { id: "lanes-heading" }, "The arc, over time", h("small", null, "press a mark to open its chat")),
       box,
       legend,
     );
@@ -101,7 +103,8 @@
     }
 
     function markTip(mark, laneName) {
-      return { meta: dom.clock(mark.at) + " · " + laneName, who: mark.who, text: mark.note, hint: mark.kind === "q" ? "Still waiting: its task has no later entry" : "" };
+      var opens = "Opens the chat with " + mark.who;
+      return { meta: dom.clock(mark.at) + " · " + laneName, who: mark.who, text: mark.note, hint: mark.kind === "q" ? "Still waiting: its task has no later entry. " + opens : opens };
     }
 
     function drawMarks(list, fresh) {
@@ -113,7 +116,14 @@
         var laneName = laneNameOf(mark.lane);
         var el = marks.get(mark.id);
         if (!el) {
-          el = h("button", { type: "button", class: "mk", "data-tip": "" });
+          el = h("button", {
+            type: "button",
+            class: "mk",
+            "data-tip": "",
+            onclick: function () {
+              openChat(el._sessionKey);
+            },
+          });
           r.slide.appendChild(el);
           marks.set(mark.id, el);
           if (fresh.has(mark.id) && !dom.reduce) {
@@ -123,6 +133,7 @@
         }
         el.className = "mk " + mark.kind + (mark.major ? " major" : "") + (el.classList.contains("new") ? " new" : "");
         el._at = mark.at;
+        el._sessionKey = mark.sessionKey;
         el.style.setProperty("--t", minutes(mark.at).toFixed(3));
         el.setAttribute("aria-label", dom.clock(mark.at) + ", " + mark.who + ": " + mark.note);
         el.textContent = "";

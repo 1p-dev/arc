@@ -24,13 +24,33 @@
   var byId = function (id) {
     return document.getElementById(id);
   };
-  var needs = window.ArcLiveNeeds.mount();
-  var lanes = window.ArcLiveLanes.mount();
-  var running = window.ArcLiveLists.mountRunning();
-  var feed = window.ArcLiveLists.mountFeed();
-  var latest = window.ArcLiveLists.mountLatest();
+  /**
+   * Ask the page to open a chat (the title of anything here is the way in), with words typed in its composer when
+   * `draft` is given, never sent. The page opens only a chat the person may open (`sdk.js`).
+   */
+  function openChat(sessionKey, draft) {
+    if (!gw || !sessionKey) return;
+    if (draft && typeof gw.open === "function") gw.open("chat", sessionKey, { draft: draft });
+    else if (typeof gw.openChat === "function") gw.openChat(sessionKey);
+  }
+  function connection() {
+    return gw;
+  }
+  /** The arc's own chat, where a message from the page goes: its root, by its name. Null before the arc is read. */
+  function arcChat() {
+    return last && rootKey ? { key: rootKey, name: arcName } : null;
+  }
+  var arcName = "";
+  var needs = window.ArcLiveNeeds.mount(openChat, connection);
+  var message = window.ArcLiveNeeds.mountMessage(connection, arcChat);
+  var lanes = window.ArcLiveLanes.mount(openChat);
+  var running = window.ArcLiveLists.mountRunning(openChat);
+  var feed = window.ArcLiveLists.mountFeed(openChat);
+  var latest = window.ArcLiveLists.mountLatest(openChat);
+  var holds = window.ArcLiveLists.mountHolds(openChat);
+  var done = window.ArcLiveLists.mountDone(openChat);
   var stage = byId("stage");
-  var layout = window.ArcLiveLayout.mount(stage, { needs: needs.el, lanes: lanes.el, running: running.el, feed: feed.el, latest: latest.el });
+  var layout = window.ArcLiveLayout.mount(stage, { needs: needs.el, message: message.el, lanes: lanes.el, running: running.el, holds: holds.el, done: done.el, feed: feed.el, latest: latest.el });
   layout.apply(stage.clientWidth);
   var jump = dom.h("button", { type: "button", class: "jump", hidden: true }, dom.icon("arrow", 14), "Needs you", dom.h("span", { class: "count tnum" }));
   document.body.appendChild(jump);
@@ -64,6 +84,8 @@
   var FEED_LENGTH = 14;
   /** Chats drawn under Running now. */
   var RUNNING_LENGTH = 6;
+  /** Tasks drawn under Recently done. */
+  var DONE_LENGTH = 6;
 
   /** Everything on the page from one read of the arc. New entry ids drop into their lanes; the first read lands settled. */
   function draw(read, now) {
@@ -77,12 +99,17 @@
       return e.id;
     }));
     var top = tree.sessions[0];
-    byId("arc-title").textContent = model.nameOf(top);
+    // The arc is named as its own chat is, never by an id (#261's names, and a lead's label as "Arc lead").
+    arcName = model.nameOf(top, null, model.divisionNamesOf(tree));
+    byId("arc-title").textContent = arcName;
+    message.update(top ? { key: tree.rootKey || top.key, name: arcName } : null);
     // A needs read that failed is null: the card says it could not be read, and never claims all clear.
     needs.update(read.needs ? model.needsOf(tree, read.needs.items) : null, read.needs ? read.needs.truncated : false, now, now);
     var picture = timeline.timelineOf({ tree: tree, waitingItems: items, entries: read.entries, from: now - (timeline.WINDOW_MIN + 5) * MINUTE, now: now });
     lanes.update({ lanes: model.lanesOf(tree, items), marks: picture.marks, threads: picture.threads, fresh: fresh, now: now });
     running.update(model.runningOf(tree, read.entries), RUNNING_LENGTH);
+    holds.update(model.holdsOf(tree, items), now);
+    done.update(model.doneOf(tree, read.entries, DONE_LENGTH));
     feed.update(model.feedOf(tree, read.entries, FEED_LENGTH));
     latest.update(model.latestChatsOf(tree, 4));
     byId("truncated").hidden = !tree.truncated;

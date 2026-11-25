@@ -1,7 +1,7 @@
 /*
- * The live arc's three lists: "Running now" (the chats whose run is in progress), the journal (newest first) and
- * "Latest" (the chats that spoke last, and decisions, which this page cannot read yet). Each keeps its rows by key, so
- * a new row enters and the others move to make room.
+ * The live arc's lists on Now: "Running now" (the chats whose run is in progress), "Blocked and on hold" (what waits),
+ * "Recently done", the journal (newest first) and "Latest" (the chats that spoke last, and decisions, which this page
+ * cannot read yet). Each keeps its rows by key, so a new row enters and the others move to make room.
  */
 (function () {
   "use strict";
@@ -24,7 +24,14 @@
     return h("p", { class: "quiet" }, words);
   }
 
-  function mountRunning() {
+  /** A name or a line that is the way into the chat it is about (Frank, 25 Nov 12:05: titles are the click). */
+  function chatLink(text, sessionKey, openChat, tag, className) {
+    return h(tag || "button", { type: "button", class: "title-link" + (className ? " " + className : ""), title: "Open the chat", onclick: function () {
+      openChat(sessionKey);
+    } }, text);
+  }
+
+  function mountRunning(openChat) {
     var sec = section("Running now");
     var rows = h("div", { class: "rows rows2" });
     var none = emptyLine("Nothing is running. The arc is resting.");
@@ -44,9 +51,9 @@
         var row = h(
           "article",
           { class: "rr", "aria-label": item.name },
-          h("div", { class: "t" }, h("h3", null, item.name), dot(item.status)),
+          h("div", { class: "t" }, h("h3", null, chatLink(item.name, item.key, openChat)), dot(item.status)),
           h("div", { class: "ln" }),
-          h("div", { class: "ft" }, dom.avatar(item.name, 18), h("span", { class: "role" }), h("span", { class: "grow" }), h("span", { class: "tnum since" })),
+          h("div", { class: "ft" }, dom.face(dom.agentOfKey(item.key), item.name, 18), h("span", { class: "role" }), h("span", { class: "grow" }), h("span", { class: "tnum since" })),
         );
         fill(row, item);
         return row;
@@ -66,7 +73,7 @@
     return { el: sec.el, update: update };
   }
 
-  function mountFeed() {
+  function mountFeed(openChat) {
     var sec = section("Journal", "newest first");
     sec.el.classList.add("c-feed");
     var feed = h("ol", { class: "feed", "aria-label": "Journal, newest first" });
@@ -81,11 +88,11 @@
         return h(
           "li",
           { class: "fe", "data-u": e.runtime ? "routine" : e.urgency },
-          dom.avatar(e.who, 26),
+          dom.face(dom.agentOfKey(e.sessionKey), e.who, 26),
           h(
             "div",
             null,
-            h("p", { class: "tx" }, e.note),
+            chatLink(e.note, e.sessionKey, openChat, "button", "tx"),
             h("div", { class: "mt" }, h("b", null, e.who), h("span", null, e.division), h("span", { class: "tnum" }, dom.clock(e.at)), h("span", { class: "kd", title: STATUS_WORDS[e.status] || e.status }, dot(e.status), h("span", { class: "sr" }, STATUS_WORDS[e.status] || e.status))),
           ),
         );
@@ -98,7 +105,7 @@
     return { el: sec.el, update: update };
   }
 
-  function mountLatest() {
+  function mountLatest(openChat) {
     var sec = section("Latest");
     var chats = h("ul", { class: "lt", "aria-label": "Latest chats" });
     var noChats = emptyLine("No chat has spoken yet.");
@@ -114,7 +121,7 @@
         return c.key;
       },
       make: function (c) {
-        var row = h("li", { class: "lr" }, dom.avatar(c.name, 24), h("div", { class: "tt" }, h("span", { class: "n" }, c.name), h("small", null, [c.role, c.division].filter(Boolean).join(" · "))), h("span", { class: "tm tnum" }));
+        var row = h("li", { class: "lr" }, dom.face(dom.agentOfKey(c.key), c.name, 24), h("div", { class: "tt" }, chatLink(c.name, c.key, openChat, "button", "n"), h("small", null, [c.role, c.division].filter(Boolean).join(" · "))), h("span", { class: "tm tnum" }));
         fill(row, c);
         return row;
       },
@@ -127,5 +134,102 @@
     return { el: sec.el, update: update };
   }
 
-  window.ArcLiveLists = Object.freeze({ mountRunning: mountRunning, mountFeed: mountFeed, mountLatest: mountLatest });
+  /**
+   * A row that opens in place (Frank, 25 Nov 2026 12:05: the title is the click, never a separate button): its short
+   * title opens the chat that wrote it; a press anywhere else on the row, or its chevron, shows the whole note. Nothing
+   * on it is an id: a task's name shows only when it is a name and not a machine key (`ArcLiveModel.shownName`).
+   */
+  function openRow(item, when, tone, openChat) {
+    var task = window.ArcLiveModel.shownName(item.taskId || "");
+    var detail = h("div", { class: "xr-detail", hidden: true }, h("p", { class: "xr-note" }, item.note), task ? h("p", { class: "quiet" }, "Task " + task) : null);
+    var more = h("button", { type: "button", class: "xr-more", "aria-expanded": "false", "aria-label": "Show the whole note: " + item.title }, dom.icon("arrow", 12));
+    function toggle() {
+      var open = detail.hidden;
+      detail.hidden = !open;
+      more.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    more.addEventListener("click", function (event) {
+      event.stopPropagation();
+      toggle();
+    });
+    var row = h(
+      "div",
+      { class: "xr-row", onclick: toggle },
+      h("span", { class: "dot " + tone, "aria-hidden": "true" }),
+      h("button", { type: "button", class: "title-link xr-title", title: "Open the chat", onclick: function (event) {
+        event.stopPropagation();
+        openChat(item.sessionKey);
+      } }, item.title),
+      h("span", { class: "xr-meta" }, [item.who, item.division].filter(Boolean).join(" · ")),
+      h("span", { class: "xr-when tnum" }, when),
+    );
+    row.appendChild(more);
+    return h("li", { class: "xr" }, row, detail);
+  }
+
+  /** "Blocked" and "On hold": what is held up in the arc (`ArcLiveModel.holdsOf`), the longest held first. */
+  function mountHolds(openChat) {
+    var sec = section("Blocked and on hold");
+    var blockedTitle = h("h3", { class: "lh" }, "Blocked");
+    var blocked = h("ul", { class: "xrows", "aria-label": "Blocked" });
+    var holdTitle = h("h3", { class: "lh" }, "On hold");
+    var onHold = h("ul", { class: "xrows", "aria-label": "On hold" });
+    var none = emptyLine("Nothing is blocked or on hold.");
+    var now = Date.now();
+    function rows(box, tone) {
+      var draw = dom.keyedList(box, {
+        key: function (item) {
+          return item.key;
+        },
+        make: function (item) {
+          return openRow(item, item.since ? "for " + dom.ago(item.since, now).replace(/ ago$/, "") : "", tone, openChat);
+        },
+      });
+      return dom.held(box, draw, function (item) {
+        return item.key;
+      });
+    }
+    var drawBlocked = rows(blocked, "bad");
+    var drawHold = rows(onHold, "warn");
+    sec.el.appendChild(h("div", null, blockedTitle, drawBlocked.pill, blocked, holdTitle, drawHold.pill, onHold, none));
+    function update(holds, at) {
+      now = at;
+      var count = holds.blocked.length + holds.onHold.length;
+      sec.note.textContent = count ? String(count) : "";
+      none.hidden = count > 0;
+      blockedTitle.hidden = blocked.hidden = !holds.blocked.length;
+      holdTitle.hidden = onHold.hidden = !holds.onHold.length;
+      drawBlocked.update(holds.blocked);
+      drawHold.update(holds.onHold);
+    }
+    return { el: sec.el, update: update };
+  }
+
+  /** "Recently done": the tasks that finished lately, newest first (`ArcLiveModel.doneOf`). */
+  function mountDone(openChat) {
+    var sec = section("Recently done");
+    var box = h("ul", { class: "xrows", "aria-label": "Recently done" });
+    var none = emptyLine("Nothing has finished in the last hour.");
+    var draw = dom.keyedList(box, {
+      key: function (item) {
+        return item.key;
+      },
+      make: function (item) {
+        return openRow(item, dom.clock(item.at), "done", openChat);
+      },
+    });
+    var list = dom.held(box, draw, function (item) {
+      return item.key;
+    });
+    sec.el.appendChild(list.pill);
+    sec.el.appendChild(box);
+    sec.el.appendChild(none);
+    function update(items) {
+      none.hidden = items.length > 0;
+      list.update(items);
+    }
+    return { el: sec.el, update: update };
+  }
+
+  window.ArcLiveLists = Object.freeze({ mountRunning: mountRunning, mountFeed: mountFeed, mountLatest: mountLatest, mountHolds: mountHolds, mountDone: mountDone });
 })();

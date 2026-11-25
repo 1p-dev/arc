@@ -81,6 +81,33 @@
     return h("span", { class: "av", "aria-hidden": "true", style: "--s:" + (size || 28) + "px;--h:" + hue(name) }, initials(name));
   }
 
+  /**
+   * An agent's own face, as Arc draws it everywhere (Frank, 25 Nov 2026: the agents' real avatars, not letters): its
+   * picture from the gateway (`/__avatars__/<agentId>`: the uploaded one, else the face Arc made for it, readable with
+   * no sign-in, and the app's own address under its `img-src 'self'`), over the name's initials, which stay only when
+   * the picture cannot load. Every page and the org chart use this one helper. Decorative: the name is written beside it.
+   */
+  function face(agentId, name, size) {
+    var box = avatar(name, size);
+    var id = typeof agentId === "string" ? agentId.trim() : "";
+    if (!id || /^agent:/.test(id)) return box;
+    var img = h("img", { src: "/__avatars__/" + encodeURIComponent(id), alt: "", decoding: "async", loading: "lazy" });
+    img.addEventListener("load", function () {
+      box.classList.add("has-img");
+    });
+    img.addEventListener("error", function () {
+      img.remove();
+    });
+    box.appendChild(img);
+    return box;
+  }
+
+  /** The agent a session key belongs to (`agent:<id>:...`), or "". */
+  function agentOfKey(sessionKey) {
+    var m = /^agent:([^:]+):/.exec(typeof sessionKey === "string" ? sessionKey : "");
+    return m ? m[1] : "";
+  }
+
   function pad(n) {
     return n < 10 ? "0" + n : String(n);
   }
@@ -173,6 +200,59 @@
     };
   }
 
+  /** How long a list waits after the pointer leaves it, or focus goes, before it takes what it held. */
+  var HOLD_AFTER_MS = 400;
+
+  /**
+   * A list that never moves under the person: while the pointer is over it, or focus is inside it (a row being read, a
+   * field being typed in, a button about to be pressed), what arrives is held, and a pill says how many new rows wait.
+   * It is drawn when they leave (after `HOLD_AFTER_MS`), or at once from the pill (Frank, 23 Nov 2026: the screen never
+   * moves under someone typing or tapping). `draw(items)` is the list's own drawing (a `keyedList`); `key(item)` names a
+   * row, so the pill counts only rows not already shown. Returns `update(items)`, and `pill`, to place above the list.
+   */
+  function held(box, draw, key) {
+    var shown = new Set();
+    var pending = null;
+    var timer = null;
+    var pill = h("button", { type: "button", class: "held-pill", hidden: true });
+    function busy() {
+      return box.matches(":hover") || box.contains(document.activeElement);
+    }
+    function apply() {
+      timer = null;
+      if (!pending) return;
+      var items = pending;
+      pending = null;
+      pill.hidden = true;
+      shown = new Set(items.map(key));
+      draw(items);
+    }
+    function later() {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(function () {
+        if (busy()) return later();
+        apply();
+      }, HOLD_AFTER_MS);
+    }
+    box.addEventListener("pointerleave", later);
+    box.addEventListener("focusout", later);
+    pill.addEventListener("click", apply);
+    function update(items) {
+      if (!busy()) {
+        pending = items;
+        return apply();
+      }
+      pending = items;
+      var fresh = items.filter(function (item) {
+        return !shown.has(key(item));
+      }).length;
+      pill.hidden = fresh === 0;
+      pill.textContent = fresh === 1 ? "1 new" : fresh + " new";
+      later();
+    }
+    return { update: update, pill: pill };
+  }
+
   /** Play a one-off class again (a wash, a ring): remove, reflow, add. */
   function replay(node, className) {
     if (reduce || !node) return;
@@ -186,11 +266,14 @@
     h: h,
     icon: icon,
     avatar: avatar,
+    face: face,
+    agentOfKey: agentOfKey,
     initials: initials,
     clock: clock,
     ago: ago,
     enter: enter,
     keyedList: keyedList,
+    held: held,
     replay: replay,
   });
 })();

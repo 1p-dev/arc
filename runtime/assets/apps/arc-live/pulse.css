@@ -45,7 +45,9 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .sec h2 small { font-weight: 400; font-size: 12px; color: hsl(var(--muted-foreground)); }
 
 /* Faces, dots, counts, chips */
-.av { flex: none; display: inline-grid; place-items: center; width: var(--s, 28px); height: var(--s, 28px); border-radius: 30%; background: hsl(var(--h) var(--av-bg-l)); color: hsl(var(--h) var(--av-fg-l)); font-size: calc(var(--s, 28px) * 0.36); font-weight: 600; letter-spacing: 0.01em; }
+.av { position: relative; overflow: hidden; flex: none; display: inline-grid; place-items: center; width: var(--s, 28px); height: var(--s, 28px); border-radius: 30%; background: hsl(var(--h) var(--av-bg-l)); color: hsl(var(--h) var(--av-fg-l)); font-size: calc(var(--s, 28px) * 0.36); font-weight: 600; letter-spacing: 0.01em; }
+/* An agent's own picture over its initials (dom.js, face): the initials show only until it loads, or if it cannot. */
+.av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: hsl(var(--status-idle)); }
 .dot.running { background: hsl(var(--status-running)); }
 .dot.done { background: hsl(var(--status-done)); }
@@ -81,6 +83,57 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .ni .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
 .ni .who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: hsl(var(--foreground)); }
 .ni .how { margin-top: 4px; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+/* How a question is answered (needs.js, answerBox): a button per choice (an agent's words: they wrap, never leave the
+   card), and a box with Send for the person's own words, always shown. The same box sends a message to the arc's chat. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 12px; font-weight: 500; white-space: nowrap; transition: background-color 0.12s var(--ease); }
+.btn-sm { height: 28px; padding: 0 10px; }
+.btn-outline { background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--button-border)); }
+.btn-outline:hover { background: hsl(var(--button-hover)); }
+.btn-primary { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.btn-primary:hover { opacity: 0.9; }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.ni .ans-area { margin-top: 8px; }
+.ni .ans-area .opts { align-items: center; margin-top: 0; }
+.ni .ans-area .opt { height: auto; min-height: 28px; padding: 4px 10px; border-radius: 8px; white-space: normal; text-align: left; line-height: 18px; font-size: 12px; color: hsl(var(--foreground)); }
+.ans-other { display: flex; gap: 6px; margin-top: 6px; }
+.ans-input { flex: 1; min-width: 0; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--input)); }
+.ans-input:focus { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 1px; }
+.ni .how.done { color: hsl(var(--tone-success-fg)); font-weight: 500; }
+/* A question's title is the way into the chat that asked: a button that reads as the title (Frank, 25 Nov 12:05). */
+.title-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 6px; }
+.title-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.title-link:focus-visible { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 2px; }
+@media (max-width: 560px) { .btn-sm { height: 36px; } .ans-input { height: 36px; } }
+
+/* What a list held while the person was on it (dom.js, held): a quiet pill above the list, one press to take it. */
+.held-pill { display: block; margin: 0 auto 8px; padding: 3px 10px; border: 0; border-radius: 999px; corner-shape: round; font: 600 12px/18px var(--font); color: hsl(var(--primary-foreground)); background: hsl(var(--primary)); box-shadow: var(--shadow-raised); cursor: pointer; }
+.held-pill[hidden] { display: none; }
+
+/* Rows that open in place (lists.js, openRow): Blocked and on hold, Recently done. The title opens the chat that wrote
+   it; the rest of the row opens its whole note. */
+.xrows { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.xr { display: grid; }
+.xr-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "dot title when more" ". meta meta meta"; align-items: center; column-gap: 8px; padding: 7px 8px; border-radius: 10px; cursor: pointer; }
+.xr-row:hover { background: hsl(var(--muted) / 0.6); }
+.xr-row:focus-within { background: hsl(var(--muted) / 0.4); }
+.xr-row .dot { grid-area: dot; }
+.xr-title { grid-area: title; justify-self: start; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.xr-meta { grid-area: meta; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+.xr-when { grid-area: when; font-size: 12px; color: hsl(var(--muted-foreground)); white-space: nowrap; }
+.xr-more { grid-area: more; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; color: hsl(var(--muted-foreground)); }
+.xr-more:hover { background: hsl(var(--button-hover)); color: hsl(var(--foreground)); }
+.xr-more .ic { transform: rotate(180deg); transition: transform 0.15s var(--ease); }
+.xr-more[aria-expanded="true"] .ic { transform: none; }
+@media (prefers-reduced-motion: reduce) { .xr-more .ic { transition: none; } }
+.xr-detail { display: grid; gap: 6px; padding: 2px 8px 10px 24px; }
+.xr-note { font-size: 13px; line-height: 18px; white-space: pre-line; overflow-wrap: anywhere; }
+.lh[hidden], .xrows[hidden] { display: none; }
+
+/* The message to the arc's own chat (needs.js, mountMessage): a quiet card with one box and its Send. */
+.msg-card { padding: 14px 16px; border-radius: 16px; background: hsl(var(--card)); box-shadow: var(--shadow-surface); }
+.msg-card h2 { font-size: 13px; line-height: 18px; font-weight: 600; margin: 0 0 4px; }
+.msg-card .how { margin-top: 4px; font-size: 12px; color: hsl(var(--muted-foreground)); }
+.msg-card .how.done { color: hsl(var(--tone-success-fg)); font-weight: 500; }
 .nmore { padding: 0 20px 12px; font-size: 12px; color: hsl(var(--muted-foreground)); }
 .nclear { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; padding: 6px 16px 16px 20px; }
 .nclear .ok { grid-row: 1 / 3; width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; background: hsl(var(--status-done) / 0.14); color: hsl(var(--tone-success-fg)); }
