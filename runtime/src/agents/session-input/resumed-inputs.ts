@@ -8,7 +8,8 @@
  * it"). What the halt itself dropped, written before it, stays dropped for the same session.
  *
  * The lift is decided where the session row is written (`gateway/session-lifecycle-state.ts`), which has no queue of
- * its own; the gateway gives this module the queue's door when it starts.
+ * its own; the gateway gives this module the queue's door when it starts. The messages stay on the row until the
+ * queue has taken them (`drainResumedInputs` there), so a restart in between, or no door yet, loses none.
  */
 import { type HaltedInput, resumedInputsOf } from "../halted-inputs.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "./types.js";
@@ -29,25 +30,26 @@ export function setResumedInputDelivery(deliver: Deliver): () => void {
 
 /**
  * Queue the messages held while `sessionKey` was halted, oldest first, each once (a retry of the same lift is
- * harmless). Answers how many were queued. Never throws: a message that cannot be queued is named in the log.
+ * harmless). Answers the keys of those the queue took, which the caller then takes off the row; one it did not take
+ * stays there for the next try. Never throws: a message that cannot be queued is named in the log.
  */
 export async function deliverResumedInputs(params: {
   sessionKey: string;
   held: readonly HaltedInput[] | undefined;
   warn?: (message: string) => void;
-}): Promise<number> {
+}): Promise<string[]> {
   const inputs = resumedInputsOf(params.held);
   if (inputs.length === 0) {
-    return 0;
+    return [];
   }
   const deliver = deliverToQueue;
   if (!deliver) {
     params.warn?.(
       `evt=resumed-inputs-not-delivered sessionKey=${params.sessionKey} count=${inputs.length} reason=no-queue`,
     );
-    return 0;
+    return [];
   }
-  let queued = 0;
+  const queued: string[] = [];
   for (const item of inputs) {
     try {
       const result = await deliver({
@@ -63,7 +65,7 @@ export async function deliverResumedInputs(params: {
         steerMode: "defer",
       });
       if (result.status !== "dropped") {
-        queued += 1;
+        queued.push(item.idempotencyKey);
       }
     } catch (error) {
       params.warn?.(

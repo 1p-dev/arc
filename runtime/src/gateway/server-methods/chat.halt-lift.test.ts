@@ -257,11 +257,18 @@ describe("messages held while halted, when the operator resumes the session", ()
     });
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(delivered).toEqual([]);
+    // Kept on the row meanwhile, not only in memory: a restart during the operator's turn loses nothing.
+    expect(getSessionEntry(state.storePath, WORKER)?.haltedInputs?.map((item) => item.idempotencyKey)).toEqual([
+      "ops-1",
+    ]);
 
     endTurn();
     await vi.waitFor(() => {
       expect(delivered.map((params) => params.idempotencyKey)).toEqual([`resumed:${WORKER}:ops-1`]);
     });
     expect(delivered[0]).toMatchObject({ sessionKey: WORKER, steerMode: "defer", input: { text: "Status?" } });
+    await vi.waitFor(() => {
+      expect(getSessionEntry(state.storePath, WORKER)?.haltedInputs).toBeUndefined();
+    });
   });
 });

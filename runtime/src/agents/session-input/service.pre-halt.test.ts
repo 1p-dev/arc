@@ -490,7 +490,7 @@ describe("a halted session's row from someone who cannot resume it", () => {
     expect(harness.service.deliveryStatus({ sessionKey: WORKER, idempotencyKey: "outsider-2" }).status).toBe("dropped");
   });
 
-  it("delivers as before when the guard's hold fails", async () => {
+  it("fails closed when the guard's hold fails: no turn, the row is tried again later", async () => {
     const guard: SessionInputPreHaltGuard = {
       heldSessions: () => [],
       shouldDrop: () => false,
@@ -505,7 +505,12 @@ describe("a halted session's row from someone who cannot resume it", () => {
     await harness.service.drainNow();
     await harness.service.waitForIdle();
 
-    expect(harness.deps.runTurn).toHaveBeenCalledTimes(1);
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+    expect(harness.service.deliveryStatus({ sessionKey: WORKER, idempotencyKey: "m" })).toMatchObject({
+      status: "queued",
+      attempts: 1,
+      lastError: expect.stringContaining("store busy"),
+    });
   });
 });
 

@@ -1,5 +1,5 @@
 import { isStopAbortReason, readAbortReason } from "../agents/abort-reason.js";
-import type { HaltedInput } from "../agents/halted-inputs.js";
+import { type HaltedInput, resumedInputsOf } from "../agents/halted-inputs.js";
 import type { RunStarter } from "../agents/session-end-notice.js";
 import { deliverResumedInputs } from "../agents/session-input/resumed-inputs.js";
 import { announceSessionRun } from "../arc-live/session-announce.js";
@@ -205,9 +205,58 @@ export function derivePersistedSessionLifecyclePatch(params: {
       ...(params.turnFrom ? { from: { sessionKey: params.turnFrom } } : {}),
       senderHalted: params.senderHalted === true,
     })
-      ? { haltedAt: undefined, haltedBy: undefined, haltedWakes: undefined, haltedInputs: undefined }
+      ? { haltedAt: undefined, haltedBy: undefined, haltedWakes: undefined, haltedInputs: keptForResume(params.entry) }
       : {}),
   };
+}
+
+/**
+ * What a lifted halt leaves on the row: the messages held after it, until the queue has taken them (A-1125-49,
+ * 5d06abdb's P2: kept in memory only, a restart between the lift and their queuing lost them). What the halt itself
+ * dropped, from before it, goes with the halt.
+ */
+function keptForResume(entry: { haltedInputs?: HaltedInput[] } | null | undefined): HaltedInput[] | undefined {
+  const kept = resumedInputsOf(entry?.haltedInputs);
+  return kept.length > 0 ? kept : undefined;
+}
+
+/** Sessions whose held messages wait for the operator's resuming message to be dispatched (`deliverHeldAfter`). */
+const resumeGated = new Set<string>();
+
+/**
+ * Queue the messages a resumed session holds from its halt, and take each off its row once the queue has it. Its
+ * keys make a second queuing of the same message harmless, so a crash between the two writes repeats nothing. Called
+ * where a halt lifts, and at every run start of a session that is not halted, which delivers any a restart left.
+ */
+export async function drainResumedInputs(sessionKey: string): Promise<void> {
+  if (resumeGated.has(sessionKey)) {
+    return;
+  }
+  const loaded = loadSessionEntry(sessionKey);
+  const entry = loaded.entry;
+  if (!entry || typeof entry.haltedAt === "number") {
+    return;
+  }
+  const pending = resumedInputsOf(entry.haltedInputs);
+  if (pending.length === 0) {
+    return;
+  }
+  const queued = new Set(await deliverResumedInputs({ sessionKey: loaded.canonicalKey, held: pending }));
+  if (queued.size === 0) {
+    return;
+  }
+  await updateSessionStoreEntry({
+    storePath: loaded.storePath,
+    sessionKey: loaded.canonicalKey,
+    update: async (current) => {
+      // Halted again since: what it holds now is the new halt's.
+      if (typeof current.haltedAt === "number") {
+        return null;
+      }
+      const left = (current.haltedInputs ?? []).filter((item) => !queued.has(item.idempotencyKey));
+      return { haltedInputs: left.length > 0 ? left : undefined };
+    },
+  });
 }
 
 /**
@@ -341,22 +390,38 @@ export async function liftSessionHalt(params: {
   }
   const senderHalted = "sessionKey" in params.from && isSessionHalted(params.from.sessionKey);
   let lifted = false;
-  let held: HaltedInput[] | undefined;
-  await updateSessionStoreEntry({
-    storePath: loaded.storePath,
-    sessionKey: loaded.canonicalKey,
-    update: async (entry) => {
-      lifted = liftsHalt({ entry, from: params.from, senderHalted });
-      held = lifted ? entry.haltedInputs : undefined;
-      return lifted
-        ? { haltedAt: undefined, haltedBy: undefined, haltedWakes: undefined, haltedInputs: undefined }
-        : null;
-    },
-  });
-  if (lifted && held?.length) {
-    // What others wrote while it was halted, queued behind what resumed it (A-1125-49).
-    await params.deliverHeldAfter?.catch(() => undefined);
-    await deliverResumedInputs({ sessionKey: loaded.canonicalKey, held });
+  // Set before the first wait, so the resuming message's own run start, which drains too, does not run ahead of it.
+  const gated = params.deliverHeldAfter !== undefined;
+  if (gated) {
+    resumeGated.add(loaded.canonicalKey);
+  }
+  try {
+    await updateSessionStoreEntry({
+      storePath: loaded.storePath,
+      sessionKey: loaded.canonicalKey,
+      update: async (entry) => {
+        lifted = liftsHalt({ entry, from: params.from, senderHalted });
+        return lifted
+          ? {
+              haltedAt: undefined,
+              haltedBy: undefined,
+              haltedWakes: undefined,
+              haltedInputs: keptForResume(entry),
+            }
+          : null;
+      },
+    });
+    if (lifted) {
+      // What others wrote while it was halted, queued behind what resumed it (A-1125-49). Durable on the row till then.
+      await params.deliverHeldAfter?.catch(() => undefined);
+    }
+  } finally {
+    if (gated) {
+      resumeGated.delete(loaded.canonicalKey);
+    }
+  }
+  if (lifted) {
+    await drainResumedInputs(loaded.canonicalKey);
   }
   return lifted;
 }
@@ -383,27 +448,21 @@ export async function persistGatewaySessionLifecycleEvent(params: {
     typeof sessionEntry.entry.haltedAt === "number" &&
     isSessionHalted(params.turnFrom);
 
-  // The messages held while it was halted, when this run's start lifts the halt (A-1125-49).
-  let resumedFrom: HaltedInput[] | undefined;
   await updateSessionStoreEntry({
     storePath: sessionEntry.storePath,
     sessionKey: sessionEntry.canonicalKey,
-    update: async (entry) => {
-      const patch = derivePersistedSessionLifecyclePatch({
+    update: async (entry) =>
+      derivePersistedSessionLifecyclePatch({
         entry,
         event: params.event,
         ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
         senderHalted,
-      });
-      resumedFrom =
-        typeof entry.haltedAt === "number" && "haltedAt" in patch && patch.haltedAt === undefined
-          ? entry.haltedInputs
-          : undefined;
-      return patch;
-    },
+      }),
   });
-  if (resumedFrom) {
-    await deliverResumedInputs({ sessionKey: sessionEntry.canonicalKey, held: resumedFrom });
+  // The messages held while it was halted, when this run's start lifted the halt, or ones a restart left on the row
+  // after an earlier lift (A-1125-49). Read again only when the row held some.
+  if (resolveLifecyclePhase(params.event) === "start" && resumedInputsOf(sessionEntry.entry.haltedInputs).length > 0) {
+    await drainResumedInputs(sessionEntry.canonicalKey);
   }
   const teammate = isTeammateSession(sessionEntry.canonicalKey, sessionEntry.entry);
   // A page showing the arc live sees the run start or end (`arc-live/session-announce.ts`).

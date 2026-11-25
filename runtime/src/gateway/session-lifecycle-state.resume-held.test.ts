@@ -22,7 +22,9 @@ vi.mock("../journal/lifecycle-events.js", () => ({
   writeLifecycleTaskEvent: async () => {},
 }));
 
-const { liftSessionHalt, persistGatewaySessionLifecycleEvent } = await import("./session-lifecycle-state.js");
+const { drainResumedInputs, liftSessionHalt, persistGatewaySessionLifecycleEvent } = await import(
+  "./session-lifecycle-state.js"
+);
 const { loadSessionEntry } = await import("./session-utils.js");
 
 const LEAD = "agent:main:subagent:arc-lead";
@@ -133,6 +135,44 @@ describe("a halted session's held messages when it is resumed", () => {
   it("are queued for it when the operator's message lifts the halt", async () => {
     expect(await liftSessionHalt({ sessionKey: HALTED, from: { operator: true } })).toBe(true);
     expectOnlyTheHeldMessageQueued();
+  });
+
+  // 5d06abdb's P2: between the lift and their queuing they were in memory only, so a restart there lost them.
+  it("stay on the row after the lift until the queue has taken them, so a restart loses none", async () => {
+    // No queue door yet, as before the gateway's queue starts, or after a restart cut the lift's delivery short.
+    unset?.();
+    expect(await liftSessionHalt({ sessionKey: HALTED, from: { operator: true } })).toBe(true);
+    expect(delivered).toEqual([]);
+    const row = loadSessionEntry(HALTED).entry;
+    expect(row).not.toHaveProperty("haltedAt");
+    // Only the one held after the halt: the halt's own drop, and the one past the cap, go with the halt.
+    expect(row?.haltedInputs?.map((item) => item.idempotencyKey)).toEqual(["ops-1"]);
+
+    // The next process: the session's next run start, whoever started it, delivers what was left.
+    unset = setResumedInputDelivery(async (params) => {
+      delivered.push(params);
+      return { deliveryId: `d-${delivered.length}`, status: "queued" };
+    });
+    await persistGatewaySessionLifecycleEvent({
+      sessionKey: HALTED,
+      event: { ts: 20_000, data: { phase: "start", startedAt: 20_000 } },
+      turnFrom: OPS,
+    });
+    expectOnlyTheHeldMessageQueued();
+  });
+
+  it("stay on the row for the next try when the queue does not take one", async () => {
+    unset?.();
+    unset = setResumedInputDelivery(async () => {
+      throw new Error("queue busy");
+    });
+    await liftSessionHalt({ sessionKey: HALTED, from: { operator: true } });
+    expect(loadSessionEntry(HALTED).entry?.haltedInputs?.map((item) => item.idempotencyKey)).toEqual(["ops-1"]);
+  });
+
+  it("are not drained from a session halted again", async () => {
+    await drainResumedInputs(HALTED);
+    expect(delivered).toEqual([]);
   });
 
   it("stay held while someone who cannot resume it starts a turn, and nothing is queued", async () => {

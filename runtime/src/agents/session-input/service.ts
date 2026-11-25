@@ -92,9 +92,10 @@ export type SessionInputPreHaltGuard = {
   /** Called before such a row is dropped, so what a person or a teammate wrote can go to the position's next holder. */
   keep?: (item: QueuedSessionInput) => void | Promise<void>;
   /**
-   * A row written after the halt by a session that cannot lift it (A-1125-49): `held` when it is kept on the halted
-   * row for the session's resume, `dropped` when it is past the row's cap, `run` when it runs as before. A held or
-   * dropped row starts no turn, so nobody but the session's lead or the operator wakes a halted session.
+   * A teammate's message (`sourceTool` `teammate`) written after the halt by a session that cannot lift it
+   * (A-1125-49): `held` when it is kept on the halted row for the session's resume, `dropped` when it is past the
+   * row's cap, `run` when it runs as before. A held or dropped row starts no turn. Other inter-session sources (a job's
+   * task, a worker's announcement, a harness's own) and the runtime's callbacks and timers still run, as before.
    */
   holdAfterHalt?: (item: QueuedSessionInput) => Promise<"held" | "dropped" | "run">;
 };
@@ -812,9 +813,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   /**
-   * A row a halted session's outsider wrote after the halt is not run: it is kept on the halted row for its resume
-   * (`pre-halt.ts`, `resumed-inputs.ts`), or past the row's cap dropped with a receipt. Its sender was told which when
-   * it sent (`team-chat/stopped-target.ts`).
+   * A teammate's message to a halted session, written after the halt by a session that cannot lift it, is not run: it
+   * is kept on the halted row for its resume (`pre-halt.ts`, `resumed-inputs.ts`), or past the row's cap dropped with a
+   * receipt. Its sender was told which when it sent (`team-chat/stopped-target.ts`). A hold that fails is retried.
    */
   const heldAfterHalt = async (item: QueuedSessionInput): Promise<boolean> => {
     const hold = deps.preHalt?.holdAfterHalt;
@@ -825,10 +826,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     try {
       outcome = await hold(item);
     } catch (error) {
+      // Fails closed: a hold that cannot be decided is tried again later, as a failed delivery is, and never wakes the
+      // halted session meanwhile (5d06abdb's review of #319).
       deps.logger.warn(
-        `session input halt hold failed, delivering as before: deliveryId=${item.deliveryId} ${errorText(error)}`,
+        `session input halt hold failed, retrying later: deliveryId=${item.deliveryId} ${errorText(error)}`,
       );
-      return false;
+      await fail(item, error);
+      return true;
     }
     if (outcome === "run") {
       return false;
