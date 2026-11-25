@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 222,
+  "revision": 223,
   "news": "## GitHub Copilot\\n\\n- **GitHub Copilot can be added on Accounts** with a fine-grained GitHub token that has the Copilot Requests permission.\\n- **Claude Sonnet 5.5** is now on GitHub Copilot and its default, in place of Claude Sonnet 5.\\n- **GPT-4.1** is back on GitHub Copilot: it draws no AI credits, and it is the one model Copilot Free serves to Player One.\\n- GPT-5.3-Codex, GPT-6.1 Terra, GPT-6.2 Astra, GPT-6.2 Sol, Gemini 4 Carbon and Grok 4.7 are no longer served through Copilot's API, so a chat or setting that names one moves to the nearest model that is.",
   "newsHistory": [
     {
@@ -35,8 +35,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "19fd27b39d599255ae800f582e9e9fc1a15278b9377038421782f7870b3c64db",
-      "url": "anthropic.19fd27b39d599255.json"
+      "sha256": "647e1811879daaed4dad7a1fdc90833c21fe67160f739abd32e60899fa4fc379",
+      "url": "anthropic.647e1811879daaed.json"
     },
     {
       "id": "openai",
@@ -1274,7 +1274,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "family": "claude-sonnet-5.5",
       "alias": "sonnet",
       "harnessNames": {
-        "claude": "default",
+        "claude": "sonnet",
         "claude-cli": "sonnet"
       },
       "api": "anthropic-messages",
