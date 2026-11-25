@@ -23,6 +23,7 @@ import {
   sessionMayStartHarness,
 } from "../harness-permissions/index.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
+import { HARNESS_START_KEEPS_NO_HEADLINE } from "./headline-warnings.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 import {
   recordHarnessKeyStart,
@@ -281,6 +282,9 @@ export async function startHarnessTeammate(
   const namedModel = readText(args.model);
   const namedEffort = readText(args.effort);
   const label = readText(args.label);
+  // The harness's first task goes in as a plain `agent` call (`acp-spawn.ts`), not as a team-chat message, so there is
+  // no record to hold a headline: a start that gave one is told it was not kept, and not refused.
+  const headlineGiven = readText(args.headline) !== "";
   const start = async (): Promise<Answer> => {
     // Every start, a plain one included: the model it will run is checked whether it names one or runs the agent's
     // default (security review of lane I, M-1).
@@ -338,6 +342,7 @@ export async function startHarnessTeammate(
         ? { keys: harnessKeys.map(({ itemId, env }) => ({ item: `vault:{${itemId}}`, env })) }
         : {}),
       ...(spawned.note ? { note: spawned.note } : {}),
+      ...(headlineGiven ? { warning: HARNESS_START_KEEPS_NO_HEADLINE } : {}),
     };
   };
   if (!namedModel) {
@@ -348,8 +353,12 @@ export async function startHarnessTeammate(
     { ...options, agentSessionKey: starterKey, config: cfg },
     start,
   );
-  // A model outside routing the manager's brief names may bill per use.
-  return warning && result.status === "accepted" ? { ...result, warning } : result;
+  if (!warning || result.status !== "accepted") {
+    return result;
+  }
+  // A model outside routing the manager's brief names may bill per use; the answer may hold a warning of its own.
+  const own = typeof result.warning === "string" ? result.warning : "";
+  return { ...result, warning: own ? `${warning} ${own}` : warning };
 }
 
 /**

@@ -3,8 +3,8 @@
  * scrolling viewport a component "and use it in the team summary org chart too"; the chart is now a component of its
  * own, fed a tree, for an arc's divisions; Frank, 17 November: "resizable" means dragged to bring things into view). It
  * fills the box it is given, opens centred on its first top-row node with anything under it, a drag on the space
- * between the nodes pans it, the wheel scrolls it inside the box rather than the
- * page, and a node pressed after a pan is still pressed: a pan never swallows a click.
+ * between the nodes pans it, the wheel zooms it inside the box rather than scrolling the page, and a node pressed after
+ * a pan is still pressed: a pan never swallows a click.
  *
  * Gateway-agnostic: the page is the org chart gallery (ui/dev-cards/gallery-org-chart.tsx), the Platform tree, sixteen
  * nodes six levels deep under Morgan, in the 22rem by 28rem box, at 1440 by 900. With ORG_CHART_SHOTS_DIR set, the box
@@ -49,7 +49,7 @@ test("a chart wider and taller than its box stays inside it and opens centred on
   expect(scroll.top, "on the top row, so the chart starts at its top").toBe(0);
 });
 
-test("a drag between the nodes pans the chart, the wheel scrolls it in its box, and a node then opens", async ({ page }) => {
+test("a drag between the nodes pans the chart, the wheel zooms it in its box, and a node then opens", async ({ page }) => {
   const { panel, viewport, node } = await openChart(page);
   const before = middle(await node("birch").boundingBox());
   const start = await boardPoint(viewport);
@@ -63,15 +63,17 @@ test("a drag between the nodes pans the chart, the wheel scrolls it in its box, 
   expect(Math.abs(dragged.y - before.y), "and came back level with it").toBeLessThanOrEqual(2);
   await expect(page.locator("[data-gallery-opened]"), "a drag opens nothing").toHaveCount(0);
 
-  // The wheel over the chart moves the chart inside its box; the box, and the page, stay put.
+  // The wheel over the chart zooms it where the cursor is; the box, and the page, stay put (`org-chart-zoom.spec.ts`
+  // drives the zoom itself).
   const panelTop = (await panel.boundingBox())?.y;
-  const offset = async () => middle(await node("birch").boundingBox()).y - middle(await viewport.boundingBox()).y;
-  const resting = await offset();
   const frame = middle(await viewport.boundingBox());
+  const level = async () => Number(await viewport.getAttribute("data-pan-zoom"));
+  const resting = await level();
   await page.mouse.move(frame.x, frame.y);
-  await page.mouse.wheel(0, 160);
-  await expect.poll(offset, { message: "the chart moved up inside its box" }).toBeLessThan(resting - 60);
+  await page.mouse.wheel(0, -160);
+  await expect.poll(level, { message: "the wheel zoomed the chart in" }).toBeGreaterThan(resting + 0.1);
   expect((await panel.boundingBox())?.y, "the box did not move").toBe(panelTop);
+  expect(await page.evaluate(() => window.scrollY), "and the page did not scroll").toBe(0);
 
   // A node pressed after the pan is that node's click.
   await node("bramble").click();

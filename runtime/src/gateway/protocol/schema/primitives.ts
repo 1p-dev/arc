@@ -11,6 +11,7 @@ import { MESSAGE_ORIGINS } from "../../../sessions/message-origin.js";
 import { SESSION_LABEL_MAX_LENGTH } from "../../../sessions/session-label.js";
 import { TEAM_CHAT_DELIVERY_MODES, TEAM_CHAT_DIRECTIONS } from "../../../sessions/team-chat.js";
 import { MAX_KEPT_TURN_SCHEDULED_JOBS } from "../../../sessions/turn-scheduled-jobs.js";
+import { HEADLINE_MAX_CHARS } from "../../../shared/headline.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES, type GatewayClientId } from "../client-info.js";
 
 export const NonEmptyString = Type.String({ minLength: 1 });
@@ -141,6 +142,9 @@ export const TeamChatRecordSchema = Type.Object(
     runId: Type.Optional(NonEmptyString),
     jobId: Type.Optional(NonEmptyString),
     taskId: Type.Optional(NonEmptyString),
+    // The message's short human line, normalized to `HEADLINE_MAX_CHARS` by its sender's runtime (`shared/headline.ts`,
+    // the one owner of the limit). The wire bound is twice it: a record is refused only when plainly unnormalized.
+    headline: Type.Optional(Type.String({ minLength: 1, maxLength: HEADLINE_MAX_CHARS * 2 })),
     chain: Type.Optional(
       Type.Object(
         {

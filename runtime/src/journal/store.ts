@@ -40,6 +40,8 @@ export type NewJournalEntry = {
   project: string;
   /** The runtime's own task row (`lifecycle-events.ts`), which reads leave out unless asked; false for every writer else. */
   runtime: boolean;
+  /** The entry's short human line; absent or null when it has none. */
+  headline?: string | null;
 };
 
 export type JournalStoreDeps = {

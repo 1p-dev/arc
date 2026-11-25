@@ -13,6 +13,8 @@ const LEAD = "agent:main:lead";
 const WORKER = "agent:main:worker-1";
 /** A tree whose only journal rows are the runtime's: a harness main started that wrote nothing itself. */
 const QUIET = "agent:main:quiet";
+/** An arc whose top chat has no title and no label: what names it is the first line of its first message. */
+const UNTITLED = "agent:writer:untitled";
 const BRAND = "brand-4c2f9a1b";
 const NOW = Date.parse("2026-11-23T12:00:00Z");
 const MIN = 60_000;
@@ -99,6 +101,10 @@ function fakeGateway(opts: { waiting?: unknown[]; needs?: unknown[]; needsRead?:
       // The journal leaves the runtime's own rows out unless a read asks for them.
       return { ok: true, payload: { ok: true, entries: params.runtime === true ? [...entries, { arc: null, rootKey: QUIET, runtime: true }] : entries } };
     }
+    if (method === "arc.tree" && params.sessionKey === UNTITLED) {
+      const top = { ...TREE.sessions[0], key: UNTITLED, agentId: "writer", title: null, label: UNTITLED, description: null, firstLine: "Draft the launch post" };
+      return { ok: true, payload: { ok: true, rootKey: UNTITLED, divisions: [], sessions: [top] } };
+    }
     if (method === "arc.tree" && params.sessionKey === QUIET) {
       return { ok: true, payload: { ok: true, rootKey: QUIET, sessions: [{ ...TREE.sessions[0], key: QUIET, title: "Quiet chat" }] } };
     }
@@ -113,8 +119,6 @@ function fakeGateway(opts: { waiting?: unknown[]; needs?: unknown[]; needsRead?:
   return {
     request,
     journal,
-    openChat: vi.fn(),
-    setView: vi.fn(),
     needs,
     setNeedsRead: (answer: unknown) => {
       needsRead = answer;
@@ -135,32 +139,6 @@ function start(search: string, gw = fakeGateway()) {
   (window as unknown as { PlayerOne: unknown }).PlayerOne = { connect: () => Promise.resolve(gw) };
   runArcLiveScripts();
   return gw;
-}
-
-type PageContext = { projectId: string; sessionKey: string | null };
-
-/** The app run against an SDK that also has the page context (`PlayerOne.context()` and `onContextChange`). */
-function startWithContext(search: string, context: PageContext | null, gw = fakeGateway()) {
-  const listeners: Array<(context: PageContext) => void> = [];
-  let current = context;
-  window.history.replaceState(null, "", `/${search}`);
-  document.body.innerHTML = new DOMParser().parseFromString(arcLiveFile("index.html"), "text/html").body.innerHTML;
-  (window as unknown as { PlayerOne: unknown }).PlayerOne = {
-    connect: () => Promise.resolve(gw),
-    context: () => current,
-    onContextChange: (fn: (context: PageContext) => void) => {
-      listeners.push(fn);
-      return () => {};
-    },
-  };
-  runArcLiveScripts();
-  return {
-    gw,
-    change: (next: PageContext) => {
-      current = next;
-      listeners.forEach((fn) => fn(next));
-    },
-  };
 }
 
 /** Lets the app's promise chains run out: it waits on nothing but the fake gateway's answers. */
@@ -282,6 +260,12 @@ describe("the live arc app", () => {
     expect(text(".nd-card .nh .small")).toBe("oldest waiting 30 min");
   });
 
+  it("names an arc whose top chat has no title by its first line, never by its key or as Unnamed chat", async () => {
+    start(`?chat=${encodeURIComponent(UNTITLED)}`);
+    await settle();
+    expect(text("#arc-title")).toBe("Draft the launch post");
+  });
+
   it("names the asker as the tree does, else by the question's own label, else Unnamed chat", async () => {
     const needs = [
       asking("known", 9, { sessionKey: WORKER, label: "ignored" }),
@@ -377,18 +361,11 @@ describe("the live arc app", () => {
     expect(css).toMatch(/\.ni \.opt \{[^}]*height: auto/);
   });
 
-  it("gives a question no answer button, field or link: it points to the bell, and opens the chat that asked", async () => {
+  it("gives a question no answer button, field or link: it points to the bell", async () => {
     const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [QUESTION, asking("plain", 2)] }));
     await settle();
     expect(document.querySelectorAll(".nd-card .ni")).toHaveLength(2);
-    // The one control a question carries is "Open the chat" (the SDK's openChat); nothing on the card answers it.
-    const controls = [
-      ...document.querySelectorAll(
-        ".nd-card button, .nd-card input, .nd-card textarea, .nd-card select, .nd-card a, .nd-card [role='button'], .nd-card [tabindex]:not(h2)",
-      ),
-    ];
-    expect(controls.map((control) => control.textContent)).toEqual(["Open the chat", "Open the chat"]);
-    expect(controls.every((control) => control.closest(".ans") !== null)).toBe(true);
+    expect(document.querySelector(".nd-card button, .nd-card input, .nd-card textarea, .nd-card select, .nd-card a, .nd-card [role='button'], .nd-card [tabindex]:not(h2)")).toBeNull();
     // Nothing the page does answers a request: it calls the reads and nothing else.
     const methods = new Set(gw.request.mock.calls.map(([method]) => method));
     expect([...methods].filter((method) => !["arc.tree", "arc.waiting", "arc.needs", "journal.query"].includes(method))).toEqual([]);
@@ -505,99 +482,6 @@ describe("the live arc app", () => {
   });
 });
 
-describe("the way into a chat", () => {
-  it("opens the chat that waits from Needs you, and the chat that wrote a mark, through the SDK's ask to the page", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
-    await settle();
-    const open = document.querySelector(".nd-card .ans button") as HTMLButtonElement;
-    expect(open.textContent).toBe("Open the chat");
-    // Its name says what it does; the note it belongs to describes it.
-    expect(document.getElementById(open.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
-      "Which logo should the launch page use?",
-    );
-    open.click();
-    (document.querySelector('.lane[data-lane="brand-4c2f9a1b"] .mk') as HTMLButtonElement).click();
-    (document.querySelector('.lane[data-lane=""] .mk') as HTMLButtonElement).click();
-    expect(gw.openChat.mock.calls).toEqual([[WORKER], [WORKER], [LEAD]]);
-  });
-});
-
-describe("the tab row", () => {
-  const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-  const selected = () => tabs().find((tab) => tab.getAttribute("aria-selected") === "true");
-  const press = (key: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-  const panelOf = (tab: HTMLElement) => document.getElementById(tab.getAttribute("aria-controls") ?? "") as HTMLElement;
-
-  it("opens on Now, with the pages to come beside it as one tab stop", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`);
-    await settle();
-    expect(document.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe("Arc pages");
-    expect(tabs().map((tab) => tab.firstChild?.textContent)).toEqual(["Now", "Organization", "Activity", "Tasks", "Decisions", "Chats"]);
-    expect(selected()?.id).toBe("tab-now");
-    expect(tabs().map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
-    expect(panelOf(tabs()[0]).hidden).toBe(false);
-    expect(panelOf(tabs()[0]).contains(document.getElementById("stage"))).toBe(true);
-    expect(tabs().slice(1).every((tab) => panelOf(tab).hidden && panelOf(tab).getAttribute("aria-labelledby") === tab.id)).toBe(true);
-  });
-
-  it("shows each page to come as a calm Coming soon in its own tab, by arrow, Home and End as by pointer", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`);
-    await settle();
-    tabs()[0].focus();
-    press("ArrowRight");
-    expect(document.activeElement?.id).toBe("tab-organization");
-    expect(selected()?.id).toBe("tab-organization");
-    const panel = panelOf(selected() as HTMLElement);
-    expect(panel.hidden).toBe(false);
-    expect(panel.querySelector("h2")?.textContent).toBe("Coming soon");
-    expect(panel.querySelector("p")?.textContent).toContain("every division and position");
-    expect((document.getElementById("panel-now") as HTMLElement).hidden).toBe(true);
-    press("End");
-    expect(selected()?.id).toBe("tab-chats");
-    press("ArrowRight");
-    expect(selected()?.id).toBe("tab-now");
-    press("ArrowLeft");
-    expect(selected()?.id).toBe("tab-chats");
-    press("Home");
-    expect(selected()?.id).toBe("tab-now");
-    tabs()[4].click();
-    expect(selected()?.id).toBe("tab-decisions");
-    expect(tabs().map((tab) => tab.tabIndex)).toEqual([-1, -1, -1, -1, 0, -1]);
-  });
-
-  it("says the view to the page on each change of tab: the arc's chat, and the tab when it is not Now", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
-    await settle();
-    expect(gw.setView).not.toHaveBeenCalled();
-    tabs()[1].click();
-    expect(gw.setView.mock.calls).toEqual([[`chat=${encodeURIComponent(LEAD)}&tab=organization`]]);
-    tabs()[0].click();
-    expect(gw.setView.mock.calls.at(-1)).toEqual([`chat=${encodeURIComponent(LEAD)}`]);
-    // A click on the tab already shown is no change.
-    tabs()[0].click();
-    expect(gw.setView).toHaveBeenCalledTimes(2);
-  });
-
-  it("opens at the tab its address names, and on Now for one it does not know", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}&tab=organization`);
-    await settle();
-    expect(selected()?.id).toBe("tab-organization");
-    clearArcLiveGlobals();
-    start(`?chat=${encodeURIComponent(LEAD)}&tab=admin`);
-    await settle();
-    expect(selected()?.id).toBe("tab-now");
-  });
-
-  it("counts what runs, what waits on the operator (in red while anything does) and the arc's chats", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`);
-    await settle();
-    const count = (id: string) => document.querySelector(`#${id} .count`) as HTMLElement;
-    expect([count("tab-tasks").textContent, count("tab-decisions").textContent, count("tab-chats").textContent]).toEqual(["2", "1", "2"]);
-    expect(count("tab-decisions").classList.contains("quiet")).toBe(false);
-    expect(count("tab-tasks").classList.contains("quiet")).toBe(true);
-  });
-});
-
 describe("the lanes on their own", () => {
   type LanesView = { el: HTMLElement; update: (view: unknown) => void; step: (now: number, snap: boolean) => void; measure: (now: number) => void };
 
@@ -609,7 +493,7 @@ describe("the lanes on their own", () => {
 
   it("keep a mark at its own time when the picture's origin moves on, hours later", () => {
     runArcLiveScripts(["dom.js", "model.js", "timeline.js", "popover.js", "lanes.js"]);
-    const lanes = (window as unknown as { ArcLiveLanes: { mount: (openChat: () => void) => LanesView } }).ArcLiveLanes.mount(() => {});
+    const lanes = (window as unknown as { ArcLiveLanes: { mount: () => LanesView } }).ArcLiveLanes.mount();
     document.body.appendChild(lanes.el);
     lanes.measure(NOW);
     const lane = { id: "", name: "Management chat", depth: 0, gap: false, running: [], waits: 0 };
@@ -630,82 +514,3 @@ function clock(ms: number) {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
-
-describe("the live arc app in the page's context", () => {
-  const arcsRead = (gw: ReturnType<typeof fakeGateway>) =>
-    gw.request.mock.calls.filter(([method, params]) => method === "arc.tree" && params.limit !== 1).map(([, params]) => params.sessionKey);
-
-  it("shows the arc of the page's chat when its own address names none", async () => {
-    const { gw } = startWithContext("", { projectId: "proj-a", sessionKey: WORKER });
-    await settle();
-    expect(arcsRead(gw)).toEqual([WORKER]);
-  });
-
-  it("keeps the arc its address names before the page's chat", async () => {
-    const { gw } = startWithContext(`?chat=${encodeURIComponent("agent:main:other")}`, { projectId: "proj-a", sessionKey: WORKER });
-    await settle();
-    expect(arcsRead(gw)).toEqual(["agent:main:other"]);
-  });
-
-  it("still opens on the arc that wrote last when the page has no chat either", async () => {
-    const { gw } = startWithContext("", { projectId: "proj-a", sessionKey: null });
-    await settle();
-    expect(arcsRead(gw)).toEqual([LEAD]);
-  });
-
-  it("reads the new project's arc when the person switches project, and lets the old one go", async () => {
-    const { gw, change } = startWithContext(`?chat=${encodeURIComponent(LEAD)}`, { projectId: "proj-a", sessionKey: LEAD });
-    await settle();
-    expect(arcsRead(gw)).toEqual([LEAD]);
-    change({ projectId: "proj-b", sessionKey: "agent:main:other" });
-    await settle();
-    expect(arcsRead(gw)).toEqual([LEAD, "agent:main:other"]);
-    expect(text("#stage")).toContain("Other arc");
-  });
-
-  it("takes the first context the page sends as where it starts, not as a switch away from its address's arc", async () => {
-    const { gw, change } = startWithContext(`?chat=${encodeURIComponent(LEAD)}`, null);
-    await settle();
-    change({ projectId: "proj-a", sessionKey: "agent:main:other" });
-    await settle();
-    expect(arcsRead(gw)).toEqual([LEAD]);
-  });
-
-  it("reads nothing again for a change of context that is not a project switch", async () => {
-    const { gw, change } = startWithContext("", { projectId: "proj-a", sessionKey: WORKER });
-    await settle();
-    change({ projectId: "proj-a", sessionKey: "agent:main:other" });
-    await settle();
-    expect(arcsRead(gw)).toEqual([WORKER]);
-  });
-
-  it("is not drawn the old project's answer when a read was still on its way at the switch, not even for a moment", async () => {
-    const STALE = "STALE-OLD-PROJECT";
-    const gw = fakeGateway();
-    const original = gw.request.getMockImplementation();
-    let release: (() => void) | null = null;
-    gw.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
-      if (method === "arc.tree" && params.sessionKey === LEAD && params.limit !== 1 && !release) {
-        await new Promise<void>((resolve) => (release = resolve));
-        return { ok: true, payload: { ...TREE, sessions: TREE.sessions.map((row) => ({ ...row, title: STALE, label: STALE })) } };
-      }
-      return original!(method, params);
-    });
-    const { change } = startWithContext(`?chat=${encodeURIComponent(LEAD)}`, { projectId: "proj-a", sessionKey: LEAD }, gw);
-    await settle();
-    change({ projectId: "proj-b", sessionKey: "agent:main:other" });
-    await settle();
-    // The new project's read waits behind the old one (the app reads one arc at a time), so the old answer lands first.
-    let drawn = 0;
-    const watch = new MutationObserver(() => {
-      if (text("#stage").includes(STALE)) drawn += 1;
-    });
-    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
-    (release as null | (() => void))?.();
-    await settle();
-    watch.disconnect();
-    expect(drawn).toBe(0);
-    expect(text("#stage")).not.toContain(STALE);
-    expect(text("#stage")).toContain("Other arc");
-  });
-});

@@ -139,7 +139,7 @@
     };
   }
 
-  /** The SDK's gateway over a sample: the four reads, `arc.changed`, the status and `openChat`, as `sdk.js` gives them. */
+  /** The SDK's gateway over a sample: the four reads, `arc.changed` and the status, as `sdk.js` gives them. */
   function fakeSdk(data) {
     var events = {};
     var gw = {
@@ -160,10 +160,6 @@
       },
       onStatus: function () {
         return function () {};
-      },
-      /** Asks the page to open a chat; here the shots only note it. */
-      openChat: function (sessionKey) {
-        (window.__arcLiveOpened = window.__arcLiveOpened || []).push(sessionKey);
       },
       emit: function (name, payload) {
         (events[name] || []).forEach(function (fn) {

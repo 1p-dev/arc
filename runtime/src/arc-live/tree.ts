@@ -24,6 +24,10 @@ export type ArcTreeSession = {
   label: string | null;
   /** The chat's title as the sidebar shows it, else its display name. */
   title: string | null;
+  /** What the chat is for, in one sentence, from the agent that spawned it; null when nobody described it. */
+  description: string | null;
+  /** The first line of its first message, trimmed and capped (FIRST_LINE_CHARS); null before it spoke. */
+  firstLine: string | null;
   /** Its run's state (`running`, `done`, `failed`, `killed`, `timeout`); null before it ran. */
   state: string | null;
   /** A manager's stop halted it. */
@@ -47,6 +51,24 @@ export type ArcTree = {
   /** The limit cut the tree: the rows are its nearest part, depth first. */
   truncated: boolean;
 };
+
+/** How long a first line may be: a name, not the message. */
+export const FIRST_LINE_CHARS = 120;
+
+/** The first non-blank line of a message, its spaces collapsed, cut to FIRST_LINE_CHARS characters; null when blank. */
+export function firstLineOf(text: string | null | undefined): string | null {
+  const line = (text ?? "").split(/\r\n|\r|\n|\u2028|\u2029/).find((part) => part.trim()) ?? "";
+  const chars = Array.from(line.replace(/\s+/g, " ").trim());
+  if (chars.length === 0) {
+    return null;
+  }
+  return chars.length <= FIRST_LINE_CHARS
+    ? chars.join("")
+    : `${chars
+        .slice(0, FIRST_LINE_CHARS - 1)
+        .join("")
+        .trimEnd()}…`;
+}
 
 /** A team tree row as the divisions read it. */
 export function divisionRowOf(row: SessionTeamRow): DivisionRow {
@@ -76,6 +98,8 @@ export function buildArcTree(params: {
       agentId: row.agentId,
       label: row.label ?? null,
       title: row.displayName ?? null,
+      description: row.description?.trim() || null,
+      firstLine: firstLineOf(row.firstText),
       state: row.status ?? null,
       halted: typeof row.haltedAt === "number",
       role: row.sessionRole ?? null,

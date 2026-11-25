@@ -14,7 +14,8 @@
  *   the content host: its document is sandboxed to an opaque origin wherever it is, and `frame-ancestors 'self'`
  *   lets only the UI's own origin frame it.
  * - A page gets the instance id and the SDK in its head (`app-head.ts`); `__sdk.js`, in any folder of the app, is
- *   the shipped SDK (`runtime/assets/apps/sdk.js`), never a file of the app's own.
+ *   the shipped SDK (`runtime/assets/apps/sdk.js`), never a file of the app's own. `__ui/org-chart.js` and `.css`
+ *   are the shipped org chart in the same way (`app-ui-assets.ts`), loaded by the page's own tags.
  * - GET and HEAD only.
  */
 
@@ -25,6 +26,7 @@ import { getAppCredentialStore, type AppCredentialStore } from "./app-credential
 import { appResponseHeaders } from "./app-csp.js";
 import { appServePathProblem, readAppFile } from "./app-file-read.js";
 import { APP_SDK_FILE, withAppHead } from "./app-head.js";
+import { APP_UI_FILES, appUiFileOf, readShippedUiFile } from "./app-ui-assets.js";
 import { resolveAppDir, resolveArcAppsDir, type AppDirResult } from "./folders.js";
 import type { AppRef } from "./types.js";
 
@@ -33,6 +35,8 @@ export type AppServeDeps = {
   resolveDir: (ref: AppRef) => Promise<AppDirResult>;
   /** The shipped SDK's bytes, or null when the build has none. */
   readSdk: () => Promise<Buffer | null>;
+  /** A shipped component file's bytes (`app-ui-assets.ts`), or null when the build has none. */
+  readUiFile: (file: string) => Promise<Buffer | null>;
 };
 
 /** The SDK every app page loads, shipped beside Arc's own apps. */
@@ -50,6 +54,7 @@ const defaultDeps = (): AppServeDeps => ({
   sessions: getAppCredentialStore,
   resolveDir: (ref) => resolveAppDir(ref),
   readSdk: readShippedSdk,
+  readUiFile: readShippedUiFile,
 });
 
 type ServeResponse = {
@@ -125,9 +130,12 @@ export async function tryServeAppInstance(
   }
   if (path.posix.basename(rel) === APP_SDK_FILE) {
     const sdk = await deps.readSdk();
-    return sdk
-      ? answer(res, 200, sdk, "text/javascript; charset=utf-8", {}, head)
-      : answer(res, 404, "file not found");
+    return sdk ? answer(res, 200, sdk, "text/javascript; charset=utf-8", {}, head) : answer(res, 404, "file not found");
+  }
+  const uiFile = appUiFileOf(rel);
+  if (uiFile) {
+    const shipped = await deps.readUiFile(uiFile);
+    return shipped ? answer(res, 200, shipped, APP_UI_FILES[uiFile], {}, head) : answer(res, 404, "file not found");
   }
   const dir = await deps.resolveDir(record.ref).catch(() => null);
   if (!dir?.ok) {

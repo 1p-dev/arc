@@ -25,11 +25,6 @@ import { appHoldsFullAccess, appIsThisInstallations } from "./access.js";
 
 /** Methods only the person's own connection calls. The approvals and pairing groups are refused by group. */
 export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
-  "operator.respondToRequest",
-  "operator.cancelRequest",
-  "operator.claimAction",
-  "operator.finaliseAction",
-  "operator.releaseAction",
   "operator.setConfig",
   "apps.session.mint",
   "apps.session.renew",
@@ -41,6 +36,20 @@ export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
   "webhook.setEnabled",
   "wake",
   "voice.event",
+]);
+
+/**
+ * The operator inbox's answers and their action lease. This installation's apps answer as the operator, marked as
+ * from that app (`appAnswerer`, `sender.ts`): "an answer from the org map app is Frank's own answer, marked 'from the
+ * org app'" (Frank, 23 Nov 2026, 21:40-21:41; the Arc lead, 25 Nov 2026, 11:33). Any other app (a downloaded one, none
+ * yet) is refused them.
+ */
+export const APP_ANSWER_METHODS: ReadonlySet<string> = new Set([
+  "operator.respondToRequest",
+  "operator.cancelRequest",
+  "operator.claimAction",
+  "operator.finaliseAction",
+  "operator.releaseAction",
 ]);
 
 /** Method families an app never reaches. */
@@ -73,6 +82,7 @@ export function appMethodRefusal(
     !isGatewayMethodClassified(method) ||
     !isProjectScopedMethod(method) ||
     consentGroup ||
+    APP_ANSWER_METHODS.has(method) ||
     APP_REFUSED_METHODS.has(method) ||
     APP_REFUSED_PREFIXES.some((prefix) => method.startsWith(prefix))
   ) {

@@ -41,7 +41,7 @@
  */
 
 import { canonicalizeAcpSessionKey } from "../../acp/control-plane/manager.utils.js";
-import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
+import { isHarnessSessionRow, readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey } from "../../routing/session-key.js";
@@ -126,17 +126,17 @@ const defaultHarnessTargetDeps: HarnessTargetDeps = {
 const NOTHING_SENT = " Nothing was sent.";
 
 /**
- * Whether the ACP session manager would drive this session as a harness (`acp/control-plane/manager.core.ts`,
- * `resolveSession`): an ACP key, or any row with ACP meta, whatever its key. A row that cannot be read counts as a
- * harness, so the check fails closed.
+ * Whether the ACP session manager would drive this session as a harness, by the one test (`acp/runtime/session-meta.ts`,
+ * `isHarnessSessionRow`) on the row this reads. A row that cannot be read counts as a harness, so the check fails
+ * closed.
  */
-function isHarnessSession(cfg: PlayerOneConfig, sessionKey: string): boolean {
+export function isHarnessSession(cfg: PlayerOneConfig, sessionKey: string): boolean {
   if (isAcpSessionKey(sessionKey)) {
     return true;
   }
   try {
     const canonical = canonicalizeAcpSessionKey({ cfg, sessionKey });
-    return Boolean(canonical && readAcpSessionEntry({ cfg, sessionKey: canonical })?.acp);
+    return Boolean(canonical) && isHarnessSessionRow(canonical, readAcpSessionEntry({ cfg, sessionKey: canonical }));
   } catch {
     return true;
   }

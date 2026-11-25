@@ -113,7 +113,8 @@ export function appParamsRefusal(method: string, params: unknown, client: AppMar
   if (!app) {
     return null;
   }
-  const sent = params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
+  const sent =
+    params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
   const tables = appIsThisInstallations(app) ? [APP_STAMPED_PARAMS] : [APP_STAMPED_PARAMS, APP_REFUSED_PARAMS];
   for (const table of tables) {
     const rule = Object.hasOwn(table, method) ? table[method] : undefined;

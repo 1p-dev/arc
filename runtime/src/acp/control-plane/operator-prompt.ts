@@ -14,7 +14,6 @@
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
 import { hasHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import type { OperatorExtension } from "../../plugins/operator-extensions/load.js";
-import type { AcpRuntimeHandle } from "../runtime/types.js";
 
 type OperatorPromptPendingField = Pick<SessionAcpMeta, "operatorPromptPending">;
 
@@ -37,26 +36,11 @@ export function operatorPromptOnInit(params: {
 }
 
 /**
- * The pending value a re-ensured handle's meta keeps. When resuming the stored
- * harness session failed and the manager fell back to another harness session,
- * that session has not had the text, so it is pending again. A fallback handle
- * that names no session id is counted as another session: sent twice rather
- * than never.
+ * The pending value a re-ensured handle's meta keeps: as it was. A re-ensure resumes the stored harness session or
+ * fails held (`acp/runtime/resume-held.ts`), never opens another in its place, so the text is never owed again here.
  */
-export function operatorPromptOnEnsure(params: {
-  previous: SessionAcpMeta;
-  failedResumeSessionId: string | undefined;
-  ensured: Pick<AcpRuntimeHandle, "backendSessionId" | "agentSessionId">;
-  packages: readonly OperatorExtension[];
-}): OperatorPromptPendingField {
-  const failed = params.failedResumeSessionId;
-  const replaced =
-    failed !== undefined &&
-    params.ensured.backendSessionId?.trim() !== failed &&
-    params.ensured.agentSessionId?.trim() !== failed;
-  return operatorPromptPendingField(
-    params.previous.operatorPromptPending === true || (replaced && hasHostRules(params.packages)),
-  );
+export function operatorPromptOnEnsure(params: { previous: SessionAcpMeta }): OperatorPromptPendingField {
+  return operatorPromptPendingField(params.previous.operatorPromptPending === true);
 }
 
 /**

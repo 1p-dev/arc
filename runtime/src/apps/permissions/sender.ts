@@ -10,8 +10,8 @@
  * anything the app sends: an app may not state its own provenance (`param-rules.ts`).
  */
 import type { InputProvenance } from "../../sessions/input-provenance.js";
-import { appActsAsOwner } from "./access.js";
 import type { AppConnectionMark } from "../app-credential.js";
+import { appActsAsOwner } from "./access.js";
 import { appCallerKey, appConnectionOf, type AppMarkedClient } from "./identity.js";
 
 /** The channel an Arc app's own message is filed under: not the person's web chat, and never the owner's. */
@@ -71,14 +71,24 @@ export type AppSenderFields = {
  */
 export function appProvenanceMayCommand(provenance: unknown): boolean {
   const value = provenance as { kind?: unknown; sourceChannel?: unknown; origin?: unknown } | null | undefined;
-  return !(value?.kind === "external_user" && value.sourceChannel === ARC_APP_SOURCE_CHANNEL && value.origin !== "operator");
+  return !(
+    value?.kind === "external_user" &&
+    value.sourceChannel === ARC_APP_SOURCE_CHANNEL &&
+    value.origin !== "operator"
+  );
 }
 
 /** Empty for anyone else's connection. */
 export function appSenderFields(client: AppMarkedClient): AppSenderFields {
   const app = appConnectionOf(client);
   if (!app) {
-    return { ownerConnection: {}, messageContext: {}, queuedInput: {}, turnProvenance: undefined, textMayCommand: true };
+    return {
+      ownerConnection: {},
+      messageContext: {},
+      queuedInput: {},
+      turnProvenance: undefined,
+      textMayCommand: true,
+    };
   }
   if (appActsAsOwner(app)) {
     // The operator talking, as through their own UI: the connection carries owner authority, the message context is
@@ -107,25 +117,23 @@ export function appTurnIsOutside(client: AppMarkedClient): boolean {
 }
 
 /**
- * Who answered an operator request an app answered (`operator.respondToRequest`): the operator, from that app. The
- * request records it as `via` the app's own channel and `from` the app's key and title, so the asking agent and the
- * Alerts history both say which app the answer came from (Frank, 23 Nov 2026, 21:41: "an answer from the org map app
- * is Frank's own answer, marked 'from the org app'"). Undefined for any other connection. The runtime marks it from
- * the connection, never from what the app sends.
+ * Who answered an operator request an app answered or cancelled (`operator.respondToRequest`, `cancelRequest`): the
+ * operator, from that app. The request records it as `via` the app's own channel and `from` the app's key and title
+ * (the title its credential was minted with, `AppConnectionMark.title`), so the asking agent and the Alerts history
+ * both say which app it came from (Frank, 23 Nov 2026, 21:41: "an answer from the org map app is Frank's own answer,
+ * marked 'from the org app'"). Undefined for any other connection. The runtime marks it from the connection's
+ * server-side mark, never from what the app sends.
  */
 export function appAnswerer(
-  client: (NonNullable<AppMarkedClient> & { connect?: { client?: { displayName?: unknown } } }) | null | undefined,
+  client: AppMarkedClient,
 ): { via: typeof ARC_APP_SOURCE_CHANNEL; from: { senderId: string; displayName: string } } | undefined {
   const app = appConnectionOf(client);
   const senderId = appCallerKey(client);
   if (!app || !senderId) {
     return undefined;
   }
-  const title = client?.connect?.client?.displayName;
-  return {
-    via: ARC_APP_SOURCE_CHANNEL,
-    from: { senderId, displayName: typeof title === "string" && title.trim() ? title.trim() : app.name },
-  };
+  const title = app.title?.trim();
+  return { via: ARC_APP_SOURCE_CHANNEL, from: { senderId, displayName: title || app.name } };
 }
 
 /**
@@ -133,9 +141,7 @@ export function appAnswerer(
  * title, marked as an Arc app, so the approval's record says which app it came from (Arc lead, 25 Nov 2026, 11:33:
  * "every answer and approval is marked with the app it came from"). Undefined for any other connection.
  */
-export function appResolverName(
-  client: (NonNullable<AppMarkedClient> & { connect?: { client?: { displayName?: unknown } } }) | null | undefined,
-): string | undefined {
+export function appResolverName(client: AppMarkedClient): string | undefined {
   const answerer = appAnswerer(client);
   return answerer ? `${answerer.from.displayName} (Arc app)` : undefined;
 }

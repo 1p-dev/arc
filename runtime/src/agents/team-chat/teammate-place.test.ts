@@ -286,6 +286,21 @@ describe("teammate action=place, detaching", () => {
     });
   });
 
+  // A-1125-11 (25 Nov 2026): five catalogue-only rows stayed under the operator's chat after their leads were
+  // detached, and the org pop-up showed them there as "Unnamed chat".
+  it("takes a catalogue-only row below the session with it, to the new root", async () => {
+    const GHOST = "agent:record-keeper:subagent:a2a-ghost";
+    sessionIndexSetLineage(GHOST, { leadKey: HELPER, rootKey: TOP, depth: 4 });
+    expect(row(GHOST)).toBeUndefined();
+    await place(TOP, { sessionKeys: [WORKER], top: true });
+    expect(sessionIndexGet(GHOST)).toMatchObject({ leadKey: HELPER, rootKey: WORKER, depth: 2 });
+    expect(
+      sessionIndexList({ helpers: "only" })
+        .filter((chat) => chat.rootKey === TOP)
+        .map((chat) => chat.sessionKey),
+    ).not.toContain(GHOST);
+  });
+
   it("is refused from outside, and for a session not below the caller, changing nothing", async () => {
     const before = places();
     expect(await place(TOP, { sessionKeys: [WORKER], top: true }, { peer: true })).toMatchObject({

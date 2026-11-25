@@ -7,11 +7,11 @@
  *   node dev-cards/arc-live.shoot.mjs /path/to/out
  *
  * It writes `arc-live-{page,panel,phone}-{light,dark}.png` (page, side panel and phone widths, the mock-up's three),
- * `arc-live-calm-light.png` (no question for the operator), `arc-live-soon-panel-light.png` (a page to come, chosen by
- * keyboard), `arc-live-drop-light.png` (a new entry dropping in) and `arc-live-long-panel.png` (a question, context and
- * fifty choices as long as an agent can write them), and prints what a person would notice: the layout taken, lanes and
- * marks drawn, the questions on Needs you, sideways scroll, anything on Needs you drawn past its card, whether the app's
- * own Inter drew the page, and every console error. Meant for a runner (RUN_ON_IMAGE=browser): never on the dev machine.
+ * `arc-live-calm-light.png` (no question for the operator), `arc-live-drop-light.png` (a new entry dropping in) and
+ * `arc-live-long-panel.png` (a question, context and fifty choices as long as an agent can write them), and prints what
+ * a person would notice: the layout taken, lanes and marks drawn, the questions on Needs you, sideways scroll, anything
+ * on Needs you drawn past its card, and every console error. Meant for a runner (RUN_ON_IMAGE=browser): never on the dev
+ * machine.
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -30,7 +30,7 @@ const sandbox = /APP_DOCUMENT_SANDBOX = "([^"]+)"/.exec(cspSource)?.[1];
 const directives = [...(/APP_DOCUMENT_DIRECTIVES = \[([\s\S]*?)\]/.exec(cspSource)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 if (!sandbox || directives.length < 5) throw new Error("could not read the app CSP from app-csp.ts");
 const CSP = [sandbox, ...directives].join("; ");
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
 const ORIGIN = "http://arc-live.test";
 
 const SHOTS = [
@@ -54,8 +54,7 @@ async function open({ width, height, theme, calm }) {
     const name = new URL(route.request().url()).pathname.replace(/^\/+/, "") || "index.html";
     const file = path.join(appDir, path.basename(name));
     try {
-      // As `appResponseHeaders` sends them: the sandboxed document is opaque, so its font loads are cross-origin.
-      await route.fulfill({ status: 200, body: readFileSync(file), headers: { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Content-Security-Policy": CSP, "Access-Control-Allow-Origin": "*" } });
+      await route.fulfill({ status: 200, body: readFileSync(file), headers: { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Content-Security-Policy": CSP } });
     } catch {
       await route.fulfill({ status: 404, body: "" });
     }
@@ -75,7 +74,6 @@ async function open({ width, height, theme, calm }) {
   }, { calm });
   await page.goto(`${ORIGIN}/index.html?chat=${encodeURIComponent("agent:main:main")}`, { waitUntil: "load" });
   await page.waitForSelector(".lane", { timeout: 20_000 });
-  await page.evaluate(() => document.fonts.ready);
   await sleep(700);
   return { context, page };
 }
@@ -94,9 +92,6 @@ async function facts(page, shot) {
     // Every layout the page took since it loaded: more than one change means it flapped.
     layouts: window.__layouts.join(">"),
     sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    // The face the app ships, loaded from its own files: true only when the bundled Inter drew the page.
-    inter: [...document.fonts].some((face) => face.family.replace(/"/g, "") === "Inter" && face.status === "loaded"),
-    tab: document.querySelector('[role="tab"][aria-selected="true"]')?.id ?? null,
   }), shot);
 }
 
@@ -115,17 +110,6 @@ for (const theme of ["light", "dark"]) {
   const { context, page } = await open({ width: 1440, height: 900, theme: "light", calm: true });
   await page.screenshot({ path: path.join(out, "arc-live-calm-light.png"), fullPage: true });
   console.log(JSON.stringify(await facts(page, "arc-live-calm-light.png")));
-  await context.close();
-}
-
-{
-  // A page to come: its tab chosen by keyboard, at the side panel's width.
-  const { context, page } = await open({ width: 420, height: 900, theme: "light", calm: false });
-  await page.focus("#tab-now");
-  for (let i = 0; i < 4; i += 1) await page.keyboard.press("ArrowRight");
-  await sleep(200);
-  await page.screenshot({ path: path.join(out, "arc-live-soon-panel-light.png"), fullPage: false });
-  console.log(JSON.stringify(await facts(page, "arc-live-soon-panel-light.png")));
   await context.close();
 }
 

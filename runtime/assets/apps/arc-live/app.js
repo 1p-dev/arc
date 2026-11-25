@@ -1,15 +1,11 @@
 /*
  * The live arc, Pulse: one arc's divisions as lanes with time flowing through them, the questions agents asked the
- * operator, what runs, and the journal as it is written, as the Now tab of a row of the arc's pages (`tabs.js`). Needs
- * you and the marks open their chat through the SDK's `openChat`, which the page checks before it leaves for it.
- *
- * It reads `arc.tree`, `arc.waiting` (the lanes' wait counts and marks), `arc.needs` (Needs you) and `journal.query`
- * (the arc's whole tree, superseded entries and the runtime's own start and finish rows included), and reads again when
- * the arc changes (`arc.changed`; a question asked, answered, cancelled or timed out arrives as a change of the asking
- * chat's session). The arc is the one the page was opened with (`?chat=<sessionKey>`, any chat in it), else the chat the
- * page is on (`PlayerOne.context()`), else the one that wrote to the journal last; the others that wrote recently are
- * offered as a choice (`reads.js`). When the person switches project (`PlayerOne.onContextChange`) the arc on screen is
- * the old project's and goes: it reads the new project's.
+ * operator, what runs, and the journal as it is written. It reads `arc.tree`, `arc.waiting` (the lanes' wait counts and
+ * marks), `arc.needs` (Needs you) and `journal.query` (the arc's whole tree, superseded entries and the runtime's own
+ * start and finish rows included), and reads again when the arc changes (`arc.changed`; a question asked, answered,
+ * cancelled or timed out arrives as a change of the asking chat's session). The arc is the one the page was opened
+ * with (`?chat=<sessionKey>`, any chat in it), else the one that wrote to the journal last; the others that wrote
+ * recently are offered as a choice (`reads.js`).
  *
  * It reaches Arc only through the SDK (`PlayerOne.connect()`), as the operator, on the app's own connection.
  */
@@ -28,48 +24,19 @@
   var byId = function (id) {
     return document.getElementById(id);
   };
-  var gw = null;
-  /** Ask the page to open a chat; the page opens it only when it is one the person may open. */
-  var openChat = function (sessionKey) {
-    if (gw && sessionKey) gw.openChat(sessionKey);
-  };
-  var needs = window.ArcLiveNeeds.mount(openChat);
-  var lanes = window.ArcLiveLanes.mount(openChat);
+  var needs = window.ArcLiveNeeds.mount();
+  var lanes = window.ArcLiveLanes.mount();
   var running = window.ArcLiveLists.mountRunning();
   var feed = window.ArcLiveLists.mountFeed();
   var latest = window.ArcLiveLists.mountLatest();
   var stage = byId("stage");
   var layout = window.ArcLiveLayout.mount(stage, { needs: needs.el, lanes: lanes.el, running: running.el, feed: feed.el, latest: latest.el });
   layout.apply(stage.clientWidth);
-  var tabs = window.ArcLiveTabs.mount(byId("panel-now"), function (id) {
-    if (id === "now") lanes.measure(Date.now());
-    checkJump();
-    saveView();
-  });
-  document.querySelector(".c-top").after(tabs.el);
-  byId("panel-now").after.apply(byId("panel-now"), tabs.soonPanels);
   var jump = dom.h("button", { type: "button", class: "jump", hidden: true }, dom.icon("arrow", 14), "Needs you", dom.h("span", { class: "count tnum" }));
   document.body.appendChild(jump);
 
-  /** The view this app shows, as its address would carry it: the arc's chat and the tab. Its place keeps it. */
-  function saveView() {
-    if (!gw) return;
-    var query = new URLSearchParams();
-    if (chat) query.set("chat", chat);
-    if (tabs.current() !== "now") query.set("tab", tabs.current());
-    gw.setView(query.toString());
-  }
-
+  var gw = null;
   var chat = null;
-  /** The project the arc on screen belongs to, as the page last said; a read that began before a switch is not shown. */
-  var project = null;
-  var epoch = 0;
-
-  /** The chat the page is on, from the page's context, when the SDK has one. */
-  function contextChat() {
-    var context = typeof window.PlayerOne.context === "function" ? window.PlayerOne.context() : null;
-    return (context && context.sessionKey) || null;
-  }
   var rootKey = null;
   var choiceList = [];
   var keys = {};
@@ -115,9 +82,7 @@
     needs.update(read.needs ? model.needsOf(tree, read.needs.items) : null, read.needs ? read.needs.truncated : false, now, now);
     var picture = timeline.timelineOf({ tree: tree, waitingItems: items, entries: read.entries, from: now - (timeline.WINDOW_MIN + 5) * MINUTE, now: now });
     lanes.update({ lanes: model.lanesOf(tree, items), marks: picture.marks, threads: picture.threads, fresh: fresh, now: now });
-    var inFlight = model.runningOf(tree, read.entries);
-    running.update(inFlight, RUNNING_LENGTH);
-    tabs.counts({ tasks: inFlight.length, decisions: read.needs ? read.needs.items.length : 0, chats: tree.sessions.length });
+    running.update(model.runningOf(tree, read.entries), RUNNING_LENGTH);
     feed.update(model.feedOf(tree, read.entries, FEED_LENGTH));
     latest.update(model.latestChatsOf(tree, 4));
     byId("truncated").hidden = !tree.truncated;
@@ -132,12 +97,9 @@
       return;
     }
     reading = true;
-    var mine = epoch;
     reads
       .arc(gw, chat, Date.now())
       .then(function (read) {
-        // Begun before the person switched project: it is the old project's, and is not drawn.
-        if (mine !== epoch) return;
         if (!read.ok) {
           notice(read.message);
           return;
@@ -188,43 +150,17 @@
     }, REREAD_DELAY_MS);
   }
 
-  /** Finds the arc to show (the address's, the page's chat, the one that wrote last) and reads it. */
-  function load() {
-    var mine = epoch;
-    reads.loadChoices(gw).then(function (list) {
-      if (mine !== epoch) return;
-      choiceList = list;
-      if (!chat) chat = contextChat();
-      if (!chat && list.length) chat = list[0].key;
-      if (!chat) return notice("No arc has written to its journal yet. Open this page from an arc's chat to show that arc.");
-      readArc();
-    });
-  }
-
   function onStatus(next) {
     status = next;
     liveText(Date.now());
     // Every time the connection comes up, the first time included: what changed while it was down was missed.
     if (next !== "connected") return;
-    load();
-  }
-
-  /** The person switched project: the arc on screen is the old project's. Let it go and read the new project's. */
-  function onContext(context) {
-    if (!context || context.projectId === project) return;
-    // The first snapshot the page sends is where the app starts, not a switch away from anything.
-    if (project === null) {
-      project = context.projectId;
-      return;
-    }
-    project = context.projectId;
-    epoch += 1;
-    chat = null;
-    rootKey = null;
-    seen = null;
-    keys = {};
-    notice("");
-    if (gw && status === "connected") load();
+    reads.loadChoices(gw).then(function (list) {
+      choiceList = list;
+      if (!chat && list.length) chat = list[0].key;
+      if (!chat) return notice("No arc has written to its journal yet. Open this page from an arc's chat to show that arc.");
+      readArc();
+    });
   }
 
   function tick() {
@@ -241,7 +177,7 @@
     jump.querySelector(".count").textContent = String(open);
     jump.setAttribute("aria-label", "Back to Needs you, " + open + " waiting");
     var away = needs.el.getBoundingClientRect().bottom < 0;
-    jump.hidden = tabs.current() !== "now" || layout.mode() !== "one" || !open || !away;
+    jump.hidden = layout.mode() !== "one" || !open || !away;
   }
 
   jump.addEventListener("click", function () {
@@ -267,12 +203,7 @@
   window.PlayerOne.connect().then(
     function (gateway) {
       gw = gateway;
-      var opened = new URLSearchParams(window.location.search);
-      chat = opened.get("chat") || null;
-      if (opened.get("tab")) tabs.show(opened.get("tab"));
-      var context = typeof window.PlayerOne.context === "function" ? window.PlayerOne.context() : null;
-      project = context ? context.projectId : null;
-      if (typeof window.PlayerOne.onContextChange === "function") window.PlayerOne.onContextChange(onContext);
+      chat = new URLSearchParams(window.location.search).get("chat") || null;
       gw.on("arc.changed", onChanged);
       gw.onStatus(onStatus);
       onStatus(gw.status);

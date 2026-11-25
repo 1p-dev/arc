@@ -66,6 +66,7 @@ export function appConnectionMark(record: AppCredentialRecord): AppConnectionMar
     name: record.ref.name,
     ...(record.ref.source === "project" ? { projectId: record.ref.projectId } : {}),
     scopeProjectId: record.scopeProjectId,
+    title: record.title,
     credential: record.credential, // secret-scan-ok -- the wire field, not a value
     ...(record.mintedByOwner === true ? { mintedByOwner: true as const } : {}),
   };

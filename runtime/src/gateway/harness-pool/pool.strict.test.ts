@@ -782,6 +782,22 @@ describe("a harness session's account, on its session row", () => {
     expect(world.pinned).toEqual([{ sessionKey: SESSION, provider: "anthropic", profileId: "anthropic-b" }]);
   });
 
+  it("moves the row with the session the moment its account hits a limit, so a restart keeps the new one (A-1125-18)", async () => {
+    world.store = makeStore({ order: { anthropic: ["anthropic-a", "anthropic-b"] } });
+    world.caller = { ...world.caller, accounts: { anthropic: "anthropic-a" } };
+    const upstream = stubUpstream({ "anthropic-a": planLimit(3 * HOUR), "anthropic-b": OK });
+    await call();
+    // The same request fell over to b, and the row says b at once.
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+    expect(world.pinned.at(-1)).toEqual({ sessionKey: SESSION, provider: "anthropic", profileId: "anthropic-b" });
+
+    // A restart: the in-memory sticky is gone, and only the row remembers.
+    forgetStickyAccountsForTests();
+    world.caller = { ...world.caller, accounts: { anthropic: world.rows.get(SESSION)?.anthropic?.profileId ?? "" } };
+    await call();
+    expect(upstream.accounts.at(-1)).toBe("anthropic-b");
+  });
+
   it("keeps the session on its account after a restart, though the order puts another first", async () => {
     const upstream = stubUpstream({});
     world.store = makeStore({ order: { anthropic: ["anthropic-a", "anthropic-b"] } });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Layers, Search, X } from "lucide-react";
+import { useOpenAppInPanel } from "@/components/apps/useOpenAppInPanel";
 import { Button } from "@/components/ui/button";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { useAgentList } from "@/monitors/hooks";
@@ -58,6 +59,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
     (agentId: string): AgentEntry => agents.find((agent) => agent.id === agentId) ?? ({ id: agentId, isDefault: false } as AgentEntry),
     [agents],
   );
+  const openAppInPanel = useOpenAppInPanel(sessionKey);
   const tree = useMemo(() => buildTree(shown?.sessions ?? []), [shown]);
   const needs = useMemo(() => withAnswered(shown ? needsOf(shown) : [], answered), [shown, answered]);
   const unanswered = needs.filter((need) => !answered.has(need.id)).length;
@@ -86,9 +88,12 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
       event.currentTarget.blur();
     }
   };
+  // Full map opens Live arc in the side panel beside this chat; the app's page is the way when the panel cannot.
   const fullMap = () => {
     onClose();
-    navigate(fullMapPath(sessionKey));
+    void openAppInPanel("arc-live", "Live arc").then((opened) => {
+      if (!opened) navigate(fullMapPath(sessionKey));
+    });
   };
 
   return (

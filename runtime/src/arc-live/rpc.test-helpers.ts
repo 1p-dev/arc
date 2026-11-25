@@ -31,6 +31,7 @@ export function teamRow(key: string, fields: Partial<SessionTeamRow> = {}): Sess
     rootKey: KEYS.main,
     lastActiveAt: null,
     messageCount: 0,
+    firstText: null,
     ...fields,
   };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import {
+  APP_ANSWER_METHODS,
   APP_CREDENTIAL_SCOPES,
   APP_METHOD_REFUSED_CODE,
   APP_REFUSED_METHODS,
@@ -112,9 +113,24 @@ describe("an Arc app's connection at the method gate", () => {
     expect(await call("someplugin.anything", client, {})).toMatchObject({ ok: true, reached: true });
   });
 
-  it("reaches opening apps, the operator's answers and the other consents when an owner's device opened it", async () => {
+  it("answers the operator's requests: this installation's app answers as the operator, from that app", async () => {
+    // Frank, 23 Nov 2026, 21:40-21:41: an answer from the org map app is his own, marked as from that app.
+    const { client } = appClient();
+    expect([...APP_ANSWER_METHODS].toSorted()).toEqual([
+      "operator.cancelRequest",
+      "operator.claimAction",
+      "operator.finaliseAction",
+      "operator.releaseAction",
+      "operator.respondToRequest",
+    ]);
+    for (const method of APP_ANSWER_METHODS) {
+      expect(await call(method, client, { requestId: "r-1" }), method).toMatchObject({ ok: true, reached: true });
+    }
+  });
+
+  it("reaches opening apps and the other consents when an owner's device opened it", async () => {
     // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI. The list bites only an
-    // app that is not this installation's, and now holds the operator inbox's answers again.
+    // app that is not this installation's (`apps/permissions/gate.downloaded.test.ts`).
     const { client } = appClient(["operator.admin"], true);
     expect([...APP_REFUSED_METHODS].toSorted()).toEqual([
       "apps.session.mint",
@@ -122,11 +138,6 @@ describe("an Arc app's connection at the method gate", () => {
       "flow.providers.setState",
       "job.approvePlan",
       "job.rejectPlan",
-      "operator.cancelRequest",
-      "operator.claimAction",
-      "operator.finaliseAction",
-      "operator.releaseAction",
-      "operator.respondToRequest",
       "operator.setConfig",
       "voice.event",
       "wake",

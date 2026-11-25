@@ -100,6 +100,15 @@ export function harnessModelRefOf(params: {
   const sessionProvider = params.served?.provider;
   // A profile that spans providers gives each served model its own.
   const providerOf = (candidate: { provider?: string }) => candidate.provider ?? sessionProvider;
+  // The harness's name for its own main slot (Claude Code's `default`) is the session's model, whatever that is, and
+  // never a model of that name: a session record written before Arc read it so may still hold it (A-1125-17). With no
+  // model handed over, nothing says which model it is.
+  if (name === params.definition.endpoint?.slots?.mainAlias) {
+    const main = params.served?.main;
+    const mainRow = main ? params.served?.served.find((candidate) => candidate.id === main) : undefined;
+    const mainProvider = mainRow ? providerOf(mainRow) : sessionProvider;
+    return main && mainProvider ? { provider: mainProvider, model: main } : undefined;
+  }
   const served = params.served?.served.find((candidate) => {
     const provider = providerOf(candidate);
     return (

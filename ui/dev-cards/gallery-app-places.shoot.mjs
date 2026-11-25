@@ -35,7 +35,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const appDir = path.resolve(here, "../../runtime/assets/apps/arc-live");
 const SDK = read("../../runtime/assets/apps/sdk.js");
-const INTER = readFileSync(path.join(appDir, "inter-latin.woff2"));
+// The app's own Inter when it ships one; the font hosts are otherwise answered empty (the runner has no network).
+const interFile = path.join(appDir, "inter-latin.woff2");
+const INTER = existsSync(interFile) ? readFileSync(interFile) : Buffer.alloc(0);
 // The policy the runtime sends with every app response, and the frame's sandbox, each from its one owner.
 const cspSource = read("../../runtime/src/apps/app-csp.ts");
 const documentSandbox = /APP_DOCUMENT_SANDBOX = "([^"]+)"/.exec(cspSource)?.[1];
@@ -69,6 +71,7 @@ function sampleArc() {
 function appAnswer(data, method, params) {
   if (method === "arc.tree") return params.limit === 1 ? { ...data.tree, sessions: data.tree.sessions.slice(0, 1) } : data.tree;
   if (method === "arc.waiting") return data.waiting;
+  if (method === "arc.needs" && data.needs) return data.needs;
   // The host's own call to say which project the person is in; the runtime answers it ok.
   if (method === "apps.session.context") return { ok: true, projectId: null };
   if (method === "journal.query") {
@@ -112,6 +115,14 @@ const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu", 
 async function openContext(label) {
   const state = { data: sampleArc(), sockets: new Set(), connects: [], connectFrames: [], appRequests: [], appMethods: [], docLoads: {}, seq: 0 };
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  // The runner's sans-serif resolves to a monospace face; a real browser draws a sans, so the shots do too.
+  await context.addInitScript((css) => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = css;
+      document.head.appendChild(style);
+    });
+  }, 'body, button, input, textarea { font-family: "Liberation Sans", "DejaVu Sans", Arial, Helvetica, sans-serif !important; }');
   context.on("page", (page) => {
     page.on("pageerror", (error) => errors.push(`${label}: pageerror: ${String(error).slice(0, 300)}`));
     page.on("console", (message) => {
@@ -374,20 +385,26 @@ for (const theme of ["light", "dark"]) {
   await kase("popout: the tab's app moves to its own window, at the view it showed", async () => {
     await goto(page, PANEL_URL("light"));
     const { frame } = await appFrame(page, "panel");
-    await frame.click("#tab-organization");
-    await page.waitForFunction(() => window.__appPlaces.views.some((v) => String(v.query).includes("tab=organization")), null, { timeout: 5000 });
+    // An app with tabs pops out at the tab it showed; one without (Live arc before its tabs land) at its one view.
+    const tabbed = (await frame.$("#tab-organization")) !== null;
+    if (tabbed) {
+      await frame.click("#tab-organization");
+      await page.waitForFunction(() => window.__appPlaces.views.some((v) => String(v.query).includes("tab=organization")), null, { timeout: 5000 });
+    }
     await shot(page, "popout-before");
     const mintsBefore = (await callsSince(page, 0)).filter((c) => c.method === "apps.session.mint").length;
     [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(POP_OUT)]);
     await popup.waitForLoadState("load");
     const at = new URL(popup.url());
     check(at.pathname === "/apps/window/arc/arc-live", `the window opened at ${at.pathname}`);
-    check(at.searchParams.get("chat") === ROOT && at.searchParams.get("tab") === "organization", `the window's view is ${at.search}`);
+    check(at.searchParams.get("chat") === ROOT && (!tabbed || at.searchParams.get("tab") === "organization"), `the window's view is ${at.search}`);
     await page.waitForSelector("[data-gallery-no-tabs]", { timeout: 5000 });
     check((await page.locator("[data-app-view]").count()) === 0, "the tab's app is still there: it was copied, not moved");
-    ({ frame: popupFrame } = await appFrame(popup, "window", "organization"));
-    const shown = await popupFrame.evaluate(() => document.querySelector('[role="tab"][aria-selected="true"]')?.id ?? null);
-    check(shown === "tab-organization", `the window shows ${shown}`);
+    ({ frame: popupFrame } = await appFrame(popup, "window", tabbed ? "organization" : "now"));
+    if (tabbed) {
+      const shown = await popupFrame.evaluate(() => document.querySelector('[role="tab"][aria-selected="true"]')?.id ?? null);
+      check(shown === "tab-organization", `the window shows ${shown}`);
+    }
     await sleep(300);
     check(state.sockets.size === 1, `${state.sockets.size} app connections open, not 1 (the tab's should have closed)`);
     check(mintsBefore === 1, `${mintsBefore} sessions minted for the tab`);

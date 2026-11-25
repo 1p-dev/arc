@@ -39,7 +39,9 @@
  *   session stores.
  * - `gateway/server-methods/chat-append.ts`: `appHostedChatRefusal`, held in the handler because a hosted chat is known
  *   only from the session store, and `appSenderFields(...).queuedInput` on the row it queues.
- * - `gateway/server-methods/chat.ts`: `appSenderFields`, for the owner resolver's connection and the message context.
+ * - `gateway/server-methods/chat.ts`: `appSenderFields`, for the owner resolver's connection and the message context,
+ *   and its owner connection again on the stop doors, so an app the operator opened may stop a coding harness's turn
+ *   (`connectionStopsAsOperator`).
  * - `gateway/server-methods/agent.ts`: `appSenderFields(...).ownerConnection`, for the owner resolver, and `textMayCommand` with `appProvenanceMayCommand`, so an app's text, sent now or queued, is never a command.
  * - `apps/app-credential.ts`: mints a credential with the scopes it is handed, `APP_CREDENTIAL_SCOPES` when none.
  * - `apps/app-session-rpc.ts`: `appScopesAtMint` for every mint, and `appConnectionOf`, for the device an app mints as
@@ -63,8 +65,8 @@
  *   exec approvals, signed requests, `apps.session.*`, `memory_accounts.copy_start`).
  * - `gateway/person-driven-connection.ts`: `personDrivenConnection` (sharing, joining, peer pairing, signing).
  * - `ui-cards/index.ts`: `isOperatorChatConnection` (a card's answer, its saved values, a Vault ticket).
- * - `voice/call-starter-origin.ts`: a Fast voice call an app that is not the operator starts is `api`; the operator's
- *   app is judged by its scopes, as the device is.
+ * - `voice/call-starter-origin.ts`: `appSenderFields(...).ownerConnection`, so a Fast voice call an app the operator
+ *   opened is the operator's, and any other app's is `api` (T-inside-rule, item 23; A-1125-15).
  * - `gateway/player-one-registrations/flowRuntimeGateway.ts`: `appTurnIsOutside`, so a flow run an app whose turns are
  *   outside starts carries the maker origin `api` (T-inside-rule, item 11).
  *
@@ -90,6 +92,7 @@ export {
 export { appHearsEvent } from "./event-fence.js";
 export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
 export {
+  APP_ANSWER_METHODS,
   APP_METHOD_REFUSED_CODE,
   APP_REFUSED_METHODS,
   APP_REFUSED_PREFIXES,

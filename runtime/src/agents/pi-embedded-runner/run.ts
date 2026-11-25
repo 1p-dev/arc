@@ -145,7 +145,11 @@ import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
-import { persistSessionLastTurn, persistSessionTurnStart } from "./run/session-last-turn-store.js";
+import {
+  persistSessionAccountMove,
+  persistSessionLastTurn,
+  persistSessionTurnStart,
+} from "./run/session-last-turn-store.js";
 import { recordSessionLastTurn } from "./run/session-last-turn.js";
 import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";
 import { passthroughStopReason } from "./runtime-stop-reason.js";
@@ -796,6 +800,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             const limitedProfiles = new Set<string>();
             const movesAtLimit = (profileId: string): boolean =>
               limitedProfiles.has(profileId) || isProfileInUsageCooldown(authStore, profileId);
+            // The placed account the session's row names, as this run has written it. A move off it at a limit is
+            // written on the row the moment the run leaves it (A-1125-18), not only when the turn ends well: a turn
+            // that then fails, a restart mid-turn, the chat's title and a side question all follow the new account.
+            let rowAccount: string | undefined = preferredSource === "auto" ? preferredProfileId : undefined;
             // #732: an account that refused THIS model inside the memo window
             // starts the run already passed over, so a pinned chat stops
             // knocking on the same door every turn. When every account has
@@ -1422,12 +1430,33 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               ) {
                 return false;
               }
+              const leaving = lastProfileId;
               if (typeof lastProfileId === "string") {
                 triedProfiles.add(lastProfileId);
               }
               const sel = await resolveUsableProfile();
               if (!sel || sel.profileId === undefined) {
                 return false;
+              }
+              if (rowAccount && leaving === rowAccount && !params.compactOnly && !isIsolatedAuthProfileProbe) {
+                const movedFrom = placedAccountMovedAtLimit({
+                  store: authStore,
+                  startedOn: rowAccount,
+                  startedOnSource: "auto",
+                  servedOn: sel.profileId,
+                  limitedThisRun: limitedProfiles,
+                });
+                if (movedFrom) {
+                  await persistSessionAccountMove({
+                    config: params.config,
+                    sessionKey: params.sessionKey,
+                    ...(params.agentId ? { agentId: params.agentId } : {}),
+                    from: movedFrom,
+                    to: sel.profileId,
+                    cause: "limit",
+                  });
+                  rowAccount = sel.profileId;
+                }
               }
               // Another account keeps a continuation's lower effort: the call
               // already spent its output at the higher one (#87).
@@ -3047,9 +3076,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   authProfileId: lastProfileId,
                   // The placed account, when the run moved off it at a limit: the
                   // session keeps the account it moved to, and never goes back.
+                  // A move already written when the run left it (above) is not written twice.
                   accountMovedFrom: placedAccountMovedAtLimit({
                     store: authStore,
-                    startedOn: preferredProfileId,
+                    startedOn: rowAccount ?? preferredProfileId,
                     startedOnSource: preferredSource,
                     servedOn: lastProfileId,
                     limitedThisRun: limitedProfiles,

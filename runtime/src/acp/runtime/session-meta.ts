@@ -9,7 +9,7 @@ import {
 } from "../../config/sessions.js";
 import { sessionsDbReady } from "../../config/sessions/sessions-db.js";
 import { mergeSessionEntry, type SessionAcpMeta, type SessionEntry } from "../../config/sessions/types.js";
-import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
 
 export type AcpSessionStoreEntry = {
   cfg: PlayerOneConfig;
@@ -20,6 +20,16 @@ export type AcpSessionStoreEntry = {
   acp?: SessionAcpMeta;
   storeReadFailed?: boolean;
 };
+
+/**
+ * Whether a session is a coding harness's: an ACP key, or a row with ACP meta, whatever its key, as the ACP session
+ * manager drives it (`acp/control-plane/manager.core.ts`, `resolveSession`). The one test of it. A caller that must
+ * fail closed when the row cannot be read (`agents/harness-permissions/drive.ts`, `isHarnessSession`) reads the row
+ * itself and asks this; one that already holds the row (`gateway/session-end-notices.ts`) asks this directly.
+ */
+export function isHarnessSessionRow(sessionKey: string, row: { acp?: unknown } | null | undefined): boolean {
+  return isAcpSessionKey(sessionKey) || Boolean(row?.acp);
+}
 
 export function resolveSessionStorePathForAcp(params: { sessionKey: string; cfg?: PlayerOneConfig }): {
   cfg: PlayerOneConfig;

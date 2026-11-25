@@ -40,7 +40,6 @@ import type { ArcMcpRelayDeps } from "./arc-mcp-relay.js";
 import { type ArcMcpHolders, arcMcpFor, closeArcMcpRelay } from "./arc-mcp.js";
 import type { HarnessComputerDeps } from "./computer-session.js";
 import { deliverHarnessSession } from "./delivery.js";
-import { freshSessionEvent, freshSessionPromptNotice } from "./fresh-session.js";
 import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { HarnessConnectionPool } from "./pool.js";
@@ -204,10 +203,6 @@ export class ArcHarnessRuntime implements AcpRuntime {
       deps: this.sessionDeps,
       ...(resumeSessionId ? { resumeSessionId } : {}),
     });
-    if (input.previousSessionLost) {
-      // The manager's ensure could not resume the stored session and asked for this one in its place.
-      session.noteStartedFresh();
-    }
     this.sessions.set(sessionKey, session);
     return this.handleOf(session);
   }
@@ -237,8 +232,8 @@ export class ArcHarnessRuntime implements AcpRuntime {
     if (keyFiles) {
       prompt.unshift({ type: "text", text: keyFiles });
     }
-    // A session its adapter no longer holds is opened again once, and the turn sent again: resumed when it can be,
-    // else a new session that says it starts fresh (`fresh-session.ts`), never a turn failing until the adapter ends.
+    // A session its adapter no longer holds is opened again once, and the turn sent again: resumed from its stored
+    // session, or held with the turn failed (`acp/runtime/resume-held.ts`), never started fresh in its place.
     let reported: string | undefined;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       // The manager stores the id the session opened on before the prompt goes, from this client's own answer at
@@ -250,15 +245,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
       // A mark left by an earlier attempt (a second try that failed as gone) is not this one's: it would read the next
       // failure of any kind as the session gone.
       session.takeGone();
-      const fresh = session.takeStartedFresh();
-      if (fresh) {
-        yield freshSessionEvent(session.plan.definition.displayName);
-      }
       session.markPrompted();
       let gone = false;
       for await (const event of runHarnessTurn({
         session,
-        prompt: fresh ? [{ type: "text", text: freshSessionPromptNotice() }, ...prompt] : prompt,
+        prompt,
         ...(input.signal ? { signal: input.signal } : {}),
         ...(this.deps.cancelGraceMs !== undefined ? { cancelGraceMs: this.deps.cancelGraceMs } : {}),
       })) {

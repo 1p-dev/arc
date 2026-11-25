@@ -36,9 +36,7 @@ const app = read("../runtime/assets/apps/arc-live/tokens.css");
 const figmaTokens = read("src/styles/figma-tokens.css");
 const uiTokens = read("src/index.css");
 const appLight = block(app, ROOT);
-/** The app's dark rule: on `data-theme`, which the SDK sets from Arc's own theme (`sdk.js`). */
-const APP_DARK = /:root\[data-theme="dark"\]\s*\{/;
-const appDark = block(app, APP_DARK);
+const appDark = block(app.slice(app.search(/prefers-color-scheme:\s*dark/)), ROOT);
 const uiLight = new Map([...block(figmaTokens, ROOT), ...block(uiTokens, ROOT)]);
 const uiDark = block(uiTokens, DARK);
 
@@ -60,18 +58,5 @@ describe("the live arc app's tokens", () => {
     const sheets = [...page.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((match) => match[1]);
     expect(sheets[0]).toBe("tokens.css");
     for (const sheet of sheets) expect([sheet, existsSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live", sheet))]).toEqual([sheet, true]);
-  });
-
-  it("ship Inter in the app, the face the stylesheet names, with its licence beside it", () => {
-    const named = /src:\s*url\("([^"]+\.woff2)"\)/.exec(app)?.[1];
-    expect(named).toBe("inter-latin.woff2");
-    const font = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live", named as string));
-    expect(font.subarray(0, 4).toString("latin1")).toBe("wOF2");
-    // The app's files are served up to 1 MB each; a latin subset is a small part of that.
-    expect(font.length).toBeLessThan(150_000);
-    const licence = read("../runtime/assets/apps/arc-live/inter-OFL.txt");
-    expect(licence).toContain("SIL OPEN FONT LICENSE Version 1.1");
-    expect(licence).toContain("The Inter Project Authors");
-    expect(/--font:\s*Inter,/.test(app)).toBe(true);
   });
 });

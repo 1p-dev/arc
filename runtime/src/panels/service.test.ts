@@ -385,3 +385,32 @@ describe("a card in a tab (phase 3)", () => {
     expect(out).toMatchObject({ ok: false, code: "unknown_card" });
   });
 });
+
+describe("an Arc app's own page asked for as a URL tab", () => {
+  it("opens as that app's tab, since the page itself cannot be framed", async () => {
+    const getApp = async () => ({
+      ok: true as const,
+      ref: { source: "arc" as const, name: "arc-live" },
+      key: "arc/arc-live",
+      trust: "arc" as const,
+      manifest: { name: "arc-live", title: "Live arc", description: "d", places: ["page", "panel"] },
+    });
+    const notices: PanelNotices = {
+      record: () => undefined,
+      flushAll: async () => undefined,
+      recordSaved: () => undefined,
+    };
+    const withApps = createPanelsService({ now: () => 1000, notices, sources: { getApp: getApp as never } });
+    const opened = await withApps.open({
+      sessionKey: KEY,
+      kind: "url",
+      title: "Live arc",
+      source: { url: "https://mai.example/apps/arc/arc-live" },
+      opener: operator,
+    });
+    expect(opened.ok).toBe(true);
+    const tab = withApps.get(KEY).state.tabs.at(-1);
+    expect(tab?.kind).toBe("app");
+    expect(tab?.source).toEqual({ appName: "arc-live" });
+  });
+});

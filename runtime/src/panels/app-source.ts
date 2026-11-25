@@ -49,3 +49,31 @@ export async function resolveAppTabSource(
   }
   return { ok: true, source: { appName: source.appName } };
 }
+
+/** An Arc app page's address: `/apps/arc/<name>`, on this site or as an absolute address of it. */
+const ARC_APP_PAGE = /^\/apps\/arc\/([a-z][a-z0-9-]{0,39})\/?$/;
+
+/**
+ * The app tab a URL tab of an Arc app's own page stands for, or null for any other address. The page is the Control
+ * UI, which no frame may hold (`X-Frame-Options: DENY`, `gateway/control-ui.ts`, and rightly: it is the operator's
+ * page), so a side panel asked to show it shows the app itself, in its own sandboxed frame, as an app tab (A-1123-01:
+ * "can we put the live app in the side panel preview", Frank, 25 Nov 2026, 10:49). Only the path is read: an absolute
+ * address names its host for the browser, and the app opened is always this installation's own.
+ */
+export function appTabForUrl(raw: unknown): PanelAppSource | null {
+  if (typeof raw !== "string" || raw.length > 2048) {
+    return null;
+  }
+  let path: string;
+  try {
+    const parsed = new URL(raw, "http://same-site.invalid");
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    path = parsed.pathname;
+  } catch {
+    return null;
+  }
+  const name = ARC_APP_PAGE.exec(path)?.[1];
+  return name ? { appName: name } : null;
+}

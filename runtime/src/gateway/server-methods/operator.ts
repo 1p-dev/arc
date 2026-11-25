@@ -163,12 +163,16 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "operator.cancelRequest": async ({ params: raw, respond }) => {
+  "operator.cancelRequest": async ({ params: raw, respond, client }) => {
     const params = readParams(raw);
+    // An app's cancel is the operator's from that app, its reason the gateway's own, never what the app sent.
+    const cancelledInApp = appAnswerer(client);
     try {
       const result = await cancelOperatorRequest({
         requestId: params?.requestId,
-        reason: params?.reason ?? "cancelled_by_operator",
+        reason: cancelledInApp
+          ? `cancelled by the operator from the ${cancelledInApp.from.displayName} app`
+          : (params?.reason ?? "cancelled_by_operator"),
       });
       respond(result.ok, result);
     } catch (e: any) {

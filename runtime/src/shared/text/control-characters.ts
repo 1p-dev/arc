@@ -14,9 +14,11 @@
  *   U+2064, the deprecated format controls U+206A to U+206F, the byte-order
  *   mark U+FEFF and the interlinear annotation marks U+FFF9 to U+FFFB;
  * - tag characters (U+E0000 to U+E007F), which spell invisible ASCII after
- *   any visible text, except in the one sequence that uses them: a flag of a
- *   region such as England or Scotland (U+1F3F4, a subdivision code in tag
- *   letters and digits, then the cancel tag, as UTS #51 defines it).
+ *   any visible text, except in the three flags that use them and are
+ *   recommended for general use (UTS #51): England, Scotland and Wales
+ *   (U+1F3F4, `gbeng`, `gbsct` or `gbwls` in tag letters, then the cancel
+ *   tag). Any other code behind a black flag is hidden text a model reads,
+ *   up to seven letters per flag, so it counts as hidden too.
  *
  * Other format characters (`\p{Cf}`) are real parts of names and stay: the
  * zero-width non-joiner U+200C (Persian and other scripts), the zero-width
@@ -30,10 +32,13 @@
  * would read (`search/hydrate/span.ts`, `span-guard.ts`).
  */
 
-// A region's flag: the black flag, a subdivision code (CLDR: three to seven
-// lower-case letters and digits) in tag characters, then the cancel tag.
+// The three recommended subdivision flags: the black flag, the code in tag
+// letters, then the cancel tag. Nothing else behind a black flag is kept.
 const BLACK_FLAG = "\u{1F3F4}";
-const FLAG_TAG_SEQUENCE = String.raw`\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{3,7}\u{E007F}`;
+const RECOMMENDED_FLAG_CODES = ["gbeng", "gbsct", "gbwls"] as const;
+const asTagLetters = (code: string): string =>
+  Array.from(code, (letter) => `\\u{${(0xe0000 + letter.codePointAt(0)!).toString(16)}}`).join("");
+const FLAG_TAG_SEQUENCE = String.raw`\u{1F3F4}(?:${RECOMMENDED_FLAG_CODES.map(asTagLetters).join("|")})\u{E007F}`;
 const HIDDEN_CHARACTER = String.raw`[\p{Cc}\u200B\u2028\u2029\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\u{E0000}-\u{E007F}]`;
 // A flag is matched first, as a whole, so its tag characters are never
 // matched one by one. A match that starts with the black flag is a flag (the

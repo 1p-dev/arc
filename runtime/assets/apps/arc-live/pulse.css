@@ -29,28 +29,6 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .notice { font-size: 13px; color: hsl(var(--tone-warning-fg)); }
 .notice:empty { display: none; }
 
-/* The tab row: Now and the pages to come */
-.tabs { display: flex; gap: 2px; margin-top: 4px; overflow-x: auto; scrollbar-width: none; box-shadow: inset 0 -1px 0 hsl(var(--divider)); }
-.tabs::-webkit-scrollbar { display: none; }
-.tabs [role="tab"] { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 42px; padding: 0 12px; font-size: 13px; color: hsl(var(--muted-foreground)); white-space: nowrap; transition: color 0.12s var(--ease); }
-.tabs [role="tab"]:hover { color: hsl(var(--foreground)); }
-.tabs [role="tab"]:focus-visible { outline-offset: -2px; border-radius: 8px; }
-.tabs [role="tab"][aria-selected="true"] { color: hsl(var(--foreground)); font-weight: 500; }
-.tabs [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: hsl(var(--primary)); }
-.tabs .count { height: 20px; min-width: 20px; font-size: 11px; }
-.count.quiet { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
-.soon { display: grid; justify-items: center; align-content: start; gap: 6px; padding: 72px 24px; text-align: center; color: hsl(var(--muted-foreground)); }
-.soon:focus-visible { outline-offset: -2px; border-radius: 16px; }
-.soon-ic { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 16px; background: hsl(var(--muted)); }
-.soon h2 { margin-top: 6px; font-size: 16px; font-weight: 600; color: hsl(var(--foreground)); }
-.soon p { max-width: 40ch; font-size: 13px; }
-
-/* Buttons */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 12px; font-weight: 500; white-space: nowrap; transition: background-color 0.12s var(--ease); }
-.btn-outline { background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--button-border)); }
-.btn-outline:hover { background: hsl(var(--button-hover)); }
-@media (max-width: 560px) { .btn { height: 40px; padding: 0 14px; font-size: 13px; } }
-
 /* Layouts: one column, two (Needs you and the journal beside the lanes), three (the mock-up's page). */
 .cstage { display: grid; gap: 18px; padding-top: 12px; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .cstage[data-layout="two"] { grid-template-columns: 300px minmax(0, 1fr); gap: 22px; }
@@ -103,7 +81,6 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .ni .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
 .ni .who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: hsl(var(--foreground)); }
 .ni .how { margin-top: 4px; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
-.ni .ans { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .nmore { padding: 0 20px 12px; font-size: 12px; color: hsl(var(--muted-foreground)); }
 .nclear { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; padding: 6px 16px 16px 20px; }
 .nclear .ok { grid-row: 1 / 3; width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; background: hsl(var(--status-done) / 0.14); color: hsl(var(--tone-success-fg)); }

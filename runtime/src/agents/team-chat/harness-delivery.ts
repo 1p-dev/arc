@@ -4,12 +4,19 @@
  * (24 Nov 2026). Facts for the sender's model, in its own field, never a delivery status of their own.
  */
 
-export type HarnessDeliveryOutlook = "joins-turn" | "own-turn";
+export type HarnessDeliveryOutlook = "joins-turn" | "next-turn" | "own-turn";
 
 export function harnessDeliveryFields(outlook: HarnessDeliveryOutlook): {
   harnessDelivery: string;
   harnessDeliveryNote: string;
 } {
+  if (outlook === "next-turn") {
+    return {
+      harnessDelivery: "joins_next_turn",
+      harnessDeliveryNote:
+        "The harness is between two turns: your message is queued and joins its next turn when that starts, without cutting it. If that turn cannot take it, it gets a turn of its own after.",
+    };
+  }
   return outlook === "joins-turn"
     ? {
         harnessDelivery: "joins_running_turn",

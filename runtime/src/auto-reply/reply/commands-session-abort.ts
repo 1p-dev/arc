@@ -11,6 +11,7 @@ import {
   stopSubagentsForRequester,
 } from "./abort.js";
 import { rejectUnauthorizedCommand } from "./command-gates.js";
+import { acpSessionStopRefusal } from "./commands-acp/gate.js";
 import { persistAbortTargetEntry } from "./commands-session-store.js";
 import type { CommandHandler } from "./commands-types.js";
 import { clearSessionQueues } from "./queue.js";
@@ -82,6 +83,21 @@ async function applyAbortTarget(params: {
   }
 }
 
+/**
+ * The refusal for a stop on a coding harness's turn from a sender every /acp session action would refuse
+ * (`commands-acp/gate.ts`), or null when the stop may go on. Nothing is cleared or aborted when it refuses.
+ */
+async function refuseHarnessStop(
+  params: Parameters<CommandHandler>[0],
+  abortTarget: AbortTarget,
+): Promise<{ shouldContinue: false; reply: { text: string } } | null> {
+  if (!abortTarget.key) {
+    return null;
+  }
+  const refusal = await acpSessionStopRefusal(params, abortTarget.key);
+  return refusal ? { shouldContinue: false, reply: { text: refusal } } : null;
+}
+
 function buildAbortTargetApplyParams(params: Parameters<CommandHandler>[0], abortTarget: AbortTarget) {
   return {
     abortTarget,
@@ -113,6 +129,10 @@ export const handleStopCommand: CommandHandler = async (params, allowTextCommand
     sessionEntry: params.sessionEntry,
     sessionStore: params.sessionStore,
   });
+  const harnessRefusal = await refuseHarnessStop(params, abortTarget);
+  if (harnessRefusal) {
+    return harnessRefusal;
+  }
   const cleared = clearSessionQueues([abortTarget.key, abortTarget.sessionId]);
   if (cleared.followupCleared > 0 || cleared.laneCleared > 0) {
     logVerbose(
@@ -155,6 +175,10 @@ export const handleAbortTrigger: CommandHandler = async (params, allowTextComman
     sessionEntry: params.sessionEntry,
     sessionStore: params.sessionStore,
   });
+  const harnessRefusal = await refuseHarnessStop(params, abortTarget);
+  if (harnessRefusal) {
+    return harnessRefusal;
+  }
   await applyAbortTarget(buildAbortTargetApplyParams(params, abortTarget));
   return { shouldContinue: false, reply: { text: "⚙️ Agent was aborted." } };
 };
