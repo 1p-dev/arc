@@ -319,7 +319,9 @@ describe("the live arc's Activity tab", () => {
     // The titles are the way in: no button reads Open, and none carries it as a tip.
     const names = [...document.querySelectorAll<HTMLButtonElement>(".act button")].map((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim());
     expect(names.filter((name) => /^open\b/i.test(name))).toEqual([]);
-    expect(document.querySelectorAll(".act [title]")).toHaveLength(0);
+    // No tooltip says Open; a time's own title is the exact moment it stands for (human time).
+    expect(document.querySelectorAll(".act [title]:not(time)")).toHaveLength(0);
+    for (const time of document.querySelectorAll(".act time[title]")) expect(time.getAttribute("title")).toMatch(/^\w{3} \d{1,2} \w{3} \d{4}, \d{2}:\d{2}:\d{2}$/);
     // An entry with no task has no task history; one its task has moved past says where the task is now.
     expect(buttonIn(second, "Task history")).toBeUndefined();
     expect(buttonIn(third, "Task history")).toBeDefined();
