@@ -202,8 +202,7 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       maxLength: 128,
-      description:
-        "start only. A project (id or name) to file the chat under, one your agent is linked to.",
+      description: "start only. A project (id or name) to file the chat under, one your agent is linked to.",
     }),
   ),
   folder: Type.Optional(
