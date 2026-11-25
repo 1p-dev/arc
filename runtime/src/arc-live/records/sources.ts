@@ -7,7 +7,6 @@
  * setting: the record repo is the checkout found there whose origin matches.
  */
 
-import { realpathSync } from "node:fs";
 import type { AgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import type { KnownCredential } from "../../infra/exec-output-redaction.js";
 import type { RepositoryFacts } from "../../memory-providers/repository-facts.js";
@@ -23,6 +22,8 @@ export type RecordsSources = {
   secrets: () => Promise<readonly KnownCredential[]>;
   /** The gateway's protected paths (`infra/agent-protected-path.ts`). */
   protectedPaths: () => AgentProtectedPathPolicy;
+  /** The clock, in milliseconds, for the short-lived caches (`cache.ts`); the system clock when absent. */
+  now?: () => number;
 };
 
 /** The ids of a project's own workspaces: its links, then its default, each once. */
@@ -45,46 +46,12 @@ export function repositoriesOfConnections(
   });
 }
 
-function realOrNull(dir: string): string | null {
-  try {
-    return realpathSync(dir);
-  } catch {
-    return null;
-  }
-}
-
+/**
+ * The stores' own answers. They are heavy to load and a call that reads no
+ * records needs none of them, so they load when first asked, through the
+ * `sources.runtime.ts` boundary (`runtime/AGENTS.md`: no dynamic import of a
+ * module the build also imports statically).
+ */
 export async function defaultRecordsSources(): Promise<RecordsSources> {
-  const [projects, memory, registry, workspaces, mask, protectedPath] = await Promise.all([
-    import("../../projects/store.js"),
-    import("../../projects/memory-connections.js"),
-    import("../../memory-space-registry/registry.js"),
-    import("../../workspaces/manager.js"),
-    import("../../agents/tool-result-mask/secrets.js"),
-    import("../../infra/agent-protected-path.js"),
-  ]);
-  return {
-    projectOf: (sessionKey) => projects.getSessionProjectId(sessionKey),
-    repositoriesOf: (projectId) => {
-      const spaces = new Map(registry.listMemorySpaces().map((space) => [space.id, space]));
-      const ids = memory.resolveMemoryConnections({ projectId }).map((link) => link.memoryId);
-      return repositoriesOfConnections(ids, (id) => spaces.get(id));
-    },
-    workspacesOf: async (projectId) => {
-      const ids = ownWorkspaceIds({
-        linkedIds: projects.listLinksForProject(projectId, "workspace").map((link) => link.entityId),
-        defaultWorkspaceId: projects.getProject(projectId)?.defaultWorkspaceId,
-      });
-      const dirs: string[] = [];
-      for (const id of ids) {
-        const found = await workspaces.workspaceGet(id);
-        const real = found?.localPath ? realOrNull(found.localPath) : null;
-        if (real) {
-          dirs.push(real);
-        }
-      }
-      return dirs;
-    },
-    secrets: () => mask.maskableSecrets(),
-    protectedPaths: () => protectedPath.keptAgentProtectedPathPolicy(),
-  };
+  return (await import("./sources.runtime.js")).recordsSourcesFromStores();
 }

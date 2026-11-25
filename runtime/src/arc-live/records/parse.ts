@@ -3,12 +3,24 @@
  * `decisions/D-*.md` file) read into the item `arc.records.list` answers. Only
  * the record's own header lines are read: the first `# ` line, the bold
  * `**Field:**` lines (and the `- **Field:**` bullets a decision repeats them
- * in) before the first `## ` heading, and the first paragraph of the body.
+ * in) before the first `## ` heading, and a short summary: the first paragraph
+ * of the body, or, when the header runs straight into a `## ` heading (the
+ * task template's `## What`), the first paragraph under that heading.
  *
  * Lenient by design: a record is written by people and agents, so a missing
  * or odd header is a missing field (null or absent), never a failure. Pure:
  * the walk (`walk.ts`) hands it the text.
+ *
+ * The file is a hostile input (an agent in the workspace can write it), so
+ * nothing runs a regex over more than a line cut to `LINE_CHARS`, every text
+ * field is cut, and text the reader sees is stripped of the characters that
+ * hide or reorder it (`shared/text/control-characters.ts`).
  */
+
+import {
+  hasControlOrInvisibleCharacter,
+  withoutControlOrInvisibleCharacters,
+} from "../../shared/text/control-characters.js";
 
 export type RecordKind = "task" | "decision";
 
@@ -25,19 +37,33 @@ export type ParsedRecord = {
   partOf?: string;
   waitsOn?: string;
   blockedBy?: string;
-  replaces?: string;
-  replacedBy?: string;
+  /** Every record the header says this one replaces (at most `LINKED_IDS_MAX`), as a record may replace several. */
+  replaces?: string[];
+  replacedBy?: string[];
 };
 
 /** About how long a summary is: the first paragraph, cut at a word near this. */
 export const RECORD_SUMMARY_CHARS = 200;
-/** A header field's text is cut at this, so one long line cannot fill an answer. */
+/** A title or a header field's text is cut at this, so one long line cannot fill an answer. */
 const FIELD_CHARS = 300;
+/** Each line is cut to this before any pattern runs over it. */
+const LINE_CHARS = 2_000;
+/** The body lines of a summary are gathered until they reach this, a few times what the summary keeps. */
+const PARAGRAPH_CHARS = 1_000;
+/** The most text `plainText` reads, whoever calls it. */
+const PLAIN_TEXT_MAX_CHARS = 4_000;
+/** The most record ids a `Replaces` or `Replaced by` line answers. */
+export const LINKED_IDS_MAX = 10;
 
 const ID_OF_FILE = { task: /^(T-[0-9a-f]{6,})(?:-.*)?\.md$/, decision: /^(D-[0-9a-f]{6,})(?:-.*)?\.md$/ } as const;
-const HEADER = /^(?:[-*]\s+)?\*\*([^*\n]{1,60}?):\*\*\s*(.*)$/;
-const RECORD_ID = /\b([TD]-[0-9a-f]{6,})\b/;
-const ISO_DATE = /\b(\d{4}-\d{2}-\d{2})\b/;
+// The value is `[\s\S]*`, not `.*`: a line separator (U+2028) inside a value must not make the field vanish.
+const HEADER = /^(?:[-*]\s+)?\*\*([^*\n]{1,60}?):\*\*\s*([\s\S]*)$/;
+const RECORD_IDS = /\b([TD]-[0-9a-f]{6,})\b/g;
+const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
+/** A markdown link or image, its text and target bounded, so a line of `[` is read in linear time. */
+const LINK = /!?\[([^\]\n]{0,300})\]\([^)\n]{0,500}\)/g;
+/** Up to four words of a status, split by spaces or single hyphens: `in progress`, `done`; not `done - merged`. */
+const STATUS_PHRASE = /^[A-Za-z]+(?:[ -][A-Za-z]+){0,3}/;
 /** A "Waits on" or "Blocked by" that says there is nothing to wait for. */
 const NOTHING = /^(nothing|none|no one|nobody|n\/a|-)\.?$/i;
 /** Header words a decision uses when it is still a question. */
@@ -45,16 +71,19 @@ const OPEN_DECISION_FIELDS = new Set(["until decided", "answered, not yet resolv
 
 /** The record id a file name carries, or null for a file that is not a record of `kind`. */
 export function recordIdOfFile(kind: RecordKind, name: string): string | null {
-  return ID_OF_FILE[kind].exec(name)?.[1] ?? null;
+  // A name that hides or reorders text (a bidi override, an escape) is no record's, whatever else it says.
+  return hasControlOrInvisibleCharacter(name) ? null : (ID_OF_FILE[kind].exec(name)?.[1] ?? null);
 }
 
-/** Markdown links to their text, emphasis and code marks dropped, white space folded. */
+/** Markdown links to their text, emphasis and code marks dropped, white space folded, hidden characters removed. */
 export function plainText(text: string): string {
-  return text
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+  const folded = text
+    .slice(0, PLAIN_TEXT_MAX_CHARS)
+    .replace(LINK, "$1")
     .replace(/[*_`]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/\s+/g, " ");
+  // After the white space is folded, so a tab or a line break is a space and not removed.
+  return withoutControlOrInvisibleCharacters(folded).trim();
 }
 
 function cut(text: string, max: number): string {
@@ -68,23 +97,30 @@ function cut(text: string, max: number): string {
 
 type Header = { fields: Map<string, string>; rawFields: Map<string, string>; title: string; summary: string };
 
-/** The title, the first value of each header field (lower-cased name), and the first body paragraph. */
+/** The title, the first value of each header field (lower-cased name), and the summary paragraph. */
 function readHeader(text: string): Header {
   const fields = new Map<string, string>();
   const rawFields = new Map<string, string>();
   let title = "";
-  let summary = "";
-  let paragraph: string[] = [];
+  let underHeading = false;
+  const paragraph: string[] = [];
+  let paragraphChars = 0;
   for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
+    const line = raw.trim().slice(0, LINE_CHARS);
     if (!title && line.startsWith("# ")) {
-      title = plainText(line.slice(2));
+      title = cut(plainText(line.slice(2)), FIELD_CHARS);
       continue;
     }
     if (line.startsWith("## ")) {
-      break;
+      // The header fields end here. A paragraph already begun ends here too; with none, the first paragraph
+      // under this heading is the summary, and the next heading ends the read.
+      if (paragraph.length > 0 || underHeading) {
+        break;
+      }
+      underHeading = true;
+      continue;
     }
-    const header = HEADER.exec(line);
+    const header = underHeading ? null : HEADER.exec(line);
     if (header && paragraph.length === 0) {
       const name = header[1].trim().toLowerCase();
       if (!fields.has(name)) {
@@ -103,19 +139,25 @@ function readHeader(text: string): Header {
       continue;
     }
     paragraph.push(line);
+    paragraphChars += line.length;
+    if (paragraphChars >= PARAGRAPH_CHARS) {
+      break;
+    }
   }
-  summary = cut(plainText(paragraph.join(" ")), RECORD_SUMMARY_CHARS);
-  return { fields, rawFields, title, summary };
+  return { fields, rawFields, title, summary: cut(plainText(paragraph.join(" ")), RECORD_SUMMARY_CHARS) };
 }
 
-/** The first word of a task's status line (`active (queued behind T-...)` is `active`), lower case. */
-function taskStatus(value: string | undefined): string | null {
-  const word = value?.match(/^[A-Za-z][A-Za-z-]*/)?.[0];
-  return word ? word.toLowerCase() : null;
+/**
+ * A status line's phrase up to a separator, lower case: `active (queued behind T-...)` is `active`, and
+ * `In progress, day 2` is `in progress`.
+ */
+function statusOf(value: string | undefined): string | null {
+  const phrase = value?.match(STATUS_PHRASE)?.[0];
+  return phrase ? phrase.toLowerCase() : null;
 }
 
 function decisionStatus(header: Header): string {
-  const stated = taskStatus(header.fields.get("status"));
+  const stated = statusOf(header.fields.get("status"));
   if (stated) {
     return stated;
   }
@@ -127,9 +169,10 @@ function decisionStatus(header: Header): string {
   return "decided";
 }
 
-/** The record id a link field names (`[T-6a4f...](...)`), from its raw text so a link target counts too. */
-function linkedId(header: Header, name: string): string | undefined {
-  return header.rawFields.get(name)?.match(RECORD_ID)?.[1];
+/** The record ids a link field names (`[T-6a4f...](...)`), from its raw text so a link target counts too; each once. */
+function linkedIds(header: Header, name: string): string[] {
+  const ids = [...(header.rawFields.get(name)?.matchAll(RECORD_IDS) ?? [])].map((match) => match[1]);
+  return [...new Set(ids)].slice(0, LINKED_IDS_MAX);
 }
 
 /** A field's text, left out when it is empty or says there is nothing. */
@@ -138,8 +181,18 @@ function presentText(header: Header, name: string): string | undefined {
   return value && !NOTHING.test(value) ? value : undefined;
 }
 
+/** The first `YYYY-MM-DD` in a header value when it is a day on the calendar, else null (`9999-99-99` is none). */
 function dateOf(value: string | undefined): string | null {
-  return value?.match(ISO_DATE)?.[1] ?? null;
+  const match = value ? ISO_DATE.exec(value) : null;
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const real = date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  return real ? match[0] : null;
 }
 
 /**
@@ -164,16 +217,16 @@ export function parseRecord(params: {
     id,
     kind,
     title: header.title || id,
-    status: kind === "task" ? taskStatus(fields.get("status")) : decisionStatus(header),
+    status: kind === "task" ? statusOf(fields.get("status")) : decisionStatus(header),
     owner: (kind === "task" ? fields.get("owner") : fields.get("decided by")) || null,
     division,
     date: dateOf(kind === "task" ? (fields.get("raised") ?? fields.get("date")) : fields.get("date")),
     summary: header.summary,
     file,
   };
-  const partOf = linkedId(header, "part of");
-  const replaces = linkedId(header, "replaces");
-  const replacedBy = linkedId(header, "replaced by");
+  const partOf = linkedIds(header, "part of")[0];
+  const replaces = linkedIds(header, "replaces");
+  const replacedBy = linkedIds(header, "replaced by");
   const waitsOn = presentText(header, "waits on");
   const blockedBy = presentText(header, "blocked by");
   return {
@@ -181,7 +234,7 @@ export function parseRecord(params: {
     ...(partOf ? { partOf } : {}),
     ...(waitsOn ? { waitsOn } : {}),
     ...(blockedBy ? { blockedBy } : {}),
-    ...(replaces ? { replaces } : {}),
-    ...(replacedBy ? { replacedBy } : {}),
+    ...(replaces.length > 0 ? { replaces } : {}),
+    ...(replacedBy.length > 0 ? { replacedBy } : {}),
   };
 }

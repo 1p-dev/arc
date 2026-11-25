@@ -11,7 +11,7 @@ import { invalidRequest, readRequestParams, readSessionKeyParam } from "../../ga
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { ArcLiveDeps } from "../deps.js";
-import { callerMayRead, RECORDS_APP_OTHER_PROJECT, RECORDS_CALLER_REFUSED, recordsCallerOf } from "./caller.js";
+import { chatAccess, RECORDS_APP_OTHER_PROJECT, RECORDS_CALLER_REFUSED, recordsCallerOf } from "./caller.js";
 import { listRecords } from "./list.js";
 
 export const ARC_RECORDS_LIST_METHOD = "arc.records.list";
@@ -33,6 +33,12 @@ function optionalText(value: unknown, name: string): { ok: true; value?: string 
   return typeof value === "string" && value.trim() && value.length <= 200
     ? { ok: true, value: value.trim() }
     : { ok: false, message: `${ARC_RECORDS_LIST_METHOD} ${name} must be a non-empty string.` };
+}
+
+/** A system error's code (`ENOENT`), or `none`; never its message. */
+function errorCodeOf(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code) ? code : "none";
 }
 
 export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
@@ -72,12 +78,14 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
     }
     try {
       const live = deps();
-      if (live.readTree(sessionKey.value, 1).rows.length === 0) {
-        return respond(true, { ok: false, code: "unknown_session", message: "No chat with that key is known here." });
-      }
+      const known = live.readTree(sessionKey.value, 1).rows.length > 0;
       const sources = await live.records();
-      if (!callerMayRead(caller, sources.projectOf(sessionKey.value))) {
+      const access = chatAccess(caller, { known, projectId: sources.projectOf(sessionKey.value) });
+      if (access === "refused") {
         return respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, RECORDS_APP_OTHER_PROJECT));
+      }
+      if (access === "unknown") {
+        return respond(true, { ok: false, code: "unknown_session", message: "No chat with that key is known here." });
       }
       const answer = await listRecords(
         {
@@ -91,11 +99,11 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
       );
       respond(true, answer);
     } catch (error) {
-      // The error can name a path on the host: the log keeps its code only, and the caller is told the read failed.
-      const code = (error as NodeJS.ErrnoException | undefined)?.code ?? (error as Error | undefined)?.message;
+      // The error's message can name a path on the host or quote a file: the log keeps its class and code only.
       log.warn("arc.records.list could not read the record repository", {
         evt: "arc-records-read-failed",
-        code: typeof code === "string" ? code.slice(0, 60) : "unknown",
+        errorClass: error instanceof Error ? error.constructor.name.slice(0, 60) : typeof error,
+        code: errorCodeOf(error),
       });
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, "The record repository could not be read."));
     }

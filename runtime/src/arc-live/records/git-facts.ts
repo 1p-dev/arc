@@ -5,8 +5,12 @@
  * parsers over text the walk (`walk.ts`) reads.
  *
  * An origin URL can carry a token (`https://x-access-token:...@github.com/...`),
- * so the URL never leaves `remoteOwnerRepo`: only the owner and repository
+ * so the URL never leaves `githubOwnerRepo`: only the owner and repository
  * name parsed from its path do, and nothing here logs.
+ *
+ * Every file parsed here is one an agent can write, so each parser works on
+ * bounded text (the walk caps the files, `REMOTE_URL_MAX_CHARS` the URL) and
+ * uses no regex that backtracks over a long run of one character.
  */
 
 export type OwnerRepo = { owner: string; repo: string };
@@ -17,28 +21,51 @@ const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 /** `refs/heads/` and a branch name of up to six folders. */
 export const MAX_REF_SEGMENTS = 8;
 
-/** The path part of a remote URL: `git@host:owner/repo.git`, `ssh://...`, `https://user:token@host/...`. */
-function remotePath(url: string): string | null {
-  const scp = /^[^\s/@:]+@[^\s/:]+:(?!\/)(.+)$/.exec(url);
+/**
+ * A remote URL longer than this names no repository this reads (a GitHub URL is under 150 characters), so it is not
+ * parsed: a config an agent can write must not hand the parsers a long string.
+ */
+export const REMOTE_URL_MAX_CHARS = 2_048;
+/** The hosts a GitHub repository is reached at, as `url` in an item says: the only remotes that match. */
+const GITHUB_HOSTS = new Set(["github.com", "www.github.com", "ssh.github.com"]);
+
+type Remote = { host: string; path: string };
+
+/** The host and path of a remote URL: `git@host:owner/repo.git`, `ssh://...`, `https://user:token@host/...`. */
+function parseRemote(url: string): Remote | null {
+  if (url.length > REMOTE_URL_MAX_CHARS) {
+    return null;
+  }
+  const trimmed = url.trim();
+  const scp = /^[^\s/@:]+@([^\s/:]+):(?!\/)(.+)$/.exec(trimmed);
   if (scp) {
-    return scp[1];
+    return { host: scp[1].toLowerCase(), path: scp[2] };
   }
   try {
-    const parsed = new URL(url);
-    return parsed.protocol === "file:" ? null : decodeURIComponent(parsed.pathname);
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "file:"
+      ? null
+      : { host: parsed.hostname.toLowerCase(), path: decodeURIComponent(parsed.pathname) };
   } catch {
     return null;
   }
 }
 
-/** The owner and repository a remote URL names, or null when it names none this reads. */
-export function remoteOwnerRepo(url: string): OwnerRepo | null {
-  const path = remotePath(url.trim());
-  if (!path) {
-    return null;
+/** The text without the slashes at either end, by a scan: a regex over a hostile run of slashes is quadratic. */
+function trimSlashes(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text.charCodeAt(start) === 47) {
+    start += 1;
   }
-  const segments = path
-    .replace(/^\/+|\/+$/g, "")
+  while (end > start && text.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return text.slice(start, end);
+}
+
+function ownerRepoOfPath(path: string): OwnerRepo | null {
+  const segments = trimSlashes(path)
     .replace(/\.git$/i, "")
     .split("/");
   const repo = segments.pop() ?? "";
@@ -47,6 +74,21 @@ export function remoteOwnerRepo(url: string): OwnerRepo | null {
     return null;
   }
   return { owner, repo };
+}
+
+/** The owner and repository a remote URL names on any host, or null when it names none this reads. */
+export function remoteOwnerRepo(url: string): OwnerRepo | null {
+  const remote = parseRemote(url);
+  return remote ? ownerRepoOfPath(remote.path) : null;
+}
+
+/**
+ * The owner and repository a remote URL names when it is a GitHub remote, else null. An item's `url` is a GitHub
+ * page, so a checkout whose origin is `gitlab.com/example-org/private-repo` is another repository with the same name.
+ */
+export function githubOwnerRepo(url: string): OwnerRepo | null {
+  const remote = parseRemote(url);
+  return remote && GITHUB_HOSTS.has(remote.host) ? ownerRepoOfPath(remote.path) : null;
 }
 
 /** Whether a checkout's origin names the same repository as a memory space's facts (GitHub names fold case). */
@@ -82,9 +124,9 @@ export function readHead(text: string): HeadOf {
   const ref = /^ref:\s*(refs\/heads\/[^\s]+)$/.exec(line)?.[1];
   const parts = ref?.split("/") ?? [];
   // Each segment is a folder the walk holds open on its way to the ref, so a ref is at most a few deep.
-  return ref && parts.length <= MAX_REF_SEGMENTS && !parts.some((part) => part === "" || part === "." || part === "..")
-    ? { ref }
-    : null;
+  // A NUL in a name would make Node throw when the walk opens it, which would fail the whole call.
+  const plain = !parts.some((part) => part === "" || part === "." || part === "..") && !ref?.includes("\0");
+  return ref && parts.length <= MAX_REF_SEGMENTS && plain ? { ref } : null;
 }
 
 /** The sha a ref has in a `packed-refs` text, or null. */

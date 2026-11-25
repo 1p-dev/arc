@@ -13,21 +13,16 @@
  *
  * Read are only `.git/config`, `.git/HEAD`, the ref HEAD names (loose or in
  * `packed-refs`), and `<division>/tasks/T-*.md` and `<division>/decisions/D-*.md`,
- * each at most `RECORD_FILE_MAX_BYTES`.
+ * each at most its cap (`git-files.ts`, `RECORD_FILE_MAX_BYTES`). The search
+ * for the checkout has a budget of folders and bytes (`SearchBudget`), since
+ * every folder of a workspace can hold a file an agent wrote.
  */
 
-import type { Stats } from "node:fs";
 import type { TreeFolder } from "../../workspaces/pinned-tree-folders.js";
-import { look, TREE_CHANGED } from "../../workspaces/pinned-tree-folders.js";
-import {
-  type OwnerRepo,
-  originUrlOfConfig,
-  readHead,
-  remoteOwnerRepo,
-  sameRepository,
-  shaInPackedRefs,
-  shaOfRefFile,
-} from "./git-facts.js";
+import { type Candidate, chooseCheckout } from "./checkout-choice.js";
+import { nameText, openSubfolderOrSkip, readPlain, withSubfolder } from "./folders.js";
+import { type OwnerRepo, sameRepository } from "./git-facts.js";
+import { type ByteBudget, type HeadFacts, NO_HEAD, readHeadFacts, readOrigin } from "./git-files.js";
 import { type RecordKind, recordIdOfFile } from "./parse.js";
 
 /** A record file larger than this is left out, so one file cannot fill the gateway's memory. */
@@ -40,183 +35,170 @@ export const RECORD_BYTES_MAX = 64 * 1024 * 1024;
 export const CHECKOUT_SEARCH_DEPTH = 4;
 /** How many folders the search looks into before it gives up. */
 export const CHECKOUT_SEARCH_FOLDERS = 2_000;
-const GIT_FILE_MAX_BYTES = 1024 * 1024;
+/** How many bytes of git files the search reads before it gives up. */
+export const CHECKOUT_SEARCH_BYTES = 4 * 1024 * 1024;
+/** How many matching checkouts the search holds open to choose between. */
+export const CHECKOUT_CANDIDATES_MAX = 8;
 
+/** A record folder's name is plain: no space, control or bidi character, and nothing an object holds already. */
+const DIVISION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const RECORD_FOLDERS: ReadonlyArray<{ folder: string; kind: RecordKind }> = [
   { folder: "tasks", kind: "task" },
   { folder: "decisions", kind: "decision" },
 ];
 const SKIPPED_FOLDERS = new Set(["node_modules"]);
 
-const enc = (name: string) => Buffer.from(name);
+/** What a search may still spend. `exhausted` is set when it stopped with folders left unlooked at. */
+export type SearchBudget = ByteBudget & { folders: number; exhausted: boolean };
 
-/** A listed name as text, or null when it is not valid UTF-8 (such a name is no record's). */
-function nameText(name: Buffer): string | null {
-  const text = name.toString("utf8");
-  return Buffer.from(text).equals(name) ? text : null;
+export function freshSearchBudget(): SearchBudget {
+  return { folders: CHECKOUT_SEARCH_FOLDERS, bytes: CHECKOUT_SEARCH_BYTES, exhausted: false };
 }
 
-/** A regular file of one name only, not a link, at most `max` bytes: its bytes, or null. */
-export async function readPlainFile(folder: TreeFolder, name: string, max: number): Promise<Buffer | null> {
-  const seen = await look(folder, enc(name));
-  if (!seen || !seen.isFile() || seen.nlink > 1 || seen.size > max) {
-    return null;
-  }
-  const { handle, stats } = await folder.openFile(enc(name), seen);
-  try {
-    if (stats.nlink > 1 || stats.size > max) {
-      return null;
-    }
-    const buffer = Buffer.alloc(stats.size);
-    const { bytesRead } = await handle.read(buffer, 0, stats.size, 0);
-    return buffer.subarray(0, bytesRead);
-  } finally {
-    await handle.close();
-  }
-}
+export type CheckoutFacts = HeadFacts & { origin: OwnerRepo };
 
-/** The folder `name` in `folder`, held, or null when it is not a folder (a link to one included). */
-async function openSubfolder(folder: TreeFolder, name: string, seen?: Stats | null): Promise<TreeFolder | null> {
-  const stat = seen === undefined ? await look(folder, enc(name)) : seen;
-  return stat?.isDirectory() ? await folder.open(enc(name), stat) : null;
-}
-
-/** Errors that mean "this folder cannot be read as it is", where the walk skips the folder rather than failing. */
-const SKIPPABLE = new Set(["EACCES", "EPERM", "ENOTDIR", "ELOOP"]);
-
-function skippable(error: unknown): boolean {
-  const code = (error as NodeJS.ErrnoException | undefined)?.code;
-  return (error as Error | undefined)?.message === TREE_CHANGED || (code !== undefined && SKIPPABLE.has(code));
-}
-
-/** `openSubfolder`, with a folder that cannot be opened (no permission, or changed under the walk) as none. */
-async function openSubfolderOrSkip(folder: TreeFolder, name: string): Promise<TreeFolder | null> {
-  try {
-    return await openSubfolder(folder, name);
-  } catch (error) {
-    if (skippable(error)) {
-      return null;
-    }
-    throw error;
-  }
-}
-
-async function withSubfolder<T>(
+/**
+ * The origin and HEAD of the checkout `folder`, when it holds a `.git` folder (not a link, not a gitdir file) whose
+ * config names a GitHub origin. HEAD and its ref are read only when `wants` accepts the origin, since a workspace can
+ * hold many other checkouts and each has a `packed-refs` as long as its tags.
+ */
+export async function readCheckoutFacts(
   folder: TreeFolder,
-  name: string,
-  use: (sub: TreeFolder) => Promise<T>,
-): Promise<T | null> {
-  const sub = await openSubfolderOrSkip(folder, name);
-  if (!sub) {
-    return null;
-  }
-  try {
-    return await use(sub);
-  } finally {
-    await sub.close();
-  }
-}
-
-async function readText(folder: TreeFolder, name: string, max = GIT_FILE_MAX_BYTES): Promise<string | null> {
-  return (await readPlainFile(folder, name, max))?.toString("utf8") ?? null;
-}
-
-/** The sha `ref` (`refs/heads/...`) has in the `.git` folder `git`: its loose file, else `packed-refs`. */
-async function shaOfRef(git: TreeFolder, ref: string): Promise<string | null> {
-  const parts = ref.split("/");
-  const readLoose = async (folder: TreeFolder, rest: string[]): Promise<string | null> => {
-    if (rest.length === 1) {
-      const text = await readText(folder, rest[0]);
-      return text === null ? null : shaOfRefFile(text);
-    }
-    return await withSubfolder(folder, rest[0], (sub) => readLoose(sub, rest.slice(1)));
-  };
-  const loose = await readLoose(git, parts);
-  if (loose) {
-    return loose;
-  }
-  const packed = await readText(git, "packed-refs");
-  return packed === null ? null : shaInPackedRefs(packed, ref);
-}
-
-export type CheckoutFacts = { origin: OwnerRepo; head: string | null };
-
-/** The origin and HEAD of the checkout `folder`, when it holds a `.git` folder (not a link, not a gitdir file). */
-export async function readCheckoutFacts(folder: TreeFolder): Promise<CheckoutFacts | null> {
+  budget?: ByteBudget,
+  wants: (origin: OwnerRepo) => boolean = () => true,
+): Promise<CheckoutFacts | null> {
   return await withSubfolder(folder, ".git", async (git) => {
-    const config = await readText(git, "config");
-    const url = config === null ? null : originUrlOfConfig(config);
-    const origin = url === null ? null : remoteOwnerRepo(url);
+    const origin = await readOrigin(git, budget);
     if (!origin) {
       return null;
     }
-    const headText = await readText(git, "HEAD");
-    const head = headText === null ? null : readHead(headText);
-    const sha = !head ? null : "sha" in head ? head.sha : await shaOfRef(git, head.ref);
-    return { origin, head: sha };
+    return { origin, ...(wants(origin) ? await readHeadFacts(git, budget) : NO_HEAD) };
   });
 }
 
-export type FoundCheckout<R extends OwnerRepo> = {
+/** What the memory space says of the repository: its owner and name, and the branch Fold indexes. */
+export type WantedRepo = OwnerRepo & { branch?: string | null };
+
+export type FoundCheckout<R extends WantedRepo> = Candidate & {
   folder: TreeFolder;
   /** The checkout's path, built from `rootPath` and the names the walk opened (none of them a link). */
   path: string;
+  /** The folder names from the root to the checkout, to open it directly next time. */
+  segments: readonly string[];
   facts: CheckoutFacts;
   wanted: R;
 };
 
+export type FindOptions = {
+  budget?: SearchBudget;
+  /** Where the checkout was found lately (`FoundCheckout.segments`): tried before any search. */
+  hint?: readonly string[];
+};
+
+/** The folder at `segments` under `root`, held (`root` itself for none), or null when a step cannot be opened. */
+async function openAlong(root: TreeFolder, segments: readonly string[]): Promise<TreeFolder | null> {
+  let folder = root;
+  for (const name of segments) {
+    const sub = await openSubfolderOrSkip(folder, name);
+    if (folder !== root) {
+      await folder.close();
+    }
+    if (!sub) {
+      return null;
+    }
+    folder = sub;
+  }
+  return folder;
+}
+
 /**
- * Looks under `root` (a workspace, held) for a checkout whose origin is one of
- * `wanted`, depth first and in name order, never through a link. The folder
- * found is held and the caller closes it; null when there is none.
+ * Looks under `root` (a workspace, held) for checkouts whose GitHub origin is one of `wanted`, depth first and in
+ * name order, never through a link, within the budget, and answers the one `chooseCheckout` prefers: on the memory
+ * space's branch, else touched most lately. A `hint` is tried first and, when it still is a checkout of one of
+ * `wanted`, answered without a search. The folder found is held and the caller closes it (unless it is `root`);
+ * null when there is none, and then `budget.exhausted` says whether the search ran out before it had looked everywhere.
  */
-export async function findCheckout<R extends OwnerRepo>(
+export async function findCheckout<R extends WantedRepo>(
   root: TreeFolder,
   wanted: readonly R[],
   rootPath: string,
+  options: FindOptions = {},
 ): Promise<FoundCheckout<R> | null> {
   if (wanted.length === 0) {
     return null;
   }
-  let budget = CHECKOUT_SEARCH_FOLDERS;
-  const search = async (folder: TreeFolder, at: string, depth: number): Promise<FoundCheckout<R> | null> => {
-    budget -= 1;
-    const facts = await readCheckoutFacts(folder);
-    const match = facts ? wanted.find((repo) => sameRepository(repo, facts.origin)) : undefined;
-    if (facts && match) {
-      return { folder, path: at, facts, wanted: match };
+  const budget = options.budget ?? freshSearchBudget();
+  const matchOf = (origin: OwnerRepo) => wanted.find((repo) => sameRepository(repo, origin));
+  const wants = (origin: OwnerRepo) => matchOf(origin) !== undefined;
+  const pathOf = (segments: readonly string[]) => [rootPath, ...segments].join("/");
+  const found: Array<FoundCheckout<R>> = [];
+
+  const consider = async (folder: TreeFolder, segments: readonly string[]): Promise<boolean> => {
+    const facts = await readCheckoutFacts(folder, budget, wants);
+    const match = facts ? matchOf(facts.origin) : undefined;
+    if (!facts || !match || found.length >= CHECKOUT_CANDIDATES_MAX) {
+      return false;
     }
-    if (depth >= CHECKOUT_SEARCH_DEPTH) {
-      return null;
+    found.push({ folder, path: pathOf(segments), segments, facts, wanted: match });
+    return true;
+  };
+
+  if (options.hint) {
+    const folder = await openAlong(root, options.hint);
+    let kept = false;
+    try {
+      kept = folder !== null && (await consider(folder, options.hint));
+    } finally {
+      if (folder && folder !== root && !kept) {
+        await folder.close();
+      }
+    }
+    if (kept) {
+      return found[0] ?? null;
+    }
+  }
+
+  const search = async (folder: TreeFolder, segments: readonly string[]): Promise<boolean> => {
+    budget.folders -= 1;
+    if (await consider(folder, segments)) {
+      return true;
+    }
+    if (segments.length >= CHECKOUT_SEARCH_DEPTH) {
+      return false;
     }
     const names = (await folder.list())
       .map(nameText)
       .filter((name): name is string => name !== null && !name.startsWith(".") && !SKIPPED_FOLDERS.has(name))
       .toSorted();
     for (const name of names) {
-      if (budget <= 0) {
-        return null;
+      if (budget.folders <= 0 || budget.bytes <= 0) {
+        budget.exhausted = true;
+        return false;
       }
       const sub = await openSubfolderOrSkip(folder, name);
       if (!sub) {
         continue;
       }
-      let found: FoundCheckout<R> | null = null;
+      let kept = false;
       try {
-        found = await search(sub, `${at}/${name}`, depth + 1);
+        kept = await search(sub, [...segments, name]);
       } finally {
-        // The folder found stays held for the caller; every folder on the way to it is closed.
-        if (found?.folder !== sub) {
+        // A folder kept as a candidate stays held for the caller; every other folder on the way is closed.
+        if (!kept) {
           await sub.close();
         }
       }
-      if (found) {
-        return found;
-      }
     }
-    return null;
+    return false;
   };
-  return await search(root, rootPath, 0);
+  await search(root, []);
+  const best = chooseCheckout(found);
+  for (const candidate of found) {
+    if (candidate !== best && candidate.folder !== root) {
+      await candidate.folder.close();
+    }
+  }
+  return best;
 }
 
 export type RecordFile = { kind: RecordKind; division: string; name: string; file: string; text: string };
@@ -224,8 +206,11 @@ export type RecordFile = { kind: RecordKind; division: string; name: string; fil
 /**
  * Hands each record file of the checkout `repo` to `onFile` as it is read
  * (`<division>/tasks/T-*.md` and `<division>/decisions/D-*.md`), so only what
- * the caller keeps of a file stays in memory. Stops at `RECORD_FILES_MAX`
- * files or `RECORD_BYTES_MAX` bytes and answers `truncated`.
+ * the caller keeps of a file stays in memory. Answers `truncated` when the
+ * list may be missing a record: it stopped at `RECORD_FILES_MAX` files or
+ * `RECORD_BYTES_MAX` bytes, or left out a file that was over the cap, had a
+ * second name or was swapped under the read. A division folder whose name is
+ * not plain (`DIVISION_NAME`) is not a division.
  */
 export async function readRecordFiles(
   repo: TreeFolder,
@@ -234,14 +219,12 @@ export async function readRecordFiles(
   let files = 0;
   let bytes = 0;
   let truncated = false;
+  let full = false;
   const divisions = (await repo.list())
     .map(nameText)
-    .filter((name): name is string => name !== null && !name.startsWith("."))
+    .filter((name): name is string => name !== null && DIVISION_NAME.test(name) && !(name in Object.prototype))
     .toSorted();
   for (const division of divisions) {
-    if (truncated) {
-      break;
-    }
     await withSubfolder(repo, division, async (folder) => {
       for (const { folder: kindFolder, kind } of RECORD_FOLDERS) {
         await withSubfolder(folder, kindFolder, async (records) => {
@@ -252,30 +235,28 @@ export async function readRecordFiles(
           for (const name of names) {
             if (files >= RECORD_FILES_MAX || bytes >= RECORD_BYTES_MAX) {
               truncated = true;
+              full = true;
               return;
             }
-            const text = await readSkippingSwaps(records, name);
-            if (text !== null) {
+            const read = await readPlain(records, name, RECORD_FILE_MAX_BYTES);
+            if (read.kind === "left-out") {
+              truncated = true;
+            } else if (read.kind === "text") {
               files += 1;
-              bytes += text.length;
-              onFile({ kind, division, name, file: `${division}/${kindFolder}/${name}`, text });
+              bytes += read.bytes.length;
+              const file = `${division}/${kindFolder}/${name}`;
+              onFile({ kind, division, name, file, text: read.bytes.toString("utf8") });
             }
           }
         });
+        if (full) {
+          return;
+        }
       }
     });
+    if (full) {
+      break;
+    }
   }
   return { files, truncated };
-}
-
-/** A record file's text, or null when it is not a plain file or was swapped for something else while it was read. */
-async function readSkippingSwaps(folder: TreeFolder, name: string): Promise<string | null> {
-  try {
-    return (await readPlainFile(folder, name, RECORD_FILE_MAX_BYTES))?.toString("utf8") ?? null;
-  } catch (error) {
-    if ((error as Error | undefined)?.message === TREE_CHANGED) {
-      return null;
-    }
-    throw error;
-  }
 }
