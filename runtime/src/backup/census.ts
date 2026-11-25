@@ -46,6 +46,7 @@ import { BUILTIN_PROFILES } from "../agents/registry/builtin-profiles.js";
 import { CONTACT_AVATAR_KEY_PREFIX } from "../flowdown/runtime/contact-avatar-key.js";
 import { MAIN_CONTACT_LIST_ID } from "../flowdown/runtime/types.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
+import { ALL_AGENTS_FILENAME, HARNESS_AGENTS_FILENAME } from "../instructions/locations.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../knowledge/memory-system-primary.js";
 import { ACCOUNT_MEMORY_SPACE_KINDS_SQL } from "../memory-space-registry/kinds.js";
 import { JOURNAL_DB_FILENAME } from "../player-one-db/journal-store-path.js";
@@ -260,6 +261,21 @@ export const CENSUS: readonly CensusEntry[] = [
     "state",
     "system-events-prefix-cutover.json",
     "When the runtime stopped putting queued system events at the head of the sender's message: carried with the chats, so the restored instance reads back only the rows its source wrote before then.",
+  ),
+  // The site's instruction files (`instructions/store.ts`, beside the state root): the operator's own words to every
+  // agent and to every harness agent. A fresh tenant writes the harness practices once
+  // (`migrations/2026-11-21-harness-agents-practices.ts`), and the boot matrix's census.fresh-tree check failed on it on
+  // 25 Nov 2026; the site file is written only when the operator edits it. Both are carried, so a restored instance
+  // keeps what its operator wrote, and an emptied practices file stays empty.
+  carry(
+    "state",
+    ALL_AGENTS_FILENAME,
+    "The site-wide instructions every agent is handed, as the operator wrote them: carried, so the restored instance hands the same.",
+  ),
+  carry(
+    "state",
+    HARNESS_AGENTS_FILENAME,
+    "The practices every harness agent is handed, as the operator left them (edited or emptied): carried, so the restored instance hands the same.",
   ),
   carry(
     "state",
