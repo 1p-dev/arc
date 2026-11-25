@@ -110,7 +110,10 @@ describe("who started a call, at voice.session.start", () => {
   });
 
   it("ignores a startedByOrigin in the params the other way too: the operator's device stays the operator", async () => {
-    const { result, started } = await startFrom({ connect: { scopes: ["operator.admin"] } }, { startedByOrigin: "api" });
+    const { result, started } = await startFrom(
+      { connect: { scopes: ["operator.admin"] } },
+      { startedByOrigin: "api" },
+    );
 
     expect(result.error).toBeUndefined();
     expect(started?.startedByOrigin).toBe("operator");
