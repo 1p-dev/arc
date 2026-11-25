@@ -1,8 +1,9 @@
 /**
  * Shots and measurements of the "nothing shifts" gallery (gallery-no-shift.tsx), light and dark, for the operator's UI
  * principles of 25 Nov 2026: how far the underline tabs move when another is selected, the expander's height frame by
- * frame as it opens (a jump at its end is the snap), and how much room the card tab's scroll bar takes. Starts its own
- * vite (no HTTPS) with the chat's card mount stood in for, so it runs the same on a branch and on main:
+ * frame as it opens (a jump at its end is the snap), and how much room the card tab's and a file tab's scroll bars
+ * take. Starts its own vite (no HTTPS) with the chat's card mount stood in for, so it runs the same on a branch and on
+ * main:
  *
  *   cd ui && npx playwright install chromium && node dev-cards/gallery-no-shift.shoot.mjs .local/no-shift
  *
@@ -107,6 +108,15 @@ for (const theme of THEMES) {
   await page.mouse.wheel(0, 160);
   await sleep(200);
   await page.screenshot({ path: `${OUT}/card-tab-${theme}.png`, clip: await clip(page, '[data-section="card-tab"]') });
+
+  // File tab: the same, for the viewer's own scroller (the one marked as the reading place's).
+  if (await page.locator("[data-file-box] [data-anchor-scroller]").count()) {
+    measure.fileTab = await page.$eval("[data-file-box] [data-anchor-scroller]", (el) => ({ offsetWidth: el.offsetWidth, clientWidth: el.clientWidth, barRoom: el.offsetWidth - el.clientWidth, scrolls: el.scrollHeight > el.clientHeight }));
+    await page.hover("[data-file-box] [data-anchor-scroller]");
+    await page.mouse.wheel(0, 160);
+    await sleep(200);
+    await page.screenshot({ path: `${OUT}/file-tab-${theme}.png`, clip: await clip(page, '[data-section="file-tab"]') });
+  }
 
   console.log(`MEASURE ${JSON.stringify(measure)}`);
   await page.close();

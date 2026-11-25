@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useState } from "react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { Link } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Loader2, Play, RefreshCw, ShieldCheck, X, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -105,7 +106,7 @@ export default function ProviderApprovalPane({ providerId, onClose }: ProviderAp
         </Button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
+      <QuietScroller axis="both" frameClassName="flex-1" className="overflow-auto px-4 py-4">
         {loading && !approval ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -196,7 +197,7 @@ export default function ProviderApprovalPane({ providerId, onClose }: ProviderAp
             </section>
           </div>
         ) : null}
-      </div>
+      </QuietScroller>
 
       <div className="flex items-center gap-2 border-t px-4 py-3">
         <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading || busy}>
