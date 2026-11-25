@@ -100,11 +100,11 @@ const LOCAL_ADDRESS_ARGS = ["sessionKey", "label", "threadId"] as const;
 /**
  * What only a session on THIS instance can be handed (arc): files and texts
  * pinned to it, skills it keeps and tools loaded for it, read and loaded here,
- * and the compaction settings written on its row. Sent to another instance
+ * the compaction settings written on its row, and the project it is filed under (A-1125-54). Sent to another instance
  * they would be dropped in silence, and the starter would believe its directive
  * went with the message.
  */
-const LOCAL_HAND_OVER_ARGS = ["pinnedFiles", "pinnedText", "skills", "tools", "compaction"] as const;
+const LOCAL_HAND_OVER_ARGS = ["pinnedFiles", "pinnedText", "skills", "tools", "compaction", "project"] as const;
 
 /**
  * Why an action that needs a thread cannot have one here.

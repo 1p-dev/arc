@@ -289,7 +289,7 @@ describe("a teammate message to an agent on another instance", () => {
   // Arc: pinned files and texts, kept skills and loaded tools are read and
   // loaded on this instance, and compaction settings are written on a row
   // here. Handed to an agent on another one they would be dropped in silence.
-  for (const handOver of ["pinnedFiles", "pinnedText", "skills", "tools", "compaction"]) {
+  for (const handOver of ["pinnedFiles", "pinnedText", "skills", "tools", "compaction", "project"]) {
     it(`refuses a remote start that hands over ${handOver}, and nothing leaves`, async () => {
       const answer = await answerRemoteTeammateAction({
         action: "start",
@@ -307,6 +307,19 @@ describe("a teammate message to an agent on another instance", () => {
       expect(sends, "a hand-over crossed to the other instance and was dropped").toEqual([]);
     });
   }
+
+  // A-1125-54: `project` files a chat on THIS instance; to an agent on another it would be dropped in silence too.
+  it("refuses a remote send that names a project, and nothing leaves", async () => {
+    const answer = await answerRemoteTeammateAction({
+      action: "send",
+      args: { agentId: IMPORTED, project: "Harness Testing", message: "hello" },
+      context: context(),
+      deps: deps(),
+    });
+
+    expect(answer.kind, JSON.stringify(answer)).toBe("refused");
+    expect(sends).toEqual([]);
+  });
 
   it("gives the connection's own reason when the grant is revoked, not a thread sentence", async () => {
     await revokeA2aGrant(grantId);

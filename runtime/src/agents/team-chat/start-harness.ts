@@ -31,6 +31,7 @@ import {
   type HarnessKeyStartRecord,
   type HarnessStartKeys,
 } from "./start-harness-keys.js";
+import { readStartProject, type StartProjectDeps } from "./start-project.js";
 import type { AgentChatRuntimeOptions } from "./target.js";
 
 /**
@@ -93,6 +94,8 @@ export type StartHarnessDeps = {
   pinGate?: HarnessPinGate;
   /** What the scheduled-job rule reads of a job's maker; the cron store's and the start rule's when left out. */
   scheduled?: ScheduledMakerDeps;
+  /** What the start's `project` is read against; the project store's when left out. */
+  startProject?: StartProjectDeps;
 };
 
 const DEFAULT_DEPS: StartHarnessDeps = {
@@ -259,6 +262,13 @@ export async function startHarnessTeammate(
   }
 
   // The keys it reads as files, checked against the harness's own grants before anything exists.
+  // Where the harness chat is filed: the starter's project unless the start names another its own agent is linked to
+  // and this harness agent works in (`start-project.ts`), refused before anything exists. The harness start rules
+  // above have already passed: the project decides where the chat is filed, and nothing else.
+  const filing = readStartProject({ raw: args.project, starterKey, targetAgentId: subject.agentId }, deps.startProject);
+  if (!filing.ok) {
+    return refuse(filing.error, filing.status);
+  }
   let keys: Awaited<ReturnType<HarnessStartKeys>> = { ok: true, keys: [] };
   const keyDeps = deps.harnessKeys ?? {
     resolve: resolveHarnessStartKeys,
@@ -272,6 +282,8 @@ export async function startHarnessTeammate(
       harness: subject.agentId,
       starterKey,
       config: cfg,
+      // Checked where the harness will read them, at every turn: the project its chat is filed under.
+      ...(filing.projectId ? { projectId: filing.projectId } : {}),
     });
     if (!keys.ok) {
       return refuse(keys.error);
@@ -302,6 +314,7 @@ export async function startHarnessTeammate(
         ...(readText(args.description) ? { description: readText(args.description) } : {}),
         ...(settings.model ? { model: settings.model } : {}),
         ...(settings.effort ? { effort: settings.effort } : {}),
+        ...(filing.projectId ? { projectId: filing.projectId } : {}),
       },
       {
         agentSessionKey: starterKey,
@@ -324,7 +337,13 @@ export async function startHarnessTeammate(
     if (harnessKeys.length > 0) {
       // The durable audit row of the start, once the harness is on its way.
       await keyDeps
-        .record?.({ keys: harnessKeys, harness: subject.agentId, cwd: subject.start, starterKey })
+        .record?.({
+          keys: harnessKeys,
+          harness: subject.agentId,
+          cwd: subject.start,
+          starterKey,
+          ...(filing.projectId ? { projectId: filing.projectId } : {}),
+        })
         .catch(() => undefined);
     }
     return {

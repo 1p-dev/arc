@@ -8,7 +8,7 @@ import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { JOURNAL_LIMITS } from "../../journal/fields.js";
 import { parseHeadlineField } from "../../journal/headline-field.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
-import { inheritSessionProjectId } from "../../projects/store.js";
+import { inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { findArcTeamLeadInTree, readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { parseArcStart } from "../../sessions/arc-team.js";
@@ -53,6 +53,7 @@ import {
   type TeamChatSessionPin,
 } from "./runtime-thread.js";
 import { resolveStartPosition } from "./start-position.js";
+import { readStartProject } from "./start-project.js";
 import { resolveStartTeam, START_TEAM_DEPS, type StartTeam } from "./start-team.js";
 import { stoppedTargetFields } from "./stopped-target.js";
 import {
@@ -86,7 +87,8 @@ const NON_START_FIELD_REFUSALS: Record<
   | "arcTeam"
   | "role"
   | "team"
-  | "among",
+  | "among"
+  | "project",
   (action: string) => string
 > = {
   pinnedFiles: (action) =>
@@ -117,6 +119,8 @@ const NON_START_FIELD_REFUSALS: Record<
   team: (action) =>
     `${action} does not accept team. A team is named by action=start, for the session it creates; an existing chat stays in its team.`,
   among: (action) => `${action} does not accept among. among says whom action=start considers when it names no agent.`,
+  project: (action) =>
+    `${action} does not accept project. project files the chat action=start creates under a project; a live session stays in its own.`,
 };
 
 // Resolved on first use, never at module scope. `plugins/runtime/index.ts` reaches this
@@ -197,6 +201,8 @@ export function createAgentChatRuntime(
     callGateway: overrides?.callGateway ?? options.callGateway ?? callGateway,
     deliverSessionInput: overrides?.deliverSessionInput ?? ((params) => gatewaySessionInput().deliver(params)),
     inheritSessionProjectId: overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
+    setSessionProjectId: overrides?.setSessionProjectId ?? setSessionProjectId,
+    ...(overrides?.startProject ? { startProject: overrides.startProject } : {}),
     projectOf: overrides?.projectOf ?? ((sessionKey) => sessionIndexGet(sessionKey)?.projectId),
     resolveAgentProjectScope: overrides?.resolveAgentProjectScope ?? agentProjectScopeResolver,
     applySessionHandOver: overrides?.applySessionHandOver ?? applySessionHandOver,
@@ -317,7 +323,21 @@ export function createAgentChatRuntime(
     let compaction: CompactionSettings | undefined;
     // The team the new session joins (arc) and its role.
     let arcPlace: { team?: string; role?: string } = {};
+    // The project `start` named for its new chat, when it is not the starter's (`start-project.ts`).
+    let startProjectId: string | undefined;
     if (action === "start") {
+      // A team and a placement are resolved inside a project, the starter's; refused beside a project of its own.
+      if (
+        args.project !== undefined &&
+        args.project !== null &&
+        (args.team !== undefined || args.among !== undefined)
+      ) {
+        return jsonResult({
+          status: "error",
+          error:
+            "project does not go with team or among yet: they are resolved inside the starter's project. Name the agent, or leave project out. Nothing was started.",
+        });
+      }
       // The start's own shape, refused before placement asks a model about it.
       const namedModel = typeof args.model === "string" ? args.model.trim() : "";
       const namedEffort = typeof args.effort === "string" ? args.effort.trim() : "";
@@ -400,9 +420,36 @@ export function createAgentChatRuntime(
       if (position.agentId) {
         args = { ...args, agentId: position.agentId };
       }
+      // Where the new chat is filed, refused before anything exists and before the placement model is asked
+      // (`start-project.ts`). A project names the agent: placement chooses inside the starter's own project.
+      if (args.project !== undefined && args.project !== null) {
+        const named = typeof args.agentId === "string" ? args.agentId.trim() : "";
+        if (!named) {
+          return jsonResult({
+            status: "error",
+            error:
+              "project needs the agent to start: name it with agentId (placement chooses inside the starter's own project). Nothing was started.",
+          });
+        }
+        const filing = readStartProject(
+          { raw: args.project, starterKey: context.requesterSessionKey, targetAgentId: named },
+          deps.startProject,
+        );
+        if (!filing.ok) {
+          return jsonResult({ status: filing.status, error: filing.error });
+        }
+        startProjectId = filing.projectId;
+      }
       // The core team the new session works in, and, when the start names no
-      // agent, the one placement chooses, which is then started as if named.
-      const resolvedTeam = await resolveStartTeam({ args, context, deps, options });
+      // agent, the one placement chooses, which is then started as if named. A chat filed in another project joins
+      // no team of the starter's: that team is a team of the starter's project.
+      const resolvedTeam = await resolveStartTeam({
+        args,
+        context,
+        deps,
+        options,
+        ...(startProjectId ? { filedElsewhere: true } : {}),
+      });
       if (!resolvedTeam.ok) {
         return resolvedTeam.result;
       }
@@ -415,6 +462,7 @@ export function createAgentChatRuntime(
       context,
       deps,
       forceNew: action === "start",
+      projectChecked: startProjectId !== undefined,
     });
     if (!resolved.ok) {
       return resolved.result;
@@ -557,6 +605,7 @@ export function createAgentChatRuntime(
         "role",
         "team",
         "among",
+        "project",
       ] as const) {
         if (args[key] !== undefined) {
           // Named where it cannot apply. Refuse with the alternative in the
@@ -572,6 +621,7 @@ export function createAgentChatRuntime(
     }
     const chain = nextTeamChatWakeChain(parentChain);
     const started = await startTeamChatExchange({
+      ...(startProjectId ? { projectId: startProjectId } : {}),
       // What the new chat is called and what it is for, in the starter's own
       // words. Only `start` creates a session, so only `start` carries them;
       // the message's first line names a chat nobody titled.
