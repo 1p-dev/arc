@@ -62,7 +62,8 @@ const SHOTS = [
 
 // Classic scrollbars that take room, as on Windows (Frank's Brave), not the overlay kind a headless browser draws by
 // default: a page that scrolls is then narrower than one that does not unless the app keeps the room (scrollbar-gutter).
-const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu", "--disable-features=OverlayScrollbar"] });
+// Playwright hides scrollbars in a headless browser unless told not to (`--hide-scrollbars` is one of its defaults).
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu", "--disable-features=OverlayScrollbar"], ignoreDefaultArgs: ["--hide-scrollbars"] });
 const errors = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
