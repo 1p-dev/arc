@@ -73,12 +73,6 @@ const RECORD_IDS = /\b([TD]-[0-9a-f]{6,})\b/g;
 /** Fixed width: at most ten characters are read from each start. */
 const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
 /**
- * A markdown link or image, its text and target bounded, so a line of `[` is read in linear time: each start reads at
- * most 300 characters of text and 500 of target, so the cost is at most about 800 times the length, never its square.
- * It runs on `plainText`'s input, cut to `PLAIN_TEXT_MAX_CHARS`.
- */
-const LINK = /!?\[([^\]\n]{0,300})\]\([^)\n]{0,500}\)/g;
-/**
  * Up to four words of a status, split by spaces or single hyphens: `in progress`, `done`; not `done - merged`.
  * Anchored; each word ends at a separator, which no word can contain, so each repeat starts where the last ended.
  */
@@ -96,13 +90,68 @@ export function recordIdOfFile(kind: RecordKind, name: string): string | null {
 
 /** Markdown links to their text, emphasis and code marks dropped, white space folded, hidden characters removed. */
 export function plainText(text: string): string {
-  const folded = text
-    .slice(0, PLAIN_TEXT_MAX_CHARS)
-    .replace(LINK, "$1")
+  const folded = unwrapLinks(text.slice(0, PLAIN_TEXT_MAX_CHARS))
     .replace(/[*_`]+/g, "")
     .replace(/\s+/g, " ");
   // After the white space is folded, so a tab or a line break is a space and not removed.
   return withoutControlOrInvisibleCharacters(folded).trim();
+}
+
+/** The most characters of a link's text, and of its target, that `unwrapLinks` reads; a longer one is left as it is. */
+const LINK_TEXT_MAX = 300;
+const LINK_TARGET_MAX = 500;
+
+/**
+ * Markdown links and images to their text (`[text](target)` and `![text](target)` to `text`), in one pass of plain
+ * string handling. Where each next `]`, `)` and line break is, is found once from the end, so every `[` is judged in
+ * constant time: a text of brackets costs its length, not its length times the text bound (the delta look of #191,
+ * where the pattern this replaces cost 21 ms on one hostile file). A link whose text or target is past its bound, or
+ * crosses a line break, is left as written.
+ */
+function unwrapLinks(text: string): string {
+  if (!text.includes("](")) {
+    return text;
+  }
+  const n = text.length;
+  const nextClose = new Int32Array(n + 1);
+  const nextParen = new Int32Array(n + 1);
+  const nextBreak = new Int32Array(n + 1);
+  nextClose[n] = n;
+  nextParen[n] = n;
+  nextBreak[n] = n;
+  for (let i = n - 1; i >= 0; i -= 1) {
+    const c = text.charCodeAt(i);
+    nextClose[i] = c === 93 ? i : nextClose[i + 1];
+    nextParen[i] = c === 41 ? i : nextParen[i + 1];
+    nextBreak[i] = c === 10 ? i : nextBreak[i + 1];
+  }
+  let out = "";
+  let from = 0;
+  let i = 0;
+  while (i < n) {
+    const image = text.charCodeAt(i) === 33 && text.charCodeAt(i + 1) === 91;
+    const open = image ? i + 1 : i;
+    if (text.charCodeAt(open) !== 91) {
+      i += 1;
+      continue;
+    }
+    const close = nextClose[open + 1] ?? n;
+    const linkEnd = close + 1 < n && text.charCodeAt(close + 1) === 40 ? (nextParen[close + 2] ?? n) : n;
+    const fits =
+      close < n &&
+      close - open - 1 <= LINK_TEXT_MAX &&
+      (nextBreak[open + 1] ?? n) > linkEnd &&
+      linkEnd < n &&
+      linkEnd - close - 2 <= LINK_TARGET_MAX;
+    if (!fits) {
+      i += 1;
+      continue;
+    }
+    out += text.slice(from, i) + text.slice(open + 1, close);
+    from = linkEnd + 1;
+    i = from;
+  }
+  return out + text.slice(from);
 }
 
 function cut(text: string, max: number): string {
@@ -267,7 +316,6 @@ export const RECORD_PATTERNS_FOR_TEST = {
   HEADER,
   RECORD_IDS,
   ISO_DATE,
-  LINK,
   STATUS_PHRASE,
   NOTHING,
   LINE_CHARS,

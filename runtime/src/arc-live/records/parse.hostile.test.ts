@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { hasControlOrInvisibleCharacter } from "../../shared/text/control-characters.js";
-import { HEADER_FIELDS_MAX, LINKED_IDS_MAX, parseRecord, type ParsedRecord, RECORD_PATTERNS_FOR_TEST } from "./parse.js";
+import {
+  HEADER_FIELDS_MAX,
+  LINKED_IDS_MAX,
+  parseRecord,
+  type ParsedRecord,
+  plainText,
+  RECORD_PATTERNS_FOR_TEST,
+} from "./parse.js";
 import { timed } from "./records.test-helpers.js";
 import { DIVISION_NAME } from "./walk.js";
 
@@ -201,26 +208,27 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
     expect(twentyRuns(run)).toBeLessThan(50);
   });
 
-  // LINK runs on `plainText`'s input, cut to PLAIN_TEXT_MAX_CHARS, and each start reads at most 300 + 500 characters:
-  // bounded, not quadratic. Timed at that cap, and checked to grow with the length, not its square.
+  // Links are unwrapped by one pass of string handling now (`unwrapLinks`, the delta look of #191), so a text of
+  // brackets costs its length. Timed at plainText's cap, and checked to grow with the length, not its square.
   const M = P.PLAIN_TEXT_MAX_CHARS;
   it.each([
-    ["a line of brackets", (n: number) => "[".repeat(n)],
+    ["a line of brackets", (n: number) => `${"[".repeat(n - 2)}](`],
     ["links whose target never closes", (n: number) => `[a](${"b".repeat(n - 4)}`],
-    [
-      "images whose text runs to its bound",
-      (n: number) => `![${"a".repeat(299)}`.repeat(Math.ceil(n / 301)).slice(0, n),
-    ],
-  ])(
-    "LINK on %s at the plain-text cap: 20 runs in under 200 ms, and twice the length costs under four times",
-    (_what, line) => {
-      expect(twentyRuns(all(P.LINK, line(M)))).toBeLessThan(200);
-      const half = twentyRuns(all(P.LINK, line(M / 2)));
-      const whole = twentyRuns(all(P.LINK, line(M)));
-      expect(whole).toBeLessThan(Math.max(4 * half, 5));
-    },
-  );
-});
+    ["images whose text runs to its bound", (n: number) => `![${"a".repeat(299)}](`.repeat(Math.ceil(n / 304)).slice(0, n)],
+  ])("plainText on %s at its cap: 20 runs in under 20 ms, and twice the length costs under four times", (_what, line) => {
+    expect(twentyRuns(() => plainText(line(M)))).toBeLessThan(20);
+    const half = twentyRuns(() => plainText(line(M / 2)));
+    const whole = twentyRuns(() => plainText(line(M)));
+    expect(whole).toBeLessThan(Math.max(4 * half, 5));
+  });
+
+  it("unwraps links and images as before, and leaves one past its bound or across a line as written", () => {
+    expect(plainText("see [the task](T-1.md) and ![a picture](x.png)")).toBe("see the task and a picture");
+    expect(plainText(`[${"a".repeat(301)}](x)`)).toContain("](x)");
+    expect(plainText(`[a](${"b".repeat(501)})`)).toContain("](");
+    expect(plainText("[a\nb](x)")).toBe("[a b](x)");
+    expect(plainText("[a](b\nc)")).toBe("[a](b c)");
+  });
 
 // The delta look of #191 (5d06abdb, 25 Nov 2026): the bound per line let one 256 KiB file of ~131 bracket-filled
 // header fields cost ~0.35 s, and the 64 MiB cap let 256 such files in, ~89 s of synchronous work for one parse.
