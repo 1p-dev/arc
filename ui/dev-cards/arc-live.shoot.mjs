@@ -251,8 +251,37 @@ for (const tab of await tabsBesideNow()) {
     const file = `arc-live-${tab}-${shot.width}-${shot.theme}${shot.single ? "-single" : ""}.png`;
     await page.screenshot({ path: path.join(out, file), fullPage: shot.full });
     console.log(JSON.stringify(await tabFacts(page, tab, file, errorsBefore)));
+    if (tab === "organization" && !shot.single && shot.theme === "light") await orgZooms(page, `arc-live-${tab}-${shot.width}-${shot.theme}`);
     await context.close();
   }
+}
+
+/** The org chart's own facts: the zoom it opened at, how many nodes across a tray takes, and how many nodes it draws. */
+async function orgFacts(page) {
+  return page.evaluate(() => ({
+    zoom: document.querySelector("[data-pan-zoom]")?.getAttribute("data-pan-zoom") ?? null,
+    trays: [...document.querySelectorAll("[data-org-chart-tray]")].map((tray) => Number(tray.getAttribute("data-org-chart-tray"))),
+    nodes: document.querySelectorAll('[data-org-chart="tree"] [data-org-chart-node]').length,
+  }));
+}
+
+/**
+ * The Organization page's chart as it opened, then zoomed in two steps and fitted whole with the corner's buttons
+ * (A-1123-01: "zoomed out and in"): `<base>-zoomin.png` and `<base>-fitall.png`, with the chart's facts for each.
+ */
+async function orgZooms(page, base) {
+  console.log(JSON.stringify({ shot: `${base}.png`, chart: await orgFacts(page) }));
+  const button = (name) => page.locator(`[data-org-chart="tree"] button[aria-label="${name}"], button[aria-label="${name}"]`).first();
+  if (!(await button("Zoom in").count())) return;
+  await button("Zoom in").click();
+  await button("Zoom in").click();
+  await sleep(300);
+  await page.screenshot({ path: path.join(out, `${base}-zoomin.png`), fullPage: false });
+  console.log(JSON.stringify({ shot: `${base}-zoomin.png`, chart: await orgFacts(page) }));
+  await button("Fit to the view").click();
+  await sleep(300);
+  await page.screenshot({ path: path.join(out, `${base}-fitall.png`), fullPage: false });
+  console.log(JSON.stringify({ shot: `${base}-fitall.png`, chart: await orgFacts(page) }));
 }
 
 /*
