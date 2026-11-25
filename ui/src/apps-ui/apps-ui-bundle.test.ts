@@ -81,7 +81,7 @@ describe("the org chart bundle for apps", () => {
   // scroll bars showed round the thin overlay one. Both rules are the web UI's base and index.css, which apps lack.
   it("gives the chart's pseudo-elements their content, so the connectors are drawn in an app", () => {
     const css = read("org-chart.css").toString("utf8");
-    expect(css).toMatch(/:before[^{]*\{[^}]*--tw-content:""/);
+    expect(css).toMatch(/:before[^{]*\{[^}]*--tw-content:\s*""/);
   });
 
   it("hides the browser's scroll bars as the web UI does, with the same rule as index.css", () => {
