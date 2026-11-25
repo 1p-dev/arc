@@ -293,6 +293,8 @@ type Turn = {
   label: string;
   prompt: string | AgentMessage;
   script: AssistantMessage[];
+  /** The turn's input is a typed system entry, as `run/attempt.ts`'s `inputSystemEntry` (the image prune reads it). */
+  inputSystemEntry?: true;
   /** Written ahead of the prompt with `triggerTurn: false`, as the inbound request context is. */
   before?: CustomRecord[];
   /** Queued before the prompt, as `run/attempt.ts` queues a teammate delivery's guidance. */
@@ -376,7 +378,7 @@ async function runOnce(params: {
  * The transcript is read through JSON, as a run reads the session file, so the
  * prune works on this run's copy and never on the transcript itself.
  */
-async function replay(transcript: SessionManager, policy: TranscriptPolicy): Promise<AgentMessage[]> {
+async function replay(transcript: SessionManager, policy: TranscriptPolicy, turn: Turn): Promise<AgentMessage[]> {
   const fromFile = JSON.parse(JSON.stringify(transcript.buildSessionContext().messages)) as AgentMessage[];
   const prior = await sanitizeSessionHistory({
     messages: fromFile,
@@ -391,7 +393,12 @@ async function replay(transcript: SessionManager, policy: TranscriptPolicy): Pro
   const validated = policy.validateAnthropicTurns ? validateAnthropicTurns(validatedGemini) : validatedGemini;
   const limited = limitHistoryTurns(validated, 20);
   const history = policy.repairToolUseResultPairing ? sanitizeToolUseResultPairing(limited) : limited;
-  pruneHistoryImagesForTurn(history, { resumeFailedTurn: false });
+  // The turn's own facts, as run/attempt.ts hands them over: a skip for system-entry turns coming back in the shared
+  // decision fails the image case below (review of #344, P3 2).
+  pruneHistoryImagesForTurn(history, {
+    resumeFailedTurn: false,
+    ...(turn.inputSystemEntry ? { inputSystemEntry: turn.prompt } : {}),
+  });
   return history;
 }
 
@@ -411,7 +418,7 @@ async function chat(params: {
       ...(await runOnce({
         policy: params.policy,
         toolSet,
-        history: await replay(transcript, params.policy),
+        history: await replay(transcript, params.policy, turn),
         transcript,
         turn,
         runId: `run-${index + 1}`,
@@ -626,6 +633,7 @@ describe("the cached prefix is append-only for every kind of injected turn (A-11
           ordinary("turn N", "Read notes.txt and summarise it."),
           {
             label: "turn N+1 (system notice)",
+            inputSystemEntry: true,
             prompt: buildSystemEntryMessage({
               type: "system-notice",
               text: "The operator's answer arrived.",

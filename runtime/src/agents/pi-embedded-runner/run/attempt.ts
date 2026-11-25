@@ -4207,6 +4207,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // system-entry turn as for any other, or the two send different histories and split the prompt cache.
           const didPruneImages = pruneHistoryImagesForTurn(activeSession.messages, {
             resumeFailedTurn: params.resumeFailedTurn,
+            inputSystemEntry: params.inputSystemEntry,
           });
           if (didPruneImages) {
             activeSession.agent.state.messages = activeSession.messages;
