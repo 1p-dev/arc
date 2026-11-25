@@ -5,6 +5,7 @@ import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createInlineCodeState } from "../markdown/code-spans.js";
 import { isTeamChatGuidanceSystemEntry } from "../sessions/team-chat.js";
+import { noteCacheBreakInput, observeModelCallUsage } from "./cache-break-monitor.js";
 import { isMessagingToolDuplicateNormalized, normalizeTextForComparison } from "./pi-embedded-helpers.js";
 import type { BlockReplyPayload } from "./pi-embedded-payloads.js";
 import type { EmbeddedPiSubscribeContext, EmbeddedPiSubscribeState } from "./pi-embedded-subscribe.handlers.types.js";
@@ -319,7 +320,12 @@ export function handleMessageEnd(ctx: EmbeddedPiSubscribeContext, evt: AgentEven
   if (msg?.role === "custom" || isTeamChatGuidanceSystemEntry(msg)) {
     queueMicrotask(() => notifyMidTurnSteerDrained(msg));
   }
-  if (msg?.role !== "assistant" || isTranscriptOnlyPlayerOneAssistantMessage(msg)) {
+  if (msg?.role !== "assistant") {
+    // The handler tests call this with a bare context that has no params.
+    noteCacheBreakInput(ctx.params?.sessionKey, msg);
+    return;
+  }
+  if (isTranscriptOnlyPlayerOneAssistantMessage(msg)) {
     return;
   }
 
@@ -327,6 +333,7 @@ export function handleMessageEnd(ctx: EmbeddedPiSubscribeContext, evt: AgentEven
   ctx.noteLastAssistant(assistantMessage);
   const assistantUsage = (assistantMessage as { usage?: unknown }).usage;
   ctx.recordAssistantUsage(assistantUsage);
+  observeModelCallUsage({ sessionKey: ctx.params.sessionKey, message: assistantMessage });
   const promptTokens = derivePromptTokens(normalizeUsage(assistantUsage as UsageLike)); // secret-scan-ok
   if (promptTokens !== undefined) {
     // A reply carrying tool calls is followed by a tool batch and another
