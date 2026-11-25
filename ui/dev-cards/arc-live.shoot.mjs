@@ -251,7 +251,7 @@ for (const tab of await tabsBesideNow()) {
     const file = `arc-live-${tab}-${shot.width}-${shot.theme}${shot.single ? "-single" : ""}.png`;
     await page.screenshot({ path: path.join(out, file), fullPage: shot.full });
     console.log(JSON.stringify(await tabFacts(page, tab, file, errorsBefore)));
-    if (tab === "organization" && !shot.single && shot.theme === "light") await orgZooms(page, `arc-live-${tab}-${shot.width}-${shot.theme}`);
+    if (tab === "organization" && !shot.single) await orgZooms(page, `arc-live-${tab}-${shot.width}-${shot.theme}`);
     await context.close();
   }
 }
