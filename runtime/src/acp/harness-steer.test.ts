@@ -60,12 +60,8 @@ vi.mock("../process/command-queue.js", async (importOriginal) => ({
   isGatewayDraining: hoisted.isGatewayDraining,
 }));
 
-const {
-  HARNESS_STEER_ARM_MAX_MS,
-  harnessDeliveryOutlook,
-  steerIntoHarnessTurn,
-  steerIntoHarnessTurnWhenItStarts,
-} = await import("./harness-steer.js");
+const { HARNESS_STEER_ARM_MAX_MS, harnessDeliveryOutlook, steerIntoHarnessTurn, steerIntoHarnessTurnWhenItStarts } =
+  await import("./harness-steer.js");
 
 const cfg = {} as PlayerOneConfig;
 const HARNESS = "agent:claude:acp:11111111-1111-1111-1111-111111111111";
@@ -412,9 +408,9 @@ describe("steerIntoHarnessTurnWhenItStarts", () => {
   it("answers no-turn at once when nothing is coming: an idle harness's message falls back as before", async () => {
     const time = clock();
     hoisted.hasRunningTurn.mockReturnValue(false);
-    await expect(
-      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time }),
-    ).resolves.toBe("no-turn");
+    await expect(steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time })).resolves.toBe(
+      "no-turn",
+    );
     expect(time.slept).toEqual([]);
     expect(hoisted.steerTurn).not.toHaveBeenCalled();
   });
