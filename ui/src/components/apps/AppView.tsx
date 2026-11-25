@@ -144,7 +144,10 @@ export function AppView({ initialQuery, className, onState, onLeave, ...options 
           hidesBar && "absolute inset-x-0 top-0 z-10 bg-background/95 shadow-[var(--shadow-floating)]",
           hidesBar && !barShown && "-translate-y-full",
         )}
-        onFocusCapture={() => setBarShown(true)}
+        // A keyboard reaching the bar brings it back; focus the menu hands back after a click does not.
+        onFocusCapture={(event) => {
+          if (event.target instanceof HTMLElement && event.target.matches(":focus-visible")) setBarShown(true);
+        }}
         onPointerLeave={hidesBar ? () => setBarShown(false) : undefined}
       >
         <AppPlaceMenu
