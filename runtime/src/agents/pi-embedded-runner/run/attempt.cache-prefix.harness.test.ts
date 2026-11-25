@@ -763,6 +763,40 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
     },
     CASE_BUDGET_MS,
   );
+
+  it(
+    "an image a tool returned goes out the same way on every later turn",
+    async () => {
+      const chat = session("tool-image", 6);
+      fs.writeFileSync(path.join(workspaceDir, "tool-image.png"), Buffer.from(PNG_1X1, "base64"));
+      const readCall = { type: "tool_call", name: "read", arguments: { path: "tool-image.png" } };
+      const firstTurn = await turn(chat, "tool-image-1", { prompt: "what is in tool-image.png?" }, [readCall]);
+      const afterRead = firstTurn.at(-1);
+      const [ordinary] = await turn(chat, "tool-image-2", { prompt: "thanks" });
+      const [wake] = await turn(chat, "tool-image-3", {
+        prompt: "a timer fired",
+        inputSystemEntry: {
+          type: "system-notice",
+          text: "Your one-minute timer fired.",
+          idempotencyKey: "cache-prefix-tool-image-wake-1",
+        },
+      });
+      const [last] = await turn(chat, "tool-image-4", { prompt: "done" });
+
+      chat.trail.push(
+        `images sent: read call ${imageCount(afterRead)}, turn 2 ${imageCount(ordinary)}, ` +
+          `turn 3 ${imageCount(wake)}, turn 4 ${imageCount(last)}`,
+      );
+      expect(
+        imageCount(afterRead),
+        `the read's result carries the image to the model${evidence(chat)}`,
+      ).toBeGreaterThan(0);
+      expectPrefixKept(chat, "tool-image-2 after tool-image-1", afterRead, ordinary);
+      expectPrefixKept(chat, "tool-image-3 after tool-image-2", ordinary, wake);
+      expectPrefixKept(chat, "tool-image-4 after tool-image-3", wake, last);
+    },
+    CASE_BUDGET_MS,
+  );
 });
 
 function tool(body: AnthropicBody | undefined, name: string): AnthropicTool | undefined {
