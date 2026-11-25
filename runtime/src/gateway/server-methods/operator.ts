@@ -115,9 +115,9 @@ function resolveAnswerer(
   params: Record<string, any>,
 ): { via: string; from?: OperatorAnswerSender } {
   // An app's answer is the operator's, from that app: the gateway marks it from the connection (`appAnswerer`).
-  const fromApp = appAnswerer(client);
-  if (fromApp) {
-    return fromApp;
+  const answeredInApp = appAnswerer(client);
+  if (answeredInApp) {
+    return answeredInApp;
   }
   const identity = resolveCallerIdentity(client);
   if (identity.kind === "api-key") {
