@@ -12,10 +12,13 @@ import { BILLING_PHRASE_LABELS, isBillingPhrase, type BillingPhrase } from "../.
 import { ENDPOINT_HARNESS_IDS, harnessDisplayName, harnessRoster } from "../../canon/harnesses/index.js";
 import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { HARNESS_NAME_PATTERN } from "../harness-scope.js";
+import { readRunOperatorText } from "../run-operator-text.js";
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 
-const ACTIONS = ["list", "add", "remove", "order"] as const;
+const ACTIONS = ["list", "add", "remove", "order", "set"] as const;
+const SETTINGS = ["reporting", "connectors"] as const;
+const SETTING_VALUES = ["on", "off", "default"] as const;
 type Action = (typeof ACTIONS)[number];
 
 type ListEntry = {
@@ -40,11 +43,26 @@ type Addable = {
   served: boolean;
   fingerprint?: string;
 };
-type View = { harness: string; list?: ListEntry[]; addable?: Addable[]; pools?: Array<{ provider: string }> };
+type SettingView = { on: boolean; source: string; choice?: string };
+type SettingsView = {
+  maker: string;
+  reporting?: SettingView & { switches: string; alsoStops?: string };
+  noReporting?: string;
+  connectors?: SettingView & { service: string; switches: string };
+};
+type View = {
+  harness: string;
+  list?: ListEntry[];
+  addable?: Addable[];
+  pools?: Array<{ provider: string }>;
+  settings?: SettingsView;
+};
 
 export type HarnessPoolsToolContext = {
   agentId?: unknown;
   sessionKey?: unknown;
+  /** The run calling, for whether the operator's own message started it (`set`). */
+  runId?: unknown;
   operatorDeviceTurn?: OperatorDeviceTurn;
 };
 
@@ -84,14 +102,48 @@ function providersOf(view: View): string {
   return (view.pools ?? []).map((pool) => pool.provider).join(", ") || "none yet";
 }
 
+const SOURCE_WORDS: Record<string, string> = {
+  chosen: "the operator's choice",
+  default: "the default, off",
+};
+
+/** A harness's two settings as the answer names them. */
+function settingsOf(settings: SettingsView | undefined) {
+  if (!settings) {
+    return undefined;
+  }
+  const one = (setting: SettingView) => ({
+    on: setting.on,
+    because: SOURCE_WORDS[setting.source] ?? setting.source,
+  });
+  return {
+    reporting: settings.reporting
+      ? {
+          ...one(settings.reporting),
+          meaning: `Reports usage and errors to ${settings.maker}. Off, Arc sets ${settings.reporting.switches}.${settings.reporting.alsoStops ? ` ${settings.reporting.alsoStops}` : ""}`,
+        }
+      : (settings.noReporting ?? "none"),
+    ...(settings.connectors
+      ? {
+          connectors: {
+            ...one(settings.connectors),
+            meaning: `Loads the operator's ${settings.connectors.service} connectors. Off, Arc sets ${settings.connectors.switches}.`,
+          },
+        }
+      : {}),
+  };
+}
+
 async function list(harness: string) {
   const view = await rpc<View>("harnesses.pool.get", { harness });
   const name = harnessDisplayName(harness);
+  const settings = settingsOf(view.settings);
   return ok({
     harness,
     name,
     list: (view.list ?? []).map(row),
     addable: (view.addable ?? []).map(row),
+    ...(settings ? { settings } : {}),
     note:
       `${name} tries these accounts in this order; one that is cooling is tried after the rest until it is back. ` +
       `Its own family's plan accounts join by themselves, a new sign-in too; anything else is in it only once added. ` +
@@ -170,6 +222,39 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
   });
 }
 
+/**
+ * One of the harness's settings, set only on the operator's own message in this turn, as the page sets it only for
+ * them (Frank, 25 Nov 2026: "make it an option on the harness page"): their typed message, or their harness's on
+ * their authority (`run-operator-text.ts`). Anyone else's turn is refused, and told to ask them.
+ */
+async function set(ctx: HarnessPoolsToolContext, harness: string, params: Record<string, unknown>) {
+  const setting = SETTINGS.find((one) => one === params.setting);
+  const value = SETTING_VALUES.find((one) => one === params.value);
+  if (!setting || !value) {
+    return err(
+      "invalid_params",
+      "set needs setting (reporting or connectors) and value (on, off, or default, which is off).",
+    );
+  }
+  const name = harnessDisplayName(harness);
+  const runId = typeof ctx.runId === "string" ? ctx.runId : undefined;
+  if (!readRunOperatorText(runId)) {
+    return err(
+      "operator_only",
+      `Only the operator changes ${name}'s ${setting} setting: on Admin, Harnesses, or by asking you in their own message. This turn did not start with their own words, so nothing changed.`,
+    );
+  }
+  await rpc("harnesses.settings.set", { harness, setting, value });
+  const view = await rpc<View>("harnesses.pool.get", { harness });
+  return ok({
+    harness,
+    setting,
+    value,
+    settings: settingsOf(view.settings),
+    note: `${name}'s ${setting === "reporting" ? `reporting to its maker` : "connectors"} setting is ${value === "default" ? "back on its default, off" : value} now. A running session takes it at its next turn, which reopens it.`,
+  });
+}
+
 async function run(
   action: Action,
   ctx: HarnessPoolsToolContext,
@@ -214,6 +299,8 @@ async function run(
       const ordered = await rpc<{ changed: boolean; list: ListEntry[] }>("harnesses.pool.order", { harness, order });
       return ok({ harness, changed: ordered.changed, list: ordered.list.map(row) });
     }
+    case "set":
+      return await set(ctx, harness, params);
   }
 }
 
@@ -233,6 +320,7 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
       "action=add (harness, profileId, position: from 0, the end when left out; reason: one sentence for the card): an account that cannot bill goes in at once; one that can bill raises a card in this chat showing the account and how it bills, and goes in only on the operator's yes; never put one in any other way. " +
       "action=remove (harness, profileId): out at once, and it stays out, a plan account of the family included, until added again. " +
       "action=order (harness, order: account ids in the order to try them; those left out follow in their order). A cooling account is tried last while it cools, whatever the order. " +
+      "action=set (harness, setting: reporting or connectors, value: on, off or default, which is off): whether the harness's sessions report usage and errors to its maker, and whether Claude Code loads the operator's claude.ai connectors; both are off unless the operator turns one on. Only when the operator asks in their own message; action=list shows each and what off turns off. " +
       "Say what changed, and that it applies from the harness's next request. What the harness does at a limit (switch account or wait) is the routing rule's, not this list's. Main and owner only.",
     parameters: {
       type: "object",
@@ -254,6 +342,12 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
           description: "order: account ids in the order to try them.",
         },
         reason: { type: "string", description: "add of an account that can bill: why, one sentence for the card." },
+        setting: { type: "string", enum: [...SETTINGS], description: "set: which setting." },
+        value: {
+          type: "string",
+          enum: [...SETTING_VALUES],
+          description: "set: on, off, or default (off).",
+        },
       },
       required: ["harness"],
     },

@@ -58,7 +58,10 @@ export function harnessAdapterLaunch(params: {
   const env: Record<string, string> = {
     ...(params.onComputer
       ? {}
-      : buildAgentRuntimeBaseEnv({ sourceEnv: params.sourceEnv ?? process.env, installationProfile: "vault-native" })),
+      : withoutHarnessOptOuts(
+          params.definition,
+          buildAgentRuntimeBaseEnv({ sourceEnv: params.sourceEnv ?? process.env, installationProfile: "vault-native" }),
+        )),
     ...HARNESS_SHELL_ENV,
     ...params.definition.spawnEnv,
     ...params.sessionEnv,
@@ -78,6 +81,27 @@ export function harnessAdapterLaunch(params: {
     }
   }
   return { command: localCliCommand(params, command), args, cwd: params.cwd, env };
+}
+
+/**
+ * The base environment without the harness's own reporting and connectors switches, which the image sets for every
+ * process (its July opt-outs, `Dockerfile`): whether they are set is the harness's settings' alone, through the
+ * session's variables (`session-facts.ts`), so a harness the operator turned reporting on for is not held off by the
+ * image. Off, the default, the session sets them again.
+ */
+function withoutHarnessOptOuts(
+  definition: Pick<HarnessDefinition, "reporting" | "connectors">,
+  base: Record<string, string>,
+): Record<string, string> {
+  const names = [
+    ...Object.keys("off" in definition.reporting ? (definition.reporting.off.env ?? {}) : {}),
+    ...Object.keys(definition.connectors?.off.env ?? {}),
+  ];
+  const env = { ...base };
+  for (const name of names) {
+    delete env[name];
+  }
+  return env;
 }
 
 /**

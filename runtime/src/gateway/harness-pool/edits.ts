@@ -177,7 +177,12 @@ export function editHarnessPool(params: {
     JSON.stringify(kept) !==
     JSON.stringify(normalized({ accounts: storedEntries(list), ...(record?.out ? { out: record.out } : {}) }, store));
   if (changed) {
-    deps.write(harness, kept);
+    // The harness's own settings ride on its list's record (A-1125-41): an edit of the accounts keeps them.
+    deps.write(harness, {
+      ...kept,
+      ...(record?.reporting ? { reporting: record.reporting } : {}),
+      ...(record?.connectors ? { connectors: record.connectors } : {}),
+    });
   }
   return { ok: true, changed, list: read(changed ? kept : record) };
 }

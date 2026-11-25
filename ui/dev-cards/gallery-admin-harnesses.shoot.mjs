@@ -38,6 +38,7 @@ const SHOTS = [
 ];
 const EXTRA = [
   ["codex-two-accounts-one-resting", "harness=codex&state=full"],
+  ["opencode-empty", "harness=opencode&state=empty"],
   ["claude-loading", "harness=claude&state=loading"],
   ["claude-error", "harness=claude&state=error"],
 ];
@@ -98,7 +99,12 @@ async function checks(tab, tag, phone) {
           .filter((el) => el.getAttribute("role") !== "radio" && el.tagName !== "INPUT")
           // The Model section is the shared routing list, whose own buttons are the agent page's too.
           .filter((el) => !el.closest("[data-harness-model]"))
-          .filter((el) => el.getBoundingClientRect().height < 43.5)
+          // A switch takes its press on a layer round it (`SWITCH_REACH_CLASS`, its `::after`), counted here.
+          .filter((el) => {
+            const after = el.getAttribute("role") === "switch" ? getComputedStyle(el, "::after") : null;
+            const reach = after && after.content !== "none" ? -2 * Math.min(0, parseFloat(after.top) || 0) : 0;
+            return el.getBoundingClientRect().height + reach < 43.5;
+          })
           .map((el) => `${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)} ${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`)
       : [];
     const scroller = document.querySelector(".page-backdrop");
@@ -304,6 +310,34 @@ for (const [size, width, height, touch] of SIZES) {
 
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
 const writes = (tab) => tab.evaluate(() => window.__writes.map((w) => ({ method: w.method, ...w.params })));
+
+{
+  // Reporting (A-1125-41a): both switches off by default; turning reporting on writes harnesses.settings.set and the
+  // switch reads it back with Use default; the section alone at both widths and themes.
+  for (const [size, width, height, touch] of SIZES) {
+    for (const theme of ["light", "dark"]) {
+      const sized = await (touch ? phoneBrowser : browser).newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, deviceScaleFactor: 2 });
+      const { tab, errors } = await open(sized, `harness=claude&state=full&theme=${theme}`);
+      const section = tab.locator("[data-harness-reporting]");
+      const switches = () => tab.evaluate(() => [...document.querySelectorAll("[data-harness-setting-switch]")].map((el) => `${el.getAttribute("data-harness-setting-switch")}=${el.getAttribute("aria-checked")}`));
+      const before = await switches();
+      if (before.join(",") !== "reporting=false,connectors=false") failures.push(`reporting ${size} ${theme}: by default ${before.join(",")}`);
+      await section.scrollIntoViewIfNeeded();
+      await section.screenshot({ path: path.join(out, `claude-reporting-default-${size}-${theme}.png`) });
+      console.log("wrote", `claude-reporting-default-${size}-${theme}.png`);
+      await tab.locator("[data-harness-setting-switch='reporting']").click();
+      await tab.getByRole("button", { name: "Use default" }).waitFor();
+      const wrote = await tab.evaluate(() => window.__writes.filter((w) => w.method === "harnesses.settings.set").map((w) => w.params));
+      console.log(JSON.stringify({ move: "reporting-on", size, theme, wrote, after: await switches() }));
+      if (!(wrote.length === 1 && wrote[0].setting === "reporting" && wrote[0].value === "on")) failures.push(`reporting on wrote ${JSON.stringify(wrote)}`);
+      await tab.waitForTimeout(300);
+      await section.screenshot({ path: path.join(out, `claude-reporting-on-${size}-${theme}.png`) });
+      console.log("wrote", `claude-reporting-on-${size}-${theme}.png`);
+      if (errors.length > 0) failures.push(`reporting ${size} ${theme}: ${errors.join(" | ")}`);
+      await sized.close();
+    }
+  }
+}
 
 {
   // Clear cooldown lifts that one account's cooldown by its profile id, and the row reads Ready after.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HARNESS_NAME_KEYS } from "../../catalog/catalogue-format.js";
 import {
+  type HarnessDefinition,
   HARNESS_IDS,
   canonicalLoginHarnessOf,
   ENDPOINT_HARNESS_IDS,
@@ -173,6 +174,40 @@ describe("one definition per harness", () => {
       }
     }
     expect(HARNESS_IDS.filter((id) => HARNESSES[id].acp.process === "shared")).toEqual(["claude"]);
+  });
+
+  // A-1125-41a (25 Nov 2026): every harness says what it reports to its maker and how Arc stops it, or that it sends
+  // nothing; a definition without it does not compile.
+  it("says for every harness what it reports to its maker, how Arc turns it off, and where that is documented", () => {
+    for (const id of HARNESS_IDS) {
+      const { reporting, acp } = HARNESSES[id];
+      expect(reporting.maker, id).toBeTruthy();
+      expect(reporting.sources.length, id).toBeGreaterThan(0);
+      for (const source of reporting.sources) {
+        expect(source, id).toMatch(/^https:\/\//u);
+      }
+      if ("off" in reporting) {
+        const { env, args, config } = reporting.off;
+        expect(Object.keys(env ?? {}).length + (args?.length ?? 0) + (config ? 1 : 0), id).toBeGreaterThan(0);
+        // Arguments reach only a process that is the session's own.
+        if (args?.length) {
+          expect(acp.process, id).toBe("per-session");
+        }
+        // A key of a config Arc writes: only a harness Arc writes settings for.
+        if (config) {
+          expect(HARNESSES[id].endpoint, id).toBeTruthy();
+        }
+      }
+    }
+    expect(HARNESS_IDS.filter((id) => !("off" in HARNESSES[id].reporting))).toEqual(["opencode"]);
+    expect(HARNESS_IDS.filter((id) => HARNESSES[id].connectors)).toEqual(["claude"]);
+    // Copilot's own flag, not COPILOT_OFFLINE, which would also limit what the CLI may reach.
+    const copilot = HARNESSES.copilot.reporting;
+    expect("off" in copilot && copilot.off).toEqual({ args: ["--disable-client-telemetry"] });
+    const { reporting: _reporting, ...withoutReporting } = HARNESSES.claude;
+    // @ts-expect-error a harness definition without `reporting` is refused
+    const refused: HarnessDefinition = withoutReporting;
+    expect(refused).not.toHaveProperty("reporting");
   });
 
   it("gives every harness Arc's MCP by a route its adapter takes", () => {
