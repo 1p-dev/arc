@@ -869,8 +869,12 @@ describe("workers message each other anywhere (Frank, 25 Nov 2026, 09:48)", () =
     store.rows.set(MIDDLE, { sessionId: "s-mid", spawnedBy: GROUP_HELPER, messageOrigin: "operator" });
     store.rows.set(SENDER, { sessionId: "s-82d", spawnedBy: MIDDLE, messageOrigin: "operator" });
     expect((await sendFrom(fromSession(MAI, "operator"))).send).toBeDefined();
-    // The same chain from Mai's chat passes.
-    store.rows.set(GROUP_HELPER, { sessionId: "s-gh", spawnedBy: MAI, messageOrigin: "operator" });
+    // The same chain from Mai's chat passes (keys of its own: a helper's root is cached until a move).
+    const MAI_HELPER = "agent:main:subagent:mai-helper";
+    const MAI_MIDDLE = "agent:arc-coder:acp:middle00-0000-4000-8000-000000000004";
+    store.rows.set(MAI_HELPER, { sessionId: "s-mh", spawnedBy: MAI, messageOrigin: "operator" });
+    store.rows.set(MAI_MIDDLE, { sessionId: "s-mm", spawnedBy: MAI_HELPER, messageOrigin: "operator" });
+    store.rows.set(SENDER, { sessionId: "s-82d", spawnedBy: MAI_MIDDLE, messageOrigin: "operator" });
     expect((await sendFrom(fromSession(MAI, "operator"))).send).toBeUndefined();
     // A sandboxed sender.
     seedHarnesses();
