@@ -307,6 +307,21 @@ describe("the screen never moves under input, and a change that is shown is foll
     expect(ids(section())).toEqual(["arc", "research", "build", "test", "ship"]);
   });
 
+  // A-1123-01: a press on an arc's "N more chats" opens the group, and the person is still on the chart.
+  it("draws a tree it is asked to show now at once, under the pointer and the focus, and holds the next one again", () => {
+    reduced(true);
+    const { rerender } = render(<OrgChart nodes={before} title="Divisions" />);
+    fireEvent.pointerEnter(section());
+    fireEvent.focus(nodeEl("build")!);
+    rerender(<OrgChart nodes={after} title="Divisions" applyNonce={1} />);
+    expect(nodeEl("test"), "drawn at once").not.toBeNull();
+    rerender(<OrgChart nodes={before} title="Divisions" applyNonce={1} />);
+    expect(nodeEl("test"), "the same nonce asks nothing: held again").not.toBeNull();
+    fireEvent.pointerLeave(section());
+    fireEvent.blur(nodeEl("build")!, { relatedTarget: document.body });
+    expect(nodeEl("test")).toBeNull();
+  });
+
   it("holds it while a node has focus, until focus goes", () => {
     reduced(true);
     const { rerender } = render(<OrgChart nodes={before} title="Divisions" />);

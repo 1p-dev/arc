@@ -100,10 +100,14 @@ export function OrgChartNodeLine({ node, onOpen }: OrgChartNodeProps) {
       onPress={onOpen}
       content={<NamePopupText name={node.label} detail={node.detail ?? node.sublabel} warning={node.warning} />}
     >
-      <button type="button" data-org-chart-node={node.id} className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg px-1 text-left">
+      <button type="button" data-org-chart-node={node.id} className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg px-1 py-1 text-left">
         <NodeFace node={node} className="h-7 w-7" small />
-        <span className="min-w-0 truncate text-sm text-foreground">{node.label}</span>
-        {node.sublabel ? <span className={cn("shrink-0 text-xs", node.warning ? WARNING_TEXT : "text-muted-foreground")}>· {node.sublabel}</span> : null}
+        {/* The name wraps, two lines at most, and the line under it sits beneath: in a side panel a name cut at the box's
+            edge told nobody which chat it was (Frank, 25 Nov 2026). */}
+        <span className="flex min-w-0 flex-col">
+          <span className="line-clamp-2 text-sm leading-5 text-foreground [overflow-wrap:anywhere]">{node.label}</span>
+          {node.sublabel ? <span className={cn("truncate text-xs leading-4", node.warning ? WARNING_TEXT : "text-muted-foreground")}>{node.sublabel}</span> : null}
+        </span>
       </button>
     </NamePopup>
   );

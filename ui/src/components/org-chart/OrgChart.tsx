@@ -34,8 +34,13 @@ export type OrgChartProps = {
    * `focusKey`) is the only pan; nothing else moves the view.
    */
   focusNonce?: number;
-  /** Fit the whole chart in the box (the corner's fit) when it mounts with a value and each time it changes; undefined never. */
+  /** Fit the chart in the box (never below a legible zoom) when it mounts with a value and each time it changes; undefined never. */
   fitNonce?: number;
+  /**
+   * Show `nodes` at once, even while the pointer is on the chart or a node has focus: each new value does it once. For a
+   * change the person asked for (a press that opens a group); any other new tree waits until they let go.
+   */
+  applyNonce?: number;
   /** A press on a node. Without it the chart is read only, and a press shows the node's popup. */
   onOpenNode?: (node: OrgChartNode) => void;
   /** What the page's assistant is told the full page is. */
@@ -96,12 +101,12 @@ function useFrame(sectionRef: RefObject<HTMLElement | null>) {
   return frame;
 }
 
-export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurface = "Org chart", zoom = true, wheelZoom = "always", focusNonce, fitNonce, className }: OrgChartProps) {
+export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurface = "Org chart", zoom = true, wheelZoom = "always", focusNonce, fitNonce, applyNonce, className }: OrgChartProps) {
   const isMobile = useIsMobile();
   const linesRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const frame = useFrame(sectionRef);
-  const { shown: nodes, handlers } = useLiveNodes(given, sectionRef);
+  const { shown: nodes, handlers } = useLiveNodes(given, sectionRef, applyNonce);
   const focus = focusId === undefined ? defaultFocusId(nodes) : focusId;
   // A fresh nonce is a fresh key: PanViewport centres each time its key changes, and a null focus holds the view.
   const focusKey = focus !== null && focusNonce ? `${focus}#${focusNonce}` : focus;
