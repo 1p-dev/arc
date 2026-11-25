@@ -99,7 +99,12 @@ function openTab(tab: PanelTab = appTab(), panels = fakePanels()) {
 /** What the app sends over its port. */
 const fromApp = (data: unknown) => act(() => frame.port.onmessage?.({ data }));
 const frameSrc = async () => (await screen.findByTestId("app-frame")).getAttribute("data-src");
-const popOutButton = () => screen.getByRole("button", { name: "Pop out to a window of its own" });
+/** The app menu in the app's bar, and its "In its own window" (`AppPlaceMenu`): where the band's pop-out went. */
+async function popOutFromMenu() {
+  // Radix opens the menu from the keyboard in jsdom, which has no pointer events.
+  fireEvent.keyDown(screen.getByRole("button", { name: /app menu/ }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "In its own window" }));
+}
 const settle = async () => {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
 };
@@ -170,11 +175,11 @@ describe("an app tab's body", () => {
     expect(panels.saveView.mock.calls).toEqual([["tab-app", { query: "chat=agent%3Amain%3Amain&tab=organization" }]]);
   });
 
-  it("pops out from the band to the app's window at the view it shows, then closes the tab", async () => {
+  it("pops out from the app menu to the app's window at the view it shows, then closes the tab", async () => {
     const { panels } = openTab();
     await screen.findByTestId("app-frame");
     fromApp({ t: "view", query: "chat=agent:main:main&tab=organization" });
-    fireEvent.click(popOutButton());
+    await popOutFromMenu();
     expect(openWindow).toHaveBeenCalledTimes(1);
     expect(openWindow.mock.calls[0][0]).toBe("/apps/window/arc/arc-live?chat=agent%3Amain%3Amain&tab=organization&Chat=agent%3Amain%3Amain");
     expect(openWindow.mock.calls[0][1]).toBe("_blank");
@@ -218,7 +223,7 @@ describe("an app tab's body", () => {
     openWindow.mockReturnValue(null);
     const { panels } = openTab();
     await screen.findByTestId("app-frame");
-    fireEvent.click(popOutButton());
+    await popOutFromMenu();
     fromApp({ t: "popout" });
     expect(openWindow).toHaveBeenCalledTimes(2);
     expect(panels.close).not.toHaveBeenCalled();

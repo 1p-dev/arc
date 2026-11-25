@@ -117,7 +117,7 @@
   function recount() {
     if (!last) return;
     var running = model.runningOf(last.tree, last.entries).length;
-    tabs.counts({ tasks: pages.tasks && pages.tasks.count ? pages.tasks.count() : running, decisions: last.needs ? last.needs.items.length : 0, chats: last.tree.sessions.length });
+    tabs.counts({ tasks: pages.tasks && pages.tasks.count ? pages.tasks.count() : running, decisions: last.needs ? model.needsOf(last.tree, last.needs.items, Date.now()).length : 0, chats: last.tree.sessions.length });
   }
 
   /** The view this app shows, as its address would carry it: the arc's chat and the tab. Its place keeps it. */
@@ -182,7 +182,8 @@
     byId("arc-title").textContent = arcName;
     message.update(top ? { key: tree.rootKey || top.key, name: arcName } : null);
     // A needs read that failed is null: the card says it could not be read, and never claims all clear.
-    needs.update(read.needs ? model.needsOf(tree, read.needs.items) : null, read.needs ? read.needs.truncated : false, now, now);
+    needs.update(read.needs ? model.needsOf(tree, read.needs.items, now) : null, read.needs ? read.needs.truncated : false, now, now);
+    lastAt = now;
     var picture = timeline.timelineOf({ tree: tree, waitingItems: items, entries: read.entries, from: now - (timeline.WINDOW_MIN + 5) * MINUTE, now: now });
     lanes.update({ lanes: model.lanesOf(tree, items), marks: picture.marks, threads: picture.threads, fresh: fresh, now: now });
     var inFlight = model.runningOf(tree, read.entries);
@@ -303,9 +304,22 @@
     if (gw && status === "connected") load();
   }
 
+  /** When the arc was last read: the calm card's "checked at". */
+  var lastAt = 0;
+
+  /** A question whose deadline has passed since the last read leaves Needs you and the counts on the clock's step. */
+  function expireNeeds(now) {
+    if (!last || !last.needs) return;
+    var open = model.needsOf(last.tree, last.needs.items, now);
+    if (open.length === needs.count()) return;
+    needs.update(open, last.needs.truncated, now, lastAt || now);
+    recount();
+  }
+
   function tick() {
     if (document.hidden) return;
     var now = Date.now();
+    expireNeeds(now);
     lanes.step(now, false);
     needs.ages(now);
     liveText(now);
