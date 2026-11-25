@@ -404,6 +404,7 @@ describe("the day's filed decisions, by the time their Decided by line gives", (
   ];
 
   it("come newest first by that time, those with none after them, and the journal's of the day after all of them", () => {
+    // Titled so that title order is the reverse of time order: only the time can put the late one first.
     const journal = [
       entry(1, 300, LEAD, "completed", "Decided: An early journal decision"),
       entry(2, 10, LEAD, "completed", "Decided: A late journal decision"),
@@ -442,7 +443,7 @@ describe("the day's filed decisions, by the time their Decided by line gives", (
       "D-1125-job-origin-one-hop", // 13:16
       "D-167ee89880cc", // no time
       "D-1a357ebe0c41", // no time
-      "A late journal decision", // the journal's, newest written first
+      "A late journal decision", // the journal's of the day, by title as before
       "An early journal decision",
     ]);
   });

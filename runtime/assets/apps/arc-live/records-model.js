@@ -509,14 +509,16 @@
   /**
    * Newest first; one with no date after every dated one. On one day a filed decision leads the journal's (the Arc
    * lead, 25 Nov 2026), the filed ones by the time their "Decided by" line gives, newest first, those with none after
-   * them; the journal's by the moment they were written, newest first. Then by title.
+   * them. Then by title.
    */
   function newestFirst(a, b) {
     if (a.date !== b.date) return !a.date ? 1 : !b.date ? -1 : a.date < b.date ? 1 : -1;
     if (!a.fromJournal !== !b.fromJournal) return a.fromJournal ? 1 : -1;
-    var am = a.fromJournal ? a.at || 0 : typeof a.minute === "number" ? a.minute : -1;
-    var bm = b.fromJournal ? b.at || 0 : typeof b.minute === "number" ? b.minute : -1;
-    if (am !== bm) return bm - am;
+    if (!a.fromJournal) {
+      var am = typeof a.minute === "number" ? a.minute : -1;
+      var bm = typeof b.minute === "number" ? b.minute : -1;
+      if (am !== bm) return bm - am;
+    }
     return a.title.localeCompare(b.title);
   }
 
