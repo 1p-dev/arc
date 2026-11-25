@@ -490,17 +490,17 @@ describe("a crowded division on the Organization tab", () => {
 
   // Mai, 25 Nov 2026 14:40: on main's chart a press on the group only selected it. That chart holds every update while
   // the pointer is on it and knows no { now: true }, so the page draws the tree on a fresh chart instead.
-  it("opens the group on a chart that holds updates under the pointer, by drawing a fresh chart on the group", async () => {
+  it("opens the group on a chart that holds updates under the pointer, by drawing a fresh chart on the group", () => {
     const chart = fakeChart({ holds: true });
     const { page, sdk } = mountOrg();
     page.update(crowdedRead(), NOW);
     chart.press(MORE);
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    vi.advanceTimersByTime(60);
     expect([chart.orgChart.mock.calls.length, chart.destroyed()]).toEqual([2, 1]);
     expect([chart.made[1].options.focusId, chart.made[1].options.fit]).toEqual([LESS, false]);
     expect(chart.childIds(`division:${CROWD}`)).toEqual([...ALL_30, LESS]);
     chart.press(LESS);
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    vi.advanceTimersByTime(60);
     expect([chart.orgChart.mock.calls.length, chart.made[2].options.focusId]).toEqual([3, MORE]);
     expect(chart.childIds(`division:${CROWD}`)).toEqual([...FIRST_24, MORE]);
     expect(panel(page).hidden).toBe(true);
