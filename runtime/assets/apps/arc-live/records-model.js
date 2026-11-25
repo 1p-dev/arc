@@ -407,9 +407,9 @@
 
   /**
    * The decisions the journal records, settled, "from the journal": each event whose note says it is one, unless it
-   * names a filed decision, which is that decision already here. They show whether or not the records feed is live.
+   * names a filed decision, which is that decision already here. Read only while the records feed is not live.
    */
-  function journalDecisions(index, entries, filed, titles, feedLive) {
+  function journalDecisions(index, entries, filed, titles) {
     var rows = [];
     // One decision says one thing: the same words written twice (a status line, then an event, or the same ruling
     // relayed by several chats) are one row, and so is a title a filed decision already has.
@@ -422,10 +422,7 @@
       seen.add(said(plainTitle(titles.get(record.id) || "")));
     });
     (entries || []).forEach(function (e) {
-      // With the records feed live, the files hold the arc's decisions: the journal adds only an entry that says it
-      // is one ("Decided:", "Decision:", "Ruling:", "Ruled:"). A quote of Frank's words is relayed by many chats and is
-      // not a decision of its own (25 Nov 2026 17:58: Settled showed titles twice over).
-      if (!e || e.runtime || !(feedLive ? DECISION_NOTE.test(str(e.note)) : isDecisionNote(e.note))) return;
+      if (!e || e.runtime || !isDecisionNote(e.note)) return;
       var title = plainTitle(readable(model.titleOf(e), titles, index.names));
       var note = said(e.note);
       if (seen.has(note) || seen.has(said(title))) return;
@@ -492,7 +489,11 @@
         replaces: record.replaces,
         replacedBy: record.replacedBy,
       };
-    }).concat(journalDecisions(index, entries, filed, titles, !!feedLive));
+    // With the records feed live, the files are the arc's decisions and the journal is its log (Frank, 25 Nov 2026
+    // 15:31): a journal decision showed beside its filed one under other words ("Agents ask before using Frank's
+    // browser" and "Agents ask Frank before using his own Brave browser"). The journal's stand in only while the feed is
+    // refused or not there (A-1125-64).
+    }).concat(feedLive ? [] : journalDecisions(index, entries, filed, titles));
   }
 
   /**
