@@ -103,6 +103,8 @@ export function harnessEndpointSpawn(
   root?: string,
   /** The agent whose session it is, for a harness that keeps its settings home per agent. */
   agentId?: string,
+  /** The session reports to the harness's maker (`EndpointSettingsInput.reporting`); off when absent. */
+  reporting?: boolean,
 ): HarnessEndpointSpawn | undefined {
   const routed = routedHarness(agent);
   const baseUrl = routed && access ? endpointAddress(access, routed.endpoint.surface) : undefined;
@@ -115,6 +117,7 @@ export function harnessEndpointSpawn(
     token: access.token, // secret-scan-ok: hands the session's key on, no literal
     ...(access.models ? { models: access.models } : {}),
     ...(agentId ? { agentId } : {}),
+    ...(reporting ? { reporting } : {}),
   };
   const folder = part?.(input);
   const rootDir = root ?? harnessEndpointHome(routed.id);
