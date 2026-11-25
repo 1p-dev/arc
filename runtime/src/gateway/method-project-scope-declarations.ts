@@ -15,6 +15,9 @@ export const PROJECT_SCOPED_METHODS: Readonly<Record<string, ProjectScope>> = {
   "arc.waiting": chat(["sessionKey"], "waiting"),
   // The questions of the arc for the operator: each item names its chat, so the waiting filter keeps the project's.
   "arc.needs": chat(["sessionKey"], "waiting"),
+  // An arc's filed tasks or decisions, read for the chat it names (`arc-live/records/caller.ts` holds a project's app
+  // to that chat's project as well): its rows are records, not chats, so no row filter.
+  "arc.records.list": chat(["sessionKey"]),
   "chat.abort": chat(["sessionKey"]),
   "chat.activity": chat(["sessionKey"]),
   "chat.appendMessage": chat(["sessionKey"]),

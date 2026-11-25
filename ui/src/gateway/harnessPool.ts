@@ -94,6 +94,20 @@ export type HarnessPoolSession = {
   waiting?: { until: number; since: number; reason: "all-accounts-resting" };
 };
 
+/** Where a setting's value came from (runtime/src/gateway/harness-pool/reporting.ts). */
+export type HarnessSettingSource = "chosen" | "default";
+export type HarnessSettingChoice = "on" | "off";
+export type HarnessSettingView = { on: boolean; source: HarnessSettingSource; choice?: HarnessSettingChoice };
+
+/** Whether a harness's sessions report to its maker, and load its maker's connectors: both off unless turned on. */
+export type HarnessSettingsView = {
+  maker: string;
+  reporting?: HarnessSettingView & { switches: string; alsoStops?: string; note?: string; sources: string[] };
+  noReporting?: string;
+  /** `doc`: where the switch is documented. */
+  connectors?: HarnessSettingView & { service: string; switches: string; doc: string };
+};
+
 export type HarnessPoolView = {
   harness: string;
   scope: string;
@@ -107,6 +121,8 @@ export type HarnessPoolView = {
   addable: HarnessPoolAddable[];
   pools: HarnessPoolProvider[];
   sessions: HarnessPoolSession[];
+  /** Its reporting and connectors settings; absent for a harness Arc does not define (or an older runtime). */
+  settings?: HarnessSettingsView;
   /** The runtime's clock when it was read. */
   now: number;
 };
@@ -215,6 +231,24 @@ export function removeFromHarnessPool(gw: GatewayClient, harness: string, profil
 /** Set the try order: the whole list's ids in their new order, as the runtime keeps those named first and the rest after. */
 export function orderHarnessPool(gw: GatewayClient, harness: string, order: readonly string[]): Promise<HarnessPoolEdited> {
   return editPool(gw, ORDER_METHOD, { harness, order: [...order] });
+}
+
+const SETTING_METHOD = "harnesses.settings.set";
+
+/**
+ * Set one of a harness's settings: on, off, or back to its default (`default`). It reaches a running session at its next
+ * turn, which reopens it with the new setting.
+ */
+export async function setHarnessSetting(
+  gw: GatewayClient,
+  harness: string,
+  setting: "reporting" | "connectors",
+  value: HarnessSettingChoice | "default",
+): Promise<void> {
+  const res = await gw.request(SETTING_METHOD, { harness, setting, value });
+  if (!res || !res.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? `${SETTING_METHOD} failed`);
+  }
 }
 
 type PoolRead = { view: HarnessPoolView | null; error: string | null; skewMs: number };

@@ -87,6 +87,7 @@ import {
 import {
   describeFsListing,
   describeFsReadFile,
+  describeFsReadSaved,
   describeFsStat,
   describeFsWrite,
   FS_LIST_COMMAND,
@@ -571,9 +572,13 @@ async function screenCaptureResult(params: {
  * Text a person could read in a chat goes straight into the result, because a
  * file the model has to fetch from a second place to read at all is a round
  * trip for nothing. Anything longer, and anything binary, goes to the managed
- * temp dir and comes back as `MEDIA:<path>` -- the same convention a screen
- * capture uses. A megabyte of base64 in the transcript is paid for again on
- * every later turn of the session, and a model that cannot read it pays too.
+ * temp dir and comes back as its path. A megabyte of base64 in the transcript
+ * is paid for again on every later turn of the session, and a model that
+ * cannot read it pays too. The file is for the agent's own use, so it is not
+ * marked as media (no `MEDIA:` line, no `details.media`): a marked file rides
+ * the next reply to the person by itself, which sent a 3.2 MB binary to the
+ * operator's chat on mai (A-1125-50). The agent sends it on purpose when it
+ * means to.
  */
 async function fsReadResult(params: {
   gatewayOpts: GatewayCallOptions;
@@ -656,11 +661,8 @@ async function fsReadResult(params: {
       }),
     });
   }
-  content.push({ type: "text", text: `MEDIA:${written.path}` });
-  return {
-    content,
-    details: { ...details, localPath: written.path, media: { mediaUrls: [written.path] } },
-  };
+  content.push({ type: "text", text: describeFsReadSaved(written.path) });
+  return { content, details: { ...details, localPath: written.path } };
 }
 
 /**

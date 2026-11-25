@@ -79,6 +79,7 @@ describe("an Arc app's connection at the method gate", () => {
       ["arc.tree", { sessionKey: chat }],
       ["arc.waiting", { sessionKey: chat }],
       ["arc.needs", { sessionKey: chat }],
+      ["arc.records.list", { sessionKey: chat }],
       ["chat.history", { sessionKey: chat }],
       ["chat.send", { sessionKey: chat }],
       ["sessions.send", { key: chat }],

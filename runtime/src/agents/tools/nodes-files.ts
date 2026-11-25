@@ -383,6 +383,14 @@ export function describeFsReadFile(read: SidekickFsRead, bytes: number): string 
   return `Read ${formatCount(bytes)}${total} bytes of ${kind} from ${read.path}.`;
 }
 
+/**
+ * Where a read that landed in a file is, and how to show it to the person: it is the agent's to open, and reaches the
+ * chat only when the agent sends it.
+ */
+export function describeFsReadSaved(filePath: string): string {
+  return `Saved at ${filePath}. To show it to the person, send it with the message tool or put MEDIA:${filePath} in your reply.`;
+}
+
 /** Only an extension the gateway recognises reaches a filename it creates. */
 function safeExtension(sourcePath: string, encoding: SidekickFsRead["encoding"]): string {
   const ext = path.posix.extname(sourcePath.replace(/\\/g, "/"));

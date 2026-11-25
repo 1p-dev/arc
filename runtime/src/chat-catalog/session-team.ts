@@ -333,6 +333,12 @@ export type SessionTeamTree = {
   truncated: boolean;
 };
 
+/** Whether the catalogue holds a chat with this key: one point read, with no tree built. */
+export function chatIsCatalogued(sessionKey: string): boolean {
+  const key = sessionKey.trim();
+  return key !== "" && readCatalogueRow(key) !== undefined;
+}
+
 /**
  * The whole team under a root, for the tree modal.
  *

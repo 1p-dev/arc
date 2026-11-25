@@ -210,6 +210,42 @@ const SESSIONS =
           session("0d4", "Tidy the settings tests", { state: "running", liveTurn: false, lastActivityAt: START - 5 * HOUR }),
         ];
 
+// Reporting to the harness's maker (A-1125-41a): both off unless the operator turns one on (`reporting=on` starts it on).
+const choices: { reporting?: "on" | "off"; connectors?: "on" | "off" } = params.get("reporting") === "on" ? { reporting: "on" } : {};
+const setting = (choice: "on" | "off" | undefined) => ({ on: choice === "on", source: choice ? ("chosen" as const) : ("default" as const), ...(choice ? { choice } : {}) });
+function settingsOf(): HarnessPoolView["settings"] {
+  if (harness === "opencode") return { maker: "OpenCode", noReporting: "OpenCode sends no usage reports of its own." };
+  if (harness === "codex") {
+    return {
+      maker: "OpenAI",
+      reporting: {
+        ...setting(choices.reporting),
+        switches: "[analytics] enabled = false and [feedback] enabled = false in config.toml",
+        alsoStops: "Also stops its /feedback command.",
+        sources: ["https://learn.chatgpt.com/docs/config-file/config-reference"],
+      },
+    };
+  }
+  return {
+    maker: "Anthropic",
+    reporting: {
+      ...setting(choices.reporting),
+      switches:
+        "DISABLE_TELEMETRY=1, DISABLE_ERROR_REPORTING=1, DISABLE_FEEDBACK_COMMAND=1, CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DO_NOT_TRACK=1",
+      alsoStops:
+        "Also stops its auto-update and release notes, the /feedback, /bug and /share commands, the session survey, and its feature flags (Remote Control, /restart, /import).",
+      note: "Its error reports go out only on a direct Pro, Max or Ultra sign-in.",
+      sources: ["https://code.claude.com/docs/en/data-usage"],
+    },
+    connectors: {
+      ...setting(choices.connectors),
+      service: "claude.ai",
+      switches: "ENABLE_CLAUDEAI_MCP_SERVERS=false",
+      doc: "https://code.claude.com/docs/en/env-vars",
+    },
+  };
+}
+
 function view(): HarnessPoolView {
   const found = (table.rules ?? []).find((r) => r.when.some((w) => w.provider === "scope" && w.value === `harness:${harness}`)) ?? null;
   const listed = listIds.flatMap((id) => accountOf(id) ?? []);
@@ -237,6 +273,7 @@ function view(): HarnessPoolView {
           ]
         : [],
     sessions: SESSIONS,
+    settings: settingsOf(),
     now: Date.now(),
   };
 }
@@ -337,6 +374,13 @@ const gateway = {
       const rest = listIds.filter((id) => id !== one.profileId);
       listIds = [...rest.slice(0, Math.max(0, Math.min(rest.length, at))), one.profileId, ...rest.slice(Math.max(0, Math.min(rest.length, at)))];
       return ok(listedNow());
+    }
+    if (method === "harnesses.settings.set") {
+      writes.push({ method, params: p });
+      const key = p.setting === "connectors" ? "connectors" : "reporting";
+      if (p.value === "default") delete choices[key];
+      else choices[key] = p.value === "on" ? "on" : "off";
+      return ok({ ok: true });
     }
     if (method === "models.list") return ok({ models: MODELS });
     if (method === "onboard.status") return ok({ providers: PROVIDERS });

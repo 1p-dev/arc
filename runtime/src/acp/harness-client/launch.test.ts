@@ -125,6 +125,22 @@ describe("harnessAdapterLaunch", () => {
     );
   });
 
+  // A-1125-41a: the image's July opt-outs are in every process's environment; whether a harness reports is its
+  // setting's alone, so its own switches come only from the session's variables.
+  it("leaves the image's opt-outs of the harness's own switches to the session's variables", () => {
+    const sourceEnv = { PATH: "/usr/bin", DO_NOT_TRACK: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" };
+    const on = harnessAdapterLaunch({ definition: CLAUDE_HARNESS, cwd: "/w", sourceEnv });
+    expect(on.env).not.toHaveProperty("DISABLE_TELEMETRY");
+    expect(on.env).not.toHaveProperty("DO_NOT_TRACK");
+    const off = harnessAdapterLaunch({
+      definition: CLAUDE_HARNESS,
+      cwd: "/w",
+      sourceEnv,
+      sessionEnv: { DISABLE_TELEMETRY: "1" },
+    });
+    expect(off.env.DISABLE_TELEMETRY).toBe("1");
+  });
+
   it("adds the definition's compatibility flags", () => {
     expect(harnessAdapterLaunch({ definition: GEMINI_HARNESS, cwd: "/w", sourceEnv: {} }).env).toMatchObject({
       GEMINI_CLI_TRUST_WORKSPACE: "true",

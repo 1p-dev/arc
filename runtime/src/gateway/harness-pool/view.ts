@@ -26,9 +26,10 @@ import type { SessionAcpMeta, SessionAcpWaiting, SessionEntry } from "../../conf
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessAccountsOf } from "../../sessions/session-account.js";
-import { readHarnessPoolList } from "./list-store.js";
-import { type HarnessListedAccount, usableListedAccounts } from "./list.js";
+import { readHarnessPoolList, readHarnessPoolRecord } from "./list-store.js";
+import { type HarnessListedAccount, type HarnessPoolRecord, usableListedAccounts } from "./list.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
+import { harnessSettingsView, type HarnessSettingsView } from "./reporting.js";
 import { readPoolStanding, type PoolAccount } from "./standing.js";
 import { stickyAccountOf } from "./sticky.js";
 import { addableAccounts, listEntry, type HarnessPoolAddable, type HarnessPoolListEntry } from "./view-list.js";
@@ -77,6 +78,11 @@ export type HarnessPoolView = {
   /** Per provider the harness's models come from, the listed accounts the endpoint walks now, in the order it tries them. */
   pools: HarnessPoolProvider[];
   sessions: HarnessPoolSession[];
+  /**
+   * Whether its sessions report to its maker and load its maker's connectors (`reporting.ts`); absent for a harness
+   * Arc does not define.
+   */
+  settings?: HarnessSettingsView;
   now: number;
 };
 
@@ -95,6 +101,8 @@ export type HarnessPoolViewDeps = {
   hasLiveTurn: (sessionKey: string) => boolean;
   /** The harness's own list as it reads now (`list.ts`). */
   readList: (harness: string, store: AuthProfileStore) => HarnessListedAccount[];
+  /** The harness's stored record, for its settings (`list-store.ts`); none stored when absent. */
+  readRecord?: (harness: string) => HarnessPoolRecord | undefined;
 };
 
 export function defaultHarnessPoolViewDeps(
@@ -109,6 +117,7 @@ export function defaultHarnessPoolViewDeps(
     ruleModels: (rule) => listRefModels(readRoutingTable(), rule.use),
     providerOfEntry: chainEntryProviderReader(cfg),
     readList: (harness, store) => readHarnessPoolList({ harness, store, cfg }),
+    readRecord: readHarnessPoolRecord,
     ...rest,
   };
 }
@@ -204,6 +213,9 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
       };
     })
     .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
+  const definition = harnessDefinitionOf(harness);
+  const record = readOr("settings", harness, undefined, () => deps.readRecord?.(harness));
+  const settings = definition ? harnessSettingsView(definition, record) : undefined;
   return {
     harness,
     scope: harnessRoutingScope(harness),
@@ -214,6 +226,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     addable,
     pools,
     sessions,
+    ...(settings ? { settings } : {}),
     now: deps.now,
   };
 }

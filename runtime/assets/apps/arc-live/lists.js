@@ -1,7 +1,7 @@
 /*
- * The live arc's lists on Now: "Running now" (the chats whose run is in progress), "Blocked and on hold" (what waits),
- * "Recently done", the journal (newest first) and "Latest" (the chats that spoke last, and decisions, which this page
- * cannot read yet). Each keeps its rows by key, so a new row enters and the others move to make room.
+ * The live arc's lists on Now: "Running now" (the chats whose run is in progress), "Blocked and on hold" (what waits)
+ * and "Recently done", the one feed Now keeps (the journal is the Activity tab's, the latest chats the Chats tab's and
+ * the decisions the Decisions tab's). Each keeps its rows by key, so a new row enters and the others move to make room.
  */
 (function () {
   "use strict";
@@ -73,67 +73,6 @@
     return { el: sec.el, update: update };
   }
 
-  function mountFeed(openChat) {
-    var sec = section("Journal", "newest first");
-    sec.el.classList.add("c-feed");
-    var feed = h("ol", { class: "feed", "aria-label": "Journal, newest first" });
-    var none = emptyLine("Nothing written yet.");
-    sec.el.appendChild(feed);
-    sec.el.appendChild(none);
-    var draw = dom.keyedList(feed, {
-      key: function (e) {
-        return e.id;
-      },
-      make: function (e) {
-        return h(
-          "li",
-          { class: "fe", "data-u": e.runtime ? "routine" : e.urgency },
-          dom.face(dom.agentOfKey(e.sessionKey), e.who, 26),
-          h(
-            "div",
-            null,
-            chatLink(e.note, e.sessionKey, openChat, "button", "tx"),
-            h("div", { class: "mt" }, h("b", null, e.who), h("span", null, e.division), h("span", { class: "tnum" }, dom.clock(e.at)), h("span", { class: "kd", title: STATUS_WORDS[e.status] || e.status }, dot(e.status), h("span", { class: "sr" }, STATUS_WORDS[e.status] || e.status))),
-          ),
-        );
-      },
-    });
-    function update(list) {
-      none.hidden = list.length > 0;
-      draw(list);
-    }
-    return { el: sec.el, update: update };
-  }
-
-  function mountLatest(openChat) {
-    var sec = section("Latest");
-    var chats = h("ul", { class: "lt", "aria-label": "Latest chats" });
-    var noChats = emptyLine("No chat has spoken yet.");
-    var decisions = emptyLine("Decisions are not recorded where this page can read them yet.");
-    sec.el.appendChild(
-      h("div", { class: "lt2" }, h("div", null, h("h3", { class: "lh" }, "Latest chats"), chats, noChats), h("div", null, h("h3", { class: "lh" }, "Latest decisions"), decisions)),
-    );
-    function fill(row, c) {
-      row.querySelector(".tm").textContent = dom.clock(c.at);
-    }
-    var draw = dom.keyedList(chats, {
-      key: function (c) {
-        return c.key;
-      },
-      make: function (c) {
-        var row = h("li", { class: "lr" }, dom.face(dom.agentOfKey(c.key), c.name, 24), h("div", { class: "tt" }, chatLink(c.name, c.key, openChat, "button", "n"), h("small", null, [c.role, c.division].filter(Boolean).join(" · "))), h("span", { class: "tm tnum" }));
-        fill(row, c);
-        return row;
-      },
-      update: fill,
-    });
-    function update(list) {
-      noChats.hidden = list.length > 0;
-      draw(list);
-    }
-    return { el: sec.el, update: update };
-  }
-
   /**
    * A row that opens in place (Frank, 25 Nov 2026 12:05: the title is the click, never a separate button): its short
    * title opens the chat that wrote it; a press anywhere else on the row, or its chevron, shows the whole note. Nothing
@@ -162,7 +101,8 @@
         event.stopPropagation();
         openChat(item.sessionKey);
       } }, item.title),
-      h("span", { class: "xr-meta" }, [item.who, item.division].filter(Boolean).join(" · ")),
+      // A row that goes by its chat's name (its own words carried an id) does not say the name twice.
+      h("span", { class: "xr-meta" }, [item.title === item.who ? null : item.who, item.division].filter(Boolean).join(" · ")),
       h("span", { class: "xr-when tnum" }, when),
     );
     row.appendChild(more);
@@ -170,6 +110,14 @@
   }
 
   /** "Blocked" and "On hold": what is held up in the arc (`ArcLiveModel.holdsOf`), the longest held first. */
+  /**
+   * "Blocked and on hold": the blocked, then what is on hold, each the newest first (`ArcLiveModel.holdsOf`). The first
+   * `HOLDS_SHOWN` show, as Running now shows its first six, and the rest wait behind a counted "N more" that opens them
+   * in place, with "Show fewer" to fold them again (Frank's list rule; the Arc lead, 25 Nov 2026 16:36: on mai all 14
+   * showed and the right column ran twice as long as the left).
+   */
+  var HOLDS_SHOWN = 6;
+
   function mountHolds(openChat) {
     var sec = section("Blocked and on hold");
     var blockedTitle = h("h3", { class: "lh" }, "Blocked");
@@ -200,16 +148,37 @@
     }
     var drawBlocked = rows(blocked, "bad");
     var drawHold = rows(onHold, "warn");
-    sec.el.appendChild(h("div", null, blockedTitle, drawBlocked.pill, blocked, holdTitle, drawHold.pill, onHold, none));
+    var open = false;
+    var last = { blocked: [], onHold: [] };
+    var fold = h("button", { type: "button", class: "btn btn-outline btn-sm xr-fold", hidden: true, "aria-expanded": "false" });
+    fold.addEventListener("click", function () {
+      open = !open;
+      draw();
+    });
+    sec.el.appendChild(h("div", null, blockedTitle, drawBlocked.pill, blocked, holdTitle, drawHold.pill, onHold, none, fold));
+    /** The rows as the fold has them: the first `HOLDS_SHOWN`, the blocked before what is on hold, or all when open. */
+    function draw() {
+      var total = last.blocked.length + last.onHold.length;
+      var cut = !open && total > HOLDS_SHOWN;
+      var shownBlocked = cut ? last.blocked.slice(0, HOLDS_SHOWN) : last.blocked;
+      var shownHold = cut ? last.onHold.slice(0, HOLDS_SHOWN - shownBlocked.length) : last.onHold;
+      blockedTitle.hidden = blocked.hidden = !shownBlocked.length;
+      holdTitle.hidden = onHold.hidden = !shownHold.length;
+      drawBlocked.update(shownBlocked);
+      drawHold.update(shownHold);
+      fold.hidden = total <= HOLDS_SHOWN;
+      fold.textContent = open ? "Show fewer" : total - HOLDS_SHOWN + " more";
+      fold.setAttribute("aria-expanded", String(open));
+    }
     function update(holds, at) {
       now = at;
+      last = holds;
       var count = holds.blocked.length + holds.onHold.length;
       sec.note.textContent = count ? String(count) : "";
       none.hidden = count > 0;
-      blockedTitle.hidden = blocked.hidden = !holds.blocked.length;
-      holdTitle.hidden = onHold.hidden = !holds.onHold.length;
-      drawBlocked.update(holds.blocked);
-      drawHold.update(holds.onHold);
+      // Folded again once nothing is left behind it.
+      if (count <= HOLDS_SHOWN) open = false;
+      draw();
     }
     return { el: sec.el, update: update };
   }
@@ -240,5 +209,5 @@
     return { el: sec.el, update: update };
   }
 
-  window.ArcLiveLists = Object.freeze({ mountRunning: mountRunning, mountFeed: mountFeed, mountLatest: mountLatest, mountHolds: mountHolds, mountDone: mountDone });
+  window.ArcLiveLists = Object.freeze({ mountRunning: mountRunning, mountHolds: mountHolds, mountDone: mountDone });
 })();
