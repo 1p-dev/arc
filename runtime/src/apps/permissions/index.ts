@@ -69,6 +69,7 @@ export { appHearsEvent } from "./event-fence.js";
 export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
 export {
   APP_METHOD_REFUSED_CODE,
+  APP_OWNER_ANSWER_METHODS,
   APP_REFUSED_METHODS,
   APP_REFUSED_PREFIXES,
   APP_SESSION_ENDED_CODE,
@@ -96,6 +97,7 @@ export {
 } from "./project-fence.js";
 export {
   ARC_APP_SOURCE_CHANNEL,
+  appAnswerer,
   appInputProvenance,
   appProvenanceMayCommand,
   appSenderFields,

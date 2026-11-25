@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { operatorAnswerSource } from "@/lib/operator-answer";
+import { ARC_APP_ANSWER_CHANNEL, operatorAnswerSource } from "@/lib/operator-answer";
 
 /**
  * Where an answer came from, as the Alerts history shows it. A coding harness
@@ -22,5 +24,14 @@ describe("who answered a request", () => {
     expect(operatorAnswerSource({ answeredVia: "in-app" })).toBe("in-app");
     expect(operatorAnswerSource({ answeredVia: "telegram", answeredFrom: {} })).toBe("telegram");
     expect(operatorAnswerSource({})).toBe("—");
+  });
+
+  it("names the app an answer came from: the operator's own, given in that app", () => {
+    expect(operatorAnswerSource({ answeredVia: "arc-app", answeredFrom: { displayName: "Live arc" } })).toBe("App · Live arc");
+  });
+
+  it("reads the app channel as the runtime records it", () => {
+    const sender = readFileSync(path.resolve(__dirname, "../../../runtime/src/apps/permissions/sender.ts"), "utf8");
+    expect(sender).toContain(`export const ARC_APP_SOURCE_CHANNEL = "${ARC_APP_ANSWER_CHANNEL}";`);
   });
 });

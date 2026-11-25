@@ -16,6 +16,7 @@ import {
   type OperatorRequestSource,
   type Urgency,
 } from "../../channels/operator/registry.js";
+import { appAnswerer } from "../../apps/permissions/index.js";
 import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../channels/operator/store.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
 import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
@@ -103,14 +104,21 @@ function isUrgency(value: unknown): value is Urgency {
 /**
  * Who answered, as the request records it. A harness is its key's contact and
  * name, on `via: "mcp"`, whatever the params say: the answer is its word, not
- * the operator's, and the params are the harness's to write. Every other
- * caller answers as before, the channel it names or `in-app`. The same rule
+ * the operator's, and the params are the harness's to write. An Arc app is the
+ * operator answering from that app, on `via: "arc-app"` with the app's key and
+ * title, whatever the params say. Every other caller answers as before, the
+ * channel it names or `in-app`. The same rule
  * exec approvals follow (`exec-approval.ts`): the resolver is the client.
  */
 function resolveAnswerer(
   client: GatewayRequestHandlerOptions["client"],
   params: Record<string, any>,
 ): { via: string; from?: OperatorAnswerSender } {
+  // An app's answer is the operator's, from that app: the gateway marks it from the connection (`appAnswerer`).
+  const fromApp = appAnswerer(client);
+  if (fromApp) {
+    return fromApp;
+  }
   const identity = resolveCallerIdentity(client);
   if (identity.kind === "api-key") {
     return {

@@ -3,6 +3,7 @@ import { getAppCredentialStore } from "../apps/app-credential.js";
 import {
   APP_CREDENTIAL_SCOPES,
   APP_METHOD_REFUSED_CODE,
+  APP_OWNER_ANSWER_METHODS,
   APP_REFUSED_METHODS,
   APP_REFUSED_PARAMS,
   APP_SESSION_ENDED_CODE,
@@ -29,8 +30,8 @@ vi.mock("./app-project-lookup.js", () => ({
  * call needs its credential still live. Each refusal goes through `handleGatewayRequest`, the gate every frame takes.
  */
 
-function appClient(scopes: readonly string[] = APP_CREDENTIAL_SCOPES) {
-  const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Arc live" });
+function appClient(scopes: readonly string[] = APP_CREDENTIAL_SCOPES, mintedByOwner = false) {
+  const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Arc live", mintedByOwner });
   const client: GatewayClient = {
     connect: {
       minProtocol: 1,
@@ -79,35 +80,31 @@ describe("an Arc app's connection at the method gate", () => {
     }
   });
 
-  it("is refused every instance-wide method, and one that names its own chat covers nothing", async () => {
+  it("reaches every instance-wide method, as the operator's page does: this installation's app is the operator", async () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: the project fence may scope a call to its project, never take authority away.
     const { client } = appClient();
-    for (const method of ["apps.list", "health", "cron.list", "agents.list", "teams.update", "someplugin.anything"]) {
+    for (const method of ["apps.list", "health", "cron.list", "agents.list", "teams.update", "sessions.list", "job.clear", "project.link", "memory_accounts.set_place"]) {
       for (const params of [{}, { sessionKey: "agent:main:main" }]) {
-        const result = await call(method, client, params);
-        expect(result.reached, method).toBe(false);
-        expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+        expect(await call(method, client, params), method).toMatchObject({ ok: true, reached: true });
       }
-    }
-    for (const method of ["sessions.list", "job.clear", "project.link", "memory_accounts.set_place"]) {
-      const result = await call(method, client, {});
-      expect(result.reached, method).toBe(false);
-      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
     }
   });
 
-  it("is refused the operator's own answers and opening apps, whatever its scopes", async () => {
-    const { client } = appClient(["operator.admin"]);
+  it("is refused a method nobody has classified: a plugin's unreviewed method", async () => {
+    const { client } = appClient();
+    const result = await call("someplugin.anything", client, {});
+    expect(result.reached).toBe(false);
+    expect(result.error?.details).toEqual({ code: APP_METHOD_REFUSED_CODE });
+  });
+
+  it("is refused opening apps and the other consents, whatever its scopes", async () => {
+    const { client } = appClient(["operator.admin"], true);
     expect([...APP_REFUSED_METHODS].toSorted()).toEqual([
       "apps.session.mint",
       "apps.session.renew",
       "flow.providers.setState",
       "job.approvePlan",
       "job.rejectPlan",
-      "operator.cancelRequest",
-      "operator.claimAction",
-      "operator.finaliseAction",
-      "operator.releaseAction",
-      "operator.respondToRequest",
       "operator.setConfig",
       "voice.event",
       "wake",
@@ -119,6 +116,25 @@ describe("an Arc app's connection at the method gate", () => {
       const result = await call(method, client);
       expect(result.reached, method).toBe(false);
       expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+    }
+  });
+
+  it("answers the operator's requests when an owner's device opened it, and never more than that device", async () => {
+    // Frank, 23 Nov 2026, 21:40-21:41: an answer from the org map app is the operator's own.
+    expect([...APP_OWNER_ANSWER_METHODS].toSorted()).toEqual([
+      "operator.cancelRequest",
+      "operator.claimAction",
+      "operator.finaliseAction",
+      "operator.releaseAction",
+      "operator.respondToRequest",
+    ]);
+    const owners = appClient(APP_CREDENTIAL_SCOPES, true).client;
+    const notOwners = appClient(APP_CREDENTIAL_SCOPES, false).client;
+    for (const method of APP_OWNER_ANSWER_METHODS) {
+      expect(await call(method, owners, { requestId: "r-1" }), method).toMatchObject({ ok: true, reached: true });
+      const refused = await call(method, notOwners, { requestId: "r-1" });
+      expect(refused.reached, method).toBe(false);
+      expect(refused.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
     }
   });
 
@@ -313,11 +329,12 @@ describe("an Arc app's parameters at the gate", () => {
 });
 
 /** The connection mark for a credential minted for the live arc app. */
-const markOf = ({ credential }: { credential: string }) => ({
+const markOf = ({ credential, mintedByOwner }: { credential: string; mintedByOwner?: true }) => ({
   source: "arc" as const,
   name: "arc-live",
   scopeProjectId: DEFAULT_PROJECT_ID,
   credential,
+  ...(mintedByOwner ? { mintedByOwner } : {}),
 });
 
 describe("events an Arc app's connection hears", () => {

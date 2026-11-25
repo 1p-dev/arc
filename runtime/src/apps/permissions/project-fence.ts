@@ -5,9 +5,12 @@
  * the next call's project. The gate asks `appProjectScope` once per app request, after the parameter table
  * (`handleGatewayRequest`); the broadcaster asks `appHearsPayload` once per event an app would hear.
  *
- * - The method registry decides what the call may do (`gateway/method-project-scope.ts`): an instance-wide method, or
- *   one that declares no scope, is refused to an app, and a project-scoped one is held to its declared filter. A call
- *   no longer passes because it happens to name one of the app's own things; the declared filter decides:
+ * - The method registry decides what the call may do (`gateway/method-project-scope.ts`): a project-scoped method is
+ *   held to its declared filter, and an instance-wide method, or one that declares no scope, holds nothing to a
+ *   project. This installation's apps are the operator (Frank, 24 Nov 2026, 23:00-23:03): they reach those as the
+ *   operator's page does, and only an app that is not this installation's (`appIsThisInstallations`, none yet) is
+ *   refused them. A call no longer passes because it happens to name one of the app's own things; the declared filter
+ *   decides:
  *   - `chat`: the request must name the chat the method acts on, in a parameter its handler reads, and it must be
  *     filed in the project;
  *   - `pin`: the reads that cover every project when they name none are handed the project in the parameter that
@@ -25,8 +28,8 @@
  *   chat, a project, or an entity the link table holds. A flag that asks for every project (`allProjects`) is refused,
  *   and so is a request too large to read. This only refuses; it never lets a call through.
  * - An event reaches the app by the events registry (`gateway/event-project-scope.ts`): one about a chat only for a
- *   chat in the project the connection currently holds, an ambient one always, an instance-wide one or one that
- *   declares nothing never.
+ *   chat in the project the connection currently holds, an ambient one always, and an instance-wide one or one that
+ *   declares nothing to this installation's apps only.
  *
  * Pure: the session, key and job lookups are deps (`AppProjectLookup`), which the gateway builds from the project
  * and session stores (`gateway/app-project-lookup.ts`), so this folder stays a leaf.
@@ -38,6 +41,7 @@ import { PROJECT_SCOPED_METHODS } from "../../gateway/method-project-scope-decla
 import { projectScopeOf } from "../../gateway/method-project-scope.js";
 import type { ErrorShape } from "../../gateway/protocol/schema/types.js";
 import type { AppConnectionMark } from "../app-credential.js";
+import { appIsThisInstallations } from "./access.js";
 import { appConnectionOf, type AppMarkedClient } from "./identity.js";
 import { readTouches } from "./project-touch.js";
 
@@ -193,7 +197,9 @@ function refusalOf(
 ): AppProjectScope | null {
   const declared = projectScopeOf(method);
   if (declared?.scope !== "project") {
-    return outside(`${method} has no project scope`);
+    // An instance-wide or undeclared method holds nothing to a project: this installation's apps reach it as the
+    // operator's page does (Frank, 24 Nov 2026, 23:00-23:03), and any other app is refused it.
+    return appIsThisInstallations(app) ? null : outside(`${method} has no project scope`);
   }
   if (sent.sessionId !== undefined) {
     return outside("a session id names a chat by no key; name it by key");
@@ -303,7 +309,8 @@ export function appHearsPayload(
   const project = app.source === "project" ? app.scopeProjectId : (app.currentProjectId ?? app.scopeProjectId);
   const declared = event === undefined ? undefined : eventProjectScopeOf(event);
   if (event !== undefined && (declared === undefined || declared === "instance")) {
-    return false;
+    // An instance-wide or undeclared event: this installation's apps hear it as the operator's page does.
+    return appIsThisInstallations(app);
   }
   if (declared === "ambient") {
     return true;

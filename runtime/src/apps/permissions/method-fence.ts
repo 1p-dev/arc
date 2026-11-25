@@ -1,16 +1,18 @@
 /**
  * What an Arc app's connection may not call, whatever its scopes say. An app reaches the gateway as the person who
  * opened it (decision 1 of 21 Nov 2026: no method allow-list), bound to the project each call carries, so there is no
- * list of what it may call. The method registry says what each method is (`gateway/method-project-scope.ts`): an
- * instance-wide method, or one that declares no project scope, refuses an app token, and the project fence holds the
- * rest to the call's project (`project-fence.ts`). Beside that, a short list of what only the person's own hand does:
+ * list of what it may call. The method registry says what each method is (`gateway/method-project-scope.ts`): the
+ * project fence holds a project method to the call's project (`project-fence.ts`). This installation's own apps are
+ * the operator (Frank, 24 Nov 2026, 23:00-23:03), so an instance-wide method, or one that declares no project scope,
+ * reaches them as it reaches the operator's page; only an app that is not this installation's (a downloaded app,
+ * none yet) is refused them. Beside that, a short list of what only the person's own hand does:
  *
  * - The credential must still be live on every call, as a local runtime capability is: a revoked, expired or
  *   removed app's socket answers nothing even before it is closed.
  * - The approvals and pairing groups: answering an exec approval, pairing a device or a peer, revoking a token.
- *   Decision 5 makes these a separate app permission, off by default (layer 3, `access.ts`).
- * - The operator inbox's answers (`operator.ts`): answering a request on the person's behalf, its action lease, and
- *   where requests are sent.
+ *   Decision 5 makes these a separate app permission, off by default (layer 3, `access.ts`). An app never gets more
+ *   than the device that opened it, and admin stays off its credential.
+ * - Where operator requests are sent (`operator.setConfig`).
  * - Minting or renewing an app credential: only the operator's page opens an app, so an app cannot open another, or
  *   keep itself alive.
  * - Other consents and lasting reach: approving or rejecting a job's plan, activating a flow provider (whose
@@ -23,10 +25,12 @@
  * - Any method nobody has classified: those default to the write scope (`method-scopes.ts`), so every plugin
  *   method would reach an app unreviewed (`voicecall.initiate` spends money). An app is deny-by-default for them.
  *
- * The paired computer, its browser and the Trash's writes (`node.invoke`, `browser.request`, `node.pending.enqueue`,
- * `trash.*`) are NOT on this list: an app is written by the operator or the operator's own agents, so it is the
- * operator, as their page is (Frank, 24 Nov 2026, 23:02). Downloaded third-party apps will be outside by default, with
- * per-app permissions for these; that is not built.
+ * The operator inbox's answers (`APP_OWNER_ANSWER_METHODS`) reach an app that acts as the owner (`appActsAsOwner`):
+ * an answer from the org map is the operator's own, marked as from that app (Frank, 23 Nov 2026, 21:40-21:41;
+ * `appAnswerer` in `sender.ts`). The paired computer, its browser and the Trash's writes (`node.invoke`,
+ * `browser.request`, `node.pending.enqueue`, `trash.*`) are not on the list either: an app is written by the operator
+ * or the operator's own agents, so it is the operator, as their page is (Frank, 24 Nov 2026, 23:02). Downloaded
+ * third-party apps will be outside by default, with per-app permissions for these; that is not built.
  */
 
 import { isProjectScopedMethod } from "../../gateway/method-project-scope.js";
@@ -34,15 +38,10 @@ import { isApprovalMethod, isGatewayMethodClassified, isPairingMethod } from "..
 import { ErrorCodes, errorShape } from "../../gateway/protocol/schema/error-codes.js";
 import type { ErrorShape } from "../../gateway/protocol/schema/types.js";
 import type { AppConnectionMark, AppCredentialStore } from "../app-credential.js";
-import { appHoldsFullAccess } from "./access.js";
+import { appActsAsOwner, appHoldsFullAccess, appIsThisInstallations } from "./access.js";
 
 /** Methods only the person's own connection calls. The approvals and pairing groups are refused by group. */
 export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
-  "operator.respondToRequest",
-  "operator.cancelRequest",
-  "operator.claimAction",
-  "operator.finaliseAction",
-  "operator.releaseAction",
   "operator.setConfig",
   "apps.session.mint",
   "apps.session.renew",
@@ -54,6 +53,15 @@ export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
   "webhook.setEnabled",
   "wake",
   "voice.event",
+]);
+
+/** The operator inbox's answers and their action lease: an app that acts as the owner answers as the operator. */
+export const APP_OWNER_ANSWER_METHODS: ReadonlySet<string> = new Set([
+  "operator.respondToRequest",
+  "operator.cancelRequest",
+  "operator.claimAction",
+  "operator.finaliseAction",
+  "operator.releaseAction",
 ]);
 
 /** Method families an app never reaches. */
@@ -79,7 +87,8 @@ export function appMethodRefusal(
   const consentGroup = !appHoldsFullAccess(app) && (isApprovalMethod(method) || isPairingMethod(method));
   if (
     !isGatewayMethodClassified(method) ||
-    !isProjectScopedMethod(method) ||
+    (!isProjectScopedMethod(method) && !appIsThisInstallations(app)) ||
+    (APP_OWNER_ANSWER_METHODS.has(method) && !appActsAsOwner(app)) ||
     consentGroup ||
     APP_REFUSED_METHODS.has(method) ||
     APP_REFUSED_PREFIXES.some((prefix) => method.startsWith(prefix))
