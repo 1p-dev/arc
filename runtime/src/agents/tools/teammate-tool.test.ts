@@ -483,3 +483,12 @@ describe("the reply route a teammate message carries", () => {
     expect(buildTeamChatInboundSystemContext(record)).not.toContain("You work in team");
   });
 });
+
+describe("teammate start's project argument (A-1125-54)", () => {
+  it("is a parameter of the tool, described as start's", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
+    expect(props).toHaveProperty("project");
+    expect(props.project?.description).toMatch(/^start only/);
+  });
+});

@@ -567,3 +567,69 @@ describe("a teammate start from a scheduled job's turn", () => {
     expect(answer).toMatchObject({ status: "accepted" });
   });
 });
+
+describe("teammate start of a harness agent: project", () => {
+  const TESTING = "proj-testing";
+  const projectDeps = (members: Record<string, string[]>) => ({
+    resolveProject: (value: string) => {
+      if (value === TESTING || value.toLowerCase() === "harness testing") {
+        return TESTING;
+      }
+      throw new Error("project_not_found");
+    },
+    projectName: (id: string) => (id === TESTING ? "Harness Testing" : "Player One"),
+    memberAgents: (id: string) => new Set(members[id] ?? []),
+    sessionProject: () => "proj-home",
+  });
+
+  it("files the harness chat under the project it names, and keeps the starter as its lead", async () => {
+    const { deps, spawned } = setup({ startProject: projectDeps({ [TESTING]: ["main", "claude"] }) });
+
+    const answer = await startHarnessTeammate({ ...START, project: "Harness Testing" }, { ...TURN, agentSessionKey: "agent:main:main" }, deps);
+
+    expect(answer).toMatchObject({ status: "accepted" });
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0].params).toMatchObject({ agentId: "claude", projectId: TESTING });
+    expect(spawned[0].ctx.agentSessionKey).toBe("agent:main:main");
+  });
+
+  it("without a project, hands the spawn none, so it inherits the starter's", async () => {
+    const { deps, spawned } = setup();
+
+    await startHarnessTeammate(START, TURN, deps);
+
+    expect(spawned[0].params).not.toHaveProperty("projectId");
+  });
+
+  it("refuses a project the harness agent is not in, before anything is spawned", async () => {
+    const { deps, spawned } = setup({ startProject: projectDeps({ [TESTING]: ["main"] }) });
+
+    const answer = await startHarnessTeammate({ ...START, project: TESTING }, { ...TURN, agentSessionKey: "agent:main:main" }, deps);
+
+    expect(answer).toMatchObject({ status: "forbidden" });
+    expect(String(answer.error)).toMatch(/claude/);
+    expect(spawned).toHaveLength(0);
+  });
+
+  it("refuses a project the starter's own agent is not linked to, before anything is spawned", async () => {
+    const { deps, spawned } = setup({ startProject: projectDeps({ [TESTING]: ["claude"] }) });
+
+    const answer = await startHarnessTeammate({ ...START, project: TESTING }, TURN, deps);
+
+    expect(answer).toMatchObject({ status: "forbidden" });
+    expect(String(answer.error)).toMatch(/not linked/);
+    expect(spawned).toHaveLength(0);
+  });
+
+  it("leaves the harness start rules where they were: a starter the rules refuse starts nothing in any project", async () => {
+    const { deps, spawned } = setup({
+      mayStartHarness: async () => false,
+      startProject: projectDeps({ [TESTING]: ["main", "claude"] }),
+    });
+
+    const answer = await startHarnessTeammate({ ...START, project: TESTING }, { ...TURN, agentSessionKey: "agent:main:main" }, deps);
+
+    expect(answer.status).not.toBe("accepted");
+    expect(spawned).toHaveLength(0);
+  });
+});
