@@ -11,14 +11,14 @@ import { type HarnessSubagentSessionDeps, recordHarnessSubagentSession } from ".
 
 const PARENT = "agent:claude:acp:4f1c";
 
-function world() {
+function world(parentEntry: Partial<SessionEntry> = {}) {
   const store = new Map<string, SessionEntry>();
   const rows: Array<Record<string, unknown>> = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   let now = 1_000;
   const deps: HarnessSubagentSessionDeps = {
     readParent: () =>
-      ({ cfg: {}, storePath: "/store", sessionKey: PARENT, entry: { sessionId: "p1", updatedAt: 1 } }) as never,
+      ({ cfg: {}, storePath: "/store", sessionKey: PARENT, entry: { sessionId: "p1", updatedAt: 1, ...parentEntry } }) as never,
     gateway: vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
       calls.push({ method: request.method, params: request.params ?? {} });
       const key = typeof request.params?.key === "string" ? request.params.key : "";
@@ -36,7 +36,7 @@ function world() {
     }) as never,
     openTranscript: async () => ({ append: async (message) => void rows.push(message), sessionFile: "/child.jsonl" }),
     announce: vi.fn(),
-    rootOf: () => undefined,
+    readLead: () => undefined,
     inheritProject: vi.fn(),
     projectLineage: vi.fn(),
     secretValues: async () => [],
@@ -89,6 +89,36 @@ describe("a harness subagent's session", () => {
       params: { key: PARENT, appendChildSessionKey: key },
     });
     expect(deps.inheritProject).toHaveBeenCalledWith(PARENT, key);
+  });
+
+  // A-1125-13 (25 Nov 2026): a harness chat in an arc has a lead, and its key is no helper's, so its subagents were
+  // rooted at the harness chat itself, out of the arc's tree, and missing from the chat's own helper strip.
+  it("is rooted where the harness chat is, when that chat has a lead, one level below it", async () => {
+    const TOP = "agent:main:aa:top";
+    const { store, deps, settle } = world({
+      spawnedBy: TOP,
+      reportsTo: "agent:arc-manager:subagent:lead",
+      rootSessionKey: TOP,
+      spawnDepth: 2,
+    });
+    recordHarnessSubagentSession({ parentSessionKey: PARENT, harness: "claude", childSessionId: "task-1" }, deps);
+    await settle();
+    const key = harnessSubagentSessionKey(PARENT, "task-1") as string;
+    expect(store.get(key)).toMatchObject({ reportsTo: PARENT, rootSessionKey: TOP, spawnDepth: 3 });
+    expect(deps.projectLineage).toHaveBeenCalledWith(key, expect.objectContaining({ leadKey: PARENT, rootKey: TOP, depth: 3 }));
+  });
+
+  it("climbs past a harness chat whose own row carries no root yet, to the top of its chain", async () => {
+    const TOP = "agent:main:aa:top";
+    const LEAD = "agent:arc-manager:subagent:lead";
+    const { store, deps, settle } = world({ spawnedBy: LEAD, reportsTo: LEAD });
+    deps.readLead = (key) => (key === LEAD ? { spawnedBy: TOP, reportsTo: TOP } : key === TOP ? {} : undefined);
+    recordHarnessSubagentSession({ parentSessionKey: PARENT, harness: "claude", childSessionId: "task-1" }, deps);
+    await settle();
+    expect(store.get(harnessSubagentSessionKey(PARENT, "task-1") as string)).toMatchObject({
+      rootSessionKey: TOP,
+      spawnDepth: 3,
+    });
   });
 
   it("fills its transcript from its brief, its text and its steps, and ends with its status and end time", async () => {
