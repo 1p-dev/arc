@@ -2,7 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { describe, expect, it, vi } from "vitest";
 import type { TeamChatRecord } from "../../sessions/team-chat.js";
 import { mergeConsecutiveUserMessages } from "../pi-embedded-helpers.js";
-import { finalizeSystemMessagesForModel, prepareSystemMessagesForModel } from "../system-message-context.js";
+import { prepareSystemMessagesForModel } from "../system-message-context.js";
 import {
   annotateIncomingTeamChatMessagesForModel,
   wrapStreamFnAnnotateIncomingTeamChat,
@@ -276,9 +276,10 @@ describe("team-chat model context", () => {
   });
 
   // A teammate-started turn writes its system entries (here a model switch) before the teammate's message, each stored
-  // with the turn's record. The live request attributes the teammate's message on its own and merges after; the next
-  // turn's replay merges the history when it loads and attributes after. Both must send the same bytes (A-1125-69).
-  it("attributes a teammate's message the same way live and after the history merged a system entry into it", () => {
+  // with the turn's record. The next turn's history merges them when it loads, so the teammate's message arrives
+  // holding the system entry's block first. The header goes on the teammate's own block, as it did live, and the
+  // system entry's block is sent as it was (A-1125-69; the real-path proof is attempt.cache-prefix.harness.test.ts).
+  it("puts the header on the teammate's own block when the history merged a system entry into its message", () => {
     const modelSwitch = {
       role: "user",
       content: "[system] System: Model switched to anthropic/claude-sonnet-5-5 by the agent.",
@@ -286,22 +287,17 @@ describe("team-chat model context", () => {
       playerOneSystem: { type: "system-events", severity: "info", forwardToModel: true, data: { events: [] } },
       teamChat: incoming,
     } as unknown as AgentMessage;
-    const turn = [modelSwitch, teammateTurn("Reply with the single word: ready.")];
-    // As the request's own sanitiser finishes every payload (run/attempt.ts): convert, merge, finalise.
-    const sent = (messages: AgentMessage[]) =>
-      JSON.stringify(
-        finalizeSystemMessagesForModel(mergeConsecutiveUserMessages(prepareSystemMessagesForModel(messages))),
-      );
-
-    // Live, the annotator sees the turn as pi holds it; on the replay, the history converted and merged when it loaded.
-    const live = sent(annotateIncomingTeamChatMessagesForModel(turn));
-    const replayed = sent(
-      annotateIncomingTeamChatMessagesForModel(mergeConsecutiveUserMessages(prepareSystemMessagesForModel(turn))),
+    const merged = mergeConsecutiveUserMessages(
+      prepareSystemMessagesForModel([modelSwitch, teammateTurn("Reply with the single word: ready.")]),
     );
+    expect(merged).toHaveLength(1);
+    const blocks = (merged[0] as unknown as { content: Array<{ text: string }> }).content;
 
-    expect(replayed).toBe(live);
-    expect(live).toContain(`${MARKER}\\n\\nReply with the single word: ready.`);
-    expect(live.indexOf(MARKER.slice(0, 10))).toBeGreaterThan(live.indexOf("Model switched"));
+    const annotated = annotateIncomingTeamChatMessagesForModel(merged);
+    const sent = (annotated[0] as unknown as { content: Array<{ text: string }> }).content;
+
+    expect(sent[0]?.text).toBe(blocks[0]?.text);
+    expect(sent[1]?.text).toBe(`${MARKER}\n\nReply with the single word: ready.`);
   });
 
   it("applies the marker at the embedded provider boundary", async () => {

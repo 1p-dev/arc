@@ -14,7 +14,6 @@ import {
   type RemoteSpeakerContact,
   type TeamChatRemoteAuthor,
 } from "../../sessions/remote-author.js";
-import { isSystemEntryTextBlock } from "../system-message-context.js";
 import {
   buildTeamChatModelMarker,
   buildTeamChatOutgoingModelMarker,
@@ -22,6 +21,7 @@ import {
   TEAM_CHAT_OUTGOING_MARKER_LINE,
   type TeamChatRecord,
 } from "../../sessions/team-chat.js";
+import { isSystemEntryTextBlock } from "../system-message-context.js";
 
 /**
  * Attribution for incoming teammate turns, applied to the provider copy only.

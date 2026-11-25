@@ -63,6 +63,15 @@ import { scaleTestTimeout } from "../../../../test/helpers/timeout-scale.js";
  *
  *        git show 572869a75e^:runtime/src/agents/pi-embedded-runner/live-tool-attach.ts \
  *          > src/agents/pi-embedded-runner/live-tool-attach.ts
+ *
+ *  (c) The team-chat annotator from before A-1125-69's fix, which put the
+ *      header on the first text block of a replayed message even when the
+ *      history had merged a system entry (the model switch) into it: case "a
+ *      teammate-started session's first turn" fails, message 0 first
+ *      differing at byte 298.
+ *
+ *        git show 871ecf496f:runtime/src/agents/pi-embedded-runner/team-chat-model-context.ts \
+ *          > src/agents/pi-embedded-runner/team-chat-model-context.ts
  */
 
 const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "attempt-cache-prefix-"));
