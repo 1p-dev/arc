@@ -1560,7 +1560,11 @@ export async function releaseControlledSubagentRestart(params: {
   reason: string;
 }): Promise<
   | { status: "released"; sessionKey: string; label: string; text: string }
-  | { status: "forbidden" | "not_paused" | "operator_only" | "invalid" | "error"; sessionKey: string; error: string }
+  | {
+      status: "forbidden" | "not_paused" | "operator_only" | "halted" | "invalid" | "error";
+      sessionKey: string;
+      error: string;
+    }
 > {
   const sessionKey = params.entry.childSessionKey;
   const ownershipError = ensureControllerOwnsRun({ controller: params.controller, entry: params.entry });
