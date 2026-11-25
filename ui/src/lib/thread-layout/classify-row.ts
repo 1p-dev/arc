@@ -79,6 +79,16 @@ export function hasNoticeAfter(row: LayoutRow): boolean {
   return Array.isArray(notices) && notices.length > 0;
 }
 
+/**
+ * Whether the thread draws a notice right before the row: the converter folds the notices that come before an
+ * operator's row onto it (`timelineBefore`), and only a user row draws them.
+ */
+export function hasNoticeBefore(row: LayoutRow): boolean {
+  if (row.role !== "user") return false;
+  const notices = custom(row).timelineBefore;
+  return Array.isArray(notices) && notices.length > 0;
+}
+
 /** The turns the transcript stamped on a row (`entryLocators[].turnNo`); none where it did not. */
 export function turnNumbersOf(row: LayoutRow): number[] {
   const locators = custom(row).entryLocators;

@@ -7,6 +7,7 @@
 import type { ThreadAssistantMessage, ThreadMessage } from "@assistant-ui/react";
 import { buildProgressEntries, progressLogEntries, type ProgressEntry } from "@/lib/progress-entries";
 import type { LayoutRow } from "@/lib/thread-layout";
+import { drawsOperatorBubble } from "./operator-bubble";
 import { buildReplySegments, visibleReplySegments, type Segment } from "./reply-segments";
 
 type ReplyFacts = { messageId: string; segments: Segment[]; log: ProgressEntry[] };
@@ -34,6 +35,17 @@ export function settledLog(message: ThreadMessage): ProgressEntry[] {
   return message.role === "assistant" ? factsOf(message).log : [];
 }
 
+/** Whether a user row is the operator's bubble with its footer, worked out once for a message as it is. */
+const bubbleByMessage = new WeakMap<object, boolean>();
+
+function drawsBubble(message: ThreadMessage): boolean {
+  const known = bubbleByMessage.get(message);
+  if (known !== undefined) return known;
+  const value = drawsOperatorBubble(message as { content: unknown; metadata?: { custom?: Record<string, unknown> } });
+  bubbleByMessage.set(message, value);
+  return value;
+}
+
 export type LayoutRowOptions = {
   /** The one todo list the thread draws (`LatestTodoCallContext`). */
   latestTodoCallKey: string | null;
@@ -50,6 +62,8 @@ export function layoutRowOf(message: ThreadMessage, { latestTodoCallKey, isRunni
     status: (message as { status?: LayoutRow["status"] }).status,
     createdAt: message.createdAt,
   };
+  // A user row has the footer a chip can stand on only where it is the operator's own bubble (`operator-bubble.ts`).
+  if (message.role === "user") return { ...row, hasFooter: drawsBubble(message) };
   if (message.role !== "assistant") return row;
   const facts = factsOf(message);
   return {

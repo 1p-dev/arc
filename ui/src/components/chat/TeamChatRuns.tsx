@@ -1,16 +1,18 @@
 /* eslint-disable react-refresh/only-export-components */
-// How a chat draws what a turn holds of messages between agents, by the
-// operator's setting (`lib/team-chat-display.ts`): every card (`show`), one quiet
-// line that opens on a tap (`compact`), or a small marker that opens the same
-// way (`hide`).
+// How a chat draws its messages between agents, by the operator's setting
+// (`lib/team-chat-display.ts`): every card (`show`), or each run of them folded
+// behind a chip on the footer row above it (`compact`, muted in `hide`), with a
+// quiet line (`compact`) or a small marker (`hide`) in the flow where no footer
+// row stands above the run. A tap opens the run's messages in place.
 //
 // The thread wraps its message list in `TeamChatRunsProvider`, which reads the
 // chat's own mode, else the operator's for every chat
 // (`hooks/useChatTeamChatDisplay.ts`), and lays the thread out again for every
 // change (`lib/thread-layout`). Each row asks for its own part of the layout
 // (`useThreadRowView`) and draws that: `TeamChatFold` the line, the card or
-// nothing, `AssistantMessage` its footer. A turn is known by its first row, so a
-// card that arrives later joins the same line, open or closed as it was.
+// nothing, `AssistantMessage` and `UserMessage` their footers and the chip. A run
+// is known by its first message, so a card that arrives later joins the same
+// run, open or closed as it was.
 import {
   createContext,
   useCallback,
@@ -41,7 +43,8 @@ type TeamChatRunsValue = {
   /** Whether the chat's menu offers the setting: it applies here and there are team messages. */
   offered: boolean;
   open: ReadonlySet<string>;
-  toggle: (turnId: string) => void;
+  /** Opens or folds a run of messages between agents, by `TeamTally.runId`. */
+  toggle: (runId: string) => void;
   /** What the layout says about each row. */
   views: RowViewStore;
 };
@@ -71,7 +74,7 @@ function pieceLog(message: ThreadMessage | undefined, rowId: string): TurnPieceL
   return { rowId, at: message?.createdAt, usage: custom?.usage, entries: message ? settledLog(message) : [] };
 }
 
-/** The views of the rows the layout does not leave alone; a row that draws a turn's footer carries every reply's log. */
+/** The views of the rows the layout does not leave alone; a footer that folds in replies carries each one's log. */
 function viewsOf(plans: ReadonlyMap<string, RowPlan>, byId: ReadonlyMap<string, ThreadMessage>): ReadonlyMap<string, RowView> {
   if (plans.size === 0) return NO_VIEWS;
   const views = new Map<string, RowView>();
@@ -109,11 +112,11 @@ export function TeamChatRunsProvider({
   const mode: TeamChatDisplayMode = applies ? chat.mode : "show";
   const [open, setOpen] = useState<ReadonlySet<string>>(NONE_OPEN);
   const [store] = useState(() => new RowViewStore());
-  const toggle = useCallback((turnId: string) => {
+  const toggle = useCallback((runId: string) => {
     setOpen((current) => {
       const next = new Set(current);
-      if (next.has(turnId)) next.delete(turnId);
-      else next.add(turnId);
+      if (next.has(runId)) next.delete(runId);
+      else next.add(runId);
       return next;
     });
   }, []);
@@ -151,19 +154,19 @@ export function TeamChatRunsProvider({
   return <TeamChatRunsContext.Provider value={value}>{children}</TeamChatRunsContext.Provider>;
 }
 
-/** What a message between agents does as its turn opens: a quick fade, off under `prefers-reduced-motion`. */
+/** What a message between agents does as its run opens: a quick fade, off under `prefers-reduced-motion`. */
 const REVEAL_CLASS = "animate-in fade-in-0 duration-200 motion-reduce:animate-none";
 
-/** One thread row, drawn as the layout says: its turn's line before it, the row itself, or nothing. */
+/** One thread row, drawn as the layout says: its run's line before it, the row itself, or nothing. */
 export function TeamChatFold({ children }: { children: ReactNode }) {
   const message = useMessage();
   const { mode, toggle } = useTeamChatRuns();
   const view = useThreadRowView(message.id);
   const body = view.draw === "row" ? children : null;
   const tally = view.line;
-  // A message that draws because its turn was opened fades in, with the line's own body when there is one.
+  // A message that draws because its run was opened fades in, with the line's own body when there is one.
   if (!tally) return view.reveal && body ? <div className={REVEAL_CLASS}>{body}</div> : <>{body}</>;
-  const onToggle = () => toggle(tally.turnId);
+  const onToggle = () => toggle(tally.runId);
   return (
     <>
       <MessagePrimitive.Root className="flex">
@@ -178,7 +181,7 @@ export function TeamChatFold({ children }: { children: ReactNode }) {
   );
 }
 
-/** `compact`: one quiet line, "main ↔ researcher · 6 messages", that opens the turn's messages. */
+/** `compact`: one quiet line, "main ↔ researcher · 6 messages", that opens the run's messages. */
 export function TeamChatRunLine({ tally, open, onToggle }: { tally: TeamTally; open: boolean; onToggle: () => void }) {
   const names = namesLabel(useRunNames(tally));
   const count = messagesLabel(tally.count);
@@ -205,7 +208,7 @@ export function TeamChatRunLine({ tally, open, onToggle }: { tally: TeamTally; o
 
 /**
  * `hide`: a small marker with the count, so an answer never appears from
- * nowhere and a stuck helper can still be found. It opens the turn's messages on a tap.
+ * nowhere and a stuck helper can still be found. It opens the run's messages on a tap.
  */
 export function TeamChatRunMarker({ tally, open, onToggle }: { tally: TeamTally; open: boolean; onToggle: () => void }) {
   const names = namesLabel(useRunNames(tally));

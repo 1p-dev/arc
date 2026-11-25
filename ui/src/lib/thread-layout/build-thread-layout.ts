@@ -10,10 +10,15 @@
  * for everything else: a reply carries no turn, so the live reply (no seq yet) and a team-chat preview (no seq) fall
  * in by position. The layout reads what the thread holds and dedupes nothing: a duplicated tail is a turn with one
  * piece more, never a second stack of footers.
+ *
+ * Within a turn each reply with something to read keeps its own footer, and only the replies with nothing to read fold
+ * (`turn-block.ts`). The messages between agents are laid out over the whole thread, by where they arrived, not by turn
+ * (`team-runs.ts`).
  */
-import { classifyRow, hasNoticeAfter, turnNumbersOf, type RowClass } from "./classify-row";
+import { classifyRow, hasNoticeAfter, hasNoticeBefore, turnNumbersOf, type RowClass } from "./classify-row";
 import { MODE_RULES } from "./mode-rules";
 import { isOperatorBubble, threadHasOtherParticipant } from "./names";
+import { layOutRuns, runStandOf } from "./team-runs";
 import { drawTurn, type DraftPiece } from "./turn-block";
 import { NO_EXCHANGE, nextExchange, startsTurn, type Exchange } from "./turn-stamp";
 import { sumTurnFooter } from "./turn-footer";
@@ -36,7 +41,6 @@ function showBlock(row: LayoutRow, cls: RowClass): ThreadBlock {
     showName: true,
     pieces: [{ kind: cls.hasBody && !cls.teammateStep ? "body" : "steps", rowId: row.id }],
     footers: [sumTurnFooter([row], row.id)],
-    runs: [],
   };
 }
 
@@ -59,11 +63,29 @@ function continues(draft: Draft, row: LayoutRow, cls: RowClass): boolean {
   return true;
 }
 
+/**
+ * Whether the operator's bubble continues the one just above it (`MODE_RULES.mergeSender`): both are the operator's own
+ * words with a footer, and no notice is drawn between them. The name and the avatar stand on the first of a group, the
+ * footer under the last.
+ */
+function continuesBubble(rows: readonly LayoutRow[], classes: readonly RowClass[], index: number): boolean {
+  if (index === 0) return false;
+  const [above, row] = [rows[index - 1], rows[index]];
+  return (
+    classes[index].kind === "user" &&
+    classes[index - 1].kind === "user" &&
+    isOperatorBubble(row) &&
+    isOperatorBubble(above) &&
+    !hasNoticeAfter(above) &&
+    !hasNoticeBefore(row)
+  );
+}
+
 export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext): ThreadLayout {
   const mode = ctx.exempt ? "show" : ctx.mode;
   const classes = rows.map((row) => classifyRow(row, ctx.ownAgentId));
   if (!MODE_RULES[mode].aggregate) {
-    return { mode, namesNeeded: true, blocks: rows.map((row, index) => showBlock(row, classes[index])), plans: NO_PLANS };
+    return { mode, namesNeeded: true, blocks: rows.map((row, index) => showBlock(row, classes[index])), runs: [], plans: NO_PLANS };
   }
 
   const blocks: ThreadBlock[] = [];
@@ -71,35 +93,16 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
   // Names: counted over every row, so they do not come and go as the thread scrolls, and kept once they have shown.
   const namesNeeded =
     !MODE_RULES[mode].hideObviousNames || ctx.namesSticky === true || threadHasOtherParticipant(rows, classes, ctx.ownAgentId);
-  // The operator's own bubbles that follow each other read as one: the name and avatar on the first, the footer on the last.
   const merge = MODE_RULES[mode].mergeSender;
-  const continuesAbove = rows.map(
-    (row, index) =>
-      merge &&
-      index > 0 &&
-      isOperatorBubble(row) &&
-      classes[index].kind === "user" &&
-      isOperatorBubble(rows[index - 1]) &&
-      classes[index - 1].kind === "user" &&
-      !hasNoticeAfter(rows[index - 1]),
-  );
+  const continued = rows.map((_, index) => merge && continuesBubble(rows, classes, index));
   let draft: Draft | null = null;
   /** The turns the operator's last row carried, for the block that follows it. */
   let opening: readonly number[] = [];
-  /** The row whose footer stands just above whatever comes next, which a chip for the messages between agents sits beside. */
-  let host: string | null = null;
   const close = () => {
     if (!draft) return;
-    const done = drawTurn(draft.pieces, draft.authorKey ?? `agent:${ctx.ownAgentId ?? ""}`, ctx.ownAgentId, {
-      open: ctx.open,
-      namesNeeded,
-      hostBefore: host,
-    });
+    const done = drawTurn(draft.pieces, draft.authorKey ?? `agent:${ctx.ownAgentId ?? ""}`, ctx.ownAgentId, namesNeeded);
     blocks.push(done.block);
     for (const [rowId, plan] of done.plans) plans.set(rowId, plan);
-    // A chip may stand beside a row of an earlier turn, or the operator's own bubble above this one.
-    for (const [rowId, chip] of done.chips) plans.set(rowId, { ...(plans.get(rowId) ?? SHOW_PLAN), chip });
-    host = done.host;
     draft = null;
   };
 
@@ -108,24 +111,21 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
     if (cls.kind === "user" || cls.kind === "other" || (cls.kind === "quiet" && !draft)) {
       close();
       if (cls.kind === "user") {
-        const continues = continuesAbove[index];
-        const showName = namesNeeded && !continues;
-        blocks.push({ kind: "user", rowId: row.id, showName });
+        const follows = continued[index];
+        const showName = namesNeeded && !follows;
         // The footer stands under the last bubble of a group only.
-        const footerless = continuesAbove[index + 1] === true;
-        if (!showName || footerless || continues) {
+        const footerless = continued[index + 1] === true;
+        blocks.push({ kind: "user", rowId: row.id, showName });
+        if (!showName || footerless || follows) {
           plans.set(row.id, {
             ...SHOW_PLAN,
             ...(footerless ? { footer: "none" as const } : {}),
             ...(showName ? {} : { showName: false as const }),
-            ...(continues ? { continues: true as const } : {}),
+            ...(follows ? { continues: true as const } : {}),
           });
         }
-        host = isOperatorBubble(row) ? row.id : null;
       } else {
         blocks.push({ kind: "other", rowId: row.id });
-        // A row drawn as nothing stands between nothing and nothing; anything else drawn ends what stood above.
-        if (cls.kind === "other") host = null;
       }
       opening = cls.kind === "user" ? turnNumbersOf(row) : [];
       return;
@@ -141,7 +141,13 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
     draft.exchange = nextExchange(draft.exchange, cls);
   });
   close();
-  return { mode, namesNeeded, blocks, plans };
+
+  // The messages between agents, by where they arrived, once every row's own plan is known.
+  const stands = rows.map((row, index) => runStandOf(row, classes[index], plans.get(row.id)));
+  const laid = layOutRuns(rows, classes, stands, ctx.ownAgentId, ctx.open);
+  for (const [rowId, plan] of laid.cards) plans.set(rowId, plan);
+  for (const [rowId, chip] of laid.chips) plans.set(rowId, { ...(plans.get(rowId) ?? SHOW_PLAN), chip });
+  return { mode, namesNeeded, blocks, runs: laid.runs, plans };
 }
 
 export function planOf(layout: ThreadLayout, rowId: string): RowPlan {

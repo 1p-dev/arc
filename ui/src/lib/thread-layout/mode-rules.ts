@@ -7,15 +7,16 @@ import type { TeamChatDisplayMode } from "@/lib/team-chat-display";
  *   nothing to read that have none to join share one row (`turn-footer-owners.ts`); each reply with something to read keeps
  *   its own footer. Off, every reply is drawn on its own with its own footer, as the thread always did.
  * - `teamPieces`: a message between agents draws as its card (`card`), or is folded behind what stands for it (`fold`).
- * - `tally`: what stands for the folded messages: a `chip` in the avatar gutter beside the footer row of what stands
- *   above them, or nothing. Where no footer stands above them, a line (compact) or a marker (hide) in the flow instead
- *   (`quietTally`).
+ * - `tally`: what stands for each run of folded messages (`team-runs.ts`): a `chip` at the left of the footer row just
+ *   above the run, a reply's or the operator's own, or nothing. Where no footer row stands above the run, a line
+ *   (compact) or a marker (hide) in the flow instead (`quietTally`).
  * - `quietTally`: the chip, line or marker is muted: the count is there so an answer never comes from nowhere, and no
  *   more.
  * - `hideObviousNames`: no name over the operator's own words or the chat's own agent's replies while nobody else
  *   takes part in the thread (`names.ts`).
- * - `mergeSender`: messages of one sender that follow each other, with nothing drawn between, read as one: the name and
- *   avatar on the first, the footer on the last, a tighter gap (`build-thread-layout.ts`).
+ * - `mergeSender`: the operator's own messages that follow each other, with nothing drawn between, read as one: the
+ *   name and avatar on the first, the footer on the last, a tighter gap (`build-thread-layout.ts`). An agent's replies
+ *   keep a footer each (`aggregate`).
  */
 export type ModeRule = {
   aggregate: boolean;

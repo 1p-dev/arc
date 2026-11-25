@@ -32,7 +32,7 @@ export type LayoutContext = {
   exempt: boolean;
   /** The chat's own agent: the author of its replies and the first name on a line. */
   ownAgentId?: string | null;
-  /** The turns the operator has opened, by `ThreadBlock` `turn.id`. */
+  /** The runs of messages between agents the operator has opened, by `TeamTally.runId`. */
   open?: ReadonlySet<string>;
   /**
    * Names have shown in this chat before (the caller remembers): they stay. The rows are only what the chat has loaded,
@@ -97,10 +97,8 @@ export type ThreadBlock =
       /** The agent's name over its replies: left out where it is plain who speaks (`names.ts`). */
       showName: boolean;
       pieces: TurnPiece[];
-      /** The footers the turn draws, in order: one for each reply with something to read, and for each group left over. */
+      /** The footers the turn draws, in order: one for each reply with something to read, and one for each group of replies with nothing to read that had none to join. */
       footers: TurnFooter[];
-      /** The messages between agents, by where they arrived: a run for each stretch with a reply or more between. */
-      runs: TeamTally[];
     }
   /** A message between agents that `show` draws as its own card. */
   | { kind: "card"; rowId: string }
@@ -136,6 +134,8 @@ export type ThreadLayout = {
   /** Whether names show over the operator's words and the chat's own agent's: someone else takes part, or they showed before. */
   namesNeeded: boolean;
   blocks: ThreadBlock[];
+  /** The runs of messages between agents, in thread order; none in `show`. */
+  runs: TeamTally[];
   /** Every row that does not draw as it always did, by row id; empty in `show`. */
   plans: ReadonlyMap<string, RowPlan>;
 };
