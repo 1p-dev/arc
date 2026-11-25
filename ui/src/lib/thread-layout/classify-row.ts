@@ -69,6 +69,16 @@ export function classifyRow(row: LayoutRow, ownAgentId: string | null | undefine
   };
 }
 
+/**
+ * Whether the thread draws something right after the row that is not a row of its own: a notice the converter folded
+ * onto it (`timelineAfter`: a timer's wake, a restart). It stands between the row and whatever follows, so what the
+ * row's footer says does not carry across it.
+ */
+export function hasNoticeAfter(row: LayoutRow): boolean {
+  const notices = custom(row).timelineAfter;
+  return Array.isArray(notices) && notices.length > 0;
+}
+
 /** The turns the transcript stamped on a row (`entryLocators[].turnNo`); none where it did not. */
 export function turnNumbersOf(row: LayoutRow): number[] {
   const locators = custom(row).entryLocators;

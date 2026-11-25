@@ -11,9 +11,9 @@
  * in by position. The layout reads what the thread holds and dedupes nothing: a duplicated tail is a turn with one
  * piece more, never a second stack of footers.
  */
-import { classifyRow, turnNumbersOf, type RowClass } from "./classify-row";
+import { classifyRow, hasNoticeAfter, turnNumbersOf, type RowClass } from "./classify-row";
 import { MODE_RULES } from "./mode-rules";
-import { threadHasOtherParticipant } from "./names";
+import { isOperatorBubble, threadHasOtherParticipant } from "./names";
 import { drawTurn, type DraftPiece } from "./turn-block";
 import { NO_EXCHANGE, nextExchange, startsTurn, type Exchange } from "./turn-stamp";
 import { sumTurnFooter } from "./turn-footer";
@@ -35,8 +35,8 @@ function showBlock(row: LayoutRow, cls: RowClass): ThreadBlock {
     authorId: cls.authorKey,
     showName: true,
     pieces: [{ kind: cls.hasBody && !cls.teammateStep ? "body" : "steps", rowId: row.id }],
-    footer: sumTurnFooter([row], row.id),
-    team: null,
+    footers: [sumTurnFooter([row], row.id)],
+    runs: [],
   };
 }
 
@@ -71,18 +71,35 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
   // Names: counted over every row, so they do not come and go as the thread scrolls, and kept once they have shown.
   const namesNeeded =
     !MODE_RULES[mode].hideObviousNames || ctx.namesSticky === true || threadHasOtherParticipant(rows, classes, ctx.ownAgentId);
+  // The operator's own bubbles that follow each other read as one: the name and avatar on the first, the footer on the last.
+  const merge = MODE_RULES[mode].mergeSender;
+  const continuesAbove = rows.map(
+    (row, index) =>
+      merge &&
+      index > 0 &&
+      isOperatorBubble(row) &&
+      classes[index].kind === "user" &&
+      isOperatorBubble(rows[index - 1]) &&
+      classes[index - 1].kind === "user" &&
+      !hasNoticeAfter(rows[index - 1]),
+  );
   let draft: Draft | null = null;
   /** The turns the operator's last row carried, for the block that follows it. */
   let opening: readonly number[] = [];
+  /** The row whose footer stands just above whatever comes next, which a chip for the messages between agents sits beside. */
+  let host: string | null = null;
   const close = () => {
     if (!draft) return;
-    const id = draft.pieces[0].row.id;
     const done = drawTurn(draft.pieces, draft.authorKey ?? `agent:${ctx.ownAgentId ?? ""}`, ctx.ownAgentId, {
-      open: ctx.open?.has(id) ?? false,
+      open: ctx.open,
       namesNeeded,
+      hostBefore: host,
     });
     blocks.push(done.block);
     for (const [rowId, plan] of done.plans) plans.set(rowId, plan);
+    // A chip may stand beside a row of an earlier turn, or the operator's own bubble above this one.
+    for (const [rowId, chip] of done.chips) plans.set(rowId, { ...(plans.get(rowId) ?? SHOW_PLAN), chip });
+    host = done.host;
     draft = null;
   };
 
@@ -91,10 +108,24 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
     if (cls.kind === "user" || cls.kind === "other" || (cls.kind === "quiet" && !draft)) {
       close();
       if (cls.kind === "user") {
-        blocks.push({ kind: "user", rowId: row.id, showName: namesNeeded });
-        if (!namesNeeded) plans.set(row.id, { ...SHOW_PLAN, showName: false });
+        const continues = continuesAbove[index];
+        const showName = namesNeeded && !continues;
+        blocks.push({ kind: "user", rowId: row.id, showName });
+        // The footer stands under the last bubble of a group only.
+        const footerless = continuesAbove[index + 1] === true;
+        if (!showName || footerless || continues) {
+          plans.set(row.id, {
+            ...SHOW_PLAN,
+            ...(footerless ? { footer: "none" as const } : {}),
+            ...(showName ? {} : { showName: false as const }),
+            ...(continues ? { continues: true as const } : {}),
+          });
+        }
+        host = isOperatorBubble(row) ? row.id : null;
       } else {
         blocks.push({ kind: "other", rowId: row.id });
+        // A row drawn as nothing stands between nothing and nothing; anything else drawn ends what stood above.
+        if (cls.kind === "other") host = null;
       }
       opening = cls.kind === "user" ? turnNumbersOf(row) : [];
       return;
