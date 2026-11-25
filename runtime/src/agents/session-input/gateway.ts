@@ -290,9 +290,17 @@ function liftHaltForSteeredInput(sessionKey: string, input: Parameters<typeof re
   }
 }
 
-/** A turn of the harness session is coming: one the ACP manager holds or queues, or one the input queue dispatched. */
-function harnessTurnComing(sessionKey: string): boolean {
-  return getAcpSessionManager().hasLiveTurn(sessionKey) || hasPendingSessionTurn(sessionKey);
+/**
+ * A turn of the harness session is coming: one the ACP manager holds or queues, one the input queue dispatched and has
+ * not yet started, or another row of the session still in the queue (the one steered is a row too). With none, an idle
+ * harness's message falls back at once, as before.
+ */
+function harnessTurnComing(store: SessionInputQueueStore, sessionKey: string): boolean {
+  return (
+    getAcpSessionManager().hasLiveTurn(sessionKey) ||
+    hasPendingSessionTurn(sessionKey) ||
+    store.countQueued(sessionKey) > 1
+  );
 }
 
 /**
@@ -302,6 +310,7 @@ function harnessTurnComing(sessionKey: string): boolean {
  */
 function steerQueuedSessionInputIntoHarnessTurn(params: {
   cfg: PlayerOneConfig;
+  store: SessionInputQueueStore;
   sessionKey: string;
   item: QueuedSessionInput;
   callbacks: SessionInputSteerCallbacks;
@@ -326,7 +335,7 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
       // Judged by the channel its own queued turn would name (`commands/agent.ts`, `replyChannel ?? channel`).
       ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
     },
-    { turnComing: harnessTurnComing },
+    { turnComing: (sessionKey) => harnessTurnComing(params.store, sessionKey) },
   )
     .then((outcome) => {
       if (outcome !== "injected") {
@@ -529,6 +538,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       if (loaded.entry?.acp) {
         return steerQueuedSessionInputIntoHarnessTurn({
           cfg: loaded.cfg,
+          store,
           sessionKey: loaded.canonicalKey,
           item,
           callbacks,

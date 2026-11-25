@@ -62,7 +62,6 @@ vi.mock("../process/command-queue.js", async (importOriginal) => ({
 
 const {
   HARNESS_STEER_ARM_MAX_MS,
-  HARNESS_STEER_GAP_MS,
   harnessDeliveryOutlook,
   steerIntoHarnessTurn,
   steerIntoHarnessTurnWhenItStarts,
@@ -410,23 +409,24 @@ describe("steerIntoHarnessTurnWhenItStarts", () => {
     expect(hoisted.steerTurn).toHaveBeenCalledTimes(1);
   });
 
-  it("covers the gap between two turns even before anything says a turn is coming", async () => {
-    const time = clock();
-    hoisted.hasRunningTurn.mockReturnValueOnce(false);
-    await expect(steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time })).resolves.toBe(
-      "injected",
-    );
-  });
-
-  it("answers no-turn once the gap has passed and nothing is coming", async () => {
+  it("answers no-turn at once when nothing is coming: an idle harness's message falls back as before", async () => {
     const time = clock();
     hoisted.hasRunningTurn.mockReturnValue(false);
-    await expect(steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time })).resolves.toBe(
+    await expect(
+      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time }),
+    ).resolves.toBe("no-turn");
+    expect(time.slept).toEqual([]);
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("stops waiting once the coming turn is gone", async () => {
+    const time = clock();
+    hoisted.hasRunningTurn.mockReturnValue(false);
+    const coming = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(true).mockReturnValue(false);
+    await expect(steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: coming, ...time })).resolves.toBe(
       "no-turn",
     );
-    expect(time.now()).toBeGreaterThanOrEqual(HARNESS_STEER_GAP_MS);
-    expect(time.now()).toBeLessThan(HARNESS_STEER_GAP_MS + 1_000);
-    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+    expect(time.slept.length).toBe(2);
   });
 
   it("gives up on a coming turn that never starts, at the arm's bound", async () => {

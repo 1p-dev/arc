@@ -158,14 +158,12 @@ export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<Ha
   return outcome;
 }
 
-/** How long an armed steer waits for the gap between two turns to close, whatever else says a turn is coming. */
-export const HARNESS_STEER_GAP_MS = 2_000;
 /** How long an armed steer waits at most for a turn that is coming to start. */
 export const HARNESS_STEER_ARM_MAX_MS = 15_000;
 const ARM_POLL_MS = 200;
 
 export type HarnessSteerArmDeps = {
-  /** A turn of the session is coming: pending in the manager, or dispatched by the input queue and not yet running. */
+  /** A turn of the session is coming: pending in the manager, or dispatched or queued by the input queue. */
   turnComing: (sessionKey: string) => boolean;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -190,9 +188,7 @@ export async function steerIntoHarnessTurnWhenItStarts(
     if (outcome !== "no-turn") {
       return outcome;
     }
-    const waited = now() - armedAt;
-    const coming = waited < HARNESS_STEER_GAP_MS || deps.turnComing(input.sessionKey);
-    if (!coming || waited >= HARNESS_STEER_ARM_MAX_MS) {
+    if (!deps.turnComing(input.sessionKey) || now() - armedAt >= HARNESS_STEER_ARM_MAX_MS) {
       return "no-turn";
     }
     await sleep(ARM_POLL_MS);
