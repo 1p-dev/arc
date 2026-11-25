@@ -2,7 +2,13 @@ import { loadConfig } from "../config/config.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import { resolveSessionEntryByKey } from "../config/sessions/store.js";
 import { isMessageOrigin, type MessageOrigin } from "./message-origin.js";
-import { isAcpSessionKey, isCronSessionKey, isSubagentSessionKey, parseAgentSessionKey } from "./session-key-utils.js";
+import {
+  isAcpSessionKey,
+  isCronSessionKey,
+  isSubagentSessionKey,
+  isVoiceSessionKey,
+  parseAgentSessionKey,
+} from "./session-key-utils.js";
 import { leadLinkOf } from "./session-lineage.js";
 import {
   mergeScheduledJobsCarriers,
@@ -203,6 +209,49 @@ export function scheduledJobsOfSessionRow(entry: Record<string, unknown> | undef
 /** The scheduled jobs a session's row records (above). A store that throws is left to throw. */
 export function readSessionScheduledJobs(sessionKey: string): ScheduledJobsStamp {
   return scheduledJobsOfSessionRow(readSessionRow(sessionKey));
+}
+
+/**
+ * Pure. The origin of the last turn a row from before turn starts records the end of (its `lastTurn`, for its current
+ * transcript), read only for a session that predates turn starts (`readSessionPredatesTurnStarts`), whose `lastTurn`
+ * is its latest turn. Only a message's: one from the operator's own door (`external_user`) or another session
+ * (`inter_session`). Never a call's (`telephonyTurn`, a call is never inside, the operator's own number included), and
+ * never a system entry's, whose origin the build before may have taken from the chat's door (the #248 delta look,
+ * #248-1). Those give none, which is outside.
+ */
+export function preTurnStartLastTurnOrigin(entry: Record<string, unknown> | undefined): MessageOrigin | undefined {
+  const stored = entry?.lastTurn as
+    | {
+        sessionId?: unknown;
+        turn?: {
+          inputProvenance?: { kind?: unknown; origin?: unknown };
+          messageOrigin?: unknown;
+          telephonyTurn?: unknown;
+        };
+      }
+    | undefined;
+  if (!stored || stored.sessionId !== entry?.sessionId || stored.turn?.telephonyTurn === true) {
+    return undefined;
+  }
+  const kind = stored.turn?.inputProvenance?.kind;
+  if (kind !== "external_user" && kind !== "inter_session") {
+    return undefined;
+  }
+  const origin = stored.turn?.inputProvenance?.origin ?? stored.turn?.messageOrigin;
+  return isMessageOrigin(origin) ? origin : undefined;
+}
+
+/**
+ * The origin and scheduled jobs of the last turn a row from before turn starts records (above); none for a voice
+ * call's session, whatever it records. Throws as the store throws.
+ */
+export function readSessionPreTurnStartLastTurn(sessionKey: string): { origin?: MessageOrigin } & ScheduledJobsStamp {
+  if (isVoiceSessionKey(sessionKey)) {
+    return {};
+  }
+  const entry = readSessionRow(sessionKey);
+  const origin = preTurnStartLastTurnOrigin(entry);
+  return { ...(origin ? { origin } : {}), ...lastTurnScheduledJobsOfSessionRow(entry) };
 }
 
 /** Pure. The scheduled jobs the last turn a row records carried (its `lastTurn`, for its current transcript). */

@@ -171,6 +171,14 @@ export function getSubagentDepth(sessionKey: string | undefined | null): number 
   return raw.split(":subagent:").length - 1;
 }
 
+/** The marker a live voice call's session key carries (`agent:<id>:voice:<callId>`, `voice/sessions.ts`). */
+export const VOICE_SESSION_KEY_MARKER = ":voice:";
+
+/** Whether a session key names a live voice call's session. */
+export function isVoiceSessionKey(sessionKey: string): boolean {
+  return sessionKey.includes(VOICE_SESSION_KEY_MARKER);
+}
+
 export function isAcpSessionKey(sessionKey: string | undefined | null): boolean {
   const raw = (sessionKey ?? "").trim();
   if (!raw) {
