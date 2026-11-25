@@ -63,15 +63,16 @@ async function setUnclaimed(params: {
   accountId?: string;
   unclaimed: string;
 }): Promise<unknown> {
-  const current = (await callGatewayTool("channels.inbound.get", params.gatewayOpts, {
+  type InboundAnswer = { accountId?: string } | undefined;
+  const current = await callGatewayTool<InboundAnswer>("channels.inbound.get", params.gatewayOpts, {
     channel: params.channel,
     ...(params.accountId ? { accountId: params.accountId } : {}),
-  })) as { accountId?: string } | undefined;
+  });
   const accountId = params.accountId ?? current?.accountId;
   if (!accountId) {
     throw new Error(`no account resolved for channel ${params.channel}; pass accountId`);
   }
-  const snapshot = (await callGatewayTool("config.get", params.gatewayOpts, {})) as { hash?: string } | undefined;
+  const snapshot = await callGatewayTool<{ hash?: string } | undefined>("config.get", params.gatewayOpts, {});
   const patch = {
     channels: {
       [params.channel]: {
