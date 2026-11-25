@@ -52,6 +52,7 @@ const WORDS = {
   solo: ["Ask the reviewer to check the branch", "Nobody else is in this chat"],
   frank: ["Check the runner queue", "Asking the reviewer which runner is free", "One clean test is running on afl", "The test passed: 412 tests", "Great.", "Merge it and tell the reviewer", "Merged, and the reviewer knows", "Thanks."],
   running: ["Run the full checks on the branch", "Starting the checks", "The checks are running on afl"],
+  guided: ["Did you send the UI changes yet?"],
   starting: ["Run the full checks on the branch", "Starting the checks"],
 };
 const CARDS = {
@@ -60,6 +61,7 @@ const CARDS = {
   running: ["Can I take afl for twenty minutes?", "Yes, afl is yours until 11:20."],
   starting: ["Can I take afl for twenty minutes?", "Yes, afl is yours until 11:20."],
   solo: [],
+  guided: ["The footer fix is merged and goes in the next roll."],
 };
 /**
  * In compact and hide: the footers each thread draws (replies' footer slots, rows of replies with nothing to read, the
@@ -75,6 +77,8 @@ const LAYOUT = {
     chips: [["Asking the reviewer which runner", "2"], ["One clean test is running", "1"], ["Merge it and tell", "1"], ["", "1"]],
   },
   running: { replyFooters: 2, bareRows: 0, operatorFooters: 1, chips: [["Starting the checks", "2"]] },
+  // Frank's 11:28 case: one footer row for the two empty replies, the chip on his own footer above the message.
+  guided: { replyFooters: 1, bareRows: 1, operatorFooters: 1, chips: [["Did you send the UI changes yet?", "1"]] },
   starting: { replyFooters: 2, bareRows: 0, operatorFooters: 1, chips: [["Starting the checks", "2"]] },
 };
 
@@ -249,7 +253,7 @@ async function check(thread, mode, view, open) {
   await context.close();
 }
 
-for (const thread of ["frank", "running", "starting", "steps", "solo"]) {
+for (const thread of ["guided", "frank", "running", "starting", "steps", "solo"]) {
   for (const mode of ["show", "compact", "hide"]) {
     for (const view of ["page", "phone", "beside"]) await check(thread, mode, view, false);
   }

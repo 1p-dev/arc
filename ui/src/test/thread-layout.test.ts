@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { buildThreadLayout, MODE_RULES, planOf, SHOW_PLAN, type LayoutContext, type LayoutRow } from "@/lib/thread-layout";
-import { card, ctx, EXCHANGE, harnessReport, noReply, operator, reply, stamp, stepsOnly, teammateStep, text, usage, withNotice } from "./thread-layout-fixtures";
+import { card, ctx, EXCHANGE, harnessReport, noReply, operator, reply, stamp, stepsOnly, teammateStep, text, usage, withNotice, withSystemEntry } from "./thread-layout-fixtures";
 
 const turns = (rows: LayoutRow[], mode: LayoutContext["mode"], extra: Partial<LayoutContext> = {}) =>
   buildThreadLayout(rows, ctx(mode, extra)).blocks.flatMap((block) => (block.kind === "turn" ? [block] : []));
@@ -134,6 +134,29 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
     expect(turns(forward, mode).map((turn) => turn.id)).toEqual(["a1", "t1"]);
     expect(footers(forward, mode)).toEqual({ a1: ["a1"], a2: ["s1", "a2"] });
     expect(footerRows(forward, mode)).toEqual(["a1", "a2"]);
+  });
+
+  // Frank, 25 Nov 11:28: under his message two footer rows stacked, "[chip 1] just now · 2 steps" and "just now · 1
+  // step", with nothing he could see between: the folded message carried the team chat's guidance line to the agent,
+  // which the chat draws nothing for, and the layout took it for a notice between them.
+  it("folds across a notice the chat draws nothing for, and one footer stands for the two empty replies", () => {
+    const rows = [operator("u"), stepsOnly("s1"), withSystemEntry(card("t1"), "team-chat-guidance"), stepsOnly("s2")];
+    expect(footers(rows, mode)).toEqual({ s2: ["s1", "s2"] });
+    expect(footerRows(rows, mode)).toEqual(["s2"]);
+    // The chip stands on the operator's footer, just above the message it reveals; the one footer row is below it.
+    const plans = buildThreadLayout(rows, ctx(mode)).plans;
+    expect(plans.get("u")?.chip?.count).toBe(1);
+    expect(plans.get("s2")?.chip).toBeUndefined();
+    // The same with the unseen entry on the empty reply itself, and with a surface's presence line (a deliberate hide).
+    expect(footers([operator("u"), withSystemEntry(stepsOnly("s1"), "team-chat-guidance"), stepsOnly("s2")], mode)).toEqual({ s2: ["s1", "s2"] });
+    const presence: LayoutRow = { ...stepsOnly("s1"), metadata: { custom: { timelineAfter: [{ id: "p", content: "", custom: { system: { type: "system-notice", data: { source: "surface" } } } }] } } };
+    expect(footers([operator("u"), presence, stepsOnly("s2")], mode)).toEqual({ s2: ["s1", "s2"] });
+  });
+
+  it("still stops at a notice the chat draws, a timer's wake or a divider", () => {
+    expect(footers([operator("u"), reply("a1"), withSystemEntry(card("t1"), "timer-callback"), stepsOnly("s2")], mode)).toEqual({ a1: ["a1"], s2: ["s2"] });
+    // A divider (a model switch) carries no system facts and is drawn.
+    expect(footers([operator("u"), withNotice(reply("a1")), stepsOnly("s2")], mode)).toEqual({ a1: ["a1"], s2: ["s2"] });
   });
 
   it("does not fold across the operator's words, a user row from anyone else, or another author's reply", () => {
