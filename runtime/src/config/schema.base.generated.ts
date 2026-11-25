@@ -10995,7 +10995,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "update.checkOnStart": {
       label: "Update Check on Start",
-      help: "Has no effect: Arc updates by image tag, and asks the npm registry for no versions, at start or in status (NPM_REGISTRY_CHECK_DISABLED in infra/update-check.ts).",
+      help: "Has no effect: Arc updates by image tag, and asks the npm registry for no versions, at start or in status (NPM_REGISTRY_CHECK_DISABLED in infra/npm-registry-check.ts).",
       tags: ["automation"],
     },
     "update.auto.enabled": {
