@@ -291,7 +291,7 @@ import {
   prepareGuardedFallbackContinuation,
   stripTrailingFailedAssistantMessages,
 } from "./fallback-continuation.js";
-import { pruneProcessedHistoryImages } from "./history-image-prune.js";
+import { pruneHistoryImagesForTurn } from "./history-image-prune.js";
 import { detectAndLoadPromptImages, imageReferenceText, inboundImagePaths } from "./images.js";
 import { resolveEngramSessionContextCatalogIdentity } from "./input-system-entry-catalog.js";
 import {
@@ -4203,11 +4203,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
         try {
           // Idempotent cleanup for legacy sessions with persisted image payloads.
-          // Called each run; only mutates already-answered user turns that still carry image blocks.
-          const didPruneImages =
-            params.resumeFailedTurn || params.inputSystemEntry
-              ? false
-              : pruneProcessedHistoryImages(activeSession.messages);
+          // Called each run; only mutates already-answered user turns that still carry image blocks. The same for a
+          // system-entry turn as for any other, or the two send different histories and split the prompt cache.
+          const didPruneImages = pruneHistoryImagesForTurn(activeSession.messages, {
+            resumeFailedTurn: params.resumeFailedTurn,
+          });
           if (didPruneImages) {
             activeSession.agent.state.messages = activeSession.messages;
           }
