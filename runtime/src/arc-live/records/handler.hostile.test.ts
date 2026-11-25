@@ -137,3 +137,29 @@ describe("a chat's existence is one point read and its project one lookup", () =
     expect(projectOf).toHaveBeenCalledTimes(1);
   });
 });
+
+// 5d06abdb's look at #327: the order of the asking arc's own divisions first reads the team tree, and a tree that
+// cannot be read must leave the plain newest-first order, never fail the records.
+describe("a team tree that cannot be read", () => {
+  it("answers the records newest first, every division alike, and logs only the error's class", async () => {
+    const { deps } = await liveDeps();
+    const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] } });
+    const handlers = createArcLiveHandlers(() => ({
+      ...deps,
+      readTree: () => {
+        throw new Error("sessions.db busy at /srv/state/sessions.db");
+      },
+      records: async () => sources,
+    }));
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
+    expect(answer.ok).toBe(true);
+    expect(answer.payload).toMatchObject({ ok: true, total: 2, truncated: false });
+    expect((answer.payload.items as Array<{ id: string }>).map((item) => item.id)).toEqual([
+      "T-38349ddb27c2",
+      "T-0123456789ab",
+    ]);
+    expect(logged.warn).toHaveBeenCalledTimes(1);
+    expect(logged.warn.mock.calls[0]?.[1]).toMatchObject({ evt: "arc-records-tree-unread", errorClass: "Error" });
+    expect(JSON.stringify(logged.warn.mock.calls)).not.toContain("/srv/state");
+  });
+});

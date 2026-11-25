@@ -14,7 +14,7 @@ import type { ArcLiveDeps } from "../deps.js";
 import { divisionRowOf } from "../tree.js";
 import { chatAccess, RECORDS_APP_OTHER_PROJECT, RECORDS_CALLER_REFUSED, recordsCallerOf } from "./caller.js";
 import { listRecords } from "./list.js";
-import { divisionRanksFor } from "./own-divisions.js";
+import { type DivisionRank, divisionRanksFor } from "./own-divisions.js";
 
 export const ARC_RECORDS_LIST_METHOD = "arc.records.list";
 /** Items answered when the caller names no limit, and the most ever answered. */
@@ -45,6 +45,22 @@ function optionalText(value: unknown, name: string): { ok: true; value?: string 
 function errorCodeOf(error: unknown): string {
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
   return typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code) ? code : "none";
+}
+
+/**
+ * The asking arc's own divisions first, or none: a team tree that cannot be read leaves the plain newest-first order,
+ * never a failed call (5d06abdb's look at #327). Its error's class only is logged.
+ */
+function ranksOrNone(live: ArcLiveDeps, sessionKey: string): DivisionRank | undefined {
+  try {
+    return divisionRanksFor(sessionKey, live.readTree(sessionKey, TREE_ROWS).rows.map(divisionRowOf));
+  } catch (error) {
+    log.warn("arc.records.list could not read the team tree: newest first, every division alike", {
+      evt: "arc-records-tree-unread",
+      errorClass: error instanceof Error ? error.constructor.name.slice(0, 60) : typeof error,
+    });
+    return undefined;
+  }
 }
 
 export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
@@ -107,10 +123,7 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
       }
       // The asking arc's own division and those below it first (A-1125-60), from the team tree as `arc.tree` reads it.
       // Not needed when one division is asked for.
-      const rankOf =
-        divisionParam.value === undefined
-          ? divisionRanksFor(sessionKey.value, live.readTree(sessionKey.value, TREE_ROWS).rows.map(divisionRowOf))
-          : undefined;
+      const rankOf = divisionParam.value === undefined ? ranksOrNone(live, sessionKey.value) : undefined;
       const answer = await listRecords(
         {
           projectId,
