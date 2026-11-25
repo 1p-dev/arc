@@ -36,7 +36,6 @@ function world() {
     }) as never,
     openTranscript: async () => ({ append: async (message) => void rows.push(message), sessionFile: "/child.jsonl" }),
     announce: vi.fn(),
-    rootOf: () => undefined,
     inheritProject: vi.fn(),
     projectLineage: vi.fn(),
     secretValues: async () => [],
