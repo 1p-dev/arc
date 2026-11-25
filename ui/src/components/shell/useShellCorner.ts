@@ -35,9 +35,12 @@ import {
 export const SHELL_CORNER_PREFS_KEY = "shell.corner";
 export const SHELL_CORNER_STORAGE_KEY = "aa:shellCorner";
 
-/** B33: the full corner on the new-chat page and in chat sessions; the bell alone elsewhere. */
+/**
+ * B33: the full corner on the new-chat page and in chat sessions, and on the Dashboard (Frank, 25 Nov 2026, 22:35:
+ * "the full toolbar can show on dashboard", its content moved down to stay clear of it); the bell alone elsewhere.
+ */
 export function isFullCornerRoute(pathname: string): boolean {
-  return pathname === "/" || pathname === "/chat" || pathname.startsWith("/chat/");
+  return pathname === "/" || pathname === "/chat" || pathname.startsWith("/chat/") || pathname === "/dashboard";
 }
 
 /** Per-tab id sent with every write, so the tab can tell its own echo apart. */
