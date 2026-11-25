@@ -150,28 +150,11 @@ export type AuthProfileRotationParams<T> = {
    * callers that have somewhere better to fail over to.
    */
   allowCooldownProbe?: boolean;
-  /**
-   * The call runs on `preferredProfileId` or not at all (account placement, part 6): turn-end compaction stays on the
-   * turn's own account. No rotation on a failure, and no other account when it is cooled: the failure propagates, or
-   * `AccountStayUnavailableError` when the account could not be used, and the caller skips.
-   */
-  stayOnPreferred?: boolean;
   /** Where the call goes when it must leave `preferredProfileId`: the placer, over the healthy accounts left. */
   chooseMove?: (available: readonly string[], store: AuthProfileStore) => string | undefined;
   onEvent?: (event: AuthProfileRotationEvent) => void;
   now?: () => number;
 };
-
-/** A call held to its account (`stayOnPreferred`) could not use it: cooled, or not one of the provider's accounts. */
-export class AccountStayUnavailableError extends Error {
-  public override readonly name = "AccountStayUnavailableError";
-  public constructor(
-    public readonly profileId: string,
-    public readonly provider: string,
-  ) {
-    super(`The account "${profileId}" of ${provider} cannot serve this call, and it may not move to another.`);
-  }
-}
 
 /**
  * Failures that mean THIS ACCOUNT cannot serve the request, so trying the next
@@ -288,10 +271,6 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
     return attemptFallback();
   }
 
-  const stayOn = params.stayOnPreferred === true ? params.preferredProfileId : undefined;
-  if (stayOn !== undefined && !candidates.includes(stayOn)) {
-    throw new AccountStayUnavailableError(stayOn, provider);
-  }
   const chooseMove = params.chooseMove;
 
   // #732: accounts that already refused THIS model are not knocked on again
@@ -341,9 +320,6 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         now: params.now?.(),
       });
       const selected = selection.profileId;
-      if (stayOn !== undefined && selected !== stayOn) {
-        throw new AccountStayUnavailableError(stayOn, provider);
-      }
       if (!selected || (selection.allInCooldown && !selection.isProbe)) {
         break;
       }
@@ -449,7 +425,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
             }
           : undefined,
       );
-      if (!verdict.shouldRotate || stayOn !== undefined) {
+      if (!verdict.shouldRotate) {
         throw error;
       }
       lastError = error;

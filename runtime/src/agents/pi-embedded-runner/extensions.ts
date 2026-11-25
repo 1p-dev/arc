@@ -26,8 +26,6 @@ export function buildEmbeddedExtensionFactories(params: {
   agentDir?: string;
   workspaceDir?: string;
   authProfileId?: string;
-  /** Only an overflow compaction may leave `authProfileId`; see CompactionSafeguardRuntimeValue. */
-  compactionMayMove?: boolean;
   /** Compactor correlation identity; see CompactionSafeguardRuntimeValue. */
   sessionKey?: string;
   runId?: string;
@@ -61,7 +59,6 @@ export function buildEmbeddedExtensionFactories(params: {
       agentDir: params.agentDir,
       workspaceDir: params.workspaceDir,
       authProfileId: params.authProfileId,
-      ...(params.compactionMayMove ? { compactionMayMove: true } : {}),
       sessionKey: params.sessionKey,
       runId: params.runId,
       recentTurnsPreserve: compactionCfg?.recentTurnsPreserve,

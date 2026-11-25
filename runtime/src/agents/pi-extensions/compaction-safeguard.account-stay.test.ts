@@ -13,29 +13,26 @@ import { setCompactionSafeguardRuntime } from "./compaction-safeguard-runtime.js
  * turn compacts; only an overflow may move, through the placer, and the
  * account it moved to is written on the row as the session's move.
  *
- * The rotation is scripted: held to its account it tries only that one;
- * otherwise it asks the move's chooser and tries what it picks.
+ * The rotation is scripted: it tries the turn's own account, then asks the
+ * move's chooser and tries what it picks.
  */
 
 const state = vi.hoisted(() => ({
   accounts: [] as string[],
   failing: new Set<string>(),
   servedOn: undefined as string | undefined,
-  rotation: undefined as { stayOnPreferred?: boolean; preferredProfileId?: string; hasChooseMove: boolean } | undefined,
+  rotation: undefined as { preferredProfileId?: string; hasChooseMove: boolean } | undefined,
 }));
 
 vi.mock("../auth-profile-rotation.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../auth-profile-rotation.js")>()),
   runWithAuthProfileRotation: async <T>(params: AuthProfileRotationParams<T>) => {
     state.rotation = {
-      stayOnPreferred: params.stayOnPreferred,
       preferredProfileId: params.preferredProfileId,
       hasChooseMove: params.chooseMove !== undefined,
     };
     const [own, ...others] = state.accounts;
-    const tries = params.stayOnPreferred
-      ? [own]
-      : [own, params.chooseMove?.(others, { version: 1, profiles: {} } as AuthProfileStore) ?? others[0]];
+    const tries = [own, params.chooseMove?.(others, { version: 1, profiles: {} } as AuthProfileStore) ?? others[0]];
     let lastError: unknown;
     for (const [index, profileId] of tries.entries()) {
       state.servedOn = profileId;
@@ -226,7 +223,7 @@ function modelFor(provider: string, id: string): Model<Api> {
   };
 }
 
-async function compact(params: { mayMove?: boolean; accounts: string[]; failing?: string[] }) {
+async function compact(params: { accounts: string[]; failing?: string[] }) {
   const sessionManager = stubSessionManager();
   setCompactionSafeguardRuntime(sessionManager, {
     model: modelFor("anthropic", "claude-test"),
@@ -234,7 +231,6 @@ async function compact(params: { mayMove?: boolean; accounts: string[]; failing?
     authProfileId: params.accounts[0],
     activeOperationId: "test-operation",
     sessionKey: "agent:main:chat:moves",
-    ...(params.mayMove ? { compactionMayMove: true } : {}),
   });
   state.accounts = params.accounts;
   state.failing = new Set(params.failing ?? []);
@@ -258,32 +254,23 @@ afterEach(() => {
   __testing.setPersistSessionAccountMoveForTest();
 });
 
-describe("turn-end compaction stays on the turn's own account", () => {
+// Frank, 25 Nov 2026: a compaction whose account fails or is limited moves
+// rather than stops, through the placer, and the session follows it.
+describe("turn-end compaction runs on the turn's own account, and moves only when it cannot serve there", () => {
   const ACCOUNTS = ["anthropic:d2", "anthropic:d4", "anthropic:d1"];
 
-  it("is held to the turn's account and offered no move", async () => {
+  it("serves on the turn's account and writes no move", async () => {
     const result = await compact({ accounts: ACCOUNTS });
     expect(result.cancel).not.toBe(true);
-    expect(state.rotation).toEqual({ stayOnPreferred: true, preferredProfileId: "anthropic:d2", hasChooseMove: false });
+    expect(state.rotation).toEqual({ preferredProfileId: "anthropic:d2", hasChooseMove: true });
+    expect(state.servedOn).toBe("anthropic:d2");
     expect(seenCosts).toHaveLength(1);
     expect(persistMove).not.toHaveBeenCalled();
   });
-
-  it("skips on a failure there, never rotating by itself, and writes no move", async () => {
-    const result = await compact({ accounts: ACCOUNTS, failing: ["anthropic:d2"] });
-    expect(result.cancel).toBe(true);
-    expect(seenCosts).toHaveLength(1);
-    expect(persistMove).not.toHaveBeenCalled();
-  });
-});
-
-describe("an overflow compaction, the one that may move", () => {
-  const ACCOUNTS = ["anthropic:d2", "anthropic:d4", "anthropic:d1"];
 
   it("moves through the placer when its own account fails, and writes the move on the row", async () => {
-    const result = await compact({ mayMove: true, accounts: ACCOUNTS, failing: ["anthropic:d2"] });
+    const result = await compact({ accounts: ACCOUNTS, failing: ["anthropic:d2"] });
     expect(result.cancel).not.toBe(true);
-    expect(state.rotation).toMatchObject({ stayOnPreferred: false, hasChooseMove: true });
     // The placer's pick (the last account here), not the order's next.
     expect(state.servedOn).toBe("anthropic:d1");
     expect(persistMove).toHaveBeenCalledTimes(1);
@@ -291,13 +278,7 @@ describe("an overflow compaction, the one that may move", () => {
       sessionKey: "agent:main:chat:moves",
       from: "anthropic:d2",
       to: "anthropic:d1",
-      cause: "overflow",
+      cause: "compaction",
     });
-  });
-
-  it("writes no move when it served on the turn's own account", async () => {
-    const result = await compact({ mayMove: true, accounts: ACCOUNTS });
-    expect(result.cancel).not.toBe(true);
-    expect(persistMove).not.toHaveBeenCalled();
   });
 });

@@ -263,7 +263,7 @@ describe("the account a session moved to", () => {
         sessionKey: "agent:main:chat:one",
         from: "anthropic:d2",
         to: "anthropic:d1",
-        cause: "overflow",
+        cause: "compaction",
         now: 42,
       },
       placed,
@@ -271,7 +271,7 @@ describe("the account a session moved to", () => {
     expect(placed.row()).toMatchObject({
       authProfileOverride: "anthropic:d1",
       authProfileOverrideSource: "auto",
-      authProfileMove: { from: "anthropic:d2", to: "anthropic:d1", at: 42, cause: "overflow" },
+      authProfileMove: { from: "anthropic:d2", to: "anthropic:d1", at: 42, cause: "compaction" },
     });
 
     const named = store(row({ authProfileOverride: "anthropic:d2", authProfileOverrideSource: "user" }));
@@ -281,7 +281,7 @@ describe("the account a session moved to", () => {
         sessionKey: "agent:main:chat:one",
         from: "anthropic:d2",
         to: "anthropic:d1",
-        cause: "overflow",
+        cause: "compaction",
       },
       named,
     );

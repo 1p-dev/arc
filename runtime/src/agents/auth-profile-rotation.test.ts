@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileBinding } from "./auth-profile-rotation.js";
 import {
   __testing,
-  AccountStayUnavailableError,
   isAuthProfileRotationWorthy,
   runWithAuthProfileRotation,
   stripCredentialHeaders,
@@ -361,72 +360,7 @@ describe("a call held to its account (turn-end compaction, account placement par
     } as AuthProfileStore;
   }
 
-  it("never rotates on a failure: one attempt on its own account, then the failure, and the caller skips", async () => {
-    const seen: (string | undefined)[] = [];
-    await expect(
-      runWithAuthProfileRotation({
-        model: MODEL,
-        preferredProfileId: "anthropic:one",
-        stayOnPreferred: true,
-        fallback: { apiKey: "inherited" },
-        attempt: async (binding) => {
-          seen.push(binding.profileId);
-          throw new Error("429 rate limit exceeded");
-        },
-      }),
-    ).rejects.toThrow("429 rate limit exceeded");
-    expect(seen).toEqual(["anthropic:one"]);
-  });
-
-  it("never runs on another account when its own is cooled", async () => {
-    loadAuthProfileStoreForRuntime.mockReturnValue({
-      ...makeStore(),
-      usageStats: { "anthropic:one": { usageCooldownUntil: Date.now() + 60 * 60 * 1000 } },
-    } as AuthProfileStore);
-    const attempt = vi.fn(async () => "summary");
-    await expect(
-      runWithAuthProfileRotation({
-        model: MODEL,
-        preferredProfileId: "anthropic:one",
-        stayOnPreferred: true,
-        fallback: { apiKey: "inherited" },
-        attempt,
-      }),
-    ).rejects.toBeInstanceOf(AccountStayUnavailableError);
-    expect(attempt).not.toHaveBeenCalled();
-  });
-
-  it("never runs on an account the provider does not hold", async () => {
-    const attempt = vi.fn(async () => "summary");
-    await expect(
-      runWithAuthProfileRotation({
-        model: MODEL,
-        preferredProfileId: "anthropic:gone",
-        stayOnPreferred: true,
-        fallback: { apiKey: "inherited" },
-        attempt,
-      }),
-    ).rejects.toBeInstanceOf(AccountStayUnavailableError);
-    expect(attempt).not.toHaveBeenCalled();
-  });
-
-  it("serves on its own account when it can", async () => {
-    const seen: (string | undefined)[] = [];
-    const result = await runWithAuthProfileRotation({
-      model: MODEL,
-      preferredProfileId: "anthropic:one",
-      stayOnPreferred: true,
-      fallback: { apiKey: "inherited" },
-      attempt: async (binding) => {
-        seen.push(binding.profileId);
-        return "summary";
-      },
-    });
-    expect(result).toBe("summary");
-    expect(seen).toEqual(["anthropic:one"]);
-  });
-
-  it("an overflow's move goes where the placer says, not to the order's next account", async () => {
+  it("a compaction's move goes where the placer says, not to the order's next account", async () => {
     loadAuthProfileStoreForRuntime.mockReturnValue(threeAccounts());
     const seen: (string | undefined)[] = [];
     const offered: string[][] = [];

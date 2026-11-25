@@ -1110,7 +1110,7 @@ export type SessionLastRequest = {
 };
 
 /** Why a session's account last moved (`SessionEntry.authProfileMove`). */
-export type SessionAccountMoveCause = "limit" | "cache_cold" | "overflow";
+export type SessionAccountMoveCause = "limit" | "cache_cold" | "compaction";
 
 /** A session's move from one account to another, and when (epoch ms). */
 export type SessionAccountMove = { from: string; to: string; at: number; cause: SessionAccountMoveCause };

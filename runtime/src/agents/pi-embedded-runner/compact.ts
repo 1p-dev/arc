@@ -1277,8 +1277,6 @@ export async function compactEmbeddedPiSessionDirect(
             agentDir,
             workspaceDir: resolvedWorkspace,
             authProfileId: apiKeyInfo?.profileId ?? authProfileId,
-            // Only an overflow may compact on another account (part 6).
-            compactionMayMove: trigger === "overflow" || trigger === "overflow_recovery",
             sessionKey: params.sessionKey,
             runId: params.runId,
             compactionSettings: resolveCompactionSettings({

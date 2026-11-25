@@ -1479,12 +1479,11 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       // account gets one full attempt; a non-auth failure (an overflow, say)
       // still propagates from the first.
       //
-      // Account placement, part 6: a compaction stays on the turn's own
-      // account. On a failure there it skips, and the next turn (which moves
-      // properly, through the placer) compacts. Only an overflow, where the
-      // turn cannot go on without compacting, may move, through the placer,
-      // and the account it moved to is written on the row as the session's.
-      const mayMove = runtime?.compactionMayMove === true;
+      // Account placement, part 6: a compaction runs on the turn's own
+      // account, where the conversation is cached. When that account fails or
+      // is limited it moves rather than stops (Frank, 25 Nov 2026), through the
+      // placer, and the account it moved to is written on the row as the
+      // session's, so the next turn runs where the compaction just cached.
       let servedOn: string | undefined;
       const summaryArtifacts = await runWithAuthProfileRotation({
         model,
@@ -1492,13 +1491,8 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         agentDir: runtime?.agentDir,
         workspaceDir: runtime?.workspaceDir,
         preferredProfileId: runtime?.authProfileId,
-        stayOnPreferred: !mayMove,
-        ...(mayMove
-          ? {
-              chooseMove: (available: readonly string[], store: AuthProfileStore) =>
-                placeMovingSession({ cfg: runtime?.cfg, store, provider: model.provider, among: available }),
-            }
-          : {}),
+        chooseMove: (available: readonly string[], store: AuthProfileStore) =>
+          placeMovingSession({ cfg: runtime?.cfg, store, provider: model.provider, among: available }),
         fallback: { apiKey },
         inheritedHeaders: auth.ok ? auth.headers : undefined,
         onEvent: (event) => {
@@ -1569,13 +1563,13 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         },
       });
       const turnAccount = runtime?.authProfileId;
-      if (mayMove && turnAccount && servedOn && servedOn !== turnAccount) {
+      if (turnAccount && servedOn && servedOn !== turnAccount) {
         await compactionSafeguardDeps.persistSessionAccountMove({
           config: runtime?.cfg,
           sessionKey: runtime?.sessionKey,
           from: turnAccount,
           to: servedOn,
-          cause: "overflow",
+          cause: "compaction",
         });
       }
       const summary = summaryArtifacts.checkpoint;
