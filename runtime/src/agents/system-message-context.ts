@@ -83,6 +83,16 @@ function isTextBlock(value: unknown): value is TextBlock {
   return block.type === "text" && typeof block.text === "string";
 }
 
+/**
+ * Is this a typed entry's own text block, marked for the provider seam's relabel? The marker lives until the
+ * request is finalised, so a block that carries it is a system entry's text whichever message it now sits in: one of
+ * its own, or a user message the history merged it into (the survivor of a merge is the later message, so a typed
+ * entry merged before a teammate's words sits inside the teammate's message).
+ */
+export function isSystemEntryTextBlock(value: unknown): boolean {
+  return isTextBlock(value) && value[SYSTEM_MESSAGE_TEXT_BLOCK] === true;
+}
+
 function stripSystemMessagePrefix(text: string): string {
   let body = text.trim();
   if (body.startsWith(SYSTEM_MESSAGE_MODEL_PREFIX)) {

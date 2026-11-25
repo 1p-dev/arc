@@ -14,6 +14,7 @@ import {
   type RemoteSpeakerContact,
   type TeamChatRemoteAuthor,
 } from "../../sessions/remote-author.js";
+import { isSystemEntryTextBlock } from "../system-message-context.js";
 import {
   buildTeamChatModelMarker,
   buildTeamChatOutgoingModelMarker,
@@ -149,13 +150,19 @@ function readAnnotatableText(message: Record<string, unknown>): MessageText | un
   if (!Array.isArray(content)) {
     return undefined;
   }
+  // A typed system entry's block is never the speaker's: the history merges consecutive user entries when it loads,
+  // so on a replay a teammate's message can arrive holding the system entries written before it in its turn (a model
+  // switch, a media note), while the live request, merged only after this ran, attributed the teammate's own block.
+  // Attributing the first text block regardless put the header on the system entry on every replay, an edit inside
+  // the turn's first message that rewrote the whole message cache on the session's second turn (A-1125-69).
   const textIndex = content.findIndex(
     (block) =>
       block !== null &&
       typeof block === "object" &&
       !Array.isArray(block) &&
       (block as { type?: unknown }).type === "text" &&
-      typeof (block as { text?: unknown }).text === "string",
+      typeof (block as { text?: unknown }).text === "string" &&
+      !isSystemEntryTextBlock(block),
   );
   if (textIndex === -1) {
     return undefined;
