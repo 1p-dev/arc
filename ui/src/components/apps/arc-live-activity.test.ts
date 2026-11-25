@@ -185,7 +185,12 @@ const BASE = { sessionKey: ROOT, scope: "tree", history: true, runtime: true, li
 const lastRead = (sdk: Sdk) => sdk.reads[sdk.reads.length - 1];
 const rows = (root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(".act-row")];
 const titles = (root: ParentNode = document) => rows(root).map((row) => row.querySelector(".act-t")?.textContent);
-const meta = (row: HTMLElement) => [...row.querySelectorAll(".act-who, .act-dv, .act-at")].map((n) => n.textContent).join(" · ");
+// A part the row hides (no division) is not on its line, nor its dot.
+const meta = (row: HTMLElement) =>
+  [...row.querySelectorAll<HTMLElement>(".act-who, .act-dv, .act-at")]
+    .filter((n) => !n.hidden)
+    .map((n) => n.textContent)
+    .join(" · ");
 const faceOf = (row: HTMLElement) => row.querySelector(".act-h > .av img")?.getAttribute("src") ?? null;
 const buttonIn = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === name);
 const chip = (name: string) => buttonIn(document.querySelector(".act-kinds") as HTMLElement, name) as HTMLButtonElement;
@@ -240,11 +245,14 @@ describe("the live arc's Activity tab", () => {
     for (const title of titles()) expect(Array.from(title ?? "").length).toBeLessThanOrEqual(60);
     expect(rows().map(meta)).toEqual([
       "designer · Brand · 2 min ago",
-      "Helper · Management chat · 5 min ago",
+      "Helper · 5 min ago",
       "designer · Brand · 9 min ago",
-      "Lead chat · Management chat · 12 min ago",
-      "Lead chat · Management chat · 20 min ago",
+      "Lead chat · 12 min ago",
+      "Lead chat · 20 min ago",
     ]);
+    // A chat in no division has no division word on its row, and no dot for one (Arc lead, 25 Nov 2026).
+    const helper = rows()[1];
+    expect([(helper.querySelector(".act-dv") as HTMLElement).hidden, (helper.querySelector(".act-dvs") as HTMLElement).hidden]).toEqual([true, true]);
     // The time is a moment as a person says it, with the exact moment on hover (Frank, 25 Nov 2026: human time).
     const at = rows()[0].querySelector(".act-at") as HTMLElement;
     expect([at.tagName, at.getAttribute("datetime"), at.getAttribute("title")]).toEqual(["TIME", new Date(NOW - 2 * MIN).toISOString(), "Wed 25 Nov 2026, 11:58:00"]);
@@ -268,9 +276,9 @@ describe("the live arc's Activity tab", () => {
       entry(1, 4, "agent:ops:other", "active", "Still here.", { who: "ops-manager-5e0f9a3c" }),
     ];
     await shown(fakeSdk(named));
-    expect(rows().map(meta)).toEqual(["Ops lead · Ops · 1 min ago", "ops chat · Ops · 2 min ago", "Ops lead · Ops · 3 min ago", "Unnamed chat · Management chat · 4 min ago"]);
+    expect(rows().map(meta)).toEqual(["Ops lead · 1 min ago", "ops chat · Ops · 2 min ago", "Ops lead · 3 min ago", "Unnamed chat · 4 min ago"]);
     expect(rows().map(faceOf)).toEqual(["/__avatars__/ops", "/__avatars__/ops", "/__avatars__/ops", "/__avatars__/ops"]);
-    expect(options("Division")).toEqual(["All divisions", "Management chat", "Brand", "Ops"]);
+    expect(options("Division")).toEqual(["All divisions", "Lead chat", "Brand", "Ops"]);
     expect(options("Person")).toEqual(["Everyone", "Lead chat", "designer", "Helper", "Ops lead", "ops chat"]);
     // A task is named only when its id is a name.
     for (const row of rows()) (row.querySelector(".xr-more") as HTMLButtonElement).click();
@@ -401,7 +409,7 @@ describe("the live arc's Activity tab", () => {
 
   it("keeps to the management chat's lane when it is chosen, which has no division id for the journal to filter by", async () => {
     const { sdk } = await shown();
-    choose("Division", "Management chat");
+    choose("Division", "Lead chat");
     await settle();
     expect(sdk.reads).toEqual([BASE, BASE]);
     expect(titles()).toEqual(["Copied the press kit into the shared folder and checked…", "Run started", "Waiting on the brand brief"]);

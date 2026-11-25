@@ -48,12 +48,10 @@
   var message = window.ArcLiveNeeds.mountMessage(connection, arcChat);
   var lanes = window.ArcLiveLanes.mount(openChat);
   var running = window.ArcLiveLists.mountRunning(openChat);
-  var feed = window.ArcLiveLists.mountFeed(openChat);
-  var latest = window.ArcLiveLists.mountLatest(openChat);
   var holds = window.ArcLiveLists.mountHolds(openChat);
   var done = window.ArcLiveLists.mountDone(openChat);
   var stage = byId("stage");
-  var layout = window.ArcLiveLayout.mount(stage, { needs: needs.el, message: message.el, lanes: lanes.el, running: running.el, holds: holds.el, done: done.el, feed: feed.el, latest: latest.el });
+  var layout = window.ArcLiveLayout.mount(stage, { needs: needs.el, message: message.el, lanes: lanes.el, running: running.el, holds: holds.el, done: done.el });
   layout.apply(stage.clientWidth);
 
   /**
@@ -164,8 +162,6 @@
     if (newest) text.append(" · last entry ", dom.time(newest.at, now));
   }
 
-  /** Journal entries drawn; one column shows the first few (`pulse.css`), so what follows is not pages away. */
-  var FEED_LENGTH = 14;
   /** Chats drawn under Running now. */
   var RUNNING_LENGTH = 6;
   /** Tasks drawn under Recently done. */
@@ -196,8 +192,6 @@
     running.update(inFlight, RUNNING_LENGTH, now);
     holds.update(model.holdsOf(tree, items), now);
     done.update(model.doneOf(tree, read.entries, DONE_LENGTH), now);
-    feed.update(model.feedOf(tree, read.entries, FEED_LENGTH), now);
-    latest.update(model.latestChatsOf(tree, 4), now);
     Object.keys(pages).forEach(function (id) {
       pages[id].update(read, now);
     });
