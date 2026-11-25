@@ -148,7 +148,7 @@ const sent = (gw: ReturnType<typeof fakeGateway>) => gw.request.mock.calls.filte
 /** Writes in a question's box and presses its Send, as the person does. */
 function write(el: Element, text: string) {
   (el.querySelector(".ans-input") as HTMLInputElement).value = text;
-  (el.querySelector(".ans-area button[type='submit']") as HTMLButtonElement).click();
+  (el.querySelector(".ans-area .ans-other button") as HTMLButtonElement).click();
 }
 /** An element's words without the initials of the faces in it (the name is written beside each). */
 const words = (el: Element | null | undefined) => {
@@ -189,7 +189,7 @@ describe("what waits on the operator, on Decisions", () => {
     expect(words(q.querySelector(".meta"))).toBe("designer· Brand· 4 min ago");
     expect(q.querySelector(".meta .av img")?.getAttribute("src")).toBe("/__avatars__/designer");
     expect([...q.querySelectorAll(".ans-area .opts .opt")].map((b) => b.textContent)).toEqual(["Wordmark", "Monogram"]);
-    expect([(q.querySelector(".ans-input") as HTMLInputElement).placeholder, q.querySelector(".ans-area button[type='submit']")?.textContent]).toEqual(["Write an answer", "Send"]);
+    expect([(q.querySelector(".ans-input") as HTMLInputElement).placeholder, q.querySelector(".ans-area .ans-other button")?.textContent]).toEqual(["Write an answer", "Send"]);
     // One component, never a copy: the answer drawn here is Now's own, part for part.
     const now = document.querySelector(".nd-card .ni .ans-area") as HTMLElement;
     expect(shape(q.querySelector(".ans-area") as HTMLElement)).toBe(shape(now));
