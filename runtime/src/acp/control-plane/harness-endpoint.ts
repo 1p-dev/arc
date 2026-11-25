@@ -30,6 +30,7 @@ import {
 import type { SeatKeyEndReason } from "../../seat-keys/types.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntime } from "../runtime/types.js";
+import { resumeSentence } from "../../sessions/session-stopped.js";
 
 const log = createSubsystemLogger("acp/harness-endpoint");
 
@@ -53,6 +54,8 @@ export type HarnessEndpointDeps = {
     pinned?: string;
     profile?: string;
   }) => Promise<HarnessEndpointModels>;
+  /** The halt standing on the session's row, with its lead, or undefined when it is not stopped (`session-stopped.ts`). */
+  stopOf?: (sessionKey: string) => Promise<{ haltedAt: number; lead?: string } | undefined>;
   /** The session's endpoint key, made when it has none, carrying the models it may name; false when none can be made. */
   ensureKey: (params: { sessionKey: string; harness: string; models?: HarnessEndpointModels }) => Promise<boolean>;
   /**
@@ -68,6 +71,7 @@ export const DEFAULT_HARNESS_ENDPOINT_DEPS: HarnessEndpointDeps = {
   routingAccount: async (params) => (await loadRuntime()).harnessPoolRoutingAccount(params),
   wasRouted: async (sessionKey) => (await loadRuntime()).harnessSessionWasRouted(sessionKey),
   servedModels: async (params) => await (await loadRuntime()).readHarnessEndpointModels(params),
+  stopOf: async (sessionKey) => (await loadRuntime()).harnessSessionStop(sessionKey),
   ensureKey: async (params) => (await (await loadRuntime()).ensureHarnessSessionKey(params)) !== undefined,
   endKey: async (sessionKey, reason) => {
     // Out of the registry now, before any await, so a start that comes next cannot be given this key; most sessions
@@ -239,7 +243,11 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
   if (keyed) {
     return { routed: true };
   }
-  const noKey = { why: "no endpoint key could be made for its session just now", fix: TRY_AGAIN };
+  // A stopped session gets no key until it is resumed: say so, never "try again", which waits on nothing (A-1125-42).
+  const stop = await deps.stopOf?.(sessionKey);
+  const noKey = stop
+    ? { why: "its session is stopped (halted by its lead or the operator)", fix: resumeSentence(stop) }
+    : { why: "no endpoint key could be made for its session just now", fix: TRY_AGAIN };
   if (params.starting) {
     // A start Arc can serve is routed, and its key is made at its first turn: a new chat's first message starts its
     // session before the chat's row is written, and a key for a session with no row is refused (host.example.com, 21 Nov,

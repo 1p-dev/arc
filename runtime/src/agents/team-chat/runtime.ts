@@ -2,6 +2,8 @@ import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import { harnessDeliveryOutlook } from "../../acp/harness-steer.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
 import { callGateway } from "../../gateway/call.js";
+import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { JOURNAL_LIMITS } from "../../journal/fields.js";
 import { parseHeadlineField } from "../../journal/headline-field.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
@@ -30,6 +32,7 @@ import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { harnessDeliveryFields } from "./harness-delivery.js";
+import { stoppedTargetFields } from "./stopped-target.js";
 import { keepHeadlineHere, postHeadlineWarning } from "./headline-warnings.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { claimLabelFromHolder } from "./label-claim.js";
@@ -631,10 +634,17 @@ export function createAgentChatRuntime(
             inputProvenance: outgoingDescriptor.provenance,
           })
         : undefined;
+    // A stopped session the sender cannot resume: it has the message but will not run, so the sender is told
+    // (A-1125-42), rather than reading "accepted" as on its way.
+    const stopped =
+      action === "send" && exchange.incoming.toSessionKey
+        ? readStoppedTarget(exchange.incoming.toSessionKey, exchange.outgoing.fromSessionKey)
+        : undefined;
     return publicResult(
       {
         status: "accepted",
         ...(outlook ? harnessDeliveryFields(outlook) : {}),
+        ...stopped,
         runId: exchange.runId,
         replyId: exchange.replyId,
         deliveryId: exchange.deliveryId,
@@ -666,3 +676,19 @@ export const __testing = {
     agentProjectScopeResolver = resolver ?? resolveAgentProjectScope;
   },
 };
+
+/** The stopped-session fields for a send's result (`stopped-target.ts`), from the target's row; none when unread. */
+function readStoppedTarget(
+  toSessionKey: string,
+  fromSessionKey: string | undefined,
+): ReturnType<typeof stoppedTargetFields> {
+  try {
+    return stoppedTargetFields({
+      entry: loadSessionEntry(toSessionKey).entry,
+      fromSessionKey,
+      senderHalted: fromSessionKey ? isSessionHalted(fromSessionKey) : false,
+    });
+  } catch {
+    return undefined;
+  }
+}
