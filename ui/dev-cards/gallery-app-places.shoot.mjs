@@ -574,6 +574,7 @@ for (const theme of ["light", "dark"]) {
     await page.click(APP_MENU);
     await page.click("[data-app-full-screen]");
     await page.waitForFunction(() => document.fullscreenElement !== null, null, { timeout: 5000 });
+    await page.waitForSelector("[data-app-view][data-app-full-screen]", { timeout: 5000 }).catch(() => undefined);
     check((await page.locator("[data-app-view][data-app-full-screen]").count()) === 1, "the app's view is not the full screen element");
     await page.mouse.move(400, 500);
     await sleep(400);
