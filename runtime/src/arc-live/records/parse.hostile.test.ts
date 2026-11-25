@@ -27,7 +27,7 @@ function strings(item: ParsedRecord): string[] {
     if (typeof value === "string") {
       return [value];
     }
-    return Array.isArray(value) ? (value as string[]) : [];
+    return Array.isArray(value) ? value : [];
   });
 }
 

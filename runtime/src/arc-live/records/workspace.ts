@@ -22,9 +22,9 @@ import {
   singleFlight,
   UNREADABLE_HEAD_TTL_MS,
 } from "./cache.js";
+import type { RecordsAnswer } from "./list.js";
 import { dedupeById } from "./order.js";
 import { type ParsedRecord, parseRecord } from "./parse.js";
-import type { RecordsAnswer } from "./list.js";
 import type { RecordsSources } from "./sources.js";
 import { findCheckout, freshSearchBudget, readRecordFiles } from "./walk.js";
 
