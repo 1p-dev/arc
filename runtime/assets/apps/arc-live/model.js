@@ -190,6 +190,32 @@
     return session.state === "running" && !session.halted;
   }
 
+  /**
+   * Each chat's newest start of work, from the runtime's own rows in a journal read (newest first): a teammate's or a
+   * harness's run starting. Only those chats write them.
+   */
+  function runStartsOf(entries) {
+    var started = new Map();
+    (entries || []).forEach(function (e) {
+      if (e && e.runtime && e.status === "active" && e.sessionKey && typeof e.at === "number" && !started.has(e.sessionKey)) started.set(e.sessionKey, e.at);
+    });
+    return started;
+  }
+
+  /**
+   * Whether a chat is at work: its run is in progress, and its latest entry has not ended its work since its newest
+   * start row (`starts`, `runStartsOf`). A coding harness's run stays "running" for its whole life, so its finished
+   * work would otherwise read as running (the Arc lead, 25 Nov 2026 17:18 and 18:23). With no `starts` given (a list
+   * built without the journal), the run's state alone says it, as the org pop-up's model does.
+   */
+  function isAtWork(session, starts) {
+    if (!isRunning(session)) return false;
+    if (!starts) return true;
+    var latest = session.latestEntry;
+    if (!latest || !Object.prototype.hasOwnProperty.call(ENDS_WORK, String(latest.status))) return true;
+    return (starts.get(session.key) || 0) > (latest.at || 0);
+  }
+
   /** When a chat last spoke, or wrote its latest journal entry, whichever is later (the org pop-up's `activeAt`). */
   function activeAt(session) {
     return Math.max(Date.parse(session.lastActiveAt || "") || 0, (session.latestEntry && session.latestEntry.at) || 0);
@@ -223,12 +249,12 @@
   }
 
   /**
-   * How a chat stands, one of `STANDINGS`: running; else stopped by a manager's halt or a kill; else failed when its
-   * run ended badly; else waiting; else finished, stopped or failed by its latest entry (unless a run is queued); else
-   * idle.
+   * How a chat stands, one of `STANDINGS`: running (at work, `isAtWork`, when `starts` is given); else stopped by a
+   * manager's halt or a kill; else failed when its run ended badly; else waiting; else finished, stopped or failed by
+   * its latest entry (unless a run is queued); else idle.
    */
-  function standingOf(session, waitingKeys) {
-    if (isRunning(session)) return "running";
+  function standingOf(session, waitingKeys, starts) {
+    if (isAtWork(session, starts)) return "running";
     if (session.halted || session.state === "killed") return "stopped";
     if (own(BAD_RUNS, session.state)) return "failed";
     if (isWaiting(session, waitingKeys)) return "waiting";
@@ -243,12 +269,13 @@
 
   /**
    * Chats in the order every list takes: `leadKey`'s first when given, then by standing, each the latest active first
-   * (`activeAt`), and the order given between equals. A new array; the one given is left as it was.
+   * (`activeAt`), and the order given between equals. `starts` (`runStartsOf`) lets a finished harness chat stand as
+   * finished rather than running. A new array; the one given is left as it was.
    */
-  function orderChats(sessions, waitingKeys, leadKey) {
+  function orderChats(sessions, waitingKeys, leadKey, starts) {
     return (sessions || [])
       .map(function (s, i) {
-        return { s: s, i: i, lead: leadKey && s.key === leadKey ? 0 : 1, rank: STANDINGS.indexOf(standingOf(s, waitingKeys)), at: activeAt(s) };
+        return { s: s, i: i, lead: leadKey && s.key === leadKey ? 0 : 1, rank: STANDINGS.indexOf(standingOf(s, waitingKeys, starts)), at: activeAt(s) };
       })
       .sort(function (a, b) {
         return a.lead - b.lead || a.rank - b.rank || b.at - a.at || a.i - b.i;
@@ -320,12 +347,10 @@
     });
     var list = [];
     index.sessions.forEach(function (s) {
-      if (!isRunning(s)) return;
+      if (!isAtWork(s, started)) return;
       var latest = s.latestEntry || null;
       var start = started.get(s.key) || 0;
-      var latestAt = (latest && latest.at) || 0;
-      var restarted = start > latestAt;
-      if (latest && Object.prototype.hasOwnProperty.call(ENDS_WORK, String(latest.status)) && !restarted) return;
+      var restarted = start > ((latest && latest.at) || 0);
       var name = nameOf(s, null, index.names);
       var headline = headlines.get(s.key);
       list.push({
@@ -491,6 +516,8 @@
     waitingKeysOf: waitingKeysOf,
     isWaiting: isWaiting,
     standingOf: standingOf,
+    runStartsOf: runStartsOf,
+    isAtWork: isAtWork,
     orderChats: orderChats,
   });
 })();
