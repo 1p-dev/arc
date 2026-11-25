@@ -1,0 +1,237 @@
+/** @vitest-environment jsdom */
+/**
+ * An app tab's body (`AppTabBody.tsx`): one of Arc's own apps beside the chat, minted for the side panel in the chat's
+ * project, opened at the tab's saved view or at this chat's arc, saving each view the app says it shows, and moving
+ * (not copying) to a window of its own on pop-out. The frame is faked to hand the page its port at once, and the
+ * app's project is stood in for (`useAppProject` has its own reads).
+ */
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ResponseFrame } from "@/gateway/types";
+import { PanelControlsSlotProvider } from "./panel-controls-slot";
+import type { PanelsApi } from "./usePanels";
+import type { PanelTab } from "./types";
+
+const ID = "5".repeat(32);
+const SESSION = { credential: "appcred_" + "e".repeat(32), instanceId: ID, src: `/__files__/app_${ID}/`, expiresAt: Date.now() + 15 * 60_000 };
+const CHAT = "agent:main:main";
+
+const gw = vi.hoisted(() => ({
+  places: ["page", "panel", "window"] as string[],
+  request: vi.fn(),
+  on: vi.fn(() => () => {}),
+  socketUrl: "wss://arc.example.com/ws",
+}));
+const frame = vi.hoisted(() => ({
+  port: { postMessage: vi.fn(), onmessage: null as null | ((event: { data: unknown }) => void), close: () => {} },
+}));
+
+vi.mock("@/gateway/hooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/hooks")>()),
+  useGateway: () => gw,
+  useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
+vi.mock("@/components/apps/useAppProject", () => ({ useAppProject: () => ({ status: "ready", projectId: "proj-a" }) }));
+// The page context an app is told (`useAppContext`) reads the picker's project.
+vi.mock("@/contexts/ProjectContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/contexts/ProjectContext")>()),
+  useProject: () => ({ ready: true, scopeProjectId: "proj-a", lastProjectId: "proj-a" }),
+}));
+vi.mock("next-themes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-themes")>()),
+  useTheme: () => ({ resolvedTheme: "dark" }),
+}));
+vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/apps/app-socket")>()),
+  openAppSocket: () => ({ status: "connected", request: vi.fn(async () => ({ type: "res", id: "1", ok: true, payload: {} })), close: () => {} }),
+}));
+vi.mock("@/components/apps/AppFrame", () => ({
+  AppFrame: ({ src, title, onPort }: { src: string; title: string; onPort: (port: unknown) => void }) => {
+    useEffect(() => onPort(frame.port), [onPort]);
+    return <div data-testid="app-frame" data-src={src} title={title} />;
+  },
+}));
+
+import { AppTabBody } from "./AppTabBody";
+
+const res = (payload: unknown): ResponseFrame => ({ type: "res", id: "1", ok: true, payload });
+
+function Where() {
+  return <p data-testid="where">{useLocation().pathname}</p>;
+}
+
+function appTab(view?: PanelTab["view"]): PanelTab {
+  return { id: "tab-app", kind: "app", title: "Live arc", source: { appName: "arc-live" }, view, openedBy: "agent", openedAt: 0 };
+}
+
+function fakePanels() {
+  return { saveView: vi.fn(), close: vi.fn() } as unknown as PanelsApi & { saveView: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> };
+}
+
+const slots: HTMLElement[] = [];
+
+function openTab(tab: PanelTab = appTab(), panels = fakePanels()) {
+  const slot = document.createElement("div");
+  document.body.appendChild(slot);
+  slots.push(slot);
+  render(
+    <MemoryRouter initialEntries={["/chat/agent/main/main"]}>
+      <PanelControlsSlotProvider slot={slot}>
+        <Routes>
+          <Route
+            path="*"
+            element={
+              <>
+                <Where />
+                <AppTabBody tab={tab} panels={panels} sessionKey={CHAT} />
+              </>
+            }
+          />
+        </Routes>
+      </PanelControlsSlotProvider>
+    </MemoryRouter>,
+  );
+  return { panels, slot };
+}
+
+/** What the app sends over its port. */
+const fromApp = (data: unknown) => act(() => frame.port.onmessage?.({ data }));
+const frameSrc = async () => (await screen.findByTestId("app-frame")).getAttribute("data-src");
+const popOutButton = () => screen.getByRole("button", { name: "Pop out to a window of its own" });
+const settle = async () => {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+};
+
+let openWindow: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  // The person's hand is on the page (a click in the frame activates it); jsdom has no user activation of its own.
+  Object.defineProperty(navigator, "userActivation", { value: { isActive: true }, configurable: true });
+  frame.port.onmessage = null;
+  frame.port.postMessage.mockReset();
+  gw.places = ["page", "panel", "window"];
+  gw.request.mockReset();
+  gw.request.mockImplementation(async (method: string, params: { sessionKey?: string }) => {
+    if (method === "apps.get") return res({ ok: true, app: { ok: true, manifest: { title: "Live arc", description: "An arc as it runs.", places: gw.places } } });
+    if (method === "apps.session.mint") return res(SESSION);
+    if (method === "session_index.get") return res({ session: { sessionKey: params.sessionKey, trashed: false, projectId: "proj-a" } });
+    return res({ ok: true });
+  });
+  openWindow = vi.spyOn(window, "open").mockReturnValue({} as Window);
+});
+
+afterEach(() => {
+  openWindow.mockRestore();
+  for (const slot of slots.splice(0)) slot.remove();
+});
+
+describe("an app tab's body", () => {
+  it("mints the app for the side panel in the chat's project, and tells it Arc's look", async () => {
+    openTab();
+    await screen.findByTestId("app-frame");
+    expect(gw.request).toHaveBeenCalledWith("apps.get", { ref: { source: "arc", name: "arc-live" } });
+    expect(gw.request.mock.calls.filter(([method]) => method === "apps.session.mint")).toEqual([
+      ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }],
+    ]);
+    await waitFor(() => expect(frame.port.postMessage).toHaveBeenCalledWith({ t: "theme", mode: "dark" }));
+  });
+
+  it("does not open an app whose manifest does not name the side panel, and mints nothing", async () => {
+    gw.places = ["page"];
+    openTab();
+    expect(await screen.findByText("This app is not made to open in a side panel.")).toBeInTheDocument();
+    expect(gw.request.mock.calls.map(([method]) => method)).not.toContain("apps.session.mint");
+    expect(screen.queryByTestId("app-frame")).toBeNull();
+  });
+
+  it("opens at this chat's arc when the tab has no saved view", async () => {
+    openTab();
+    expect(await frameSrc()).toBe(`${SESSION.src}?chat=agent%3Amain%3Amain`);
+  });
+
+  it("opens at the tab's saved view when it has one", async () => {
+    openTab(appTab({ query: "chat=agent%3Amain%3Aother&tab=organization" }));
+    expect(await frameSrc()).toBe(`${SESSION.src}?chat=agent%3Amain%3Aother&tab=organization`);
+  });
+
+  it("opens at this chat's arc when the saved view is not one it would keep", async () => {
+    openTab(appTab({ query: "Tab=%0A&chat=agent%3Amain%3Aother" }));
+    expect(await frameSrc()).toBe(`${SESSION.src}?chat=agent%3Amain%3Amain`);
+  });
+
+  it("saves the view the app says it shows to the tab, rebuilt, and drops one it would not keep", async () => {
+    const { panels } = openTab();
+    await screen.findByTestId("app-frame");
+    fromApp({ t: "view", query: "chat=agent:main:main&tab=organization" });
+    fromApp({ t: "view", query: "tab=%0A" });
+    fromApp({ t: "view", query: "tab=organization", href: "/admin" });
+    expect(panels.saveView.mock.calls).toEqual([["tab-app", { query: "chat=agent%3Amain%3Amain&tab=organization" }]]);
+  });
+
+  it("pops out from the band to the app's window at the view it shows, then closes the tab", async () => {
+    const { panels } = openTab();
+    await screen.findByTestId("app-frame");
+    fromApp({ t: "view", query: "chat=agent:main:main&tab=organization" });
+    fireEvent.click(popOutButton());
+    expect(openWindow).toHaveBeenCalledTimes(1);
+    expect(openWindow.mock.calls[0][0]).toBe("/apps/window/arc/arc-live?chat=agent%3Amain%3Amain&tab=organization&Chat=agent%3Amain%3Amain");
+    expect(openWindow.mock.calls[0][1]).toBe("_blank");
+    // Not noopener: the window hands what the app asks to open back to this one.
+    expect(String(openWindow.mock.calls[0][2])).not.toContain("noopener");
+    expect(panels.close.mock.calls).toEqual([["tab-app"]]);
+  });
+
+  it("pops out with the tab's own chat outside the view, so the window's project cannot be the app's to choose", async () => {
+    openTab();
+    await screen.findByTestId("app-frame");
+    // The app says it shows a chat that has no row, then asks to pop out (the review's P1 scenario).
+    fromApp({ t: "view", query: "chat=agent:x:nope" });
+    fromApp({ t: "popout" });
+    const href = String(openWindow.mock.calls[0][0]);
+    const search = new URLSearchParams(href.split("?")[1]);
+    expect(search.get("Chat")).toBe(CHAT);
+    expect(search.get("chat")).toBe("agent:x:nope");
+    // The app cannot send the host's parameter itself: a view carrying it is not kept.
+    fromApp({ t: "view", query: "Chat=agent:x:nope" });
+    expect(new URLSearchParams(String(openWindow.mock.calls[0][0]).split("?")[1]).get("Chat")).toBe(CHAT);
+  });
+
+  it("pops out when the app asks with { t: popout }, at the view it opened with", async () => {
+    const { panels } = openTab();
+    await screen.findByTestId("app-frame");
+    fromApp({ t: "popout" });
+    expect(openWindow.mock.calls.map((call) => call[0])).toEqual(["/apps/window/arc/arc-live?chat=agent%3Amain%3Amain&Chat=agent%3Amain%3Amain"]);
+    expect(panels.close.mock.calls).toEqual([["tab-app"]]);
+  });
+
+  it("ignores a pop-out that carries anything more", async () => {
+    const { panels } = openTab();
+    await screen.findByTestId("app-frame");
+    fromApp({ t: "popout", href: "https://evil.example.com/" });
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(panels.close).not.toHaveBeenCalled();
+  });
+
+  it("keeps the tab when the browser opened no window", async () => {
+    openWindow.mockReturnValue(null);
+    const { panels } = openTab();
+    await screen.findByTestId("app-frame");
+    fireEvent.click(popOutButton());
+    fromApp({ t: "popout" });
+    expect(openWindow).toHaveBeenCalledTimes(2);
+    expect(panels.close).not.toHaveBeenCalled();
+    expect(screen.getByTestId("app-frame")).toBeInTheDocument();
+  });
+
+  it("opens what the app asks for in the main pane, and the tab stays", async () => {
+    const { panels } = openTab();
+    await screen.findByTestId("app-frame");
+    fromApp({ t: "open", kind: "chat", ref: "agent:main:other" });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/chat/agent/main/other"));
+    await settle();
+    expect(panels.close).not.toHaveBeenCalled();
+    expect(screen.getByTestId("app-frame")).toBeInTheDocument();
+  });
+});

@@ -6,7 +6,7 @@ import { readUiPrefs } from "../ui-prefs/store.js";
 import { createAppCredentialStore } from "./app-credential.js";
 import { goodFiles, PROJECT_A, tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
 import { onAppsChanged } from "./events.js";
-import { APP_PLACEMENTS_PREFS_KEY } from "./placements.js";
+import { APP_PLACEMENTS_PREFS_KEY, EMPTY_APP_PLACEMENTS, updateAppPlacements } from "./placements.js";
 import { createAppsService } from "./service.js";
 
 let fixture: ReturnType<typeof tempAppRoots>;
@@ -15,6 +15,9 @@ beforeEach(() => {
   fixture = tempAppRoots();
   setPlayerOneDbPathForTests(path.join(fixture.base, "1p.db"));
   writeAppFolder(fixture.arc, "pulse", { places: ["page", "tile"] });
+  // Start from placements the operator has stored, so the installation's default (Live arc on the menu,
+  // `placements.default.test.ts`) does not stand in these lists.
+  updateAppPlacements(() => ({ ok: true, placements: EMPTY_APP_PLACEMENTS }));
 });
 
 afterEach(() => {

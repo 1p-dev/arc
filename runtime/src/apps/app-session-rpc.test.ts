@@ -4,6 +4,7 @@ import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { appConnectionMark } from "../gateway/server/ws-connection/app-credential-connect.js";
 import { APP_CREDENTIAL_TTL_MS, createAppCredentialStore } from "./app-credential.js";
 import {
+  APPS_SESSION_CONTEXT_METHOD,
   APPS_SESSION_METHODS,
   APPS_SESSION_MINT_METHOD,
   APPS_SESSION_RENEW_METHOD,
@@ -61,11 +62,12 @@ function setup(apps: Record<string, AppEntry | null> = { "arc-live": goodEntry(L
 }
 
 describe("apps.session.mint and apps.session.renew", () => {
-  it("are the two methods, both WRITE", () => {
+  it("are the two methods, both WRITE, beside the host's no-op context", () => {
     const { sessions } = setup();
     expect(
       Object.keys(createAppSessionHandlers({ sessions: () => sessions, getApp: async () => null })).toSorted(),
-    ).toEqual([...APPS_SESSION_METHODS].toSorted());
+    ).toEqual([...APPS_SESSION_METHODS, APPS_SESSION_CONTEXT_METHOD].toSorted());
+    expect(resolveRequiredOperatorScopeForMethod(APPS_SESSION_CONTEXT_METHOD)).toBe(WRITE_SCOPE);
     for (const method of APPS_SESSION_METHODS) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(WRITE_SCOPE);
     }

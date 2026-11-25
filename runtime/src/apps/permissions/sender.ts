@@ -12,7 +12,7 @@
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { AppConnectionMark } from "../app-credential.js";
 import { appActsAsOwner } from "./access.js";
-import { appConnectionOf, type AppMarkedClient } from "./identity.js";
+import { appCallerKey, appConnectionOf, type AppMarkedClient } from "./identity.js";
 
 /** The channel an Arc app's own message is filed under: not the person's web chat, and never the owner's. */
 export const ARC_APP_SOURCE_CHANNEL = "arc-app";
@@ -114,4 +114,24 @@ export function appSenderFields(client: AppMarkedClient): AppSenderFields {
 export function appTurnIsOutside(client: AppMarkedClient): boolean {
   const app = appConnectionOf(client);
   return app !== undefined && appTurnOrigin(app) !== "operator";
+}
+
+/**
+ * Who answered an operator request an app answered or cancelled (`operator.respondToRequest`, `cancelRequest`): the
+ * operator, from that app. The request records it as `via` the app's own channel and `from` the app's key and title
+ * (the title its credential was minted with, `AppConnectionMark.title`), so the asking agent and the Alerts history
+ * both say which app it came from (Frank, 23 Nov 2026, 21:41: "an answer from the org map app is Frank's own answer,
+ * marked 'from the org app'"). Undefined for any other connection. The runtime marks it from the connection's
+ * server-side mark, never from what the app sends.
+ */
+export function appAnswerer(
+  client: AppMarkedClient,
+): { via: typeof ARC_APP_SOURCE_CHANNEL; from: { senderId: string; displayName: string } } | undefined {
+  const app = appConnectionOf(client);
+  const senderId = appCallerKey(client);
+  if (!app || !senderId) {
+    return undefined;
+  }
+  const title = app.title?.trim();
+  return { via: ARC_APP_SOURCE_CHANNEL, from: { senderId, displayName: title || app.name } };
 }

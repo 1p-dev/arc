@@ -12,9 +12,11 @@ import {
   type WorkspaceCallerContext,
 } from "../workspaces/access.js";
 import { workspaceGet } from "../workspaces/manager.js";
+import { parseAppTabSource, resolveAppTabSource, type AppTabDeps } from "./app-source.js";
 import type { PanelRefusal } from "./state.js";
 import {
   PANEL_TAB_KINDS,
+  type PanelAppSource,
   type PanelFileSource,
   type PanelSourceByKind,
   type PanelTabKind,
@@ -250,6 +252,8 @@ export function parsePanelSource(kind: PanelTabKind, raw: Record<string, unknown
       }
       return { ok: true, source: { teamId } };
     }
+    case "app":
+      return parseAppTabSource(raw);
   }
 }
 
@@ -435,7 +439,7 @@ async function resolveWorkspaceTarget(params: {
   return { ok: true, workspaceId, path: relative };
 }
 
-export type PanelSourceDeps = EmbedProbeDeps;
+export type PanelSourceDeps = EmbedProbeDeps & AppTabDeps;
 
 /** The access half: the parsed source, made canonical, or refused. */
 export async function resolvePanelSource(
@@ -509,5 +513,7 @@ export async function resolvePanelSource(
       return { ok: true, source };
     case "team":
       return resolveTeamTab((source as { teamId: string }).teamId, opener);
+    case "app":
+      return resolveAppTabSource(source as PanelAppSource, deps);
   }
 }

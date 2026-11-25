@@ -14,6 +14,7 @@ const CREDENTIAL = "appcred_" + "b".repeat(32);
 const SESSION = { credential: CREDENTIAL, instanceId: ID, src: `/__files__/app_${ID}/`, expiresAt: Date.now() + 15 * 60_000 };
 
 const gw = vi.hoisted(() => ({
+  status: "connected",
   answers: {} as Record<string, unknown>,
   request: vi.fn(),
   on: vi.fn(() => () => {}),
@@ -25,6 +26,10 @@ vi.mock("@/gateway/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/hooks")>()),
   useGateway: () => gw,
   useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
+vi.mock("@/contexts/ProjectContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/contexts/ProjectContext")>()),
+  useProject: () => ({ ready: true, scopeProjectId: "proj-a", lastProjectId: "proj-a" }),
 }));
 vi.mock("@/site-assist/SiteAssistContext", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/site-assist/SiteAssistContext")>()),
@@ -56,7 +61,11 @@ function openAt(path: string) {
 beforeEach(() => {
   sockets.opened.length = 0;
   sockets.close.mockClear();
-  gw.answers = { "apps.get": manifest(["page"]), "apps.session.mint": res(SESSION) };
+  gw.answers = {
+    "apps.get": manifest(["page"]),
+    "apps.session.mint": res(SESSION),
+    "session_index.get": res({ session: { sessionKey: "agent:main:main", projectId: "proj-a" } }),
+  };
   gw.request.mockReset();
   gw.request.mockImplementation(async (method: string) => gw.answers[method] ?? res({ ok: true }));
 });
@@ -68,10 +77,13 @@ describe("the app page", () => {
     expect(frame.tagName).toBe("IFRAME");
     expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?chat=agent%3Amain%3Amain`);
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-downloads");
-    expect(screen.getByRole("heading", { name: "Live arc" })).toBeInTheDocument();
+    // The heading follows the frame by one effect (the page learns the app's title from the frame's state), so wait.
+    expect(await screen.findByRole("heading", { name: "Live arc" })).toBeInTheDocument();
     expect(gw.request.mock.calls).toEqual([
+      // The chat the page names says which project the app opens in, before the app is read.
+      ["session_index.get", { sessionKey: "agent:main:main" }],
       ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
-      ["apps.session.mint", { source: "arc", name: "arc-live" }],
+      ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }],
     ]);
     expect(sockets.opened).toEqual([{ url: "wss://arc.example.com/ws", credential: CREDENTIAL }]);
     view.unmount();

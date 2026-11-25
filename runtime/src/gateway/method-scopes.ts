@@ -549,6 +549,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // (`isOperatorCaller`, apps/app-session-rpc.ts). WRITE as the app's own scopes are; never reachable from an app.
     "apps.session.mint",
     "apps.session.renew",
+    // A no-op an app's host sends over the app's own connection when the person switches project, answering the project
+    // the page holds. Harmless from any caller.
+    "apps.session.context",
     // UI cards: what the person types into an open card, saved as they type so the agent can read it
     // (private-repo task card-edits-reach-the-agent). The owner chat's only, checked in `ui-cards/card-edits.ts`.
     "ui.cards.saveValues",

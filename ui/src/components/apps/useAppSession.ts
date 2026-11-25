@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { isAppName } from "@/lib/app-routes";
 import { createAppConnectionHost, type AppConnectionHost } from "./app-connection-host";
+import { createAppOpener, pageOpenCheck, type AppOpenAsk } from "./app-open";
 import { mintAppSession, type AppSession, type UiRequest } from "./app-session";
 import { getArcApp, type ArcAppView } from "./apps-registry-api";
+import { useAppContext } from "./useAppContext";
 
 export type AppSessionState =
   | { status: "loading" }
@@ -11,22 +13,56 @@ export type AppSessionState =
   | { status: "ready"; app: ArcAppView; session: AppSession; host: AppConnectionHost }
   | { status: "ended"; app: ArcAppView; message: string };
 
+/** Where an app is shown: its manifest must name the place (`app.json` `places`). */
+export type AppShownPlace = "page" | "panel" | "window";
+
+const PLACE_REFUSED: Record<AppShownPlace, string> = {
+  page: "This app is not made to open as a page.",
+  panel: "This app is not made to open in a side panel.",
+  window: "This app is not made to open in a window.",
+};
+
+export type AppSessionOptions = {
+  name: string;
+  place: AppShownPlace;
+  /** The project the app is opened in: the one it reaches, and the one whose chats it may open. */
+  projectId: string;
+  /** The chat the host opens the app beside or for (a tab's chat, a window's host chat, a page's `?chat=`), if any. */
+  chat?: string | null;
+  /** Opens what the app asked for, once the page's own connection has allowed it. */
+  onOpen: (ask: AppOpenAsk) => void;
+  /** The app says what it shows now (`app-view.ts`). */
+  onView?: (query: string) => void;
+  /** The app asks for a window of its own: only a place that can give one passes this. */
+  onPopout?: () => void;
+};
+
 /**
- * Opens one of Arc's own apps for its page: reads the app (`apps.get`), mints its session on the page's own connection
- * (`apps.session.mint`) and starts its connection host. Opening is the operator's: it runs only because they opened
- * the page, never for an app or an agent.
+ * Opens one of Arc's own apps for a place: reads the app (`apps.get`), mints its session on the page's own connection
+ * (`apps.session.mint`, in `projectId`) and starts its connection host. Opening is the operator's: it runs only because
+ * they opened the page, the tab or the window, never for an app or an agent.
  *
  * It starts once the page's own connection first comes up and is kept through a blip of it: the app's connection has
  * its own reconnect, and a session the runtime no longer knows ends the app with a reason. `reopen` mints a new
- * session and a new frame; leaving the page closes the app.
+ * session and a new frame. Nothing else does: a new theme, a project the person switches to, another chat or a new
+ * language is told to the frame as its context over its port (`useAppContext`, `app-connection-host.ts`), and the
+ * callbacks are read through refs, so the frame is never reloaded or resized under the person's input (operator,
+ * 23 Nov 2026).
  */
-export function useAppSession(name: string): { state: AppSessionState; reopen: () => void } {
+export function useAppSession(options: AppSessionOptions): { state: AppSessionState; reopen: () => void } {
+  const { name, place, projectId } = options;
   const gateway = useGateway();
   const { status } = useGatewayStatus();
+  const context = useAppContext({ projectId, chat: options.chat ?? null });
   const [everConnected, setEverConnected] = useState(status === "connected");
   if (status === "connected" && !everConnected) setEverConnected(true);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<AppSessionState>({ status: "loading" });
+  // The callbacks and the context outlive renders: the host reads the latest, set after each render.
+  const latest = useRef({ options, context });
+  useEffect(() => {
+    latest.current = { options, context };
+  });
 
   useEffect(() => {
     if (!isAppName(name)) {
@@ -41,15 +77,31 @@ export function useAppSession(name: string): { state: AppSessionState; reopen: (
     void (async () => {
       try {
         const app = await getArcApp(uiRequest, name);
-        if (!app.places.includes("page")) throw new Error("This app is not made to open as a page.");
-        const session = await mintAppSession(uiRequest, { source: "arc", name });
+        if (!app.places.includes(place)) throw new Error(PLACE_REFUSED[place]);
+        const session = await mintAppSession(uiRequest, { source: "arc", name, projectId });
         if (cancelled) return;
+        const open = createAppOpener({
+          check: pageOpenCheck(uiRequest, () => latest.current.context.projectId),
+          open: (ask) => {
+            if (!cancelled) latest.current.options.onOpen(ask);
+          },
+        });
         host = createAppConnectionHost({
           session,
           socketUrl: gateway.socketUrl,
           uiRequest,
+          context: latest.current.context,
           onEnded: (message) => {
             if (!cancelled) setState({ status: "ended", app, message });
+          },
+          relay: {
+            onOpen: open,
+            onView: (query) => {
+              if (!cancelled) latest.current.options.onView?.(query);
+            },
+            onPopout: () => {
+              if (!cancelled) latest.current.options.onPopout?.();
+            },
           },
         });
         setState({ status: "ready", app, session, host });
@@ -61,7 +113,12 @@ export function useAppSession(name: string): { state: AppSessionState; reopen: (
       cancelled = true;
       host?.dispose();
     };
-  }, [attempt, everConnected, gateway, name]);
+  }, [attempt, everConnected, gateway, name, place, projectId]);
+
+  const host = state.status === "ready" ? state.host : null;
+  useEffect(() => {
+    host?.setContext(context);
+  }, [host, context]);
 
   const reopen = useCallback(() => setAttempt((n) => n + 1), []);
   return { state, reopen };

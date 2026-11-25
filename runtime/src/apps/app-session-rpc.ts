@@ -30,6 +30,8 @@ import { appRefKey, type AppEntry, type AppRef } from "./types.js";
 export const APPS_SESSION_MINT_METHOD = "apps.session.mint";
 export const APPS_SESSION_RENEW_METHOD = "apps.session.renew";
 export const APPS_SESSION_METHODS = [APPS_SESSION_MINT_METHOD, APPS_SESSION_RENEW_METHOD] as const;
+/** A no-op over an app's own connection: see its handler below. */
+export const APPS_SESSION_CONTEXT_METHOD = "apps.session.context";
 
 /** The frame's address for an instance: the file route serves the app's files under it (`app-serve.ts`). */
 export function appFrameSrc(instanceId: string): string {
@@ -159,6 +161,12 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
       } catch (error) {
         fault(respond, log, APPS_SESSION_RENEW_METHOD, error);
       }
+    },
+    // The app's host sends this over the app's own connection when the person switches project, with the project it
+    // stamps on every call. Nothing reads that stamp yet: the project fence that holds an app's call to it comes with
+    // #206 (A-1123-01's second PR), so this answers yes and nothing more.
+    [APPS_SESSION_CONTEXT_METHOD]: ({ respond }) => {
+      respond(true, { ok: true });
     },
   };
 }
