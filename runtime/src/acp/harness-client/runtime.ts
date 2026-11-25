@@ -9,7 +9,7 @@
  * chat started on acpx resumes here by its stored ACP session id.
  */
 
-import { harnessSessionHasArcMcp } from "../../agents/harness-permissions/index.js";
+import { checkHarnessComputer, harnessSessionHasArcMcp } from "../../agents/harness-permissions/index.js";
 import { harnessAgentHomeFolders } from "../../agents/harnesses/agent-home-folders.js";
 import {
   harnessEndpointArcModelName,
@@ -21,6 +21,7 @@ import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { readHarnessSessionReporting } from "../../gateway/harness-pool/reporting-store.js";
 import { recordHarnessSessionsAtStop, type StoppedHarnessSession } from "../../gateway/harness-work-lost.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type {
@@ -193,6 +194,21 @@ export class ArcHarnessRuntime implements AcpRuntime {
     });
     if (!deliverable.ok) {
       throw initError(deliverable.error);
+    }
+    // A session its computer cannot run (not connected, Windows, an old Sidekick, folder reach without a sandbox there)
+    // is refused here too, so a start says so in its own answer and leaves no session (A-1125-48: `teammate start`
+    // answered "accepted" and the first turn was refused). `facts` is the node registry's own record, read in memory,
+    // so the check costs nothing per turn; `HarnessComputerSide.place()` checks again at the open.
+    if (plan.computer && this.sessionDeps.computer) {
+      const verdict = checkHarnessComputer({
+        definition,
+        computer: plan.computer,
+        facts: this.sessionDeps.computer.facts(plan.computer.nodeId),
+        agentId: resolveAgentIdFromSessionKey(sessionKey),
+      });
+      if (!verdict.ok) {
+        throw initError(verdict.error);
+      }
     }
     const resumeSessionId = input.resumeSessionId?.trim() || undefined;
     const existing = this.sessions.get(sessionKey);
