@@ -186,13 +186,26 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
     ["RECORD_IDS on many near-ids", all(P.RECORD_IDS, "T-00000 ".repeat(N / 8))],
     ["ISO_DATE on a line of digits", () => P.ISO_DATE.exec("1".repeat(N))],
     ["ISO_DATE on many near-dates", () => P.ISO_DATE.exec("2026-11-2x".repeat(N / 10))],
-    ["LINK on a line of brackets", all(P.LINK, "[".repeat(N))],
-    ["LINK on links whose target never closes", all(P.LINK, `[a](${"b".repeat(N - 4)}`)],
+
     ["STATUS_PHRASE on alternating letters and hyphens", () => P.STATUS_PHRASE.exec("a-".repeat(N / 2))],
     ["NOTHING on a line that starts like a nothing word", () => P.NOTHING.exec("n".repeat(N))],
     ["DIVISION_NAME on a 255-byte name that fails at its end", () => DIVISION_NAME.test(`${"a".repeat(254)}!`)],
   ];
   it.each(cases)("%s: 20 runs in under 50 ms", (_what, run) => {
     expect(twentyRuns(run)).toBeLessThan(50);
+  });
+
+  // LINK runs on `plainText`'s input, cut to PLAIN_TEXT_MAX_CHARS, and each start reads at most 300 + 500 characters:
+  // bounded, not quadratic. Timed at that cap, and checked to grow with the length, not its square.
+  const M = P.PLAIN_TEXT_MAX_CHARS;
+  it.each([
+    ["a line of brackets", (n: number) => "[".repeat(n)],
+    ["links whose target never closes", (n: number) => `[a](${"b".repeat(n - 4)}`],
+    ["images whose text runs to its bound", (n: number) => `![${"a".repeat(299)}`.repeat(Math.ceil(n / 301)).slice(0, n)],
+  ])("LINK on %s at the plain-text cap: 20 runs in under 200 ms, and twice the length costs under four times", (_what, line) => {
+    expect(twentyRuns(all(P.LINK, line(M)))).toBeLessThan(200);
+    const half = twentyRuns(all(P.LINK, line(M / 2)));
+    const whole = twentyRuns(all(P.LINK, line(M)));
+    expect(whole).toBeLessThan(Math.max(4 * half, 5));
   });
 });

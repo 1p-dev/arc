@@ -67,7 +67,11 @@ const HEADER = /^(?:[-*]\s+)?\*\*([^*\n]{1,60}?):\*\*\s*([\s\S]*)$/;
 const RECORD_IDS = /\b([TD]-[0-9a-f]{6,})\b/g;
 /** Fixed width: at most ten characters are read from each start. */
 const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
-/** A markdown link or image, its text and target bounded, so a line of `[` is read in linear time. */
+/**
+ * A markdown link or image, its text and target bounded, so a line of `[` is read in linear time: each start reads at
+ * most 300 characters of text and 500 of target, so the cost is at most about 800 times the length, never its square.
+ * It runs on `plainText`'s input, cut to `PLAIN_TEXT_MAX_CHARS`.
+ */
 const LINK = /!?\[([^\]\n]{0,300})\]\([^)\n]{0,500}\)/g;
 /**
  * Up to four words of a status, split by spaces or single hyphens: `in progress`, `done`; not `done - merged`.
@@ -259,4 +263,5 @@ export const RECORD_PATTERNS_FOR_TEST = {
   STATUS_PHRASE,
   NOTHING,
   LINE_CHARS,
+  PLAIN_TEXT_MAX_CHARS,
 } as const;
