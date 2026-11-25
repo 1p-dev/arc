@@ -645,7 +645,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // Large-attachment interrupt block (companion to the force-load above).
     // Empty string when nothing is pending, so it is zero-cost and stable for
     // the prompt cache outside the brief window after a big upload.
-    const largeUploadSection = pendingLargeUploads.length > 0 ? renderLargeUploadSection(pendingLargeUploads) : "";
+    const largeUploadSection = pendingLargeUploads.length > 0 ? renderLargeUploadSection(pendingLargeUploads, { sandboxed }) : "";
 
     // Live component-versions block (Runtime / Orchestrator / Fold /
     // Voice / Search). Cached in-memory, refreshed in the background by

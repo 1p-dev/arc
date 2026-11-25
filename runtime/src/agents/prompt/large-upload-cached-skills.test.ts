@@ -86,8 +86,19 @@ describe("a pending large upload", () => {
     maybeRecordUpload({ workspaceId: WORKSPACE_ID, workspaceRoot: workspaceDir, path: "dump.zip", sizeBytes: 1024 });
     const block = renderLargeUploadSection(getPendingLargeUploadsForDir(workspaceDir));
 
-    expect(block).toContain("load the `attachment` skill with `skills_load`");
+    expect(block).toContain("load it with `skills_load`");
     expect(block).not.toContain("force-loaded");
     expect(block).toContain("`dump.zip` (1KB, archive)");
+  });
+
+  // Review of #344, P3 1: a sandboxed agent has `sandbox_skills_load`, not `skills_load`, and may not list the skill, so
+  // the note names its own tool and keeps the steps that matter in the tail.
+  it("names a sandboxed agent's own loader and keeps the key steps in the tail", () => {
+    maybeRecordUpload({ workspaceId: WORKSPACE_ID, workspaceRoot: workspaceDir, path: "dump.zip", sizeBytes: 1024 });
+    const block = renderLargeUploadSection(getPendingLargeUploadsForDir(workspaceDir), { sandboxed: true });
+
+    expect(block).toContain("load it with `sandbox_skills_load`");
+    expect(block).not.toContain("`skills_load`");
+    expect(block).toContain("do NOT blindly unpack a big archive");
   });
 });
