@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resumeHeldMessage } from "../acp/runtime/resume-held.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { startHarnessRestartRelay } from "./acp-restart-relay.js";
 import { startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
@@ -20,6 +21,29 @@ const MANAGER = "agent:main:aa:manager-1";
 describe("a harness turn resumed after a gateway restart", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  // 25 Nov 2026: the relay said "its work so far are kept" after a resume that had lost the session. A held session's
+  // failure says itself what is kept, so the relay adds nothing of its own.
+  it("passes a held session's failure on as it is, with no line of its own about what is kept", () => {
+    const deliver = vi.fn(async (_params: unknown) => ({ deliveryId: "d-2", status: "queued" as const }));
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "resume-run-held",
+      parentSessionKey: MANAGER,
+      childSessionKey: HARNESS,
+      agentId: "claude",
+      afterGatewayRestart: true,
+      deps: { deliverSystemSessionInput: deliver },
+    });
+    emitAgentEvent({
+      runId: "resume-run-held",
+      stream: "lifecycle",
+      data: { phase: "error", error: resumeHeldMessage("host.example.com-wsl is not connected now") },
+    });
+    const text = (deliver.mock.calls[0]?.[0] as { input: { text: string } }).input.text;
+    expect(text).toContain("could not be resumed: host.example.com-wsl is not connected now. It is held");
+    expect(text).not.toContain("Its chat and its work so far are kept");
+    relay.dispose();
   });
 
   it("tells the harness's manager when the resume fails, naming the restart", () => {

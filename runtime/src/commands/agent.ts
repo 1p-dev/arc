@@ -13,6 +13,7 @@ import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "..
 import { buildHarnessInputText } from "../acp/harness-input-text.js";
 import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/harness-system-notice.js";
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
+import { RESUME_HELD_LEAD } from "../acp/runtime/resume-held.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import {
   harnessTurnOutsideRefusal,
@@ -1650,6 +1651,23 @@ async function agentCommandInternalAdmitted(
           } catch (persistError) {
             log.warn(`failed to persist ACP user turn before terminal event: ${String(persistError)}`);
           }
+        }
+        // A turn that failed held (its own session could not be resumed) is told to the message's sender and the
+        // harness's lead, who would otherwise hear nothing (`acp/harness-held-notice.ts`).
+        if (acpError.message.startsWith(RESUME_HELD_LEAD)) {
+          void import("../acp/harness-held-notice.js")
+            .then(({ tellOfHeldHarnessTurn }) =>
+              tellOfHeldHarnessTurn({
+                sessionKey,
+                runId,
+                entry: sessionEntry,
+                ...(opts.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
+                ...(opts.teamChat ? { teamChat: opts.teamChat } : {}),
+                ...(systemEntries ? { systemEntryTypes: systemEntries.map((entry) => entry.type) } : {}),
+                message: acpError.message,
+              }),
+            )
+            .catch(() => undefined);
         }
         emitAgentEvent({
           runId,
