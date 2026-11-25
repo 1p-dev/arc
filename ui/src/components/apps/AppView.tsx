@@ -78,10 +78,15 @@ export function AppView({ initialQuery, className, onState, onLeave, ...options 
   const root = useRef<HTMLDivElement | null>(null);
   const fullScreen = useFullScreen(root);
   // In full screen the bar hides until the pointer reaches the top edge. The frame takes the pointer's moves for
-  // itself, so the edge is a strip of Arc's own over it, and the bar hides again when the pointer leaves it.
+  // itself, so the edge is a strip of Arc's own over it, and the bar hides again when the pointer leaves it. Escape
+  // leaves full screen, as the browser says, so a keyboard is never stuck behind a hidden bar.
   const [barShown, setBarShown] = useState(true);
   useEffect(() => {
     setBarShown(!fullScreen.on);
+    // The menu hands focus back to its button as full screen starts; a focused bar would hold the person's eye.
+    if (fullScreen.on && document.activeElement instanceof HTMLElement && root.current?.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
   }, [fullScreen.on]);
   const lastView = useRef<string | null>(null);
   const { state, reopen: reopenSession } = useAppSession({
@@ -145,10 +150,6 @@ export function AppView({ initialQuery, className, onState, onLeave, ...options 
           hidesBar && "absolute inset-x-0 top-0 z-10 bg-background/95 shadow-[var(--shadow-floating)]",
           hidesBar && !barShown && "-translate-y-full",
         )}
-        // A keyboard reaching the bar brings it back; focus the menu hands back after a click does not.
-        onFocusCapture={(event) => {
-          if (event.target instanceof HTMLElement && event.target.matches(":focus-visible")) setBarShown(true);
-        }}
         onPointerLeave={hidesBar ? () => setBarShown(false) : undefined}
       >
         <AppPlaceMenu
