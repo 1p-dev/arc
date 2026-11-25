@@ -282,6 +282,13 @@ async function orgZooms(page, base) {
   await sleep(300);
   await page.screenshot({ path: path.join(out, `${base}-fitall.png`), fullPage: false });
   console.log(JSON.stringify({ shot: `${base}-fitall.png`, chart: await orgFacts(page) }));
+  // A division's "N more chats", pressed with the pointer still on the chart: the group opens there and then.
+  const more = page.locator('[data-org-chart="tree"] [data-org-chart-node^="more:"]').first();
+  if (!(await more.count())) return;
+  await more.click();
+  await sleep(600);
+  await page.screenshot({ path: path.join(out, `${base}-open.png`), fullPage: false });
+  console.log(JSON.stringify({ shot: `${base}-open.png`, chart: await orgFacts(page), less: await page.locator('[data-org-chart-node^="less:"]').count() }));
 }
 
 /*
