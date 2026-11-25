@@ -141,3 +141,93 @@ describe("what a dropped row leaves for the position's next holder", () => {
     expect(updateMock).not.toHaveBeenCalled();
   });
 });
+
+// A-1125-49 (25 Nov 2026): a teammate's message to a halted session from anyone but its lead woke it, and the woken
+// turn died. It is held on the halted row now, with no turn, and given to the session when it is resumed.
+describe("a message written after the halt by someone who cannot resume it", () => {
+  const LEAD = "agent:main:subagent:lead";
+  const OUTSIDER = "agent:ops:subagent:ops-lead";
+  const fromSession = (sender: string, text = "Status?") =>
+    row({
+      createdAt: 9_000,
+      idempotencyKey: `msg-${sender}`,
+      input: {
+        kind: "user",
+        text,
+        inputProvenance: { kind: "inter_session", sourceSessionKey: sender, sourceTool: "teammate" },
+      },
+    });
+
+  beforeEach(() => {
+    stored = { sessionId: "sid", haltedAt: 5_000, spawnedBy: LEAD };
+    // The sender's own row is a different one, never halted here.
+    loadSessionEntryMock.mockImplementation((key: string) => ({
+      entry: key === WORKER ? stored : { sessionId: "other" },
+      storePath: "/store",
+      canonicalKey: key,
+    }));
+  });
+
+  it("is held on the halted row, whole and marked as after the halt, and does not run", async () => {
+    expect(await createGatewayPreHaltGuard().holdAfterHalt?.(fromSession(OUTSIDER))).toBe("held");
+    expect(stored.haltedInputs).toEqual([
+      expect.objectContaining({
+        idempotencyKey: `msg-${OUTSIDER}`,
+        from: OUTSIDER,
+        afterHalt: true,
+        input: expect.objectContaining({ text: "Status?" }),
+      }),
+    ]);
+  });
+
+  it("runs when it is the lead's, whose message resumes the session", async () => {
+    expect(await createGatewayPreHaltGuard().holdAfterHalt?.(fromSession(LEAD))).toBe("run");
+    expect(stored.haltedInputs).toBeUndefined();
+  });
+
+  it("runs when it was queued before the halt (the drop handles that), or the session is not halted", async () => {
+    const guard = createGatewayPreHaltGuard();
+    expect(await guard.holdAfterHalt?.({ ...fromSession(OUTSIDER), createdAt: 4_000 })).toBe("run");
+    stored = { sessionId: "sid" };
+    expect(await guard.holdAfterHalt?.(fromSession(OUTSIDER))).toBe("run");
+  });
+
+  it("runs a timer's callback or the runtime's own entry as before: only a teammate's message is held", async () => {
+    const guard = createGatewayPreHaltGuard();
+    expect(
+      await guard.holdAfterHalt?.(
+        row({ createdAt: 9_000, input: { kind: "system", type: "callback", text: "timer" } as never }),
+      ),
+    ).toBe("run");
+    expect(
+      await guard.holdAfterHalt?.(row({ createdAt: 9_000, input: { kind: "user", text: "From the operator." } })),
+    ).toBe("run");
+  });
+
+  it("is dropped, not held, once the row holds as many as it keeps", async () => {
+    stored = {
+      ...stored,
+      haltedInputs: Array.from({ length: 20 }, (_, i) => ({
+        idempotencyKey: `old-${i}`,
+        queuedAt: i,
+        from: OUTSIDER,
+        preview: "p",
+        input: { text: "p" },
+        afterHalt: true as const,
+      })),
+    };
+    expect(await createGatewayPreHaltGuard().holdAfterHalt?.(fromSession(OUTSIDER))).toBe("dropped");
+    // Named on the row, so it is not lost without a trace, but not kept whole.
+    expect(stored.haltedInputs?.at(-1)).toMatchObject({ idempotencyKey: `msg-${OUTSIDER}` });
+    expect(stored.haltedInputs?.at(-1)).not.toHaveProperty("input");
+  });
+
+  it("runs when the halt was lifted between the read and the write", async () => {
+    updateMock.mockImplementationOnce(
+      async (_path: string, _key: string, change: (e: SessionEntry) => Promise<SessionEntry>) => {
+        stored = await change({ sessionId: "sid" } as SessionEntry);
+      },
+    );
+    expect(await createGatewayPreHaltGuard().holdAfterHalt?.(fromSession(OUTSIDER))).toBe("run");
+  });
+});

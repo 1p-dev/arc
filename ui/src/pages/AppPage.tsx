@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { AppInProject, AppView } from "@/components/apps/AppView";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { useAppProject } from "@/components/apps/useAppProject";
+import { ARC_LIVE_APP_NAME, useNewestArcChat } from "@/components/apps/useNewestArcChat";
 import type { AppSessionState } from "@/components/apps/useAppSession";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -13,7 +14,8 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
  * One of Arc's own apps as a page: `/apps/arc/<name>`, the app's title over its sandboxed frame. The page's own query
  * goes on to the app (`?chat=<sessionKey>` tells the live arc app which arc to show), and a new query is a new
  * session and a new frame. The app opens in the project of the chat it names (a chat with no readable project opens
- * none), else the selected one, settled once (`useAppProject`).
+ * none), else the selected one, settled once (`useAppProject`). Live arc opened bare (no `?chat=`) opens as if from the
+ * chat of the arc that wrote to the journal last (`useNewestArcChat`), so it opens in that arc's project and shows it.
  */
 
 const APP_PAGE_ASSIST_DEF = defineAssist({
@@ -69,9 +71,24 @@ function AppPageBody({ name, search }: { name: string; search: string }) {
   );
 }
 
+/** The page's query with `chat` set, as if the page had been opened from that chat. */
+function withChat(search: string, chat: string): string {
+  const params = new URLSearchParams(search);
+  params.set("chat", chat);
+  return `?${params.toString()}`;
+}
+
+/** The page at one address: Live arc opened bare first finds its arc, then the app opens. */
+function AppPageAt({ name, search }: { name: string; search: string }) {
+  const bare = name === ARC_LIVE_APP_NAME && !new URLSearchParams(search).has("chat");
+  const newest = useNewestArcChat(bare);
+  if (!newest.settled) return null;
+  return <AppPageBody name={name} search={bare && newest.chat ? withChat(search, newest.chat) : search} />;
+}
+
 export default function AppPage() {
   useAssistDefinition(APP_PAGE_ASSIST_DEF, "page");
   const { name = "" } = useParams<{ name: string }>();
   const { search } = useLocation();
-  return <AppPageBody key={`${name}${search}`} name={name} search={search} />;
+  return <AppPageAt key={`${name}${search}`} name={name} search={search} />;
 }

@@ -16,6 +16,7 @@ import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
 import { createGatewaySessionInputDeliveryService, resolveTranscriptPath } from "../agents/session-input/gateway.js";
+import { setResumedInputDelivery } from "../agents/session-input/resumed-inputs.js";
 import { dropQueuedSessionInputsForSession } from "../agents/session-input/store.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { sessionWakeIds } from "../agents/session-wakes.js";
@@ -2565,8 +2566,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Bind and start the already-constructed durable queue only after the runtime
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.
+  let clearResumedInputDelivery: (() => void) | undefined;
   if (sessionInputService) {
     setGatewaySessionInputRuntime(createGatewayBoundSessionInputRuntime(sessionInputService));
+    // A lifted halt queues what others wrote meanwhile through this door (`agents/session-input/resumed-inputs.ts`).
+    clearResumedInputDelivery = setResumedInputDelivery(async (params) => await sessionInputService.deliver(params));
     const restartRecovery = await recoverInterruptedRuns({
       deliver: (params) => sessionInputService.deliver(params),
       deliverWithRunAuthority: (params, runAuthority) =>
@@ -3001,6 +3005,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       stopLockService();
       stopSeatKeys?.();
       sessionInputService?.stop();
+      clearResumedInputDelivery?.();
       clearGatewaySessionInputRuntime();
       clearGatewayConnectionRuntime(connectionService?.runtime);
       clearGatewayConnectionsRuntime();
