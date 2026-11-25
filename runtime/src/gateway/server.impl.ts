@@ -10,6 +10,7 @@ import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { scheduleDurableWakeReload } from "../agents/durable-wake-ledger.js";
 import { haltedInputsOf, type QueuedRowTaken } from "../agents/halted-inputs.js";
+import { setResumedInputDelivery } from "../agents/session-input/resumed-inputs.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";
@@ -2565,8 +2566,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Bind and start the already-constructed durable queue only after the runtime
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.
+  let clearResumedInputDelivery: (() => void) | undefined;
   if (sessionInputService) {
     setGatewaySessionInputRuntime(createGatewayBoundSessionInputRuntime(sessionInputService));
+    // A lifted halt queues what others wrote meanwhile through this door (`agents/session-input/resumed-inputs.ts`).
+    clearResumedInputDelivery = setResumedInputDelivery(async (params) => await sessionInputService.deliver(params));
     const restartRecovery = await recoverInterruptedRuns({
       deliver: (params) => sessionInputService.deliver(params),
       deliverWithRunAuthority: (params, runAuthority) =>
@@ -3001,6 +3005,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       stopLockService();
       stopSeatKeys?.();
       sessionInputService?.stop();
+      clearResumedInputDelivery?.();
       clearGatewaySessionInputRuntime();
       clearGatewayConnectionRuntime(connectionService?.runtime);
       clearGatewayConnectionsRuntime();

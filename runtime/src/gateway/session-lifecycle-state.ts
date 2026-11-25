@@ -1,5 +1,7 @@
 import { isStopAbortReason, readAbortReason } from "../agents/abort-reason.js";
 import type { RunStarter } from "../agents/session-end-notice.js";
+import type { HaltedInput } from "../agents/halted-inputs.js";
+import { deliverResumedInputs } from "../agents/session-input/resumed-inputs.js";
 import { announceSessionRun } from "../arc-live/session-announce.js";
 import { updateSessionStoreEntry, type SessionEntry } from "../config/sessions.js";
 import type { AgentEventPayload } from "../infra/agent-events.js";
@@ -331,16 +333,22 @@ export async function liftSessionHalt(params: { sessionKey: string; from: HaltLi
   }
   const senderHalted = "sessionKey" in params.from && isSessionHalted(params.from.sessionKey);
   let lifted = false;
+  let held: HaltedInput[] | undefined;
   await updateSessionStoreEntry({
     storePath: loaded.storePath,
     sessionKey: loaded.canonicalKey,
     update: async (entry) => {
       lifted = liftsHalt({ entry, from: params.from, senderHalted });
+      held = lifted ? entry.haltedInputs : undefined;
       return lifted
         ? { haltedAt: undefined, haltedBy: undefined, haltedWakes: undefined, haltedInputs: undefined }
         : null;
     },
   });
+  if (lifted) {
+    // What others wrote while it was halted, queued behind what resumed it (A-1125-49).
+    await deliverResumedInputs({ sessionKey: loaded.canonicalKey, held });
+  }
   return lifted;
 }
 
@@ -366,17 +374,27 @@ export async function persistGatewaySessionLifecycleEvent(params: {
     typeof sessionEntry.entry.haltedAt === "number" &&
     isSessionHalted(params.turnFrom);
 
+  // The messages held while it was halted, when this run's start lifts the halt (A-1125-49).
+  let resumedFrom: HaltedInput[] | undefined;
   await updateSessionStoreEntry({
     storePath: sessionEntry.storePath,
     sessionKey: sessionEntry.canonicalKey,
-    update: async (entry) =>
-      derivePersistedSessionLifecyclePatch({
+    update: async (entry) => {
+      const patch = derivePersistedSessionLifecyclePatch({
         entry,
         event: params.event,
         ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
         senderHalted,
-      }),
+      });
+      resumedFrom = typeof entry.haltedAt === "number" && "haltedAt" in patch && patch.haltedAt === undefined
+        ? entry.haltedInputs
+        : undefined;
+      return patch;
+    },
   });
+  if (resumedFrom) {
+    await deliverResumedInputs({ sessionKey: sessionEntry.canonicalKey, held: resumedFrom });
+  }
   const teammate = isTeammateSession(sessionEntry.canonicalKey, sessionEntry.entry);
   // A page showing the arc live sees the run start or end (`arc-live/session-announce.ts`).
   announceSessionRun({ sessionKey: sessionEntry.canonicalKey, entry: sessionEntry.entry, teammate });

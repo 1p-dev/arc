@@ -91,6 +91,12 @@ export type SessionInputPreHaltGuard = {
   shouldDrop: (item: QueuedSessionInput) => boolean;
   /** Called before such a row is dropped, so what a person or a teammate wrote can go to the position's next holder. */
   keep?: (item: QueuedSessionInput) => void | Promise<void>;
+  /**
+   * A row written after the halt by a session that cannot lift it (A-1125-49): `held` when it is kept on the halted
+   * row for the session's resume, `dropped` when it is past the row's cap, `run` when it runs as before. A held or
+   * dropped row starts no turn, so nobody but the session's lead or the operator wakes a halted session.
+   */
+  holdAfterHalt?: (item: QueuedSessionInput) => Promise<"held" | "dropped" | "run">;
 };
 
 export type SessionInputDeliveryDeps = {
@@ -805,8 +811,40 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     return true;
   };
 
+  /**
+   * A row a halted session's outsider wrote after the halt is not run: it is kept on the halted row for its resume
+   * (`pre-halt.ts`, `resumed-inputs.ts`), or past the row's cap dropped with a receipt. Its sender was told which when
+   * it sent (`team-chat/stopped-target.ts`).
+   */
+  const heldAfterHalt = async (item: QueuedSessionInput): Promise<boolean> => {
+    const hold = deps.preHalt?.holdAfterHalt;
+    if (!hold || item.consumedOnClaim) {
+      return false;
+    }
+    let outcome: "held" | "dropped" | "run";
+    try {
+      outcome = await hold(item);
+    } catch (error) {
+      deps.logger.warn(
+        `session input halt hold failed, delivering as before: deliveryId=${item.deliveryId} ${errorText(error)}`,
+      );
+      return false;
+    }
+    if (outcome === "run") {
+      return false;
+    }
+    finish(item, outcome === "held" ? "processed" : "dropped");
+    deps.logger.info?.(
+      `evt=session-input-${outcome}-while-halted deliveryId=${item.deliveryId} sessionKey=${item.sessionKey}`,
+    );
+    return true;
+  };
+
   const processOne = async (item: QueuedSessionInput): Promise<void> => {
     if (await discardedBeforeHalt(item)) {
+      return;
+    }
+    if (await heldAfterHalt(item)) {
       return;
     }
     if (!validateStoredPayload(item.payload)) {
@@ -1018,6 +1056,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return;
     }
     if (await discardedBeforeHalt(item)) {
+      return;
+    }
+    if (await heldAfterHalt(item)) {
       return;
     }
     if (

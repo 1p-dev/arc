@@ -448,3 +448,63 @@ describe("a session no manager halted changes nothing", () => {
     expect(harness.deps.runTurn).toHaveBeenCalledTimes(2);
   });
 });
+
+// A-1125-49: a row written after the halt by someone who cannot resume the session starts no turn. The guard says
+// whether it was held for the resume or dropped at the row's cap; either way the queue settles it and runs nothing,
+// and the rows behind it, the lead's message among them, are not blocked.
+describe("a halted session's row from someone who cannot resume it", () => {
+  function holdingGuard(outcome: (key: string) => "held" | "dropped" | "run") {
+    const asked: string[] = [];
+    const guard: SessionInputPreHaltGuard = {
+      heldSessions: () => [],
+      shouldDrop: () => false,
+      holdAfterHalt: async (item) => {
+        asked.push(item.idempotencyKey);
+        return outcome(item.idempotencyKey);
+      },
+    };
+    return { guard, asked };
+  }
+
+  it("starts no turn when held or dropped, settles each, and runs the lead's message behind them", async () => {
+    const { guard, asked } = holdingGuard((key) => (key === "outsider-1" ? "held" : key === "outsider-2" ? "dropped" : "run"));
+    const harness = createHarness({}, guard);
+    harnesses.push(harness);
+    harness.service.deliver({ sessionKey: WORKER, idempotencyKey: "outsider-1", input: teammate("status?") });
+    harness.service.deliver({ sessionKey: WORKER, idempotencyKey: "outsider-2", input: teammate("and now?") });
+    harness.service.deliver({ sessionKey: WORKER, idempotencyKey: "lead", input: teammate("carry on") });
+
+    for (let i = 0; i < 3; i += 1) {
+      await harness.service.drainNow();
+      await harness.service.waitForIdle();
+    }
+
+    expect(asked).toEqual(["outsider-1", "outsider-2", "lead"]);
+    const ran = (harness.deps.runTurn as ReturnType<typeof vi.fn>).mock.calls.map(([item]) => item.idempotencyKey);
+    expect(ran).toEqual(["lead"]);
+    expect(harness.service.deliveryStatus({ sessionKey: WORKER, idempotencyKey: "outsider-1" }).status).toBe(
+      "processed",
+    );
+    expect(harness.service.deliveryStatus({ sessionKey: WORKER, idempotencyKey: "outsider-2" }).status).toBe(
+      "dropped",
+    );
+  });
+
+  it("delivers as before when the guard's hold fails", async () => {
+    const guard: SessionInputPreHaltGuard = {
+      heldSessions: () => [],
+      shouldDrop: () => false,
+      holdAfterHalt: async () => {
+        throw new Error("store busy");
+      },
+    };
+    const harness = createHarness({}, guard);
+    harnesses.push(harness);
+    harness.service.deliver({ sessionKey: WORKER, idempotencyKey: "m", input: teammate("status?") });
+
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(harness.deps.runTurn).toHaveBeenCalledTimes(1);
+  });
+});
