@@ -64,6 +64,7 @@ describe("an app credential's project scope", () => {
       source: "arc",
       name: "arc-live",
       scopeProjectId: PROJECT_A,
+      title: record!.title,
       credential: record!.credential, // secret-scan-ok -- the wire field, not a value
       // The page that minted it holds owner authority, so the app does too (`appActsAsOwner`).
       mintedByOwner: true,
