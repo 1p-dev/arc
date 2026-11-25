@@ -45,12 +45,12 @@ const STRIP_EDGE_BUTTON_CLASS =
  * The strip's scroll arrows: laid over the track's ends rather than beside it, so they take none of the tiles' room
  * (Frank, 25 Nov 2026: "move the left / right icons over the space used for the buttons of the providers (ie, so
  * they're not taking up space)"), and drawn only when the strip can scroll that way, so the first tile is whole at the
- * start. On the popover's own surface, with a light shadow to lift them off the tile under them.
+ * start. They wear the shell's floating surface (`.shell-float`: the card tone on the raised shadow tier), the one the
+ * header's round controls wear, so they stand off the tile under them in either theme.
  */
 const STRIP_ARROW_CLASS =
-  "absolute top-1/2 z-10 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-popover text-muted-foreground "
-  + "shadow-[0_1px_2px_rgb(0_0_0/0.12),0_2px_6px_rgb(0_0_0/0.10)] ring-1 ring-border transition-colors hover:text-foreground "
-  + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "shell-float absolute top-1/2 z-10 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center text-muted-foreground "
+  + "transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderStatus; onDismiss: () => void }) {
   const navigate = useNavigate();
