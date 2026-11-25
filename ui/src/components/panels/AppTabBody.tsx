@@ -14,8 +14,9 @@ import type { PanelTab } from "./types";
  * An app tab's body: one of Arc's own apps beside the chat, live, in the chat's project (the org view's part 1). The
  * tab stays mounted while another is shown (PanelHost, B8), so the app keeps its connection and its state.
  *
- * - It opens at the tab's saved view (`view.query`), else at this chat's arc (`chat=<sessionKey>`), and saves the
- *   view the app says it shows, so a reload comes back to it.
+ * - It opens at the tab's saved view (`view.query`), else at the view it was opened at (`source.query`, one tab alone
+ *   when the person chose that) on this chat's arc (`chat=<sessionKey>`), and saves the view the app says it shows, so
+ *   a reload comes back to it.
  * - Pop out, from the band or from the app (`{ t: "popout" }`), opens the app's own window at that view and closes
  *   the tab: the app moves, it is not copied. The window is told this tab's chat outside the view, and reads its project
  *   from that: the app chooses the view, never the project.
@@ -29,7 +30,10 @@ export function AppTabBody({ tab, panels, sessionKey }: { tab: PanelTab; panels:
   const [initialQuery] = useState(() => {
     const saved = typeof tab.view?.query === "string" ? readAppViewQuery(tab.view.query) : null;
     if (saved !== null) return saved;
-    return sessionKey ? new URLSearchParams({ chat: sessionKey }).toString() : "";
+    // The view it was opened at (one of its tabs alone, by the person's choice), on this chat's arc.
+    const opened = new URLSearchParams(readAppViewQuery(tab.source.query ?? "") ?? "");
+    if (sessionKey && !opened.has("chat")) opened.set("chat", sessionKey);
+    return opened.toString();
   });
   const view = useRef(initialQuery);
 

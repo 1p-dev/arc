@@ -27,6 +27,8 @@ export type PanelTab = {
     teamId?: string;
     /** An app tab's app: one of Arc's own, by name (AppTabBody). */
     appName?: string;
+    /** An app tab's view to open at: one of its tabs alone (`tab=decisions&single=1`), when the person chose that. */
+    query?: string;
     /** A file tab's highlighted lines, 1-based: what the agent pointed the person at. */
     line?: number;
     lineEnd?: number;

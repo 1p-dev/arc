@@ -68,7 +68,7 @@ function tool(ctx: AppsToolContext = { sessionKey: SESSION }, extra: Partial<App
 }
 
 describe("the apps tool", () => {
-  it("offers exactly its eight actions, and no grant action", () => {
+  it("offers exactly its nine actions, and no grant action", () => {
     expect(APPS_TOOL_NAME).toBe("apps");
     expect([...AppsInput.properties.action.enum]).toEqual([...APPS_TOOL_ACTIONS]);
     expect(APPS_TOOL_ACTIONS).not.toContain("grant" as never);
@@ -208,4 +208,39 @@ describe("the apps tool", () => {
       confirm: false,
     });
   });
+
+  // Frank, 25 Nov 2026, 13:08: the whole app or one tab in the side panel, "so people can decide with their agents".
+  it("sets how an app opens in the side panel on the operator's own turn: the whole app, or one tab", async () => {
+    const setPanelView = vi.fn((_ref: unknown, view: unknown) => view);
+    const prefer = (params: Record<string, unknown>) =>
+      tool(undefined, { setPanelView: setPanelView as never }).execute("c", { action: "prefer", source: "arc", name: "arc-live", ...params });
+    expect(payload(await prefer({ panel: "tab", tab: "decisions" }))).toMatchObject({
+      panelView: { panel: "tab", tab: "decisions" },
+    });
+    expect(setPanelView).toHaveBeenLastCalledWith({ source: "arc", name: "arc-live" }, { panel: "tab", tab: "decisions" });
+    expect(payload(await prefer({ panel: "whole" }))).toMatchObject({ panelView: { panel: "whole" } });
+    for (const bad of [{}, { panel: "tab" }, { panel: "tab", tab: "../x" }, { panel: "tab", tab: "Decisions" }, { panel: "side" }]) {
+      expect(payload(await prefer(bad)), JSON.stringify(bad)).toMatchObject({ error: "invalid_view" });
+    }
+    expect(setPanelView).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["a turn from outside", "outside" as const],
+    ["a sandboxed session", "reach" as const],
+  ])("refuses prefer on %s: the person's choice is theirs", async (_name, refusal) => {
+    turn.refusal = refusal;
+    const setPanelView = vi.fn();
+    const refused = payload(
+      await tool(undefined, { setPanelView: setPanelView as never }).execute("c", {
+        action: "prefer",
+        source: "arc",
+        name: "arc-live",
+        panel: "whole",
+      }),
+    );
+    expect(refused).toMatchObject({ error: "owner_only" });
+    expect(setPanelView).not.toHaveBeenCalled();
+  });
 });
+

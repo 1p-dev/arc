@@ -3,9 +3,14 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const panelsApi = vi.hoisted(() => ({
-  tabs: [] as Array<{ id: string; kind: string; title: string; source: { appName?: string } }>,
+  tabs: [] as Array<{ id: string; kind: string; title: string; source: { appName?: string; query?: string } }>,
   open: vi.fn(async () => ({ ok: true }) as { ok: boolean; message?: string }),
   focus: vi.fn(),
+}));
+const choice = vi.hoisted(() => ({ view: { panel: "whole" } as { panel: "whole" } | { panel: "tab"; tab: string } }));
+vi.mock("@/lib/app-panel-view", async (load) => ({
+  ...(await load<typeof import("@/lib/app-panel-view")>()),
+  loadArcAppPanelView: async () => choice.view,
 }));
 vi.mock("@/components/panels/usePanels", () => ({
   usePanels: () => ({ state: { tabs: panelsApi.tabs, activeTabId: null, rev: 1 }, open: panelsApi.open, focus: panelsApi.focus }),
@@ -17,6 +22,7 @@ import { onPanelsReveal } from "@/lib/panels-reveal";
 const KEY = "agent:main:chat:a";
 
 beforeEach(() => {
+  choice.view = { panel: "whole" };
   panelsApi.tabs = [];
   panelsApi.open.mockClear();
   panelsApi.open.mockImplementation(async () => ({ ok: true }));
@@ -60,4 +66,21 @@ describe("opening an app in the side panel", () => {
     });
     expect(opened).toBe(false);
   });
+
+  // Frank, 25 Nov 2026, 13:08: the whole app or one tab, "so people can decide with their agents".
+  it("opens one tab alone when the person chose that, as a tab of its own beside the whole app", async () => {
+    choice.view = { panel: "tab", tab: "decisions" };
+    panelsApi.tabs = [{ id: "t3", kind: "app", title: "Live arc", source: { appName: "arc-live" } }];
+    const { result } = renderHook(() => useOpenAppInPanel(KEY));
+    await act(async () => {
+      await result.current("arc-live", "Live arc");
+    });
+    expect(panelsApi.focus).not.toHaveBeenCalled();
+    expect(panelsApi.open).toHaveBeenCalledWith({
+      kind: "app",
+      title: "Live arc: Decisions",
+      source: { appName: "arc-live", query: "tab=decisions&single=1" },
+    });
+  });
 });
+
