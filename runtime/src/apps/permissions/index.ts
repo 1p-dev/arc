@@ -2,27 +2,32 @@
  * What an Arc app's connection may do: the one place the whole rule is read, and the only entry every door imports.
  * The parts beside this file are private to it (`permissions.guard.test.ts` fails an import of one from outside).
  *
- * An app reaches the gateway as the person who opened it, with its own credential, read and write, and never as the
- * person's own hand on a consent (the design review of 21 Nov 2026). The parts:
+ * An app reaches the gateway as the person who opened it, with its own credential. This installation's own apps, Arc's
+ * and its projects', are the operator, like the UI, with no fence and no setting (Frank, 24 Nov 2026, 23:00-23:03; the
+ * Arc lead's ruling of 25 Nov, 11:33-11:34): they hold the scopes of the device that minted them and never more (R7-1),
+ * the project is their context and not their authority, and every message, answer and approval is marked with the app
+ * it came from. A downloaded third-party app (none yet) keeps every refusal below until per-app settings exist. The
+ * parts:
  *
  * - `identity.ts`: is this connection an app's (`isAppClient`, `appConnectionOf`, `appCallerKey`), from the server-side
  *   mark the connect handler sets (`gateway/server/ws-connection/message-handler.ts`, `appConnectionMark`).
- * - `access.ts`: the scopes an app credential carries (`APP_CREDENTIAL_SCOPES`), and `appActsAsOwner`: yes for this
- *   installation's own apps (`appIsThisInstallations`, the seam where a downloaded app will answer no), whose turns are
- *   the operator's, inside, as the UI's are (Frank, 24 Nov 2026). Layer 3's full-access permission is read there and
- *   nowhere else: it will turn on admin and the approvals and pairing groups together. `APP_ACT_METHODS` names the
- *   methods that start agent work, which layer 3's access levels gate; in layer 1 every app holds act.
- * - `method-fence.ts`: the methods an app is refused whatever its scopes, the operator's answers it reaches only when it
- *   acts as the owner, and its credential live on every call. There is no allow-list: this installation's apps reach
- *   instance-wide and undeclared methods as the operator's page does.
- * - `param-rules.ts`: the parameters an app is refused on a method it may call, as a table (`APP_REFUSED_PARAMS`).
- * - `event-fence.ts`: the broadcast events an app hears.
+ * - `access.ts`: the scopes an app credential carries (`appScopesAtMint`: its minting device's for this installation's
+ *   apps, `APP_CREDENTIAL_SCOPES` otherwise), `appIsThisInstallations` (the seam where a downloaded app will answer
+ *   no), `appActsAsOwner` (this installation's app that an owner's device minted: its turns are the operator's, inside)
+ *   and `appIsTheOperator`, the answer the operator-only judgements ask. `APP_ACT_METHODS` names the methods that start
+ *   agent work, which a downloaded app's settings will gate.
+ * - `method-fence.ts`: the credential live on every call, and, for an app that is not this installation's only, the
+ *   methods it is refused whatever its scopes. There is no allow-list.
+ * - `param-rules.ts`: the parameters an app may not send, as tables: the stamps that mark every app's words as its own
+ *   (`APP_STAMPED_PARAMS`), and what a downloaded app may not send beside them (`APP_REFUSED_PARAMS`).
+ * - `event-fence.ts`: the broadcast events an app hears: what its scopes allow, for this installation's apps.
  * - `project-fence.ts`: project scope (decision D-eb4868af24c2, 23 Nov 2026). A project method is held to the call's
  *   project by its declared filter: every session, project, job and linked entity the request names, by name or by
  *   value (`project-touch.ts`), must be in that project, and the reads that would cover every project are pinned to it
  *   (`appProjectScope`); an event about another project's session never reaches it (`appHearsPayload`). An
  *   instance-wide method or event holds nothing to a project. The store lookups are a dep (`AppProjectLookup`).
- * - `sender.ts`: the fields an app's message carries so no turn it starts acts as the owner or runs a command (`appSenderFields`, `appProvenanceMayCommand`), and who answered when an app answers (`appAnswerer`).
+ * - `sender.ts`: the fields an app's message carries, from `appActsAsOwner` (`appSenderFields`, `appProvenanceMayCommand`),
+ *   and the marks of an app's answer and approval (`appAnswerer`, `appResolverName`).
  *
  * Every door that asks it:
  *
@@ -36,25 +41,32 @@
  *   only from the session store, and `appSenderFields(...).queuedInput` on the row it queues.
  * - `gateway/server-methods/chat.ts`: `appSenderFields`, for the owner resolver's connection and the message context.
  * - `gateway/server-methods/agent.ts`: `appSenderFields(...).ownerConnection`, for the owner resolver, and `textMayCommand` with `appProvenanceMayCommand`, so an app's text, sent now or queued, is never a command.
- * - `apps/app-credential.ts`: mints every credential with `APP_CREDENTIAL_SCOPES`.
- * - `apps/app-session-rpc.ts`: `appConnectionOf`, for `apps.session.context`, the no-op an app's host sends on a project switch.
+ * - `apps/app-credential.ts`: mints a credential with the scopes it is handed, `APP_CREDENTIAL_SCOPES` when none.
+ * - `apps/app-session-rpc.ts`: `appScopesAtMint` for every mint, and `appConnectionOf`, for the device an app mints as
+ *   and for `apps.session.context`, the no-op an app's host sends on a project switch.
  * - `gateway/app-connections.ts`: `appConnectionOf`, to close an ended credential's sockets.
  * - `gateway/server-methods/operator.ts`: `appAnswerer`, so an answer an app gives an operator request is recorded as
  *   the operator's from that app (`via: "arc-app"`, its key and title), never as the channel the params name.
+ * - `gateway/server-methods/exec-approval.ts` and `gateway/server-methods/permission-requests.ts`: `appResolverName`,
+ *   so an approval an app resolves is recorded as `<title> (Arc app)`.
+ * - `gateway/server-methods/chat.ts`: also `appCascadeFilter`, so the subagent stop after an app's `chat.abort` stays
+ *   in the call's project.
  * - `gateway/server-methods/onboard-copilot-sign-in.ts`: `appCallerKey`, so an app's "Sign in with GitHub" is its
  *   own starter: it holds its own cap of pending sign-ins and reads only its own, never the operator's or an agent's
  *   (security review of lane O3, finding 3).
  *
- * The operator-only judgements, each the existing central answer for its kind of consent, ask `isAppClient` first:
+ * The operator-only judgements, each the existing central answer for its kind of consent, ask `appIsTheOperator`
+ * first: yes for an app that acts as the owner, which then passes as the operator's own page does, and no for any
+ * other app.
  *
- * - `gateway/server-methods/agent-config-writer.ts`: `isAgentConfigWriter` is true for an app, so it writes config
- *   only as an agent may, and `isOperatorCaller` false (exec approvals, signed requests, `apps.session.*`,
- *   `memory_accounts.copy_start`).
- * - `gateway/person-driven-connection.ts`: `personDrivenConnection` is false (sharing, joining, peer pairing, signing).
- * - `ui-cards/index.ts`: `isOperatorChatConnection` is false (a card's answer, its saved values, a Vault ticket).
- * - `gateway/player-one-registrations/flowRuntimeGateway.ts`: `isAppClient`, so a flow run an app starts carries the
- *   maker origin `api` whatever build it names (T-inside-rule, item 11).
- * - `voice/call-starter-origin.ts`: `isAppClient`, so a Fast voice call an app starts is `api` (T-inside-rule, item 23).
+ * - `gateway/server-methods/agent-config-writer.ts`: `isAgentConfigWriter` (and so `isOperatorCaller`: config,
+ *   exec approvals, signed requests, `apps.session.*`, `memory_accounts.copy_start`).
+ * - `gateway/person-driven-connection.ts`: `personDrivenConnection` (sharing, joining, peer pairing, signing).
+ * - `ui-cards/index.ts`: `isOperatorChatConnection` (a card's answer, its saved values, a Vault ticket).
+ * - `voice/call-starter-origin.ts`: a Fast voice call an app that is not the operator starts is `api`; the operator's
+ *   app is judged by its scopes, as the device is.
+ * - `gateway/player-one-registrations/flowRuntimeGateway.ts`: `appTurnIsOutside`, so a flow run an app whose turns are
+ *   outside starts carries the maker origin `api` (T-inside-rule, item 11).
  *
  * The readers of the fields `appSenderFields` builds:
  *

@@ -1,14 +1,16 @@
 /**
- * What an app holds: its credential's scopes, and whether it acts as the owner.
+ * What an app holds: its credential's scopes, whether it is this installation's, and whether it acts as the owner.
  *
- * Layer 3's "full access" permission (decision 5 of 21 Nov 2026) is not built. When it is, `appHoldsFullAccess` is
- * where it is read, and three things follow from it together: the app's requests act as the owner (`appActsAsOwner`,
- * which every owner judgement derives from), it reaches the approvals and pairing groups and hears their events
- * (`method-fence.ts`, `event-fence.ts`), and its credential is minted with admin beside read and write (here).
+ * This installation's own apps are the operator, like the UI (Frank, 24 Nov 2026, 23:00-23:03): their credential holds
+ * the scopes of the device that minted it (`appScopesAtMint`, R7-1: never more than that device), and one minted by a
+ * device with owner authority acts as the owner (`appActsAsOwner`, which every owner judgement derives from).
+ *
+ * Layer 3's "full access" permission (decision 5 of 21 Nov 2026) is for downloaded third-party apps, which do not
+ * exist yet. When it is built, `appHoldsFullAccess` is where it is read, beside the per-app settings that a
+ * downloaded app's reach will need.
  *
  * "Act" is not a gateway scope and is not made one: the methods that start agent work are named here
- * (`APP_ACT_METHODS`), and layer 3's access levels gate an app's call to them. In layer 1 every app holds act, because
- * an app answers as the person (operator ruling, 21 Nov 2026, 21:41).
+ * (`APP_ACT_METHODS`), so a downloaded app's settings can gate them.
  */
 
 import { READ_SCOPE, WRITE_SCOPE } from "../../gateway/method-scopes.js";
