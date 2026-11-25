@@ -369,6 +369,12 @@
   var FRANK_QUOTE = /^\s*frank\s+\d{1,2}:\d{2}\b[^:]{0,40}:/i;
   var DECISION_WORDS = /\b(decid(e|ed|es|ing)|decision|rul(e|ed|es|ing)|approv(e|ed|es)|agreed)\b/i;
 
+  /** A decision's title without its leading "Decided:", "Decision:", "Ruling:" or "Ruled:": the row's chip says so. */
+  function plainTitle(title) {
+    var rest = str(title).replace(/^\s*(decided|decision|ruling|ruled)\s*:\s*/i, "");
+    return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : str(title);
+  }
+
   function isDecisionNote(note) {
     var text = str(note);
     return DECISION_NOTE.test(text) || (FRANK_QUOTE.test(text) && DECISION_WORDS.test(text));
@@ -406,7 +412,7 @@
       rows.push({
         key: "jd:" + e.id,
         id: "jd:" + e.id,
-        title: readable(model.titleOf(e), titles, index.names),
+        title: plainTitle(readable(model.titleOf(e), titles, index.names)),
         status: "decided",
         group: "settled",
         tone: "done",

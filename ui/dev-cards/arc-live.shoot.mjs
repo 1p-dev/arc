@@ -63,7 +63,10 @@ const SHOTS = [
   { name: "phone", width: 390, height: 844, full: false },
 ];
 
-const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu"] });
+// Classic scrollbars that take room, as on Windows (Frank's Brave), not the overlay kind a headless browser draws by
+// default: a page that scrolls is then narrower than one that does not unless the app keeps the room (scrollbar-gutter).
+// Playwright hides scrollbars in a headless browser unless told not to (`--hide-scrollbars` is one of its defaults).
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu", "--disable-features=OverlayScrollbar"], ignoreDefaultArgs: ["--hide-scrollbars"] });
 const errors = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -279,6 +282,9 @@ async function tabFacts(page, tab, shot, errorsBefore) {
 
 const TAB_SHOTS = [
   { width: 1440, height: 900, theme: "light", full: true },
+  // A pane beside the chat, wide enough for the chart rather than its lines.
+  { width: 820, height: 900, theme: "light", full: false },
+  { width: 820, height: 900, theme: "dark", full: false },
   { width: 420, height: 900, theme: "light", full: false },
   { width: 390, height: 844, theme: "light", full: false },
   { width: 1440, height: 900, theme: "dark", full: true },
@@ -296,8 +302,96 @@ for (const tab of await tabsBesideNow()) {
     const file = `arc-live-${tab}-${shot.width}-${shot.theme}${shot.single ? "-single" : ""}.png`;
     await page.screenshot({ path: path.join(out, file), fullPage: shot.full });
     console.log(JSON.stringify(await tabFacts(page, tab, file, errorsBefore)));
+    if (tab === "organization" && !shot.single) await orgZooms(page, `arc-live-${tab}-${shot.width}-${shot.theme}`);
     await context.close();
   }
+}
+
+/**
+ * The org chart's own facts: the zoom it is at, how many nodes across a tray takes, how many nodes it draws, and
+ * whether each corner of the chart can be dragged to the middle of the view (A-1123-01, Frank 15:04): with the view
+ * scrolled to its far end, the chart's far corner must reach the middle, and to its start, its near corner. The view is
+ * put back where it was.
+ */
+async function orgFacts(page) {
+  return page.evaluate(() => {
+    const box = document.querySelector('[data-org-chart="tree"]');
+    // The viewport is the box itself: its sizer, and the scaled layer inside that.
+    const layer = box?.querySelector(":scope > div > div");
+    if (!box || !layer) return { zoom: null, trays: [], nodes: 0 };
+    const at = { left: box.scrollLeft, top: box.scrollTop };
+    const frame = box.getBoundingClientRect();
+    const middle = { x: frame.left + box.clientWidth / 2, y: frame.top + box.clientHeight / 2 };
+    box.scrollLeft = box.scrollWidth;
+    box.scrollTop = box.scrollHeight;
+    const far = layer.getBoundingClientRect();
+    const farReach = { x: Math.round(far.right - middle.x), y: Math.round(far.bottom - middle.y) };
+    box.scrollLeft = 0;
+    box.scrollTop = 0;
+    const near = layer.getBoundingClientRect();
+    const nearReach = { x: Math.round(near.left - middle.x), y: Math.round(near.top - middle.y) };
+    box.scrollLeft = at.left;
+    box.scrollTop = at.top;
+    return {
+      zoom: box.getAttribute("data-pan-zoom"),
+      trays: [...document.querySelectorAll("[data-org-chart-tray]")].map((tray) => Number(tray.getAttribute("data-org-chart-tray"))),
+      nodes: box.querySelectorAll("[data-org-chart-node]").length,
+      // Within a pixel or two of 0: the corner reaches the middle and no further.
+      farCornerFromMiddle: farReach,
+      nearCornerFromMiddle: nearReach,
+      sidewaysBars: getComputedStyle(box).scrollbarWidth,
+    };
+  });
+}
+
+/**
+ * The Organization page's chart as it opened, then zoomed in two steps and fitted whole with the corner's buttons
+ * (A-1123-01: "zoomed out and in"): `<base>-zoomin.png` and `<base>-fitall.png`, with the chart's facts for each.
+ */
+async function orgZooms(page, base) {
+  console.log(JSON.stringify({ shot: `${base}.png`, chart: await orgFacts(page) }));
+  const button = (name) => page.locator(`[data-org-chart="tree"] button[aria-label="${name}"], button[aria-label="${name}"]`).first();
+  if (!(await button("Zoom in").count())) return;
+  await button("Zoom in").click();
+  await button("Zoom in").click();
+  await sleep(300);
+  await page.screenshot({ path: path.join(out, `${base}-zoomin.png`), fullPage: false });
+  console.log(JSON.stringify({ shot: `${base}-zoomin.png`, chart: await orgFacts(page) }));
+  await button("Fit to the view").click();
+  await sleep(300);
+  await page.screenshot({ path: path.join(out, `${base}-fitall.png`), fullPage: false });
+  console.log(JSON.stringify({ shot: `${base}-fitall.png`, chart: await orgFacts(page) }));
+  // The most and the least zoom, the most seen dragged to its far corner (Frank 15:04: "at 164% ... only empty canvas").
+  // One step at a time: a button turns disabled a frame after its bound is reached, so each click waits a beat.
+  const stepTo = async (name, most) => {
+    for (let i = 0; i < most; i += 1) {
+      if (await button(name).isDisabled()) return;
+      await button(name).click({ timeout: 2000 }).catch(() => {});
+      await sleep(80);
+    }
+  };
+  await stepTo("Zoom in", 20);
+  await sleep(200);
+  await page.evaluate(() => {
+    const box = document.querySelector('[data-org-chart="tree"]');
+    if (box) Object.assign(box, { scrollLeft: box.scrollWidth, scrollTop: box.scrollHeight });
+  });
+  await sleep(300);
+  await page.screenshot({ path: path.join(out, `${base}-max-corner.png`), fullPage: false });
+  console.log(JSON.stringify({ shot: `${base}-max-corner.png`, chart: await orgFacts(page) }));
+  await stepTo("Zoom out", 40);
+  await sleep(300);
+  await page.screenshot({ path: path.join(out, `${base}-min.png`), fullPage: false });
+  console.log(JSON.stringify({ shot: `${base}-min.png`, chart: await orgFacts(page) }));
+  await button("Fit to the view").click();
+  await sleep(300);
+  // A division's "N more chats", pressed with the pointer still on the chart: the group opens there and then.
+  const more = page.locator('[data-org-chart="tree"] [data-org-chart-node^="more:"]').first();
+  if (!(await more.count())) return;
+  await more.click();
+  await sleep(600);
+  await page.screenshot({ path: path.join(out, `${base}-open.png`), fullPage: false });
+  console.log(JSON.stringify({ shot: `${base}-open.png`, chart: await orgFacts(page), less: await page.locator('[data-org-chart-node^="less:"]').count() }));
 }
 
 /*
@@ -363,6 +457,80 @@ if (many) {
   console.log(JSON.stringify({ shot: "arc-live-organization-opened.png", before, ...facts, ok }));
   if (!ok) errors.push(`opening a group: ${JSON.stringify({ before, ...facts })}`);
 
+  await context.close();
+}
+
+// Switching tabs moves nothing sideways (Frank, 25 Nov 2026 15:09): not the content, when one page scrolls and the next
+// does not, and not the other tabs, when the chosen one turns bold. Each tab is chosen in turn at page and side-panel
+// width; the content's left edge and width, and every tab's place, must stay the same throughout.
+for (const width of [1440, 420]) {
+  const { context, page } = await open({ width, height: 900, theme: "light", calm: false });
+  const ids = await page.evaluate(() => [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.id));
+  const seen = [];
+  for (const id of [...ids, ids[0]]) {
+    await page.click(`#${id}`);
+    await sleep(300);
+    seen.push(
+      await page.evaluate((chosen) => {
+        const main = document.querySelector("main").getBoundingClientRect();
+        return {
+          tab: chosen,
+          scrolls: document.documentElement.scrollHeight > document.documentElement.clientHeight,
+          // What the eye sees move: the content's left edge and width. The root's clientWidth is not one of them: with
+          // the gutter kept, a page with no scrollbar reports the gutter as client room while drawing nothing in it.
+          content: [Math.round(main.left), Math.round(main.width)],
+          gutter: getComputedStyle(document.documentElement).scrollbarGutter,
+          row: Math.round(document.querySelector('[role="tablist"]').getBoundingClientRect().width),
+          // Each tab's place in the row: the row scrolls itself to show the chosen tab on a narrow page, which is no move.
+          tabs: [...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.offsetLeft, Math.round(tab.getBoundingClientRect().width * 10) / 10]),
+        };
+      }, id),
+    );
+  }
+  const first = JSON.stringify([seen[0].content, seen[0].row, seen[0].tabs]);
+  const moved = seen.filter((s) => JSON.stringify([s.content, s.row, s.tabs]) !== first).map((s) => s.tab);
+  const ok = moved.length === 0;
+  // What moved, and by what: the content's edges and the row's width on each tab, and every tab's place in the row.
+  const by = moved.length ? seen.map((s) => [s.tab.replace(/^tab-/, ""), ...s.content, s.row, s.tabs.map((t) => t.join("/")).join(" ")]) : [];
+  console.log(JSON.stringify({ check: `tabs-${width}`, gutter: seen[0].gutter, scrolling: seen.filter((s) => s.scrolls).map((s) => s.tab), still: seen.filter((s) => !s.scrolls).map((s) => s.tab), moved, ok, by }));
+  if (!ok) errors.push(`switching tabs at ${width}: ${JSON.stringify(seen)}`);
+  await context.close();
+}
+
+// A row that opens in place grows from nothing and shrinks to nothing, with no jump at either end (Frank, 25 Nov 2026
+// 15:10): on each page, the first row's detail is measured right after the press that opens it (before any frame: 0)
+// and on every frame of its close until it is hidden (its last height: 0). A padding left out of the motion shows here.
+for (const tab of ["now", "activity", "chats", "tasks", "decisions"]) {
+  const { context, page } = await open({ width: 1440, height: 900, theme: "light", calm: false, query: tab === "now" ? "" : `tab=${tab}` });
+  await sleep(600);
+  const facts = await page.evaluate(async (id) => {
+    const panel = document.getElementById(`panel-${id}`) || document;
+    const toggle = [...panel.querySelectorAll('[aria-expanded="false"][aria-controls]')].find((b) => !b.closest('[role="tablist"]') && b.getClientRects().length);
+    if (!toggle) return { tab: id, row: false };
+    const part = () => document.getElementById(toggle.getAttribute("aria-controls"));
+    const height = () => (part() && !part().hidden ? part().getBoundingClientRect().height : null);
+    const frames = (ms) =>
+      new Promise((resolve) => {
+        const seen = [];
+        const t0 = performance.now();
+        const step = () => {
+          seen.push(height());
+          if (performance.now() - t0 < ms) requestAnimationFrame(step);
+          else resolve(seen);
+        };
+        requestAnimationFrame(step);
+      });
+    toggle.click();
+    const first = height();
+    const opening = await frames(400);
+    toggle.click();
+    const closing = await frames(400);
+    const shown = closing.filter((h) => h !== null);
+    return { tab: id, row: true, first: Math.round(first * 10) / 10, full: Math.round(Math.max(...opening.filter((h) => h !== null)) * 10) / 10, last: shown.length ? Math.round(Math.min(...shown) * 10) / 10 : 0, hiddenAtEnd: closing[closing.length - 1] === null };
+  }, tab);
+  const ok = !facts.row || (facts.first <= 1 && facts.last <= 1 && facts.hiddenAtEnd);
+  console.log(JSON.stringify({ check: `expand-${tab}`, ...facts, ok }));
+  if (!ok) errors.push(`opening a row on ${tab}: ${JSON.stringify(facts)}`);
   await context.close();
 }
 
