@@ -65,7 +65,17 @@ afterEach(() => {
 const report = {
   sessionKey: "agent:arc-manager:subagent:lead",
   idempotencyKey: "mcp:agent:gemini-code:acp:check:A-1125-19-turn2-report",
-  input: { kind: "user" as const, text: "1. Remembered word: heron" },
+  input: {
+    kind: "user" as const,
+    text: "1. Remembered word: heron",
+    // As `manager_respond` from a harness stamps it (`chat-send-harness.ts`).
+    inputProvenance: {
+      kind: "remote_peer" as const,
+      sourceChannel: "mcp",
+      sourceTool: "player-one-mcp",
+      remoteAuthor: { kind: "agent" as const, displayName: "gemini-live-check-2", peerId: "mcp:agent:gemini-code:acp:check" },
+    },
+  },
   steerMode: "interrupt" as const,
 };
 
