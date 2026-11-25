@@ -353,6 +353,43 @@ for (const width of [1440, 420]) {
   await context.close();
 }
 
+// A row that opens in place grows from nothing and shrinks to nothing, with no jump at either end (Frank, 25 Nov 2026
+// 15:10): on each page, the first row's detail is measured right after the press that opens it (before any frame: 0)
+// and on every frame of its close until it is hidden (its last height: 0). A padding left out of the motion shows here.
+for (const tab of ["now", "activity", "chats", "tasks", "decisions"]) {
+  const { context, page } = await open({ width: 1440, height: 900, theme: "light", calm: false, query: tab === "now" ? "" : `tab=${tab}` });
+  await sleep(600);
+  const facts = await page.evaluate(async (id) => {
+    const panel = document.getElementById(`panel-${id}`) || document;
+    const toggle = [...panel.querySelectorAll('[aria-expanded="false"][aria-controls]')].find((b) => !b.closest('[role="tablist"]') && b.getClientRects().length);
+    if (!toggle) return { tab: id, row: false };
+    const part = () => document.getElementById(toggle.getAttribute("aria-controls"));
+    const height = () => (part() && !part().hidden ? part().getBoundingClientRect().height : null);
+    const frames = (ms) =>
+      new Promise((resolve) => {
+        const seen = [];
+        const t0 = performance.now();
+        const step = () => {
+          seen.push(height());
+          if (performance.now() - t0 < ms) requestAnimationFrame(step);
+          else resolve(seen);
+        };
+        requestAnimationFrame(step);
+      });
+    toggle.click();
+    const first = height();
+    const opening = await frames(400);
+    toggle.click();
+    const closing = await frames(400);
+    const shown = closing.filter((h) => h !== null);
+    return { tab: id, row: true, first: Math.round(first * 10) / 10, full: Math.round(Math.max(...opening.filter((h) => h !== null)) * 10) / 10, last: shown.length ? Math.round(Math.min(...shown) * 10) / 10 : 0, hiddenAtEnd: closing[closing.length - 1] === null };
+  }, tab);
+  const ok = !facts.row || (facts.first <= 1 && facts.last <= 1 && facts.hiddenAtEnd);
+  console.log(JSON.stringify({ check: `expand-${tab}`, ...facts, ok }));
+  if (!ok) errors.push(`opening a row on ${tab}: ${JSON.stringify(facts)}`);
+  await context.close();
+}
+
 await browser.close();
 console.log(errors.length ? `ERRORS (${errors.length}):\n${errors.join("\n")}` : "no console errors");
 console.log(sideways.length ? `SIDEWAYS: ${sideways.join(", ")}` : "nothing scrolls sideways");
