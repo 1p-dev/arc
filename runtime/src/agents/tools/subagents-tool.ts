@@ -14,6 +14,7 @@ import {
   listControlledSubagentRunsAndSessions,
   MAX_RECENT_MINUTES,
   MAX_STEER_MESSAGE_CHARS,
+  releaseControlledSubagentRestart,
   resolveControlledSubagentTarget,
   resolveSubagentController,
   steerControlledSubagentRun,
@@ -28,7 +29,7 @@ import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readNumberParam, readStringParam, textResult } from "./common.js";
 import { buildSubagentTreeView, renderSubagentTreeView } from "./subagents-tree-view.js";
 
-const SUBAGENT_ACTIONS = ["list", "kill", "steer", "status", "compact"] as const;
+const SUBAGENT_ACTIONS = ["list", "kill", "steer", "status", "compact", "release"] as const;
 type SubagentAction = (typeof SUBAGENT_ACTIONS)[number];
 
 const SubagentsToolSchema = Type.Object({
@@ -37,7 +38,7 @@ const SubagentsToolSchema = Type.Object({
   message: Type.Optional(
     Type.String({
       description:
-        "steer: the message to send. status: this session's own one line on what it is doing now, shown to the sessions above it; an empty string clears it.",
+        "steer: the message to send. status: this session's own one line on what it is doing now, shown to the sessions above it; an empty string clears it. release: why, for the journal and the session.",
     }),
   ),
   recentMinutes: Type.Optional(Type.Number({ minimum: 1 })),
@@ -114,7 +115,7 @@ export function createSubagentsTool(opts?: {
     label: "Subagents",
     name: "subagents",
     description:
-      "List, kill, or steer spawned sub-agents for this requester session. Use this for sub-agent orchestration. Two actions act on this session itself: status sets its status line, and compact compacts its own context at the next safe point, after which the turn continues from the summary.",
+      "List, kill, or steer spawned sub-agents for this requester session. Use this for sub-agent orchestration. Two actions act on this session itself: status sets its status line, and compact compacts its own context at the next safe point, after which the turn continues from the summary. release lifts a session below you out of the restart-loop pause: give its target and, in message, why.",
     parameters: SubagentsToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -343,6 +344,28 @@ export function createSubagentsTool(opts?: {
           label: "label" in result ? result.label : undefined,
           error: "error" in result ? result.error : undefined,
           text: result.text,
+        });
+      }
+
+      if (action === "release") {
+        const target = readStringParam(params, "target", { required: true });
+        const reason = readStringParam(params, "message", { required: true });
+        const resolved = resolveTarget(target);
+        if (!resolved.entry) {
+          return jsonResult({
+            status: "error",
+            action: "release",
+            target,
+            error: resolved.error ?? "Unknown subagent target.",
+          });
+        }
+        const result = await releaseControlledSubagentRestart({ cfg, controller, entry: resolved.entry, reason });
+        return jsonResult({
+          status: result.status,
+          action: "release",
+          target,
+          sessionKey: result.sessionKey,
+          ...(result.status === "released" ? { label: result.label, text: result.text } : { error: result.error }),
         });
       }
 

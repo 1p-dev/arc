@@ -2704,6 +2704,7 @@ const TURN_OPENING_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "connection-status",
   "connection-setup",
   "gateway-restart",
+  "gateway-restart-released",
   "notification-event",
   "acp-progress",
   "session-end",

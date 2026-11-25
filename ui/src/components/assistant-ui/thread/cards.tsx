@@ -1284,7 +1284,11 @@ const VISIBLE_VOICE_NOTICE_EVENTS = new Set([
  * Catch-all system notices are matched by their emitter metadata so a
  * model-only sibling never becomes visible by accident. */
 function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
-  if (system.type === "gateway-restart" || system.type === "resource-pressure") {
+  if (
+    system.type === "gateway-restart" ||
+    system.type === "gateway-restart-released" ||
+    system.type === "resource-pressure"
+  ) {
     return true;
   }
   if (system.type !== "system-notice") {
@@ -1331,6 +1335,9 @@ const GATEWAY_INTERRUPTION_NOTICE_TEXT = {
   // #776: boot recovery started no turn, so nothing is running and the agent
   // has not read the notice yet. The conversation is intact.
   recoveryStopped:
+    "The runtime kept restarting while it resumed this response, so it stopped resuming it automatically. The conversation is kept. Send a message to continue, or its lead can release it.",
+  // The same session looping again after a release (A-1125-32): only the operator can release it now.
+  recoveryStoppedAgain:
     "The runtime kept restarting while it resumed this response, so it stopped resuming it automatically. The conversation is kept. Send a message to continue.",
   // #813: the installation came back more than a day after the turn was cut
   // short, so boot recovery started no turn.
@@ -1351,6 +1358,10 @@ const GATEWAY_INTERRUPTION_NOTICE_TEXT = {
     "This coding session waited for an account limit to reset, and was resumed now that it has. The agent knows what happened.",
 } as const;
 
+/** A session above this one lifted its restart-loop pause (A-1125-32): the entry's own text is the model's, this is the person's. */
+const GATEWAY_RELEASED_NOTICE_TEXT =
+  "A session above this one released it from the restart-loop pause, so it is resuming.";
+
 /** Pre-#546 entries and the boot-recovery path carry no `interruptedBy`, and
  *  they are already sitting in transcripts. They keep the original wording
  *  rather than being retro-labelled with a cause nobody recorded. */
@@ -1358,7 +1369,11 @@ const GATEWAY_RESTART_NOTICE_TEXT =
   "The runtime restarted mid-response, the agent is aware of the situation";
 
 function gatewayInterruptionText(data: Record<string, unknown> | undefined): string {
-  if (data?.recoveryStopped === true) return GATEWAY_INTERRUPTION_NOTICE_TEXT.recoveryStopped;
+  if (data?.recoveryStopped === true) {
+    return data.loopedAfterRelease === true
+      ? GATEWAY_INTERRUPTION_NOTICE_TEXT.recoveryStoppedAgain
+      : GATEWAY_INTERRUPTION_NOTICE_TEXT.recoveryStopped;
+  }
   if (data?.resumeExpired === true) return GATEWAY_INTERRUPTION_NOTICE_TEXT.resumeExpired;
   if (data?.resumedBy === "orphan") return GATEWAY_INTERRUPTION_NOTICE_TEXT.resumedOrphan;
   if (data?.resumedBy === "reset") return GATEWAY_INTERRUPTION_NOTICE_TEXT.resumedReset;
@@ -2421,7 +2436,11 @@ export function SystemNoticeCard(
       <SystemNoticeStrip
         severity={system.severity}
         text={
-          system.type === "gateway-restart" ? gatewayInterruptionText(system.data) : text
+          system.type === "gateway-restart"
+            ? gatewayInterruptionText(system.data)
+            : system.type === "gateway-restart-released"
+              ? GATEWAY_RELEASED_NOTICE_TEXT
+              : text
         }
       />
     );

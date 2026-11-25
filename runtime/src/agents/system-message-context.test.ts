@@ -17,7 +17,13 @@ function systemMessage(params: {
   text: string;
   role?: "user" | "assistant";
   forwardToModel?: boolean;
-  type?: "mode-change" | "system-notice" | "team-chat-guidance" | "exec-approval" | "permission-request";
+  type?:
+    | "mode-change"
+    | "system-notice"
+    | "team-chat-guidance"
+    | "exec-approval"
+    | "permission-request"
+    | "gateway-restart-released";
   data?: Record<string, unknown>;
   rollupKey?: string;
   modelContextLimit?: number;
@@ -103,6 +109,22 @@ describe("system message model context", () => {
     expect(messageText(result)).not.toContain("[system]");
     expect(result).toHaveProperty(SYSTEM_ENTRY_WIRE_STAMP, true);
     expect(result).toHaveProperty(TEAM_CHAT_GUIDANCE_WIRE_STAMP, true);
+  });
+
+  // A release from the restart-loop pause quotes its releaser's words, so, like a manager's stop, it reaches the
+  // model as what it is and is never stamped for a provider seam to promote to the operator-authority role.
+  it("presents a restart-loop release as plain user-role prose, never stamped", () => {
+    const [result] = finalizeSystemMessagesForModel([
+      systemMessage({
+        type: "gateway-restart-released",
+        text: "This is a gateway-restart-released notice from Arc's runtime. A session above you released you.",
+      }),
+    ]);
+
+    expect(result?.role).toBe("user");
+    expect(messageText(result)).toContain("gateway-restart-released notice from Arc's runtime");
+    expect(messageText(result)).not.toContain("[System message]");
+    expect(result).not.toHaveProperty(SYSTEM_ENTRY_WIRE_STAMP);
   });
 
   it("omits the duplicate voice-interruption entry from model context", () => {

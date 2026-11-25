@@ -38,6 +38,10 @@ export const ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT =
  * `gateway-restart` retains its earlier all-agent recovery exception below.
  */
 const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
+  // The session's lead or the operator's chat released it from the restart-loop
+  // pause (`gateway/restart-release.ts`): the turn exists to carry on the work
+  // the pause held, which a tool-free turn could only narrate.
+  "gateway-restart-released",
   "audio-transcript-ready",
   "timer-callback",
   // A lock came to this chat, timed out, was broken or the wait ran out
