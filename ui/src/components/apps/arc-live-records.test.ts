@@ -374,3 +374,92 @@ describe("decisions filed under their whole name", () => {
     expect(time(() => records.readable(`D-${"0".repeat(64)}`.repeat(N / 66), new Map(), null))).toBeLessThan(200);
   });
 });
+
+// The Arc lead, 25 Nov 2026: a file has a date only, so the day's filed decisions sorted by title. Most say when in
+// their "Decided by" line: the first time there orders them, newest first; one with none comes after the timed ones.
+describe("the day's filed decisions, by the time their Decided by line gives", () => {
+  // Every decision filed on 25 Nov 2026 in mai's record repo, with its "Decided by" line as the method answers it.
+  const REAL: Array<[string, string]> = [
+    ["D-1125-arc-skills-plan-approved", "Frank (15:39)"],
+    ["D-1125-ask-before-franks-brave", "Frank (15:41)"],
+    ["D-1125-beta-round", "Frank (15:42)"],
+    ["D-1125-decisions-live-in-files", "Frank (15:16 and 15:31, through Mai)"],
+    ["D-1125-gemini-test-on-wsl", "Frank (15:40, 15:49)"],
+    ["D-1125-human-time", "Frank (14:21)"],
+    ["D-1125-job-origin-one-hop", "the Arc lead (13:16 Malta), applying Frank's rule"],
+    ["D-1125-live-arc-chats-rows", "Frank (15:05 to 15:10)"],
+    ["D-1125-merge-during-github-outage", "Frank (17:16, through Mai)"],
+    ["D-1125-now-keeps-what-waits", "Frank (15:35)"],
+    ["D-1125-one-app-menu", "Frank (14:57, 15:00-15:01)"],
+    ["D-1125-open-source-shape", 'Frank (15:41, from Live arc\'s Now: "Agree with all three")'],
+    ["D-1125-org-chart-recent-per-division", "Frank (14:23)"],
+    ["D-1125-restart-safeguard-release", "Frank (15:14, answered from Live arc's Now page; 17:12)"],
+    ["D-1125-skill-changes-plan-first", "Frank (15:16; 15:35)"],
+    ["D-1125-status-page-retired", "Frank (15:37)"],
+    ["D-1125-telemetry-off", "Frank (14:27 to 14:46)"],
+    ["D-1125-tests-in-testing-project", "Frank (15:54)"],
+    ["D-1125-windows-powershell-skill", "Frank (14:21; reviewed 15:18)"],
+    ["D-167ee89880cc", "Frank, relayed by the Arc lead"],
+    ["D-1a357ebe0c41", "Frank, relayed by the Arc lead"],
+  ];
+
+  it("come newest first by that time, those with none after them, and the journal's of the day after all of them", () => {
+    const journal = [
+      entry(1, 300, LEAD, "completed", "Decided: An early journal decision"),
+      entry(2, 10, LEAD, "completed", "Decided: A late journal decision"),
+    ];
+    const rows = records
+      .decisionRows(
+        TREE,
+        journal,
+        filed(
+          REAL.map(([id, owner]) => item(id, id, "decided", { owner, date: "2026-11-25", file: `${BRAND}/decisions/${id}.md` })),
+          "decision",
+        ),
+        true,
+      )
+      .slice()
+      .sort(records.newestFirst);
+    expect(rows.map((row) => row.title)).toEqual([
+      "D-1125-merge-during-github-outage", // 17:16
+      "D-1125-tests-in-testing-project", // 15:54
+      "D-1125-beta-round", // 15:42
+      "D-1125-ask-before-franks-brave", // 15:41, then by title
+      "D-1125-open-source-shape", // 15:41
+      "D-1125-gemini-test-on-wsl", // 15:40
+      "D-1125-arc-skills-plan-approved", // 15:39
+      "D-1125-status-page-retired", // 15:37
+      "D-1125-now-keeps-what-waits", // 15:35
+      "D-1125-decisions-live-in-files", // 15:16
+      "D-1125-skill-changes-plan-first", // 15:16
+      "D-1125-restart-safeguard-release", // 15:14
+      "D-1125-live-arc-chats-rows", // 15:05
+      "D-1125-one-app-menu", // 14:57
+      "D-1125-telemetry-off", // 14:27
+      "D-1125-org-chart-recent-per-division", // 14:23
+      "D-1125-human-time", // 14:21
+      "D-1125-windows-powershell-skill", // 14:21
+      "D-1125-job-origin-one-hop", // 13:16
+      "D-167ee89880cc", // no time
+      "D-1a357ebe0c41", // no time
+      "A late journal decision", // the journal's, newest written first
+      "An early journal decision",
+    ]);
+  });
+
+  it("reads no time from a number that is not one, and stays linear on a worst line", () => {
+    const one = (owner: string) =>
+      records
+        .decisionRows(TREE, [], filed([item("D-1125-x", "x", "decided", { owner, date: "2026-11-25" })], "decision"), true)
+        .map((row) => (row as unknown as { minute: number }).minute)[0];
+    expect(one("Frank (24:10, 9:75, 123:45)")).toBe(-1);
+    expect(one("Frank at 9:05")).toBe(545);
+    expect(one("Frank (1:23:45)")).toBe(83);
+    const start = performance.now();
+    for (let i = 0; i < 20; i += 1) {
+      one("9".repeat(50_000));
+      one("1:".repeat(25_000));
+    }
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+});
