@@ -522,9 +522,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
    * not say which worker made the second attempt. Lower them again once that race is proved and fixed.
    */
   const trace = (step: string, item: QueuedSessionInput, worker: "fifo" | "interrupt", detail = ""): void => {
+    const tail = detail ? ` ${detail}` : "";
     deps.logger.info?.(
-      `evt=session-input-${step} deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} worker=${worker}` +
-        `${detail ? ` ${detail}` : ""}`,
+      `evt=session-input-${step} deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} worker=${worker}${tail}`,
     );
   };
   const receiptRetentionMs = Math.max(24 * 60 * 60_000, deps.receiptRetentionMs ?? DEFAULT_RECEIPT_RETENTION_MS);

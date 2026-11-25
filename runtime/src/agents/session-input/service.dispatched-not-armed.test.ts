@@ -75,7 +75,11 @@ const report = {
       kind: "remote_peer" as const,
       sourceChannel: "mcp",
       sourceTool: "player-one-mcp",
-      remoteAuthor: { kind: "agent" as const, displayName: "gemini-live-check-2", peerId: "mcp:agent:gemini-code:acp:check" },
+      remoteAuthor: {
+        kind: "agent" as const,
+        displayName: "gemini-live-check-2",
+        peerId: "mcp:agent:gemini-code:acp:check",
+      },
     },
   },
   steerMode: "interrupt" as const,
@@ -99,7 +103,10 @@ describe("a delivery dispatched as a turn", () => {
     const lines = vi.mocked(harness.deps.logger.info!).mock.calls.map(([line]) => String(line));
     const id = [...harness.dispatched][0];
     for (const step of ["claim", "steer", "dispatch"]) {
-      expect(lines.some((line) => line.startsWith(`evt=session-input-${step} deliveryId=${id} `)), step).toBe(true);
+      expect(
+        lines.some((line) => line.startsWith(`evt=session-input-${step} deliveryId=${id} `)),
+        step,
+      ).toBe(true);
     }
   });
 
