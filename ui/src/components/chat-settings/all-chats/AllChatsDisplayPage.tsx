@@ -7,6 +7,9 @@ import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useChatTextSize } from "@/hooks/useChatTextSize";
 import { usePanelsSide } from "@/hooks/usePanelsSide";
 import { useSurface } from "@/hooks/use-surface";
+import { AppPanelViewChoice } from "@/components/apps/AppPanelViewChoice";
+import { useFullMapOpens } from "@/components/apps/useFullMapOpens";
+import { FULL_MAP_TARGET_LABEL, FULL_MAP_TARGETS, type FullMapTarget } from "@/lib/app-panel-view";
 import { CHAT_TEXT_SIZE_LABEL, CHAT_TEXT_SIZES, type ChatTextSize } from "@/lib/chat-text-size";
 import { PANELS_SIDE_LABEL, PANELS_SIDES, type PanelsSide } from "@/lib/panels-side";
 import {
@@ -41,6 +44,10 @@ function TextSizeSample() {
  * where it is kept: the text size and messages between agents on this instance, so in every browser; helper chats
  * and the working animation in this browser.
  *
+ * Organisation holds where the Organisation pop-up's Open full map shows Live arc (Frank, 2026-11-25: "it should open in
+ * preview pane" and "we need a setting for that"), a chat's own over it in This chat › Organisation, and how Live arc
+ * sits in the pane, whole or one tab alone (also on the Apps page).
+ *
  * Layout holds the side of the chat the tabs open on (Frank, 2026-11-18: "put the preview tabs on the left ... so you
  * can flip sides"), also kept on this instance. It is shown on a desktop and in a wide window only: a phone shows the
  * tabs as a tab of its own beside Chat, and the Sidekick panel has no tabs beside its chat, so there it is left out.
@@ -49,6 +56,8 @@ export default function AllChatsDisplayPage(_props: ChatSettingsPageProps) {
   const textHeading = useId();
   const showsHeading = useId();
   const layoutHeading = useId();
+  const orgHeading = useId();
+  const fullMap = useFullMapOpens();
   const { desktop } = useSurface();
   const [panelsSide, setPanelsSide] = usePanelsSide();
   const [size, setSize] = useChatTextSize();
@@ -108,6 +117,34 @@ export default function AllChatsDisplayPage(_props: ChatSettingsPageProps) {
           </div>
         </section>
       ) : null}
+
+      <section aria-labelledby={orgHeading} className="space-y-3">
+        <SubsectionHeader
+          headingId={orgHeading}
+          title="Organisation"
+          description="Where the Organisation pop-up's Open full map shows Live arc, and how it sits in the preview pane."
+        />
+        <div className={SECTION_LIST_CLASS}>
+          <ChatWideSettingRow
+            title="Open full map in"
+            help="The preview pane beside the chat, a pop-out window you can move to any screen, or a browser tab. A chat can choose its own in This chat › Organisation. Kept on this instance."
+            control={() => (
+              <SegmentedFilter<FullMapTarget>
+                label="Open full map in"
+                value={fullMap.opens?.all ?? "panel"}
+                options={FULL_MAP_TARGETS.map((value) => ({ value, label: FULL_MAP_TARGET_LABEL[value] }))}
+                onChange={fullMap.setAll}
+                onCard
+              />
+            )}
+          />
+          <ChatWideSettingRow
+            title="Live arc in the preview pane"
+            help="The whole app with its own tabs, or one of its tabs alone. Your agent can set it for you too."
+            control={() => <AppPanelViewChoice appName="arc-live" />}
+          />
+        </div>
+      </section>
 
       <section aria-labelledby={showsHeading} className="space-y-3">
         <SubsectionHeader

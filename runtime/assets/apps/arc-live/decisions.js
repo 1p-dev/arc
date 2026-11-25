@@ -118,7 +118,7 @@
             "div",
             { class: "meta" },
             h("span", { class: "who" }, dom.face(dom.agentOfKey(item.sessionKey), item.who, 18), item.who),
-            h("span", null, "· " + item.division),
+            item.division ? h("span", { class: "dv" }, "· " + item.division) : null,
             h("time", { class: "tnum age" }),
             item.urgent ? h("span", { class: "chip urgent" }, "Urgent") : null,
           ),
@@ -186,7 +186,7 @@
 
     function drawWaiting(read) {
       unread = !read.needs;
-      questions = unread ? [] : model.needsOf(read.tree, read.needs.items);
+      questions = unread ? [] : model.needsOf(read.tree, read.needs.items, Date.now());
       counted();
       more.hidden = unread || !read.needs.truncated;
       held.update(questions);

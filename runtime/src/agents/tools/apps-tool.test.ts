@@ -68,7 +68,7 @@ function tool(ctx: AppsToolContext = { sessionKey: SESSION }, extra: Partial<App
 }
 
 describe("the apps tool", () => {
-  it("offers exactly its eight actions, and no grant action", () => {
+  it("offers exactly its nine actions, and no grant action", () => {
     expect(APPS_TOOL_NAME).toBe("apps");
     expect([...AppsInput.properties.action.enum]).toEqual([...APPS_TOOL_ACTIONS]);
     expect(APPS_TOOL_ACTIONS).not.toContain("grant" as never);
@@ -207,5 +207,73 @@ describe("the apps tool", () => {
       ref: { source: "project", projectId: CHAT_PROJECT, name: "x" },
       confirm: false,
     });
+  });
+
+  // Frank, 25 Nov 2026, 13:08: the whole app or one tab in the side panel, "so people can decide with their agents".
+  it("sets how an app opens in the side panel on the operator's own turn: the whole app, or one tab", async () => {
+    const setPanelView = vi.fn((_ref: unknown, view: unknown) => view);
+    const prefer = (params: Record<string, unknown>) =>
+      tool(undefined, { setPanelView: setPanelView as never }).execute("c", {
+        action: "prefer",
+        source: "arc",
+        name: "arc-live",
+        ...params,
+      });
+    expect(payload(await prefer({ panel: "tab", tab: "decisions" }))).toMatchObject({
+      panelView: { panel: "tab", tab: "decisions" },
+    });
+    expect(setPanelView).toHaveBeenLastCalledWith(
+      { source: "arc", name: "arc-live" },
+      { panel: "tab", tab: "decisions" },
+    );
+    expect(payload(await prefer({ panel: "whole" }))).toMatchObject({ panelView: { panel: "whole" } });
+    for (const bad of [
+      {},
+      { panel: "tab" },
+      { panel: "tab", tab: "../x" },
+      { panel: "tab", tab: "Decisions" },
+      { panel: "side" },
+    ]) {
+      expect(payload(await prefer(bad)), JSON.stringify(bad)).toMatchObject({ error: "invalid_view" });
+    }
+    expect(setPanelView).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["a turn from outside", "outside" as const],
+    ["a sandboxed session", "reach" as const],
+  ])("refuses prefer on %s: the person's choice is theirs", async (_name, refusal) => {
+    turn.refusal = refusal;
+    const setPanelView = vi.fn();
+    const refused = payload(
+      await tool(undefined, { setPanelView: setPanelView as never }).execute("c", {
+        action: "prefer",
+        source: "arc",
+        name: "arc-live",
+        panel: "whole",
+      }),
+    );
+    expect(refused).toMatchObject({ error: "owner_only" });
+    expect(setPanelView).not.toHaveBeenCalled();
+  });
+
+  // Frank, 25 Nov 2026, 14:48: where Open full map opens is a setting, for every chat or one chat.
+  it("sets where Full map opens, for every chat or this chat, on the operator's own turn", async () => {
+    const setFullMapOpens = vi.fn((change: unknown) => ({ chats: {}, change }));
+    const prefer = (params: Record<string, unknown>) =>
+      tool(undefined, { setFullMapOpens: setFullMapOpens as never }).execute("c", { action: "prefer", ...params });
+    await prefer({ fullMap: "window" });
+    expect(setFullMapOpens).toHaveBeenLastCalledWith({ target: "window" });
+    await prefer({ fullMap: "browser", scope: "chat" });
+    expect(setFullMapOpens).toHaveBeenLastCalledWith({ target: "browser", chat: SESSION });
+    await prefer({ fullMap: "default", scope: "chat" });
+    expect(setFullMapOpens).toHaveBeenLastCalledWith({ target: null, chat: SESSION });
+    for (const bad of [{ fullMap: "default" }, { fullMap: "tab" }, { fullMap: "" }]) {
+      expect(payload(await prefer(bad)), JSON.stringify(bad)).toMatchObject({ error: "invalid_view" });
+    }
+    expect(setFullMapOpens).toHaveBeenCalledTimes(3);
+    turn.refusal = "outside";
+    expect(payload(await prefer({ fullMap: "panel" }))).toMatchObject({ error: "owner_only" });
+    expect(setFullMapOpens).toHaveBeenCalledTimes(3);
   });
 });

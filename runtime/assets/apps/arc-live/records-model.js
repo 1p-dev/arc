@@ -21,8 +21,6 @@
   var LETTER = { task: "T", decision: "D" };
   var NOUN = { task: "tasks", decision: "decisions" };
   var UNTITLED = { task: "Untitled task", decision: "Untitled decision" };
-  /** The lane of a chat in no division, as `model.js` names it. */
-  var TOP_NAME = "Management chat";
 
   function str(value) {
     return typeof value === "string" ? value.trim() : "";
@@ -176,10 +174,22 @@
     return { name: name, sessionKey: chat ? chat.key : null, agentId: chat ? str(chat.agentId) : "" };
   }
 
-  /** The division a chat's journal entry sits in, by name: its own, else the one the entry names, else the top lane. */
-  function laneName(index, entry) {
+  /**
+   * The division a chat's journal entry sits in, by name: its own, else the one the entry names. Nothing for a chat in
+   * no division, nor when `name`, the chat's own, already says it (`ArcLiveModel.divisionName`, as Now's rows name it).
+   */
+  function laneName(index, entry, name) {
+    return model.divisionName(index, model.laneOf(index, entry.sessionKey, (entry.divisions || [])[0]), name);
+  }
+
+  /**
+   * Where a row is filed for the Division filter: its division's name, or the lanes' name for the management chat's
+   * lane, which the filter offers as the other pages' filters do. A row's own line leaves that one out (`laneName`).
+   */
+  function placeOf(index, entry) {
     var lane = model.laneOf(index, entry.sessionKey, (entry.divisions || [])[0]);
-    return lane === model.TOP ? TOP_NAME : divisionName(index.names, lane);
+    var d = index.divisions.get(lane);
+    return d ? d.name : model.topName(index);
   }
 
   /** Whether a journal task id names this record: the id itself, or the id with a part after it (`T-1a2b3c-review`). */
@@ -284,7 +294,8 @@
       chat: (holder && holder.sessionKey) || (owner && owner.sessionKey) || null,
       holder: holder,
       owner: owner,
-      division: record ? divisionName(index.names, record.division) : laneName(index, latest),
+      division: record ? divisionName(index.names, record.division) : laneName(index, latest, (holder || owner || {}).name),
+      place: record ? divisionName(index.names, record.division) : placeOf(index, latest),
       movedAt: latest ? latest.at : null,
       date: record ? record.date : "",
       summary: record ? readable(record.summary, titles, index.names) : "",
@@ -358,6 +369,12 @@
   var FRANK_QUOTE = /^\s*frank\s+\d{1,2}:\d{2}\b[^:]{0,40}:/i;
   var DECISION_WORDS = /\b(decid(e|ed|es|ing)|decision|rul(e|ed|es|ing)|approv(e|ed|es)|agreed)\b/i;
 
+  /** A decision's title without its leading "Decided:", "Decision:", "Ruling:" or "Ruled:": the row's chip says so. */
+  function plainTitle(title) {
+    var rest = str(title).replace(/^\s*(decided|decision|ruling|ruled)\s*:\s*/i, "");
+    return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : str(title);
+  }
+
   function isDecisionNote(note) {
     var text = str(note);
     return DECISION_NOTE.test(text) || (FRANK_QUOTE.test(text) && DECISION_WORDS.test(text));
@@ -395,14 +412,14 @@
       rows.push({
         key: "jd:" + e.id,
         id: "jd:" + e.id,
-        title: readable(model.titleOf(e), titles, index.names),
+        title: plainTitle(readable(model.titleOf(e), titles, index.names)),
         status: "decided",
         group: "settled",
         tone: "done",
         replaced: false,
         chat: e.sessionKey || null,
         owner: { name: model.nameOf(session, e, index.names), sessionKey: e.sessionKey || null, agentId: str(session && session.agentId) || (agent ? agent[1] : "") },
-        division: laneName(index, e),
+        division: laneName(index, e, model.nameOf(session, e, index.names)),
         date: dayOfMoment(e.at),
         // The moment it was written: the page says it as it says every moment, with the exact stamp on hover.
         at: typeof e.at === "number" && e.at > 0 ? e.at : 0,

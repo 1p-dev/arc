@@ -386,6 +386,9 @@
    * Open or close a part in place, its height moving through the measured content (ui-motion: a disclosure's body
    * animates its height; under reduced motion it just shows).
    */
+  /** What takes room above and below a part besides its content: all of it moves with the height in `reveal`. */
+  var BOX_SIDES = ["marginTop", "marginBottom", "paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"];
+
   function reveal(part, open) {
     if (part.getAnimations) part.getAnimations().forEach(function (a) {
       a.cancel();
@@ -395,10 +398,18 @@
       return;
     }
     part.hidden = false;
-    var height = part.scrollHeight;
-    var frames = [{ height: "0px", opacity: 0 }, { height: height + "px", opacity: 1 }];
+    // Its whole laid-out height (the border box: scrollHeight leaves out borders) and every margin, padding and border
+    // it has grow from nothing together and shrink to nothing together. A padding that stayed while the height reached
+    // 0 was the jump at the end of a close, and at the start of an open (Frank, 25 Nov 2026 15:10).
+    var style = window.getComputedStyle(part);
+    var full = { height: part.offsetHeight + "px", opacity: 1 };
+    var none = { height: "0px", opacity: 0 };
+    BOX_SIDES.forEach(function (name) {
+      full[name] = style[name];
+      none[name] = "0px";
+    });
     part.style.overflow = "hidden";
-    part.animate(open ? frames : frames.reverse(), { duration: 180, easing: EASE }).onfinish = function () {
+    part.animate(open ? [none, full] : [full, none], { duration: 180, easing: EASE }).onfinish = function () {
       part.style.overflow = "";
       if (!open) part.hidden = true;
     };

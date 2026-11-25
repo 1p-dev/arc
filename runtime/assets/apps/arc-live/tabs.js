@@ -61,7 +61,7 @@
             select(i, false);
           },
         },
-        tab.name,
+        h("span", { class: "tab-name", "data-name": tab.name }, tab.name),
         count,
       );
       button._count = count;

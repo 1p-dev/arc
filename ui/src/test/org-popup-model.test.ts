@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { fallbackHeadline, rowHeadline } from "@/components/org-popup/org-headline";
-import { fullMapPath } from "@/components/org-popup/org-links";
 import { flattenOpen, initiallyOpen } from "@/components/org-popup/org-tree";
 import { buildTree, needsOf, nameOf, recentFromTree, searchSnapshot, standingOf, stateOf, summaryLine, waitingKeysOf, waitingOnOthersOf } from "@/components/org-popup/org-model";
 import type { OrgSession, OrgUrgency, OrgWaitingItem } from "@/components/org-popup/org-types";
@@ -241,9 +240,5 @@ describe("the org pop-up's model", () => {
     expect([...open].sort()).toEqual([ARCM, MAI, UIM].sort());
     expect(flattenOpen(tree, open).map((row) => row.node.key)).toEqual([MAI, ARCM, UIM, ADA, "agent:coder:subagent:hawk"]);
     expect(flattenOpen(tree, new Set()).map((row) => row.node.key)).toEqual([MAI]);
-  });
-
-  it("sends Full map to the arc-live page on this chat's arc, with the key encoded", () => {
-    expect(fullMapPath("agent:main:chat:a b&c")).toBe("/apps/arc/arc-live?chat=agent%3Amain%3Achat%3Aa%20b%26c#org");
   });
 });

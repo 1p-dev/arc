@@ -118,7 +118,7 @@
         dom.face(dom.agentOfKey(e.sessionKey), v.who, FACE_PX),
         title,
         more,
-        h("div", { class: "act-m" }, h("b", { class: "act-who" }, v.who), sep(), h("span", { class: "act-dv" }), sep(), dom.setTime(h("time", { class: "act-at tnum" }), e.at, page.now()), h("span", { class: "act-s" }, dot(e.status), h("span", { class: "act-w" }, act.wordOf(e.status)))),
+        h("div", { class: "act-m" }, h("b", { class: "act-who" }, v.who), sep(), h("span", { class: "act-dv" }), h("span", { class: "act-dvs" }, sep()), dom.setTime(h("time", { class: "act-at tnum" }), e.at, page.now()), h("span", { class: "act-s" }, dot(e.status), h("span", { class: "act-w" }, act.wordOf(e.status)))),
       );
       var history = h("div", { class: "act-hist", id: historyId, hidden: true });
       var taskButton = e.taskId ? h("button", { type: "button", class: "btn btn-outline btn-sm", "aria-expanded": "false", "aria-controls": historyId }, "Task history") : null;
@@ -178,7 +178,10 @@
         row.querySelector(".act-h > .av").replaceWith(dom.face(dom.agentOfKey(e.sessionKey), v.who, FACE_PX));
         row.querySelector(".act-who").textContent = v.who;
       }
+      // A chat in no division, or one whose name says its division, has no division word, nor a dot for it.
       row.querySelector(".act-dv").textContent = v.division;
+      row.querySelector(".act-dv").hidden = !v.division;
+      row.querySelector(".act-dvs").hidden = !v.division;
       var moved = row.querySelector(".act-now");
       moved.hidden = !e.currentStatus || e.currentStatus === e.status;
       moved.textContent = moved.hidden ? "" : "Its task is " + act.wordOf(e.currentStatus) + " now.";
