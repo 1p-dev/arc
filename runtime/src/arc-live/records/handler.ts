@@ -11,8 +11,8 @@ import { invalidRequest, readRequestParams, readSessionKeyParam } from "../../ga
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { ArcLiveDeps } from "../deps.js";
-import { chatAccess, RECORDS_APP_OTHER_PROJECT, RECORDS_CALLER_REFUSED, recordsCallerOf } from "./caller.js";
 import { divisionRowOf } from "../tree.js";
+import { chatAccess, RECORDS_APP_OTHER_PROJECT, RECORDS_CALLER_REFUSED, recordsCallerOf } from "./caller.js";
 import { listRecords } from "./list.js";
 import { divisionRanksFor } from "./own-divisions.js";
 

@@ -114,13 +114,19 @@ describe("a failed read logs the error's class and code, never its message", () 
 });
 
 describe("a chat's existence is one point read and its project one lookup", () => {
-  it("never reads a team tree to tell whether a chat exists, for a known chat or an unknown one", async () => {
+  it("never reads a team tree to tell whether a chat exists: only a known chat's tree, after it is answered as known", async () => {
     const { deps, asked } = await liveDeps();
     const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] } });
     const handlers = createArcLiveHandlers(() => ({ ...deps, records: async () => sources }));
-    await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
     await call(handlers, RECORDS, { sessionKey: UNKNOWN_CHAT, kind: "task" });
     expect(asked).toEqual([]);
+    // One division asked for needs no order across divisions.
+    await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task", division: "arc-000000000000" });
+    expect(asked).toEqual([]);
+    // The order of the asking arc's own divisions first (A-1125-60) reads the tree, for a chat already known and
+    // allowed: whether it exists is told by the answer itself by then.
+    await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
+    expect(asked).toEqual([{ sessionKey: KEYS.main, limit: 1000 }]);
   });
 
   it("looks the chat's project up once for a call", async () => {

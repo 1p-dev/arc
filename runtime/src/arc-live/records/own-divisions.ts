@@ -18,7 +18,10 @@ export const OTHER = 2;
 export type DivisionRank = (division: string) => number;
 
 /** Every division the rows name, each with the division its lead is placed in (none at the top). */
-function parentsOf(rows: readonly DivisionRow[], placed: ReadonlyMap<string, string | null>): Map<string, string | null> {
+function parentsOf(
+  rows: readonly DivisionRow[],
+  placed: ReadonlyMap<string, string | null>,
+): Map<string, string | null> {
   const parents = new Map<string, string | null>();
   for (const row of rows) {
     for (const led of row.arcTeamsLed) {
@@ -44,9 +47,7 @@ export function divisionRanksFor(sessionKey: string, rows: readonly DivisionRow[
   const parents = parentsOf(rows, placed);
   const asking = rows.find((row) => row.key === sessionKey);
   const own = new Set<string>(
-    asking
-      ? [...asking.arcTeamsLed, ...(placed.get(asking.key) ? [placed.get(asking.key) as string] : [])]
-      : [],
+    asking ? [...asking.arcTeamsLed, ...(placed.get(asking.key) ? [placed.get(asking.key) as string] : [])] : [],
   );
   if (own.size === 0) {
     for (const [division, parent] of parents) {

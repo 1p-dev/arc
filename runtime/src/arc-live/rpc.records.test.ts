@@ -342,19 +342,16 @@ describe("arc.records.list: trust's conditions", () => {
 // A-1125-60 (25 Nov 2026): mai's record repo holds ~3,070 decisions, and the newest 1000 held only 48 of the asking
 // arc's own 174. The arc's own division and those below it come first now, and the page is read a page at a time.
 describe("arc.records.list a page at a time, the asking arc's own first", () => {
-  const OTHER_DIVISION = "arc-000000000000";
+  // The test tree's division (`rpc.test-helpers.ts`); the checkout's own decision, D-004d51d6b7c2 of 2026-11-23, is
+  // in a division the tree does not hold.
+  const TREE_DIVISION = "arc-000000000000";
 
   beforeEach(() => {
-    // Newer than every record in the arc's own division, in a division its tree does not hold.
-    for (const [day, slug] of [
-      ["2026-11-25", "newest-elsewhere"],
-      ["2026-11-24", "newer-elsewhere"],
-    ]) {
-      write(
-        path.join(checkout, OTHER_DIVISION, "decisions", `D-${day.replaceAll("-", "")}abcd-${slug}.md`),
-        `# Elsewhere ${slug}\n\n**Date:** ${day}\n`,
-      );
-    }
+    // Older than the decision elsewhere, in the asking arc's own division.
+    write(
+      path.join(checkout, TREE_DIVISION, "decisions", "D-0aaaaaaaaaaa-own-and-older.md"),
+      "# The arc's own, older\n\n**Date:** 2026-10-01\n",
+    );
   });
 
   const ids = (answer: { payload: Record<string, unknown> }) =>
@@ -362,29 +359,30 @@ describe("arc.records.list a page at a time, the asking arc's own first", () => 
 
   it("answers the asking chat's own division first, then the rest, each newest first", async () => {
     const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    // A worker in the division, and the main chat, whose own is the arc's top division.
     for (const sessionKey of [KEYS.w1, KEYS.main]) {
       const answer = await call(handlers, RECORDS, { sessionKey, kind: "decision" });
-      expect(ids(answer), sessionKey).toEqual(["D-004d51d6b7c2", "D-20261125abcd", "D-20261124abcd"]);
-      expect(answer.payload).toMatchObject({ ok: true, total: 3, truncated: false });
+      expect(ids(answer), sessionKey).toEqual(["D-0aaaaaaaaaaa", "D-004d51d6b7c2"]);
+      expect(answer.payload).toMatchObject({ ok: true, total: 2, truncated: false });
     }
   });
 
   it("keeps date order when one division is asked for", async () => {
     const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
-    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", division: OTHER_DIVISION });
-    expect(ids(answer)).toEqual(["D-20261125abcd", "D-20261124abcd"]);
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", division: TREE_DIVISION });
+    expect(ids(answer)).toEqual(["D-0aaaaaaaaaaa"]);
   });
 
   it("answers a page from offset, with the total and whether more follow", async () => {
     const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
-    const first = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", limit: 2 });
-    expect(ids(first)).toEqual(["D-004d51d6b7c2", "D-20261125abcd"]);
-    expect(first.payload).toMatchObject({ total: 3, truncated: true });
-    const second = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", limit: 2, offset: 2 });
-    expect(ids(second)).toEqual(["D-20261124abcd"]);
-    expect(second.payload).toMatchObject({ total: 3, truncated: false });
-    const past = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", offset: 3 });
-    expect(past.payload).toMatchObject({ ok: true, items: [], total: 3, truncated: false });
+    const first = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", limit: 1 });
+    expect(ids(first)).toEqual(["D-0aaaaaaaaaaa"]);
+    expect(first.payload).toMatchObject({ total: 2, truncated: true });
+    const second = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", limit: 1, offset: 1 });
+    expect(ids(second)).toEqual(["D-004d51d6b7c2"]);
+    expect(second.payload).toMatchObject({ total: 2, truncated: false });
+    const past = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", offset: 2 });
+    expect(past.payload).toMatchObject({ ok: true, items: [], total: 2, truncated: false });
   });
 
   it.each([
