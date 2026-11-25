@@ -39,7 +39,8 @@ type PersistSessionLastTurnParams = Parameters<
 const placementSpies = vi.hoisted(() => ({
   placedAccountMovedAtLimit: vi.fn<PlacedAccountMovedAtLimit>(),
   persistSessionLastTurn: vi.fn<(params: PersistSessionLastTurnParams) => void>(),
-  persistSessionAccountMove: vi.fn<(params: { from: string; to: string; cause: string; sessionKey?: string }) => void>(),
+  persistSessionAccountMove:
+    vi.fn<(params: { from: string; to: string; cause: string; sessionKey?: string }) => void>(),
 }));
 
 vi.mock("./auth-profiles/place-session-account.js", async (importOriginal) => {
