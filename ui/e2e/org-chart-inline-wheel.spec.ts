@@ -1,10 +1,13 @@
 /**
- * A chart drawn inline in a page that scrolls, such as a chat reply, must not trap the page (the P3 of the 24 November
- * review of the wheel zoom): with `wheelZoom="modifier"` a plain wheel over it scrolls the page past, a ctrl + wheel
- * (the trackpad pinch is the same event) zooms it and leaves the page where it is, and without it the chart takes the
- * plain wheel as before, so the full page and an app's own tab keep Frank's "wheel-zoomed like our other maps".
+ * A chart drawn inline in a page that scrolls, such as a chat reply, must not trap the wheel (the P3 of the 24 November
+ * review of the wheel zoom): with `wheelZoom="modifier"` a plain wheel over it is left to the browser (it scrolls the
+ * chart's own box, and the page once the box is at its end), a ctrl + wheel (the trackpad pinch is the same event) zooms
+ * it and leaves the page where it is, and without the setting the chart takes the plain wheel as before, so the full
+ * page and an app's own tab keep Frank's "wheel-zoomed like our other maps".
  *
- * The page is the org chart gallery's inline view, a column with room below the chart (`data-gallery-spacer`). From ui/:
+ * Whether the chart took a wheel is read where the page can see it: a listener on the window, which runs after the
+ * chart's own, records `defaultPrevented`. The page is the org chart gallery's inline view, a column with room below the
+ * chart (`data-gallery-spacer`). From ui/:
  *
  *   npx playwright test --project=chromium org-chart-inline-wheel.spec.ts
  */
@@ -19,34 +22,44 @@ async function open(page: Page, wheel: "modifier" | "always") {
   await expect.poll(async () => viewport.getAttribute("data-pan-zoom")).not.toBeNull();
   const level = async () => Number(await viewport.getAttribute("data-pan-zoom"));
   const scrollY = () => page.evaluate(() => window.scrollY);
+  // The last wheel event the window saw, after the chart's own handler ran: did anyone cancel it?
+  await page.evaluate(() => {
+    window.addEventListener("wheel", (event) => ((window as unknown as { __wheelTaken: boolean }).__wheelTaken = event.defaultPrevented), { passive: true });
+  });
+  const taken = () => page.evaluate(() => (window as unknown as { __wheelTaken?: boolean }).__wheelTaken);
   const box = middle(await viewport.boundingBox());
   await page.mouse.move(box.x, box.y);
-  return { level, scrollY };
+  return { level, scrollY, taken, viewport };
 }
 
-test("a plain wheel over the chart scrolls the page and leaves the chart's zoom alone", async ({ page }) => {
-  const { level, scrollY } = await open(page, "modifier");
+test("a plain wheel over the chart is left to the browser: not cancelled, and the chart's zoom stays", async ({ page }) => {
+  const { level, taken, viewport } = await open(page, "modifier");
   const zoom = await level();
-  expect(await scrollY()).toBe(0);
   await page.mouse.wheel(0, 300);
-  await expect.poll(scrollY).toBeGreaterThan(100);
+  await expect.poll(taken).toBe(false);
+  // The browser used it: the chart's own box scrolled, or the page did.
+  await expect
+    .poll(async () => (await viewport.evaluate((el) => el.scrollTop)) + (await page.evaluate(() => window.scrollY)))
+    .toBeGreaterThan(0);
   expect(await level()).toBe(zoom);
 });
 
 test("ctrl + wheel over the chart zooms it at the cursor, and the page does not scroll", async ({ page }) => {
-  const { level, scrollY } = await open(page, "modifier");
+  const { level, scrollY, taken } = await open(page, "modifier");
   const zoom = await level();
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, -100);
   await page.keyboard.up("Control");
   await expect.poll(level).toBeGreaterThan(zoom + 0.03);
+  expect(await taken()).toBe(true);
   expect(await scrollY()).toBe(0);
 });
 
 test("without the modifier setting the chart takes the plain wheel, as the full page and an app's tab do", async ({ page }) => {
-  const { level, scrollY } = await open(page, "always");
+  const { level, scrollY, taken } = await open(page, "always");
   const zoom = await level();
   await page.mouse.wheel(0, -100);
   await expect.poll(level).toBeGreaterThan(zoom + 0.03);
+  expect(await taken()).toBe(true);
   expect(await scrollY()).toBe(0);
 });

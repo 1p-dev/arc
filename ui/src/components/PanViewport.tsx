@@ -59,8 +59,9 @@ export type PanViewportProps = {
   /**
    * With `zoom`: which wheel zooms. `"always"` (the default) is a map that has the page to itself, such as the full page
    * or an app's own tab. `"modifier"` is a map drawn inside a page that scrolls (a chart in a chat reply): only ctrl or
-   * cmd + wheel and a trackpad pinch zoom, a plain wheel scrolls the page past it, and a finger scrolls the page too
-   * (`nativeTouch` holds), so the map never traps the page. The corner controls and a mouse drag still work.
+   * cmd + wheel and a trackpad pinch zoom; a plain wheel is the browser's (it scrolls the box and hands over to the page
+   * at its end) and a finger scrolls as it scrolls any box (`nativeTouch` holds), so the map never takes the wheel the
+   * page needs. The corner controls and a mouse drag still work.
    */
   zoomWheel?: ZoomWheel;
 } & { [data: `data-${string}`]: string | undefined };

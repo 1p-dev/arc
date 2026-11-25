@@ -30,7 +30,7 @@ const NO_ROOM: Room = { left: 0, top: 0, right: 0, bottom: 0 };
  *   reaches. The room stays, as a margin of the map, until the next zoom works out its own or fit takes it back.
  * - **Wheel** zooms at the cursor (ctrl + wheel, a trackpad pinch, at a finer rate). The page does not scroll under it.
  *   With `wheel: "modifier"`, for a map inside a page that scrolls, only ctrl or cmd + wheel and a trackpad pinch zoom;
- *   a plain wheel is left to the page, so the page scroll is never trapped under the map.
+ *   a plain wheel is left to the browser, which scrolls the box and hands over to the page at its end.
  * - **Two fingers** pinch, holding the point between them; one finger pans, as a mouse does.
  * - **Controls** (+, −, fit) zoom about the viewport's middle.
  * - The size and the scroll are written to the DOM directly, in the event, so a wheel at sixty events a second never

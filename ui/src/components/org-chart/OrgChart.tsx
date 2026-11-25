@@ -26,6 +26,12 @@ export type OrgChartProps = {
   title: string;
   /** The node to open centred on; the first top-row node with anything under it when not given. */
   focusId?: string | null;
+  /**
+   * Centre on `focusId` again: each new value brings that node back into view, as a person asks for it (a press on a
+   * search result), even when `focusId` is the one already asked for. The chart's own centring (`PanViewport`'s
+   * `focusKey`) is the only pan; nothing else moves the view.
+   */
+  focusNonce?: number;
   /** A press on a node. Without it the chart is read only, and a press shows the node's popup. */
   onOpenNode?: (node: OrgChartNode) => void;
   /** What the page's assistant is told the full page is. */
@@ -35,7 +41,7 @@ export type OrgChartProps = {
   /**
    * Which wheel zooms the chart in its card. `"always"` (the default) is a chart with the page to itself: an app's own
    * tab (`PlayerOneUI.orgChart`), a tab beside the chat. `"modifier"` is a chart drawn inline in a scrolling page, such
-   * as a chat reply: only ctrl or cmd + wheel and a pinch zoom it, a plain wheel and a finger scroll the page past it.
+   * as a chat reply: only ctrl or cmd + wheel and a pinch zoom it; a plain wheel and a finger are the browser's, as for any box in a page.
    * The full page, which fills the window, always takes the plain wheel.
    */
   wheelZoom?: ZoomWheel;
@@ -54,7 +60,7 @@ export type OrgChartProps = {
  * - **It zooms** (Frank, 23 November: "dragged and wheel-zoomed like our other maps"): the wheel zooms at the cursor, two
  *   fingers pinch, and + and − and fit sit in the corner, from the one zoom `PanViewport` shares with the flow canvas.
  *   The chart is drawn at its natural width then, never wrapped to the box, and the wheel no longer scrolls it. Inline in
- *   a scrolling page (`wheelZoom="modifier"`) only ctrl or cmd + wheel zooms, so a chat reply's chart never traps the page.
+ *   a scrolling page (`wheelZoom="modifier"`) only ctrl or cmd + wheel zooms, so a chat reply's chart never takes the wheel the page needs.
  * - **It holds still under a hand** (Frank, 23 November): a new tree is not drawn while the pointer is on the chart or
  *   focus is in it, and when it is, nodes that arrive, go or move are followed by a short fade and glide
  *   (`useLiveNodes`, `motion.ts`), which `prefers-reduced-motion` turns off.
@@ -62,12 +68,14 @@ export type OrgChartProps = {
  * - **On a phone** the panel draws the tree as indented lines, with the tree on the full page.
  * - A node's popup says its whole name after a 200 ms rest, one at a time.
  */
-export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurface = "Org chart", zoom = true, wheelZoom = "always", className }: OrgChartProps) {
+export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurface = "Org chart", zoom = true, wheelZoom = "always", focusNonce, className }: OrgChartProps) {
   const isMobile = useIsMobile();
   const linesRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const { shown: nodes, handlers } = useLiveNodes(given, sectionRef);
   const focus = focusId === undefined ? defaultFocusId(nodes) : focusId;
+  // A fresh nonce is a fresh key: PanViewport centres each time its key changes, and a null focus holds the view.
+  const focusKey = focus !== null && focusNonce ? `${focus}#${focusNonce}` : focus;
   const onFocus = useMemo(() => (viewport: HTMLElement) => nodeElement(viewport, focus), [focus]);
   if (countNodes(nodes) === 0) return null;
 
@@ -79,7 +87,7 @@ export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurfa
       data-org-chart-panel
       className={cn("relative flex h-full min-h-0 min-w-0 flex-col rounded-xl bg-card p-4 shadow-surface", className)}
     >
-      <OrgChartFullPage title={title} focus={onFocus} focusKey={focus} zoom={zoom} assistSurface={`${assistSurface}, full page`}>
+      <OrgChartFullPage title={title} focus={onFocus} focusKey={focusKey} zoom={zoom} assistSurface={`${assistSurface}, full page`}>
         {/* Its own popups: the same node is drawn under it too, and one id must not open two. */}
         <NamePopupGroup>
           <OrgChartTree nodes={nodes} title={title} onOpen={onOpenNode} />
@@ -105,7 +113,7 @@ export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurfa
             className="min-h-0 flex-1"
             viewportClassName="h-full p-1"
             focus={onFocus}
-            focusKey={focus}
+            focusKey={focusKey}
             nativeTouch
             zoom={zoom}
             zoomWheel={wheelZoom}

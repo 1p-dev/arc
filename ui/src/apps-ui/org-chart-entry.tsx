@@ -5,6 +5,7 @@
  *
  *   const chart = PlayerOneUI.orgChart(element, { nodes, focusId, onOpenNode, zoom: true });
  *   chart.update(nodes);   // a new tree; the chart holds it while the pointer is on it or a node has focus
+ *   chart.focus(id);       // bring that node into view, as the chart's own centring does; false for an id it does not hold
  *   chart.destroy();
  *
  * `element` needs a height: the chart fills it, as it fills any box. A node is plain data (`AppOrgNode`); `face` is an
@@ -43,6 +44,11 @@ export type AppOrgChartOptions = {
 export type AppOrgChart = {
   /** Draws a new tree. The chart keeps the one it shows while the pointer is on it or focus is inside, then catches up. */
   update: (nodes: AppOrgNode[]) => void;
+  /**
+   * Centres on the node, each time it is called, even for the one already centred and after the person has panned away:
+   * a press on a search result in the app's own list. Returns false, and moves nothing, for an id the chart does not hold.
+   */
+  focus: (id: string) => boolean;
   destroy: () => void;
 };
 
@@ -70,6 +76,8 @@ function orgChart(element: HTMLElement, options: AppOrgChartOptions): AppOrgChar
   let nodes = options.nodes;
   let byId = indexById(nodes);
   let live = true;
+  let focusId = options.focusId;
+  let focusNonce = 0;
   const draw = () => {
     if (!live) return;
     root.render(
@@ -77,7 +85,8 @@ function orgChart(element: HTMLElement, options: AppOrgChartOptions): AppOrgChar
         <OrgChart
           nodes={nodes.map(toNode)}
           title={options.title ?? "Organisation"}
-          focusId={options.focusId}
+          focusId={focusId}
+          focusNonce={focusNonce}
           zoom={options.zoom ?? true}
           onOpenNode={options.onOpenNode ? (node) => {
             const own = byId.get(node.id);
@@ -93,6 +102,13 @@ function orgChart(element: HTMLElement, options: AppOrgChartOptions): AppOrgChar
       nodes = next;
       byId = indexById(next);
       draw();
+    },
+    focus(id) {
+      if (!live || !byId.has(id)) return false;
+      focusId = id;
+      focusNonce += 1;
+      draw();
+      return true;
     },
     destroy() {
       live = false;
