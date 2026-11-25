@@ -1,6 +1,7 @@
 import { MASKED_VALUE } from "../../browser/secret-fields.js";
 import { maskSecretShapes } from "../../infra/redact-command-text.js";
 import { scrubExactValues } from "../../vault/exact-scrub.js";
+import { capJsonInput, mapJsonStrings, parseJsonInput } from "./harness-json.js";
 
 /**
  * Text a coding harness puts where others read it, masked as an embedded tool's result is (`mask.ts`), in one place
@@ -86,4 +87,39 @@ export function scrubHarnessText(text: string, values: readonly string[]): strin
 export function scrubAndCapHarnessText(text: string, values: readonly string[], max: number): string {
   const scrubbed = scrubHarnessText(text, values);
   return scrubbed.length > max ? `${scrubbed.slice(0, max)}${HARNESS_TEXT_TRUNCATED}` : scrubbed;
+}
+
+/**
+ * How much of a step's input that is JSON is read for masking: more than a text's bound, so a long call is cut inside
+ * its values (`harness-json.ts`), never mid-way, and still bounded, so masking never runs over an unbounded input.
+ */
+export const HARNESS_JSON_INPUT_READ_MAX_CHARS = 65_536;
+
+/**
+ * A step's input bounded for masking: a text as `boundHarnessText` bounds it; a JSON input whole up to
+ * `HARNESS_JSON_INPUT_READ_MAX_CHARS`, and past that cut inside its values, so it stays JSON.
+ */
+export function boundHarnessStepInput(text: string, max: number): string {
+  const parsed = text.length > max + MASK_LOOKAHEAD_CHARS ? parseJsonInput(text) : undefined;
+  if (!parsed) {
+    return boundHarnessText(text, max);
+  }
+  return text.length <= HARNESS_JSON_INPUT_READ_MAX_CHARS
+    ? text
+    : capJsonInput(parsed, text, HARNESS_JSON_INPUT_READ_MAX_CHARS, HARNESS_TEXT_TRUNCATED);
+}
+
+/**
+ * A step's input masked and capped for its row. A JSON input is masked value by value (each string as
+ * `scrubHarnessText` masks a text, so a stored value a bound cut at a string's end is still found) and then capped inside
+ * its values (`capJsonInput`): it is stored whole, or cut and still JSON, its cuts marked. Any other input is masked and
+ * capped as a text (`scrubAndCapHarnessText`).
+ */
+export function scrubAndCapHarnessStepInput(text: string, values: readonly string[], max: number): string {
+  const parsed = parseJsonInput(text);
+  if (!parsed) {
+    return scrubAndCapHarnessText(text, values, max);
+  }
+  const masked = mapJsonStrings(parsed, (value) => scrubHarnessText(value, values));
+  return capJsonInput(masked, JSON.stringify(masked), max, HARNESS_TEXT_TRUNCATED);
 }
