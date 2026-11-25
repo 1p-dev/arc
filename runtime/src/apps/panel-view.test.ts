@@ -73,7 +73,9 @@ describe("where Full map opens", () => {
   });
 
   it("reads anything else as the preview pane, and keeps at most the last chats written", () => {
-    expect(parseFullMapOpens({ all: "tab", chats: { a: "sideways", b: "window" } })).toEqual({ chats: { b: "window" } });
+    expect(parseFullMapOpens({ all: "tab", chats: { a: "sideways", b: "window" } })).toEqual({
+      chats: { b: "window" },
+    });
     expect(parseFullMapOpens("panel")).toEqual({ chats: {} });
     for (let n = 0; n < FULL_MAP_CHATS_MAX + 5; n += 1) {
       setFullMapOpens({ target: "window", chat: `agent:main:c${n}` }, db);

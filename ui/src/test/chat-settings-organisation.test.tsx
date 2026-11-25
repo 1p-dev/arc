@@ -28,9 +28,12 @@ describe("This chat › Organisation", () => {
   });
 
   it("gives the chat its own choice, and follows All chats again", () => {
-    render(<ThisChatOrganisationPage sessionKey={CHAT} readOnly={false} />);
+    const view = render(<ThisChatOrganisationPage sessionKey={CHAT} readOnly={false} />);
     fireEvent.click(screen.getByRole("radio", { name: "Browser tab" }));
     expect(fullMap.setChat).toHaveBeenLastCalledWith(CHAT, "browser");
+    fullMap.opens = { all: "window", chats: { [CHAT]: "browser" } };
+    view.rerender(<ThisChatOrganisationPage sessionKey={CHAT} readOnly={false} />);
+    expect(screen.getByRole("radio", { name: "Browser tab" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("radio", { name: "Use All chats setting" }));
     expect(fullMap.setChat).toHaveBeenLastCalledWith(CHAT, null);
   });

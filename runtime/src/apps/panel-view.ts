@@ -85,7 +85,10 @@ export function isFullMapTarget(value: unknown): value is FullMapTarget {
 export function parseFullMapOpens(value: unknown): FullMapOpens {
   const raw = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
   const chats: Record<string, FullMapTarget> = {};
-  const stored = raw.chats && typeof raw.chats === "object" && !Array.isArray(raw.chats) ? (raw.chats as Record<string, unknown>) : {};
+  const stored =
+    raw.chats && typeof raw.chats === "object" && !Array.isArray(raw.chats)
+      ? (raw.chats as Record<string, unknown>)
+      : {};
   for (const [key, target] of Object.entries(stored).slice(-FULL_MAP_CHATS_MAX)) {
     if (key.length <= 512 && isFullMapTarget(target)) {
       chats[key] = target;

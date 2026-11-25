@@ -277,4 +277,3 @@ describe("the apps tool", () => {
     expect(setFullMapOpens).toHaveBeenCalledTimes(3);
   });
 });
-

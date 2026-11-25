@@ -22,7 +22,8 @@ export function useOpenFullMap(sessionKey: string | undefined): () => Promise<Fu
   return useCallback(async () => {
     const target = fullMapTargetFor(await loadFullMapOpens(gateway ?? null), sessionKey);
     const view = sessionKey ? new URLSearchParams({ chat: sessionKey }).toString() : "";
-    if (target === "panel" && !sidebar && (await openAppInPanel(LIVE_ARC, LIVE_ARC_TITLE))) return "panel";
+    // The pane is beside a chat: with none on screen, or in the Sidekick panel, which draws no tabs, it cannot take it.
+    if (target === "panel" && sessionKey && !sidebar && (await openAppInPanel(LIVE_ARC, LIVE_ARC_TITLE))) return "panel";
     if (target === "browser") {
       const page = arcAppPageHref(LIVE_ARC);
       if (page) window.open(`${page}${view ? `?${view}` : ""}`, "_blank", "noopener");
