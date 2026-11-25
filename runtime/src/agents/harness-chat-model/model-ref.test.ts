@@ -100,6 +100,27 @@ describe("a harness's model name, as a catalogue ref", () => {
 // Live check of lane W on host.example.com, 23 Nov 2026: Claude Code on a GPT profile reported its own alias, which read as
 // Claude Opus on the catalogue's Anthropic rows, so a reply served on GPT-6.2 Sol was footed as Claude Opus 5.5. On
 // another family's surface every alias of its own runs the session's model.
+// A-1125-17 (mai, 25 Nov 2026): a fresh Claude Code session reports `default`, its name for whatever its main slot
+// names, and a session record written before that was read so may still hold it.
+describe("a harness's name for its own main slot", () => {
+  it("reads as the session's main model, never as a catalogue row of that name", () => {
+    const model = named();
+    const served = { ...servedOf(small(), model), main: model.id };
+    expect(harnessModelRefOf({ definition: claude, name: "default", served, providers: [model.provider] })).toEqual({
+      provider: model.provider,
+      model: model.id,
+    });
+  });
+
+  it("names no model when the session was handed none", () => {
+    const model = named();
+    expect(harnessModelRefOf({ definition: claude, name: "default", providers: [model.provider] })).toBeUndefined();
+    expect(
+      harnessModelRefOf({ definition: claude, name: "default", served: servedOf(model), providers: [model.provider] }),
+    ).toBeUndefined();
+  });
+});
+
 describe("a harness's model name on another family's surface", () => {
   const foreign = {
     main: "gpt-6.2-sol",
