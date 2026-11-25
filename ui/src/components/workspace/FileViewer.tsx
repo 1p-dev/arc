@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import { QuietScroller } from "@/components/QuietScroller";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FileX, ChevronRight, Download, ExternalLink, FileText } from "lucide-react";
@@ -478,13 +479,13 @@ function XlsxViewer({
           ))}
         </div>
       )}
-      <div className="flex-1 overflow-auto p-3">
+      <QuietScroller axis="both" frameClassName="flex-1" className="overflow-auto p-3">
         <div
           className="xlsx-table text-xs"
           // biome-ignore lint/security/noDangerouslySetInnerHtml: SheetJS output, not user-controlled
           dangerouslySetInnerHTML={{ __html: html }}
         />
-      </div>
+      </QuietScroller>
     </div>
   );
 }
@@ -732,7 +733,7 @@ export default function FileViewer({
   if (mime === "text/markdown") {
     if (editable) {
       return (
-        <div className={cn("h-full overflow-auto p-3", className)}>
+        <QuietScroller frameClassName={cn("h-full", className)} className="overflow-auto p-3">
           <Suspense fallback={<ViewerSpinner label="Loading editor..." />}>
             <MarkdownEditor
               value={content}
@@ -742,7 +743,7 @@ export default function FileViewer({
               placeholder="Start writing..."
             />
           </Suspense>
-        </div>
+        </QuietScroller>
       );
     }
 
@@ -751,7 +752,7 @@ export default function FileViewer({
     // for an editor and back (components/right-panel/reading-place.ts).
     const bodyStart = content.length - body.length;
     return (
-      <div className={cn("h-full overflow-auto p-4", className)} {...anchorScroller}>
+      <QuietScroller axis="both" frameClassName={cn("h-full", className)} className="overflow-auto p-4" {...anchorScroller}>
         <div className={cn("prose prose-base dark:prose-invert", wideMode ? "max-w-[720px] mx-auto" : "max-w-none")}>
           {frontmatter != null && <FrontmatterBlock raw={frontmatter} range={{ start: 0, end: lfOffsets(content)(bodyStart) }} />}
           <ReactMarkdown
@@ -763,7 +764,7 @@ export default function FileViewer({
             {body}
           </ReactMarkdown>
         </div>
-      </div>
+      </QuietScroller>
     );
   }
 
@@ -906,7 +907,7 @@ export default function FileViewer({
     }
 
     return (
-      <div className={cn("overflow-auto", className)}>
+      <QuietScroller axis="both" frameClassName={className} className="overflow-auto">
         <table className="w-full border-collapse text-xs">
           <tbody>
             {rows.map((row, rowIndex) => (
@@ -920,7 +921,7 @@ export default function FileViewer({
             ))}
           </tbody>
         </table>
-      </div>
+      </QuietScroller>
     );
   }
 
@@ -936,11 +937,11 @@ export default function FileViewer({
     }
 
     return (
-      <div className={cn("h-full overflow-auto", wideMode && "flex justify-center")} {...anchorScroller}>
+      <QuietScroller frameClassName="h-full" className={cn("overflow-auto", wideMode && "flex justify-center")} {...anchorScroller}>
         <pre data-source-text="" className={cn("whitespace-pre-wrap p-3 font-mono text-xs", className, wideMode && "max-w-[720px] w-full")}>
           {content}
         </pre>
-      </div>
+      </QuietScroller>
     );
   }
 

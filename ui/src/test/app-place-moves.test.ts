@@ -12,7 +12,7 @@ describe("moving an app between its places", () => {
   it("opens its own window at the view it shows, on its chat, as a popup the window can hand opens back from", () => {
     const open = vi.fn(() => ({}) as Window);
     expect(openAppWindow("arc-live", "tab=decisions", "agent:main:main", { open } as unknown as Window)).toBe(true);
-    expect(open).toHaveBeenCalledWith("/apps/window/arc/arc-live?tab=decisions&Chat=agent%3Amain%3Amain", "_blank", "popup,width=1200,height=800");
+    expect(open).toHaveBeenCalledWith("/apps/window/arc/arc-live/?tab=decisions&Chat=agent%3Amain%3Amain", "_blank", "popup,width=1200,height=800");
     expect(openAppWindow("arc-live", "", null, { open: () => null } as unknown as Window)).toBe(false);
     expect(openAppWindow("../admin", "", null, { open } as unknown as Window)).toBe(false);
   });

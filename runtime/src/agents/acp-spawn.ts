@@ -32,7 +32,7 @@ import { callGateway } from "../gateway/call.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
 import { checkGovernor } from "../infra/resource-governor.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { inheritSessionProjectId } from "../projects/store.js";
+import { inheritSessionProjectId, setSessionProjectId } from "../projects/store.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { runtimeNoticeInputProvenance, stampInputProvenanceOrigin } from "../sessions/input-provenance.js";
 import { originToRecord } from "../sessions/message-origin.js";
@@ -82,6 +82,11 @@ export type SpawnAcpParams = {
   model?: string;
   /** The effort it runs at, already checked by the caller; absent, its harness's own. */
   effort?: string;
+  /**
+   * The project to file the child chat under, already checked by the caller (`team-chat/start-project.ts`); absent,
+   * it lives in the starter's, as it always did.
+   */
+  projectId?: string;
 };
 
 export type SpawnAcpContext = {
@@ -451,7 +456,11 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     // The child lives in the spawner's Project so project-scoped surfaces
     // (sidebar, Workspaces, Memory) show it next to its parent instead of
     // falling back to Default Project (mirrors subagent-spawn).
-    inheritSessionProjectId(requesterInternalKey, sessionKey);
+    if (params.projectId) {
+      setSessionProjectId(sessionKey, params.projectId);
+    } else {
+      inheritSessionProjectId(requesterInternalKey, sessionKey);
+    }
     await ctx.afterCreate?.(sessionKey);
     // Forward children index on the spawner's own record (see subagent-spawn).
     // Non-fatal: the registry + child-side spawnedBy still record the link.

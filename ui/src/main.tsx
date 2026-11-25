@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import { applyChatTextSizeMirror } from "./lib/chat-text-size";
 import { markInstalledApp, markStatusBar } from "./lib/installed-app";
+import { listenForInstallOffer } from "./lib/install-prompt";
 import { markPhoneFrameHeight } from "./mobile/frame-height";
 import { migrateLegacyBrowserStorage } from "./lib/legacy-browser-storage";
 import { AppCrashScreen } from "./components/AppCrashScreen";
@@ -12,6 +13,8 @@ import "./index.css";
 // Before the first render: the installed app's class (index.css, #873), and what
 // the iPhone's status bar asks of the page (lib/installed-app.ts).
 markInstalledApp();
+// Before anything renders: the browser offers an install once, early (A-1124-17).
+listenForInstallOffer();
 markStatusBar();
 // And the phone's frame sized from the screen in an iPhone's Home Screen app, under whichever status-bar style the
 // icon was added with (mobile/frame-height.ts).

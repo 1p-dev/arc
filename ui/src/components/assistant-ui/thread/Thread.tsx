@@ -1721,20 +1721,21 @@ const Thread = ({
             // operator row lost or gained its avatar row 160-260ms after a
             // tabs toggle, and a cold load could reveal mid-sweep.
             "flex min-h-0 flex-col [overflow-anchor:none]",
-            // Desktop normally reserves a gutter on both sides so its centred
-            // column stays symmetric. Mobile and explicitly chrome-free surfaces
-            // remain scrollable without showing or reserving a scrollbar.
-            // The side panel scrolls like the phone: no native scrollbar and
-            // no gutter, with the overlay scrollbar below drawn over the
-            // content instead. The desktop's symmetric gutter (a scrollbar's
-            // width reserved on BOTH sides, on top of the padding) cost the
-            // 460 px column 31 px a side once it stopped counting as a phone
-            // (operator, 2026-09-13: "the spacing on the chat stream is a bit
-            // wide" ... "make the scrollbar intelligent - fade in/out etc, not
-            // taking up space"). The padding is the list rows' 12 px.
-            isMobile || hideScrollbar || sidekickPanel ? "scrollbar-none overflow-y-auto" : "scrollbar-thin",
+            // No native scrollbar and no gutter anywhere: the overlay scrollbar
+            // below is drawn over the content and takes no room. The desktop
+            // had a persistent 12 px native bar, "comfortably wide, grabbable"
+            // (2 Jun 2026, 9388bd4c34), and a gutter its width on BOTH sides
+            // to keep the column centred; but quiet scroll bars that take no
+            // room are now the rule for any UI (operator, 25 Nov 2026, 15:26;
+            // dev-skills/router-design), as the side panel already had
+            // (operator, 2026-09-13: "make the scrollbar intelligent - fade
+            // in/out etc, not taking up space"). The overlay's "wide" size
+            // keeps the bar easy to grab. Where the padding was thinner than
+            // that grab strip, it is 12 px, the list rows' padding, so the
+            // strip never sits over text.
+            "scrollbar-none overflow-y-auto",
             centered
-              ? cn("p-0", !isMobile && !hideScrollbar && !sidekickPanel && "[scrollbar-gutter:stable_both-edges]")
+              ? "p-0"
               : isMobile
                 // The bottom keeps the pill row's room (THREAD_PILL_ROOM_CLASS):
                 // at rest at its end the last footer sits above the "Start of
@@ -1745,10 +1746,10 @@ const Thread = ({
                 : squeezed
                 // The narrow column keeps the pill row's room too: its last footer sat under the centred
                 // "Start of reply" pill (the 2026-10-13 shell live check, S6).
-                ? cn("overflow-x-hidden px-1 pt-4", THREAD_PILL_ROOM_CLASS, !hideScrollbar && "[scrollbar-gutter:stable_both-edges]")
+                ? cn("overflow-x-hidden px-3 pt-4", THREAD_PILL_ROOM_CLASS)
                 : compact
-                  ? "px-1 py-4"
-                  : cn("p-4", !hideScrollbar && "[scrollbar-gutter:stable_both-edges]"),
+                  ? "px-3 py-4"
+                  : "p-4",
             // The clear band under the floating corners (see floatingCorners).
             floatingCorners && "pt-16",
             // While an opened chat settles, nothing in the transcript shows:
@@ -1819,10 +1820,11 @@ const Thread = ({
         {/* Room under the last message that a tab switch asked for; empty otherwise (reply-start-hold.ts). */}
         <div ref={spacerElRef} data-thread-spacer aria-hidden className="shrink-0" />
         </ThreadPrimitive.Viewport>
-        {/* The phone's overlay scrollbar, always on show there; the side
-            panel's fades in while scrolling and out after, a desktop's
-            width so it can be grabbed (the sidebar's own does the same). */}
-        {(isMobile || sidekickPanel) && (
+        {/* The overlay scrollbar: always on show on the phone; elsewhere it
+            fades in while scrolling and out after, a desktop's width so it
+            can be grabbed (the sidebar's own does the same). A surface that
+            asks for no scrollbar gets none, as before. */}
+        {(isMobile || !hideScrollbar) && (
           <OverlayScrollbar
             scrollRef={viewportRef}
             size="wide"

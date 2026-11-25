@@ -3,14 +3,19 @@
 /**
  * The operator's UI principles of 25 Nov 2026 (dev-skills/router-design): nothing shifts, and quiet scroll bars. The
  * shared pieces that broke them, pinned: a selected tab keeps one weight, an expander measures its children's margins,
- * and a card tab's body takes no room for its scroll bar. jsdom has no layout, so these pin the classes that do it; the
- * shift itself is seen in a real browser.
+ * and a card tab's body and a file tab's viewer take no room for their scroll bars. jsdom has no layout, so these pin
+ * the classes that do it; the shift itself is seen in a real browser (`dev-cards/gallery-no-shift.shoot.mjs`).
  */
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { ActivityDetail } from "@/components/assistant-ui/thread/ActivityDetail";
 import { AnimatedCollapse } from "@/components/assistant-ui/thread/disclosure";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Wrench } from "lucide-react";
+import CodeViewer from "@/components/workspace/CodeViewer";
+import FileViewer from "@/components/workspace/FileViewer";
 
 const WEIGHT = /\bfont-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black)\b/;
 
@@ -43,5 +48,72 @@ describe("nothing shifts", () => {
     );
     const content = container.firstElementChild?.firstElementChild as HTMLElement;
     expect(content.className).toMatch(/\bflow-root\b/);
+  });
+
+  it("opens a collapsible's body as a whole: its height animates, and the caller's classes sit inside it", () => {
+    render(
+      <Collapsible>
+        <CollapsibleTrigger>Details</CollapsibleTrigger>
+        <CollapsibleContent className="space-y-2 pt-2" data-testid="body">
+          <p>Body</p>
+        </CollapsibleContent>
+      </Collapsible>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    const body = screen.getByTestId("body");
+    // The animated box clips, and has no padding of its own to show at zero height.
+    expect(body.className).toMatch(/\boverflow-hidden\b/);
+    expect(body.className).toMatch(/data-\[state=open\]:animate-collapsible-down/);
+    expect(body.className).toMatch(/data-\[state=closed\]:animate-collapsible-up/);
+    expect(body.className).toMatch(/motion-reduce:animate-none/);
+    expect(body.className).not.toMatch(/\bpt-2\b/);
+    const inner = body.firstElementChild as HTMLElement;
+    expect(inner.className).toMatch(/\bflow-root\b/);
+    expect(inner.className).toMatch(/\bpt-2\b/);
+    expect(inner).toHaveTextContent("Body");
+  });
+
+  it("leaves a collapsible's body that manages its own showing as it is", () => {
+    render(
+      <Collapsible open>
+        <CollapsibleContent forceMount asChild className="own">
+          <section data-testid="own">Body</section>
+        </CollapsibleContent>
+      </Collapsible>,
+    );
+    const own = screen.getByTestId("own");
+    expect(own.className).toBe("own");
+    expect(own.className).not.toMatch(/animate-collapsible/);
+  });
+
+  it("opens a row of the progress log through the animated collapsible, not a <details>", () => {
+    const { container } = render(
+      <ActivityDetail icon={Wrench} label="A tool">
+        <p>Its detail</p>
+      </ActivityDetail>,
+    );
+    expect(container.querySelector("details")).toBeNull();
+    const toggle = screen.getByRole("button", { name: "A tool" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Its detail").closest("[data-state]")?.className).toMatch(/animate-collapsible-down/);
+  });
+
+  it("hides the native bar of a file tab's viewer, for markdown, plain text, CSV and code", () => {
+    for (const [content, mimeType] of [
+      ["# Title\n\nBody", "text/markdown"],
+      ["plain text", "text/plain"],
+      ["a,b\n1,2", "text/csv"],
+    ] as const) {
+      const { container, unmount } = render(<FileViewer content={content} mimeType={mimeType} className="h-full" />);
+      const scroller = container.querySelector(".overflow-auto") as HTMLElement;
+      expect(scroller, mimeType).not.toBeNull();
+      expect(scroller.className, mimeType).toMatch(/\bscrollbar-none\b/);
+      expect((scroller.parentElement as HTMLElement).className, mimeType).toMatch(/\brelative\b/);
+      unmount();
+    }
+    const { container } = render(<CodeViewer content={"const a = 1;"} mimeType="text/javascript" fileName="a.js" />);
+    expect((container.querySelector("[data-anchor-scroller]") as HTMLElement).className).toMatch(/\bscrollbar-none\b/);
   });
 });

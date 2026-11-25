@@ -50,6 +50,7 @@ import LineHighlightView from "@/components/workspace/LineHighlightView";
 import { MissingFileOr } from "@/components/MissingFileNotice";
 import { ViewerLoading } from "@/components/workspace/viewers/ViewerLoading";
 import { cn } from "@/lib/utils";
+import { QuietScroller } from "@/components/QuietScroller";
 import { anchorScroller } from "@/lib/reading-anchor/dom";
 import type { ReadingAnchor } from "@/lib/reading-anchor/geometry";
 import { lfText } from "@/lib/reading-anchor/source-text";
@@ -994,9 +995,9 @@ export default function FilePreviewPane({
             </div>
           </MissingFileOr>
         ) : line && lineKey !== lineCleared && isTextMime(mimeType) && !editing ? (
-          <div className="h-full overflow-y-auto" {...anchorScroller}>
+          <QuietScroller frameClassName="h-full" className="overflow-y-auto" {...anchorScroller}>
             <LineHighlightView content={content} start={line.start} end={line.end} onDismiss={() => setLineCleared(lineKey)} />
-          </div>
+          </QuietScroller>
         ) : (
           <FileViewer
             // An HTML page viewed while its source is being edited runs the draft (the switch above).

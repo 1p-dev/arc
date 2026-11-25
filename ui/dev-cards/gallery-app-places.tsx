@@ -27,6 +27,7 @@ import type { PanelsApi } from "../src/components/panels/usePanels";
 import type { PanelTab, PanelTabView } from "../src/components/panels/types";
 import AppPage from "../src/pages/AppPage";
 import { setCornerPageSlot } from "../src/components/shell/corner-page-slot";
+import { listenForInstallOffer } from "../src/lib/install-prompt";
 import { Bell } from "lucide-react";
 import AppWindowPage from "../src/pages/AppWindowPage";
 import { SiteAssistContext } from "../src/site-assist/SiteAssistContext";
@@ -325,5 +326,7 @@ function Gallery() {
 }
 
 // No StrictMode: as `main.tsx` renders the app, so each place opens its app once, as it does for the person.
+// As main.tsx does before anything renders: the browser offers an install once, early (A-1124-17).
+listenForInstallOffer();
 createRoot(document.getElementById("root") as HTMLElement).render(<Gallery />);
 requestAnimationFrame(() => requestAnimationFrame(() => document.body.setAttribute("data-gallery-ready", "true")));

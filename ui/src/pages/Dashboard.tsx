@@ -53,7 +53,9 @@ export default function DashboardPage() {
   useAssistDefinition(DASHBOARD_ASSIST_DEF, "page");
   return (
     <div className="page-backdrop h-full overflow-auto bg-background" style={backdropStyle}>
-      <div className="pt-10 pb-10">
+      {/* From md up the full corner floats over the top right (10px down, 32px tall), so the cards start one page
+          gutter (56px) down, in a band of their own under it; on a phone the top row is its own row, so 40px. */}
+      <div className="pt-10 pb-10 md:pt-14">
         <DashboardHome />
       </div>
     </div>

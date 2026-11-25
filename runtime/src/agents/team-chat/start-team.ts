@@ -227,6 +227,12 @@ export async function resolveStartTeam(params: {
   context: AgentChatToolContext;
   deps: TeamChatRuntimeDeps;
   options: AgentChatRuntimeOptions;
+  /**
+   * The new chat is filed in a project other than the starter's (`start-project.ts`), with its agent named: the
+   * starter's team is a team of the starter's project, so the session joins none. The project's own teams are the
+   * new chat's own to join later.
+   */
+  filedElsewhere?: boolean;
 }): Promise<{ ok: true; value: StartTeam } | Refused> {
   const { args, context, deps, options } = params;
   const shape = readTeamArgs(args);
@@ -234,6 +240,9 @@ export async function resolveStartTeam(params: {
     return shape;
   }
   const named = typeof args.agentId === "string" ? args.agentId.trim() : "";
+  if (params.filedElsewhere && named) {
+    return { ok: true, value: { agentId: named } };
+  }
   if (named && shape.among) {
     return refuse(
       `among says whom placement considers when no agent is named, so it does not go with agentId. Leave among out to start ${named}, or agentId out to place the work.`,

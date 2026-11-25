@@ -74,6 +74,7 @@ const sessionStoreGetSpy = vi.spyOn(sessionConfig.SessionStore, "get");
 const isLabelTakenSpy = vi.spyOn(sessionConfig.SessionStore, "isLabelTaken");
 const ensureAcpSpawnCwdSpy = vi.spyOn(acpSpawnCwd, "ensureAcpSpawnCwd");
 const inheritSessionProjectIdSpy = vi.spyOn(projectsStore, "inheritSessionProjectId");
+const setSessionProjectIdSpy = vi.spyOn(projectsStore, "setSessionProjectId");
 const ensureSessionTranscriptHeaderSpy = vi.spyOn(sessionTranscript, "ensureSessionTranscriptHeader");
 // Passes through unless a case says otherwise: the doubled runtime has no
 // status, so the real check finds no advertised list and adds nothing.
@@ -219,6 +220,7 @@ describe("spawnAcpDirect", () => {
     ensureAcpSpawnCwdSpy.mockReset().mockImplementation(async (cwd: string) => ({ ok: true, cwd }));
     ensureSessionTranscriptHeaderSpy.mockReset().mockResolvedValue(undefined);
     inheritSessionProjectIdSpy.mockReset().mockReturnValue("00000000-0000-0000-0000-000000000000");
+    setSessionProjectIdSpy.mockReset().mockReturnValue(undefined);
     hoisted.loadSessionStoreMock
       .mockReset()
       .mockImplementation((_storePath: string, sessionKey: string) =>
@@ -287,6 +289,24 @@ describe("spawnAcpDirect", () => {
     expect(agentCall?.params?.to).toBeUndefined();
     expect(agentCall?.params?.accountId).toBeUndefined();
     expect(agentCall?.params?.threadId).toBeUndefined();
+  });
+
+  // A-1125-54: a start that names a project (`teammate` start's `project`, checked by the starter's rules before the
+  // spawn) files the harness chat there, not under the starter's.
+  it("files the child under the project the start names, and never the starter's", async () => {
+    const result = await spawnAcpDirect(createSpawnRequest({ projectId: "proj-testing" }), createRequesterContext());
+
+    expect(result).toMatchObject({ status: "accepted" });
+    expect(setSessionProjectIdSpy).toHaveBeenCalledTimes(1);
+    expect(setSessionProjectIdSpy).toHaveBeenCalledWith(result.childSessionKey, "proj-testing");
+    expect(inheritSessionProjectIdSpy).not.toHaveBeenCalled();
+  });
+
+  it("still names the starter as the child's lead when it files the child elsewhere", async () => {
+    const result = await spawnAcpDirect(createSpawnRequest({ projectId: "proj-testing" }), createRequesterContext());
+
+    const patchCalls = gatewayRequests().filter((request) => request.method === "sessions.patch");
+    expect(patchCalls[0]?.params).toMatchObject({ key: result.childSessionKey, spawnedBy: STARTER });
   });
 
   it("watches the run for its starter from before the dispatch, and again on the runId the runtime answers with", async () => {

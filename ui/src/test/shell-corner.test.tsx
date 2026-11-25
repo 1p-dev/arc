@@ -277,9 +277,13 @@ function renderedOrder(): string[] {
   return Array.from(root()!.querySelectorAll<HTMLElement>("[data-testid^='item-']")).map((el) => el.dataset.testid!);
 }
 
-/** The corner's direct children, in order: a stub by its test id, the chevron. */
+/**
+ * The corner's direct children, in order: a stub by its test id, the chevron. The page's slot before the bell
+ * (`corner-page-slot.ts`) is listed only when a page has drawn into it: empty, it is `display: contents` with nothing
+ * in it, and draws nothing.
+ */
 function cornerRow(): string[] {
-  return Array.from(root()!.children).map((el) => {
+  return Array.from(root()!.children).filter((el) => !(el.hasAttribute("data-shell-corner-page-slot") && el.childElementCount === 0)).map((el) => {
     const node = el as HTMLElement;
     if (node.dataset.testid) return node.dataset.testid;
     if (node.hasAttribute("data-shell-corner-chevron")) return "chevron";
@@ -688,7 +692,11 @@ describe("ShellCorner", () => {
     expect(screen.getByTestId("item-bell").dataset.variant).toBeUndefined();
     expect(screen.queryByTestId("item-notes")).toBeNull();
     expect(screen.queryByText("scheduled")).toBeNull();
-    expect(pill()!.nextElementSibling).toBe(screen.getByTestId("item-bell"));
+    // Then the page's empty slot (corner-page-slot.ts, #341), then the bell.
+    const slot = pill()!.nextElementSibling as HTMLElement;
+    expect(slot.hasAttribute("data-shell-corner-page-slot")).toBe(true);
+    expect(slot.childElementCount).toBe(0);
+    expect(slot.nextElementSibling).toBe(screen.getByTestId("item-bell"));
 
     const corner = root()!;
     expect(corner.dataset.shellCornerMode).toBe("full");
@@ -984,8 +992,10 @@ describe("ShellCorner", () => {
 
   describe("the route rule (B33)", () => {
     it("names the new-chat page and chat sessions, and nothing else", () => {
-      for (const path of ["/", "/chat", "/chat/abc", "/chat/abc/def"]) expect(isFullCornerRoute(path), path).toBe(true);
-      for (const path of ["/chatty", "/jobs", "/search", "/cron", "/manage/agents", "/admin"]) expect(isFullCornerRoute(path), path).toBe(false);
+      for (const path of ["/", "/chat", "/chat/abc", "/chat/abc/def", "/dashboard"]) expect(isFullCornerRoute(path), path).toBe(true);
+      for (const path of ["/chatty", "/jobs", "/search", "/cron", "/manage/agents", "/admin", "/dashboards", "/dashboard/x"]) {
+        expect(isFullCornerRoute(path), path).toBe(false);
+      }
     });
 
     it("shows the full set and the chevron in a chat session", async () => {
@@ -1045,6 +1055,10 @@ describe("ShellCorner", () => {
         renderCorner(gateway, { path });
         await settle(gateway);
         expect(cornerRow(), path).toEqual(["item-bell"]);
+        // The page's slot stands empty just before the bell (an app's page draws its menu there, #341).
+        const slot = root()!.querySelector("[data-shell-corner-page-slot]");
+        expect(slot?.childElementCount, path).toBe(0);
+        expect(slot?.nextElementSibling?.getAttribute("data-testid"), path).toBe("item-bell");
         expect(root()!.dataset.shellCornerMode, path).toBe("bell");
         expect(pill(), path).toBeNull();
         expect(document.querySelector("[data-shell-corner-chevron]"), path).toBeNull();
@@ -1313,7 +1327,7 @@ describe("the corner's search (B75)", () => {
 
   it("stays in the bell-only corner away from chat", async () => {
     const gateway = new MockGatewayClient();
-    renderCorner(gateway, { path: "/dashboard", onSearch: vi.fn() });
+    renderCorner(gateway, { path: "/jobs", onSearch: vi.fn() });
     await settle(gateway);
     expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
   });

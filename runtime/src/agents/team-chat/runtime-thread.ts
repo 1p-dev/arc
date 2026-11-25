@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import type { callGateway } from "../../gateway/call.js";
 import { stampReportToLead } from "../../gateway/session-report-stamp.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
@@ -8,7 +9,7 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
-import { inheritSessionProjectId } from "../../projects/store.js";
+import { inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { findArcTeamLeadInTree, writeArcTeam } from "../../sessions/arc-team-store.js";
 import {
@@ -24,6 +25,7 @@ import {
   type TurnOrigin,
 } from "../../sessions/message-origin.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
+import { leadKeyOf, starterKeyOf } from "../../sessions/session-lineage.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
 import { type ScheduledJobsCarrier, scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
@@ -52,11 +54,13 @@ import {
 } from "./position-takeover.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import { readSenderPlace } from "./sender-place.js";
+import type { StartProjectDeps } from "./start-project.js";
 import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
 import {
   enqueueTeamChatPost,
   getTeamChatPost,
   getTeamChatThread,
+  hasTeamChatThreadFrom,
   openTeamChatThread,
   recordTeamChatRun,
   type TeamChatThread,
@@ -69,6 +73,12 @@ export type TeamChatRuntimeDeps = {
   callGateway: typeof callGateway;
   deliverSessionInput: PluginRuntime["sessionInput"]["deliver"];
   inheritSessionProjectId: typeof inheritSessionProjectId;
+  /** Files a new chat under the project a start named (`start-project.ts`), which it did not inherit. */
+  setSessionProjectId: typeof setSessionProjectId;
+  /** What the start's `project` is read against; the project store's when left out. */
+  startProject?: StartProjectDeps;
+  /** The project the catalogue holds for a session, or undefined when it holds none (`sessionIndexGet`). */
+  projectOf: (sessionKey: string) => string | undefined;
   resolveAgentProjectScope: typeof resolveAgentProjectScope;
   /** Pins and kept skills `start` hands the session it creates (`session-hand-over-apply.ts`). */
   applySessionHandOver: ApplySessionHandOver;
@@ -115,9 +125,66 @@ type OrientedThread = {
   firstContact: boolean;
 };
 
+/**
+ * Whether sending to `targetSessionKey` is an answer to it: the session wrote to this one (it opened a team chat thread
+ * to it) and could still write to it, or it is this session's lead. The project rule is for first contact: an answer
+ * reaches only a session that already reached this one, whatever project it sits in, so a chat in a project that
+ * links neither of its senders' agents can still answer them (A-1125-63). A thread is no standing licence: the first
+ * contact's own rule is asked again at each answer, so a session whose project has since stopped linking this one's
+ * agent is no longer answered, as it could no longer write. The lead covers what opens no thread: a harness start and
+ * the `manager_respond` relay. A lead the session's starter chose answers whatever project it sits in; a manager a
+ * move gave it is answered only inside one project the catalogue knows for both, as a move itself requires
+ * (`decideArcMove`), since a move is not the session's own placement.
+ */
+function answersSender(params: {
+  targetSessionKey?: string;
+  context: AgentChatToolContext;
+  deps: TeamChatRuntimeDeps;
+}): boolean {
+  const target = params.targetSessionKey?.trim();
+  const mine = params.context.requesterSessionKey;
+  if (!target) {
+    return false;
+  }
+  const entry = params.context.loadSessionEntry(mine).entry;
+  if (hasTeamChatThreadFrom(target, mine) && couldStillWriteToMe({ target, mine, entry, ...params })) {
+    return true;
+  }
+  if (leadKeyOf(entry) !== target) {
+    return false;
+  }
+  if (starterKeyOf(entry) === target) {
+    return true;
+  }
+  const mineProject = params.deps.projectOf(mine);
+  return mineProject !== undefined && mineProject === params.deps.projectOf(target);
+}
+
+/** The first contact's own rule, from the other side: would `target`'s project still link this session's agent. */
+function couldStillWriteToMe(params: {
+  target: string;
+  mine: string;
+  entry: SessionEntry | undefined;
+  context: AgentChatToolContext;
+  deps: TeamChatRuntimeDeps;
+}): boolean {
+  // A coding harness chat is reachable as such (`isAuthorizedAcpSession`), as `rejectUnavailableProjectAgent` has it.
+  if (isAcpSessionKey(params.mine) && isAuthorizedAcpSession(params.mine, params.entry)) {
+    return true;
+  }
+  const scope = params.deps.resolveAgentProjectScope({
+    cfg: params.context.cfg,
+    requesterSessionKey: params.target,
+    requesterAgentId: resolveAgentIdFromSessionKey(params.target),
+  });
+  return scope.agentIds.has(params.context.requesterAgentId);
+}
+
 function rejectUnavailableProjectAgent(params: {
   targetAgentId: string;
   targetSessionKey?: string;
+  /** A first message (a start) is never an answer, whatever the target wrote before. */
+  firstContact?: boolean;
   context: AgentChatToolContext;
   deps: TeamChatRuntimeDeps;
 }): ReturnType<typeof jsonResult> | undefined {
@@ -126,6 +193,9 @@ function rejectUnavailableProjectAgent(params: {
     if (isAuthorizedAcpSession(loaded.canonicalKey, loaded.entry)) {
       return undefined;
     }
+  }
+  if (!params.firstContact && answersSender(params)) {
+    return undefined;
   }
   const scope = params.deps.resolveAgentProjectScope({
     cfg: params.context.cfg,
@@ -212,6 +282,12 @@ export async function resolveTeamChatThread(params: {
   context: AgentChatToolContext;
   deps: TeamChatRuntimeDeps;
   forceNew?: boolean;
+  /**
+   * A start that files its new chat in another project than the starter's: that project's roster (the starter's agent
+   * and the new session's agent both in it) was checked by `readStartProject`, so the starter's own project's roster,
+   * which the chat will not live in, is not asked again.
+   */
+  projectChecked?: boolean;
 }): Promise<
   { ok: true; oriented: OrientedThread; created: boolean } | { ok: false; result: ReturnType<typeof jsonResult> }
 > {
@@ -240,12 +316,15 @@ export async function resolveTeamChatThread(params: {
         result: jsonResult({ status: target.status, error: target.error }),
       };
     }
-    const projectError = rejectUnavailableProjectAgent({
-      targetAgentId: target.target.targetAgentId,
-      targetSessionKey: target.target.targetSessionKey,
-      context: params.context,
-      deps: params.deps,
-    });
+    const projectError = params.projectChecked
+      ? undefined
+      : rejectUnavailableProjectAgent({
+          targetAgentId: target.target.targetAgentId,
+          targetSessionKey: target.target.targetSessionKey,
+          firstContact: true,
+          context: params.context,
+          deps: params.deps,
+        });
     if (projectError) {
       return { ok: false, result: projectError };
     }
@@ -421,6 +500,8 @@ async function createTeamChatSession(params: {
   identity?: TeamChatSessionIdentity;
   /** The files, texts, skills and tools `start` named, already validated; pinned to the new session below. */
   handOver?: SessionHandOver;
+  /** The project the start named, already checked (`start-project.ts`); left out, the new chat takes the starter's. */
+  projectId?: string;
   cfg: AgentChatToolContext["cfg"];
   /** How far the starter reaches below it: whether it may take a label from an ended session there. */
   reach: SubagentReach;
@@ -465,6 +546,15 @@ async function createTeamChatSession(params: {
   // A take-over passes a position; a release only frees a label an ended
   // session outside the tree held (`label-outside-tree.ts`).
   const takesOver = takeover.kind === "planned" && takeover.mode === "take-over";
+  // A position passes its todos, wakes, pins and held inputs to the new session: from a session in the starter's
+  // project to one filed in another it would move them across the project line, which no start decided. Refused
+  // before anything exists, with the holder left where it is (A-1125-54).
+  if (takesOver && params.projectId) {
+    throw new LabelHeldError(
+      `The label ${label} is a position another session holds, and a start filed in another project cannot take a position over from this project. Start it in this project, or give it another label. Nothing was started.`,
+      takeover.holderKey,
+    );
+  }
   // A replacement goes where its position is, under the holder's own manager;
   // any other new session goes under its starter.
   const parentKey = takeover.kind === "planned" ? takeover.parentKey : params.oriented.senderSessionKey;
@@ -597,7 +687,11 @@ async function createTeamChatSession(params: {
     if (refused) {
       throw new Error(refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim());
     }
-    params.deps.inheritSessionProjectId(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
+    if (params.projectId) {
+      params.deps.setSessionProjectId(params.oriented.recipientSessionKey, params.projectId);
+    } else {
+      params.deps.inheritSessionProjectId(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
+    }
     // Its files, texts, skills and tools, once its row and project exist, so
     // every file is checked against the workspace it will be read from and
     // every tool against its agent's policy. A refusal rolls the session back
@@ -787,6 +881,8 @@ async function mayReachSession(params: {
 
 export async function startTeamChatExchange(params: {
   oriented: OrientedThread;
+  /** The project a start named for its new chat (`start-project.ts`), already checked. */
+  projectId?: string;
   message: string;
   context: AgentChatToolContext;
   options: AgentChatRuntimeOptions;
@@ -875,6 +971,7 @@ export async function startTeamChatExchange(params: {
             ...(params.compaction ? { compaction: params.compaction } : {}),
             identity: params.identity,
             handOver: params.handOver,
+            ...(params.projectId ? { projectId: params.projectId } : {}),
             cfg: params.context.cfg,
             origin: originToRecord(params.senderOrigin),
             scheduledJobs: params.senderOrigin,
