@@ -87,5 +87,13 @@ export const COPILOT_HARNESS = {
     quirks: ["refuses-session-stdio-servers"],
   },
   skills: { user: "~/.copilot/skills", project: ".github/skills" },
+  reporting: {
+    maker: "GitHub",
+    // "Disable telemetry sent by the CLI. Does not affect server-side telemetry." (copilot-cli command reference, read
+    // 25 Nov 2026). Not `COPILOT_OFFLINE`, which would also limit what the CLI may reach (the Arc lead, 25 Nov).
+    off: { args: ["--disable-client-telemetry"] },
+    alsoStops: "Stops nothing else; what GitHub records on its own servers is not affected.",
+    sources: ["https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference"],
+  },
   unverified: ["skills", "effort"],
 } as const satisfies HarnessDefinition;
