@@ -403,6 +403,11 @@ describe("the day's filed decisions, by the time their Decided by line gives", (
     ["D-1a357ebe0c41", "Frank, relayed by the Arc lead"],
   ];
 
+  /** A title from the file's slug, since a title that is an id is shown as no title; the two hex-named ones are their own. */
+  const titleOf = (id: string) =>
+    ({ "D-167ee89880cc": "The blur rule is retired", "D-1a357ebe0c41": "UI principles for any UI we make" })[id] ??
+    id.replace(/^D-1125-/, "").replaceAll("-", " ");
+
   it("come newest first by that time, those with none after them, and the journal's of the day after all of them", () => {
     // Titled so that title order is the reverse of time order: only the time can put the late one first.
     const journal = [
@@ -414,7 +419,7 @@ describe("the day's filed decisions, by the time their Decided by line gives", (
         TREE,
         journal,
         filed(
-          REAL.map(([id, owner]) => item(id, id, "decided", { owner, date: "2026-11-25", file: `${BRAND}/decisions/${id}.md` })),
+          REAL.map(([id, owner]) => item(id, titleOf(id), "decided", { owner, date: "2026-11-25", file: `${BRAND}/decisions/${id}.md` })),
           "decision",
         ),
         true,
@@ -422,27 +427,27 @@ describe("the day's filed decisions, by the time their Decided by line gives", (
       .slice()
       .sort(records.newestFirst);
     expect(rows.map((row) => row.title)).toEqual([
-      "D-1125-merge-during-github-outage", // 17:16
-      "D-1125-tests-in-testing-project", // 15:54
-      "D-1125-beta-round", // 15:42
-      "D-1125-ask-before-franks-brave", // 15:41, then by title
-      "D-1125-open-source-shape", // 15:41
-      "D-1125-gemini-test-on-wsl", // 15:40
-      "D-1125-arc-skills-plan-approved", // 15:39
-      "D-1125-status-page-retired", // 15:37
-      "D-1125-now-keeps-what-waits", // 15:35
-      "D-1125-decisions-live-in-files", // 15:16
-      "D-1125-skill-changes-plan-first", // 15:16
-      "D-1125-restart-safeguard-release", // 15:14
-      "D-1125-live-arc-chats-rows", // 15:05
-      "D-1125-one-app-menu", // 14:57
-      "D-1125-telemetry-off", // 14:27
-      "D-1125-org-chart-recent-per-division", // 14:23
-      "D-1125-human-time", // 14:21
-      "D-1125-windows-powershell-skill", // 14:21
-      "D-1125-job-origin-one-hop", // 13:16
-      "D-167ee89880cc", // no time
-      "D-1a357ebe0c41", // no time
+      "merge during github outage", // 17:16
+      "tests in testing project", // 15:54
+      "beta round", // 15:42
+      "ask before franks brave", // 15:41, then by title
+      "open source shape", // 15:41
+      "gemini test on wsl", // 15:40
+      "arc skills plan approved", // 15:39
+      "status page retired", // 15:37
+      "now keeps what waits", // 15:35
+      "decisions live in files", // 15:16
+      "skill changes plan first", // 15:16
+      "restart safeguard release", // 15:14
+      "live arc chats rows", // 15:05
+      "one app menu", // 14:57
+      "telemetry off", // 14:27
+      "org chart recent per division", // 14:23
+      "human time", // 14:21
+      "windows powershell skill", // 14:21
+      "job origin one hop", // 13:16
+      "The blur rule is retired", // no time
+      "UI principles for any UI we make", // no time
       "A late journal decision", // the journal's of the day, by title as before
       "An early journal decision",
     ]);
