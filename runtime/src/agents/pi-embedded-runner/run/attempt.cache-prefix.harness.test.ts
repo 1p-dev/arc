@@ -87,7 +87,7 @@ const { ensureTestHarnessServerStarted, stopTestHarnessServer, testHarnessServer
 const { runEmbeddedPiAgent } = await import("../run.js");
 const { PRUNED_HISTORY_IMAGE_MARKER } = await import("./history-image-prune.js");
 const { loadConfig } = await import("../../../config/config.js");
-const { mutateSessionStoreEntry, resolveStorePath } = await import("../../../config/sessions.js");
+const { getSessionEntry, mutateSessionStoreEntry, resolveStorePath } = await import("../../../config/sessions.js");
 const { setSessionsDbPathForTests } = await import("../../../config/sessions/sessions-db.js");
 const { getActivePluginRegistry, getActivePluginRegistryKey, setActivePluginRegistry } =
   await import("../../../plugins/runtime.js");
@@ -282,9 +282,24 @@ function transcriptShape(sessionFile: string): string {
       }
       const stop = typeof message.stopReason === "string" ? `[${message.stopReason}]` : "";
       const error = typeof message.errorMessage === "string" ? `{error: ${message.errorMessage.slice(0, 200)}}` : "";
-      return `${type}:${messageShape(message)}${stop}${error}`;
+      return `${type}:${messageShape(message)}${stop}${error}${loadNames(message)}`;
     })
     .join(" ");
+}
+
+/** A tool result's load outcome, by tool names only: what it added, revealed and found already present. */
+function loadNames(message: Record<string, unknown>): string {
+  if (message.role !== "toolResult") {
+    return "";
+  }
+  const names = (value: unknown) =>
+    Array.isArray(value) ? `[${value.filter((name) => typeof name === "string").join(",")}]` : "-";
+  const details = asRecord(message.details);
+  const toolName = typeof message.toolName === "string" ? message.toolName : "?";
+  return (
+    `{${toolName} addedToolNames=${names(message.addedToolNames)} ` +
+    `loaded=${names(details?.loaded)} alreadyPresent=${names(details?.alreadyPresent)}}`
+  );
 }
 
 /** Undefined when the two tool arrays match in bytes, else where they part, by name and deferral. */
@@ -594,8 +609,9 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
       // The session holds the tool before its first run and nothing in the
       // transcript reveals it, as a pin or a delivery writes the row: the
       // request sends it immediate.
+      const storePath = resolveStorePath(config.session?.store, { agentId: AGENT_ID });
       await mutateSessionStoreEntry({
-        storePath: resolveStorePath(config.session?.store, { agentId: AGENT_ID }),
+        storePath,
         sessionKey: chat.sessionKey,
         mutate: (existing) => ({
           ...existing,
@@ -605,9 +621,17 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
           loadedTools: [HELD_TOOL],
         }),
       });
+      // The row's loadedTools are what a run reads as held at its start (`heldAtRunStart`, through the tools
+      // phase's `getLoadedTools`, the same store and key `tools_load` writes).
+      const rowLoads = (when: string) => {
+        const held = getSessionEntry(storePath, chat.sessionKey)?.loadedTools ?? [];
+        chat.trail.push(`row loadedTools ${when}: [${held.join(",")}]`);
+      };
+      rowLoads("before tools-load-1");
       const loadCall = { type: "tool_call", name: "tools_load", arguments: { tools: [HELD_TOOL] } };
       const loadTurn = { prompt: `load ${HELD_TOOL} please` };
       const [beforeLoad, afterLoad] = await turn(chat, "tools-load-1", loadTurn, [loadCall]);
+      rowLoads("after tools-load-1");
       const [nextTurn] = await turn(chat, "tools-load-2", { prompt: "and now?" });
 
       const names = (beforeLoad?.tools ?? []).map((entry) => entry.name);
