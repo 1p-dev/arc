@@ -1,6 +1,7 @@
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { activeNavRoute, navPathMatches, type NavNode } from "./nav-tree";
 
 /**
@@ -140,7 +141,7 @@ export default function NavMenu({
             selected ? LEAF_ACTIVE : isGroup ? GROUP_HEAD : INACTIVE
           }`;
         const iconClasses = column ? COLUMN_ICON : "w-5 h-5 shrink-0";
-        const children = open
+        const children = isGroup
           ? node.children?.map((child) => (
             <NavMenuChild
               key={child.key}
@@ -156,6 +157,13 @@ export default function NavMenu({
         const childBlock = children && column
           ? <div data-sidebar-navigation-children className="flex flex-col gap-px pl-[26px]">{children}</div>
           : children;
+        // An open group's rows open and close as a whole, drawn only while open or closing (the operator's
+        // principles of 25 Nov 2026, "expand and collapse never jump").
+        const fold = (rows: ReactNode) => (
+          <Collapsible open={open}>
+            <CollapsibleContent>{rows}</CollapsibleContent>
+          </Collapsible>
+        );
 
         // An Admin section: its heading is a link to the section's hub page,
         // and the chevron beside it opens or closes the group, so the menu
@@ -192,7 +200,7 @@ export default function NavMenu({
                   />
                 </button>
               </div>
-              {children}
+              {fold(children)}
             </div>
           );
         }
@@ -218,7 +226,7 @@ export default function NavMenu({
                   aria-hidden="true"
                 />
               </button>
-              {childBlock}
+              {fold(childBlock)}
             </div>
           );
         }
@@ -269,7 +277,7 @@ export default function NavMenu({
                 )}
               </NavLink>
             </div>
-            {isGroup ? childBlock : null}
+            {isGroup ? fold(childBlock) : null}
           </div>
         );
       })}
