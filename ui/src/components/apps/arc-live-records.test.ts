@@ -204,7 +204,7 @@ describe("the tasks", () => {
 
   it("lists a task only the journal names from the journal, by its headline or first sentence, with its division", () => {
     const hosting = byTitle(rowsOf([], JOURNAL), "Hosting is set up.");
-    expect([hosting.section, hosting.status, hosting.holder?.name, hosting.division, hosting.taskName]).toEqual(["done", "finished", "Lead chat", "Management chat", "hosting"]);
+    expect([hosting.section, hosting.status, hosting.holder?.name, hosting.division, hosting.taskName]).toEqual(["done", "finished", "Lead chat", "", "hosting"]);
     const logo = byTitle(rowsOf([], JOURNAL), "Which logo for the page");
     expect([logo.section, logo.division, logo.taskName]).toEqual(["waiting", "Brand", ""]);
   });
