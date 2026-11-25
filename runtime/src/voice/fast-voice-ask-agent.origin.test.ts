@@ -1,8 +1,8 @@
 /**
  * A Fast voice `ask_agent` turn carries the more outside of who started the call and who is speaking on it
  * (T-inside-rule, item 23). It is a typed system entry, which with no stamp of its own would continue the chat's last
- * turn, the operator's in their own chat: so it is always stamped. An app that started the call gives `api`, a phone
- * leg gives `contact`, and a call whose starter nothing recorded is `api`, outside.
+ * turn, the operator's in their own chat: so it is always stamped. A call recorded as `api` (an app no owner opened)
+ * gives `api`, a phone leg gives `contact`, and a call whose starter nothing recorded is `api`, outside.
  */
 import { describe, expect, it, vi } from "vitest";
 import type { MessageOrigin } from "../sessions/message-origin.js";
@@ -48,7 +48,7 @@ describe("the origin of a Fast voice request", () => {
     expect(await askedOrigin(callOf("c-op", { startedByOrigin: "operator" }))).toBe("operator");
   });
 
-  it("a call an app started is api", async () => {
+  it("a call recorded as api (an app no owner opened) is api", async () => {
     expect(await askedOrigin(callOf("c-app", { startedByOrigin: "api" }))).toBe("api");
   });
 
