@@ -189,7 +189,7 @@
   function placeOf(index, entry) {
     var lane = model.laneOf(index, entry.sessionKey, (entry.divisions || [])[0]);
     var d = index.divisions.get(lane);
-    return d ? d.name : model.TOP_NAME;
+    return d ? d.name : model.topName(index);
   }
 
   /** Whether a journal task id names this record: the id itself, or the id with a part after it (`T-1a2b3c-review`). */

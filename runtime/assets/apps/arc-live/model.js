@@ -88,7 +88,7 @@
     ((tree && tree.divisions) || []).forEach(function (d) {
       divisions.set(d.id, d);
     });
-    return { sessions: sessions, divisions: divisions, names: divisionNamesOf(tree) };
+    return { sessions: sessions, divisions: divisions, names: divisionNamesOf(tree), rootKey: (tree && tree.rootKey) || null };
   }
 
   /** A session's lane: its division when the tree has it, else the one its entry names, else the management chat's. */
@@ -103,6 +103,15 @@
    * for the lane of chats in no division, whose "Management chat" labels a lane and is no one's name (Arc lead, 25 Nov
    * 2026: real names on every row), and nothing when the name already says it (a lead read as "Ops lead", in Ops).
    */
+  /**
+   * The name of the lane of chats in no division: the arc's own chat's, by its title as every row names it (Arc lead,
+   * 25 Nov 2026: no stand-in lane name), and "Management chat" only for a read that holds no top chat.
+   */
+  function topName(index) {
+    var top = index.rootKey ? index.sessions.get(index.rootKey) : null;
+    return (top && nameOf(top, null, index.names)) || TOP_NAME;
+  }
+
   function divisionName(index, laneId, name) {
     var d = index.divisions.get(laneId);
     if (!d) return "";
@@ -140,7 +149,7 @@
       if (!children.has(parent)) children.set(parent, []);
       children.get(parent).push(d);
     });
-    var lanes = [{ id: TOP, name: TOP_NAME, depth: 0, gap: false }];
+    var lanes = [{ id: TOP, name: topName(index), depth: 0, gap: false }];
     var seen = new Set();
     function walk(d, depth) {
       if (seen.has(d.id)) return;
@@ -376,6 +385,7 @@
     divisionName: divisionName,
     TOP: TOP,
     TOP_NAME: TOP_NAME,
+    topName: topName,
     nameOf: nameOf,
     shownName: shownName,
     divisionNamesOf: divisionNamesOf,

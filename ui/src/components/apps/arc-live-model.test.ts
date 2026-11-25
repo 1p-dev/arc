@@ -100,7 +100,7 @@ describe("the lanes", () => {
   it("put the management chat first, then each division with the ones under it, in the order the tree meets them", () => {
     const lanes = model.lanesOf(tree());
     expect(lanes.map((lane) => [lane.name, lane.depth])).toEqual([
-      ["Management chat", 0],
+      ["Launch", 0],
       ["Arc", 0],
       ["UI", 1],
       ["Runtime", 1],
@@ -148,7 +148,9 @@ describe("the lanes", () => {
     expect(names.sort()).toEqual(["A", "B", "Management chat"]);
   });
 
-  it("are only the management chat's when the arc has no divisions yet", () => {
+  it("are only the management chat's when the arc has no divisions yet, named after the arc's own chat", () => {
+    expect(model.lanesOf({ rootKey: "main", sessions: [session("main", { title: "Launch" })], divisions: [] }).map((lane) => lane.name)).toEqual(["Launch"]);
+    // With no top chat in the read, the lane keeps its plain name.
     expect(model.lanesOf({ sessions: [session("main")], divisions: [] }).map((lane) => lane.name)).toEqual(["Management chat"]);
     expect(model.lanesOf(null).map((lane) => lane.name)).toEqual(["Management chat"]);
   });

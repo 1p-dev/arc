@@ -233,7 +233,8 @@ describe("the live arc app", () => {
     // The whole tree's journal, superseded entries and the runtime's own rows included, for the marks and threads.
     expect(gw.request).toHaveBeenCalledWith("journal.query", { sessionKey: WORKER, scope: "tree", history: true, runtime: true, limit: 100 });
     expect(text("#arc-title")).toBe("Lead chat");
-    expect([...document.querySelectorAll(".lane .nm")].map((n) => n.textContent)).toEqual(["Management chat", "Brand"]);
+    // The lane of the chats in no division is named after the arc's own chat, never by a stand-in (Arc lead, 25 Nov 2026).
+    expect([...document.querySelectorAll(".lane .nm")].map((n) => n.textContent)).toEqual(["Lead chat", "Brand"]);
     expect(document.querySelectorAll(".mk")).toHaveLength(3);
     expect(document.querySelector('.lane[data-lane="brand-4c2f9a1b"] .mk.q')?.getAttribute("aria-label")).toContain("designer: Which logo?");
     expect(text(".nd-card .nlist")).toContain("Which logo should the launch page use?");
@@ -526,7 +527,7 @@ describe("the live arc app", () => {
     select.dispatchEvent(new Event("change"));
     await settle();
     expect(gw.request).toHaveBeenCalledWith("arc.tree", { sessionKey: "agent:main:other", limit: 300 });
-    expect([...document.querySelectorAll(".lane .nm")].map((n) => n.textContent)).toEqual(["Management chat"]);
+    expect([...document.querySelectorAll(".lane .nm")].map((n) => n.textContent)).toEqual(["Other arc"]);
   });
 
   // Frank, 25 Nov 2026: nothing shows an id, the choice of arc included: it names each arc as the page's title does.
@@ -990,7 +991,7 @@ describe("Blocked and on hold, and Recently done", () => {
     start(`?chat=${encodeURIComponent(LEAD)}`, finished());
     await settle();
     expect(emptyLines()).toEqual([true, true]);
-    // The lead chat is in no division: its rows name it alone, never by the lanes' "Management chat".
+    // The lead chat is in no division: its rows name it alone, with no division word after it.
     expect(rows("Blocked")).toEqual([["No key for the shop.", "Lead chat", "for 20 min"]]);
     expect(rows("On hold")).toEqual([["Which logo?", "designer · Brand", "for 4 min"]]);
     // The runtime's own row is not a task done, and the logo's earlier finish is the same task.

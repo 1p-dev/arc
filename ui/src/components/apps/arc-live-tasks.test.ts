@@ -402,7 +402,7 @@ describe("the Tasks tab", () => {
     await openTab("tasks");
     const select = panel().querySelector(".rc-pick select") as HTMLSelectElement;
     const search = panel().querySelector(".rc-search") as HTMLInputElement;
-    expect([...select.options].map((option) => option.textContent)).toEqual(["All divisions", "Brand", "Management chat", "Operations"]);
+    expect([...select.options].map((option) => option.textContent)).toEqual(["All divisions", "Brand", "Lead chat", "Operations"]);
     select.value = "Operations";
     select.dispatchEvent(new Event("change"));
     expect(sections()).toEqual([["Blocked", "2"]]);

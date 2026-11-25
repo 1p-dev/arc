@@ -280,7 +280,7 @@ describe("the live arc's Activity tab", () => {
     await shown(fakeSdk(named));
     expect(rows().map(meta)).toEqual([`Ops lead · ${clock(NOW - MIN)}`, `ops chat · Ops · ${clock(NOW - 2 * MIN)}`, `Ops lead · ${clock(NOW - 3 * MIN)}`, `Unnamed chat · ${clock(NOW - 4 * MIN)}`]);
     expect(rows().map(faceOf)).toEqual(["/__avatars__/ops", "/__avatars__/ops", "/__avatars__/ops", "/__avatars__/ops"]);
-    expect(options("Division")).toEqual(["All divisions", "Management chat", "Brand", "Ops"]);
+    expect(options("Division")).toEqual(["All divisions", "Lead chat", "Brand", "Ops"]);
     expect(options("Person")).toEqual(["Everyone", "Lead chat", "designer", "Helper", "Ops lead", "ops chat"]);
     // A task is named only when its id is a name.
     for (const row of rows()) (row.querySelector(".xr-more") as HTMLButtonElement).click();
@@ -409,7 +409,7 @@ describe("the live arc's Activity tab", () => {
 
   it("keeps to the management chat's lane when it is chosen, which has no division id for the journal to filter by", async () => {
     const { sdk } = await shown();
-    choose("Division", "Management chat");
+    choose("Division", "Lead chat");
     await settle();
     expect(sdk.reads).toEqual([BASE, BASE]);
     expect(titles()).toEqual(["Copied the press kit into the shared folder and checked…", "Run started", "Waiting on the brand brief"]);
