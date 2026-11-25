@@ -22,12 +22,12 @@ import { liftSessionHalt, resolveTurnSenderSession } from "../../gateway/session
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   completeWorkspaceAttachmentPreparation,
   failWorkspaceAttachmentPreparation,
   prepareWorkspaceAttachmentInput,
 } from "../../media-understanding/workspace-attachment-preprocessor.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/types.js";
 import { isGatewayDraining } from "../../process/command-queue.js";
