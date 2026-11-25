@@ -416,7 +416,9 @@ describe("the filed decisions", () => {
 // Arc lead, 25 Nov 2026: until the records feed (#191) is live, Decisions shows what the journal says was decided.
 describe("the journal's decisions", () => {
   // The Arc lead, 25 Nov 2026 17:58: Settled 1018, most of it the journal's, with titles twice over.
-  it("with the records feed live, adds only what the files lack: an entry that says it is a decision, once, and never a relayed quote", async () => {
+  // A-1125-64 (Ops' live check, 25 Nov 2026): the journal still showed filed decisions again under other words. With
+  // the feed live the files are the decisions (Frank, 15:31), so no journal row shows at all.
+  it("with the records feed live, shows the filed decisions only, and no journal row, whatever it says", async () => {
     const at = (id: number, sessionKey: string, note: string) => ({ ...JOURNAL[0], id, at: NOW - id * MIN, sessionKey, who: sessionKey === LEAD ? "Lead chat" : "designer", note });
     const journal = [
       at(31, LEAD, "Decided: the launch page goes out on Friday. The copy is ready."),
@@ -428,8 +430,8 @@ describe("the journal's decisions", () => {
     await settle();
     await openTab("decisions");
     const fromJournal = [...panel().querySelectorAll('.rc-sec[data-section="settled"] .rc')].filter((row) => row.textContent?.includes("from the journal")).map((row) => row.querySelector(".rc-title")?.textContent);
-    // The quote is not a decision of its own, the relay says the same, and the wordmark is filed already.
-    expect(fromJournal).toEqual(["The launch page goes out on Friday."]);
+    expect(fromJournal).toEqual([]);
+    expect(titlesIn("settled").length).toBeGreaterThan(0);
   });
 
   const decided = (id: number, sessionKey: string, note: string) => ({ ...JOURNAL[0], id, at: NOW - id * MIN, sessionKey, who: sessionKey === LEAD ? "Lead chat" : "designer", note });
@@ -472,13 +474,20 @@ describe("the journal's decisions", () => {
     ]);
   });
 
-  it("leaves out a journal decision that names a filed one, which is that decision already, and names the filed one by its title", async () => {
-    start(fakeGateway({ journal: JOURNAL_DECIDED }));
+  it("leaves out a journal decision that names a filed one while the feed is not live, and names the filed one by its title", async () => {
+    start(fakeGateway({ records: UNKNOWN_METHOD, journal: JOURNAL_DECIDED }));
     await settle();
     await openTab("decisions");
     const titles = titlesIn("settled");
     expect(titles).toContain("The launch page goes out on Friday.");
     expect(titles.filter((t) => /D-1111aaaa/.test(t ?? ""))).toEqual([]);
+  });
+
+  it("with the feed live, a journal decision the files lack waits for its record", async () => {
+    start(fakeGateway({ journal: JOURNAL_DECIDED }));
+    await settle();
+    await openTab("decisions");
+    expect(titlesIn("settled")).not.toContain("The launch page goes out on Friday.");
   });
 });
 
@@ -534,5 +543,48 @@ describe("the whole Decisions page", () => {
     vi.advanceTimersByTime(400);
     expect(questionTitles()).toEqual([ROUTINE.question, "Question asked-later?"]);
     expect(titlesIn("settled")[0]).toBe("Launch on a Tuesday");
+  });
+});
+
+// A-1125-66 (the Arc lead, 25 Nov 2026): while the filed decisions were read (~5 s on mai), the page showed the
+// journal's, then swapped them for the files: a flash and a shift. Nothing shows while the feed reads; the journal's
+// stand in only once it has answered that it is refused or not there.
+describe("Decisions while the filed decisions are read", () => {
+  const decidedNow = (id: number, note: string) => ({ ...JOURNAL[0], id, at: NOW - id * MIN, note });
+  const journal = [...JOURNAL, decidedNow(41, "Decided: the launch page goes out on Friday.")];
+  const settledRows = () => [...panel().querySelectorAll('.rc-sec[data-section="settled"] .rc')];
+  const emptyLine = () => (panel().querySelector(".rc-empty") as HTMLElement | null)?.textContent ?? "";
+
+  async function slowFeed() {
+    let answer!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      answer = resolve;
+    });
+    start(fakeGateway({ records: pending, journal }));
+    await settle();
+    await openTab("decisions");
+    return answer;
+  }
+
+  it("shows the loading line alone, no journal row and no empty line, then the filed decisions in their place", async () => {
+    const answer = await slowFeed();
+    expect([note().hidden, note().textContent]).toEqual([false, "Reading the filed decisions…"]);
+    expect(settledRows()).toEqual([]);
+    expect(emptyLine()).toBe("");
+
+    answer({ ok: true, payload: { ok: true, items: DECISIONS, truncated: false } });
+    await settle();
+    expect(settledRows().length).toBeGreaterThan(0);
+    expect(settledRows().some((row) => row.textContent?.includes("from the journal"))).toBe(false);
+  });
+
+  it("shows the journal's only once the feed answers that it is not there", async () => {
+    const answer = await slowFeed();
+    expect(settledRows()).toEqual([]);
+
+    answer(UNKNOWN_METHOD);
+    await settle();
+    expect(titlesIn("settled")).toContain("The launch page goes out on Friday.");
+    for (const row of settledRows()) expect(row.textContent).toContain("from the journal");
   });
 });

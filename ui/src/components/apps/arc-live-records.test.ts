@@ -340,7 +340,8 @@ describe("decisions filed under their whole name", () => {
           ],
           "decision",
         ),
-        true,
+        // The model's order over a mix; the page itself shows no journal row while the feed is live (A-1125-64).
+        false,
       )
       .slice()
       .sort(records.newestFirst);
@@ -422,7 +423,8 @@ describe("the day's filed decisions, by the time their Decided by line gives", (
           REAL.map(([id, owner]) => item(id, titleOf(id), "decided", { owner, date: "2026-11-25", file: `${BRAND}/decisions/${id}.md` })),
           "decision",
         ),
-        true,
+        // The model's order over a mix; the page itself shows no journal row while the feed is live (A-1125-64).
+        false,
       )
       .slice()
       .sort(records.newestFirst);
@@ -467,5 +469,55 @@ describe("the day's filed decisions, by the time their Decided by line gives", (
       one("1:".repeat(25_000));
     }
     expect(performance.now() - start).toBeLessThan(200);
+  });
+});
+
+// A-1125-64 (Ops' live check, 25 Nov 2026): with the records feed live, the journal's decisions showed beside their
+// filed ones under other words. Frank, 15:31: the files are the decisions, the journal is the log.
+describe("the journal's decisions while the records feed is live", () => {
+  const journal = [
+    entry(1, 30, LEAD, "completed", "Decided: Agents ask before using Frank's browser"),
+    entry(2, 20, LEAD, "completed", "Ruling: a decision no file holds yet"),
+  ];
+  // Read in each test: the model is loaded in `beforeAll`, after the describe blocks are collected.
+  const one = () => filed([item("D-1125-ask-before-franks-brave", "Agents ask Frank before using his own Brave browser", "decided", { date: "2026-11-25" })], "decision");
+
+  it("are not shown at all: only the filed decisions are", () => {
+    const rows = records.decisionRows(TREE, journal, one(), true);
+    expect(rows.map((row) => row.title)).toEqual(["Agents ask Frank before using his own Brave browser"]);
+  });
+
+  it("stand in while the feed is not live", () => {
+    expect(records.decisionRows(TREE, journal, [], false).map((row) => row.title)).toEqual([
+      "Agents ask before using Frank's browser",
+      "A decision no file holds yet",
+    ]);
+  });
+});
+
+// The Arc lead, 25 Nov 2026: "Some filed decisions are not shown here." showed above Settled whenever the page held only
+// its first page, and read as an error. With the method's total (#327), paging is the page's own "more"; the line stays
+// for files the walk left out.
+describe("the line that says some filed records are not shown", () => {
+  const answer = (items: unknown[], truncated: boolean, total?: number) => ({
+    ok: true,
+    payload: { ok: true, items, truncated, ...(total === undefined ? {} : { total }) },
+  });
+  const two = [item("D-1111aaaa", "One", "decided"), item("D-2222bbbb", "Two", "decided")];
+  const noteFor = (res: unknown) => records.noteOf(records.answerOf(res, "decision"), "decision");
+
+  it("is not shown for a first page of many: more pages follow, and the page's own more says so", () => {
+    expect(noteFor(answer(two, true, 3070))).toBe("");
+    // Still truncated, for the page's own paging.
+    expect(records.answerOf(answer(two, true, 3070), "decision").truncated).toBe(true);
+  });
+
+  it("is shown when the answer holds every match and is still truncated: the walk left files out", () => {
+    expect(noteFor(answer(two, true, 2))).toBe("Some filed decisions are not shown here.");
+  });
+
+  it("is not shown for a whole answer, and is shown as before by a gateway that answers no total", () => {
+    expect(noteFor(answer(two, false, 2))).toBe("");
+    expect(noteFor(answer(two, true))).toBe("Some filed decisions are not shown here.");
   });
 });

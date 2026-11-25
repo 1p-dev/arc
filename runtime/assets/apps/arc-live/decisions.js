@@ -230,7 +230,15 @@
       drawNote();
       if (!last) return;
       var entries = journal.state().phase === "ok" ? journal.state().entries : last.entries;
-      var live = reader.state().phase === "ok";
+      var phase = reader.state().phase;
+      // While the filed decisions are being read, no row shows: the journal's stood in for those seconds and were then
+      // swapped for the files, a flash and a shift (A-1125-66). The loading line says what is happening; the journal's
+      // show only once the feed has answered that it is refused or not there.
+      if (phase === "none" || phase === "reading") {
+        hold.update([], true);
+        return;
+      }
+      var live = phase === "ok";
       hold.update(records.decisionRows(last.tree, entries, live ? reader.state().items : [], live));
     }
 
@@ -267,7 +275,8 @@
         if (!byKey.has(key)) nodes.delete(key);
       });
       var words = "";
-      if (reader.state().phase !== "ok" && !applied.length) words = "No decision in the journal's last " + window.ArcLiveRecordsRead.JOURNAL_DAYS + " days.";
+      var feed = reader.state().phase;
+      if ((feed === "refused" || feed === "unavailable") && !applied.length) words = "No decision in the journal's last " + window.ArcLiveRecordsRead.JOURNAL_DAYS + " days.";
       else if (reader.state().phase === "ok" && !applied.length) words = "No decisions filed yet.";
       else if (reader.state().phase === "ok" && !settled.length) words = "Nothing filed is settled yet.";
       empty.textContent = words;

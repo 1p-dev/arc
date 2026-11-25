@@ -663,7 +663,7 @@ for (const theme of ["light", "dark"]) {
           check(now.background === want, `the frame's background is ${now.background}, not ${want}: ${JSON.stringify(now)}`);
           const wornFromStart = await frame.evaluate(() => window.__themesWorn.slice());
           check(wornFromStart.length === 1 && wornFromStart[0] === expect, `the frame wore ${wornFromStart.join(" -> ")} from its first paint, not ${expect} alone`);
-          if (arc !== "system" && place !== "window") await shot(page, `theme-${size}-${place}-arc-${arc}-device-${os}`);
+          if (arc !== "system") await shot(page, `theme-${size}-${place}-arc-${arc}-device-${os}`);
           return `${now.theme}, --background ${now.background}`;
         });
       }
