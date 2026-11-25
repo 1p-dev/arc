@@ -10,13 +10,13 @@ import { describe, expect, it } from "vitest";
 
 import { QuietScroller } from "./QuietScroller";
 
-/** Makes `el` overflow its box both ways, as a long file or a wide table does, and tells its bars. */
+/** Makes `el` overflow its box both ways, as a long file or a wide table does, and scrolls it, which its bars measure. */
 function overflow(el: HTMLElement) {
   for (const [key, value] of Object.entries({ scrollHeight: 2000, clientHeight: 300, scrollWidth: 1200, clientWidth: 400 })) {
     Object.defineProperty(el, key, { configurable: true, get: () => value });
   }
   act(() => {
-    el.appendChild(document.createElement("span"));
+    el.dispatchEvent(new Event("scroll"));
   });
 }
 
