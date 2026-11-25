@@ -57,6 +57,8 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
   settledOperatorRequestMessage,
+  startOperatorDeadlineTimer,
+  stopOperatorDeadlineTimer,
   timeoutPastDeadline as opTimeoutPastDeadline,
   type OperatorConfig,
   type OperatorRequest,
@@ -434,8 +436,13 @@ function timeoutSweepSlot(): { unregister: (() => void) | null } {
  * same tick as another maintenance job. Once per process and idempotent; an
  * in-process restart hands the job on to the next scheduler, so a second
  * setup adds nothing.
+ *
+ * The sweep is the backstop: the deadline timer (`deadline-timer.ts`) times
+ * each request out within a moment of its own deadline, so a question leaves
+ * the bell, Now and the channels then, not up to a minute later (25 Nov 2026).
  */
 export function startOperatorTimeoutSweep(): void {
+  startOperatorDeadlineTimer();
   const slot = timeoutSweepSlot();
   if (slot.unregister) {
     return;
@@ -455,6 +462,7 @@ export function startOperatorTimeoutSweep(): void {
  * operator channel, which lives as long as the process, so only tests call it.
  */
 export function stopOperatorTimeoutSweep(): void {
+  stopOperatorDeadlineTimer();
   const slot = timeoutSweepSlot();
   slot.unregister?.();
   slot.unregister = null;

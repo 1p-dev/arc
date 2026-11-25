@@ -54,6 +54,7 @@ import {
   listOperatorChannelAdapters,
   setOperatorConfigReader,
   setOperatorOutboundSender,
+  stopOperatorDeadlineTimer,
 } from "../../runtime/src/channels/operator/registry.js";
 import {
   OPERATOR_TIMEOUT_SWEEP_JOB,
@@ -388,6 +389,10 @@ describe("setupOperatorChannel: the timeout sweep (wiring 5)", () => {
     mocks.readOperatorChannelConfig.mockReturnValue({ channels: {} });
     const scheduler = startGatewayScheduler();
     setupOperatorChannel(fakeApi());
+    // The sweep is the backstop: setup also starts the deadline timer, which
+    // times a request out at its own deadline (channels/operator/deadline.test.ts).
+    // Stopped here, so this pins the minute's sweep on its own.
+    stopOperatorDeadlineTimer();
 
     const { requestId } = await askOperator({
       question: "q",
@@ -407,6 +412,29 @@ describe("setupOperatorChannel: the timeout sweep (wiring 5)", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(status()).toBe("timed_out");
     expect(scheduler.snapshot().jobs[0]).toMatchObject({ name: OPERATOR_TIMEOUT_SWEEP_JOB, runs: 1, failures: 0 });
+    expect(schedulerErrors).toEqual([]);
+  });
+  it("times a request out at its own deadline, before the sweep's minute (25 Nov 2026)", async () => {
+    mocks.readOperatorChannelConfig.mockReturnValue({ channels: {} });
+    const scheduler = startGatewayScheduler();
+    setupOperatorChannel(fakeApi());
+
+    const { requestId } = await askOperator({
+      question: "q",
+      source: { kind: "agent", agentId: "a" },
+      timeoutMs: 5_000,
+    });
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
+    const status = () =>
+      (getDb().prepare("SELECT status FROM operator_requests WHERE id = ?").get(requestId) as { status: string })
+        .status;
+
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(status()).toBe("pending");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(status()).toBe("timed_out");
+    // The minute's sweep has not run yet: the deadline timer did it.
+    expect(scheduler.snapshot().jobs[0]).toMatchObject({ name: OPERATOR_TIMEOUT_SWEEP_JOB, runs: 0 });
     expect(schedulerErrors).toEqual([]);
   });
 });
