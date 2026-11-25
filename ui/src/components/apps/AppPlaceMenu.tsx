@@ -39,6 +39,12 @@ import type { AppShownPlace } from "./useAppSession";
 
 const WHOLE = "whole";
 
+/**
+ * Every row's mark (a radio's dot, an item's icon) stands in one left column, so every label starts at the same edge
+ * (A-1126-02): the radio items' indicator column (`pl-8`, a 14px box at `left-2`), which the other rows take by `inset`.
+ */
+const ROW_MARK = "absolute left-2 flex h-3.5 w-3.5 items-center justify-center";
+
 export type AppPlaceMenuProps = {
   name: string;
   title: string;
@@ -50,6 +56,12 @@ export type AppPlaceMenuProps = {
   /** Closes this place once the app has moved out of it (a tab closes itself); a page or a window has its own way. */
   onLeave?: () => void;
   fullScreen: { on: boolean; toggle: () => void };
+  /**
+   * In the preview pane only (A-1126-02; Frank, 26 Nov 2026, 00:09: "shuldnt be viisble unless im using it in a pane";
+   * "using it seems to have no effect on the pane i'm in"): how the open tab shows the app now, and what turns the open
+   * tab to another way. Without it the menu has no "In the preview pane".
+   */
+  pane?: { current: AppPanelView; show: (view: AppPanelView, appTitle: string) => void };
   /**
    * Where the menu's button sits: in the app's bar (the default), or in the status corner beside the bell, on an app's
    * page (`AppView`'s `menuInCorner`), where it is one of the corner's round controls.
@@ -68,7 +80,7 @@ const CORNER_TRIGGER =
  * no app can draw one that looks like it. It moves the app between its places (`app-place-moves.ts`), turns full
  * screen on and off, and, for Live arc, sets how it sits in the preview pane (`lib/app-panel-view.ts`).
  */
-export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScreen, look = "bar" }: AppPlaceMenuProps) {
+export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScreen, look = "bar", pane }: AppPlaceMenuProps) {
   const navigate = useNavigate();
   const gateway = useGateway();
   const here = currentPlace(place);
@@ -77,7 +89,8 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
   const installOffered = useInstallOffer();
   const canInstall = place === "window" && installOffered;
   const [paneView, setPaneView] = useState<AppPanelView | null>(null);
-  const hasTabs = name === "arc-live";
+  // Live arc's tabs, in the pane where it is open: elsewhere there is no open tab for the choice to act on.
+  const hasTabs = name === "arc-live" && place === "panel" && pane !== undefined;
   // Full screen hides the bar: the menu must not hand focus back to its button there, or the bar shows a ring.
   const toggledFullScreen = useRef(false);
 
@@ -125,12 +138,14 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
     goInMainWindow(chatPath(chat), place, navigate);
   };
 
+  // Saved as the way the pane opens the app from now on, and shown in the open pane at once.
   const choosePane = (value: string) => {
-    if (!gateway) return;
     const next: AppPanelView = value === WHOLE ? { panel: "whole" } : { panel: "tab", tab: value };
     setPaneView(next);
-    void saveArcAppPanelView(gateway, name, next);
+    if (gateway) void saveArcAppPanelView(gateway, name, next);
+    pane?.show(next, title);
   };
+  const paneShown = pane?.current ?? paneView;
 
   return (
     <DropdownMenu onOpenChange={onOpenChange}>
@@ -154,7 +169,9 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
           event.preventDefault();
         }}
       >
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Show {title}</DropdownMenuLabel>
+        <DropdownMenuLabel inset className="text-xs font-normal text-muted-foreground">
+          Show {title}
+        </DropdownMenuLabel>
         <DropdownMenuRadioGroup value={here} onValueChange={(value) => void moveTo(value as AppPlaceMove)}>
           {(Object.keys(APP_PLACE_LABEL) as AppPlaceMove[]).map((to) => (
             <DropdownMenuRadioItem key={to} value={to} disabled={to === "panel" && !chat} data-app-place-move={to}>
@@ -168,23 +185,31 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
             toggledFullScreen.current = true;
             fullScreen.toggle();
           }}
-          className="gap-2"
+          inset
           data-app-full-screen
         >
-          {fullScreen.on ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
+          <span className={ROW_MARK}>
+            {fullScreen.on ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
+          </span>
           {fullScreen.on ? "Leave full screen" : "Full screen"}
         </DropdownMenuItem>
         {canInstall ? (
-          <DropdownMenuItem onSelect={() => void promptInstall()} className="gap-2" data-app-install>
-            <Download className="h-4 w-4" aria-hidden="true" />
+          <DropdownMenuItem onSelect={() => void promptInstall()} inset data-app-install>
+            <span className={ROW_MARK}>
+              <Download className="h-4 w-4" aria-hidden="true" />
+            </span>
             Install as an app
           </DropdownMenuItem>
         ) : null}
         {hasTabs ? (
           <DropdownMenuSub>
-            <DropdownMenuSubTrigger data-app-pane-view>In the preview pane</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="w-48">
-              <DropdownMenuRadioGroup value={paneView?.panel === "tab" ? paneView.tab : WHOLE} onValueChange={choosePane}>
+            <DropdownMenuSubTrigger inset data-app-pane-view>
+              In the preview pane
+            </DropdownMenuSubTrigger>
+            {/* Beside its row, its first item level with it (the content's 6px padding), on whichever side has room, clear of
+                the menu: the row sits 6px inside it, so 8px puts a 2px gap between the two. */}
+            <DropdownMenuSubContent className="w-48" sideOffset={8} alignOffset={-6} avoidCollisions>
+              <DropdownMenuRadioGroup value={paneShown?.panel === "tab" ? paneShown.tab : WHOLE} onValueChange={choosePane}>
                 <DropdownMenuRadioItem value={WHOLE}>Whole app</DropdownMenuRadioItem>
                 {ARC_LIVE_TABS.map((tab) => (
                   <DropdownMenuRadioItem key={tab.id} value={tab.id}>

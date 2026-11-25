@@ -5,7 +5,7 @@ import { appFrameSrc } from "@/lib/app-routes";
 import { cn } from "@/lib/utils";
 import { AppFrame, type AppFrameFault } from "./AppFrame";
 import { useCornerPageSlot } from "@/components/shell/corner-page-slot";
-import { AppPlaceMenu } from "./AppPlaceMenu";
+import { AppPlaceMenu, type AppPlaceMenuProps } from "./AppPlaceMenu";
 import { useAppSession, type AppSessionOptions, type AppSessionState } from "./useAppSession";
 import type { AppProject } from "./useAppProject";
 
@@ -59,6 +59,8 @@ export type AppViewProps = AppSessionOptions & {
    * With no corner on screen (a test, a page outside the shell) the bar stays.
    */
   menuInCorner?: boolean;
+  /** The preview pane's view of the app and how to change it, for the app menu (`AppPlaceMenu`'s `pane`). */
+  pane?: AppPlaceMenuProps["pane"];
 };
 
 
@@ -83,7 +85,7 @@ export function AppInProject({ project, children }: { project: AppProject; child
   return project.status === "refused" ? <Notice role="alert" message={project.message} /> : null;
 }
 
-export function AppView({ initialQuery, className, onState, onLeave, menuInCorner = false, ...options }: AppViewProps) {
+export function AppView({ initialQuery, className, onState, onLeave, menuInCorner = false, pane, ...options }: AppViewProps) {
   const root = useRef<HTMLDivElement | null>(null);
   const fullScreen = useFullScreen(root);
   // In full screen the bar hides until the pointer reaches the top edge. The frame takes the pointer's moves for
@@ -152,6 +154,7 @@ export function AppView({ initialQuery, className, onState, onLeave, menuInCorne
       onLeave={onLeave}
       fullScreen={fullScreen}
       look={inCorner ? "corner" : "bar"}
+      pane={pane}
     />
   );
   return (
