@@ -73,6 +73,7 @@ import {
   startsWithPromptFileRun,
 } from "./file-blocks.js";
 import { buildJobContext } from "./job-context.js";
+import { renderLegacyPreloadDirective } from "./legacy-preload-directive.js";
 import { buildOperatorPromptBlock, buildOperatorTimeZoneLine, withholdsOperatorFacts } from "./operator-section.js";
 import { buildPrimaryMemoryReadSection } from "./primary-memory.js";
 import { execReachesSidekickComputer, resolveSidekickLineEntries, resolveSidekickReach } from "./sidekick-lines.js";
@@ -551,26 +552,13 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
 
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.
-    const skillsDir = resolvePlayerOneManagedSkillsDir();
-    const preloadSkillNames =
-      !sharedSkillsPrompt &&
-      !roleSpecificSkillsPrompt &&
-      !agentSpecificSkillsPrompt &&
-      promptConfig.plugin.skillPreload &&
-      isFirstTurn
-        ? getPreloadSkills(agentId)
-        : [];
-    const preloadDirective =
-      preloadSkillNames.length > 0
-        ? [
-            "## Preloaded Skills (MANDATORY)",
-            "",
-            "Before starting work, read each of these skills using the `read` tool. They contain domain-specific protocols for your role:",
-            "",
-            ...preloadSkillNames.map((s) => `- \`${nodePath.join(skillsDir, s, "SKILL.md")}\``),
-            "",
-          ].join("\n")
-        : "";
+    // The same on every turn: it sits in the cached system block (A-1125-69).
+    const preloadDirective = renderLegacyPreloadDirective({
+      noForceLoadedSkills: !sharedSkillsPrompt && !roleSpecificSkillsPrompt && !agentSpecificSkillsPrompt,
+      skillPreload: promptConfig.plugin.skillPreload,
+      preloadSkillNames: () => getPreloadSkills(agentId),
+      skillsDir: resolvePlayerOneManagedSkillsDir(),
+    });
 
     // Custom prepend/append text from prompt config
     const customPrepend = promptConfig.plugin.prependText?.trim() || "";
