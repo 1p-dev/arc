@@ -258,6 +258,7 @@ describe("the preview pane's way of showing the app, from the app menu (A-1126-0
     const { panels } = openTab();
     await chooseInPane("Now alone");
     await waitFor(() => expect(paneOpen).toHaveBeenCalledWith("arc-live", expect.any(String), { panel: "tab", tab: "now" }));
+    // The chosen view goes to the opener as chosen, which opens it as a fresh tab (open-app-in-panel.test.tsx).
     await waitFor(() => expect(panels.close).toHaveBeenCalledWith("tab-app"));
   });
 

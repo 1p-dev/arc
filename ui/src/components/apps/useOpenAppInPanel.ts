@@ -34,6 +34,10 @@ export function useOpenAppInPanel(
           kind: "app",
           title: label ? `${title}: ${label}` : title,
           source: { appName, ...(query ? { query } : {}) },
+          // A tab of its own for this view: no tab shows it (looked for above), and the runtime would otherwise take
+          // an open of the same app as the tab already open (`panels/state.ts`, one tab per app), keep that tab's title
+          // and view, and show nothing new; the app menu, about to close that tab, would close the pane.
+          fresh: true,
         });
         if (!opened.ok) return false;
       }

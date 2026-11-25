@@ -16,7 +16,7 @@
  * own project picker, which the app's context follows).
  */
 /* eslint-disable react-refresh/only-export-components */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -79,7 +79,7 @@ type GalleryHook = {
   pathFor: (kind: AppOpenKind, ref: string) => string;
   draftOf: (sessionKey: string) => string | null;
   /** The pane's own `panels.open`, as the runtime would add the tab: set by the side panel stand-in. */
-  openPaneTab: ((tab: { title: string; source: PanelTab["source"] }) => string) | null;
+  openPaneTab: ((tab: { title: string; source: PanelTab["source"]; fresh: boolean }) => string) | null;
 };
 const hook: GalleryHook = {
   navigations: [],
@@ -145,7 +145,7 @@ async function appAnswer(method: string, p: Record<string, unknown>): Promise<Re
     // The real usePanels (useOpenAppInPanel) opens a tab through the gateway: the side panel stand-in adds it.
     case "panels.open": {
       if (!hook.openPaneTab) return null;
-      const tabId = hook.openPaneTab({ title: String(p.title ?? ""), source: p.source as PanelTab["source"] });
+      const tabId = hook.openPaneTab({ title: String(p.title ?? ""), source: p.source as PanelTab["source"], fresh: p.fresh === true });
       return res(method, { ok: true, tabId });
     }
     case "apps.session.renew":
@@ -237,8 +237,18 @@ const APP_TAB: PanelTab = { id: "app-1", kind: "app", title: "Live arc", source:
 function PanelPlace() {
   const [tabs, setTabs] = useState<PanelTab[]>([APP_TAB]);
   const [activeTabId, setActive] = useState<string | null>(APP_TAB.id);
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
   useEffect(() => {
-    hook.openPaneTab = ({ title, source }) => {
+    hook.openPaneTab = ({ title, source, fresh }) => {
+      // As the runtime keeps one tab per app (`panels/state.ts`, `panelSourceKey`): an open of an app already open
+      // takes that tab, its title and view kept, unless the open asks for a fresh one.
+      const same = fresh ? undefined : tabsRef.current.find((t) => t.kind === "app" && t.source.appName === source.appName);
+      if (same) {
+        setTabs((current) => current.map((t) => (t.id === same.id ? { ...t, source } : t)));
+        setActive(same.id);
+        return same.id;
+      }
       const id = `app-${Date.now()}`;
       setTabs((current) => [...current, { id, kind: "app", title, source, openedBy: "agent", openedAt: Date.now() }]);
       setActive(id);
