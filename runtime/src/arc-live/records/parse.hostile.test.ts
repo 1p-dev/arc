@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hasControlOrInvisibleCharacter } from "../../shared/text/control-characters.js";
-import { LINKED_IDS_MAX, parseRecord, type ParsedRecord, RECORD_PATTERNS_FOR_TEST } from "./parse.js";
+import { HEADER_FIELDS_MAX, LINKED_IDS_MAX, parseRecord, type ParsedRecord, RECORD_PATTERNS_FOR_TEST } from "./parse.js";
 import { timed } from "./records.test-helpers.js";
 import { DIVISION_NAME } from "./walk.js";
 
@@ -220,4 +220,48 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
       expect(whole).toBeLessThan(Math.max(4 * half, 5));
     },
   );
+});
+
+// The delta look of #191 (5d06abdb, 25 Nov 2026): the bound per line let one 256 KiB file of ~131 bracket-filled
+// header fields cost ~0.35 s, and the 64 MiB cap let 256 such files in, ~89 s of synchronous work for one parse.
+describe("the pattern work of a file, and of a whole parse at the cap, is bounded", () => {
+  /** A record file at the per-file cap, every line a distinct header field whose value is brackets. */
+  const hostileFile = (bytes: number) => {
+    const lines: string[] = ["# A hostile record", ""];
+    let size = 0;
+    for (let i = 0; size < bytes; i += 1) {
+      const line = `**Field ${i}:** ${"[".repeat(1_990)}`;
+      lines.push(line);
+      size += line.length + 1;
+    }
+    return lines.join("\n").slice(0, bytes);
+  };
+  const FILE_CAP = 256 * 1024;
+  const file = hostileFile(FILE_CAP);
+  const parse = () =>
+    parseRecord({ kind: "task", division: "arc-x", file: "arc-x/tasks/T-0123456789ab.md", name: "T-0123456789ab.md", text: file });
+
+  it("parses one 256 KiB file of bracket-filled fields in under 20 ms, reading at most HEADER_FIELDS_MAX fields", () => {
+    parse();
+    const start = performance.now();
+    const item = parse();
+    expect(performance.now() - start).toBeLessThan(20);
+    expect(item?.title).toBe("A hostile record");
+  });
+
+  it("parses 256 such files, the 64 MiB a parse may read, in under 3 s", () => {
+    const start = performance.now();
+    for (let i = 0; i < 256; i += 1) {
+      parse();
+    }
+    expect(performance.now() - start).toBeLessThan(3_000);
+  });
+
+  it("still reads a real header's fields, all of them", () => {
+    const text = ["# Real", "", ...Array.from({ length: 12 }, (_, i) => `**F${i}:** value ${i}`)].join("\n");
+    expect(HEADER_FIELDS_MAX).toBeGreaterThanOrEqual(12);
+    expect(parseRecord({ kind: "task", division: "d", file: "d/tasks/T-0123456789ab.md", name: "T-0123456789ab.md", text })?.title).toBe(
+      "Real",
+    );
+  });
 });

@@ -52,6 +52,11 @@ const LINE_CHARS = 2_000;
 const PARAGRAPH_CHARS = 1_000;
 /** The most text `plainText` reads, whoever calls it. */
 const PLAIN_TEXT_MAX_CHARS = 4_000;
+/**
+ * The most distinct header fields a record's header is read for. A real record has a dozen; past this, further
+ * `**Field:**` lines are not fields. With `FIELD_CHARS` it bounds the pattern work of one file (the delta look of #191).
+ */
+export const HEADER_FIELDS_MAX = 40;
 /** The most record ids a `Replaces` or `Replaced by` line answers. */
 export const LINKED_IDS_MAX = 10;
 
@@ -134,12 +139,15 @@ function readHeader(text: string): Header {
       underHeading = true;
       continue;
     }
-    const header = underHeading ? null : HEADER.exec(line);
+    const header = underHeading || fields.size >= HEADER_FIELDS_MAX ? null : HEADER.exec(line);
     if (header && paragraph.length === 0) {
       const name = header[1].trim().toLowerCase();
       if (!fields.has(name)) {
+        // The value is cut to what a field keeps before any pattern runs over it: a bound per line alone let one file
+        // of many bracket-filled fields cost a third of a second (the delta look of #191, P2).
+        // The raw line stays whole for the record ids it links (a linear scan); only plainText's input is cut.
         rawFields.set(name, header[2]);
-        fields.set(name, cut(plainText(header[2]), FIELD_CHARS));
+        fields.set(name, cut(plainText(header[2].slice(0, FIELD_CHARS * 2)), FIELD_CHARS));
       }
       continue;
     }
