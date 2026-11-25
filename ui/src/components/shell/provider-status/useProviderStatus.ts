@@ -44,6 +44,16 @@ import { useHeldTileOrder } from "./useHeldTileOrder";
 import { useSessionTokenUsage } from "./useSessionTokenUsage";
 import { useAccountUses } from "./useAccountUses";
 
+/**
+ * The room a scroll arrow takes over the strip's end while it shows: the 28px arrow and its inset. A strip that does
+ * not hold every tile fits whole tiles between two of these, and pages so a whole tile starts just past the arrow, so
+ * an arrow never sits over a tile's value (A-1125-70; "18/36/55" read "3/36/55" when a value was cut).
+ */
+export const STRIP_ARROW_ROOM_PX = 32;
+
+/** What lies under each arrow's band: from the strip's edge to the nearest whole tile, 0 where no arrow shows. */
+export type StripCovers = { left: number; right: number };
+
 /** The strip track's width inside its 3px inset, and the gap between tiles. */
 function stripTrackMetrics(list: HTMLElement): { inner: number; gap: number } {
   const style = getComputedStyle(list);
@@ -67,7 +77,10 @@ export function useProviderStatus() {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [alertMutes, setAlertMutes] = useState<ProviderAlertMutes>(loadProviderAlertMutes);
   const tabsListRef = useRef<HTMLDivElement>(null);
+  // Whether the strip has been put at its start since the panel last opened (see the measure below).
+  const stripStartedRef = useRef(false);
   const [tabScroll, setTabScroll] = useState({ canScrollLeft: false, canScrollRight: false });
+  const [stripCovers, setStripCovers] = useState<StripCovers>({ left: 0, right: 0 });
   const [hiddenTabValues, setHiddenTabValues] = useState<string[]>([]);
   // Each tile's width when the track is too narrow for them all (null: the
   // tile class's own 96px). See fitTilesToTrack.
@@ -235,6 +248,16 @@ export function useProviderStatus() {
         ? current
         : next,
     );
+    // Each arrow's band reaches from the strip's edge to the nearest tile shown whole, at least the arrow's own room:
+    // whatever part of a tile lies there is under the band, never beside the arrow.
+    const tiles = Array.from(list.querySelectorAll<HTMLElement>("[data-status-tab-value]"), (item) => item.getBoundingClientRect());
+    const whole = tiles.filter((bounds) => bounds.left >= viewport.left - 0.5 && bounds.right <= viewport.right + 0.5);
+    const covers: StripCovers = {
+      // Whole pixels, rounded towards the band, so no sliver of a tile shows at its edge.
+      left: next.canScrollLeft ? Math.max(STRIP_ARROW_ROOM_PX, Math.ceil((whole[0]?.left ?? viewport.left) - viewport.left - 0.01)) : 0,
+      right: next.canScrollRight ? Math.max(STRIP_ARROW_ROOM_PX, Math.ceil(viewport.right - (whole.at(-1)?.right ?? viewport.right) - 0.01)) : 0,
+    };
+    setStripCovers((current) => (current.left === covers.left && current.right === covers.right ? current : covers));
     setHiddenTabValues((current) =>
       current.length === hidden.length && current.every((value, index) => value === hidden[index])
         ? current
@@ -254,8 +277,12 @@ export function useProviderStatus() {
     if (!list) return;
     const { inner, gap } = stripTrackMetrics(list);
     if (inner <= 0) return;
-    const perPage = Math.max(1, Math.floor((inner + gap + 1) / (STATUS_TAB_WIDTH_PX + gap)));
-    const next = Math.max(STATUS_TAB_WIDTH_PX, (inner - (perPage - 1) * gap) / perPage);
+    // A strip that cannot hold every tile shows its arrows over its ends: its whole tiles fit between them.
+    const count = list.querySelectorAll("[data-status-tab-value]").length;
+    const holdsAll = count * STATUS_TAB_WIDTH_PX + (count - 1) * gap <= inner + 1;
+    const room = holdsAll ? inner : inner - 2 * STRIP_ARROW_ROOM_PX;
+    const perPage = Math.max(1, Math.floor((room + gap + 1) / (STATUS_TAB_WIDTH_PX + gap)));
+    const next = Math.max(STATUS_TAB_WIDTH_PX, (room - (perPage - 1) * gap) / perPage);
     setTileBasis((current) => (current !== null && Math.abs(current - next) < 0.25 ? current : next));
   }, []);
 
@@ -266,6 +293,14 @@ export function useProviderStatus() {
 
     const measure = () => {
       fitTilesToTrack();
+      // The strip opens at its start, the first tile at the far left, whichever tile is selected (Frank,
+      // 25 Nov 2026: "always start with the item on the far left ... it's often stuck to the current warning
+      // messaged provider"). Once per open, after the popover's focus has landed on the selected tile, which would
+      // otherwise have scrolled it into view; a scroll the operator makes after that stays.
+      if (!stripStartedRef.current) {
+        stripStartedRef.current = true;
+        list.scrollLeft = 0;
+      }
       updateTabScroll();
     };
     const frame = window.requestAnimationFrame(measure);
@@ -278,13 +313,22 @@ export function useProviderStatus() {
     // tileBasis: re-measure the scroll state once the tiles take a new width.
   }, [open, tabs, tileBasis, fitTilesToTrack, updateTabScroll]);
 
-  // The arrows page by a track's width of whole tiles, and the snap lands
-  // each page on a tile's start.
+  // The arrows page by the whole tiles on show: forward, the first tile not wholly shown comes to start just past the
+  // left arrow; back, the page before it does, or the strip's start.
   const scrollTabs = useCallback((direction: -1 | 1) => {
     const list = tabsListRef.current;
     if (!list) return;
-    const { inner, gap } = stripTrackMetrics(list);
-    list.scrollBy({ left: direction * Math.max(STATUS_TAB_WIDTH_PX, inner + gap), behavior: "smooth" });
+    const box = list.getBoundingClientRect();
+    const tiles = Array.from(list.querySelectorAll<HTMLElement>("[data-status-tab-value]"), (item) => item.getBoundingClientRect());
+    const shown = tiles
+      .map((bounds, index) => ({ bounds, index }))
+      .filter(({ bounds }) => bounds.left >= box.left - 0.5 && bounds.right <= box.right + 0.5);
+    if (shown.length === 0) return;
+    const first = shown[0]!.index;
+    const last = shown.at(-1)!.index;
+    const target = direction === 1 ? Math.min(tiles.length - 1, last + 1) : Math.max(0, first - shown.length);
+    const left = target === 0 ? 0 : list.scrollLeft + (tiles[target]!.left - box.left) - STRIP_ARROW_ROOM_PX;
+    list.scrollTo({ left, behavior: "smooth" });
   }, []);
 
   const selectStatusTab = useCallback((value: string) => {
@@ -299,6 +343,10 @@ export function useProviderStatus() {
   }, []);
 
   const hiddenTabs = tabs.filter((tab) => hiddenTabValues.includes(tab.value));
+  // Background services out of view counts as hidden too: the menu then shows whenever the strip has tiles out of
+  // view, so the strip keeps one width as it scrolls. When the menu came only for hidden accounts, it appeared at the
+  // first scroll on a strip whose only hidden tile was Background, and the strip narrowed under the operator.
+  const backgroundHidden = hiddenTabValues.includes(BACKGROUND_STATUS_TAB_VALUE);
   const tileStyle = tileBasis === null ? undefined : { flexBasis: tileBasis };
   const refreshLocalProviderStatus = useCallback(() => {
     refetchCooldowns();
@@ -327,12 +375,14 @@ export function useProviderStatus() {
     setOpen(nextOpen);
     if (!nextOpen) {
       releaseTileOrder();
+      stripStartedRef.current = false;
       return;
     }
     holdTileOrder();
     refreshLocalProviderStatus();
     const firstDegradedTab = firstDegradedProviderTabValue(tabs, alertStates);
-    if (firstDegradedTab) selectStatusTab(firstDegradedTab);
+    // The account with a warning is still the one shown, but the strip is not scrolled to it: it opens at its start.
+    if (firstDegradedTab) setSelectedTab(firstDegradedTab);
     acknowledgeProviderAlerts();
     setAlertMutes((current) => withProviderAlertsSeen(current, alertStates));
   }, [
@@ -341,7 +391,6 @@ export function useProviderStatus() {
     holdTileOrder,
     refreshLocalProviderStatus,
     releaseTileOrder,
-    selectStatusTab,
     tabs,
   ]);
 
@@ -373,9 +422,11 @@ export function useProviderStatus() {
     tileStyle,
     tabsListRef,
     tabScroll,
+    stripCovers,
     updateTabScroll,
     scrollTabs,
     hiddenTabs,
+    backgroundHidden,
     selectStatusTab,
     backgroundClients,
     cooldowns,

@@ -371,8 +371,10 @@ describe("the provider strip", () => {
 
   it("fills a track too narrow for every tile with whole tiles", async () => {
     // jsdom has no layout: the track gets a phone's width and no stylesheet,
-    // so no inset or gap. 200px holds two 96px tiles, so each takes half and
-    // the third starts the next page; no tile is left cut at the edge.
+    // so no inset or gap. 200px cannot hold all three 96px tiles, so the
+    // arrows lie over its ends and the whole tiles fit between them: 200px
+    // less 32px a side is 136px, one tile, which takes all of it. No tile is
+    // left cut beside an arrow.
     const width = vi
       .spyOn(Element.prototype, "clientWidth", "get")
       .mockImplementation(function (this: Element) {
@@ -385,10 +387,35 @@ describe("the provider strip", () => {
       await waitFor(() => {
         const tiles = Array.from(tablist.children) as HTMLElement[];
         expect(tiles).toHaveLength(3);
-        for (const tile of tiles) expect(tile.style.flexBasis).toBe("100px");
+        for (const tile of tiles) expect(tile.style.flexBasis).toBe("136px");
       });
     } finally {
       width.mockRestore();
+    }
+  });
+
+  it("opens with the strip at its start, the account with a warning selected but not scrolled to", async () => {
+    // Frank, 25 Nov 2026: the strip "should always start with the item on the far left ... it's often stuck to the
+    // current warning messaged provider", and "the warning item can still be selected, but put the scroll in the first
+    // position". jsdom has neither scrollIntoView nor a scroll position: both are watched instead.
+    const intoView = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: intoView });
+    const startedAt: Element[] = [];
+    const left = vi.spyOn(Element.prototype, "scrollLeft", "set").mockImplementation(function (this: Element, value: number) {
+      if (value === 0) startedAt.push(this);
+    });
+    try {
+      arrange({ accounts: accounts(), cooldowns: pausedFor(3_600_000) });
+      renderOpenPanel();
+      const tablist = await screen.findByRole("tablist", { name: "Provider status" });
+      await waitFor(() => expect(startedAt).toContain(tablist));
+      expect(screen.getByRole("tab", { name: /paused/ })).toHaveAttribute("aria-selected", "true");
+      expect(intoView).not.toHaveBeenCalled();
+      // At the start there is nothing to the left, so no left arrow covers the first tile.
+      expect(screen.queryByLabelText("Scroll status tabs left")).toBeNull();
+    } finally {
+      left.mockRestore();
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
     }
   });
 });
@@ -421,7 +448,7 @@ describe("the redrawn provider panel", () => {
       expect(panel().style.width).toBe("");
       cleanup();
     }
-    expect(STATUS_PANEL_WIDTH_CLASS).toBe("w-[min(34rem,calc(100vw-1rem))]");
+    expect(STATUS_PANEL_WIDTH_CLASS).toBe("w-[min(44.5rem,calc(100vw-1rem))]");
   });
 
   it("says a paused account's state on its tile and its pause as one red line with Clear cooldown, not a box", async () => {
