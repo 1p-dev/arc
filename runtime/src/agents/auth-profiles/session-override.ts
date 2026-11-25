@@ -116,7 +116,9 @@ export async function resolveSessionAuthProfileOverride(params: {
     provider,
     mayUseReserved: true,
     ...(params.coldMove
-      ? { coldMove: { cacheColdAt: sessionCacheColdAt({ cfg, entry: sessionEntry, agentId: params.coldMove.agentId }) } }
+      ? {
+          coldMove: { cacheColdAt: sessionCacheColdAt({ cfg, entry: sessionEntry, agentId: params.coldMove.agentId }) },
+        }
       : {}),
   });
   if (!written && !sessionEntry.authProfileOverride?.trim()) {

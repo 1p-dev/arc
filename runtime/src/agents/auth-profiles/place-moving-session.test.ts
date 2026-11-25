@@ -329,7 +329,13 @@ describe("the account for a turn, on either path", () => {
   it("moves a cold session for free only when the turn may move", () => {
     const held = entry({ compactionCount: 3, authProfileOverrideCompactionCount: 1 });
     expect(
-      settleSessionAccountForTurn({ entry: held, store: store(), provider: "anthropic", now: NOW, deps: deps(pastStop) }),
+      settleSessionAccountForTurn({
+        entry: held,
+        store: store(),
+        provider: "anthropic",
+        now: NOW,
+        deps: deps(pastStop),
+      }),
     ).toBeUndefined();
     expect(held.authProfileOverride).toBe(FULL);
 
