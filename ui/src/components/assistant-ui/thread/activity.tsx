@@ -33,6 +33,9 @@ import { friendlyToolName } from "@/lib/tool-names";
 import { isConsoleTool } from "@/lib/progress-entries";
 import { ChatHistoryOmissionNotice } from "@/components/chat/ChatHistoryOmissionNotice";
 import { CopyablePre } from "./disclosure";
+// Collapsibles rather than <details>: a body opens and closes as a whole, never appearing at once (the operator's
+// principles of 25 Nov 2026, "expand and collapse never jump").
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ActivityDetail } from "./ActivityDetail";
 import { maskSecrets } from "./utils";
 
@@ -149,9 +152,9 @@ export const ToolCallDetail = ({
       : "";
 
   return (
-    <details className="group/tool">
-      <summary className="flex items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors list-none [&::-webkit-details-marker]:hidden py-0.5">
-        <ChevronRight className="w-3 h-3 transition-transform group-open/tool:rotate-90" />
+    <Collapsible className="group/tool">
+      <CollapsibleTrigger className="flex w-full items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors py-0.5 text-left">
+        <ChevronRight className="w-3 h-3 transition-transform group-data-[state=open]/tool:rotate-90" />
         <Wrench className="w-3 h-3" />
         <span className="min-w-0 truncate">{label ?? friendlyToolName(toolName)}</span>
         {isRunning && <Loader2 className="w-3 h-3 animate-spin" />}
@@ -165,47 +168,53 @@ export const ToolCallDetail = ({
         {!isRunning && !isError && !omission && (
           <Check className="w-3 h-3 text-muted-foreground/50" />
         )}
-      </summary>
-      <div className="ml-5 space-y-1 text-xs pb-1">
-        {argsText && (
-          <details className="group/args" open>
-            <summary className="cursor-pointer text-muted-foreground hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
-              <span className="flex items-center gap-1">
-                <ChevronRight className="w-2.5 h-2.5 transition-transform group-open/args:rotate-90" />
-                args
-              </span>
-            </summary>
-            <CopyablePre
-              text={argsText}
-              className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px]"
-            />
-          </details>
-        )}
-        {(omission || resultText) && (
-          <details className="group/result" open>
-            <summary className="cursor-pointer text-muted-foreground hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
-              <span className="flex items-center gap-1">
-                <ChevronRight className="w-2.5 h-2.5 transition-transform group-open/result:rotate-90" />
-                result
-              </span>
-            </summary>
-            {omission ? (
-              <ChatHistoryOmissionNotice
-                subject="result"
-                bytes={omission.bytes}
-                className="mt-1"
-              />
-            ) : (
-              <CopyablePre
-                text={resultText}
-                sizeBadge
-                className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto"
-              />
-            )}
-          </details>
-        )}
-      </div>
-    </details>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="ml-5 space-y-1 text-xs pb-1">
+          {argsText && (
+            <Collapsible className="group/args" defaultOpen>
+              <CollapsibleTrigger className="block cursor-pointer text-muted-foreground hover:text-foreground text-left">
+                <span className="flex items-center gap-1">
+                  <ChevronRight className="w-2.5 h-2.5 transition-transform group-data-[state=open]/args:rotate-90" />
+                  args
+                </span>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <CopyablePre
+                  text={argsText}
+                  className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px]"
+                />
+              </CollapsibleContent>
+            </Collapsible>
+          )}
+          {(omission || resultText) && (
+            <Collapsible className="group/result" defaultOpen>
+              <CollapsibleTrigger className="block cursor-pointer text-muted-foreground hover:text-foreground text-left">
+                <span className="flex items-center gap-1">
+                  <ChevronRight className="w-2.5 h-2.5 transition-transform group-data-[state=open]/result:rotate-90" />
+                  result
+                </span>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                {omission ? (
+                  <ChatHistoryOmissionNotice
+                    subject="result"
+                    bytes={omission.bytes}
+                    className="mt-1"
+                  />
+                ) : (
+                  <CopyablePre
+                    text={resultText}
+                    sizeBadge
+                    className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto"
+                  />
+                )}
+              </CollapsibleContent>
+            </Collapsible>
+          )}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 };
 
@@ -249,19 +258,21 @@ export const UserPromptCardWrapper = ({ args, result }: { args: Record<string, u
 const ReasoningPart: ReasoningMessagePartComponent = ({ text, status }) => {
   const isThinking = status?.type === "running";
   return (
-    <details className="my-2 group">
-      <summary className="flex items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors list-none [&::-webkit-details-marker]:hidden">
-        <ChevronRight className="w-3 h-3 transition-transform group-open:rotate-90" />
+    <Collapsible className="my-2 group">
+      <CollapsibleTrigger className="flex w-full items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors text-left">
+        <ChevronRight className="w-3 h-3 transition-transform group-data-[state=open]:rotate-90" />
         <Brain className="w-3.5 h-3.5" />
         <span>{isThinking ? "Reasoning..." : "Reasoning"}</span>
         {isThinking && <Loader2 className="w-3 h-3 animate-spin" />}
-      </summary>
-      <div className="mt-1 border-l-2 border-muted pl-3">
-        <div className="prose prose-base dark:prose-invert max-w-none text-muted-foreground prose-p:my-1 prose-p:leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-          <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{text}</ReactMarkdown>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="mt-1 border-l-2 border-muted pl-3">
+          <div className="prose prose-base dark:prose-invert max-w-none text-muted-foreground prose-p:my-1 prose-p:leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+            <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{text}</ReactMarkdown>
+          </div>
         </div>
-      </div>
-    </details>
+      </CollapsibleContent>
+    </Collapsible>
   );
 };
 
@@ -279,54 +290,60 @@ const ToolCallPart: ToolCallMessagePartComponent = ({ toolName, args, result, st
     return <ToolsLoadedCard {...loadedTools} className="my-2" />;
   }
   return (
-    <details className="my-2 group">
-      <summary className="flex items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors list-none [&::-webkit-details-marker]:hidden">
-        <ChevronRight className="w-3 h-3 transition-transform group-open:rotate-90" />
+    <Collapsible className="my-2 group">
+      <CollapsibleTrigger className="flex w-full items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors text-left">
+        <ChevronRight className="w-3 h-3 transition-transform group-data-[state=open]:rotate-90" />
         <Wrench className="w-3.5 h-3.5" />
         <span>{friendlyToolName(toolName)}</span>
         {isRunning && <Loader2 className="w-3 h-3 animate-spin" />}
         {isError && <span className="text-destructive text-[11px]">failed</span>}
         {omission && <span className="text-[11px]">result not displayed</span>}
-      </summary>
-      <div className="mt-1 ml-5 space-y-1 text-xs">
-        {args && Object.keys(args).length > 0 && (
-          <details className="group/args" open>
-            <summary className="cursor-pointer text-muted-foreground hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
-              <span className="flex items-center gap-1">
-                <ChevronRight className="w-2.5 h-2.5 transition-transform group-open/args:rotate-90" />
-                args
-              </span>
-            </summary>
-            <CopyablePre
-              text={JSON.stringify(args, null, 2)}
-              className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px]"
-            />
-          </details>
-        )}
-        {result != null && (
-          <details className="group/result" open>
-            <summary className="cursor-pointer text-muted-foreground hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
-              <span className="flex items-center gap-1">
-                <ChevronRight className="w-2.5 h-2.5 transition-transform group-open/result:rotate-90" />
-                result
-              </span>
-            </summary>
-            {omission ? (
-              <ChatHistoryOmissionNotice
-                subject="result"
-                bytes={omission.bytes}
-                className="mt-1"
-              />
-            ) : (
-              <CopyablePre
-                text={typeof result === "string" ? result : JSON.stringify(result, null, 2)}
-                className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto"
-              />
-            )}
-          </details>
-        )}
-      </div>
-    </details>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="mt-1 ml-5 space-y-1 text-xs">
+          {args && Object.keys(args).length > 0 && (
+            <Collapsible className="group/args" defaultOpen>
+              <CollapsibleTrigger className="block cursor-pointer text-muted-foreground hover:text-foreground text-left">
+                <span className="flex items-center gap-1">
+                  <ChevronRight className="w-2.5 h-2.5 transition-transform group-data-[state=open]/args:rotate-90" />
+                  args
+                </span>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <CopyablePre
+                  text={JSON.stringify(args, null, 2)}
+                  className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px]"
+                />
+              </CollapsibleContent>
+            </Collapsible>
+          )}
+          {result != null && (
+            <Collapsible className="group/result" defaultOpen>
+              <CollapsibleTrigger className="block cursor-pointer text-muted-foreground hover:text-foreground text-left">
+                <span className="flex items-center gap-1">
+                  <ChevronRight className="w-2.5 h-2.5 transition-transform group-data-[state=open]/result:rotate-90" />
+                  result
+                </span>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                {omission ? (
+                  <ChatHistoryOmissionNotice
+                    subject="result"
+                    bytes={omission.bytes}
+                    className="mt-1"
+                  />
+                ) : (
+                  <CopyablePre
+                    text={typeof result === "string" ? result : JSON.stringify(result, null, 2)}
+                    className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto"
+                  />
+                )}
+              </CollapsibleContent>
+            </Collapsible>
+          )}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 };
 

@@ -114,6 +114,7 @@ import {
   type ParsedSubagentContext,
 } from "./parsing";
 import { formatClockTime } from "./utils";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 
 /** The name the router's cards carry, given by the operator ("Call it 'Player One
  *  Routing'", now Arc Routing since the product became Arc). One constant, so the fallback, refusal and terminal cards cannot
@@ -1606,106 +1607,108 @@ const WhyExplainer = ({
             code. */}
         {why || errors.length > 0 ? "Why am I seeing this?" : "Technical details"}
       </button>
-      {open && (
-        <div className="mt-1.5 space-y-2 rounded border border-border bg-muted/30 px-2.5 py-2">
-          {showProse && (
-            <p className="break-words whitespace-pre-wrap text-[11px] leading-relaxed text-foreground/80">
-              {why}
-            </p>
-          )}
-          {errors.length > 0 && (
-            /* WHY: one line per model, in the order canon ranked them. The UI
-               does NOT re-rank -- causes-first is the fix for the live bug and
-               it belongs where the causes are known. Incidental skips render
-               subordinate to causes so the eye lands on the one that mattered,
-               which is a weight difference, not a hiding: both are readable. */
-            <div className="space-y-1">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Why
+      <Collapsible open={open}>
+        <CollapsibleContent>
+          <div className="mt-1.5 space-y-2 rounded border border-border bg-muted/30 px-2.5 py-2">
+            {showProse && (
+              <p className="break-words whitespace-pre-wrap text-[11px] leading-relaxed text-foreground/80">
+                {why}
+              </p>
+            )}
+            {errors.length > 0 && (
+              /* WHY: one line per model, in the order canon ranked them. The UI
+                 does NOT re-rank -- causes-first is the fix for the live bug and
+                 it belongs where the causes are known. Incidental skips render
+                 subordinate to causes so the eye lands on the one that mattered,
+                 which is a weight difference, not a hiding: both are readable. */
+              <div className="space-y-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Why
+                </div>
+                <ul className="space-y-0.5">
+                  {errors.map((row, index) => {
+                    const clause = typeof row.text === "string" ? row.text : "";
+                    if (!clause) return null;
+                    return (
+                      <li
+                        key={`${typeof row.ref === "string" ? row.ref : index}-${index}`}
+                        className={cn(
+                          "break-words text-[11px] leading-relaxed",
+                          row.cause === false ? "text-muted-foreground" : "text-foreground/80",
+                        )}
+                      >
+                        {clause}
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
-              <ul className="space-y-0.5">
-                {errors.map((row, index) => {
-                  const clause = typeof row.text === "string" ? row.text : "";
-                  if (!clause) return null;
+            )}
+            {trace.length > 0 && errors.length > 0 && (
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                To
+              </div>
+            )}
+            {trace.length > 0 && (
+              <ol className="space-y-1">
+                {trace.map((row, index) => {
+                  const ref = typeof row.ref === "string" ? row.ref : "";
+                  const outcome = typeof row.outcome === "string" ? row.outcome : "";
+                  const reason = typeof row.reason === "string" ? row.reason : "";
+                  const until = typeof row.until === "number" ? row.until : undefined;
+                  const note = typeof row.note === "string" ? row.note.trim() : "";
                   return (
                     <li
-                      key={`${typeof row.ref === "string" ? row.ref : index}-${index}`}
-                      className={cn(
-                        "break-words text-[11px] leading-relaxed",
-                        row.cause === false ? "text-muted-foreground" : "text-foreground/80",
-                      )}
+                      key={`${ref}-${index}`}
+                      className="flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-muted-foreground"
+                      /* The code stays reachable on hover rather than printed.
+                         Nothing is lost when a row has no canon phrase -- it is
+                         just not shouted at someone reading the walk. */
+                      title={reason || undefined}
                     >
-                      {clause}
+                      <span
+                        className={cn(
+                          "font-mono",
+                          outcome === "served" ? "text-foreground/80" : "line-through",
+                        )}
+                      >
+                        {ref}
+                      </span>
+                      {outcome && <span>{outcome}</span>}
+                      {/* No reason here, and no note when WHY is carrying them.
+                          The walk answers WHAT WAS TRIED AND IN WHAT ORDER; the
+                          words belong to WHY, said once. Printing the code was
+                          the operator's complaint ("failed (unknown)", and
+                          "(no_usable_account)" with the newer reasons), and
+                          repeating canon's phrase here instead just moved the
+                          problem from code-speak to saying it twice.
+
+                          Older rows have no WHY, so their note still renders --
+                          it is the only plain-words account they carry. */}
+                      {note && errors.length === 0 && <span className="basis-full">{note}</span>}
+                      {until !== undefined && <span>until {formatAvailabilityUntil(until)}</span>}
                     </li>
                   );
                 })}
-              </ul>
-            </div>
-          )}
-          {trace.length > 0 && errors.length > 0 && (
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              To
-            </div>
-          )}
-          {trace.length > 0 && (
-            <ol className="space-y-1">
-              {trace.map((row, index) => {
-                const ref = typeof row.ref === "string" ? row.ref : "";
-                const outcome = typeof row.outcome === "string" ? row.outcome : "";
-                const reason = typeof row.reason === "string" ? row.reason : "";
-                const until = typeof row.until === "number" ? row.until : undefined;
-                const note = typeof row.note === "string" ? row.note.trim() : "";
-                return (
-                  <li
-                    key={`${ref}-${index}`}
-                    className="flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-muted-foreground"
-                    /* The code stays reachable on hover rather than printed.
-                       Nothing is lost when a row has no canon phrase -- it is
-                       just not shouted at someone reading the walk. */
-                    title={reason || undefined}
-                  >
-                    <span
-                      className={cn(
-                        "font-mono",
-                        outcome === "served" ? "text-foreground/80" : "line-through",
-                      )}
-                    >
-                      {ref}
-                    </span>
-                    {outcome && <span>{outcome}</span>}
-                    {/* No reason here, and no note when WHY is carrying them.
-                        The walk answers WHAT WAS TRIED AND IN WHAT ORDER; the
-                        words belong to WHY, said once. Printing the code was
-                        the operator's complaint ("failed (unknown)", and
-                        "(no_usable_account)" with the newer reasons), and
-                        repeating canon's phrase here instead just moved the
-                        problem from code-speak to saying it twice.
-
-                        Older rows have no WHY, so their note still renders --
-                        it is the only plain-words account they carry. */}
-                    {note && errors.length === 0 && <span className="basis-full">{note}</span>}
-                    {until !== undefined && <span>until {formatAvailabilityUntil(until)}</span>}
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-          {remedy && !showProse && (
-            /* Kept when the rows replace the prose that carried it. Without
-               this the panel would explain the failure and say nothing about
-               getting out of it. */
-            <p className="break-words text-[11px] leading-relaxed text-foreground/80">
-              <span className="font-semibold">What you can do: </span>
-              {remedy}
-            </p>
-          )}
-          {raw && (
-            <p className="break-words whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">
-              {raw}
-            </p>
-          )}
-        </div>
-      )}
+              </ol>
+            )}
+            {remedy && !showProse && (
+              /* Kept when the rows replace the prose that carried it. Without
+                 this the panel would explain the failure and say nothing about
+                 getting out of it. */
+              <p className="break-words text-[11px] leading-relaxed text-foreground/80">
+                <span className="font-semibold">What you can do: </span>
+                {remedy}
+              </p>
+            )}
+            {raw && (
+              <p className="break-words whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">
+                {raw}
+              </p>
+            )}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 };
