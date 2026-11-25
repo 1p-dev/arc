@@ -390,6 +390,15 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         ...(details.harnessDelivery !== undefined
           ? { harnessDelivery: details.harnessDelivery, harnessDeliveryNote: details.harnessDeliveryNote }
           : {}),
+        // A stopped target its sender cannot resume: the message waits for its lead or the operator, or was not kept
+        // (A-1125-42). Left out here, a send to a halted session read as plain "accepted" (A-1125-49).
+        ...(details.sessionStopped === true
+          ? {
+              sessionStopped: true,
+              sessionStoppedNote: details.sessionStoppedNote,
+              ...(details.messageKept !== undefined ? { messageKept: details.messageKept } : {}),
+            }
+          : {}),
         // action=start: the new session's arc division and its role.
         ...(details.arcDivision !== undefined ? { arcDivision: details.arcDivision } : {}),
         ...(details.role !== undefined ? { role: details.role } : {}),
