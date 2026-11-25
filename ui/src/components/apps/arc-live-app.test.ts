@@ -1011,6 +1011,28 @@ describe("Blocked and on hold, and Recently done", () => {
     expect(rows("Recently done")[0]).toEqual(["designer", "Brand", clock(NOW - 0.5 * MIN)]);
   });
 
+  // The Arc lead, 25 Nov 2026 16:36: on mai all 14 showed. The newest six show, blocked first, and the rest wait
+  // behind a counted "N more" that opens them in place (Frank's list rule).
+  it("shows the newest six held up, the blocked first, and opens the rest in place from a counted N more", async () => {
+    const held = (i: number, status: string) => ({ ...WAITING[0], id: 100 + i, taskId: `t${i}`, note: `Held ${i}.`, status, since: NOW - (i + 1) * MIN });
+    const gw = fakeGateway({ waiting: [held(1, "waiting"), held(2, "blocked"), held(3, "waiting"), held(4, "blocked"), held(5, "waiting"), held(6, "waiting"), held(7, "waiting"), held(8, "blocked"), held(9, "waiting")] });
+    start(`?chat=${encodeURIComponent(LEAD)}`, gw);
+    await settle();
+    const fold = document.querySelector(".xr-fold") as HTMLButtonElement;
+    const titlesIn = (label: string) => rows(label).map((row) => row[0]);
+    expect(titlesIn("Blocked")).toEqual(["Held 2.", "Held 4.", "Held 8."]);
+    expect(titlesIn("On hold")).toEqual(["Held 1.", "Held 3.", "Held 5."]);
+    expect([fold.hidden, fold.textContent, fold.getAttribute("aria-expanded")]).toEqual([false, "3 more", "false"]);
+    // The heading still counts them all.
+    expect(fold.closest(".sec")?.querySelector("h2 small")?.textContent).toBe("9");
+    fold.click();
+    expect(titlesIn("On hold")).toEqual(["Held 1.", "Held 3.", "Held 5.", "Held 6.", "Held 7.", "Held 9."]);
+    expect([fold.textContent, fold.getAttribute("aria-expanded")]).toEqual(["Show fewer", "true"]);
+    fold.click();
+    expect(titlesIn("On hold")).toEqual(["Held 1.", "Held 3.", "Held 5."]);
+    expect(fold.textContent).toBe("3 more");
+  });
+
   it("says so when nothing is held up or finished", async () => {
     start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ waiting: [] }));
     await settle();

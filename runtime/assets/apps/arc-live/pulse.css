@@ -155,6 +155,9 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .xr-more .ic { transform: rotate(180deg); transition: transform 0.15s var(--ease); }
 .xr-more[aria-expanded="true"] .ic { transform: none; }
 @media (prefers-reduced-motion: reduce) { .xr-more .ic { transition: none; } }
+/* The counted "N more" under a list, and "Show fewer" once it is open. */
+.xr-fold { margin: 6px 0 0 8px; }
+.xr-fold[hidden] { display: none; }
 .xr-detail { display: grid; gap: 6px; padding: 2px 8px 10px 24px; }
 .xr-note { font-size: 13px; line-height: 18px; white-space: pre-line; overflow-wrap: anywhere; }
 .lh[hidden], .xrows[hidden] { display: none; }

@@ -293,7 +293,7 @@
 
   /**
    * What is held up in the arc, from `arc.waiting` (the tasks whose latest entry waits or is blocked): the blocked
-   * first, then what is on hold (waiting on someone), each the longest held first.
+   * first, then what is on hold (waiting on someone), each the newest first (Frank's list rule: by latest activity).
    */
   function holdsOf(tree, waitingItems) {
     var index = indexTree(tree);
@@ -313,8 +313,8 @@
       };
     });
     return {
-      blocked: rows.filter(function (r) { return r.blocked; }).sort(function (a, b) { return a.since - b.since; }),
-      onHold: rows.filter(function (r) { return !r.blocked; }).sort(function (a, b) { return a.since - b.since; }),
+      blocked: rows.filter(function (r) { return r.blocked; }).sort(function (a, b) { return b.since - a.since; }),
+      onHold: rows.filter(function (r) { return !r.blocked; }).sort(function (a, b) { return b.since - a.since; }),
     };
   }
 
