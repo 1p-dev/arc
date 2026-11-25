@@ -202,7 +202,7 @@ test("an answered card does not leave while the person types in another card's b
   // The card above is answered by a click from script, which leaves the focus in the box, so the hold is tested
   // whatever the runner's speed. Its Answered line is shorter than its choices, so the cards below rise to it first.
   const release = popup.getByTestId("org-need").filter({ hasText: "Release v0.4.12" });
-  await release.getByRole("button", { name: "Wait for Sam's go" }).evaluate((button: HTMLElement) => button.click());
+  await release.getByRole("button", { name: "Wait for Sam's go" }).evaluate((button) => (button as HTMLElement).click());
   await expect(release.getByTestId("org-need-answered")).toBeVisible();
   await expect(input).toBeFocused();
   await page.waitForTimeout(500);
