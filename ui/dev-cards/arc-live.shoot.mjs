@@ -260,6 +260,49 @@ for (const theme of ["light", "dark"]) {
 }
 
 {
+  // A running card swaps while the page is open (Frank, 25 Nov 2026 17:17: "the 'blocked and hold' list below jumps up
+  // and down"). One of the six cards' chats stops and an idle chat starts and speaks now: it takes the leaving card's
+  // slot. Blocked and on hold's heading is read on every frame from the read before until the cross-fade has ended, and
+  // must not move, nor may the slots change in number.
+  for (const width of [1440, 420]) {
+    const { context, page } = await open({ width, height: 900, theme: "light", calm: false });
+    const found = await page.evaluate(async () => {
+      const { data, gw } = window.__arcLive;
+      const heading = [...document.querySelectorAll(".sec h2")].find((h2) => h2.firstChild?.textContent === "Blocked and on hold");
+      const cards = () => [...document.querySelectorAll(".rr-slot")].map((slot) => slot.querySelector(".rr")?.getAttribute("aria-label"));
+      const before = cards();
+      const sessions = data.tree.sessions;
+      const leaving = sessions.find((s) => s.state === "running" && !s.halted && before.length && s.title && before.includes(s.title));
+      const idle = sessions.find((s) => s.state !== "running" && s.title && !before.includes(s.title));
+      if (!leaving || !idle) return { skipped: true, before };
+      leaving.state = "done";
+      idle.state = "running";
+      idle.lastActiveAt = new Date().toISOString();
+      // Starting work: no finished entry of its own to say it is done.
+      idle.latestEntry = null;
+      const ys = [];
+      // The page reads again a moment after the change, then the cards cross-fade: three seconds covers both.
+      const until = performance.now() + 3000;
+      const frames = new Promise((resolve) => {
+        const step = () => {
+          ys.push(Math.round(heading.getBoundingClientRect().top * 10) / 10);
+          if (performance.now() < until) requestAnimationFrame(step);
+          else resolve();
+        };
+        requestAnimationFrame(step);
+      });
+      gw.emit("arc.changed", { what: "session", sessionKey: idle.key, reason: "run" });
+      await frames;
+      return { left: leaving.title, came: idle.title, before, after: cards(), frames: ys.length, ys: [...new Set(ys)] };
+    });
+    const ok = !found.skipped && found.ys.length === 1 && found.after.length === found.before.length && found.after.includes(found.came) && !found.after.includes(found.left);
+    console.log(JSON.stringify({ check: `running-swap-${width}`, ...found, ok }));
+    if (!ok) errors.push(`running swap at ${width}: ${JSON.stringify(found)}`);
+    await context.close();
+  }
+}
+
+{
   // A question as long as an agent can make it: it must wrap inside the card, never past it.
   const { context, page } = await open({ width: 420, height: 900, theme: "light", calm: false });
   await page.evaluate(() => {

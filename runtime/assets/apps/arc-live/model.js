@@ -226,30 +226,48 @@
   }
 
   /** The chats running now, the one that wrote last first, each with its latest line and when its run started. */
+  /** A latest entry that ends a chat's work. */
+  var ENDS_WORK = { completed: true, stopped: true, failed: true };
+
+  /**
+   * The chats running now, the one that spoke last first. A run in progress is not enough: a coding harness's run
+   * stays "running" for its whole life, so a chat whose latest entry finished, stopped or failed its work, with no
+   * start row since, is done and shows in Recently done instead (the Arc lead, 25 Nov 2026 17:18: finished cards in
+   * Running now). Its next start row, or a new entry of work, brings it back.
+   *
+   * Its line says what it is doing now: its own status line when that is plain words, else a plain headline from this
+   * run (written since its start row, within the journal this page read), else nothing and the card says how the run
+   * stands. A headline from an earlier run, such as yesterday's, never shows (17:18: stale titles under current work).
+   * The status line carries no time, so it cannot be told older than a headline; it is the chat's own "now".
+   */
   function runningOf(tree, entries) {
     var index = indexTree(tree);
     var started = new Map();
-    // Each chat's newest plain headline: what a running chat says it is doing (Arc lead, 25 Nov 2026: a task's headline,
-    // never its note or the chat's status line, which carry ids and PR text).
+    // Each chat's newest plain headline in the journal read, with when it was written.
     var headlines = new Map();
     (entries || []).forEach(function (e) {
       if (e.runtime && e.status === "active" && !started.has(e.sessionKey)) started.set(e.sessionKey, e.at);
       var said = !e.runtime ? plainHeadline(e.headline) : "";
-      if (said && !headlines.has(e.sessionKey)) headlines.set(e.sessionKey, said);
+      if (said && !headlines.has(e.sessionKey)) headlines.set(e.sessionKey, { said: said, at: e.at || 0 });
     });
     var list = [];
     index.sessions.forEach(function (s) {
       if (!isRunning(s)) return;
+      var latest = s.latestEntry || null;
+      var start = started.get(s.key) || 0;
+      var latestAt = (latest && latest.at) || 0;
+      var restarted = start > latestAt;
+      if (latest && Object.prototype.hasOwnProperty.call(ENDS_WORK, String(latest.status)) && !restarted) return;
       var name = nameOf(s, null, index.names);
+      var headline = headlines.get(s.key);
       list.push({
         key: s.key,
         name: name,
         role: s.role,
         division: divisionName(index, laneOf(index, s.key), name),
-        // With no headline the row says only how the run stands: its title is already the chat's name.
-        line: plainHeadline(s.latestEntry && s.latestEntry.headline) || headlines.get(s.key) || "",
-        status: s.latestEntry ? s.latestEntry.status : "active",
-        since: started.has(s.key) ? started.get(s.key) : null,
+        line: plainHeadline(s.statusLine) || (headline && headline.at >= start ? headline.said : ""),
+        status: latest && !restarted ? latest.status : "active",
+        since: start || null,
         active: Date.parse(s.lastActiveAt || "") || 0,
       });
     });
