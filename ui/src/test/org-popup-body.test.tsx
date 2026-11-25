@@ -3,14 +3,22 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OrgPopupBody from "@/components/org-popup/OrgPopupBody";
+import { RecentRows } from "@/components/org-popup/RecentRows";
 import { ANSWERED_SHOWN_MS } from "@/components/org-popup/answered-needs";
 import type { OrgNeedItem, OrgSession, OrgWaitingItem } from "@/components/org-popup/org-types";
 import { GatewayContext } from "@/gateway/store";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import type { AgentEntry } from "@/monitors/agents";
 import { ADA, ARCM, MAI, NOW, SESSIONS, UIM, need, session, waiting } from "./org-popup-fixtures";
 
 const mocks = vi.hoisted(() => ({ openChat: vi.fn() }));
 vi.mock("@/hooks/useOpenChat", () => ({ useOpenChat: () => mocks.openChat }));
-vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [{ id: "main", name: "Mia" }] }));
+vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [
+    { id: "main", name: "Mia" },
+    { id: "coder", name: "Hawk", identity: { avatarUrl: "/__avatars__/coder.png" } },
+  ],
+}));
 vi.mock("@/gateway/hooks", async (original) => ({ ...(await original<object>()), useGatewayStatus: () => ({ status: "connected", error: null }) }));
 // Rows appear and leave at once, so a test reads the list the moment it changes.
 vi.mock("framer-motion", async (original) => ({ ...(await original<typeof import("framer-motion")>()), useReducedMotion: () => true }));
@@ -291,6 +299,45 @@ describe("the organisation pop-up", () => {
     fireEvent.keyDown(box, { key: "Escape" });
     expect(outer).toHaveBeenCalled();
     document.removeEventListener("keydown", outer);
+  });
+});
+
+describe("no internal ids on screen, and every face a real picture", () => {
+  const roster: Record<string, AgentEntry> = { coder: { id: "coder", name: "Hawk", isDefault: false } as unknown as AgentEntry };
+  const agentOf = (agentId: string): AgentEntry => roster[agentId] ?? ({ id: agentId, isDefault: false } as AgentEntry);
+
+  it("a recent chat with no role or division shows its agent's roster name under its title, never the agent's id, and the whole row opens it", () => {
+    const onOpen = vi.fn();
+    render(
+      <RecentRows
+        recent={[
+          { key: "agent:coder:chat:a", agentId: "coder", title: "Lunch plan", sub: "", state: "idle", at: NOW - 60_000 },
+          { key: "agent:ghost:chat:b", agentId: "ghost", title: "ghost chat", sub: "", state: "idle", at: NOW - 120_000 },
+          { key: ADA, agentId: "coder", title: "Ada", sub: "Worker · Arc UI", state: "failed", at: NOW - 180_000 },
+        ]}
+        now={NOW}
+        agentOf={agentOf}
+        onOpen={onOpen}
+      />,
+    );
+    const rows = screen.getAllByTestId("org-recent-row");
+    expect(within(rows[0]).getByText("Hawk")).toBeTruthy();
+    // An agent the roster does not know has no line under its name rather than its id.
+    expect(within(rows[1]).queryByText("ghost")).toBeNull();
+    expect(within(rows[2]).getByText("Worker · Arc UI")).toBeTruthy();
+    for (const row of rows) expect(row.textContent).not.toMatch(/agent:|\bcoder\b/);
+    fireEvent.click(rows[0]);
+    expect(onOpen).toHaveBeenCalledWith("agent:coder:chat:a");
+  });
+
+  it("every face is the agent's own picture from the roster, through the UI's avatar helper, never initials", async () => {
+    mount({ sessions: SESSIONS.map((one) => (one.key === ADA ? { ...one, agentId: "coder" } : one)), waiting: [], needs: [need()] });
+    const rows = await screen.findAllByTestId("org-tree-row");
+    for (const row of rows) expect(row.querySelector("img")).toBeTruthy();
+    expect(rows[3].querySelector("img")?.getAttribute("src")).toBe("/__avatars__/coder.png");
+    expect(rows[0].querySelector("img")?.getAttribute("src")).toBe(getAgentAvatarUrl({ id: "main", name: "Mia" }));
+    const ada = screen.getAllByTestId("org-recent-row").find((row) => row.textContent?.includes("Ada"));
+    expect(ada?.querySelector("img")?.getAttribute("src")).toBe("/__avatars__/coder.png");
   });
 });
 
