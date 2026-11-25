@@ -474,9 +474,11 @@ for (const theme of ["light", "dark"]) {
       return went;
     });
 
-  // Live arc's own Open the chat button, while it has one (Frank's 12:08 rule makes the row the click; Ada 09c5c458's).
-  if ((await frame.$(".ni .btn")) !== null) {
-    await opened("chat: the app's own Open the chat button", async () => (await aHand(page), frame.click(".ni .btn")), [await pathFor(page, "chat", "agent:main:ui"), await pathFor(page, "chat", "agent:main:orch")]);
+  // A question's title opens its chat (Frank, 25 Nov 2026, 12:05: titles are the click; Live arc has no Open the chat
+  // button since #276, as its own test pins).
+  {
+    const title = ".nd-card .ni h3 > button.title-link";
+    await opened("chat: a question's title in the app", async () => (await aHand(page), frame.click(title)), [await pathFor(page, "chat", "agent:main:ui"), await pathFor(page, "chat", "agent:main:orch")]);
   }
   const draft = "Yes, start the first real test task now.";
   await opened("chat-draft: a chat with its composer prefilled, not sent", () => appOpen(frame, "chat", "agent:main:designer", { draft }), await pathFor(page, "chat", "agent:main:designer"));
@@ -598,6 +600,8 @@ for (const theme of ["light", "dark"]) {
     check(shown, "the bar did not come back with the pointer near the top");
     const solid = await page.locator("[data-app-bar]").evaluate((bar) => getComputedStyle(bar).backgroundColor);
     check(!/(,|\/)\s*0?\.\d+\)$/.test(solid), `the bar lets the app show through: ${solid}`);
+    const focused = await page.evaluate(() => document.activeElement?.hasAttribute("data-app-menu") ?? false);
+    check(!focused, "the menu's button holds focus in full screen, so the bar shows a ring");
     await shot(page, "full-screen-bar-shown");
   });
   await context.close();

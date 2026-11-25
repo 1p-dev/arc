@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Maximize2, Minimize2, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -63,6 +63,8 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
   const here = currentPlace(place);
   const [paneView, setPaneView] = useState<AppPanelView | null>(null);
   const hasTabs = name === "arc-live";
+  // Full screen hides the bar: the menu must not hand focus back to its button there, or the bar shows a ring.
+  const toggledFullScreen = useRef(false);
 
   // Read only when the menu opens: a page with an app on it asks nothing more of the instance until then.
   const onOpenChange = (open: boolean) => {
@@ -122,7 +124,15 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
           <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent
+        align="end"
+        className="w-56"
+        onCloseAutoFocus={(event) => {
+          if (!toggledFullScreen.current) return;
+          toggledFullScreen.current = false;
+          event.preventDefault();
+        }}
+      >
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Show {title}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={here} onValueChange={(value) => void moveTo(value as AppPlaceMove)}>
           {(Object.keys(APP_PLACE_LABEL) as AppPlaceMove[]).map((to) => (
@@ -132,7 +142,14 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={fullScreen.toggle} className="gap-2" data-app-full-screen>
+        <DropdownMenuItem
+          onSelect={() => {
+            toggledFullScreen.current = true;
+            fullScreen.toggle();
+          }}
+          className="gap-2"
+          data-app-full-screen
+        >
           {fullScreen.on ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
           {fullScreen.on ? "Leave full screen" : "Full screen"}
         </DropdownMenuItem>
