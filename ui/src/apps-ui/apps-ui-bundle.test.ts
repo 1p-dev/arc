@@ -69,7 +69,10 @@ describe("the org chart bundle for apps", () => {
   it("resets under the chart's classes, never over them: every reset rule is at no specificity", () => {
     const css = read("org-chart.css").toString("utf8");
     expect(css).not.toMatch(/\.pou\s+(button|ul|img)\s*[{,]/);
-    expect(css).not.toMatch(/\.pou\s*\*\s*,[^{]*\{\s*box-sizing/);
+    // Every selector of the rule that sets box-sizing and the border reset is wrapped in :where.
+    const boxRules = [...css.matchAll(/([^{}]+)\{[^}]*box-sizing:border-box/g)].map((match) => match[1]);
+    expect(boxRules.length).toBeGreaterThan(0);
+    for (const selectors of boxRules) for (const selector of selectors.split(/,(?![^(]*\))/)) expect(selector.trim()).toMatch(/^:where\(/);
     expect(css).toMatch(/:where\([^)]*\.pou[^)]*\)\s*:where\(button\)\s*\{[^}]*padding:0/);
     expect(css).toMatch(/:where\([^)]*\.pou[^)]*\)\s*:where\(ul\)\s*\{[^}]*padding:0/);
   });
