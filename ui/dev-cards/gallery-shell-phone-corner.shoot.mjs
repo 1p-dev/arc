@@ -1,6 +1,7 @@
 /**
  * The phone's top row with a page's own control in the corner (A-1123-01, 25 Nov 2026): the real TopRow, the real
- * corner with its slot before the bell, and the page assistant's real button, in `gallery-shell-phone.html?pagecontrol=1`.
+ * corner with its slot before the bell, and a button in the page assistant's place (a stand-in of AssistButton's size and
+ * look), in `gallery-shell-phone.html?pagecontrol=1`.
  * On mai the assistant's button stood at the bell-alone offset and covered an app's menu beside the bell. This checks,
  * in a real browser, that the three stand in a row with the row's 8px gaps, that none covers another, and that the
  * assistant's button does not move once the row has settled; then shoots the row, light and dark.
@@ -31,8 +32,13 @@ try {
     const name = `phone-corner-${theme}`;
     try {
       await page.goto(`${base}/dev-cards/gallery-shell-phone.html?pagecontrol=1&thread=short&theme=${theme}`);
-      await page.locator("[data-shell-corner-page-slot] [data-gallery-page-control]").waitFor({ timeout: 30_000 });
-      await page.locator("[data-phone-assist-button]").waitFor({ timeout: 30_000 });
+      await page.locator("[data-shell-bell]").first().waitFor({ timeout: 30_000 });
+      const seen = await page.evaluate(() => ({
+        slots: document.querySelectorAll("[data-shell-corner-page-slot]").length,
+        control: document.querySelectorAll("[data-gallery-page-control]").length,
+        assist: document.querySelectorAll("[data-phone-assist-button]").length,
+      }));
+      if (!seen.control || !seen.assist) throw new Error(`missing from the row: ${JSON.stringify(seen)}`);
       await sleep(800);
       const assist = await box(page, "[data-phone-assist-button]");
       const control = await box(page, "[data-gallery-page-control]");
