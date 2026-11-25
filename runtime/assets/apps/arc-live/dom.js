@@ -193,17 +193,19 @@
   }
 
   function sayTime(el, now) {
-    var words = (el.getAttribute("data-prefix") || "") + when(Number(el.getAttribute("data-at")), now);
+    var at = Number(el.getAttribute("data-at"));
+    var words = (el.getAttribute("data-prefix") || "") + (el.hasAttribute("data-span") ? span(at, now) : when(at, now));
     if (el.textContent !== words) el.textContent = words;
   }
 
   /**
    * Points a `<time>` at a moment: its words are `when`'s, after `prefix` ("started "), its `datetime` the moment and
-   * its title the exact stamp. With no moment it is left empty. `retime` says it again as the clock moves on.
+   * its title the exact stamp. With `asSpan` its words are how long since instead (`span`: a "Running for 41 min").
+   * With no moment it is left empty. `retime` says it again as the clock moves on.
    */
-  function setTime(el, ms, now, prefix) {
+  function setTime(el, ms, now, prefix, asSpan) {
     if (!valid(ms)) {
-      ["datetime", "title", "data-at", "data-prefix"].forEach(function (name) {
+      ["datetime", "title", "data-at", "data-prefix", "data-span"].forEach(function (name) {
         el.removeAttribute(name);
       });
       el.textContent = "";
@@ -213,6 +215,8 @@
     el.setAttribute("title", stamp(ms));
     el.setAttribute("data-at", String(ms));
     el.setAttribute("data-prefix", prefix || "");
+    if (asSpan) el.setAttribute("data-span", "");
+    else el.removeAttribute("data-span");
     sayTime(el, now);
     return el;
   }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fallbackHeadline, rowHeadline } from "@/components/org-popup/org-headline";
 import { MAX_CHILDREN, ROOTS, flattenOpen, foldChildren, foldLabel, initiallyOpen, initiallyUnfolded, type FlatRow } from "@/components/org-popup/org-tree";
-import { buildTree, needsOf, nameOf, recentFromTree, searchSnapshot, stateOf, summaryLine, waitingOnOthersOf } from "@/components/org-popup/org-model";
+import { buildTree, needsOf, nameOf, recentFromTree, searchSnapshot, standingOf, stateOf, summaryLine, waitingKeysOf, waitingOnOthersOf } from "@/components/org-popup/org-model";
 import type { OrgSession, OrgUrgency, OrgWaitingItem } from "@/components/org-popup/org-types";
 import { ADA, ARCM, CROWD, CROWD_ORDER, MAI, NOW, SESSIONS, UIM, helper, need, range, session, snapshot, waiting } from "./org-popup-fixtures";
 
@@ -178,7 +178,7 @@ describe("the org pop-up's model", () => {
     expect(summaryLine(waits, counts(0, 0))).toBe("");
   });
 
-  it("makes the recent list from the tree, newest first, and counts states", () => {
+  it("makes the recent list from the tree, the running chat first, and says its role and division", () => {
     const sessions = [
       session("old", { lastActiveAt: "2026-11-23T10:00:00Z" }),
       session("new", { lastActiveAt: "2026-11-23T20:00:00Z", state: "running", role: "manager", divisionName: "Arc UI" }),
@@ -186,6 +186,31 @@ describe("the org pop-up's model", () => {
     const recent = recentFromTree(sessions, 4);
     expect(recent.map((r) => r.key)).toEqual(["new", "old"]);
     expect(recent[0].sub).toBe("Manager · Arc UI");
+  });
+
+  // Frank, 25 Nov 2026: "the running should always be first, followed by waiting, and then idle", as the live arc's lists.
+  it("orders the recent list running, waiting, idle, then finished, stopped and failed, each the latest active first, before its cut", () => {
+    const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
+    const entry = (status: string) => ({ id: 1, at: NOW - 90 * 60_000, kind: "status", status, taskId: "t", note: "n" });
+    const sessions = [
+      session("failed", { state: "failed", lastActiveAt: ago(1) }),
+      session("finished", { latestEntry: entry("completed"), lastActiveAt: ago(2) }),
+      session("halted", { state: "running", halted: true, lastActiveAt: ago(3) }),
+      session("idle", { latestEntry: entry("active"), lastActiveAt: ago(4) }),
+      session("blocked", { latestEntry: entry("blocked"), lastActiveAt: ago(5) }),
+      session("asked", { lastActiveAt: ago(6) }),
+      session("old-run", { state: "running", lastActiveAt: ago(60) }),
+      session("new-run", { state: "running", lastActiveAt: ago(7) }),
+      session("silent", { state: "running", lastActiveAt: null }),
+    ];
+    // A question it asked the person makes a chat a waiting one, as a waiting task does.
+    const waitingOn = waitingKeysOf({ needs: [need({ sessionKey: "asked" })], waiting: [] });
+    expect(sessions.map((s) => standingOf(s, waitingOn))).toEqual(["failed", "finished", "stopped", "idle", "waiting", "waiting", "running", "running", "running"]);
+    // The chat that never spoke is left out; the order is decided before the list is cut.
+    expect(recentFromTree(sessions, 20, waitingOn).map((r) => r.key)).toEqual(["new-run", "old-run", "blocked", "asked", "idle", "finished", "halted", "failed"]);
+    expect(recentFromTree(sessions, 3, waitingOn).map((r) => r.key)).toEqual(["new-run", "old-run", "blocked"]);
+    // With nothing waiting on it, the chat that asked is idle again.
+    expect(recentFromTree(sessions, 20).map((r) => r.key).slice(2, 5)).toEqual(["blocked", "idle", "asked"]);
   });
 
   it("searches names, roles, divisions and lines, every word, in any order", () => {
