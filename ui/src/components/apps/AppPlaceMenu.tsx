@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Maximize2, Minimize2, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useGateway } from "@/gateway/hooks";
-import { ARC_LIVE_TABS, loadArcAppPanelView, saveArcAppPanelView, type AppPanelView } from "@/lib/app-panel-view";
+import {
+  ARC_LIVE_TABS,
+  appPanelQuery,
+  loadArcAppPanelView,
+  saveArcAppPanelView,
+  type AppPanelView,
+} from "@/lib/app-panel-view";
+import { requestPanelsReveal } from "@/lib/panels-reveal";
 import {
   APP_PLACE_LABEL,
   appPageAt,
@@ -27,7 +34,6 @@ import {
   type AppPlaceMove,
 } from "./app-place-moves";
 import type { AppShownPlace } from "./useAppSession";
-import { useOpenAppInPanel } from "./useOpenAppInPanel";
 
 const WHOLE = "whole";
 
@@ -54,21 +60,34 @@ export type AppPlaceMenuProps = {
 export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScreen }: AppPlaceMenuProps) {
   const navigate = useNavigate();
   const gateway = useGateway();
-  const openAppInPanel = useOpenAppInPanel(chat ?? undefined);
   const here = currentPlace(place);
   const [paneView, setPaneView] = useState<AppPanelView | null>(null);
   const hasTabs = name === "arc-live";
 
-  useEffect(() => {
-    if (!hasTabs) return;
-    let live = true;
-    void loadArcAppPanelView(gateway ?? null, name).then((read) => {
-      if (live) setPaneView(read);
-    });
-    return () => {
-      live = false;
-    };
-  }, [gateway, hasTabs, name]);
+  // Read only when the menu opens: a page with an app on it asks nothing more of the instance until then.
+  const onOpenChange = (open: boolean) => {
+    if (!open || !hasTabs || paneView) return;
+    void loadArcAppPanelView(gateway ?? null, name).then(setPaneView);
+  };
+
+  /** Opens the app's tab beside `chat`, the way the person chose it sits there, and brings the tabs forward. */
+  const openBeside = async (sessionKey: string): Promise<boolean> => {
+    if (!gateway) return false;
+    const query = appPanelQuery(await loadArcAppPanelView(gateway, name));
+    try {
+      const res = await gateway.request("panels.open", {
+        sessionKey,
+        kind: "app",
+        title,
+        source: { appName: name, ...(query ? { query } : {}) },
+      });
+      if (!res.ok || !(res.payload as { ok?: boolean } | undefined)?.ok) return false;
+    } catch {
+      return false;
+    }
+    requestPanelsReveal(sessionKey);
+    return true;
+  };
 
   const moveTo = async (to: AppPlaceMove) => {
     if (to === here) return;
@@ -84,7 +103,7 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
       goInMainWindow(path, place, navigate);
       return;
     }
-    if (!chat || !(await openAppInPanel(name, title))) return;
+    if (!chat || !(await openBeside(chat))) return;
     onLeave?.();
     goInMainWindow(chatPath(chat), place, navigate);
   };
@@ -97,7 +116,7 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
   };
 
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`${title}: app menu`} data-app-menu={name}>
           <MoreHorizontal className="h-4 w-4" aria-hidden="true" />

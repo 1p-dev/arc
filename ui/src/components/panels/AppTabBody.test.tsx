@@ -101,7 +101,8 @@ const fromApp = (data: unknown) => act(() => frame.port.onmessage?.({ data }));
 const frameSrc = async () => (await screen.findByTestId("app-frame")).getAttribute("data-src");
 /** The app menu in the app's bar, and its "In its own window" (`AppPlaceMenu`): where the band's pop-out went. */
 async function popOutFromMenu() {
-  fireEvent.pointerDown(screen.getByRole("button", { name: /app menu/ }), { button: 0, ctrlKey: false });
+  // Radix opens the menu from the keyboard in jsdom, which has no pointer events.
+  fireEvent.keyDown(screen.getByRole("button", { name: /app menu/ }), { key: "Enter" });
   fireEvent.click(await screen.findByRole("menuitemradio", { name: "In its own window" }));
 }
 const settle = async () => {
