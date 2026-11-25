@@ -30,6 +30,8 @@ On 2026-11-19 the unit of work became a task, a whole outcome with one owner, an
 
 The `arc` toolset (`runtime/src/agents/tools/registry/toolsets.ts`) is `journal`, `teammate`, `oc_subagents`, `timer`, `pins`, `teammate_send` and `lock`. A toolset grants nothing: its expansion is clamped to the agent's allowlist, and a member outside it is reported. `journal`, `pins`, `lock` and `timer` are loadable by every active agent (`TOOLS_ANY_ACTIVE`), never force-loaded or hinted, so an agent that never loads them sees no change, and none of the four is in `SUPPORT_TOOLS` or `SANDBOX_BUILTINS`. The spare one of `teammate` and `teammate_send` is dropped from the load ([Tools and tool policy](../runtime/tools.md#teammate-and-teammate_send)).
 
+`oc_subagents` also has `release` (`target`, and why in `message`): a session above the target, its lead chain or Mai as the root chat, lifts it out of the restart-loop pause (three consecutive recovery restarts, `gateway/active-runs.ts`). The runtime checks the caller's position and that the session is paused, journals who released whom and why, and wakes it with a `gateway-restart-released` entry. A session that loops again within 24 hours of a release can be released only by the operator, by a message in its own chat. Full rule: [gateway-restart-continuation](../../../engram/concepts/decisions/gateway-restart-continuation.md).
+
 ## The tree
 
 `runtime/src/sessions/session-subtree.ts` is the one reader of a session's subtree for the tree tool, its authority checks, the branch stop and the journal's scope: `listSessionsBelow`, `listSessionsAbove`, `isSessionAncestor` and `createSessionAncestryCheck`, bounded at `MAX_LINEAGE_DEPTH` (8) levels either way. It reads from two sources on purpose:

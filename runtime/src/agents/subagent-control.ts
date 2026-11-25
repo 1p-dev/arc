@@ -26,6 +26,7 @@ import { endSeatKeysOfSession } from "../seat-keys/end.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { turnProvenanceStamp } from "../sessions/message-origin.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
+import { releaseRestartPause } from "../gateway/restart-release.js";
 import { isSessionAncestor } from "../sessions/session-subtree.js";
 import {
   formatDurationCompact,
@@ -1543,6 +1544,41 @@ export async function steerControlledSubagentRun(params: {
     label: resolveSubagentLabel(params.entry),
     text: `steered ${resolveSubagentLabel(params.entry)}.`,
   };
+}
+
+/**
+ * `action: "release"`: a session above the target releases it from the
+ * restart-loop pause (A-1125-32, `gateway/restart-release.ts`). The same
+ * position as kill and steer: the controller must be above the target by the
+ * stored lineage, so the lead chain and the root chat (Mai) can, and no sibling,
+ * stranger or session for itself. The runtime then checks the target is paused.
+ */
+export async function releaseControlledSubagentRestart(params: {
+  cfg: PlayerOneConfig;
+  controller: ResolvedSubagentController;
+  entry: SubagentRunRecord;
+  reason: string;
+}): Promise<
+  | { status: "released"; sessionKey: string; label: string; text: string }
+  | { status: "forbidden" | "not_paused" | "operator_only" | "invalid" | "error"; sessionKey: string; error: string }
+> {
+  const sessionKey = params.entry.childSessionKey;
+  const ownershipError = ensureControllerOwnsRun({ controller: params.controller, entry: params.entry });
+  if (ownershipError) {
+    return { status: "forbidden", sessionKey, error: ownershipError };
+  }
+  if (params.controller.controlScope !== "children") {
+    return { status: "forbidden", sessionKey, error: "Leaf subagents cannot control other sessions." };
+  }
+  if (params.controller.callerSessionKey === sessionKey) {
+    return { status: "forbidden", sessionKey, error: "A session cannot release itself." };
+  }
+  const result = await releaseRestartPause({
+    controllerSessionKey: params.controller.callerSessionKey,
+    targetSessionKey: sessionKey,
+    reason: params.reason,
+  });
+  return { ...result, sessionKey };
 }
 
 export async function sendControlledSubagentMessage(params: {

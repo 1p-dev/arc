@@ -11,7 +11,7 @@ const systemEntryMocks = vi.hoisted(() => ({
 vi.mock("./system-entry.js", () => systemEntryMocks);
 
 import { recoverInterruptedRuns } from "./active-runs.js";
-import { markReleased, readPause } from "./restart-pause-store.js";
+import { markReleased, notePause, readPause } from "./restart-pause-store.js";
 
 /**
  * The boot sweep notes a session the restart-loop safeguard pauses, and says in
@@ -99,6 +99,7 @@ describe("the third restart's notice says who can release the session", () => {
   });
 
   it("says only the operator can release a session that looped again after a release", async () => {
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "first-run", now: NOW - 2 * HOUR_MS });
     markReleased({ sessionKey: SESSION, releasedBy: "agent:main:lead", now: NOW - HOUR_MS });
     seedMarker(2, "third-gateway", "second-run");
     const deliver = vi.fn(() => ({ deliveryId: "d", status: "queued" as const }));

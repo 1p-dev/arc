@@ -1331,7 +1331,7 @@ const GATEWAY_INTERRUPTION_NOTICE_TEXT = {
   // #776: boot recovery started no turn, so nothing is running and the agent
   // has not read the notice yet. The conversation is intact.
   recoveryStopped:
-    "The runtime kept restarting while it resumed this response, so it stopped resuming it automatically. The conversation is kept. Send a message to continue.",
+    "The runtime kept restarting while it resumed this response, so it stopped resuming it automatically. The conversation is kept. Send a message to continue, or its lead can release it.",
   // #813: the installation came back more than a day after the turn was cut
   // short, so boot recovery started no turn.
   resumeExpired:
