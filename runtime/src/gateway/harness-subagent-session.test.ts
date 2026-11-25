@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { SessionEntry } from "../config/sessions.js";
 import { harnessSubagentSendRefusal, harnessSubagentSessionKey } from "../sessions/harness-subagent.js";
 import {
+  appendHarnessSubagentEndNote,
+  ENDED_AT_RESTART_NOTE,
   type HarnessSubagentSessionDeps,
   isHarnessSubagentLive,
   recordHarnessSubagentSession,
@@ -192,6 +194,31 @@ describe("a harness subagent's session", () => {
     expect(isHarnessSubagentLive(key)).toBe(true);
     sink?.status("failed", "The harness session ended before this subagent finished.");
     expect(isHarnessSubagentLive(key)).toBe(false);
+  });
+
+  // A-1125-65, the Arc lead: a row the boot sweep ends says why in its chat, closed as a live end closes it.
+  it("closes a subagent's chat with why it ended, as one reply, and tells the chat it changed", async () => {
+    const appended: Array<Record<string, unknown>> = [];
+    const announce = vi.fn();
+    const key = harnessSubagentSessionKey(PARENT, "task-swept") as string;
+    const written = await appendHarnessSubagentEndNote(
+      {
+        sessionKey: key,
+        entry: { sessionId: "s-swept", updatedAt: 1 } as SessionEntry,
+        storePath: "/store",
+        text: ENDED_AT_RESTART_NOTE,
+      },
+      {
+        openTranscript: async () => ({ append: async (row) => void appended.push(row), sessionFile: "/swept.jsonl" }),
+        announce,
+        now: () => 5,
+      },
+    );
+    expect(written).toBe(true);
+    expect(appended).toEqual([
+      expect.objectContaining({ role: "assistant", content: [{ type: "text", text: ENDED_AT_RESTART_NOTE }] }),
+    ]);
+    expect(announce).toHaveBeenCalledWith("/swept.jsonl", key);
   });
 
   it("is none when its parent chat has no row", () => {

@@ -78,11 +78,21 @@ afterEach(() => {
   fs.rmSync(tempRoot, { recursive: true, force: true });
 });
 
-const deps = (live: readonly string[] = []): HarnessSubagentSweepDeps => ({
+/** The chats closed with why they ended, by key, with the row as it stood when ended. */
+let noted: Array<{ sessionKey: string; status: string | undefined }> = [];
+
+const deps = (live: readonly string[] = [], noteWorks = true): HarnessSubagentSweepDeps => ({
   listKeys: listSessionKeysMatching,
   readMany: getManySessionEntries,
   update: updateSessionStoreEntry,
   isLive: (key) => live.includes(key),
+  endNote: async ({ sessionKey, entry }) => {
+    if (!noteWorks) {
+      throw new Error("transcript busy");
+    }
+    noted.push({ sessionKey, status: entry.status });
+    return true;
+  },
   now: () => BOOT,
 });
 
@@ -90,8 +100,14 @@ const rows = () => getManySessionEntries(storePath, [PARENT, LEFT_A, LEFT_B, LIV
 
 describe("the boot sweep of harness subagents left running", () => {
   it("ends each, as finished at boot, and leaves a live one, a finished one and every other row alone", async () => {
+    noted = [];
     const result = await endHarnessSubagentsLeftRunning({ storePaths: [storePath] }, deps([LIVE]));
-    expect(result).toEqual({ ended: 2, live: 1 });
+    expect(result).toEqual({ ended: 2, live: 1, notesFailed: 0 });
+    // Each ended chat is closed with why it ended; no other is touched.
+    expect(noted).toEqual([
+      { sessionKey: LEFT_A, status: "done" },
+      { sessionKey: LEFT_B, status: "done" },
+    ]);
     const after = rows();
     for (const key of [LEFT_A, LEFT_B]) {
       expect(after.get(key), key).toMatchObject({ status: "done", endedAt: BOOT });
@@ -105,10 +121,13 @@ describe("the boot sweep of harness subagents left running", () => {
 
   it("does nothing more on a second run", async () => {
     await endHarnessSubagentsLeftRunning({ storePaths: [storePath] }, deps([LIVE]));
+    noted = [];
     expect(await endHarnessSubagentsLeftRunning({ storePaths: [storePath] }, deps([LIVE]))).toEqual({
       ended: 0,
       live: 1,
+      notesFailed: 0,
     });
+    expect(noted).toEqual([]);
   });
 
   it("leaves a row that went live between the read and its write", async () => {
@@ -121,6 +140,12 @@ describe("the boot sweep of harness subagents left running", () => {
     const result = await endHarnessSubagentsLeftRunning({ storePaths: [storePath] }, late);
     expect(rows().get(LEFT_A)?.status).toBe("running");
     expect(result.ended).toBe(1);
+  });
+
+  it("still ends a row whose chat could not be closed, and counts it", async () => {
+    const result = await endHarnessSubagentsLeftRunning({ storePaths: [storePath] }, deps([LIVE], false));
+    expect(result).toEqual({ ended: 2, live: 1, notesFailed: 2 });
+    expect(rows().get(LEFT_A)?.status).toBe("done");
   });
 
   it("stops when the gateway closes", async () => {
