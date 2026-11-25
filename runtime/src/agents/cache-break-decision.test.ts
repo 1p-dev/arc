@@ -68,8 +68,7 @@ describe("a cache break", () => {
 
   it("is not a call on another model or provider, whose cache is its own", () => {
     expect(
-      assessCacheBreak({ previous, current: call({ model: "claude-sonnet-5-5", cacheRead: 0 }), anthropic: true })
-        .kind,
+      assessCacheBreak({ previous, current: call({ model: "claude-sonnet-5-5", cacheRead: 0 }), anthropic: true }).kind,
     ).toBe("none");
     expect(
       assessCacheBreak({ previous, current: call({ provider: "anthropic-alt", cacheRead: 0 }), anthropic: true }).kind,
