@@ -44,7 +44,9 @@ export function createDeadlineTimer(deps: DeadlineTimerDeps): DeadlineTimer {
   let fireAt: number | null = null;
 
   const clear = () => {
-    if (handle) clearTimer(handle);
+    if (handle) {
+      clearTimer(handle);
+    }
     handle = null;
     fireAt = null;
   };
@@ -59,7 +61,9 @@ export function createDeadlineTimer(deps: DeadlineTimerDeps): DeadlineTimer {
   };
 
   const arm = () => {
-    if (!started) return;
+    if (!started) {
+      return;
+    }
     let next: number;
     try {
       const iso = deps.nextDeadline();
@@ -73,7 +77,9 @@ export function createDeadlineTimer(deps: DeadlineTimerDeps): DeadlineTimer {
     }
     const at = Math.min(next + SLACK_MS, now() + MAX_WAIT_MS);
     // An earlier (or the same) firing is already set: it re-arms when it fires.
-    if (handle && fireAt !== null && fireAt <= at) return;
+    if (handle && fireAt !== null && fireAt <= at) {
+      return;
+    }
     clear();
     fireAt = at;
     handle = setTimer(fire, Math.max(0, at - now()));

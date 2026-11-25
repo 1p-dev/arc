@@ -340,7 +340,9 @@ function nowIsoString(): string {
 
 /** Does this request still wait: pending, and its deadline not yet passed? */
 function stillWaiting(request: Pick<OperatorRequest, "status" | "deadline">, nowMs = Date.now()): boolean {
-  if (request.status !== "pending") return false;
+  if (request.status !== "pending") {
+    return false;
+  }
   const deadline = request.deadline ? Date.parse(request.deadline) : Number.NaN;
   return !Number.isFinite(deadline) || deadline > nowMs;
 }
@@ -1670,7 +1672,9 @@ export function listOperatorRequests(
  * those, so it never skips one it has not seen.
  */
 function waitingOnly(requests: OperatorRequest[], status: OperatorRequestStatus | undefined): OperatorRequest[] {
-  if (status !== "pending") return requests;
+  if (status !== "pending") {
+    return requests;
+  }
   const nowMs = Date.now();
   return requests.filter((request) => stillWaiting(request, nowMs));
 }
@@ -1926,7 +1930,9 @@ export function findLatestPendingForChannelTarget(params: {
   const db = getDb();
   const ageCutoff = Date.now() - (params.maxAgeMs ?? 24 * 60 * 60 * 1000);
   const rows = db
-    .prepare(`SELECT * FROM operator_requests WHERE status = 'pending' AND ${BEFORE_DEADLINE} ORDER BY createdAt DESC LIMIT 50`)
+    .prepare(
+      `SELECT * FROM operator_requests WHERE status = 'pending' AND ${BEFORE_DEADLINE} ORDER BY createdAt DESC LIMIT 50`,
+    )
     .all(...sqlParams(nowIsoString())) as Row[];
 
   for (const row of rows) {

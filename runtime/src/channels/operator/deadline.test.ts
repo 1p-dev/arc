@@ -60,7 +60,10 @@ describe("a question past its deadline is not waiting, though no sweep has run",
     const waiting = listOperatorRequests({ status: "pending" }).map((request) => request.id);
     expect(waiting).toContain(open);
     expect(waiting).not.toContain(expired);
-    const cursor = listOperatorRequests({ status: "pending", after: { createdAt: "1970-01-01T00:00:00.000Z", id: "" } });
+    const cursor = listOperatorRequests({
+      status: "pending",
+      after: { createdAt: "1970-01-01T00:00:00.000Z", id: "" },
+    });
     expect(cursor.map((request) => request.id)).not.toContain(expired);
   });
 
