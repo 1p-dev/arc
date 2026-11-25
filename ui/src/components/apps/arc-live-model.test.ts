@@ -41,13 +41,15 @@ type Timeline = {
 let model: Model;
 let timeline: Timeline;
 let modeFor: (width: number) => string;
+let mountLayout: (stage: HTMLElement, parts: Record<string, HTMLElement>) => { apply: (width: number) => string };
 
 beforeAll(() => {
   runArcLiveScripts(["dom.js", "model.js", "timeline.js", "layout.js"]);
-  const w = window as unknown as { ArcLiveModel: Model; ArcLiveTimeline: Timeline; ArcLiveLayout: { modeFor: (width: number) => string } };
+  const w = window as unknown as { ArcLiveModel: Model; ArcLiveTimeline: Timeline; ArcLiveLayout: { modeFor: (width: number) => string; mount: typeof mountLayout } };
   model = w.ArcLiveModel;
   timeline = w.ArcLiveTimeline;
   modeFor = w.ArcLiveLayout.modeFor;
+  mountLayout = w.ArcLiveLayout.mount;
 });
 
 const NOW = Date.parse("2026-11-23T12:00:00Z");
@@ -495,5 +497,27 @@ describe("the layout", () => {
   // Frank, 25 Nov 2026 15:28: one column where two would cramp, and never a third column.
   it("is one column on a phone, a side panel and a narrow page, and two on a page with room for both", () => {
     expect([390, 420, 699, 859, 860, 1140, 1440, 2200].map(modeFor)).toEqual(["one", "one", "one", "one", "two", "two", "two", "two"]);
+  });
+
+  // The Arc lead, 25 Nov 2026 16:23: on a wide page Needs you is often empty, so Recently done goes under the write box
+  // rather than at the foot of the long right column. One column keeps its order.
+  it("puts Recently done under the write box in two columns, and after what is held in one", () => {
+    const stage = document.createElement("div");
+    const names = ["needs", "message", "lanes", "running", "holds", "done"];
+    const layout = mountLayout(stage, Object.fromEntries(names.map((name) => [name, Object.assign(document.createElement("section"), { id: name })])));
+    const idOf = (wrap: Element) => wrap.firstElementChild?.id;
+    const columns = () => [...stage.children].map((child) => (child.classList.contains("col") ? [...child.children].map(idOf) : idOf(child)));
+    layout.apply(1440);
+    expect(columns()).toEqual([
+      ["needs", "message", "done"],
+      ["lanes", "running", "holds"],
+    ]);
+    layout.apply(420);
+    expect(columns()).toEqual(["needs", "message", "running", "holds", "done", "lanes"]);
+    layout.apply(1024);
+    expect(columns()).toEqual([
+      ["needs", "message", "done"],
+      ["lanes", "running", "holds"],
+    ]);
   });
 });
