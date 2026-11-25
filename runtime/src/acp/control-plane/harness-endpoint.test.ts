@@ -221,6 +221,20 @@ describe("a routed session's later turns", () => {
     expect(harnessSessionGoesThroughEndpoint(SESSION)).toBe(true);
   });
 
+  // A-1125-42 (25 Nov 2026): a stopped session's turn said "Try again in a moment" to a wait that would never end.
+  it("of a stopped session are refused, saying it is stopped and who resumes it, never to try again", async () => {
+    const LEAD = "agent:arc-manager:subagent:a2a-lead";
+    const d = {
+      ...deps({ wasRouted: true, ensured: false }),
+      stopOf: vi.fn(async () => ({ haltedAt: 1, lead: LEAD })),
+    };
+    const refused = turn(d);
+    await expect(refused).rejects.toThrow(/its session is stopped \(halted by its lead or the operator\)/u);
+    await expect(turn(d)).rejects.toThrow(`A message from its lead (${LEAD}) or from the operator resumes it.`);
+    await expect(turn(d)).rejects.not.toThrow(/Try again/u);
+    expect(d.stopOf).toHaveBeenCalledWith(SESSION);
+  });
+
   it("of a session that never went through Arc are refused, saying to start a new chat", async () => {
     await expect(turn(deps({ wasRouted: false }))).rejects.toThrow(/Start a new chat/u);
   });
