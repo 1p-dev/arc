@@ -61,7 +61,7 @@ Render one mid-animation frame first for the look and the time per frame. Read p
 
 ## Showing the result
 
-- Put the render in the chat: they may not find it on their computer. `oc_nodes fs_read` returns a file as an attachment and reads 1 MiB unless `maxBytes` is larger; make a smaller preview of a video.
+- Put the render in the chat: they may not find it on their computer. `oc_nodes fs_read` returns a file as an attachment, the whole of it up to 8 MiB; make a smaller preview of a video.
 - An opened .blend shows in Solid view. Tell them Rendered view is the rightmost shading sphere at the top right of the 3D view.
 - `oc_nodes screen_capture` with the window id from `oc_nodes windows` when two titles match.
 

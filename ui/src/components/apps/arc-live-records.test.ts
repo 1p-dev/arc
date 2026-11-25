@@ -35,6 +35,7 @@ type DecisionRow = { key: string; title: string; status: string; group: string; 
 type RecordsModel = {
   answerOf: (res: unknown, kind: string) => State;
   noteOf: (state: State, kind: string) => string;
+  isDecisionNote: (note: unknown) => boolean;
   taskRows: (tree: unknown, entries: unknown[], records: Filed[]) => TaskRow[];
   decisionRows: (tree: unknown, entries: unknown[], records: Filed[]) => DecisionRow[];
   byMoved: (a: TaskRow, b: TaskRow) => number;
@@ -157,10 +158,17 @@ describe("an answer of arc.records.list", () => {
     expect(words).not.toMatch(/no record repo|no repo/i);
   });
 
-  it("takes an error answer, as a gateway that does not know the method gives, as records that cannot be read here yet", () => {
+  it("reads a note as a decision when it begins Decided, Decision, Ruling or Ruled, or quotes Frank by the time and says so", () => {
+    const yes = ["Decided: ship it.", "Decision on the logo: the wordmark.", "Ruling: tab by tab.", "ruled that it waits", "Frank 14:21: approved, ship it.", "Frank 9:05 (direct): decided to wait."];
+    const no = ["We decided nothing yet.", "Frank 11:26 (direct): check the workers.", "Frank said yes.", ""];
+    for (const note of yes) expect([note, records.isDecisionNote(note)]).toEqual([note, true]);
+    for (const note of no) expect([note, records.isDecisionNote(note)]).toEqual([note, false]);
+  });
+
+  it("takes an error answer, as a gateway that does not know the method gives, as a records feed not live yet", () => {
     const unknown = records.answerOf({ ok: false, error: { code: "INVALID_REQUEST", message: "unknown method: arc.records.list" } }, "task");
     expect(unknown).toEqual({ phase: "unavailable", code: "INVALID_REQUEST" });
-    expect(records.noteOf(unknown, "task")).toBe("Filed tasks cannot be read here yet.");
+    expect(records.noteOf(unknown, "task")).toBe("From the journal for now: full records once the records feed is live.");
     const down = records.answerOf({ ok: false, error: { code: "UNAVAILABLE", message: "The record repository could not be read." } }, "decision");
     expect(records.noteOf(down, "decision")).toBe("The filed decisions could not be read just now.");
     // An answer that holds no list is a read that failed, never an empty one.

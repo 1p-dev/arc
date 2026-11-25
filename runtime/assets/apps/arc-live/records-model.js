@@ -101,13 +101,18 @@
     unknown_session: "This chat is not known here, so its arc's filed {n} are not shown.",
   };
 
+  /** The line over a page whose filed records the gateway cannot give yet (#191 not live): the journal's, for now. */
+  var FEED_LATER = "From the journal for now: full records once the records feed is live.";
+
   /** The one calm line over a page's records: reading, why they are not shown, or that some are not. "" for none. */
   function noteOf(state, kind) {
     var words = "";
     if (state.phase === "reading") words = "Reading the filed {n}…";
     else if (state.phase === "ok") words = state.truncated ? "Some filed {n} are not shown here." : "";
     else if (state.phase === "refused") words = REFUSED[state.code] || "The filed {n} could not be read.";
-    else if (state.phase === "unavailable") words = state.code === "UNAVAILABLE" ? "The filed {n} could not be read just now." : "Filed {n} cannot be read here yet.";
+    // An error answer that is not the gateway being down is a gateway with no records feed yet (an unknown method, or
+    // one not open to apps): what shows is the journal's, for now.
+    else if (state.phase === "unavailable") words = state.code === "UNAVAILABLE" ? "The filed {n} could not be read just now." : FEED_LATER;
     return words.replace("{n}", NOUN[kind]);
   }
 
@@ -343,7 +348,75 @@
     return found ? found.sessionKey : null;
   }
 
-  /** Each filed decision: settled or not decided yet, replaced or not, who decided, and the chat that holds it. */
+  /**
+   * A journal note that records a decision, until the records feed is live (the journal has no field for one): it
+   * begins "Decided", "Decision", "Ruling" or "Ruled", or it quotes Frank by the time ("Frank 14:21:", "Frank 14:21
+   * (direct):") and says decided, decision, ruling, ruled, approved or agreed. Any kind of entry: a lead's status line
+   * carries rulings too.
+   */
+  var DECISION_NOTE = /^\s*(decision|decided|ruling|ruled)\b/i;
+  var FRANK_QUOTE = /^\s*frank\s+\d{1,2}:\d{2}\b[^:]{0,40}:/i;
+  var DECISION_WORDS = /\b(decid(e|ed|es|ing)|decision|rul(e|ed|es|ing)|approv(e|ed|es)|agreed)\b/i;
+
+  function isDecisionNote(note) {
+    var text = str(note);
+    return DECISION_NOTE.test(text) || (FRANK_QUOTE.test(text) && DECISION_WORDS.test(text));
+  }
+
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  /** The calendar day of a moment, `YYYY-MM-DD`, in the viewer's own time, as a record's day is written. */
+  function dayOfMoment(ms) {
+    var d = new Date(ms);
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+
+  /**
+   * The decisions the journal records, settled, "from the journal": each event whose note says it is one, unless it
+   * names a filed decision, which is that decision already here. They show whether or not the records feed is live.
+   */
+  function journalDecisions(index, entries, filed, titles) {
+    var rows = [];
+    // The same ruling written twice (a status line, then an event) is one decision.
+    var seen = new Set();
+    (entries || []).forEach(function (e) {
+      if (!e || e.runtime || !isDecisionNote(e.note)) return;
+      var said = str(e.note).replace(/\s+/g, " ").trim().toLowerCase();
+      if (seen.has(said)) return;
+      seen.add(said);
+      var known = filed.some(function (record) {
+        return mentions(e.note, record.id) || mentions(e.headline, record.id) || (typeof e.taskId === "string" && namesRecord(e.taskId, record.id));
+      });
+      if (known) return;
+      var session = index.sessions.get(e.sessionKey);
+      var agent = /^agent:([^:]+):/.exec(str(e.sessionKey));
+      rows.push({
+        key: "jd:" + e.id,
+        id: "jd:" + e.id,
+        title: readable(model.titleOf(e), titles, index.names),
+        status: "decided",
+        group: "settled",
+        tone: "done",
+        replaced: false,
+        chat: e.sessionKey || null,
+        owner: { name: model.nameOf(session, e, index.names), sessionKey: e.sessionKey || null, agentId: str(session && session.agentId) || (agent ? agent[1] : "") },
+        division: laneName(index, e),
+        date: dayOfMoment(e.at),
+        summary: readable(str(e.note), titles, index.names),
+        replaces: [],
+        replacedBy: [],
+        fromJournal: true,
+      });
+    });
+    return rows;
+  }
+
+  /**
+   * Each filed decision: settled or not decided yet, replaced or not, who decided, and the chat that holds it; then
+   * the decisions the journal records that no filed one is (`journalDecisions`).
+   */
   function decisionRows(tree, entries, records) {
     var index = model.indexTree(tree);
     var filed = records || [];
@@ -370,7 +443,7 @@
         replaces: record.replaces,
         replacedBy: record.replacedBy,
       };
-    });
+    }).concat(journalDecisions(index, entries, filed, titles));
   }
 
   /** Newest first; one with no date after every dated one; then by title. */
@@ -385,6 +458,8 @@
     recordOf: recordOf,
     answerOf: answerOf,
     noteOf: noteOf,
+    FEED_LATER: FEED_LATER,
+    isDecisionNote: isDecisionNote,
     divisionName: divisionName,
     readable: readable,
     taskRows: taskRows,

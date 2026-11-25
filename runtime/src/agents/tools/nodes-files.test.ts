@@ -203,13 +203,28 @@ describe("buildFsReadTruncationMarker", () => {
         received: 812_340,
         receivedBytes: 812_340,
         size: 4_000_000,
-        companionCapped: true,
+        continueAt: 812_340,
         filePath: "/tmp/player-one-fs-read-1.txt",
       }),
     ).toBe(
       "[file truncated: showing first 20,000 of 812,340 chars; " +
         "the whole of what the computer sent is at /tmp/player-one-fs-read-1.txt; " +
-        "the computer capped the read at 812,340 of 4,000,000 bytes, so read on with offset=812340]",
+        "the computer stopped the read at 812,340 of 4,000,000 bytes, so read on with offset=812340]",
+    );
+  });
+
+  // A-1125-38: the offset it gave was the bytes received, wrong for a read that began past the start.
+  it("counts the offset to read on from the file's start, not from where the read began", () => {
+    expect(
+      buildFsReadTruncationMarker({
+        shown: 1_000,
+        received: 1_000,
+        receivedBytes: 1_000,
+        size: 9_000,
+        continueAt: 3_000,
+      }),
+    ).toBe(
+      "[file truncated: showing first 1,000 of 1,000 chars; the computer stopped the read at 1,000 of 9,000 bytes, so read on with offset=3000]",
     );
   });
 
@@ -219,7 +234,6 @@ describe("buildFsReadTruncationMarker", () => {
         shown: 20_000,
         received: 40_000,
         receivedBytes: 40_000,
-        companionCapped: false,
         filePath: "/tmp/player-one-fs-read-2.txt",
       }),
     ).toBe(
