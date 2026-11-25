@@ -41,6 +41,11 @@ vi.mock("../../runtime/src/sessions/transcript-read.js", async (importOriginal) 
   readTranscript: files.readTranscript,
 }));
 
+vi.mock("../../runtime/src/agents/tools/sessions/trash-turn-gate.js", () => ({
+  // The turn gate has its own suite (trash-turn-gate.test.ts); here every call is the operator's own.
+  trashTurnRefusal: () => null,
+}));
+
 vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...events,
@@ -113,8 +118,12 @@ const listedRow = (key: string, extra: Record<string, unknown> = {}) => ({
   sessions: [{ key, sessionId: "sid-adopted", kind: "direct", model: "m1", updatedAt: 1_750_000_000_000, ...extra }],
 });
 
+
+/** The operator's own chat on main, which the gate (mocked above) lets through. */
+const INSIDE = { agentId: "main", sessionKey: "agent:main:main" };
+
 describe("oc_sessions_repoint", () => {
-  const tool = createSessionsRepointTool();
+  const tool = createSessionsRepointTool(INSIDE);
 
   it("validates both arguments before touching the gateway", async () => {
     expect(await tool.execute("1", {})).toEqual({
@@ -181,7 +190,7 @@ describe("oc_sessions_reload and oc_sessions_cache_status", () => {
 });
 
 describe("oc_sessions_adopt", () => {
-  const tool = createSessionsAdoptTool();
+  const tool = createSessionsAdoptTool(INSIDE);
 
   it("validates both arguments", async () => {
     expect(await tool.execute("1", { sessionId: "s" })).toMatchObject({ error: "missing_argument", message: expect.stringContaining("`key`") });
@@ -243,7 +252,7 @@ describe("oc_sessions_adopt", () => {
 });
 
 describe("oc_sessions_batch", () => {
-  const tool = createSessionsBatchTool();
+  const tool = createSessionsBatchTool(INSIDE);
 
   it("refuses an empty or oversized batch", async () => {
     expect(await tool.execute("1", {})).toMatchObject({ error: "missing_argument" });
@@ -306,7 +315,7 @@ describe("oc_sessions_batch", () => {
 });
 
 describe("oc_sessions_recover_all", () => {
-  const tool = createSessionsRecoverAllTool();
+  const tool = createSessionsRecoverAllTool(INSIDE);
   const action = (doWhat: string, n: number, extra: Record<string, unknown> = {}) => ({ do: doWhat, key: `agent:main:aa:${doWhat}-${n}`, sessionId: "s", ...extra });
 
   it("refuses an empty list and a list over the hard cap", async () => {

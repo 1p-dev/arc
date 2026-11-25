@@ -479,6 +479,61 @@ describe("teammate action=move", () => {
     });
   });
 
+  // Frank, 2026-11-25: `under: "arc-000000000000:lead"`, a lead's position
+  // label, was taken for a session key because it has a colon, and refused
+  // with "No session arc-000000000000:lead is here to move it under".
+  describe("a position label with a colon", () => {
+    const LEAD_LABEL = "div-b:lead";
+    beforeEach(async () => {
+      await SessionStore.upsert(storePath(), B, {
+        sessionId: `sid-${B}`,
+        updatedAt: 1,
+        ...ROWS[B],
+        label: LEAD_LABEL,
+        reportsTo: TOP,
+        rootSessionKey: TOP,
+      } as SessionEntry);
+    });
+
+    it("names the manager to move under, as its key does", async () => {
+      const result = await move(TOP, { label: "w", under: LEAD_LABEL });
+      expect(result).toMatchObject({ status: "moved", sessionKey: WORKER, to: { manager: B, division: "div-b" } });
+      expect(row(WORKER)?.reportsTo).toBe(B);
+    });
+
+    it("names the session to move", async () => {
+      const result = await move(TOP, { label: LEAD_LABEL, under: A });
+      expect(result).toMatchObject({ status: "moved", sessionKey: B, to: { manager: A } });
+    });
+
+    it("names the manager a division is reparented under", async () => {
+      const result = await move(TOP, { action: "reparent", arcDivision: "div-a", under: LEAD_LABEL });
+      expect(result).toMatchObject({ status: "moved", sessionKey: A, to: { manager: B, division: "div-a" } });
+    });
+
+    it("names the caller itself", async () => {
+      const result = await move(B, { sessionKey: WORKER, under: LEAD_LABEL });
+      // Resolved to B, so the refusal is about the worker, not an unknown session.
+      expect(result.status).toBe("not_below");
+    });
+
+    it("still refuses a key no session has and no label matches, naming it", async () => {
+      const result = await move(TOP, { label: "w", under: "div-gone:lead" });
+      expect(result).toEqual({
+        status: "unknown_session",
+        error: "No session div-gone:lead is here to move it under.",
+      });
+      expect(row(WORKER)?.reportsTo).toBe(A);
+    });
+
+    it("never finds a label outside the caller's branch", async () => {
+      // B holds the label, but A is not above B.
+      const result = await move(A, { sessionKey: WORKER, under: LEAD_LABEL });
+      expect(result.status).toBe("unknown_session");
+      expect(row(WORKER)?.reportsTo).toBe(A);
+    });
+  });
+
   describe("hostile callers", () => {
     it.each([
       ["a sandboxed turn", { sandboxed: true }],

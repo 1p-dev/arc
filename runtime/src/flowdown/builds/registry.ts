@@ -5,6 +5,7 @@ import type { SQLInputValue } from "node:sqlite";
 import { isWithin } from "../../canon/paths.js";
 import { resolvePathViaExistingAncestorSync } from "../../infra/boundary-path.js";
 import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
+import { isMessageOrigin, type MessageOrigin } from "../../sessions/message-origin.js";
 import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../lib/types.js";
 import { newId } from "../store/runs.js";
 import type { AcceptanceSmokeResult } from "./acceptance.js";
@@ -61,6 +62,11 @@ export interface FlowBuild {
    */
   retiredAt: string | null;
   /**
+   * The origin of the turn that built this flow, as the runtime recorded it (`maker-origin.ts`); null when none was
+   * recorded. Only the operator's makes the flow's runs inside.
+   */
+  makerOrigin?: MessageOrigin | null;
+  /**
    * JSON Schema for the direct-invocation input (from manifest.entryPoint.inputSchema).
    * Present when the source FLOW.md declared a `## Entry Point` section.
    * Used by flow_runs_start to validate `input` before spawning the artifact.
@@ -92,6 +98,8 @@ export interface CreateFlowBuildParams {
   acceptedRevision?: number | null;
   /** Optional: populated from the build's manifest.entryPoint.inputSchema. */
   entryPointInputSchema?: Record<string, unknown> | null;
+  /** The building turn's origin, from the runtime's admission only (`maker-origin.ts`); never from a caller's params. */
+  makerOrigin?: MessageOrigin | null;
 }
 
 export interface ListFlowBuildsParams {
@@ -135,6 +143,7 @@ export function rowToFlowBuild(row: Record<string, unknown>): FlowBuild {
     supersededBy: (row.supersededBy as string) ?? null,
     retiredAt: (row.retiredAt as string) ?? null,
     entryPointInputSchema: parseEntryPointSchema(row.entryPointInputSchema),
+    makerOrigin: isMessageOrigin(row.makerOrigin) ? row.makerOrigin : null,
   };
 }
 
@@ -216,6 +225,7 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     supersededBy: null,
     retiredAt: null,
     entryPointInputSchema: params.entryPointInputSchema ?? null,
+    makerOrigin: isMessageOrigin(params.makerOrigin) ? params.makerOrigin : null,
   };
 
   db.prepare(
@@ -223,8 +233,8 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
       id, workspaceId, flowName, flowPath, executionProjectId, shape, runtimeVersion, sourceHash,
       artifact, compileReport, acceptance, specHashes, status, createdAt,
       acceptedAt, acceptedRevision, artifactAvailable, cleanedAt, supersededAt,
-      supersededBy, entryPointInputSchema
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      supersededBy, entryPointInputSchema, makerOrigin
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     sql(build.id),
     sql(build.workspaceId),
@@ -247,6 +257,7 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     sql(build.supersededAt),
     sql(build.supersededBy),
     build.entryPointInputSchema ? JSON.stringify(build.entryPointInputSchema) : null,
+    sql(build.makerOrigin),
   );
 
   // #613: record what the ordering already decided. A newly accepted build makes

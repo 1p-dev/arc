@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stampInputProvenanceOrigin } from "../sessions/input-provenance.js";
-import {
-  isInsideOrigin,
-  MESSAGE_ORIGINS,
-  originReachesOperatorDevices,
-  type TurnOrigin,
-} from "../sessions/message-origin.js";
+import { isInsideOrigin, MESSAGE_ORIGINS, type TurnOrigin, turnIsInside } from "../sessions/message-origin.js";
 
 // A turn's origin is read once when its run starts and held for the run
 // (`agents/turn-origin.ts`); the inside-turn rule and the device denial both
@@ -34,6 +29,8 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => {
       return rows.session.get(sessionKey);
     },
     noticeOriginForSession: (sessionKey: string | undefined) => (sessionKey ? rows.session.get(sessionKey) : undefined),
+    readSessionNoticeOrigin: (sessionKey: string | undefined) =>
+      sessionKey ? rows.session.get(sessionKey) : undefined,
     readSessionLastTurnOrigin: (sessionKey: string) => rows.lastTurn.get(sessionKey)?.origin,
     readSessionScheduledJobs: (sessionKey: string) => ({ scheduledJobs: rows.sessionJobs.get(sessionKey) }),
     readSessionLastTurnScheduledJobs: (sessionKey: string) => ({
@@ -41,6 +38,10 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => {
     }),
   };
 });
+
+// These tests state the row's last turn through the readers above; that it is the transcript's latest turn is part of
+// what they state (`sessions/turn-start-transcript.ts`, `turn-origin.turn-start-id.test.ts` covers the check itself).
+vi.mock("../sessions/turn-start-transcript.js", () => ({ readSessionTurnStartIsLatest: () => true }));
 
 vi.mock("../jobs/store/job-origin.js", () => ({
   readJobOriginForSession: (sessionKey: string) => rows.job.get(sessionKey),
@@ -62,7 +63,7 @@ const {
   resetRunTurnOriginsForTest,
 } = await import("./turn-origin.js");
 const { deviceDenialForOrigin } = await import("./tools/policy/operator-devices.js");
-const { isTurnFromInside } = await import("./pins/turn-from-inside.js");
+const { turnOriginIsOperator } = await import("./pins/turn-origin-is-operator.js");
 
 const ROOT = "agent:main:main";
 const HELPER = "agent:main:subagent:helper";
@@ -181,6 +182,22 @@ describe("a turn's origin, read when its run starts", () => {
     const read = readTurnOrigin({ sessionKey: HELPER, inputProvenance: { kind: "external_user" }, ...OPERATOR_TURN });
     expect(read.origin).toBeUndefined();
     expect(read.passedOn).toBe(true);
+    // And says so, so the inside rule refuses it outright.
+    expect(read.unreadable).toBe(true);
+  });
+
+  // No marker vouches for a message with no origin any more (T-inside-rule): an inter_session message with none is
+  // outside, and a harness's report with none is too.
+  it("gives a message from another session with no origin none", () => {
+    expect(readTurnOrigin({ sessionKey: ROOT, inputProvenance: { kind: "inter_session" } })).toEqual({
+      passedOn: true,
+    });
+    const report = {
+      kind: "remote_peer" as const,
+      sourceChannel: "mcp",
+      remoteAuthor: { kind: "agent" as const, displayName: "Claude Code", peerId: "mcp:agent:claude:acp:0123" },
+    };
+    expect(readTurnOrigin({ sessionKey: ROOT, inputProvenance: report }).origin).not.toBe("operator");
   });
 });
 
@@ -190,7 +207,7 @@ describe("the origin a run holds", () => {
     const releaseSecond = holdRunTurnOrigin("run-1", { origin: "operator", passedOn: false });
 
     expect(readRunTurnOrigin("run-1")).toEqual({ origin: "contact", passedOn: true });
-    expect(isTurnFromInside("run-1")).toBe(false);
+    expect(turnOriginIsOperator("run-1")).toBe(false);
 
     releaseSecond();
     expect(readRunTurnOrigin("run-1")).toEqual({ origin: "contact", passedOn: true });
@@ -209,7 +226,7 @@ describe("the origin a run holds", () => {
   it("is outside for a run this process does not hold", () => {
     expect(readRunTurnOrigin("run-unknown")).toEqual({ passedOn: true });
     expect(readRunTurnOrigin(undefined)).toEqual({ passedOn: true });
-    expect(isTurnFromInside("run-unknown")).toBe(false);
+    expect(turnOriginIsOperator("run-unknown")).toBe(false);
   });
 
   it("is never rewritten on a message that already carries one", () => {
@@ -234,11 +251,13 @@ describe("the two rules, from one stamp", () => {
     ]),
   ];
 
+  // One predicate (Bram's ruling 2 on #208): a turn's origin reaches the devices exactly when the inside rule's turn
+  // half says it is inside. A hook, a scheduled job with no inside maker and an API client do not.
   it("agree: inside reaches the devices; a contact's, another instance's and an unstamped turn do neither", () => {
     for (const each of turns) {
       const inside = isInsideOrigin(each.origin);
       const reaches = deviceDenialForOrigin(each) === undefined;
-      expect(reaches).toBe(originReachesOperatorDevices(each.origin));
+      expect(reaches).toBe(turnIsInside(each));
       if (inside) {
         expect(reaches).toBe(true);
       }
@@ -249,10 +268,11 @@ describe("the two rules, from one stamp", () => {
     }
   });
 
-  it("let hooks, scheduled jobs and API clients keep the devices, and not the inside rule", () => {
+  it("refuse hooks, scheduled jobs and API clients the devices, as the inside rule does (one predicate, #208)", () => {
     for (const origin of ["hook", "cron", "api"] as const) {
       expect(isInsideOrigin(origin)).toBe(false);
-      expect(deviceDenialForOrigin({ origin, passedOn: true })).toBeUndefined();
+      expect(deviceDenialForOrigin({ origin, passedOn: false })).toBe("outside-entry");
+      expect(deviceDenialForOrigin({ origin, passedOn: true })).toBe("passed-on");
     }
   });
 
@@ -260,9 +280,9 @@ describe("the two rules, from one stamp", () => {
     holdRunTurnOrigin("run-3", { origin: "contact", passedOn: true });
     holdRunTurnOrigin("run-4", { origin: "operator", passedOn: true });
 
-    expect(isTurnFromInside("run-3")).toBe(false);
+    expect(turnOriginIsOperator("run-3")).toBe(false);
     expect(deviceDenialForOrigin(readRunTurnOrigin("run-3"))).toBe("passed-on");
-    expect(isTurnFromInside("run-4")).toBe(true);
+    expect(turnOriginIsOperator("run-4")).toBe(true);
     expect(deviceDenialForOrigin(readRunTurnOrigin("run-4"))).toBeUndefined();
   });
 
@@ -272,6 +292,11 @@ describe("the two rules, from one stamp", () => {
     expect(deviceDenialForOrigin({ origin: "remote", passedOn: false })).toBe("hosted-chat");
     expect(deviceDenialForOrigin({ origin: "contact", passedOn: true })).toBe("passed-on");
     expect(deviceDenialForOrigin({ passedOn: true })).toBe("passed-on");
+    for (const origin of ["hook", "cron", "api"] as const) {
+      expect(deviceDenialForOrigin({ origin, passedOn: false })).toBe("outside-entry");
+    }
+    expect(deviceDenialForOrigin({ origin: "operator", passedOn: false, doorDefault: true })).toBe("passed-on");
+    expect(deviceDenialForOrigin({ origin: "operator", passedOn: false, unreadable: true })).toBe("passed-on");
   });
 });
 

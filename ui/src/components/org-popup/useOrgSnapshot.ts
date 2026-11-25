@@ -45,7 +45,10 @@ export function touchesSnapshot(payload: unknown, snapshot: OrgSnapshot | null):
   const change = payload as { what?: string; rootKey?: string; sessionKey?: string } | null;
   if (!snapshot || !change || typeof change !== "object") return true;
   if (change.what === "journal" && change.rootKey) return change.rootKey === snapshot.rootKey;
-  if (change.sessionKey) return snapshot.sessions.some((session) => session.key === change.sessionKey);
+  // A question's asking chat may sit past the rows the tree read holds (the server reads more): it still counts.
+  if (change.sessionKey) {
+    return snapshot.sessions.some((session) => session.key === change.sessionKey) || snapshot.needs.some((item) => item.sessionKey === change.sessionKey);
+  }
   return true;
 }
 

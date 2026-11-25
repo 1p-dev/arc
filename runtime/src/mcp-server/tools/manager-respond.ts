@@ -64,9 +64,9 @@ export const MANAGER_RESPOND_TOOL = defineMcpSessionTool({
     const outcome = await sendHarnessSessionReport(
       {
         speaker: { speakerKey: actor.speakerKey, starterSessionKey },
-        // The turn it reports from: the report carries that turn's origin, as any session's message does, and between
-        // turns its last settled turn's, whose work it carries on (`readHarnessReportTurn`).
-        turn: actor.reportTurn?.() ?? actor.turn().origin,
+        // The turn it reports from: its report on its work, never wider than its session's own record
+        // (`readHarnessReportTurn`, `reportTurnFor`), as the parent-stream relay reports it.
+        turn: (actor.reportTurn?.() ?? actor.turn()).origin,
         chain,
         displayName,
         // Its model has seen what its files held: the report is masked as its reply is (security re-read, G3).

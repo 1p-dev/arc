@@ -31,7 +31,7 @@ import type { PlacementAnswer, PlacementRequest, TeamRef } from "../../teams/pla
 import type { Team } from "../../teams/types.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { HaltedInput } from "../halted-inputs.js";
-import { isAuthorizedAcpSession } from "../harness-permissions/index.js";
+import { harnessDriverStamp, isAuthorizedAcpSession } from "../harness-permissions/index.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
@@ -858,6 +858,7 @@ export async function startTeamChatExchange(params: {
       sourceChannel: params.options.agentChannel,
       sourceTool: "teammate",
       ...turnProvenanceStamp(params.senderOrigin),
+      ...harnessDriverStamp(oriented.senderSessionKey, oriented.recipientSessionKey),
     };
 
     // Set once the new session is created and kept: a failure after it (its
@@ -1107,6 +1108,7 @@ export async function queueTeamChatPost(params: {
             sourceSessionKey: oriented.senderSessionKey,
             sourceTool: "teammate",
             ...turnProvenanceStamp(params.senderOrigin),
+            ...harnessDriverStamp(oriented.senderSessionKey, oriented.recipientSessionKey),
           },
         },
       });

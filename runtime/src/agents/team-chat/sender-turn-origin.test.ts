@@ -10,6 +10,7 @@ import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js
 vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
   noticeOriginForSession: () => "operator",
+  readSessionNoticeOrigin: () => "operator",
 }));
 
 const { resolveSenderTurnOrigin } = await import("./sender-turn-origin.js");

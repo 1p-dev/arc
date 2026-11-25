@@ -3,6 +3,7 @@ import type { SessionEntry } from "../../../config/sessions.js";
 import type { RunEmbeddedPiAgentParams } from "./params.js";
 import { pickStoredLastTurnFields, SESSION_PLACE_FIELDS } from "./session-last-turn-fields.js";
 import {
+  persistSessionAccountMove,
   persistSessionLastTurn,
   readStoredSessionLastTurn,
   toSessionLastRequest,
@@ -250,6 +251,42 @@ describe("the account a session moved to", () => {
 
     // So the next turn starts on d4, and does not go back to d2 when d2 clears.
     expect(target.row()).toMatchObject({ authProfileOverride: "anthropic:d4", authProfileOverrideSource: "auto" });
+    // And the row says why, and from where.
+    expect(target.row()?.authProfileMove).toMatchObject({ from: "anthropic:d2", to: "anthropic:d4", cause: "limit" });
+  });
+
+  it("writes an overflow compaction's move as the session's, off its placed account only", async () => {
+    const placed = store(row({ authProfileOverride: "anthropic:d2", authProfileOverrideSource: "auto" }));
+    await persistSessionAccountMove(
+      {
+        config: undefined,
+        sessionKey: "agent:main:chat:one",
+        from: "anthropic:d2",
+        to: "anthropic:d1",
+        cause: "compaction",
+        now: 42,
+      },
+      placed,
+    );
+    expect(placed.row()).toMatchObject({
+      authProfileOverride: "anthropic:d1",
+      authProfileOverrideSource: "auto",
+      authProfileMove: { from: "anthropic:d2", to: "anthropic:d1", at: 42, cause: "compaction" },
+    });
+
+    const named = store(row({ authProfileOverride: "anthropic:d2", authProfileOverrideSource: "user" }));
+    await persistSessionAccountMove(
+      {
+        config: undefined,
+        sessionKey: "agent:main:chat:one",
+        from: "anthropic:d2",
+        to: "anthropic:d1",
+        cause: "compaction",
+      },
+      named,
+    );
+    expect(named.row()?.authProfileOverride).toBe("anthropic:d2");
+    expect(named.row()?.authProfileMove).toBeUndefined();
   });
 
   it("never replaces an account the user named, which recovers when its limit clears", async () => {

@@ -15,12 +15,13 @@ import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.
 import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
-import { createGatewaySessionInputDeliveryService } from "../agents/session-input/gateway.js";
+import { createGatewaySessionInputDeliveryService, resolveTranscriptPath } from "../agents/session-input/gateway.js";
 import { dropQueuedSessionInputsForSession } from "../agents/session-input/store.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { sessionWakeIds } from "../agents/session-wakes.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
+import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-devices.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js";
@@ -59,6 +60,7 @@ import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { createConnectionOAuthHttpHandler } from "../connections/http.js";
 import { clearGatewayConnectionRuntime, initializeGatewayConnectionService } from "../connections/runtime.js";
+import { isCronCreatorChannelOwner } from "../cron/creator-owner.js";
 import { recheckEngramModelAdmission, startEngramCoordinator, stopEngramCoordinator } from "../engram/coordinator.js";
 import { engramOperatorBellNotice, formatEngramOperatorFaultNotice } from "../engram/operator-notices.js";
 import { createGatewayEngramRuntimeAdapter } from "../engram/runtime-adapter.js";
@@ -129,6 +131,7 @@ import { registerAgentProjectEntityPresenceCheck } from "../projects/agent-prese
 import { onProjectsChanged } from "../projects/events.js";
 import { registerScheduledTaskProjectEntityPresenceCheck } from "../projects/scheduled-task-presence.js";
 import { installLegacyDirectResumeProbe } from "../routing/legacy-dm-resume.js";
+import { registerRunNoticeExpirySweep } from "../run-notice/expiry-job.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { startSeatKeys } from "../seat-keys/boot.js";
 import type { CommandSecretAssignment } from "../secrets/command-config.js";
@@ -181,6 +184,7 @@ import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { harnessComputerDeps } from "./harness-computer-deps.js";
 import { recordHarnessOwnTurn } from "./harness-own-turn.js";
 import { recordHarnessSubagentSession } from "./harness-subagent-session.js";
+import { tellHarnessesOfLostWork } from "./harness-work-lost.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
@@ -215,7 +219,7 @@ import {
 import { createGatewayCloseHandler } from "./server-close.js";
 import { buildGatewayCronService } from "./server-cron.js";
 import { startGatewayDiscovery } from "./server-discovery-runtime.js";
-import { applyGatewayLaneConcurrency } from "./server-lanes.js";
+import { applyGatewayLaneConcurrency, readTurnLimitMachine } from "./server-lanes.js";
 import { startGatewayMaintenanceTimers } from "./server-maintenance.js";
 import { GATEWAY_EVENTS, listGatewayMethods } from "./server-methods-list.js";
 import { coreGatewayHandlers, handleGatewayRequest } from "./server-methods.js";
@@ -245,6 +249,7 @@ import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
 import { wireAppsChangedEvents } from "./server/apps-events.js";
 import { wireArcChangedEvents } from "./server/arc-events.js";
+import { wireContactsChangedEvents } from "./server/contacts-events.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Player One's HTTP surface as core routes (chunk 23, R1).
@@ -254,7 +259,6 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
-import { wireContactsChangedEvents } from "./server/contacts-events.js";
 import {
   getHealthCache,
   getHealthVersion,
@@ -288,6 +292,7 @@ import { installStoreFailureNotices } from "./store-failure-notices.js";
 import { startStuckReplyEvents } from "./stuck-reply-events.js";
 import { appendSystemEntryInSessionLane } from "./system-entry.js";
 import { buildToolCallRecoveryDelivery } from "./tool-call-recovery.js";
+import { seedTurnLimitOnFirstStart } from "./turn-limit-seed.js";
 import { recordSessionTurn } from "./usage-db/session-turns.js";
 import { installSystemUsageRecording } from "./usage-db/system-usage.js";
 import { reportWatchdogRestart } from "./watchdog-restart-notices.js";
@@ -516,6 +521,14 @@ export type GatewayServerOptions = {
 
 export async function startGatewayServer(port = 18789, opts: GatewayServerOptions = {}): Promise<GatewayServer> {
   const ownership = claimGatewayProcessOwnership();
+  // The inside rule's owner check for a channel's direct chat, which needs the channel plugins this process loads.
+  registerChannelChatOwnerCheck((chat) =>
+    isCronCreatorChannelOwner(loadConfig(), {
+      provider: chat.channel,
+      senderId: chat.peerId,
+      ...(chat.accountId ? { accountId: chat.accountId } : {}),
+    }),
+  );
   try {
     const server = await startOwnedGatewayServer(port, opts);
     return {
@@ -1428,6 +1441,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   };
   const hasMobileNodeConnected = () => hasConnectedMobileNode(nodeRegistry);
   applyGatewayLaneConcurrency(cfgAtStart);
+  // The one turn limit's first start writes the limit to config, once
+  // (turn-limit-seed.ts); it already applies in memory from the line above.
+  if (!minimalTestGateway) {
+    bootJobs.start("turn-limit-seed", (signal) =>
+      seedTurnLimitOnFirstStart({ machine: readTurnLimitMachine(), log, signal }),
+    );
+  }
 
   let cronState = buildGatewayCronService({
     cfg: cfgAtStart,
@@ -2560,6 +2580,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     }
     sessionInputService.start();
     if (!minimalTestGateway) {
+      // A coding harness the restart caught between turns lost the background work it had started: it is told which,
+      // once (`gateway/harness-work-lost.ts`). After the queue started, so the notice is delivered at once.
+      void tellHarnessesOfLostWork({
+        deliver: (params) => deliverSystemSessionInput(params),
+        transcriptOf: resolveTranscriptPath,
+        log: logSessionInput,
+      }).catch(() => undefined);
       // Wakes this gateway still owes from before the restart -- today only a
       // background exec's exit (#742). The producer is registered HERE rather
       // than relied on to have been imported: a handler the reload cannot find
@@ -2584,6 +2611,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // The seat keys' per-request check and sweep: the harness sessions' endpoint
       // keys, and the machine seat keys an older build left, which it ends.
       stopSeatKeys = startSeatKeys();
+      // A run-notice URL that expired with no result tells its chat (`run-notice/expiry-job.ts`).
+      registerRunNoticeExpirySweep();
       void startLockService().catch((err) =>
         logSessionInput.warn(`evt=lock-service-start-failed error=${String(err)}`),
       );

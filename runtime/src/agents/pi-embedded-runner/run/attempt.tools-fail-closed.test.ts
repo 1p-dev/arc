@@ -43,13 +43,19 @@ vi.mock("../../pi-agent-session.runtime.js", () => ({
   createHeadlessAgentSession: (...args: unknown[]) => sessionSeam.createHeadlessAgentSession(...args),
 }));
 
-// No chat here records an origin or scheduled jobs of its own (`sessions/session-origin.ts`):
+// No chat here records an origin, scheduled jobs or a last turn of its own (`sessions/session-origin.ts`):
 // a turn's origin is its message's. The row is not read: a store that will not
 // read makes the turn's origin unreadable, and every turn here would fail closed.
+// That includes the last turn a system entry continues, which a row that will not
+// read now leaves with no origin (P1, 24 Nov 2026).
 vi.mock("../../../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../sessions/session-origin.js")>()),
   readSessionOrigin: () => undefined,
   readSessionScheduledJobs: () => undefined,
+  readSessionLastTurnOrigin: () => undefined,
+  readSessionLastTurnRecorded: () => false,
+  readSessionAgentCreated: () => false,
+  readSessionLastTurnScheduledJobs: () => ({}),
 }));
 
 async function loadDependencies() {

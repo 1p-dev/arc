@@ -29,7 +29,7 @@ import {
   extractAttachmentManifestFromText,
   type ChatAttachmentManifestRef,
 } from "../sessions/chat-attachment-manifest.js";
-import { leadKeyOf } from "../sessions/session-lineage.js";
+import { isTopLevelMarker, leadKeyOf, TOP_LEVEL_MARKER } from "../sessions/session-lineage.js";
 import { restoreChatSession } from "../sessions/session-restore.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { assertUnder, mappedId, readJsonFromStaging } from "./apply-fs.js";
@@ -139,7 +139,12 @@ function mappedLineage(bundle: ChatBundle, ctx: ApplyContext) {
   const versionOne = (bundle.bundleVersion ?? 1) < 2;
   const spawnedBy = linkedChatKey(ctx, versionOne ? (links.parentSessionKey ?? links.spawnedBy) : links.spawnedBy);
   const parentSessionKey = versionOne ? null : linkedChatKey(ctx, links.parentSessionKey);
-  const reportsTo = versionOne ? null : linkedChatKey(ctx, links.reportsTo);
+  // A chat detached from its lead stays detached, though its starter came in with it.
+  const reportsTo = versionOne
+    ? null
+    : isTopLevelMarker(links.reportsTo)
+      ? TOP_LEVEL_MARKER
+      : linkedChatKey(ctx, links.reportsTo);
   return {
     reportsTo,
     spawnedBy,

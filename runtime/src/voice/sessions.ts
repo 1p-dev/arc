@@ -15,6 +15,8 @@ import { sessionIndexOnStart } from "../chat-catalog/session-index.js";
 import { appendSystemEntryInSessionLane } from "../gateway/system-entry.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
+import { isMessageOrigin, type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
+import { isVoiceSessionKey, VOICE_SESSION_KEY_MARKER } from "../sessions/session-key-utils.js";
 import { attachSurface, detachSurface } from "../sessions/surface-presence.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { FAST_VOICE_SET_LANGUAGE, type FastVoiceTool } from "./fast-voice-tool-specs.js";
@@ -137,6 +139,8 @@ export type VoiceSessionRecord = {
    */
   turnEndSilenceMs?: number;
   metadata?: Record<string, unknown>;
+  /** Who started the call (`VoiceSessionStartInput.startedByOrigin`); a reconnect keeps the more outside. */
+  startedByOrigin?: MessageOrigin;
 };
 
 export type VoiceSessionStartInput = {
@@ -169,6 +173,12 @@ export type VoiceSessionStartInput = {
   connectionCues?: string[];
   turnEndSilenceMs?: number;
   metadata?: Record<string, unknown>;
+  /**
+   * Who started the call, as the gateway's door judged its client (`voice.session.start`): the operator's own
+   * connection, or an app's or another client's (`api`). Never taken from a request body. A Fast voice request's turn
+   * carries the more outside of it and the speaker's (`fast-voice-ask-agent.ts`, T-inside-rule).
+   */
+  startedByOrigin?: MessageOrigin;
 };
 
 export type VoiceSessionLookup = {
@@ -177,7 +187,8 @@ export type VoiceSessionLookup = {
   sessionKey?: string;
 };
 
-const VOICE_MARKER = ":voice:";
+// The marker's one owner is `sessions/session-key-utils.ts`, light enough for the origin reader to import.
+const VOICE_MARKER = VOICE_SESSION_KEY_MARKER;
 const DEFAULT_TRANSPORT = "pipecat";
 
 /**
@@ -458,7 +469,19 @@ function buildRecord(
       ? {}
       : { connectionCues, ...(realtime.realtimeMode ? { realtimeCues: connectionCues } : {}) }),
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
+    ...startedByOriginFor(input, existing),
   };
+}
+
+/** A reconnect never widens who started the call: the more outside of the two origins, or the one that is known. */
+function startedByOriginFor(
+  input: VoiceSessionStartInput,
+  existing: VoiceSessionRecord | undefined,
+): { startedByOrigin?: MessageOrigin } {
+  const given = isMessageOrigin(input.startedByOrigin) ? input.startedByOrigin : undefined;
+  const kept = existing?.startedByOrigin;
+  const origin = given && kept ? moreOutsideOrigin(kept, given) : (given ?? kept);
+  return origin ? { startedByOrigin: origin } : {};
 }
 
 /**
@@ -605,9 +628,7 @@ function syncVoiceSurface(session: VoiceSessionRecord): void {
   });
 }
 
-export function isVoiceSessionKey(sessionKey: string): boolean {
-  return sessionKey.includes(VOICE_MARKER);
-}
+export { isVoiceSessionKey };
 
 export function buildVoiceSessionKey(agentId: string, callId?: string): string {
   const resolvedAgentId = cleanString(agentId) ?? "main";

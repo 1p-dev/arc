@@ -159,8 +159,8 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // The live log's last row: what the run is doing beyond its steps.
   const liveTailEntry = isRunning && lastEntry?.transient ? lastEntry : undefined;
   const logEntries = useMemo(() => progressLogEntries(progressEntries), [progressEntries]);
-  // What the thread's layout says this row draws (lib/thread-layout). In a turn of several replies one of them draws
-  // one footer for all: their time, steps, models and usage summed, and every reply's steps in its log.
+  // What the thread's layout says this row draws (lib/thread-layout). A reply with words draws its own footer, with the
+  // steps, models and usage of the replies with nothing to read folded into it (`turn`), and their steps in its log.
   const view = useThreadRowView(message.id);
   const turnFooter = view.footer === "turn" ? view.turn : undefined;
   // The name over the reply is left out where it is plain who speaks (lib/thread-layout/names.ts).
@@ -344,8 +344,8 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const msgUsageAccounting = customMeta?.usageAccounting as
     | AssistantMessageUsageAccounting
     | undefined;
-  // A turn's footer names the time of its last reply, the model that answered last, and the usage of every reply.
-  const footerAt = turnFooter?.lastAt ? new Date(turnFooter.lastAt) : message.createdAt;
+  // A footer with replies folded in names this reply's own time, its model last, and the usage of every reply in it.
+  const footerAt = turnFooter?.at ? new Date(turnFooter.at) : message.createdAt;
   const footerModel = turnFooter ? turnFooter.models[turnFooter.models.length - 1] : msgModel;
   const alsoModels = turnFooter && turnFooter.models.length > 1 ? turnFooter.models.slice(0, -1) : undefined;
   const footerUsage = turnFooter ? turnFooter.usage : msgUsage;
@@ -546,7 +546,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
         // Pulled up under a body's text; a line with no body above it keeps its place.
         className={cn("relative mb-1", !stepsOnly && "-mt-2", lineActive && logOpen ? "h-0 overflow-hidden" : "h-[30px]")}
       >
-        {/* The turn's messages between agents, in the avatar gutter beside this footer; out of the flow, so no height. */}
+        {/* The messages between agents that arrived after this reply, in the avatar gutter beside its footer; out of
+            the flow, so no height, and centred on the slot as the settled row is. The layout never gives a chip to a
+            reply still running, whose line stands lower in the slot. */}
         {view.chip && !squeezed && outboard ? <TeamChatChip tally={view.chip} placement="gutter" /> : null}
         <span
           className={`absolute inset-0 flex items-center gap-2 transition-opacity duration-150 ${
@@ -560,6 +562,8 @@ export const AssistantMessage = memo(function AssistantMessage() {
             <Fragment>
               {/* Clipped across only: the actions trigger's press reaches over and under the row on a touch screen. */}
               <span className="inline-flex min-w-0 flex-1 items-center gap-1 overflow-x-clip whitespace-nowrap text-xs text-muted-foreground">
+                {/* Where there is no gutter (a phone, the narrow chat beside the tabs) the chip leads the row, at its left. */}
+                {view.chip && (squeezed || !outboard) ? <TeamChatChip tally={view.chip} placement="inline" /> : null}
                 <MessageTime date={footerAt} />
                 {showLog && (
                   <ProgressLogToggle
@@ -578,7 +582,6 @@ export const AssistantMessage = memo(function AssistantMessage() {
                   usage={footerUsage}
                   usageAccounting={footerUsageAccounting}
                 />
-                {view.chip && (squeezed || !outboard) ? <TeamChatChip tally={view.chip} placement="inline" /> : null}
                 {!isRunning && <MessageOverflowMenu />}
               </span>
             </Fragment>

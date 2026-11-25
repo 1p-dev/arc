@@ -57,6 +57,7 @@ import {
 import { restoreSwappedSettings } from "../settings-swap-notice.js";
 import { isAgentConfigWriter, isOperatorCaller } from "./agent-config-writer.js";
 import { resolveBaseHashParam } from "./base-hash.js";
+import { describeConfigWrite, readWrittenConfigHash } from "./config-write-changes.js";
 import { parseRestartRequestParams } from "./restart-request.js";
 import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
 import { assertValidParams } from "./validation.js";
@@ -672,6 +673,10 @@ export const configHandlers: GatewayRequestHandlers = {
           ok: true,
           path: createConfigIO().configPath,
           config: redactConfigObject(validated.config, schemaPatch.uiHints),
+          changes: [],
+          changeCount: 0,
+          truncated: false,
+          hash: resolveConfigSnapshotHash(snapshot),
           restart: { scheduled: false, noop: true },
           sentinel: null,
         },
@@ -694,6 +699,7 @@ export const configHandlers: GatewayRequestHandlers = {
         return;
       }
       flushModelProviderCaches();
+      const hotHash = await readWrittenConfigHash();
       // Tell connected UIs to refetch model/provider state. A restart used to
       // do this implicitly via reconnect; a hot change has no reconnect, so we
       // must broadcast or the picker/provider lists go stale until a page reload.
@@ -704,6 +710,13 @@ export const configHandlers: GatewayRequestHandlers = {
           ok: true,
           path: createConfigIO().configPath,
           config: redactConfigObject(validated.config, schemaPatch.uiHints),
+          ...describeConfigWrite({
+            before: snapshot.config,
+            after: validated.config,
+            changedPaths,
+            uiHints: schemaPatch.uiHints,
+          }),
+          hash: hotHash,
           restart: { scheduled: false, hot: true, reasons: reloadPlan.hotReasons },
           sentinel: null,
         },
@@ -719,6 +732,7 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
 
+    const patchHash = await readWrittenConfigHash();
     const { sessionKey, note, restartDelayMs, deliveryContext, threadId } = resolveConfigRestartRequest(params);
     const payload = buildConfigRestartSentinelPayload({
       kind: "config-patch",
@@ -750,6 +764,13 @@ export const configHandlers: GatewayRequestHandlers = {
         ok: true,
         path: createConfigIO().configPath,
         config: redactConfigObject(validated.config, schemaPatch.uiHints),
+        ...describeConfigWrite({
+          before: snapshot.config,
+          after: validated.config,
+          changedPaths,
+          uiHints: schemaPatch.uiHints,
+        }),
+        hash: patchHash,
         restart,
         sentinel: {
           path: sentinelPath,
@@ -822,6 +843,7 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
 
+    const applyHash = await readWrittenConfigHash();
     const { sessionKey, note, restartDelayMs, deliveryContext, threadId } = resolveConfigRestartRequest(params);
     const payload = buildConfigRestartSentinelPayload({
       kind: "config-apply",
@@ -853,6 +875,13 @@ export const configHandlers: GatewayRequestHandlers = {
         ok: true,
         path: createConfigIO().configPath,
         config: redactConfigObject(parsed.config, parsed.schema.uiHints),
+        ...describeConfigWrite({
+          before: snapshot.config,
+          after: parsed.config,
+          changedPaths,
+          uiHints: parsed.schema.uiHints,
+        }),
+        hash: applyHash,
         restart,
         sentinel: {
           path: sentinelPath,

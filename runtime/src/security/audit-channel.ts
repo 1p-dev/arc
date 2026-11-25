@@ -12,6 +12,7 @@ import { isDangerousNameMatchingEnabled } from "../config/dangerous-name-matchin
 import { formatErrorMessage } from "../infra/errors.js";
 import { createLazyRuntimeSurface } from "../shared/lazy-runtime.js";
 import { normalizeStringEntries } from "../shared/string-normalization.js";
+import { collectOwnerAllowFromFindings } from "./audit-owner-allow-from.js";
 import type { SecurityAuditFinding, SecurityAuditSeverity } from "./audit.js";
 import { resolveDmAllowState } from "./dm-policy-shared.js";
 
@@ -157,6 +158,8 @@ export async function collectChannelSecurityFindings(params: {
 }): Promise<SecurityAuditFinding[]> {
   const findings: SecurityAuditFinding[] = [];
   const sourceConfig = params.sourceConfig ?? params.cfg;
+  // The messaging channels with an account that is on and set up, for the owner-list audit.
+  const enabledChannels = new Set<string>();
 
   const inspectChannelAccount = async (
     plugin: (typeof params.plugins)[number],
@@ -348,6 +351,7 @@ export async function collectChannelSecurityFindings(params: {
       if (!configured) {
         continue;
       }
+      enabledChannels.add(plugin.id);
 
       const accountConfig = (account as { config?: Record<string, unknown> } | null | undefined)?.config;
       if (isDangerousNameMatchingEnabled(accountConfig)) {
@@ -814,5 +818,6 @@ export async function collectChannelSecurityFindings(params: {
     }
   }
 
+  findings.push(...collectOwnerAllowFromFindings({ cfg: sourceConfig, enabledChannels: [...enabledChannels] }));
   return dedupeFindings(findings);
 }

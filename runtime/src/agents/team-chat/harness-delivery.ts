@@ -1,0 +1,23 @@
+/**
+ * What a `teammate` send tells its sender about a coding harness that is working (`acp/harness-steer.ts`,
+ * `harnessDeliveryOutlook`): "accepted" alone read as delivered while the message waited for the harness's turn to end
+ * (24 Nov 2026). Facts for the sender's model, in its own field, never a delivery status of their own.
+ */
+
+export type HarnessDeliveryOutlook = "joins-turn" | "own-turn";
+
+export function harnessDeliveryFields(outlook: HarnessDeliveryOutlook): {
+  harnessDelivery: string;
+  harnessDeliveryNote: string;
+} {
+  return outlook === "joins-turn"
+    ? {
+        harnessDelivery: "joins_running_turn",
+        harnessDeliveryNote: "The harness is working: your message joins its running turn without cutting it.",
+      }
+    : {
+        harnessDelivery: "queued",
+        harnessDeliveryNote:
+          "The harness is working and cannot take your message into its running turn. It is queued, and the harness gets it as a turn of its own: after the running turn ends, or by cutting a turn that started before your message.",
+      };
+}

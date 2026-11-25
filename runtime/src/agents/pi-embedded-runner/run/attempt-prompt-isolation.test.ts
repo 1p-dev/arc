@@ -7,6 +7,7 @@ import {
   installAttemptReplyTimeContext,
   persistAttemptTranscriptSystemEntries,
   resolveAttemptContextEngine,
+  attemptHistoryHidesEntries,
   resolveAttemptHistoryForTurn,
   resolveAttemptSystemPrompt,
   resolveAttemptUserPrompt,
@@ -330,5 +331,18 @@ describe("the history a turn's model reads, when that turn may not reach the ope
       reply,
     ]);
     expect(resolveAttemptHistoryForTurn({ messages: history, sidekickEntriesHidden: false })).toBe(history);
+  });
+
+  // Mai, 24 Nov 21:25: compaction reaches nothing outside the session, so the inside rule must not switch it off. A
+  // cache-reusing compaction is held back only when the turn is shown less than the whole history, never merely
+  // because its session may not reach the devices: since #208 such a session is written no Sidekick entry, and it
+  // compacts as it did on main (a hook's, a scheduled job's or an app's session, a group, a contact's chat).
+  it("is shown less than the whole history only when it hides an entry the history holds", () => {
+    const withLine = [ownerMessage, sidekickLine, reply];
+    const withoutLine = [ownerMessage, reply];
+    expect(attemptHistoryHidesEntries({ messages: withLine, sidekickEntriesHidden: true })).toBe(true);
+    expect(attemptHistoryHidesEntries({ messages: withoutLine, sidekickEntriesHidden: true })).toBe(false);
+    expect(attemptHistoryHidesEntries({ messages: withLine, sidekickEntriesHidden: false })).toBe(false);
+    expect(attemptHistoryHidesEntries({ messages: [], sidekickEntriesHidden: true })).toBe(false);
   });
 });

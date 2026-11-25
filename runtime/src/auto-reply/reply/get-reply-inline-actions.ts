@@ -214,6 +214,7 @@ export async function handleInlineActions(params: {
 
       const { createPlayerOneTools } = await import("../../agents/player-one-tools.runtime.js");
       const { readTurnOrigin } = await import("../../agents/turn-origin.js");
+      const { withSessionPassOnMark } = await import("../../agents/tools/policy/inside-session.js");
       const tools = createPlayerOneTools({
         agentSessionKey: sessionKey,
         agentChannel: channel,
@@ -229,12 +230,16 @@ export async function handleInlineActions(params: {
         // the origin it gives this turn, as a run reads its own.
         operatorDeviceTurn: {
           sessionKey,
-          origin: readTurnOrigin({
+          // Marked when its chat may not pass an inside origin on (a group, a contact's chat): `withSessionPassOnMark`.
+          origin: withSessionPassOnMark(
+            readTurnOrigin({
+              sessionKey,
+              senderIsOwner: command.senderIsOwner,
+              ownerAuthoritySource: command.ownerAuthoritySource,
+              messageChannel: channel,
+            }),
             sessionKey,
-            senderIsOwner: command.senderIsOwner,
-            ownerAuthoritySource: command.ownerAuthoritySource,
-            messageChannel: channel,
-          }),
+          ),
         },
       });
       const authorizedTools = applyOwnerOnlyToolPolicy(tools, command.senderIsOwner);

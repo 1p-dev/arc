@@ -3,16 +3,11 @@
  * methods and `save_memory`'s route read them. Each is a connected space in the
  * one registry of memory spaces (`memory-space-registry/registry.ts`), with its
  * links on the projects it is attached to; its writes (connect, change, rekey,
- * disconnect) are `memories.ts`'s.
+ * disconnect) are `memories.ts`'s; which of them take saves is `save-rule.ts`'s.
  */
 
 import { listSources, type ContextSource } from "../../context-sources/service.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
-import {
-  memorySystemScopePolicy,
-  resolveMemorySystemScopePolicies,
-} from "../../knowledge/memory-system-access-store.js";
-import type { RouteMemory } from "../../memory-save/types.js";
 import {
   listGlobalMemoryAccesses,
   memorySpaceProjects,
@@ -30,7 +25,6 @@ import {
   type ConnectAgainReason,
   type ConnectedMemorySpace,
 } from "../../memory-space-registry/registry.js";
-import { connectedSpaceSaveSystem } from "../../memory-space-registry/save-system.js";
 import { readStoredMemorySpace } from "../../memory-space-registry/store.js";
 import { foldSourceRef } from "../../search/sources/refs.js";
 import { addableProvider } from "../registry.js";
@@ -262,48 +256,6 @@ export function listConnectAgainMemories(): ConnectAgainMemoryView[] {
         step: connectAgainStep(space),
         projectIds: memorySpaceProjects(space.id).map((link) => link.projectId),
         everyProject: everyProject.has(space.id),
-      },
-    ];
-  });
-}
-
-/**
- * The connected memories a save from this agent in this project may go to:
- * attached so agents may update it in the project, a project above or every
- * project (the same links and the same rule search reads), used by itself
- * (`use`: its account's switch, a migrated space's card or another payer; one
- * waiting for a pick is not offered), kept by a provider that declares how it
- * takes saves, and never for a sandboxed agent. `save_memory`'s route orders
- * them with the Memory Spaces and names each one's system once.
- */
-export async function connectedSaveMemories(
-  agentId: string | undefined,
-  projectId: string | undefined,
-): Promise<RouteMemory[]> {
-  if (!agentId || !projectId) {
-    return [];
-  }
-  const { agentHasLocalResourcePrincipal } = await import("../../agents/policy/local-resource-principal.js");
-  if (!agentHasLocalResourcePrincipal(agentId)) {
-    return [];
-  }
-  const policies = resolveMemorySystemScopePolicies(projectId);
-  return listConnectedMemories().flatMap((memory): RouteMemory[] => {
-    const save = connectedSpaceSaveSystem(memory);
-    const policy = memorySystemScopePolicy(policies, memory.id);
-    const writes = (policy.projectLinked && policy.projectWrite) || (policy.global && policy.globalWrite);
-    if (!save || !memory.takesSaves || !writes || memory.use === "when-picked") {
-      return [];
-    }
-    return [
-      {
-        space: memory.sourceId,
-        ref: memory.ref,
-        title: memory.name,
-        description: memory.description,
-        descriptionFrom: memory.descriptionFrom,
-        system: save,
-        everyProject: policy.global,
       },
     ];
   });

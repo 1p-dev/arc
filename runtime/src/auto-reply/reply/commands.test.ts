@@ -522,8 +522,10 @@ describe("/approve command", () => {
   // The operator's decision of 2026-09-27: approvals are answered on Telegram
   // by default, with no execApprovals config, by the owner alone.
   it("lets the Telegram owner answer with no execApprovals config", async () => {
+    // The owner is named in commands.ownerAllowFrom, the only source of owner authority (T-inside-rule, item 21): a
+    // sender on the channel's allowFrom alone is not the owner. mai names its owner as telegram:<id>.
     const cfg = {
-      commands: { text: true },
+      commands: { text: true, ownerAllowFrom: ["telegram:123"] },
       channels: { telegram: { allowFrom: ["123"] } },
     } as PlayerOneConfig;
     callGatewayMock.mockReset();

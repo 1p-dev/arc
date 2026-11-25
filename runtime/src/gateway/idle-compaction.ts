@@ -2,6 +2,7 @@ import {
   type CompactedSince,
   type IdleCheckFacts,
   type IdleCheckPlan,
+  idleAccountChanged,
   idleCheckFromOutcome,
   idleCompactionRequest,
   judgeIdleCheck,
@@ -49,6 +50,8 @@ export type IdleSessionSnapshot = {
   transcriptPath: string;
   /** The row's stored last request, when it holds one for that transcript. */
   lastRequest?: SessionLastRequest;
+  /** The session's current account for that request's provider (`sessions/session-account.ts`). */
+  account?: string;
 };
 
 export type IdleCompactionTimerDeps = {
@@ -152,6 +155,10 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
       });
       if (!decision.compact || !request) {
         record(key, { at, outcome: "skipped", reason: decision.compact ? "no_last_request" : decision.reason }, route);
+        return;
+      }
+      if (idleAccountChanged({ request, sessionAccount: snapshot.account })) {
+        record(key, { at, outcome: "skipped", reason: "account_changed" }, route);
         return;
       }
       const outcome = await deps.compact(

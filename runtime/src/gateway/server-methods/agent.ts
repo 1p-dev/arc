@@ -59,6 +59,9 @@ import {
 import { defaultRuntime } from "../../runtime.js";
 import { harnessSubagentSendRefusal } from "../../sessions/harness-subagent.js";
 import {
+  clientStatedProvenanceRefusal,
+  HARNESS_DRIVER_NOT_STATED,
+  INTER_SESSION_NOT_STATED,
   inputProvenanceAllowsCommands,
   normalizeInputProvenance,
   type InputProvenance,
@@ -519,6 +522,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       inputSystemEntries?: InputSystemEntry[];
       suppressAssistantDisplay?: boolean;
       clientMessageId?: string;
+      queuedAt?: number;
       idempotencyKey: string;
       timeout?: number;
       bestEffortDeliver?: boolean;
@@ -668,6 +672,29 @@ export const agentHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, SCHEDULED_JOB_MAKERS_NOT_STATED));
       return;
     }
+    // AND WHO DROVE IT INTO A CODING HARNESS (`agents/harness-permissions/drive.ts`): a driver lets the message into a
+    // harness below that session, so it is the runtime's to state, as the origin is.
+    if (request.inputProvenance?.driverSessionKey !== undefined && !resolveAllowMessageOriginFromClient(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, HARNESS_DRIVER_NOT_STATED));
+      return;
+    }
+    // AND THAT IT CAME FROM ANOTHER SESSION: a message from another session with no origin is a turn of the session it
+    // reaches, which the inside rule reads (`agents/tools/policy/operator-devices.ts`, `insideTurnDrives`).
+    // Only the runtime sends one, so it is the runtime's to state, as the origin is.
+    if (request.inputProvenance?.kind === "inter_session" && !resolveAllowMessageOriginFromClient(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, INTER_SESSION_NOT_STATED));
+      return;
+    }
+    // AND EVERYTHING ELSE: a caller the runtime does not vouch for states an external user's provenance, with its
+    // session, channel and tool, or none (T-inside-rule). Any other kind (the runtime's own entry, a peer's) or field
+    // is the runtime's to stamp.
+    if (!resolveAllowMessageOriginFromClient(client)) {
+      const provenanceRefusal = clientStatedProvenanceRefusal(request.inputProvenance);
+      if (provenanceRefusal) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, provenanceRefusal));
+        return;
+      }
+    }
     // Start-time session overrides (model/effort/fast/...) baked into a new
     // session before its first turn. `model` is gated by the same model-override
     // check as the `model`/`provider` params; the other keys are ungated. Only
@@ -791,7 +818,11 @@ export const agentHandlers: GatewayRequestHandlers = {
     // stamp. The default is a classification of the transport and decides
     // nothing about tool policy.
     const declaredExternalUser = declaredInputProvenance?.kind === "external_user";
+    // AN ARC APP'S TURN IS OUTSIDE, BY ITS CONNECTION: the runtime stamps the app's provenance and outside origin from
+    // `client.internal.app`, a server-side mark (`apps/permissions/sender.ts`). The gate already refused any provenance
+    // the app stated (`apps/permissions/param-rules.ts`).
     const inputProvenance =
+      appSenderFields(client).turnProvenance ??
       declaredInputProvenance ??
       ((chatUiClient || operatorWriteClient) && !internalSystemEntryTurn
         ? { kind: "external_user" as const, sourceChannel: "webchat" }
@@ -1881,6 +1912,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         inputSystemEntries: request.inputSystemEntries,
         suppressAssistantDisplay: request.suppressAssistantDisplay,
         clientMessageId,
+        ...(request.queuedAt !== undefined ? { queuedAt: request.queuedAt } : {}),
         inputProvenance,
         engramAdmission,
         teamChat: teamChat

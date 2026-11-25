@@ -168,6 +168,8 @@ function createHarness(options: { prepareMs?: number } = {}) {
         steerId: item.deliveryId,
         clientMessageId: item.idempotencyKey,
         displayText: input.text,
+        // The row's own stamp, as the gateway's wiring passes it (`session-input/gateway.ts`).
+        ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
         teamChat: incoming,
         ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
         onDrained: callbacks.onDrained,
@@ -253,7 +255,13 @@ function deliverTeammate(harness: Harness, idempotencyKey: string, text: string)
     input: {
       kind: "user",
       text,
-      inputProvenance: { kind: "inter_session", sourceSessionKey: incoming.fromSessionKey, sourceTool: "teammate" },
+      // As a real teammate send stamps it: the sending turn's origin (`turnProvenanceStamp`).
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: incoming.fromSessionKey,
+        sourceTool: "teammate",
+        origin: "operator",
+      },
       teamChat: { record: incoming },
     },
     steerMode: "interrupt",

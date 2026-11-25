@@ -110,6 +110,17 @@ export type AcpRunTurnInput = {
    * set), not as it was when the turn was queued.
    */
   skipTurn?: () => boolean;
+  /**
+   * When the prompt's message was queued, for a prompt the durable input queue delivers: it cuts only a running turn
+   * that started before then (cancel and send), and waits behind a newer one, which it never cuts. Absent, the prompt
+   * cuts whatever turn runs, as a message sent now does.
+   */
+  queuedAt?: number;
+  /**
+   * Called when a message is steered into this turn as it runs (`AcpSessionManager.steerTurn`), with the user row to
+   * write for it, so the turn's own transcript writer writes it in place, between what the turn wrote before and after.
+   */
+  onSteered?: (row: Record<string, unknown>) => Promise<void> | void;
 };
 
 export type AcpCloseSessionInput = {
@@ -168,6 +179,10 @@ export type ActiveTurnState = {
   cancelPromise?: Promise<void>;
   /** Set when a newer prompt or a cancel aborted this turn (the settled hook reports it), with the newer prompt's sender. */
   cancelState?: { cancelled: boolean; supersededBy?: string };
+  /** When the turn took the session, for a queued prompt that cuts only an older turn (`AcpRunTurnInput.queuedAt`). */
+  startedAt: number;
+  /** The turn's writer for a message steered into it (`AcpRunTurnInput.onSteered`). */
+  onSteered?: (row: Record<string, unknown>) => Promise<void> | void;
 };
 
 export type TurnLatencyStats = {
@@ -184,8 +199,8 @@ export type AcpSessionManagerDeps = {
   requireRuntimeBackend: typeof requireAcpRuntimeBackend;
   /** Whether a session is in an arc: its tree has a division (`sessions/arc-team-store.ts`). */
   isInArc: (sessionKey: string) => Promise<boolean>;
-  /** The `arc-harness` skill with its notes, for a harness in an arc (`arc-harness-skill.ts`). */
-  loadArcHarnessSkill: (sessionKey: string) => Promise<string | undefined>;
+  /** The `arc-worker` skill with its notes, for a harness worker in an arc (`arc-worker-skill.ts`). */
+  loadArcWorkerSkill: (sessionKey: string) => Promise<string | undefined>;
   /** A harness session's endpoint key and the rule that decides it (`harness-endpoint.ts`). */
   harnessEndpoint: HarnessEndpointDeps;
   /**
@@ -211,7 +226,7 @@ export const DEFAULT_DEPS: AcpSessionManagerDeps = {
   requireRuntimeBackend: requireAcpRuntimeBackend,
   // Loaded on a harness's first prompt only: it reads the session tree, which no later turn needs.
   isInArc: async (sessionKey) => (await import("./arc-tree.runtime.js")).isHarnessInArc(sessionKey),
-  loadArcHarnessSkill: async (sessionKey) => (await import("./arc-harness-skill.js")).loadArcHarnessSkill(sessionKey),
+  loadArcWorkerSkill: async (sessionKey) => (await import("./arc-worker-skill.js")).loadArcWorkerSkill(sessionKey),
   harnessEndpoint: DEFAULT_HARNESS_ENDPOINT_DEPS,
 };
 

@@ -10,7 +10,7 @@ import { isSessionInArcTree } from "./arc-team-store.js";
 
 /**
  * Whether a session is in an arc is what decides that a harness is sent to
- * `arc-harness` on its first prompt. The session store and the catalogue the
+ * `arc-worker` on its first prompt. The session store and the catalogue the
  * tree is read from are real; the rows are the shapes an arc leaves.
  */
 

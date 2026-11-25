@@ -1,4 +1,9 @@
-import { readJobOriginForSession, readJobScheduledJobsForSession } from "../jobs/store/job-origin.js";
+import {
+  readJobOrigin,
+  readJobOriginForSession,
+  readJobScheduledJobs,
+  readJobScheduledJobsForSession,
+} from "../jobs/store/job-origin.js";
 import {
   type InputProvenance,
   isHarnessSessionReport,
@@ -11,12 +16,16 @@ import {
   type TurnOrigin,
   turnProvenanceStamp,
 } from "../sessions/message-origin.js";
-import { isSubagentSessionKey } from "../sessions/session-key-utils.js";
+import { FLOW_SOURCE_CHANNEL } from "../sessions/remote-author.js";
+import { isAcpSessionKey, isSubagentSessionKey } from "../sessions/session-key-utils.js";
 import {
-  noticeOriginForSession,
+  readSessionAgentCreated,
   readSessionCreatorOrigin,
+  readSessionPreTurnStartLastTurn,
   readSessionLastTurnOrigin,
+  readSessionLastTurnRecorded,
   readSessionLastTurnScheduledJobs,
+  readSessionNoticeOrigin,
   readSessionOrigin,
   readSessionScheduledJobs,
 } from "../sessions/session-origin.js";
@@ -28,6 +37,7 @@ import {
   scheduledJobOfEventContext,
   timerCallbackScheduledJobs,
 } from "../sessions/turn-scheduled-jobs.js";
+import { readSessionPredatesTurnStarts, readSessionTurnStartIsLatest } from "../sessions/turn-start-transcript.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isDeliverableMessageChannel, normalizeMessageChannel } from "../utils/message-channel.js";
 import { readSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
@@ -103,6 +113,10 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
       ? readLastTurnStamp(sessionKey)
       : undefined;
   const lastTurnOrigin = lastTurn?.origin;
+  const lastTurnRecorded = lastTurn?.recorded === true;
+  // A helper, a teammate's session, a coding harness, or any session an agent created under a key it named: its door
+  // is not the operator's. Read from the row; a store that will not read counts as agent-created.
+  const agentStartedSession = Boolean(sessionKey && readAgentCreated(sessionKey));
   const entry = {
     provenanceKind: provenance?.kind,
     httpApi: Boolean(readHttpApiSourceChannel(provenance)),
@@ -121,15 +135,16 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
     systemEntry,
     scheduledEntry,
     lastTurnOrigin,
+    lastTurnRecorded,
+    agentStartedSession,
     entry,
   });
   // The message's own origin: its stamp, else, for a message entering here,
   // what its door says, and for the runtime's own entry what it continues. A
   // message from another session without one has none, and neither has a
   // scheduled callback without one.
-  const messageOrigin =
-    stamped ??
-    (fromAnotherSession || unreadable
+  const doorOrigin =
+    stamped !== undefined || fromAnotherSession || unreadable
       ? undefined
       : resolveTurnOrigin({
           sessionOrigin: sessionOrigin === "operator" ? sessionOrigin : undefined,
@@ -138,8 +153,14 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
           systemEntry,
           scheduledEntry,
           lastTurnOrigin,
+          lastTurnRecorded,
+          agentStartedSession,
           entry,
-        }).origin);
+        });
+  // An origin only a chat's door gave (`doorDefault`) is never recorded as the message's: the run would stamp it, and
+  // the session's record of its latest turn would read it later as a plain, recorded operator turn (the #208 second
+  // look, item 9). Recorded as none, the next entry that continues it is outside.
+  const messageOrigin = stamped ?? (doorOrigin?.doorDefault ? undefined : doorOrigin?.origin);
   // The scheduled jobs it descends from, each with its maker stamp: its own run's, a timer's whose callback it is, and
   // those the message it takes was sent on behalf of (`sessions/turn-scheduled-jobs.ts`).
   // An entry that continues the session's last turn (a lock's grant, a restart's resume) carries that turn's jobs, as
@@ -152,7 +173,9 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
     sessionJobs,
     jobJobs,
   );
-  return { ...turn, ...scheduledJobs, ...(messageOrigin ? { messageOrigin } : {}) };
+  // A store that would not read: the inside rule refuses the turn outright (`agents/tools/policy/operator-devices.ts`).
+  const unreadableMark = unreadable === true ? { unreadable: true as const } : {};
+  return { ...turn, ...scheduledJobs, ...unreadableMark, ...(messageOrigin ? { messageOrigin } : {}) };
 }
 
 /**
@@ -200,11 +223,52 @@ export function scheduledEventProvenance(
   };
 }
 
-/** A timer's callback, or a heartbeat a scheduled job woke: an entry an earlier turn scheduled to fire later. */
+/** The provenance tool a job's notice to the chat it reports to carries (`jobNoticeProvenance`). */
+export const JOB_NOTICE_SOURCE_TOOL = "job-notice";
+
+/**
+ * What a job's notice to a session carries (an attention bubble, a coordinator that never started, a coordinator's
+ * question): the runtime's own entry, with the more outside of the origin the job records and the session's own
+ * (`noticeTurnForSession`), and the scheduled jobs both descend from. None when either shows none, or the job's record
+ * will not read, so the notice is outside: a job an outside turn created never starts an inside turn in the chat it
+ * reports to (T-inside-rule, item 2). It continues no turn of the session (`isScheduledEntry`).
+ */
+export function jobNoticeProvenance(jobId: string, sessionKey: string): InputProvenance {
+  const session = noticeTurnForSession(sessionKey);
+  let jobOrigin: MessageOrigin | undefined;
+  let jobJobs: ScheduledJobsStamp | undefined;
+  try {
+    jobOrigin = readJobOrigin(jobId);
+    jobJobs = readJobScheduledJobs(jobId);
+  } catch {
+    jobOrigin = undefined;
+  }
+  return {
+    kind: "internal_system",
+    sourceTool: JOB_NOTICE_SOURCE_TOOL,
+    // `moreOutsideOrigin` ranks none as the most outside, so either side's none is the notice's.
+    ...turnProvenanceStamp({
+      origin: moreOutsideOrigin(jobOrigin, session.origin),
+      passedOn: true,
+      ...mergeScheduledJobsCarriers(session, jobJobs),
+    }),
+  };
+}
+
+/**
+ * A timer's callback, or a heartbeat a scheduled job woke: an entry an earlier turn scheduled to fire later. And a
+ * flow's step injected into the session (`flowInputProvenance`, `sourceChannel: "flow"`), and a job's notice
+ * (`jobNoticeProvenance`): it continues no turn of this session, so with no stamp of its own it is outside, never the
+ * session's last turn's (T-inside-rule).
+ */
 function isScheduledEntry(run: TurnOriginRun): boolean {
+  if (run.inputProvenance?.kind === "internal_system" && run.inputProvenance.sourceChannel === FLOW_SOURCE_CHANNEL) {
+    return true;
+  }
   if (
     run.inputProvenance?.kind === "internal_system" &&
-    run.inputProvenance.sourceTool === SCHEDULED_EVENT_SOURCE_TOOL
+    (run.inputProvenance.sourceTool === SCHEDULED_EVENT_SOURCE_TOOL ||
+      run.inputProvenance.sourceTool === JOB_NOTICE_SOURCE_TOOL)
   ) {
     return true;
   }
@@ -216,31 +280,63 @@ function isScheduledEntry(run: TurnOriginRun): boolean {
 
 /**
  * The origin of the session's last turn: the one this process last ran,
- * else the one its row records. A row that will not read gives none, since
- * the session's own record was read just before.
+ * else the one its row records; and whether it has a last turn on record at
+ * all, with an origin or without one. A row that will not read counts as a
+ * turn on record with no origin, so the entry after it is outside.
  */
-function readLastTurnStamp(sessionKey: string): { origin?: MessageOrigin } & ScheduledJobsStamp {
+function readLastTurnStamp(sessionKey: string): { origin?: MessageOrigin; recorded: boolean } & ScheduledJobsStamp {
   const last = readSessionLastTurn([sessionKey]);
-  const inMemory = last ? (last.inputProvenance?.origin ?? last.messageOrigin) : undefined;
-  if (inMemory) {
-    return turnProvenanceStamp({
-      origin: inMemory,
-      passedOn: false,
-      ...mergeScheduledJobsCarriers(last?.inputProvenance, last),
-    });
+  // The turn this process last ran is the session's latest, and its origin is final: none when it had none. The row
+  // is never read then, since it may still hold an earlier turn (PR #205 round 2).
+  if (last) {
+    return {
+      ...turnProvenanceStamp({
+        origin: last.inputProvenance?.origin ?? last.messageOrigin,
+        passedOn: false,
+        ...mergeScheduledJobsCarriers(last.inputProvenance, last),
+      }),
+      recorded: true,
+    };
   }
   try {
-    return turnProvenanceStamp({
-      origin: readSessionLastTurnOrigin(sessionKey),
-      passedOn: false,
-      ...readSessionLastTurnScheduledJobs(sessionKey),
-    });
+    // After a restart, the row's record of the latest turn's start (`readSessionLastTurnOrigin`).
+    const origin = readSessionLastTurnOrigin(sessionKey);
+    const recorded = origin !== undefined || readSessionLastTurnRecorded(sessionKey);
+    // And only when the transcript's latest turn is that start's: the same turn-start id on both
+    // (`sessions/turn-start-transcript.ts`). A start write that failed leaves an earlier turn's id on the row, so the
+    // entry is outside.
+    if (recorded && !readSessionTurnStartIsLatest(sessionKey)) {
+      // A session no build that writes turn starts has run a turn in (the rows a roll onto #208 finds): its latest turn
+      // is the one its row's `lastTurn` records, as before turn starts existed. Never when a turn start is on the row or
+      // stamped in the transcript: then a turn ran that the row may not show, and the entry is outside.
+      if (readSessionPredatesTurnStarts(sessionKey)) {
+        const ended = readSessionPreTurnStartLastTurn(sessionKey);
+        return { ...turnProvenanceStamp({ ...ended, passedOn: false }), recorded: true };
+      }
+      return { recorded: true };
+    }
+    return {
+      ...turnProvenanceStamp({ origin, passedOn: false, ...readSessionLastTurnScheduledJobs(sessionKey) }),
+      recorded,
+    };
   } catch {
-    return {};
+    return { recorded: true };
   }
 }
 
-type HeldTurnOrigin = { origin: TurnOrigin; holds: number };
+/** Whether an agent created the session (`readSessionAgentCreated`); a store that will not read says yes. */
+function readAgentCreated(sessionKey: string): boolean {
+  if (isSubagentSessionKey(sessionKey) || isAcpSessionKey(sessionKey)) {
+    return true;
+  }
+  try {
+    return readSessionAgentCreated(sessionKey);
+  } catch {
+    return true;
+  }
+}
+
+type HeldTurnOrigin = { origin: TurnOrigin; holds: number; sessionKey?: string };
 
 const heldTurnOrigins = resolveGlobalSingleton(Symbol.for("player-one.turnOrigins"), () => ({
   byRunId: new Map<string, HeldTurnOrigin>(),
@@ -259,13 +355,13 @@ export function holdRunTurnOrigin(runId: string | undefined, origin: TurnOrigin,
   if (!id) {
     return () => {};
   }
+  const session = sessionKey?.trim();
   const held = heldTurnOrigins.get(id);
   if (held) {
     held.holds += 1;
   } else {
-    heldTurnOrigins.set(id, { origin: { ...origin }, holds: 1 });
+    heldTurnOrigins.set(id, { origin: { ...origin }, holds: 1, ...(session ? { sessionKey: session } : {}) });
   }
-  const session = sessionKey?.trim();
   if (session) {
     rememberBounded(latestRunOfSession, session, id);
   }
@@ -285,6 +381,27 @@ export function holdRunTurnOrigin(runId: string | undefined, origin: TurnOrigin,
       rememberEndedRunOrigin(id, current.origin);
     }
   };
+}
+
+/**
+ * The origin a run holds while it runs, or undefined when this process holds none for it: what a steer into that run
+ * would join (`agents/pi-embedded-runner/runs.ts`, `steerEmbeddedPiMessages`).
+ */
+export function readHeldRunTurnOrigin(runId: string | undefined): TurnOrigin | undefined {
+  const id = runId?.trim();
+  const held = id ? heldTurnOrigins.get(id) : undefined;
+  return held ? { ...held.origin } : undefined;
+}
+
+/**
+ * Whether `runId` is a run this process holds as a turn of `sessionKey`: a caller that names a run must name one of
+ * its own session's (T-inside-rule, item 7). A re-entered hold keeps its first session.
+ */
+export function isHeldRunOfSession(runId: string | undefined, sessionKey: string | undefined): boolean {
+  const id = runId?.trim();
+  const session = sessionKey?.trim();
+  const held = id ? heldTurnOrigins.get(id) : undefined;
+  return Boolean(held && session && held.sessionKey === session);
 }
 
 /**
@@ -336,10 +453,13 @@ export function reportOriginFor(params: { runId?: string; sessionKey?: string })
 }
 
 /**
- * What a runtime notice to a session carries, or a send made outside a known
- * turn: the session's notice origin (`noticeOriginForSession`) and the jobs it
- * was started with (`readSessionScheduledJobs`), paired so a hop never copies
- * one without the other. No jobs when the store will not read.
+ * What a runtime notice to a session carries, or a send made outside a known turn (a restart's resume, a job's resume,
+ * a task-resume nudge, a cancel): the more outside of the session's own origin (`noticeOriginForSession`) and its
+ * latest turn's, as this process last ran it or, after a restart, as its row's start records it when that start is
+ * the transcript's latest turn (`readLastTurnStamp`, the turn-id check). A latest turn with no origin, or one the row
+ * cannot show, gives none (T-inside-rule, item 14): an operator-made helper whose latest turn a contact's chain
+ * started resumes outside. The jobs it was started with (`readSessionScheduledJobs`) ride with it, paired so a hop
+ * never copies one without the other. No jobs when the store will not read.
  */
 export function noticeTurnForSession(sessionKey: string | undefined): TurnOrigin {
   const key = sessionKey?.trim();
@@ -350,9 +470,47 @@ export function noticeTurnForSession(sessionKey: string | undefined): TurnOrigin
     scheduledJobs = undefined;
   }
   return {
-    ...turnProvenanceStamp({ origin: noticeOriginForSession(key), passedOn: true, ...scheduledJobs }),
+    ...turnProvenanceStamp({ origin: noticeOriginFor(key), passedOn: true, ...scheduledJobs }),
     passedOn: true,
   };
+}
+
+/**
+ * What a session's own record says of the work it does, for a notice or a report on it: an origin (the more outside of
+ * its row's and its latest turn's), outside (its latest turn had none, or its records will not read), or nothing at all
+ * (it records neither). The one reader of it: `noticeOriginFor` and `reportTurnFor` both take it.
+ */
+type SessionRecordStamp =
+  | { kind: "origin"; origin: MessageOrigin }
+  | { kind: "outside"; unreadable?: true }
+  | { kind: "silent" };
+
+function sessionRecordStamp(sessionKey: string): SessionRecordStamp {
+  let sessionOrigin: MessageOrigin | undefined;
+  try {
+    sessionOrigin = readSessionNoticeOrigin(sessionKey);
+  } catch {
+    return { kind: "outside", unreadable: true };
+  }
+  const latest = readLastTurnStamp(sessionKey);
+  if (!latest.recorded) {
+    return sessionOrigin === undefined ? { kind: "silent" } : { kind: "origin", origin: sessionOrigin };
+  }
+  if (latest.origin === undefined) {
+    return { kind: "outside" };
+  }
+  const origin = sessionOrigin === undefined ? latest.origin : moreOutsideOrigin(sessionOrigin, latest.origin);
+  return origin === undefined ? { kind: "outside" } : { kind: "origin", origin };
+}
+
+/** The origin a runtime notice to a session carries (`noticeTurnForSession`); none when its record shows none. */
+export function noticeOriginFor(sessionKey: string | undefined): MessageOrigin | undefined {
+  const key = sessionKey?.trim();
+  if (!key) {
+    return undefined;
+  }
+  const stamp = sessionRecordStamp(key);
+  return stamp.kind === "origin" ? stamp.origin : undefined;
 }
 
 /**
@@ -362,21 +520,33 @@ export function noticeTurnForSession(sessionKey: string | undefined): TurnOrigin
  * G, eddd3a0a5b, G3).
  */
 export function reportTurnFor(params: { runId?: string; sessionKey?: string }): TurnOrigin {
-  const session = noticeTurnForSession(params.sessionKey);
-  const id = params.runId?.trim() || (params.sessionKey ? latestRunOfSession.get(params.sessionKey.trim()) : undefined);
+  const key = params.sessionKey?.trim();
+  const session = noticeTurnForSession(key);
+  const stamp: SessionRecordStamp = key ? sessionRecordStamp(key) : { kind: "silent" };
+  const id = params.runId?.trim() || (key ? latestRunOfSession.get(key) : undefined);
   const run = id ? (heldTurnOrigins.get(id)?.origin ?? endedTurnOrigins.get(id)) : undefined;
-  const origin = !run
-    ? session.origin
-    : session.origin === undefined
-      ? run.origin
-      : moreOutsideOrigin(run.origin, session.origin);
+  // A session that records nothing reports as its run; one whose record shows no origin, or will not read, reports as
+  // outside, whatever its run held (the #176 re-check: never the run's alone when the session says otherwise).
+  const origin =
+    stamp.kind === "outside"
+      ? undefined
+      : stamp.kind === "silent"
+        ? run?.origin
+        : run
+          ? moreOutsideOrigin(run.origin, stamp.origin)
+          : stamp.origin;
   return {
     ...turnProvenanceStamp({
+      // The run's own marks ride with it, so a turn the inside rule refused is never passed on as inside.
+      ...(run?.unreadable ? { unreadable: true as const } : {}),
+      ...(run?.doorDefault ? { doorDefault: true as const } : {}),
+      ...(run?.sessionRefused ? { sessionRefused: true as const } : {}),
       origin,
       passedOn: true,
       ...mergeScheduledJobsCarriers(run, session),
     }),
     passedOn: true,
+    ...(stamp.kind === "outside" && stamp.unreadable ? { unreadable: true as const } : {}),
   };
 }
 

@@ -1,7 +1,7 @@
 /**
  * The session's part of a harness agent's hand-over (`hand-over.ts`): who its
  * manager is when it has a starter, the keys it reads as files, and either
- * the arc's basics (`arc-harness`, carried with its notes) or how to report. The same lines today's
+ * how to report and, for a worker in an arc, its role (`arc-worker`, carried with its notes). The same lines today's
  * first prompt carries, made by their one owner
  * (`acp/control-plane/harness-mcp.ts`), so the two never say different things.
  *
@@ -13,7 +13,7 @@
  * arc check) leaves that line out rather than fail the start.
  */
 
-import { loadArcHarnessSkill } from "../../acp/control-plane/arc-harness-skill.js";
+import { loadArcWorkerSkill } from "../../acp/control-plane/arc-worker-skill.js";
 import { withHarnessFirstPromptBrief } from "../../acp/control-plane/harness-mcp.js";
 import { harnessManagerName } from "../../acp/harness-manager.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
@@ -31,9 +31,9 @@ export async function harnessSessionBrief(params: {
 }): Promise<string | undefined> {
   const entry = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry;
   const starter = params.starterSessionKey ?? harnessSessionStarter(entry);
-  // `arc-harness` speaks of the tools the MCP brings, so a session without them is not sent there.
+  // `arc-worker` is for a session with a lead and the tools the MCP brings, so no other is given it.
   const inArc = starter && params.connected ? await isInArc(params.sessionKey) : false;
-  const arcSkill = inArc ? await loadArcHarnessSkill(params.sessionKey) : undefined;
+  const arcSkill = inArc ? await loadArcWorkerSkill(params.sessionKey) : undefined;
   const brief = withHarnessFirstPromptBrief("", {
     managerName: starter ? harnessManagerName(starter) : undefined,
     connected: params.connected,

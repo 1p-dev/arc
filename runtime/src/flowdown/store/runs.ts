@@ -13,6 +13,7 @@ import type { SQLInputValue } from "node:sqlite";
 import { emitFlowRunCancelled, emitFlowRunUpdated } from "../../infra/domain-events/publishers.js";
 import { logWarn } from "../../logger.js";
 import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   DEFAULT_FLOW_SHAPE,
@@ -579,6 +580,11 @@ export interface CreateRunParams {
   callerStep?: string | null;
   depth?: number;
   mode?: "live" | "dry-run";
+  /**
+   * The origin of whoever started the run, when it caps the build's maker (`flowdown/builds/maker-origin.ts`): an
+   * app's start is `api` whatever build it names. Written by the runtime only; absent, the build's maker alone counts.
+   */
+  starterOrigin?: MessageOrigin | null;
 }
 
 export function createRun(params: CreateRunParams): FlowRun {
@@ -637,7 +643,8 @@ export function createRun(params: CreateRunParams): FlowRun {
       buildId, sourceHash, artifactSnapshot,
       startedAt, updatedAt, completedAt,
       output, terminalReason,
-      eventCount, errorCount, retryCount
+      eventCount, errorCount, retryCount,
+      starterOrigin
     ) VALUES (
       ?, ?, ?, ?,
       ?, ?, ?,
@@ -648,7 +655,8 @@ export function createRun(params: CreateRunParams): FlowRun {
       ?, ?, ?,
       ?, ?, ?,
       ?, ?,
-      ?, ?, ?
+      ?, ?, ?,
+      ?
     )`,
   ).run(
     sql(run.id),
@@ -684,6 +692,7 @@ export function createRun(params: CreateRunParams): FlowRun {
     sql(run.eventCount),
     sql(run.errorCount),
     sql(run.retryCount),
+    sql(params.starterOrigin ?? null),
   );
   return run;
 }

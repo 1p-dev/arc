@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arcLiveFile, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
  * The first app, `runtime/assets/apps/arc-live/` (Pulse), run against a fake SDK: what it asks for, what it draws, that
- * it re-reads only for its own arc, and that a new entry drops into its lane.
+ * it re-reads only for its own arc, that a new entry drops into its lane, and that Needs you holds the operator's real
+ * questions (`arc.needs`) and nothing from the journal.
  */
 
 const LEAD = "agent:main:lead";
@@ -18,7 +21,7 @@ const TREE = {
   ok: true,
   rootKey: LEAD,
   truncated: false,
-  divisions: [{ id: BRAND, name: "Brand", leadKey: WORKER, managerKeys: [WORKER], recordKeeperKeys: [], counts: { sessions: 1, managers: 1, workers: 0, running: 1 } }],
+  divisions: [{ id: BRAND, name: "Brand", leadKey: WORKER, managerKeys: [WORKER], counts: { sessions: 1, managers: 1, workers: 0, running: 1 } }],
   sessions: [
     { key: LEAD, parentKey: null, depth: 0, title: "Lead chat", label: null, role: null, state: "running", halted: false, divisionId: null, divisionName: null, statusLine: "Planning the launch", lastActiveAt: new Date(NOW - MIN).toISOString(), latestEntry: null },
     {
@@ -58,7 +61,24 @@ const entry = (id: number, minAgo: number, sessionKey: string, status: string, n
   ...extra,
 });
 
-function fakeGateway(opts: { waiting?: unknown[]; pages?: number; pageMinutes?: number } = {}) {
+/** What `arc.needs` answers for a question the designer asked the operator through the inbox. */
+const QUESTION = {
+  id: "req-logo",
+  sessionKey: WORKER,
+  label: "designer",
+  divisionId: BRAND,
+  divisionName: "Brand",
+  question: "Which logo should the launch page use?",
+  context: "I recommend the wordmark. With no answer the placeholder stays.",
+  options: ["Wordmark", "Monogram"],
+  urgency: "critical",
+  since: NOW - 4 * MIN,
+  deadline: NOW + 30 * MIN,
+};
+const asking = (id: string, minAgo: number, extra: Record<string, unknown> = {}) => ({ ...QUESTION, id, question: `Question ${id}?`, context: null, options: [], urgency: "normal", since: NOW - minAgo * MIN, ...extra });
+
+/** `needsRead` replaces the whole answer to `arc.needs`, for a read that fails. */
+function fakeGateway(opts: { waiting?: unknown[]; needs?: unknown[]; needsRead?: unknown; pages?: number; pageMinutes?: number } = {}) {
   const events: Record<string, Array<(payload: unknown) => void>> = {};
   const journal = [
     entry(9, 4, WORKER, "waiting", "Which logo?", { taskId: "logo" }),
@@ -66,6 +86,8 @@ function fakeGateway(opts: { waiting?: unknown[]; pages?: number; pageMinutes?: 
     entry(7, 12, LEAD, "active", "Planning the launch"),
   ];
   const waiting = opts.waiting ?? [{ id: 9, taskId: "logo", sessionKey: WORKER, note: "Which logo?", label: "designer", divisionId: BRAND, divisionName: "Brand", status: "waiting", urgency: "major", since: NOW - 4 * MIN }];
+  const needs = opts.needs ?? [QUESTION];
+  let needsRead = opts.needsRead;
   const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
     if (method === "journal.query" && params.sessionKey) {
       const page = params.cursor ? Number(params.cursor) : 0;
@@ -85,11 +107,16 @@ function fakeGateway(opts: { waiting?: unknown[]; pages?: number; pageMinutes?: 
     }
     if (method === "arc.tree") return { ok: true, payload: params.limit === 1 ? { ...TREE, sessions: TREE.sessions.slice(0, 1) } : TREE };
     if (method === "arc.waiting") return { ok: true, payload: { ok: true, rootKey: LEAD, truncated: false, items: waiting } };
+    if (method === "arc.needs") return needsRead ?? { ok: true, payload: { ok: true, rootKey: LEAD, truncated: false, items: needs } };
     return { ok: false, error: { code: "UNKNOWN", message: "unknown" } };
   });
   return {
     request,
     journal,
+    needs,
+    setNeedsRead: (answer: unknown) => {
+      needsRead = answer;
+    },
     status: "connected",
     on: (event: string, fn: (payload: unknown) => void) => {
       (events[event] ??= []).push(fn);
@@ -115,6 +142,9 @@ async function settle() {
 
 const treeReads = (gw: ReturnType<typeof fakeGateway>) => gw.request.mock.calls.filter(([method, params]) => method === "arc.tree" && params.limit !== 1).length;
 const text = (selector: string) => document.querySelector(selector)?.textContent ?? "";
+/** Who asked and in which division, per card: the face's initials sit beside the name, so read the name's own text. */
+const askers = () =>
+  [...document.querySelectorAll(".nd-card .ni .meta")].map((meta) => [meta.querySelector(".who")?.lastChild?.textContent, meta.children[1]?.textContent]);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -133,18 +163,19 @@ describe("the live arc app", () => {
     for (const name of named) expect(() => arcLiveFile(name)).not.toThrow();
   });
 
-  it("shows the arc it was opened with: a lane per division, what waits, what runs and the journal", async () => {
+  it("shows the arc it was opened with: a lane per division, the questions for the operator, what runs and the journal", async () => {
     const gw = start(`?chat=${encodeURIComponent(WORKER)}`);
     await settle();
     expect(gw.request).toHaveBeenCalledWith("arc.tree", { sessionKey: WORKER, limit: 300 });
     expect(gw.request).toHaveBeenCalledWith("arc.waiting", { sessionKey: WORKER, limit: 50 });
+    expect(gw.request).toHaveBeenCalledWith("arc.needs", { sessionKey: WORKER, limit: 50 });
     // The whole tree's journal, superseded entries and the runtime's own rows included, for the marks and threads.
     expect(gw.request).toHaveBeenCalledWith("journal.query", { sessionKey: WORKER, scope: "tree", history: true, runtime: true, limit: 100 });
     expect(text("#arc-title")).toBe("Lead chat");
     expect([...document.querySelectorAll(".lane .nm")].map((n) => n.textContent)).toEqual(["Management chat", "Brand"]);
     expect(document.querySelectorAll(".mk")).toHaveLength(3);
     expect(document.querySelector('.lane[data-lane="brand-4c2f9a1b"] .mk.q')?.getAttribute("aria-label")).toContain("designer: Which logo?");
-    expect(text(".nd-card .nlist")).toContain("Which logo?");
+    expect(text(".nd-card .nlist")).toContain("Which logo should the launch page use?");
     expect(text(".nd-card .count")).toBe("1");
     expect(document.querySelector(".nd-card .chip.urgent")).not.toBeNull();
     expect([...document.querySelectorAll(".rr h3")].map((n) => n.textContent)).toEqual(["Lead chat", "designer"]);
@@ -161,13 +192,217 @@ describe("the live arc app", () => {
     expect(text(".rows")).toContain("<b>bold</b> claims");
   });
 
-  it("goes calm when nothing waits, and says when it last looked", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ waiting: [] }));
+  it("goes calm when nothing was asked, and says when it last looked", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [], waiting: [] }));
     await settle();
-    expect((document.querySelector(".nclear") as HTMLElement).hidden).toBe(false);
-    expect(text(".nclear")).toContain("All clear. Nothing waits on you.");
+    expect((document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden).toBe(false);
+    expect(text(".nclear:not(.nunread)")).toContain("All clear. No questions for you.");
+    expect(text(".nclear:not(.nunread)")).toContain(`Checked at ${clock(NOW)}`);
+    expect((document.querySelector(".nunread") as HTMLElement).hidden).toBe(true);
     expect((document.querySelector(".nd-card .count") as HTMLElement).hidden).toBe(true);
     expect(document.querySelector(".nd-card")?.getAttribute("data-n")).toBe("0");
+  });
+
+  it("lists only what arc.needs holds: a journal wait is no card, and still counts on its lane and marks its entry", async () => {
+    // The journal has a waiting entry and `arc.waiting` lists it; nobody asked the operator anything.
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [] }));
+    await settle();
+    expect(document.querySelectorAll(".nd-card .ni")).toHaveLength(0);
+    expect(text(".nclear:not(.nunread)")).toContain("All clear");
+    expect(document.querySelector(".nd-card .nlist")?.textContent).toBe("");
+    expect(text('.lane[data-lane="brand-4c2f9a1b"] .wait')).toBe("1, 1 waiting");
+    expect(document.querySelector('.lane[data-lane="brand-4c2f9a1b"] .mk.q')).not.toBeNull();
+  });
+
+  it("makes a card of a question and nothing else: a journal wait beside it adds none", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    expect([...document.querySelectorAll(".nd-card .ni h3")].map((n) => n.textContent)).toEqual(["Which logo should the launch page use?"]);
+    expect(text(".nd-card")).not.toContain("Which logo?");
+  });
+
+  it("shows the question's context line and its choices, who asked, and says to answer in the bell", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    const card = document.querySelector(".nd-card .ni") as HTMLElement;
+    expect(card.querySelector(".ctx")?.textContent).toBe("I recommend the wordmark. With no answer the placeholder stays.");
+    expect(card.querySelector(".opts .lbl")?.textContent).toBe("Choices");
+    expect([...card.querySelectorAll(".opts .opt")].map((n) => n.textContent)).toEqual(["Wordmark", "Monogram"]);
+    expect(askers()).toEqual([["designer", "· Brand"]]);
+    expect(card.querySelector(".meta .chip.urgent")?.textContent).toBe("Urgent");
+    expect(card.querySelector(".how")?.textContent).toBe("Answer it in the bell.");
+    expect(text(".nd-card")).not.toContain("Blocked until");
+  });
+
+  it("shows a question with no context and no choices as its title, who asked and the bell, and no empty line or label", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("plain", 2)] }));
+    await settle();
+    const card = document.querySelector(".nd-card .ni") as HTMLElement;
+    expect(card.querySelector("h3")?.textContent).toBe("Question plain?");
+    expect(card.querySelector(".ctx")).toBeNull();
+    expect(card.querySelector(".opts")).toBeNull();
+    expect(card.querySelector(".chip.urgent")).toBeNull();
+    expect(card.querySelector(".how")?.textContent).toBe("Answer it in the bell.");
+  });
+
+  it("lists the questions oldest first, whatever order they arrive in", async () => {
+    const needs = [asking("new", 1), asking("old", 30), asking("mid", 9)];
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs }));
+    await settle();
+    expect([...document.querySelectorAll(".nd-card .ni h3")].map((n) => n.textContent)).toEqual(["Question old?", "Question mid?", "Question new?"]);
+    expect(text(".nd-card .count")).toBe("3");
+    expect(text(".nd-card .nh .small")).toBe("oldest waiting 30 min");
+  });
+
+  it("names the asker as the tree does, else by the question's own label, else Unnamed chat", async () => {
+    const needs = [
+      asking("known", 9, { sessionKey: WORKER, label: "ignored" }),
+      asking("labelled", 8, { sessionKey: "agent:main:gone", label: "Release helper", divisionId: null }),
+      asking("keyed", 7, { sessionKey: "agent:main:gone", label: "agent:main:gone", divisionId: null }),
+    ];
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs }));
+    await settle();
+    expect(askers()).toEqual([
+      ["designer", "· Brand"],
+      ["Release helper", "· Management chat"],
+      ["Unnamed chat", "· Management chat"],
+    ]);
+  });
+
+  it.each([
+    ["the call fails", { ok: false, error: { code: "UNAVAILABLE", message: "The operator inbox is down." } }, "The operator inbox is down."],
+    ["the gateway refuses the chat", { ok: true, payload: { ok: false, code: "unknown_session", message: "No such chat." } }, "No such chat."],
+    ["the answer holds no list", { ok: true, payload: { ok: true, rootKey: LEAD, truncated: false } }, "No list of questions."],
+  ])("says the questions could not be read, never all clear, when %s", async (_how, needsRead, why) => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needsRead }));
+    await settle();
+    expect(text(".nunread")).toContain("Questions for you could not be read.");
+    expect((document.querySelector(".nunread") as HTMLElement).hidden).toBe(false);
+    expect((document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden).toBe(true);
+    expect(document.querySelectorAll(".nd-card .ni")).toHaveLength(0);
+    expect((document.querySelector(".nd-card .count") as HTMLElement).hidden).toBe(true);
+    expect(text("#notice")).toContain(`Questions for you could not be read: ${why}`);
+    // The rest of the arc is still on screen.
+    expect(document.querySelectorAll(".lane")).toHaveLength(2);
+    expect(document.querySelectorAll(".fe")).toHaveLength(3);
+  });
+
+  it("drops the questions it held when a later read of them fails, and goes calm only when a read succeeds empty", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    expect(document.querySelectorAll(".nd-card .ni")).toHaveLength(1);
+    gw.setNeedsRead({ ok: false, error: { code: "UNAVAILABLE", message: "down" } });
+    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
+    vi.advanceTimersByTime(1_000);
+    await settle();
+    expect(text(".nunread")).toContain("could not be read");
+    expect((document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden).toBe(true);
+    expect(document.querySelectorAll(".nd-card .ni")).toHaveLength(0);
+    gw.setNeedsRead({ ok: true, payload: { ok: true, rootKey: LEAD, truncated: false, items: [] } });
+    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
+    vi.advanceTimersByTime(1_000);
+    await settle();
+    expect((document.querySelector(".nunread") as HTMLElement).hidden).toBe(true);
+    expect((document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden).toBe(false);
+    expect(text("#notice")).toBe("");
+  });
+
+  it("shows a question, its context and its choices as text, never as markup", async () => {
+    const hostile = asking("hostile", 2, {
+      question: "<b>bold</b> <img src=x onerror=alert(1)>",
+      context: "<script>alert(2)</script><a href=\"javascript:alert(3)\">click</a>",
+      options: ["<b>yes</b>", "<img src=x onerror=alert(4)>"],
+      label: "<i>sneaky</i>",
+      sessionKey: "agent:main:gone",
+      divisionId: null,
+    });
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [hostile] }));
+    await settle();
+    const card = document.querySelector(".nd-card .ni") as HTMLElement;
+    expect(card.querySelector("b, img, i, script, a")).toBeNull();
+    expect(card.querySelector("h3")?.textContent).toBe("<b>bold</b> <img src=x onerror=alert(1)>");
+    expect(card.querySelector(".ctx")?.textContent).toBe('<script>alert(2)</script><a href="javascript:alert(3)">click</a>');
+    expect([...card.querySelectorAll(".opt")].map((n) => n.textContent)).toEqual(["<b>yes</b>", "<img src=x onerror=alert(4)>"]);
+    expect(askers()).toEqual([["<i>sneaky</i>", "· Management chat"]]);
+    expect(document.querySelector(".nd-card img")).toBeNull();
+  });
+
+  it("holds a long question, a long context and fifty choices on the card as text, each in its own wrapping element", async () => {
+    const long = "W".repeat(4000);
+    const options = Array.from({ length: 50 }, (_, i) => `Choice ${i + 1} ${long.slice(0, 40)}`);
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("long", 2, { question: long, context: long, options })] }));
+    await settle();
+    const card = document.querySelector(".nd-card .ni") as HTMLElement;
+    expect(card.querySelector("h3")?.textContent).toBe(long);
+    expect(card.querySelector(".ctx")?.textContent).toBe(long);
+    expect(card.querySelectorAll(".opts .opt")).toHaveLength(50);
+  });
+
+  it("wraps what an agent wrote on the card, however long the word", () => {
+    // jsdom lays nothing out, so this pins the rules that keep a long word inside the card.
+    const css = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pulse.css"), "utf8");
+    for (const selector of [".ni h3", ".ni .ctx", ".ni .opts", ".ni .meta", ".ni .how"]) {
+      const rule = css.split("\n").find((line) => line.startsWith(`${selector} {`));
+      expect([selector, rule]).toEqual([selector, expect.stringContaining("overflow-wrap: anywhere")]);
+    }
+    expect(css).toMatch(/\.ni \.opt \{[^}]*max-width: 100%/);
+    expect(css).toMatch(/\.ni \.opt \{[^}]*height: auto/);
+  });
+
+  it("gives a question no answer button, field or link: it points to the bell", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [QUESTION, asking("plain", 2)] }));
+    await settle();
+    expect(document.querySelectorAll(".nd-card .ni")).toHaveLength(2);
+    expect(document.querySelector(".nd-card button, .nd-card input, .nd-card textarea, .nd-card select, .nd-card a, .nd-card [role='button'], .nd-card [tabindex]:not(h2)")).toBeNull();
+    // Nothing the page does answers a request: it calls the reads and nothing else.
+    const methods = new Set(gw.request.mock.calls.map(([method]) => method));
+    expect([...methods].filter((method) => !["arc.tree", "arc.waiting", "arc.needs", "journal.query"].includes(method))).toEqual([]);
+  });
+
+  it("reads the questions again when one is asked, answered, cancelled or times out in its arc", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    const needsReads = () => gw.request.mock.calls.filter(([method]) => method === "arc.needs").length;
+    expect(needsReads()).toBe(1);
+    gw.needs.push(asking("asked-later", 0));
+    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
+    vi.advanceTimersByTime(1_000);
+    await settle();
+    expect(needsReads()).toBe(2);
+    expect([...document.querySelectorAll(".nd-card .ni h3")].map((n) => n.textContent)).toEqual(["Which logo should the launch page use?", "Question asked-later?"]);
+    // An answered question leaves the card: the next read no longer holds it.
+    gw.needs.splice(0, 1);
+    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
+    vi.advanceTimersByTime(1_000);
+    await settle();
+    expect(needsReads()).toBe(3);
+    expect([...document.querySelectorAll(".nd-card .ni h3")].map((n) => n.textContent)).toEqual(["Question asked-later?"]);
+    // A question asked in another arc is not this card's business.
+    gw.emit("arc.changed", { what: "session", sessionKey: "agent:main:x", reason: "question" });
+    vi.advanceTimersByTime(1_000);
+    await settle();
+    expect(needsReads()).toBe(3);
+  });
+
+  it("brings the Needs you pill back for the questions asked, once the card has scrolled away", async () => {
+    const away = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return { x: 0, y: 0, left: 0, top: 0, right: 0, width: 0, height: 0, bottom: this.classList.contains("nd-card") ? -10 : 0, toJSON: () => ({}) };
+    });
+    try {
+      const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
+      await settle();
+      const pill = document.querySelector(".jump") as HTMLElement;
+      expect(pill.hidden).toBe(false);
+      expect(pill.querySelector(".count")?.textContent).toBe("1");
+      // The journal's wait is not a question: with none asked, the pill goes.
+      gw.needs.splice(0, 1);
+      gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
+      vi.advanceTimersByTime(1_000);
+      await settle();
+      expect(pill.hidden).toBe(true);
+    } finally {
+      away.mockRestore();
+    }
   });
 
   it("reads the journal page by page until the last hour is covered, three pages at most", async () => {

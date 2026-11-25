@@ -39,7 +39,7 @@ describe("a forged harness agent", () => {
 
     const creator: HarnessCreator = { kind: "agent", sessionKey: "agent:main:main", runId: "run-1" };
     const planned = await planHarnessCreation({ harness }, creator, {
-      isTurnFromInside: () => true,
+      drives: () => true,
       mayStartHarness: async () => true,
       isSessionSandboxed: () => false,
       config: () => ({}) as PlayerOneConfig,

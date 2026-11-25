@@ -1,17 +1,21 @@
 /**
  * The org pop-up gallery: the map button above a stand-in composer, opening the real pop-up (`ShowHelpersButton`,
- * `ResponsivePopover` and `OrgPopupBody`) over a fake gateway, beside a stand-in for the asking chat that lists what
- * `chat.send` delivers into it. A real browser can then lay out, measure and film what jsdom cannot.
- * `ui/e2e/org-popup.spec.ts` drives it. Nothing here ships; it sits outside the app's entry graph and is served by
- * `vite` from `ui/` at `/dev-cards/gallery-org-popup.html`.
+ * `ResponsivePopover` and `OrgPopupBody`) over a fake gateway, beside a stand-in for the asking chat that lists the
+ * answers `operator.respondToRequest` delivered to its questions. A real browser can then lay out, measure and film
+ * what jsdom cannot. `ui/e2e/org-popup.spec.ts` drives it. Nothing here ships; it sits outside the app's entry graph
+ * and is served by `vite` from `ui/` at `/dev-cards/gallery-org-popup.html`.
  *
- * The page exposes `window.orgGallery`: `update({ sessions, waiting })` is a live change in the arc (the gateway
- * answers the next read with it and announces `arc.changed`), `sent` is what reached the asking chat, and
- * `reads` counts the `arc.tree` reads made.
+ * The questions come from `arc.needs`, as the runtime lists the operator inbox's open questions; the journal's
+ * waiting entries (`arc.waiting`) are work status and are listed apart. The page exposes `window.orgGallery`:
+ * `update({ sessions, waiting, needs })` is a live change in the arc (the gateway answers the next read with it and
+ * announces `arc.changed`), `answers` is what reached `operator.respondToRequest`, and `reads` counts the `arc.tree`
+ * reads made.
  *
- * Query parameters: `open=0` leaves the pop-up closed on load; `empty=1` starts the arc with no question waiting;
- * `plain=N` adds N plain waiting entries (agents' own notes, with none of the question fields, as the journal holds
- * many); `theme=dark` wears the dark theme.
+ * Query parameters: `open=0` leaves the pop-up closed on load; `empty=1` starts the arc with no question and no
+ * waiting entry; `plain=N` adds N waiting journal entries (agents' own notes, as the journal holds many);
+ * `refuse=<code>` makes every answer fail with that runtime code (`already_answered`, `already_timed_out`, ...);
+ * `stress=1` adds a question built to break a card: markup in its text, twelve choices, one of them very long;
+ * `theme=dark` wears the dark theme.
  */
 /* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
 import { StrictMode, useState, useSyncExternalStore } from "react";
@@ -19,7 +23,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import "../src/index.css";
 import { ShowHelpersButton } from "../src/components/chat/ShowHelpersButton";
-import type { OrgSession, OrgWaitingItem } from "../src/components/org-popup/org-types";
+import type { OrgNeedItem, OrgSession, OrgWaitingItem } from "../src/components/org-popup/org-types";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import type { GatewayClient } from "../src/gateway/client";
 import { GatewayContext } from "../src/gateway/store";
@@ -58,16 +62,13 @@ function waiting(id: number, over: Partial<OrgWaitingItem>): OrgWaitingItem {
   };
 }
 
+/** Work status from the journal: listed under Waiting on others, never a question, whoever wrote it. */
 const WAITS: OrgWaitingItem[] = [
-  waiting(1, {
-    headline: "Waits on Sam: merge #178", urgency: "major", since: NOW - 4 * 60_000,
-    note: "Compaction cache reuse is green and checked by Hawk. The merge is not undoable once the tenants roll.\nTests ran on afl, 41 files.",
-    options: ["Merge", "Hold"], recommendation: "Merge", default: "Hold", defaultBy: new Date(NOW + 3_600_000).toISOString(),
-  }),
-  waiting(2, { headline: "Release v0.4.12 to tenants?", urgency: "major", since: NOW - 12 * 60_000, note: "Going live is hard to undo.", options: ["Release now", "Wait for Sam's go"], recommendation: "Wait for Sam's go" }),
+  waiting(1, { headline: "Waiting on the runner for the compaction tests", urgency: "major", note: "Hawk queued the 41 files on afl." }),
+  waiting(2, { headline: "Frank is away until the morning", urgency: "notable", sessionKey: UIM, label: "ui-manager", divisionId: "ui", divisionName: "Arc UI", note: "Nothing to ship until then." }),
 ];
 
-/** Agents' own notes: waiting, some at every urgency, from managers and workers, none with a choice to answer. */
+/** Agents' own notes, at every urgency, from managers and workers: many, as the journal holds them. */
 const NOTE_WRITERS = [ARCM, UIM, ADA];
 const NOTES: OrgWaitingItem[] = Array.from({ length: Math.min(Number(PARAMS.get("plain")) || 0, 200) }, (_, i) =>
   waiting(100 + i, {
@@ -76,12 +77,65 @@ const NOTES: OrgWaitingItem[] = Array.from({ length: Math.min(Number(PARAMS.get(
   }),
 );
 
-type World = { sessions: OrgSession[]; waiting: OrgWaitingItem[] };
-let world: World = { sessions: SESSIONS, waiting: [...(PARAMS.get("empty") === "1" ? [] : WAITS), ...NOTES] };
-const sent: Array<{ sessionKey: string; message: string }> = [];
-const sentListeners = new Set<() => void>();
+function need(id: string, over: Partial<OrgNeedItem>): OrgNeedItem {
+  return {
+    id, sessionKey: ARCM, label: "arc-manager", divisionId: "mgmt", divisionName: "Management", question: "", context: null, options: [],
+    urgency: "normal", since: NOW - 10 * 60_000, deadline: null, ...over,
+  };
+}
+
+/** What the agents asked through the operator inbox: one with choices and a recommendation, one free-text, one critical. */
+const NEEDS: OrgNeedItem[] = [
+  need("req-merge", {
+    question: "Merge #178 into main?", since: NOW - 4 * 60_000, options: ["Merge", "Hold"], deadline: NOW + 3_600_000,
+    context: "I recommend Merge: Hawk checked it on afl and all 41 files pass. With no answer by 22:00 I hold it, so the tenant roll waits until tomorrow.",
+  }),
+  need("req-reviewer", {
+    question: "Who should review the vault migration before it ships?", since: NOW - 12 * 60_000,
+    context: "I suggest Ada, who wrote the first migration. With no answer I ask her at 17:00.",
+  }),
+  need("req-release", {
+    question: "Release v0.4.12 to every tenant now?", since: NOW - 30 * 60_000, sessionKey: UIM, label: "ui-manager", divisionId: "ui", divisionName: "Arc UI",
+    urgency: "critical", options: ["Release now", "Wait for Sam's go"], deadline: NOW + 7_200_000,
+    context: "I recommend waiting: the roll cannot be undone and two lanes have not run. With no answer by 18:00 I do not release.",
+  }),
+];
+
+/** A question built to break a card: markup in its text, twelve choices, one over forty characters and one very long. */
+const STRESS: OrgNeedItem[] =
+  PARAMS.get("stress") === "1"
+    ? [
+        need("req-stress", {
+          question: '<b>Ship</b> **now**? <img src=x onerror="alert(1)"> [docs](javascript:alert(1)) Then tell every tenant the release notes are ready.',
+          since: NOW - 50 * 60_000,
+          context: `<i>I recommend waiting.</i> **No answer** means nothing ships. ${"A long unbroken stretch of words about the roll and its checks. ".repeat(3)}${"x".repeat(80)}`,
+          options: [
+            ...Array.from({ length: 9 }, (_, i) => `Option ${i + 1}`),
+            "Ship it to every tenant tonight, then tell the UI manager to start the next task",
+            `Hold everything until the runner is back. ${"and then some more words ".repeat(12)}`,
+            "<img src=x onerror=alert(1)>",
+          ],
+        }),
+      ]
+    : [];
+
+type World = { sessions: OrgSession[]; waiting: OrgWaitingItem[]; needs: OrgNeedItem[] };
+const EMPTY = PARAMS.get("empty") === "1";
+const REFUSE = PARAMS.get("refuse");
+let world: World = { sessions: SESSIONS, waiting: [...(EMPTY ? [] : WAITS), ...NOTES], needs: EMPTY ? [] : [...NEEDS, ...STRESS] };
+const answers: Array<{ requestId: string; answer: string; via: string }> = [];
+const answerListeners = new Set<() => void>();
 const changeListeners = new Set<(payload: unknown) => void>();
 const reads = { tree: 0 };
+
+/** What the runtime announces when a question is asked, answered, cancelled or times out. */
+const QUESTION_CHANGE = { what: "session", sessionKey: ARCM, reason: "question" };
+const JOURNAL_CHANGE = { what: "journal", rootKey: MAI, sessionKey: ARCM };
+
+function announce(next: Partial<World>, payload: unknown = JOURNAL_CHANGE): void {
+  world = { ...world, ...next };
+  changeListeners.forEach((listener) => listener(payload));
+}
 
 const gateway = {
   status: "connected",
@@ -97,41 +151,39 @@ const gateway = {
       return { ok: true, payload: { ok: true, rootKey: MAI, sessions: world.sessions, divisions: [{ id: "ui", name: "Arc UI" }], truncated: false } };
     }
     if (method === "arc.waiting") return { ok: true, payload: { ok: true, rootKey: MAI, items: world.waiting, truncated: false } };
-    if (method === "chat.send") {
-      sent.push({ sessionKey: String(params.sessionKey), message: String(params.message) });
-      sentListeners.forEach((listener) => listener());
-      return { ok: true, payload: { status: "started" } };
+    if (method === "arc.needs") return { ok: true, payload: { ok: true, rootKey: MAI, items: world.needs, truncated: false } };
+    if (method === "operator.respondToRequest") {
+      if (REFUSE) return { ok: false, payload: { ok: false, sourceHandled: false, error: REFUSE } };
+      answers.push({ requestId: String(params.requestId), answer: String(params.answer), via: String(params.via) });
+      answerListeners.forEach((listener) => listener());
+      // As the runtime does: the request leaves the list and the asking chat's change is announced.
+      announce({ needs: world.needs.filter((item) => item.id !== params.requestId) }, QUESTION_CHANGE);
+      return { ok: true, payload: { ok: true, sourceHandled: true, request: { id: params.requestId, status: "answered" } } };
     }
     return { ok: false, error: { code: "unavailable", message: `The gallery does not answer ${method}.` } };
   },
 } as unknown as GatewayClient;
-
-function announce(next: Partial<World>): void {
-  world = { ...world, ...next };
-  changeListeners.forEach((listener) => listener({ what: "journal", rootKey: MAI, sessionKey: ARCM }));
-}
 
 declare global {
   interface Window {
     orgGallery: {
       update: (next: Partial<World>) => void;
       /** A new, older question arrives, so it lands above the others. */
-      addQuestion: (headline: string) => void;
-      removeQuestion: (headline: string) => void;
+      addQuestion: (question: string) => void;
+      removeQuestion: (question: string) => void;
       /** Ada's line changes, as a live run's does. */
       setAdaLine: (line: string) => void;
       /** The records chat and the UI manager, both under the arc manager, swap places. */
       swapRows: () => void;
-      sent: typeof sent;
+      answers: typeof answers;
       reads: typeof reads;
     };
   }
 }
 window.orgGallery = {
-  update: announce,
-  addQuestion: (headline) =>
-    announce({ waiting: [waiting(9, { headline, urgency: "major", since: NOW - 30 * 60_000, note: "", options: ["Yes", "No"] }), ...world.waiting] }),
-  removeQuestion: (headline) => announce({ waiting: world.waiting.filter((item) => item.headline !== headline) }),
+  update: (next) => announce(next, QUESTION_CHANGE),
+  addQuestion: (question) => announce({ needs: [need("req-9", { question, since: NOW - 40 * 60_000, options: ["Yes", "No"] }), ...world.needs] }, QUESTION_CHANGE),
+  removeQuestion: (question) => announce({ needs: world.needs.filter((item) => item.question !== question) }, QUESTION_CHANGE),
   setAdaLine: (line) => announce({ sessions: world.sessions.map((s) => (s.key === ADA ? { ...s, statusLine: line } : s)) }),
   swapRows: () => {
     const next = [...world.sessions];
@@ -140,7 +192,7 @@ window.orgGallery = {
     [next[a], next[b]] = [next[b], next[a]];
     announce({ sessions: next });
   },
-  sent,
+  answers,
   reads,
 };
 
@@ -148,16 +200,19 @@ const TEAM = { rootKey: MAI, depthMax: 3, leads: [], current: null, helpers: { a
 
 function AskingChat() {
   useSyncExternalStore(
-    (listener) => (sentListeners.add(listener), () => sentListeners.delete(listener)),
-    () => sent.length,
+    (listener) => (answerListeners.add(listener), () => answerListeners.delete(listener)),
+    () => answers.length,
   );
   return (
     <section aria-label="The asking chat" className="flex h-[26rem] w-80 flex-col gap-2 rounded-2xl bg-card p-4 shadow-surface">
-      <h2 className="text-sm font-semibold">Arc manager (the asking chat)</h2>
-      <p className="text-xs text-muted-foreground">What `chat.send` delivered here, as the person's own message.</p>
+      <h2 className="text-sm font-semibold">What the askers receive</h2>
+      <p className="text-xs text-muted-foreground">The answers `operator.respondToRequest` took, as the person's own (via in-app), by request.</p>
       <ul className="grid gap-2 overflow-auto" data-testid="asking-chat">
-        {sent.filter((message) => message.sessionKey === ARCM).map((message, index) => (
-          <li key={index} className="ml-8 rounded-2xl bg-muted px-3 py-2 text-sm">{message.message}</li>
+        {answers.map((answer, index) => (
+          <li key={index} className="ml-8 rounded-2xl bg-muted px-3 py-2 text-sm">
+            <span className="block text-[11px] text-muted-foreground">{answer.requestId}</span>
+            {answer.answer}
+          </li>
         ))}
       </ul>
     </section>

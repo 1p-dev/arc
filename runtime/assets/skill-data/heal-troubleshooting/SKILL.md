@@ -31,6 +31,7 @@ Ask, or work out, one thing: **is this a user-visible glitch, or is the platform
 - "A job says complete but workers are still running / stop didn't stop it / a coordinator spawned duplicates" -- orchestration fault. Use the `job-debugger` skill and the `job-debug` and `coordinator-control` toolsets; inspect `job_status` and `worker_list` before proposing a fix.
 - "A site/app I hosted is down / its public link 404s / the URL changed after a restart / it won't stay up" -- hosting fault. Load `heal-hosting` (the hosting registry, the autostart/respawn supervisor, the local port and the runtime URL binding); recover with the hosting tool.
 - "The reply just stopped mid-sentence and never finished / the chat shows a 'runtime restarted' notice / it's been 'thinking' for ages" -- in-flight run state. Load `active-runs` and inspect with `oc_active_runs` (toolset `sessions`) before proposing anything.
+- "My message sat there before anything happened / replies arrive out of order / everything slows or freezes when many agents are busy" -- the turn limit may be set wrong. Go to section 5a.
 - "The runtime won't start / the service is crashing / restart loops" -- serious service failure. Go to section 5 and inspect bounded runtime logs before assigning a cause.
 
 Do not propose a fix until you have placed the symptom in one of these buckets.
@@ -148,6 +149,18 @@ Until that evidence exists, say only that it *might* be a platform issue. Never 
 **If the instance keeps restarting, or commands are refused for memory, load `resource-guard` before anything else.** It owns the memory decision and stops two wrong turns this section would otherwise invite: restarting the runtime does not reclaim memory on a container install, and when Arc's own process holds the memory, cancelling the user's jobs costs work and frees nothing. Read `gatewayMemory.diagnosis` in `oc_resource_status` and follow its verdict. Repeated memory restarts can also leave the instance in a locked safe mode with background work held even after it comes back healthy -- the full-width red band across the top of the window is the tell, and `resource-guard` carries the rules.
 
 At this point you may need admin-level action. Before you suggest any such action, read section 6.
+
+## 5a. The turn limit
+
+Arc runs at most `agents.defaults.maxConcurrentTurns` turns at once, of every kind: chats, managers, workers, scheduled jobs, Engram and visitors. The rest wait, chat ahead of background work, and the operator's own messages ahead of everything, in any chat, in the order they were sent. It is set at first start to one turn per 256 MiB of the memory the gateway may use (its cgroup limit, such as MemoryMax, else the machine's RAM), at most 8 per core, between 4 and 64, so 8 GiB gives 32; after that it is kept as set and a restart never changes it.
+
+Read how full it is before changing anything: the `turns` section of `oc_resource_status` (mode, limit, what is running and what waits ahead), the `turns` block of `system.queues.status`, or Resources under Queues ("Turns: 12/16, 3 waiting").
+
+Too low: the limit sits full, turns wait for a whole turn to finish before they start, and replies arrive late and out of order. Too high: the runtime's memory grows and it freezes under load; check `resource-guard` first, since memory pressure has other causes.
+
+Raise or lower it a few at a time with `config.patch` on `agents.defaults.maxConcurrentTurns`, then read it again under load. It hot-reloads with no restart; the warning and confirmation in section 6 still apply. The operator can also set it on Admin → Runtime under Turns.
+
+`agents.defaults.turnLimitMode: "lanes"` switches the one limit off and goes back to the older per-lane limits (`agents.defaults.maxConcurrent`, `agents.defaults.subagents.maxConcurrent`), first in, first out. It is the off switch if the one limit itself misbehaves; it also hot-reloads.
 
 ## 6. Config changes -- the hard rule
 

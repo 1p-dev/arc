@@ -1,4 +1,4 @@
-/** The one footer of a turn, summed over its replies. */
+/** A footer of a turn, summed over the reply that draws it and the replies with nothing to read folded into it. */
 import type { AssistantUsageAccounting, AssistantUsageBuckets } from "@/lib/message-converter";
 import { replyFooterModel } from "@/lib/reply-model";
 import { mergeAssistantUsage } from "./merge-usage";
@@ -13,8 +13,9 @@ function modelOf(row: LayoutRow): string | undefined {
 }
 
 /**
- * The replies' time, steps, models and usage, as one footer drawn by `rowId`. The usage sums the way the reply merge
- * sums it. The running total since the last compaction is already cumulative in each reply, so the newest one wins.
+ * The replies' steps, models and usage, as one footer drawn by `rowId` and naming that reply's own time. The usage sums
+ * the way the reply merge sums it. The running total since the last compaction is already cumulative in each reply, so
+ * the newest one wins.
  */
 export function sumTurnFooter(replies: readonly LayoutRow[], rowId: string): TurnFooter {
   let usage: AssistantUsageBuckets | undefined;
@@ -29,14 +30,14 @@ export function sumTurnFooter(replies: readonly LayoutRow[], rowId: string): Tur
     const model = modelOf(reply);
     if (model && !models.includes(model)) models.push(model);
   }
-  // The model that answered last is the one the footer names; the others are the ones before it.
-  const last = replies.length > 0 ? modelOf(replies[replies.length - 1]) : undefined;
-  if (last) models.push(...models.splice(models.indexOf(last), 1));
+  // The model of the reply that draws the footer is the one it names; the others, folded into it, are the ones beside.
+  const owner = replies.find((reply) => reply.id === rowId);
+  const named = owner ? modelOf(owner) : undefined;
+  if (named) models.push(...models.splice(models.indexOf(named), 1));
   return {
     rowId,
     pieceIds: replies.map((reply) => reply.id),
-    firstAt: replies[0]?.createdAt,
-    lastAt: replies[replies.length - 1]?.createdAt,
+    at: owner?.createdAt ?? replies[replies.length - 1]?.createdAt,
     steps,
     models,
     ...(usage ? { usage } : {}),

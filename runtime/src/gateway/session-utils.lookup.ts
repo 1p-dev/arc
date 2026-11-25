@@ -13,6 +13,7 @@ import {
 } from "../config/sessions.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { normalizeSessionKey } from "../sessions/session-key-utils.js";
+import { isTopLevelMarker } from "../sessions/session-lineage.js";
 
 /**
  * The session-store lookup cluster: which store and which key hold one session.
@@ -251,7 +252,8 @@ export function canonicalizeSpawnedByForAgent(
     return undefined;
   }
   const lower = normalizeSessionKey(raw);
-  if (lower === "global" || lower === "unknown") {
+  // A detached session's place is no key, so it is not given an agent's prefix.
+  if (lower === "global" || lower === "unknown" || isTopLevelMarker(lower)) {
     return lower;
   }
   let result: string;

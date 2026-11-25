@@ -14,7 +14,7 @@
  * the operator's own chats resolve "not the owner" while doing the operator's
  * work on their computer, so the rule reads where the turn came from: its
  * origin (`sessions/message-origin.ts`), the one stamp the inside-turn rule
- * reads too (`pins/turn-from-inside.ts`), set where the message entered and
+ * reads too (`pins/turn-origin-is-operator.ts`), set where the message entered and
  * carried across every session the work passed through. The reasons:
  *
  *   `hosted-chat`      a chat somebody on another instance or on a public link
@@ -32,25 +32,55 @@
  *                      came from another session with an outside origin, a
  *                      session or job an outside turn started, and a turn with
  *                      no origin at all.
- *   `phone-caller`     a phone call whose caller is not the operator.
+ *   `phone-caller`     a phone call, the operator's own number included.
  *   `channel-stranger` a message from somebody on a channel who is not the
  *                      operator.
+ *   `outside-entry`    work a webhook, an API client or a scheduled job with no
+ *                      inside maker started.
+ *   `harness-session`  a coding harness's own session (it may still ask for
+ *                      its own access: `harnessOwnAsk`).
+ *   `shared-chat`      a group or channel chat, or a contact's own chat, where
+ *                      other people's words are in the turn, the operator's own
+ *                      message there included.
  *
- * The operator's turns may reach them, and so may this instance's own hooks,
- * scheduled jobs and API clients, as they could before the stamp.
+ * ONE PREDICATE (Bram's ruling 2 on PR #208): every surface asks the inside
+ * rule (`insideTurnDrives`, below), so a turn is never offered a device tool,
+ * a Sidekick line, a card or the Trash and then refused when it uses them.
+ * Only a turn positively inside this installation passes: hooks, scheduled
+ * jobs with no inside maker and API clients no longer do, nor a system entry
+ * whose origin only its door gave. What differs between surfaces is only
+ * where the turn's origin is read: the run's, or for a question about a
+ * session with no turn (a Sidekick announcement) its record's; a call that is
+ * the turn's own act (`turnAct`) never reads the record.
  */
 
-import { resolveA2aHostedTurn } from "../../../a2a/conversation/hosted-turn.js";
 import { resolveAgentIdFromSessionKey } from "../../../routing/session-key.js";
-import { originReachesOperatorDevices, type TurnOrigin } from "../../../sessions/message-origin.js";
-import { resolveRootSessionKey } from "../../../sessions/root-session-key.js";
-import { isSubagentSessionKey } from "../../../sessions/session-key-utils.js";
-import { readSessionOrigin } from "../../../sessions/session-origin.js";
+import { type TurnOrigin, turnIsInside } from "../../../sessions/message-origin.js";
+
+// The origin half of the inside rule; its owner is the origin module.
+export { turnIsInside };
+import { isAcpSessionKey } from "../../../sessions/session-key-utils.js";
 import { resolveAgentLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
-import { readRunTurnOrigin } from "../../turn-origin.js";
+import { noticeOriginFor, readRunTurnOrigin } from "../../turn-origin.js";
 import type { AnyAgentTool } from "../common.js";
 import { PlatformRefusalError } from "../tool-refusal.js";
+import {
+  chatIsHosted,
+  defaultInsideRuleDeps,
+  type InsideRuleDeps,
+  insideSessionMayDrive,
+  insideSessionPassesOn,
+  isSharedChatKey,
+} from "./inside-session.js";
 import type { OperatorDeviceDenial } from "./operator-device-denials.js";
+
+// The session half of the inside rule; its owner is `inside-session.ts`.
+export {
+  insideSessionMayDrive,
+  insideSessionPassesOn,
+  type InsideRuleDeps,
+  registerChannelChatOwnerCheck,
+} from "./inside-session.js";
 
 export {
   isOperatorDeviceDenial,
@@ -71,60 +101,84 @@ export type OperatorDeviceTurn = {
   origin?: TurnOrigin;
   /** A phone call's turn: names the refusal for a caller who is not the operator. */
   telephonyTurn?: boolean;
+  /**
+   * The call is the turn's own act on the computer (exec on a node, a `nodes` action that reaches it, the paired
+   * browser, a harness start, send, steer or delivery): its origin is the one given or its run's, never its session's
+   * record, and with neither it is refused. Every surface asks the same rule (`insideTurnDrives`); this only says
+   * where the turn's origin may be read from.
+   */
+  turnAct?: boolean;
+  /**
+   * A coding harness's own session asking the operator for its own access (the `mcp_servers` card for a server that
+   * holds a Vault key, `mcp-server/tools/session-mcp-servers.ts`). It passes when its turn is inside and its session's
+   * root may pass an inside origin on (`insideSessionPassesOn`); every other harness-session refusal stands.
+   */
+  harnessOwnAsk?: boolean;
+  /**
+   * A coding harness's own session messaging another harness (`teammate` send, `harness-permissions/drive.ts`). Workers
+   * message each other anywhere (Frank, 25 Nov 2026, 09:48), so it passes on the same terms as `harnessOwnAsk`: an
+   * inside turn, in a session whose root may pass an inside origin on. It starts no harness and reaches no computer.
+   */
+  harnessMessage?: boolean;
 };
 
-/** Is this chat, or the chat a helper was started from, hosted for somebody else? */
-function chatIsHosted(turn: OperatorDeviceTurn): boolean {
-  const sessionKey = turn.sessionKey?.trim();
-  if (sessionKey && resolveA2aHostedTurn(sessionKey)) {
-    return true;
-  }
-  const spawnedBy = turn.spawnedBy?.trim();
-  if (spawnedBy && resolveA2aHostedTurn(spawnedBy)) {
-    return true;
-  }
-  if (sessionKey && isSubagentSessionKey(sessionKey)) {
-    const root = resolveRootSessionKey(sessionKey);
-    return Boolean(root && root !== sessionKey && resolveA2aHostedTurn(root));
-  }
-  return false;
-}
-
-/** Pure. The reason a turn of this origin may not reach the devices, or undefined when it may. */
+/**
+ * Pure. The reason a turn of this origin may not reach the devices, or undefined when its origin is inside
+ * (`turnIsInside`). A turn inside by its origin may still be refused for its session (`insideSessionMayDrive`).
+ */
 export function deviceDenialForOrigin(turn: TurnOrigin, telephonyTurn?: boolean): OperatorDeviceDenial | undefined {
-  if (originReachesOperatorDevices(turn.origin)) {
+  if (turnIsInside(turn)) {
     return undefined;
   }
-  if (turn.passedOn || turn.origin === undefined) {
+  if (turn.passedOn || turn.origin === undefined || turn.origin === "operator") {
+    // Passed on from an outside turn, no origin, or the operator's origin the records do not show (`unreadable`,
+    // `doorDefault`).
     return "passed-on";
   }
   if (turn.origin === "remote") {
     return "hosted-chat";
+  }
+  if (turn.origin === "hook" || turn.origin === "cron" || turn.origin === "api") {
+    return "outside-entry";
   }
   return telephonyTurn ? "phone-caller" : "channel-stranger";
 }
 
 /**
  * A question about a session with no turn named (which chats a Sidekick
- * announcement may reach): answered from the origin its row records. A
- * session started by an outside turn is that turn's; any other is the
- * operator's, as it was before the stamp. A store that will not read refuses.
+ * announcement may reach): answered as a runtime notice to it would be
+ * (`noticeOriginFor`, the one reader of a session's latest turn): the more
+ * outside of the origin it was started with and its latest turn's, read by
+ * turn-start id after a restart. A row that records no origin is outside,
+ * whatever its door or owner authority (T-inside-rule, trust 08:18), and so is
+ * one whose latest turn had none, or whose store will not read.
  */
 function sessionQuestionOrigin(sessionKey: string | undefined): TurnOrigin {
-  if (!sessionKey) {
+  const origin = noticeOriginFor(sessionKey);
+  if (origin === undefined) {
     return { passedOn: true };
   }
-  try {
-    const origin = readSessionOrigin(sessionKey);
-    return origin === undefined || origin === "operator"
-      ? { origin: "operator", passedOn: false }
-      : { origin, passedOn: true };
-  } catch {
-    return { passedOn: true };
-  }
+  return origin === "operator" ? { origin: "operator", passedOn: false } : { origin, passedOn: true };
 }
 
-/** Why this turn may not reach the operator's paired devices, or undefined when it may. */
+/**
+ * MAY THIS TURN DRIVE CODING HARNESSES AND THE PAIRED COMPUTER? THE one rule (Frank, 24 Nov 2026, 07:31-07:33):
+ * the operator, any of this installation's own agents whatever woke the turn, and the scheduled jobs and flows the
+ * operator or an inside agent wrote may; work that starts outside may not, however many of the operator's agents it
+ * passes through. An unknown origin is outside.
+ *
+ * Asked by a harness start (`harness-permissions/start.ts`), a send or steer to a harness and the door that delivers
+ * it (`harness-permissions/drive.ts`), and exec on the paired computer (`resolveOperatorDeviceDenial` with
+ * `turnAct`), and every other device surface through `resolveOperatorDeviceDenial`. Nowhere else decides it.
+ */
+export function insideTurnDrives(
+  params: { sessionKey: string; turn: TurnOrigin },
+  deps: InsideRuleDeps = defaultInsideRuleDeps,
+): boolean {
+  return turnIsInside(params.turn) && insideSessionMayDrive(params.sessionKey, deps);
+}
+
+/** Why this turn may not reach the operator's paired devices, or undefined when it may: the inside rule, for every surface. */
 export function resolveOperatorDeviceDenial(turn: OperatorDeviceTurn): OperatorDeviceDenial | undefined {
   const sessionKey = turn.sessionKey?.trim() || undefined;
   if (chatIsHosted(turn)) {
@@ -135,21 +189,64 @@ export function resolveOperatorDeviceDenial(turn: OperatorDeviceTurn): OperatorD
     return "not-local-agent";
   }
   const runId = turn.runId?.trim();
-  if (!turn.origin && !runId && !sessionKey) {
-    // A tool set built for no session and no run (a tool catalogue) has no
-    // turn to judge, and is answered as it was before the stamp.
+  if (turn.turnAct !== true && !turn.origin && !runId && !sessionKey) {
+    // A tool set built for no session and no run (a tool catalogue) has no turn to judge, and is answered as it was
+    // before the stamp. Every call of a device tool is judged again (`withOperatorDeviceCheckAtCall`).
     return undefined;
   }
-  const origin = turn.origin ?? (runId ? readRunTurnOrigin(runId) : sessionQuestionOrigin(sessionKey));
-  return deviceDenialForOrigin(origin, turn.telephonyTurn);
+  // The turn's origin: the one given, else its run's. A turn's own act with neither has nothing that shows it is
+  // inside, and is never answered from the session's record, which says nothing of this turn. A question about a
+  // session with no turn is answered from its record (`sessionQuestionOrigin`).
+  const origin: TurnOrigin =
+    turn.origin ??
+    (runId ? readRunTurnOrigin(runId) : turn.turnAct === true ? { passedOn: true } : sessionQuestionOrigin(sessionKey));
+  if (sessionKey && insideTurnDrives({ sessionKey, turn: origin })) {
+    return undefined;
+  }
+  if (
+    (turn.harnessOwnAsk === true || turn.harnessMessage === true) &&
+    sessionKey &&
+    isAcpSessionKey(sessionKey) &&
+    turnIsInside(origin) &&
+    insideSessionPassesOn(sessionKey)
+  ) {
+    return undefined;
+  }
+  return deviceDenialForOrigin(origin, turn.telephonyTurn) ?? sessionDenial(sessionKey);
+}
+
+/** Why a session refuses a turn whose origin is inside (`insideSessionMayDrive`), in the words the refusal gives. */
+function sessionDenial(sessionKey: string | undefined): OperatorDeviceDenial {
+  if (!sessionKey) {
+    return "passed-on";
+  }
+  if (isAcpSessionKey(sessionKey)) {
+    return "harness-session";
+  }
+  try {
+    const shared =
+      isSharedChatKey(sessionKey) ||
+      defaultInsideRuleDeps.isSharedChat(sessionKey) ||
+      defaultInsideRuleDeps.isContactsChat(sessionKey);
+    return shared ? "shared-chat" : "not-local-agent";
+  } catch {
+    return "passed-on";
+  }
 }
 
 const DENIAL_REASON: Record<OperatorDeviceDenial, string> = {
   "hosted-chat": "this chat was started by somebody outside this instance",
   "not-local-agent": "this agent is sandboxed or has no access to this instance's resources",
   "passed-on": "this work was passed on from a turn that may not use them",
-  "phone-caller": "this call is from somebody on the phone who is not the operator",
+  "phone-caller":
+    "this is a phone call, and a phone call never reaches the operator's computers or coding harnesses, their own number included",
   "channel-stranger": "this message came from somebody on a channel who is not the operator",
+  "outside-entry":
+    "this work came in from outside this installation (a webhook, an API client or a job no inside maker wrote)",
+  "harness-session":
+    "this is a coding harness's own session, which may message other harnesses through Arc but starts none and reaches none of the operator's computers",
+  "shared-chat":
+    "this is a group or channel chat, or a contact's own chat, where other people's words are in the turn, the operator's own message there included",
 };
 
 /** Why a turn is not the operator's, in the words a refusal gives. */
@@ -165,8 +262,6 @@ export function describeOperatorDeviceDenial(denial: OperatorDeviceDenial): stri
 const OPERATOR_HINT: Partial<Record<OperatorDeviceDenial, string>> = {
   "channel-stranger":
     ' If the person may be the operator, tell them: "Add your number to this channel\'s owner list to use your computers from here."',
-  "phone-caller":
-    ' If the person may be the operator, tell them: "Call from your own number, the one this phone line has as the operator\'s, to use your computers from here."',
 };
 
 /**
@@ -198,16 +293,23 @@ export function resolveOperatorDeviceRefusal(
  * browser do, so a turn cannot call a device tool it was built with once it
  * may not reach the devices. A call that names neither a session nor a run
  * (nor an origin its caller holds) has no turn to judge, and is refused.
+ * A call `turnAct` says is the turn's own act on the computer (every `nodes` action but listing nodes and their
+ * status) is never answered from the session's record.
  */
-export function withOperatorDeviceCheckAtCall(turn: OperatorDeviceTurn, tool: AnyAgentTool): AnyAgentTool {
+export function withOperatorDeviceCheckAtCall(
+  turn: OperatorDeviceTurn,
+  tool: AnyAgentTool,
+  turnAct?: (params: unknown) => boolean,
+): AnyAgentTool {
   const execute = tool.execute;
   return {
     ...tool,
     execute: async (...args: Parameters<AnyAgentTool["execute"]>) => {
       const noTurn = !turn.sessionKey?.trim() && !turn.runId?.trim() && !turn.origin;
+      const callTurn = turnAct?.(args[1]) === true ? { ...turn, turnAct: true } : turn;
       const refusal = noTurn
         ? operatorDeviceRefusal("passed-on", "computer")
-        : resolveOperatorDeviceRefusal(turn, "computer");
+        : resolveOperatorDeviceRefusal(callTurn, "computer");
       if (refusal) {
         throw new PlatformRefusalError(refusal);
       }

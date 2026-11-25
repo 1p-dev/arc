@@ -18,6 +18,7 @@
  * it.
  */
 
+import { connectionCarriesOwnerAuthority } from "../agents/session-owner-authority.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { isOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
 import type { GatewayRequestHandlers, RespondFn } from "../gateway/server-methods/types.js";
@@ -106,7 +107,10 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
           respond(true, entry);
           return;
         }
-        const record = sessions().mint({ ref, title: entry.manifest.title, mintedByDeviceId: deviceId });
+        // Whether the minting device itself carries owner authority, by the owner resolver's own test: an app never gets
+        // more than the device that opened it (the #208 delta look, R7-1).
+        const mintedByOwner = connectionCarriesOwnerAuthority({ scopes: client?.connect?.scopes });
+        const record = sessions().mint({ ref, title: entry.manifest.title, mintedByDeviceId: deviceId, mintedByOwner });
         // The app only: the instance id is the frame's address, a capability, and stays out of the log.
         log.info({ evt: APP_SESSION_MINTED_EVT, app: appRefKey(ref) });
         respond(true, {

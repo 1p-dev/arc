@@ -1430,6 +1430,15 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                           <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
                             {req.question}
                           </p>
+                          {/* The asker's own words: its recommendation and what happens with no answer. Text only. */}
+                          {req.context?.trim() ? (
+                            <p
+                              data-testid="operator-request-context"
+                              className="text-xs text-foreground/80 mb-0.5 whitespace-pre-wrap break-words"
+                            >
+                              {req.context}
+                            </p>
+                          ) : null}
                           <p className="text-[11px] text-muted-foreground">
                             {req.source.kind} · {timeAgo(req.createdAt)}
                             {req.channels.length > 0 && ` · sent to ${req.channels.join(", ")}`}

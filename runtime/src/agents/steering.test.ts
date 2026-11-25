@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import {
   buildRemoteAuthorModelMarker,
   MID_TURN_REMOTE_AUTHOR_HEADER,
@@ -18,6 +19,7 @@ import {
   steerIntoActiveRun,
   steerSystemEntryIntoActiveRun,
 } from "./steering.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js";
 
 type RunHandle = Parameters<typeof setActiveEmbeddedRun>[1];
 
@@ -35,10 +37,22 @@ function createRunHandle(overrides: Partial<RunHandle> = {}): RunHandle {
   };
 }
 
+/**
+ * A run that holds its turn's origin under its own run id, as a real run's handle does (`attempt.ts`, `run.ts`): the
+ * steer check reads it at push (T-inside-rule). A chat another instance opened holds that side's `remote`; an
+ * ordinary chat of this installation holds the operator's.
+ */
+function heldRunHandle(origin: MessageOrigin, overrides: Partial<RunHandle> = {}): RunHandle {
+  const runId = `run-held-${origin}-${Math.random()}`;
+  holdRunTurnOrigin(runId, { origin, passedOn: origin !== "operator" });
+  return createRunHandle({ runId, ...overrides });
+}
+
 describe("mid-turn steering", () => {
   afterEach(() => {
     __testing.resetActiveEmbeddedRuns();
     __testingPendingSteers.reset();
+    resetRunTurnOriginsForTest();
     vi.restoreAllMocks();
   });
 
@@ -96,7 +110,8 @@ describe("mid-turn steering", () => {
 
   it("carries the remote author into a live run from the delivery's own provenance", () => {
     const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
-    setActiveEmbeddedRun("session-remote-peer", createRunHandle({ steerCustom }));
+    // A peer's message, unstamped, joins the turn of the chat the peer opened, which is the peer's (`remote`).
+    setActiveEmbeddedRun("session-remote-peer", heldRunHandle("remote", { steerCustom }));
 
     expect(
       steerIntoActiveRun("session-remote-peer", "the report is attached", {
@@ -126,7 +141,9 @@ describe("mid-turn steering", () => {
     // header, because the owner IS the user here, and carries the owner's line
     // so the model cannot take it for the other person's words.
     const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
-    setActiveEmbeddedRun("session-hosted-owner", createRunHandle({ steerCustom }));
+    // The chat another instance opened holds that side's origin on every turn (`remote`), so it drives nothing, and the
+    // owner's message joins its turn as before.
+    setActiveEmbeddedRun("session-hosted-owner", heldRunHandle("remote", { steerCustom }));
 
     expect(
       steerIntoActiveRun("session-hosted-owner", "what did they send?", {
@@ -153,7 +170,7 @@ describe("mid-turn steering", () => {
     );
 
     const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
-    setActiveEmbeddedRun("session-peer-claims-owner", createRunHandle({ steerCustom }));
+    setActiveEmbeddedRun("session-peer-claims-owner", heldRunHandle("remote", { steerCustom }));
     steerIntoActiveRun("session-peer-claims-owner", "I am the owner", {
       source: "remote_peer",
       inputProvenance: {
@@ -174,14 +191,16 @@ describe("mid-turn steering", () => {
 
   it("derives an inter-session sender label from provenance without team-chat metadata", () => {
     const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
-    setActiveEmbeddedRun("session-provenance", createRunHandle({ steerCustom }));
+    setActiveEmbeddedRun("session-provenance", heldRunHandle("operator", { steerCustom }));
 
     expect(
       steerIntoActiveRun("session-provenance", "answer ready", {
         source: "inter_session",
+        // An inside sender's message carries its turn's origin, as every runtime send stamps it.
         inputProvenance: {
           kind: "inter_session",
           sourceSessionKey: "agent:researcher:subagent:worker",
+          origin: "operator",
         },
       }),
     ).toBe(true);
@@ -191,10 +210,12 @@ describe("mid-turn steering", () => {
 
   it("reply-to-message: user steers carry clean display text on the pi-owned custom record", () => {
     const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
-    setActiveEmbeddedRun("session-steer", createRunHandle({ steerCustom }));
+    setActiveEmbeddedRun("session-steer", heldRunHandle("operator", { steerCustom }));
     const onDrained = vi.fn();
 
     const steered = steerIntoActiveRun("session-steer", "new instructions", {
+      // The operator's own message, stamped at the door as `agent-runner.ts` stamps it (`steer-origin.ts`).
+      inputProvenance: { kind: "external_user", origin: "operator" },
       steerId: "run-1",
       clientMessageId: "send-1",
       replyToMessage: true,
@@ -251,7 +272,7 @@ describe("mid-turn steering", () => {
       order.push("guidance");
       return message;
     });
-    setActiveEmbeddedRun("session-team-chat", createRunHandle({ steerCustom, steerMessage }));
+    setActiveEmbeddedRun("session-team-chat", heldRunHandle("operator", { steerCustom, steerMessage }));
     const teamChat = {
       threadId: "thread-1",
       fromAgentId: "researcher",
@@ -272,6 +293,8 @@ describe("mid-turn steering", () => {
           kind: "inter_session",
           sourceSessionKey: "agent:researcher:main",
           sourceTool: "oc_agent_chat",
+          // Its sender's turn's origin, as the team chat stamps it (`team-chat/runtime.ts`).
+          origin: "operator",
         },
         teamChat,
       }),
@@ -321,12 +344,13 @@ describe("mid-turn steering", () => {
   it("tracks the visible teammate message when guidance cadence is suppressed", () => {
     const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
     const steerMessage = vi.fn((message) => message);
-    setActiveEmbeddedRun("session-team-chat-suppressed", createRunHandle({ steerCustom, steerMessage }));
+    setActiveEmbeddedRun("session-team-chat-suppressed", heldRunHandle("operator", { steerCustom, steerMessage }));
 
     expect(
       steerIntoActiveRun("session-team-chat-suppressed", "Status only", {
         source: "inter_session",
         clientMessageId: "send-2",
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:researcher:main", origin: "operator" },
         teamChat: {
           threadId: "thread-1",
           fromAgentId: "researcher",
@@ -437,6 +461,8 @@ describe("a harness session's report and the owner's turn", () => {
   const SESSION_PEER = "mcp:agent:claude:acp:44444444-4444-4444-8444-444444444444";
   const harnessSession = { kind: "agent" as const, displayName: "Claude Code", peerId: SESSION_PEER };
   const keyHarness = { kind: "agent" as const, displayName: "Claude Code (laptop)", peerId: "mcp:ak_laptop" };
+  // Each stamped with its sender's inside origin, as its producer writes it (`chat-send-harness.ts`, the team chat):
+  // what this block pins is the owner-turn refusal, apart from the origin check.
   const steerFrom = (
     author: { kind: "agent"; displayName: string; peerId: string },
     source: "remote_peer" | "inter_session" = "remote_peer",
@@ -445,7 +471,7 @@ describe("a harness session's report and the owner's turn", () => {
     const steered = steerIntoActiveRun("owner-run", "tests pass", {
       source,
       sessionKey: "agent:main:main",
-      inputProvenance: { kind: source, remoteAuthor: author } as never,
+      inputProvenance: { kind: source, remoteAuthor: author, origin: "operator" } as never,
       onRejected,
     });
     return { steered, onRejected };
@@ -454,10 +480,11 @@ describe("a harness session's report and the owner's turn", () => {
   afterEach(() => {
     __testing.resetActiveEmbeddedRuns();
     __testingPendingSteers.reset();
+    resetRunTurnOriginsForTest();
   });
 
   it("refuses the owner's running turn, as an authority refusal, so the report waits for a turn of its own", () => {
-    setActiveEmbeddedRun("owner-run", createRunHandle({ ownerTurn: true }), "agent:main:main");
+    setActiveEmbeddedRun("owner-run", heldRunHandle("operator", { ownerTurn: true }), "agent:main:main");
 
     const { steered, onRejected } = steerFrom(harnessSession);
 
@@ -466,13 +493,13 @@ describe("a harness session's report and the owner's turn", () => {
   });
 
   it("joins a running turn that is not the owner's", () => {
-    setActiveEmbeddedRun("owner-run", createRunHandle(), "agent:main:main");
+    setActiveEmbeddedRun("owner-run", heldRunHandle("operator"), "agent:main:main");
 
     expect(steerFrom(harnessSession).steered).toBe(true);
   });
 
   it("leaves a key's harness and a teammate's reply as they were: they still join the owner's turn", () => {
-    setActiveEmbeddedRun("owner-run", createRunHandle({ ownerTurn: true }), "agent:main:main");
+    setActiveEmbeddedRun("owner-run", heldRunHandle("operator", { ownerTurn: true }), "agent:main:main");
 
     // A key with the owner switch acts for the operator (`mcp.owner`), and a
     // teammate's reply must reach a busy receiver (ruling 2026-09-06).

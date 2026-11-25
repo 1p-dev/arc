@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { withHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import type { AcpTurnAttachment } from "../../acp/control-plane/manager.types.js";
+import { steerIntoHarnessTurn } from "../../acp/harness-steer.js";
 import { formatAcpRuntimeErrorText } from "../../acp/runtime/error-text.js";
 import { toAcpRuntimeError } from "../../acp/runtime/errors.js";
 import { resolveAcpThreadSessionDetailLines } from "../../acp/runtime/session-identifiers.js";
@@ -280,14 +281,15 @@ export async function tryDispatchAcpReply(params: {
       cfg: params.cfg,
       commandAuthorized: params.ctx.CommandAuthorized,
     });
+    const turnMessageChannel = params.ctx.OriginatingChannel ?? params.ctx.Surface ?? params.ctx.Provider;
     const turnOrigin = readTurnOrigin({
       sessionKey,
       inputProvenance: params.ctx.InputProvenance,
       senderIsOwner: authorization.senderIsOwner,
       ownerAuthoritySource: authorization.ownerAuthoritySource,
-      messageChannel: params.ctx.OriginatingChannel ?? params.ctx.Surface ?? params.ctx.Provider,
+      messageChannel: turnMessageChannel,
     });
-    const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin);
+    const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin, params.ctx.InputProvenance);
     if (outsideRefusal) {
       throw new Error(outsideRefusal);
     }
@@ -324,6 +326,30 @@ export async function tryDispatchAcpReply(params: {
       return { queuedFinal: false, counts };
     }
 
+    // The harness is working: the operator's message joins its running turn rather than cutting it, when its
+    // harness offers that (`acp/harness-steer.ts`). Its row is written by that turn, with the page's client id, so the
+    // page sees it delivered; the turn's reply answers it. Anything else sends it as before: cancel and send.
+    if (attachments.length === 0 && acpManager.hasRunningTurn(sessionKey)) {
+      const steered = await steerIntoHarnessTurn({
+        cfg: params.cfg,
+        sessionKey,
+        text: promptText,
+        ...(params.ctx.ClientMessageId ? { clientMessageId: params.ctx.ClientMessageId } : {}),
+        ...(params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {}),
+        senderIsOwner: authorization.senderIsOwner,
+        ...(authorization.ownerAuthoritySource ? { ownerAuthoritySource: authorization.ownerAuthoritySource } : {}),
+        ...(turnMessageChannel ? { messageChannel: turnMessageChannel } : {}),
+      });
+      if (steered === "injected") {
+        params.onTurnWritten?.();
+        const counts = params.dispatcher.getQueuedCounts();
+        delivery.applyRoutedCounts(counts);
+        params.recordProcessed("completed", { reason: "acp_steered" });
+        params.markIdle("message_completed");
+        return { queuedFinal: false, counts };
+      }
+    }
+
     try {
       await delivery.startReplyLifecycle();
     } catch (error) {
@@ -341,6 +367,8 @@ export async function tryDispatchAcpReply(params: {
       sessionKey,
       runId: params.runId ?? `acp-dispatch:${generateSecureUuid()}`,
       userText: promptText,
+      // The page's id for the message, so the page sees it written and stops showing it as delivering.
+      ...(params.ctx.ClientMessageId ? { clientMessageId: params.ctx.ClientMessageId } : {}),
       ...(params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {}),
       turnModel: async () => {
         const now = acpManager.resolveSession({ cfg: params.cfg, sessionKey });
@@ -378,6 +406,7 @@ export async function tryDispatchAcpReply(params: {
                   onTurnStart: () => transcript.start(),
                   onTurnSettled: ({ failed, cancelled }: { failed: boolean; cancelled: boolean }) =>
                     transcript.settle({ interrupted: failed || cancelled, failed }),
+                  onSteered: (row: Record<string, unknown>) => transcript.writeSteered(row),
                 }
               : {}),
           },

@@ -1,0 +1,134 @@
+/**
+ * Account placement, part 6: when an account fills. The sessions that must leave an account go where the placer says
+ * (`placeMovingSession`), and a quiet session whose cache has gone cold may leave an account past its stop point for
+ * free (`moveColdSessionAccount`). The wiring they share is `place-session-account.ts`.
+ */
+
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { resolveAuthProfileOrder } from "./order.js";
+import {
+  candidateOf,
+  liveDeps,
+  placeAmong,
+  type SessionPlacementDeps,
+  settleSessionAccount,
+} from "./place-session-account.js";
+import { isPastStopPoint } from "./placer.js";
+import type { AuthProfileStore } from "./types.js";
+import { isProfileInCooldown } from "./usage.js";
+
+/**
+ * The account a session that must move goes to (part 6): its account hit a limit, or the run otherwise passed it over,
+ * and `among` are the healthy accounts the run's selector may still take, in the operator's order. The placer picks
+ * among them, counting recent placements, so the sessions an account's limit moves at once spread over the others by
+ * their room instead of all taking the first. Undefined only when `among` is empty.
+ */
+export function placeMovingSession(params: {
+  cfg?: PlayerOneConfig;
+  store: AuthProfileStore;
+  provider: string;
+  among: readonly string[];
+  now?: number;
+  deps?: SessionPlacementDeps;
+}): string | undefined {
+  if (params.among.length === 0) {
+    return undefined;
+  }
+  return placeAmong({
+    ...params,
+    mayUseReserved: false,
+    now: params.now ?? Date.now(),
+    deps: params.deps ?? liveDeps(params.cfg),
+  }).profileId;
+}
+
+/**
+ * A quiet session's free move (part 6). When the session's cache has gone cold (`cacheColdAt` has passed: its next
+ * request is a full write anywhere) and its account, the placer's own (`auto`), is past its stop point on a current
+ * reading, the placer may give it an account with room. Written on the row as the placer's choice, with the move.
+ * Returns the new account, or undefined when the session stays: a warm cache, an account under its stop point or
+ * unread, an account named on purpose, or no other account with room. The caller persists the row.
+ */
+export function moveColdSessionAccount(params: {
+  entry: SessionEntry;
+  cfg?: PlayerOneConfig;
+  store: AuthProfileStore;
+  provider: string;
+  /** When the session's last request stops being in its route's cache (`requestCacheColdAt`); undefined: unknown. */
+  cacheColdAt: number | undefined;
+  now?: number;
+  deps?: SessionPlacementDeps;
+}): string | undefined {
+  const { entry, cfg, store, provider } = params;
+  const now = params.now ?? Date.now();
+  const current = entry.authProfileOverride?.trim();
+  if (!current || entry.authProfileOverrideSource !== "auto" || store.profiles[current]?.provider !== provider) {
+    return undefined;
+  }
+  if (params.cacheColdAt === undefined || now < params.cacheColdAt) {
+    return undefined;
+  }
+  const deps = params.deps ?? liveDeps(cfg);
+  if (!isPastStopPoint(candidateOf({ store, provider, profileId: current, now, deps }))) {
+    return undefined;
+  }
+  const order = resolveAuthProfileOrder({ cfg, store, provider, routableFor: "chat" });
+  const others = order.filter((id) => id !== current && !isProfileInCooldown(store, id, now));
+  if (others.length === 0) {
+    return undefined;
+  }
+  const placement = placeAmong({
+    cfg,
+    store,
+    provider,
+    among: others,
+    mayUseReserved: entry.role === "manager",
+    now,
+    deps,
+    record: false,
+  });
+  const next = placement.profileId;
+  if (!next || placement.allPastStop || store.profiles[next]?.provider !== provider) {
+    return undefined;
+  }
+  deps.recent.record(next, now);
+  entry.authProfileOverride = next;
+  entry.authProfileOverrideSource = "auto";
+  entry.authProfileOverrideCompactionCount = entry.compactionCount ?? 0;
+  entry.authProfileMove = { from: current, to: next, at: now, cause: "cache_cold" };
+  entry.updatedAt = now;
+  return next;
+}
+
+/**
+ * The account for a turn about to start, on either path (the chat's `resolveSessionAuthProfileOverride`, the `agent`
+ * path in `commands/agent.ts`): `settleSessionAccount`'s rule (placed once, kept until it cannot serve), then, when
+ * the caller says the turn may move (`coldMove`: no run is active for the session), a quiet session's free move. Writes
+ * the account on the row and returns it when it changed; undefined when nothing was written. The caller persists.
+ */
+export function settleSessionAccountForTurn(params: {
+  entry: SessionEntry;
+  cfg?: PlayerOneConfig;
+  store: AuthProfileStore;
+  provider: string;
+  mayUseReserved?: boolean;
+  /** No run is active for the session, so its cache is as old as its last request; with when that request goes cold. */
+  coldMove?: { cacheColdAt: number | undefined };
+  now?: number;
+  deps?: SessionPlacementDeps;
+}): string | undefined {
+  const settled = settleSessionAccount(params);
+  if (settled || !params.coldMove) {
+    return settled;
+  }
+  return moveColdSessionAccount({
+    entry: params.entry,
+    ...(params.cfg ? { cfg: params.cfg } : {}),
+    store: params.store,
+    provider: params.provider,
+    cacheColdAt: params.coldMove.cacheColdAt,
+    ...(params.now !== undefined ? { now: params.now } : {}),
+    ...(params.deps ? { deps: params.deps } : {}),
+  });
+}

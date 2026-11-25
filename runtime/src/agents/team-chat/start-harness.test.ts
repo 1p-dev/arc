@@ -66,7 +66,7 @@ function setup(overrides: Partial<StartHarnessDeps> = {}) {
       await ctx.afterCreate?.(HARNESS_KEY);
       return { status: "accepted" as const, childSessionKey: HARNESS_KEY, runId: "run-1" };
     }),
-    isTurnFromInside: () => true,
+    drives: () => true,
     mayStartHarness: async () => true,
     // The teammate start's own wrapper; it is tested where it lives. Here it only runs the start.
     startOutsideRouting: async (_input, _options, start) => ({ result: await start() }),
@@ -244,7 +244,7 @@ describe("teammate start of a harness agent", () => {
 
   // A harness runs on this machine with full access to its folder.
   it("starts nothing for a turn from outside the installation, or a session that may not spawn one", async () => {
-    const outside = setup({ isTurnFromInside: () => false });
+    const outside = setup({ drives: () => false });
     expect(await startHarnessTeammate(START, TURN, outside.deps)).toMatchObject({ status: "forbidden" });
     expect(outside.deps.spawn).not.toHaveBeenCalled();
 
@@ -313,9 +313,9 @@ describe("a harness start on the teammate chain (security review of lane J, M2)"
     expect(fresh.spawned[0]?.ctx.teamChatChain).toMatchObject({ hop: 1 });
   });
 
-  it("leaves a turn a harness's manager_respond woke unable to message that harness back, which bounds that loop", async () => {
-    // `manager_respond` reaches its starter as a peer's input with no stamp of its own (`chat-send-harness.ts`), so the
-    // turn it wakes is outside, and an outside turn messages no harness: that origin rule, not the chain, ends it.
+  it("leaves a turn an UNSTAMPED harness report woke unable to message that harness back", async () => {
+    // A report with no origin wakes an outside turn, and an outside turn messages no harness. A report stamped with an
+    // inside origin wakes an inside turn, which may (T-inside-rule): that loop is bounded by the agents, not this rule.
     for (const fromAnotherSession of [false, true]) {
       const origin = resolveTurnOrigin({
         fromAnotherSession,
@@ -328,7 +328,7 @@ describe("a harness start on the teammate chain (security review of lane J, M2)"
           targetSessionKey: HARNESS_KEY,
           sender: { sessionKey: MANAGER, sandboxed: false, origin },
         }),
-      ).toContain("only a turn from inside this installation");
+      ).toContain("may not message a coding harness");
     }
   });
 });
@@ -486,7 +486,7 @@ describe("teammate start naming a harness agent", () => {
 
   // Hostile: a turn that a contact, a hook, a job or another instance started.
   it("starts nothing from a turn that is not from inside this installation", async () => {
-    const { deps, spawned } = setup({ isTurnFromInside: () => false });
+    const { deps, spawned } = setup({ drives: () => false });
     expect(await startHarnessTeammate(AGENT_START, TURN, deps)).toMatchObject({ status: "forbidden" });
     expect(spawned).toEqual([]);
   });

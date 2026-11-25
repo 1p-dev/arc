@@ -1,5 +1,5 @@
 import type { SessionLastRequest } from "../config/sessions/types.js";
-import { cacheCallMaxRequestAgeMs } from "./compaction-cache-cut.js";
+import { requestCacheColdAt } from "./compaction-cache-cut.js";
 import type { IdleLastCheck, IdleNextCheck } from "./compaction-idle.js";
 import type { SessionCompactionOutcome, SessionCompactionRequest } from "./compaction-request.js";
 import type { CompactionIdleReason } from "./compaction-settings-read.js";
@@ -54,7 +54,7 @@ export type IdleCheckPlan =
  * the trigger counts it. It fires a lead before the cache's end, or at once
  * when that time has passed and the request is still young enough for the cut
  * (a gateway restart in between); past that the cache is cold, and nothing is
- * armed. The cut's own age (`cacheCallMaxRequestAgeMs`) decides cold, so a
+ * armed. The cut's own age (`requestCacheColdAt`) decides cold, so a
  * check this arms is never declined by the call as cold when it fires on time.
  */
 export function planIdleCheck(facts: IdleCheckFacts, now: number): IdleCheckPlan {
@@ -72,7 +72,7 @@ export function planIdleCheck(facts: IdleCheckFacts, now: number): IdleCheckPlan
   if (typeof lifetime !== "number") {
     return { arm: false, reason: lifetime === "none" ? "cache_none" : "cache_unknown" };
   }
-  const coldAt = request.startedAt + (cacheCallMaxRequestAgeMs(lifetime) ?? lifetime);
+  const coldAt = requestCacheColdAt(request.startedAt, lifetime);
   if (!Number.isFinite(now) || now >= coldAt) {
     return { arm: false, reason: "cache_cold" };
   }
@@ -118,6 +118,8 @@ export type IdleSkipReason =
   | "compacted_since"
   /** The transcript's end could not be read, so whether it was compacted since is not known. */
   | "transcript_unread"
+  /** The session's account is no longer the one its last request went out on: compacting there spends on an account it left. */
+  | "account_changed"
   | "no_session";
 
 /** What the transcript's end says about a compaction since the last request (compaction-idle-transcript.ts). */
@@ -183,6 +185,21 @@ export function idleCompactionRequest(params: {
     onlyRoute: true,
     joinRunningTurn: false,
   };
+}
+
+/**
+ * Pure. Whether idle must skip because the session has moved account since its last request (part 6, detail.md
+ * section 6 gap 1): a placer move, a manual switch, an override cleared. Idle compacts only on the account that holds
+ * the cache and is still the session's. Unknown on either side is left to the route check (`decideCompactOnlyRoute`).
+ */
+export function idleAccountChanged(params: {
+  request: Pick<SessionLastRequest, "authProfileId">;
+  /** The session's current account (`sessions/session-account.ts`). */
+  sessionAccount: string | undefined;
+}): boolean {
+  const asked = params.request.authProfileId?.trim();
+  const current = params.sessionAccount?.trim();
+  return Boolean(asked && current && asked !== current);
 }
 
 /** Pure. The last check as the read shows it, from what the compaction service answered. */

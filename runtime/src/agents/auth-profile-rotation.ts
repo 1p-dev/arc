@@ -150,6 +150,8 @@ export type AuthProfileRotationParams<T> = {
    * callers that have somewhere better to fail over to.
    */
   allowCooldownProbe?: boolean;
+  /** Where the call goes when it must leave `preferredProfileId`: the placer, over the healthy accounts left. */
+  chooseMove?: (available: readonly string[], store: AuthProfileStore) => string | undefined;
   onEvent?: (event: AuthProfileRotationEvent) => void;
   now?: () => number;
 };
@@ -269,6 +271,8 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
     return attemptFallback();
   }
 
+  const chooseMove = params.chooseMove;
+
   // #732: accounts that already refused THIS model are not knocked on again
   // while the memo stands. Seeded into `tried` so selection passes over them
   // exactly as it does an account this run has already burned.
@@ -299,6 +303,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
       profileId = rescueRetryProfileId;
       rescueRetryProfileId = undefined;
     } else {
+      const selectionStore = store;
       const selection = selectAuthProfile({
         cfg: params.cfg,
         store,
@@ -311,6 +316,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         // (a user's pin, or an account the walk admitted): a choice already made,
         // so the rotation keeps it even when it is kept out of automatic use.
         ...(params.preferredProfileId ? { preferredSource: "user" as const } : {}),
+        ...(chooseMove ? { chooseMove: (available: readonly string[]) => chooseMove(available, selectionStore) } : {}),
         now: params.now?.(),
       });
       const selected = selection.profileId;

@@ -27,7 +27,7 @@ import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchest
 // Types
 // ---------------------------------------------------------------------------
 
-export type WebhookEndpointKind = "flow_trigger" | "agent_turn" | "notify" | "one_shot";
+export type WebhookEndpointKind = "flow_trigger" | "agent_turn" | "notify" | "one_shot" | "session_notice";
 
 export type WebhookEndpointSource = "config" | "flow_build" | "runtime" | "agent" | "plugin";
 
@@ -333,6 +333,28 @@ export function listEndpoints(opts: ListEndpointsOptions = {}): WebhookEndpoint[
        LIMIT ?`,
     )
     .all(...sqlParams(...params, limit)) as RawRow[];
+  return rows.map(hydrate);
+}
+
+/**
+ * Endpoints of one kind that expired at or before `before` and were never
+ * revoked, oldest expiry first. A delivered one-use post revokes its endpoint,
+ * so these are the ones whose expiry nothing has acted on yet
+ * (`run-notice/expiry-sweep.ts`).
+ */
+export function listExpiredUnrevokedEndpoints(
+  kind: WebhookEndpointKind,
+  before: number,
+  limit: number,
+): WebhookEndpoint[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT ${COLS} FROM webhook_endpoints
+       WHERE kind = ? AND revokedAt IS NULL AND expiresAt IS NOT NULL AND expiresAt <= ?
+       ORDER BY expiresAt ASC
+       LIMIT ?`,
+    )
+    .all(...sqlParams(kind, before, Math.max(1, Math.min(limit, 5000)))) as RawRow[];
   return rows.map(hydrate);
 }
 

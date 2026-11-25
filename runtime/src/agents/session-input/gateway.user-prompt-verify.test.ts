@@ -23,6 +23,7 @@ vi.mock("../../gateway/session-utils.js", async (importOriginal) => ({
 
 const { __testing: runTesting, setActiveEmbeddedRun } = await import("../pi-embedded-runner/runs.js");
 const { __testingPendingSteers } = await import("../steering-pending.js");
+const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
 const { __testing: gatewayTesting } = await import("./gateway.js");
 type QueuedSessionInput = import("./types.js").QueuedSessionInput;
 
@@ -63,6 +64,9 @@ function steered(mock: { mock: { calls: unknown[][] } }, index = 0): Steered | u
 function activeRun() {
   const steerCustom = vi.fn((message: object) => ({ role: "custom", ...message }));
   const steerMessage = vi.fn((message: object) => message);
+  // The turn of a chat a connected instance opened holds that side's origin (`remote`), as its run's handle does: a
+  // peer's or the hosted owner's message joins it (the steer check reads it at push, T-inside-rule).
+  holdRunTurnOrigin("run-hosted", { origin: "remote", passedOn: true });
   setActiveEmbeddedRun("steer-session", {
     queueMessage: async () => {},
     steerCustom,
@@ -70,6 +74,7 @@ function activeRun() {
     isStreaming: () => true,
     isCompacting: () => false,
     abort: () => {},
+    runId: "run-hosted",
   });
   return { steerCustom, steerMessage };
 }
@@ -104,6 +109,7 @@ afterEach(() => {
   }
   runTesting.resetActiveEmbeddedRuns();
   __testingPendingSteers.reset();
+  resetRunTurnOriginsForTest();
   vi.restoreAllMocks();
 });
 

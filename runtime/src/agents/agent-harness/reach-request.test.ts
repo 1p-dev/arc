@@ -48,7 +48,7 @@ const delivered = vi.fn(async (_params: { input: { text?: string } }) => {});
 
 function deps(): HarnessUpdateDeps {
   return {
-    isTurnFromInside: () => true,
+    drives: () => true,
     mayStartHarness: async () => true,
     isSessionSandboxed: () => false,
     config: () => ({ mcp: { servers: {} } }) as unknown as PlayerOneConfig,

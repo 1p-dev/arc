@@ -9,7 +9,9 @@
  * - `journal`: an entry was written (`journal/service.ts`), with the entry;
  * - `session`: a session's row changed in a way the tree shows: its status
  *   line, or its run started or ended (`agents/session-status-line.ts`,
- *   `gateway/session-lifecycle-state.ts`);
+ *   `gateway/session-lifecycle-state.ts`), or a question it asked the
+ *   operator was asked, answered, cancelled or expired
+ *   (`channels/operator/question.ts`);
  * - `division`: a session was placed in a division or moved between them
  *   (`sessions/arc-team-store.ts`, `sessions/arc-move-store.ts`).
  *
@@ -43,7 +45,7 @@ export type ArcChange =
       divisionIds: string[];
       entry: ArcChangedEntry;
     }
-  | { what: "session"; sessionKey: string; reason: "status-line" | "run" }
+  | { what: "session"; sessionKey: string; reason: "status-line" | "run" | "question" }
   | { what: "division"; sessionKey: string; divisionIds: string[]; reason: "placed" | "moved" };
 
 /** What the browser receives: the change and when it was announced. */

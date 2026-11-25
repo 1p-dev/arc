@@ -23,6 +23,16 @@ function isOutsider(row: LayoutRow): boolean {
 }
 
 /**
+ * A user row that is the operator's own words, with nothing in its provenance that says otherwise: the bubble the thread
+ * draws with a footer under it. Whether it does is for the thread to say (`LayoutRow.hasFooter`): a task card or a
+ * restart notice is a user row too.
+ */
+export function isOperatorBubble(row: LayoutRow): boolean {
+  const meta = custom(row);
+  return row.role === "user" && !isOutsider(row) && !meta.teamChat && !meta.system && row.hasFooter !== false;
+}
+
+/**
  * Whether a row is by someone other than the operator and the chat's own agent: a teammate or an agent from outside
  * (a message between agents), a guest or caller, another agent's reply, an imported or scheduled reply, a voice line.
  */

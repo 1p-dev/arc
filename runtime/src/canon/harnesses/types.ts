@@ -251,6 +251,13 @@ export type HarnessDefinition = {
      */
     subagentSessions?: { form: "rfd" | "spawned"; seen: string };
     /**
+     * Which of its steps leave work running after they return, as Arc's transcript records a step (its `input`, its
+     * title): a step whose input sets `inputFlag` true (Claude Code's `run_in_background`), or whose title is one of
+     * `titles` (Claude Code's Monitor). A gateway restart ends that work with the harness's process tree, so a harness
+     * between turns is told which of these it had started (`gateway/harness-work-lost.ts`). Absent: nothing is told.
+     */
+    backgroundWork?: { inputFlag?: string; titles?: readonly string[] };
+    /**
      * How a turn the harness starts on its own, with no prompt of Arc's (a background task ending, a message from
      * another of its sessions, a timer of its own), ends and says what started it: the update that ends it and the
      * `_meta` key on that update holding the cause (`acp/harness-client/own-turn.ts`). Without it, such a turn ends

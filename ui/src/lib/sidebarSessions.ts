@@ -21,11 +21,35 @@ export const PASSTHROUGH_HIDDEN_KEY_FRAGMENT = "agent:passthrough:";
 /** The operator's own passthrough chats, carved back out of the hide above. */
 export const PASSTHROUGH_OPERATOR_KEY_FRAGMENT = "agent:passthrough:aa:";
 
-export const SIDEBAR_HIDDEN_KEY_FRAGMENTS = [
-  ":subagent:",
+/**
+ * Fragments hidden only while the row sits below a lead.
+ *
+ * A `:subagent:` key names a helper, and whether a row is a helper is the
+ * tree's to say, not the key's: a detached helper (operator ruling, 24 Nov
+ * 2026) keeps its `agent:<id>:subagent:<uuid>` key but is re-rooted as a
+ * top-level chat, and shows in the All view like any other. The gateway
+ * applies this on its side by the catalogue's `depth`
+ * (HIDDEN_ONLY_BELOW_A_LEAD_KEY_FRAGMENTS in runtime/src/sidebar/store.ts); a
+ * fetched row carries that as its `chatKind`, which is `helper` exactly when
+ * the row is below a lead.
+ */
+export const SIDEBAR_HIDDEN_BELOW_LEAD_KEY_FRAGMENTS = [":subagent:"];
+
+/** Fragments hidden by key shape alone: infrastructure that is never a chat. */
+export const SIDEBAR_ALWAYS_HIDDEN_KEY_FRAGMENTS = [
   ":flowdown:",
   ":cron:",
   PASSTHROUGH_HIDDEN_KEY_FRAGMENT,
+];
+
+/**
+ * Every fragment the sidebar sends the gateway. The gateway tells the two kinds
+ * apart itself, so the wire and Trash (which takes these less passthrough) are
+ * unchanged.
+ */
+export const SIDEBAR_HIDDEN_KEY_FRAGMENTS = [
+  ...SIDEBAR_HIDDEN_BELOW_LEAD_KEY_FRAGMENTS,
+  ...SIDEBAR_ALWAYS_HIDDEN_KEY_FRAGMENTS,
 ];
 
 /**
@@ -59,12 +83,20 @@ export function isInternalPassthroughSession(sessionKey: string): boolean {
   );
 }
 
-export function isSidebarSessionKeyVisible(sessionKey: string): boolean {
+/**
+ * The row's kind as the catalogue classified it. Absent when the caller does
+ * not know it, in which case a below-a-lead fragment hides as it always did.
+ */
+export type SidebarRowChatKind = string | null | undefined;
+
+export function isSidebarSessionKeyVisible(sessionKey: string, chatKind?: SidebarRowChatKind): boolean {
   const explicitlyAllowed = SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS.some((fragment) =>
     sessionKey.includes(fragment),
   );
   if (explicitlyAllowed) return true;
-  return !SIDEBAR_HIDDEN_KEY_FRAGMENTS.some((fragment) => sessionKey.includes(fragment));
+  if (SIDEBAR_ALWAYS_HIDDEN_KEY_FRAGMENTS.some((fragment) => sessionKey.includes(fragment))) return false;
+  const topLevel = typeof chatKind === "string" && chatKind !== "helper";
+  return topLevel || !SIDEBAR_HIDDEN_BELOW_LEAD_KEY_FRAGMENTS.some((fragment) => sessionKey.includes(fragment));
 }
 
 export function isSidebarAgentVisible(
@@ -78,11 +110,16 @@ export function isSidebarAgentVisible(
 export function isSidebarSessionVisible(
   sessionKey: string,
   agentId: string | null | undefined,
+  chatKind?: SidebarRowChatKind,
 ): boolean {
-  return isSidebarAgentVisible(sessionKey, agentId) && isSidebarSessionKeyVisible(sessionKey);
+  return isSidebarAgentVisible(sessionKey, agentId) && isSidebarSessionKeyVisible(sessionKey, chatKind);
 }
 
-export type SidebarRowVisibility = (sessionKey: string, agentId: string | null | undefined) => boolean;
+export type SidebarRowVisibility = (
+  sessionKey: string,
+  agentId: string | null | undefined,
+  chatKind?: SidebarRowChatKind,
+) => boolean;
 
 /**
  * The row filter for a fetched sidebar page.

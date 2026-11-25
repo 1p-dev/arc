@@ -1,7 +1,8 @@
 /*
- * What the live arc shows, decided from what it read: `arc.tree` (the chats and their divisions), `arc.waiting` (what
- * waits) and `journal.query` (the entries, newest first). Pure: no DOM and no clock of its own (`now` is an argument),
- * so the UI's tests run it as it is. The picture over time is `timeline.js`.
+ * What the live arc shows, decided from what it read: `arc.tree` (the chats and their divisions), `arc.waiting` (the
+ * tasks the journal says wait: work status, counted on the lanes), `arc.needs` (the questions agents asked the
+ * operator) and `journal.query` (the entries, newest first). Pure: no DOM and no clock of its own (`now` is an
+ * argument), so the UI's tests run it as it is. The picture over time is `timeline.js`.
  */
 (function () {
   "use strict";
@@ -101,20 +102,26 @@
     return session.state === "running" && !session.halted;
   }
 
-  /** What waits on the operator, oldest first: a blocked task as a block, anything else waiting as a question. */
-  function needsOf(tree, waitingItems) {
+  /**
+   * The questions agents asked the operator, oldest first, one card each. `arc.needs` owns what counts as a question
+   * (the operator inbox, never a journal wait), so nothing here decides that: it names who asked and in which division.
+   */
+  function needsOf(tree, needItems) {
     var index = indexTree(tree);
-    return (waitingItems || [])
+    return (needItems || [])
       .map(function (item) {
         var lane = laneOf(index, item.sessionKey, item.divisionId);
         return {
           id: item.id,
-          kind: item.status === "blocked" ? "block" : "question",
-          note: item.note,
+          note: item.question,
+          context: item.context || "",
+          options: (Array.isArray(item.options) ? item.options : []).filter(function (option) {
+            return typeof option === "string" && option !== "";
+          }),
           who: nameOf(index.sessions.get(item.sessionKey), { who: item.label }),
           division: divisionName(index, lane),
           since: item.since,
-          urgent: item.urgency === "major" || item.urgency === "emergency",
+          urgent: item.urgency === "critical",
         };
       })
       .sort(function (a, b) {
@@ -170,8 +177,9 @@
     var index = indexTree(tree);
     var list = [];
     index.sessions.forEach(function (s) {
-      var at = Date.parse(s.lastActiveAt || "");
-      if (!Number.isFinite(at)) return;
+      // As the organisation pop-up's `activeAt`: when it last spoke, or wrote its latest journal entry, whichever is later.
+      var at = Math.max(Date.parse(s.lastActiveAt || "") || 0, (s.latestEntry && s.latestEntry.at) || 0);
+      if (!at) return;
       list.push({ key: s.key, name: nameOf(s), division: divisionName(index, laneOf(index, s.key)), role: s.role, at: at });
     });
     return list

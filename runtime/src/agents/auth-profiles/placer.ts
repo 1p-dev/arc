@@ -155,3 +155,12 @@ export function placeAccount(params: PlaceAccountParams): Placement {
   }
   return spread(candidates);
 }
+
+/**
+ * Whether the account is past its stop point on a reading of its own (part 6: a quiet session on it may then move for
+ * free). An account with no current reading is never taken as past it here: a move is made only on what was read.
+ */
+export function isPastStopPoint(candidate: PlacementCandidate): boolean {
+  const [weighed] = weigh([candidate]);
+  return weighed !== undefined && weighed.known && isPastStop(weighed);
+}

@@ -75,6 +75,13 @@ export interface SelectAuthProfileParams {
   routableFor?: RoutableKind;
   /** A coding harness's own list: the only accounts to choose among, in its order (`AuthProfileOrderParams.listed`). */
   listed?: readonly string[];
+  /**
+   * Where a session goes when it must leave its preferred account (account placement, part 6): given the healthy
+   * accounts left, in order, it returns the one to take (the placer, counting recent placements), so the sessions one
+   * account's limit moves spread out instead of all taking the first. Asked only when a preference was passed over;
+   * an answer outside `available` is ignored.
+   */
+  chooseMove?: (available: readonly string[]) => string | undefined;
   now?: number;
 }
 
@@ -101,6 +108,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     allowCooldownProbe = false,
     routableFor,
     listed,
+    chooseMove,
     now,
   } = params;
   const ts = now ?? Date.now();
@@ -135,7 +143,8 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
   // 2. A healthy account exists -> use the best one. If we passed over a cooled
   //    USER pin to get here, record the yield so the runner can surface a notice.
   if (available.length > 0) {
-    const chosen = available[0];
+    const moved = preferredProfile && chooseMove ? chooseMove(available) : undefined;
+    const chosen = moved && available.includes(moved) ? moved : available[0];
     const yieldedFromPin =
       preferredEligible && preferredSource === "user" && preferredProfile !== chosen ? preferredProfile : undefined;
     return { profileId: chosen, allInCooldown: false, isProbe: false, yieldedFromPin, order };

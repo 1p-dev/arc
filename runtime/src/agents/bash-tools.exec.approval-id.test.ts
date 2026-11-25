@@ -59,6 +59,19 @@ let processGatewayAllowlist: typeof import("./bash-tools.exec-host-gateway.js").
 let sendExecApprovalFollowup: typeof import("./bash-tools.exec-approval-followup.js").sendExecApprovalFollowup;
 let detectCommandObfuscation: typeof import("../infra/exec-obfuscation-detect.js").detectCommandObfuscation;
 
+let operatorRuns = 0;
+/**
+ * The real caller of exec on the paired computer here: a turn of the operator's own dashboard chat. Production builds
+ * the exec tool with the run's session and run id (`pi-tools.ts:442-448`, from `attempt.ts:1979-1981`) and holds that
+ * run's origin before the attempt (`run.ts:505`); exec host=node asks the inside rule with it.
+ */
+async function operatorRunTurn(sessionKey = "agent:main:main"): Promise<{ sessionKey: string; runId: string }> {
+  const { holdRunTurnOrigin } = await import("./turn-origin.js");
+  const runId = `run-exec-operator-${(operatorRuns += 1)}`;
+  holdRunTurnOrigin(runId, { origin: "operator", passedOn: false }, sessionKey);
+  return { sessionKey, runId };
+}
+
 async function loadExecApprovalModules() {
   vi.resetModules();
   ({ callGatewayTool } = await import("./tools/gateway.js"));
@@ -278,6 +291,7 @@ describe("exec approvals", () => {
     });
 
     const tool = createExecTool({
+      operatorDeviceTurn: await operatorRunTurn(),
       attended: true,
       host: "node",
       ask: "always",
@@ -344,6 +358,7 @@ describe("exec approvals", () => {
     });
 
     const tool = createExecTool({
+      operatorDeviceTurn: await operatorRunTurn(),
       attended: true,
       host: "node",
       ask: "on-miss",
@@ -1528,6 +1543,7 @@ describe("exec approvals", () => {
     });
 
     const tool = createExecTool({
+      operatorDeviceTurn: await operatorRunTurn(),
       attended: true,
       host: "node",
       ask: "always",
@@ -1709,6 +1725,7 @@ describe("exec approvals", () => {
     });
 
     const tool = createExecTool({
+      operatorDeviceTurn: await operatorRunTurn(),
       attended: true,
       host: "node",
       ask: "off",
