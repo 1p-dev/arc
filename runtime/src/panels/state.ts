@@ -87,6 +87,8 @@ export function panelSourceKey(kind: PanelTabKind, source: PanelSourceByKind[Pan
       return `card:${String(s.uiId)}`;
     case "team":
       return `team:${String(s.teamId)}`;
+    case "app":
+      return `app:${String(s.appName)}`;
   }
 }
 
@@ -340,6 +342,8 @@ export function describePanelTabTarget(tab: PanelTab): string {
       return `the card ${quotedValue(tab.source.uiId)}`;
     case "team":
       return `the team ${quotedValue(tab.source.teamId)}, drawn live`;
+    case "app":
+      return `the app ${quotedValue(tab.source.appName)}, live`;
   }
 }
 

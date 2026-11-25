@@ -1,0 +1,119 @@
+import { describe, expect, it, vi } from "vitest";
+import type { ResponseFrame } from "@/gateway/types";
+import { createAppOpener, pageOpenCheck, readAppOpen, type AppOpenAsk } from "./app-open";
+
+/**
+ * Review of #195 at f4d6f83b90, the page's side of an open (`app-open.ts`): a job must be in the app's project, an app
+ * cannot move the person's main pane without the person's hand on it, and an id may not name another route.
+ */
+
+const res = (payload: unknown, ok = true): ResponseFrame => ({ type: "res", id: "1", ok, payload }) as ResponseFrame;
+const settle = async () => {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+};
+
+describe("a job open is checked against the app's project", () => {
+  /** `job.get` carries no project: a job's project is the link `project.links.list` holds (the fence reads the same). */
+  function pageWith(links: Array<{ entityId: string }> | "error", job: unknown = { id: "j" }) {
+    const request = vi.fn(async (method: string) => {
+      if (method === "job.get") return res({ job });
+      if (method === "project.links.list") return links === "error" ? res({ message: "no" }, false) : res({ links });
+      return res({}, false);
+    });
+    return { request, check: pageOpenCheck(request, "proj-a") };
+  }
+
+  it("refuses a job another project holds, though job.get finds it", async () => {
+    const { check, request } = pageWith([{ entityId: "other-job" }]);
+    expect(await check({ kind: "job", ref: "j" })).toBe(false);
+    expect(request).toHaveBeenCalledWith("project.links.list", { projectId: "proj-a", entityType: "job" });
+  });
+
+  it("opens a job the app's project holds", async () => {
+    const { check } = pageWith([{ entityId: "j" }]);
+    expect(await check({ kind: "job", ref: "j" })).toBe(true);
+  });
+
+  it("refuses when the project's links cannot be read", async () => {
+    const { check } = pageWith("error");
+    expect(await check({ kind: "job", ref: "j" })).toBe(false);
+  });
+
+  it("refuses a job job.get does not find, whatever the links say", async () => {
+    const { check } = pageWith([{ entityId: "j" }], null);
+    expect(await check({ kind: "job", ref: "j" })).toBe(false);
+  });
+});
+
+describe("an open needs the person's hand on the page", () => {
+  const ask: AppOpenAsk = { kind: "chat", ref: "agent:main:main" };
+
+  it("opens nothing for 20 asks over 20 microtasks with no user activation", async () => {
+    const open = vi.fn();
+    const opener = createAppOpener({ check: async () => true, open, active: () => false });
+    for (let i = 0; i < 20; i += 1) {
+      opener(ask);
+      await Promise.resolve();
+    }
+    await settle();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("opens at most once for 20 asks over 20 microtasks with activation, however fast the check answers", async () => {
+    const open = vi.fn();
+    const opener = createAppOpener({ check: async () => true, open, active: () => true });
+    for (let i = 0; i < 20; i += 1) {
+      opener(ask);
+      await Promise.resolve();
+    }
+    await settle();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the next ask once a second has passed, and not before", async () => {
+    let now = 10_000;
+    const open = vi.fn();
+    const opener = createAppOpener({ check: async () => true, open, active: () => true, now: () => now });
+    opener(ask);
+    await settle();
+    now += 999;
+    opener({ kind: "chat", ref: "agent:main:other" });
+    await settle();
+    expect(open).toHaveBeenCalledTimes(1);
+    now += 1;
+    opener({ kind: "chat", ref: "agent:main:other" });
+    await settle();
+    expect(open.mock.calls.map(([asked]) => asked.ref)).toEqual(["agent:main:main", "agent:main:other"]);
+  });
+
+  it("drops an ask whose check outlasted the activation", async () => {
+    let active = true;
+    const open = vi.fn();
+    const opener = createAppOpener({
+      check: async () => {
+        active = false;
+        return true;
+      },
+      open,
+      active: () => active,
+    });
+    opener(ask);
+    await settle();
+    expect(open).not.toHaveBeenCalled();
+  });
+});
+
+describe("an id never names another route", () => {
+  it.each([
+    ["the all-agents page", { t: "open", kind: "agent", ref: "all" }],
+    ["the all-agents page in capitals", { t: "open", kind: "agent", ref: "ALL" }],
+    ["the jobs view route", { t: "open", kind: "job", ref: "view" }],
+  ])("reads %s as no open", (_why, message) => {
+    expect(readAppOpen(message)).toBeNull();
+  });
+
+  it("still reads an ordinary agent and job id", () => {
+    expect(readAppOpen({ t: "open", kind: "agent", ref: "arc-coder" })).toEqual({ kind: "agent", ref: "arc-coder" });
+    expect(readAppOpen({ t: "open", kind: "job", ref: "job_1" })).toEqual({ kind: "job", ref: "job_1" });
+  });
+});

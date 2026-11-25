@@ -1,5 +1,7 @@
 import type { ResponseFrame } from "@/gateway/types";
-import { APP_HOST_ERRORS, type AppPortMessage, type AppPortRequest } from "./app-frame-protocol";
+import { APP_HOST_ERRORS, APP_PORT_KINDS, type AppPortMessage, type AppPortRequest } from "./app-frame-protocol";
+import { readAppOpen, type AppOpenAsk } from "./app-open";
+import { isAppPopoutMessage, readAppViewMessage } from "./app-view";
 
 /**
  * The relay between an app's port and the app's own gateway connection, the one way the frame reaches the gateway.
@@ -11,7 +13,10 @@ import { APP_HOST_ERRORS, type AppPortMessage, type AppPortRequest } from "./app
  * the app's own credential and scopes.
  *
  * Whatever arrives on the port is the app's, so it is read here once: a malformed request is answered, or dropped
- * when it has no id to answer.
+ * when it has no id to answer. The page's own kinds never reach the gateway, and none is answered: an ask to open
+ * (`{ t: "open", kind, ref, draft? }`) goes to `onOpen` when `app-open.ts` reads it as one; a view (`{ t: "view",
+ * query }`) to `onView` when `app-view.ts` does; a pop-out (`{ t: "popout" }`) to `onPopout`. Each is dropped
+ * otherwise.
  */
 
 export type PortLike = {
@@ -61,7 +66,16 @@ export function readPortRequest(data: unknown): Read | null {
 
 export type AppRelay = { send: (message: AppPortMessage) => void; close: () => void };
 
-export function relayAppPort(port: PortLike, transport: AppTransport): AppRelay {
+export type AppRelayOptions = {
+  /** The page's answer to an app asking it to open something: the ask is already read, and the page still decides. */
+  onOpen?: (ask: AppOpenAsk) => void;
+  /** The app says what it shows now, as a query already read and rebuilt (`app-view.ts`). */
+  onView?: (query: string) => void;
+  /** The app asks to move to a window of its own. */
+  onPopout?: () => void;
+};
+
+export function relayAppPort(port: PortLike, transport: AppTransport, options: AppRelayOptions = {}): AppRelay {
   let closed = false;
   let inFlight = 0;
 
@@ -104,6 +118,21 @@ export function relayAppPort(port: PortLike, transport: AppTransport): AppRelay 
 
   port.onmessage = (event: MessageEvent) => {
     if (closed) return;
+    const kind = (event.data as { t?: unknown } | null)?.t;
+    if (kind === APP_PORT_KINDS.open) {
+      const ask = readAppOpen(event.data);
+      if (ask !== null) options.onOpen?.(ask);
+      return;
+    }
+    if (kind === APP_PORT_KINDS.view) {
+      const query = readAppViewMessage(event.data);
+      if (query !== null) options.onView?.(query);
+      return;
+    }
+    if (kind === APP_PORT_KINDS.popout) {
+      if (isAppPopoutMessage(event.data)) options.onPopout?.();
+      return;
+    }
     const read = readPortRequest(event.data);
     if (!read) return;
     if ("refuse" in read) {

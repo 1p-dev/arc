@@ -97,6 +97,21 @@ describe("an app's own gateway connection, which holds nothing but the app's cre
     expect(storage.touched).toEqual([]);
   });
 
+  it("stamps each request with the project it is given, beside the method, and never the connect request", async () => {
+    const h = harness();
+    h.last().receive({ type: "event", event: "connect.challenge", payload: { nonce: "n-1" } });
+    expect(Object.keys(h.last().sent[0] as object)).not.toContain("project");
+    expect(JSON.stringify(h.last().sent[0])).not.toContain("proj-a");
+    const connect = h.last().sent[0] as { id: string };
+    h.last().receive({ type: "res", id: connect.id, ok: true, payload: { type: "hello-ok", policy: { tickIntervalMs: 30_000 } } });
+    void h.socket.request("arc.tree", { sessionKey: "agent:main:main" }, "proj-a");
+    void h.socket.request("health", {});
+    const [stamped, bare] = h.last().sent.slice(-2) as Array<Record<string, unknown>>;
+    expect(stamped).toMatchObject({ type: "req", method: "arc.tree", project: "proj-a", params: { sessionKey: "agent:main:main" } });
+    expect(Object.keys(stamped).sort()).toEqual(["id", "method", "params", "project", "type"]);
+    expect(Object.keys(bare)).not.toContain("project");
+  });
+
   it("relays requests, answers and events once the hello arrives, and touches no storage doing it", async () => {
     const h = harness();
     h.handshake();

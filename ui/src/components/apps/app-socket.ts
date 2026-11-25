@@ -39,7 +39,11 @@ export type AppSocketOptions = {
 
 export type AppSocket = {
   readonly status: AppStatus;
-  request: (method: string, params: Record<string, unknown>) => Promise<ResponseFrame>;
+  /**
+   * `project` is the host's current project, stamped on the request frame: the gateway holds the call to it. Only the
+   * host passes it; the connect request has none, and an app's own request never reaches here with one.
+   */
+  request: (method: string, params: Record<string, unknown>, project?: string) => Promise<ResponseFrame>;
   close: () => void;
 };
 
@@ -212,7 +216,7 @@ export function openAppSocket(options: AppSocketOptions): AppSocket {
     get status() {
       return status;
     },
-    request(method, params) {
+    request(method, params, project) {
       return new Promise<ResponseFrame>((resolve, reject) => {
         const socket = ws;
         if (status !== "connected" || phase !== "open" || !socket) {
@@ -225,7 +229,7 @@ export function openAppSocket(options: AppSocketOptions): AppSocket {
           reject(new GatewayRequestError(`Request ${method} timed out`, "timeout"));
         }, REQUEST_TIMEOUT_MS);
         pending.set(id, { resolve, reject, timer });
-        socket.send(JSON.stringify({ type: "req", id, method, params }));
+        socket.send(JSON.stringify({ type: "req", id, method, params, ...(project ? { project } : {}) }));
       });
     },
     close: () => end("closed"),

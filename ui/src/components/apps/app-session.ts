@@ -13,7 +13,8 @@ import type { ResponseFrame } from "@/gateway/types";
 export const APPS_SESSION_MINT = "apps.session.mint";
 export const APPS_SESSION_RENEW = "apps.session.renew";
 
-export type AppRefWire = { source: "arc"; name: string } | { source: "project"; projectId: string; name: string };
+/** An Arc app names the project it is opened in (`projectId`), the one project it reaches. */
+export type AppRefWire = { source: "arc"; name: string; projectId?: string } | { source: "project"; projectId: string; name: string };
 
 export type AppSession = { credential: string; instanceId: string; src: string; expiresAt: number };
 
