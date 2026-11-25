@@ -76,10 +76,10 @@ describe("check-landing", () => {
     expect(lintOf(plan("runtime/src/agents/skills/bundled-dir.ts"))).toBe("lint (1):\n  src/agents/skills/bundled-dir.ts\n");
   }, 120_000);
 
-  // A-1125-33 (25 Nov 2026): two reds reached main that only a full boot shows, and the battery's full-boot lane was the
-  // first to see them: a first-start config write (#228, gateway/server.impl.ts) and a tool factory count left stale
-  // (gateway/player-one-registrations). Every other step boots the minimal gateway.
-  it("runs the boot canaries under a full boot for a change to gateway boot, the tool registry or config loading", () => {
+  // A-1125-33 (25 Nov 2026): two reds reached main and were first seen by the battery's gateway lanes: a first-start
+  // config write (#228, gateway/server.impl.ts) broke the wizard test, and a tool factory count was left stale
+  // (gateway/player-one-registrations). Both tests import what they check, so the rules never selected them.
+  it("runs the boot canaries for a change to gateway boot, the tool registry or config loading", () => {
     for (const path of [
       "runtime/src/gateway/server.impl.ts",
       "runtime/src/gateway/turn-limit-seed.ts",
@@ -87,22 +87,15 @@ describe("check-landing", () => {
       "runtime/src/config/io.ts",
     ]) {
       const out = plan(path);
-      expect(out, path).toContain("full-boot tests (");
-      expect(out, path).toContain("PLAYER_ONE_TEST_MINIMAL_GATEWAY=0");
       expect(out, path).toContain("  src/gateway/gateway.test.ts");
+      expect(out, path).toContain("  src/gateway/player-one-registrations/install.test.ts");
     }
   }, 240_000);
 
-  it("adds a changed gateway test to the full boot, and runs no full boot for other source", () => {
-    const withTest = plan("runtime/src/gateway/server.impl.ts", "runtime/src/gateway/boot-jobs.test.ts");
-    expect(withTest.slice(withTest.indexOf("full-boot tests ("))).toContain("src/gateway/boot-jobs.test.ts");
-    expect(plan("runtime/src/browser/locate/read.runtime.ts")).not.toContain("full-boot tests");
-  }, 120_000);
-
-  it("pins the core registration surface for every runtime change", () => {
-    expect(plan("runtime/src/browser/locate/read.runtime.ts")).toContain(
-      "src/gateway/player-one-registrations/install.test.ts",
-    );
+  it("runs the registration pin for every runtime change, and the boot canary only for boot code", () => {
+    const out = plan("runtime/src/browser/locate/read.runtime.ts");
+    expect(out).toContain("src/gateway/player-one-registrations/install.test.ts");
+    expect(out).not.toContain("  src/gateway/gateway.test.ts");
   }, 120_000);
 
   it("has nothing to check for prose", () => {
