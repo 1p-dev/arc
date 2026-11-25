@@ -40,6 +40,7 @@ The layout, confirmed before anything is built
 
 Building
 - [ ] Each arc-repo made, with a README and an instructions file at its root for anyone who opens it from outside
+- [ ] Each arc-repo cloned into the project's own workspace and connected to the project as a repository memory space, so Live arc can read its tasks and decisions
 - [ ] A folder per division in it: goal (half a page), list and decisions
 - [ ] The arc's map of divisions and its decisions, at its root
 - [ ] Each new memory space made, saying what it holds
@@ -49,4 +50,4 @@ Building
 Starting
 - [ ] The operator's chat started, pinned with `arc-operator-chat`, the map and the operator's rules
 - [ ] Each division with work given its lead, pinned with `arc-lead`, its directive, its goal, the operator's rules for leads and its memory list; workers left to the leads to start
-- [ ] The operator told where to find their chat; then you end
+- [ ] The operator told where to find their chat and Live arc (`/apps/arc/arc-live`), where they watch the arc and answer its questions; then you end
