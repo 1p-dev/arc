@@ -5,13 +5,12 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
+import { askOwnQuestion, replaceOwnQuestion } from "./ask-own-question.js";
 import {
   answerOwnQuestionHere,
-  askOwnQuestion,
   listOwnQuestions,
   MAX_OPEN_QUESTIONS_PER_CHAT,
   moveOwnReminder,
-  replaceOwnQuestion,
   updateOwnQuestion,
   withdrawOwnQuestion,
 } from "./own-questions.js";

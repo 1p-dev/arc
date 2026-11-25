@@ -13,19 +13,21 @@
  */
 
 import {
-  answerOwnQuestionHere,
   askOwnQuestion,
-  listOwnQuestions,
-  moveOwnReminder,
-  MAX_OPEN_QUESTIONS_PER_CHAT,
-  questionReachedAChannel,
+  QUESTION_URGENCIES,
   replaceOwnQuestion,
+  type QuestionUrgency,
+} from "../../../channels/operator/ask-own-question.js";
+import {
+  answerOwnQuestionHere,
+  listOwnQuestions,
+  MAX_OPEN_QUESTIONS_PER_CHAT,
+  moveOwnReminder,
+  questionReachedAChannel,
   updateOwnQuestion,
   withdrawOwnQuestion,
   WITHDRAW_REASONS,
-  QUESTION_URGENCIES,
   type OwnQuestionFailure,
-  type QuestionUrgency,
   type WithdrawReason,
 } from "../../../channels/operator/own-questions.js";
 import {
