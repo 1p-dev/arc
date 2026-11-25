@@ -50,6 +50,9 @@ function seedMarker(recoveryRestartCount: number | undefined, instanceId: string
   );
 }
 
+/** The `data` of the entry a recovery delivered. */
+const dataOf = (call: unknown) => (call as [{ input: { data: Record<string, unknown> } }])[0].input.data;
+
 const recover = (deliver: Parameters<typeof recoverInterruptedRuns>[0]["deliver"]) =>
   recoverInterruptedRuns({ deliver, deliverWithRunAuthority: (params) => deliver(params) });
 
@@ -131,15 +134,13 @@ describe("the third restart's notice says who can release the session", () => {
     expect(readPause(SESSION)).toMatchObject({ operatorOnly: true });
   });
 
-  it("tells the card of an operator-only pause so, at the third restart and at the fourth that starts no turn", async () => {
+  it("tells the card of an operator-only pause so, at the third restart and at the fourth", async () => {
     notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "first-run", now: NOW - 2 * HOUR_MS });
     markReleased({ sessionKey: SESSION, releasedBy: "agent:main:lead", now: NOW - HOUR_MS });
     seedMarker(2, "third-gateway", "second-run");
     const deliver = vi.fn(() => ({ deliveryId: "d", status: "queued" as const }));
     await recover(deliver);
-    expect((deliver.mock.calls[0] as unknown as [{ input: { data: Record<string, unknown> } }])[0].input.data).toMatchObject({
-      loopedAfterRelease: true,
-    });
+    expect(dataOf(deliver.mock.calls[0])).toMatchObject({ loopedAfterRelease: true });
 
     seedMarker(3, "fourth-gateway", "second-run");
     await recover(deliver);
@@ -152,9 +153,7 @@ describe("the third restart's notice says who can release the session", () => {
     seedMarker(2, "third-gateway");
     const deliver = vi.fn(() => ({ deliveryId: "d", status: "queued" as const }));
     await recover(deliver);
-    expect(
-      (deliver.mock.calls[0] as unknown as [{ input: { data: Record<string, unknown> } }])[0].input.data,
-    ).not.toHaveProperty("loopedAfterRelease");
+    expect(dataOf(deliver.mock.calls[0])).not.toHaveProperty("loopedAfterRelease");
   });
 });
 
