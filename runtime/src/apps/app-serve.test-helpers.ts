@@ -6,7 +6,10 @@ import type { AppRef } from "./types.js";
 
 export const FAKE_SDK = "/* the shipped SDK */";
 /** What the harness serves for each shipped component file (`app-ui-assets.ts`). */
-export const FAKE_UI_FILES: Record<string, string> = { "org-chart.js": "/* the shipped org chart */", "org-chart.css": "/* the shipped org chart styles */" };
+export const FAKE_UI_FILES: Record<string, string> = {
+  "org-chart.js": "/* the shipped org chart */",
+  "org-chart.css": "/* the shipped org chart styles */",
+};
 
 export type Served = { status: number; headers: Record<string, string | number>; body: Buffer | undefined };
 

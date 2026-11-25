@@ -56,7 +56,13 @@ async function readAppAt(ref: AppRef, dir: string, boundary: string): Promise<Ap
     if (stat.isFile() && stat.nlink > 1) {
       return problemsRow(ref, [`${APP_MANIFEST_FILE} is hard-linked; write it as a file of its own`]);
     }
-    text = await readSafeExistingFileAsync(boundary, manifestPath, "app_unsafe", "app_unreadable", APP_MANIFEST_MAX_BYTES);
+    text = await readSafeExistingFileAsync(
+      boundary,
+      manifestPath,
+      "app_unsafe",
+      "app_unreadable",
+      APP_MANIFEST_MAX_BYTES,
+    );
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
@@ -115,7 +121,9 @@ async function listSource(source: { projectId?: string }, roots: AppRoots): Prom
     }
     try {
       const checked = await checkAppFolder(rooted.root, name);
-      rows.push(checked.ok ? await readAppAt(ref, checked.dir, checked.root.boundary) : problemsRow(ref, [checked.message]));
+      rows.push(
+        checked.ok ? await readAppAt(ref, checked.dir, checked.root.boundary) : problemsRow(ref, [checked.message]),
+      );
     } catch {
       rows.push(problemsRow(ref, ["the folder cannot be read"]));
     }

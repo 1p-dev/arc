@@ -78,7 +78,12 @@ export type AppCredentialDeps = {
 };
 
 export type AppCredentialStore = {
-  mint: (input: { ref: AppRef; title: string; mintedByDeviceId?: string; mintedByOwner?: boolean }) => AppCredentialRecord;
+  mint: (input: {
+    ref: AppRef;
+    title: string;
+    mintedByDeviceId?: string;
+    mintedByOwner?: boolean;
+  }) => AppCredentialRecord;
   /** Extends a live credential by a whole lifetime; null when it is unknown or has ended. */
   renew: (credential: string) => AppCredentialRecord | null;
   /** The live record, or undefined when the value is not a credential, is unknown, or has ended. */

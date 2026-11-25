@@ -39,7 +39,10 @@ describe("the apps log", () => {
     expect(log.lines()).toEqual([]);
     await service.remove({ ref, confirm: true });
     expect(log.lines()).toEqual([
-      { level: "info", fields: expect.objectContaining({ evt: APP_REMOVED_EVT, app: `project/${PROJECT_A}/board`, files: 3 }) },
+      {
+        level: "info",
+        fields: expect.objectContaining({ evt: APP_REMOVED_EVT, app: `project/${PROJECT_A}/board`, files: 3 }),
+      },
     ]);
   });
 

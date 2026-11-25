@@ -112,7 +112,12 @@ function folderHolder(staging: PinnedDirectory) {
             throw error;
           }
         });
-        current = pinContainedDirectorySync(staging.real, current.entry(segment), undefined, path.join(current.real, segment));
+        current = pinContainedDirectorySync(
+          staging.real,
+          current.entry(segment),
+          undefined,
+          path.join(current.real, segment),
+        );
         held.set(key, current);
       }
       return current;
@@ -126,7 +131,11 @@ function folderHolder(staging: PinnedDirectory) {
   };
 }
 
-async function writeStaged(apps: PinnedDirectory, name: string, files: AppFile[]): Promise<{ ok: true } | AppWriteFailure> {
+async function writeStaged(
+  apps: PinnedDirectory,
+  name: string,
+  files: AppFile[],
+): Promise<{ ok: true } | AppWriteFailure> {
   const taken = failWrite("already_exists", `There is already an app "${name}" in this project.`);
   if (present(apps.entry(name))) {
     return taken;
@@ -155,9 +164,7 @@ async function fillAndPublish(
   let folders: ReturnType<typeof folderHolder> | undefined;
   try {
     await mkdir(staging);
-    folders = folderHolder(
-      pinContainedDirectorySync(apps.real, staging, undefined, path.join(apps.real, stagingName)),
-    );
+    folders = folderHolder(pinContainedDirectorySync(apps.real, staging, undefined, path.join(apps.real, stagingName)));
     for (const file of files) {
       const dirs = file.path.split("/");
       const fileName = dirs.pop() ?? "";
@@ -178,7 +185,11 @@ async function fillAndPublish(
     return { ok: true };
   } catch (error) {
     if (SWAPPED.has(safeErrorCode(error))) {
-      return failWrite("unsafe_folder", "A folder changed while the app was written, so nothing was kept.", safeErrorCode(error));
+      return failWrite(
+        "unsafe_folder",
+        "A folder changed while the app was written, so nothing was kept.",
+        safeErrorCode(error),
+      );
     }
     throw error;
   } finally {
