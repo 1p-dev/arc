@@ -36,7 +36,8 @@ export type DeadlineTimer = {
 };
 
 export function createDeadlineTimer(deps: DeadlineTimerDeps): DeadlineTimer {
-  const now = deps.now ?? Date.now;
+  // Read at call time, not captured: a clock swapped in later (a fake timer in a test) is the one used.
+  const now = deps.now ?? (() => Date.now());
   const setTimer = deps.setTimer ?? ((run, ms) => setTimeout(run, ms));
   const clearTimer = deps.clearTimer ?? ((handle) => clearTimeout(handle));
   let started = false;
