@@ -26,7 +26,7 @@ You do a division's work, and you own each job end to end, the how included. You
 ## Where things go
 
 - **Your work:** in your own space, or where the real work lives (a drive, a document store, a repository), never in the arc's repo.
-- **The record**, in the arc's repo: your item's status and outcome, and decisions you were given, in your division's folder. Never secrets, local paths, the journal or scratch work.
+- **The record**, in the arc's repo: your item's status and outcome, and decisions you were given, one file each as `arc-router` lays out the record, in your division's folder. Never secrets, local paths, the journal or scratch work.
 - **Memory:** only what the work itself doesn't already hold (what was tried, why, a trap, how this ground works). Save to the space your list names for it. Before you save, look up that one space's instructions with the memory save tool, and follow them.
 - **The journal:** an entry when you start a job, when you are blocked or waiting, and when you finish, with its item as the task. It is how your lead and the operator see where work stands without asking you.
 - **New work you find** goes to your lead, never started on your own, nor folded into your round.
