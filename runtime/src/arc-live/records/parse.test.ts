@@ -135,7 +135,9 @@ describe("recordIdOfFile", () => {
     ["task", "T-38349ddb27c2-x.md.bak", null],
     ["task", "TASKS.md", null],
     ["decision", "D-004d51d6b7c2-x.md", "D-004d51d6b7c2"],
-    ["decision", "D-XYZ-not-hex.md", null],
+    // Any D-*.md is a decision since 25 Nov 2026; one with no hex id is named by its whole name.
+    ["decision", "D-XYZ-not-hex.md", "D-XYZ-not-hex"],
+    ["decision", "D-004d51d6b7c2-x.md.bak", null],
   ] as const)("%s %s is %s", (kind, name, id) => {
     expect(recordIdOfFile(kind, name)).toBe(id);
   });
