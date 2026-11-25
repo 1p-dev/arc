@@ -19,6 +19,7 @@ import {
 } from "../../steering-pending.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../../steering.js";
 import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../../turn-origin.js";
 import { __testing, clearActiveEmbeddedRun, setActiveEmbeddedRun, type EmbeddedRunSteeringClosure } from "../runs.js";
 import { appendFallbackTransitionSystemEntry, continueFailedTurn } from "./fallback-continuation.js";
 import { runInputSystemEntryTurn } from "./input-system-entry.js";
@@ -277,10 +278,29 @@ function registerRun(
     origin: { provider: options.provider ?? "webchat" },
     closedToSteering: options.closedToSteering,
     runAbortSignal: options.runAbortSignal ?? new AbortController().signal,
+    // As the attempt names its run (`attempt.ts`), whose origin the run holds before pi starts it (`run.ts`,
+    // `holdRunTurnOrigin`): the push-time steer check reads it (T-inside-rule).
+    runId: REAL_PI_RUN,
   });
+  heldRunReleases.push(holdRunTurnOrigin(REAL_PI_RUN, { origin: "operator", passedOn: false }, SESSION_KEY));
   setActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY, "general");
   return handle;
 }
+
+/** The run these tests register: the operator's own turn. */
+const REAL_PI_RUN = "run-real-pi-operator";
+const heldRunReleases: Array<() => void> = [];
+
+/** A teammate's reply as team chat stamps it with its sender's inside origin (`team-chat/runtime.ts:508`). */
+const TEAMMATE_STAMP = {
+  kind: "inter_session",
+  sourceSessionKey: "agent:main:main",
+  sourceTool: "teammate",
+  origin: "operator",
+} as const;
+
+/** The operator's own webchat message, stamped by agent-runner through the owner check (`steer-origin.ts`). */
+const OPERATOR_WEBCHAT_STAMP = { kind: "external_user", origin: "operator" } as const;
 
 /** A teammate reply that is armed for the next run when no run takes it now. */
 function sendArmedReply(text: string, onQueued: () => void): boolean {
@@ -288,6 +308,7 @@ function sendArmedReply(text: string, onQueued: () => void): boolean {
     source: "inter_session",
     steerId: `steer-${text}`,
     teamChat: incoming,
+    inputProvenance: TEAMMATE_STAMP,
     displayText: text,
     onQueued,
     nextRun: { sessionKey: SESSION_KEY },
@@ -301,6 +322,7 @@ function offerNow(text: string): string | undefined {
     source: "inter_session",
     steerId: `steer-${text}`,
     teamChat: incoming,
+    inputProvenance: TEAMMATE_STAMP,
     displayText: text,
     onRejected: (reason) => {
       refusal = reason;
@@ -352,6 +374,7 @@ function offerWebchatMessage(text: string): string | undefined {
     source: "user",
     steerId: `user-${text}`,
     displayText: text,
+    inputProvenance: OPERATOR_WEBCHAT_STAMP,
     origin: { provider: "webchat" },
     sessionKey: SESSION_KEY,
     onRejected: (reason) => {
@@ -367,6 +390,7 @@ function sendTrackedWebchatMessage(text: string, settled: string[]): boolean {
     source: "user",
     steerId: `user-${text}`,
     displayText: text,
+    inputProvenance: OPERATOR_WEBCHAT_STAMP,
     origin: { provider: "webchat" },
     sessionKey: SESSION_KEY,
     onDrained: () => {
@@ -386,6 +410,8 @@ function offerTimerCallback(text: string): string | undefined {
     { type: "timer-callback", text, idempotencyKey: `timer:${text}` },
     {
       sessionKey: SESSION_KEY,
+      // A timer the operator's turn set carries that turn's origin (`server-cron.ts`, `deliverSessionInput`).
+      messageOrigin: "operator",
       onRejected: (reason) => {
         refusal = reason;
       },
@@ -395,6 +421,10 @@ function offerTimerCallback(text: string): string | undefined {
 }
 
 afterEach(() => {
+  for (const release of heldRunReleases.splice(0)) {
+    release();
+  }
+  resetRunTurnOriginsForTest();
   __testingArmedSteers.reset();
   __testingPendingSteers.reset();
   __testing.resetActiveEmbeddedRuns();

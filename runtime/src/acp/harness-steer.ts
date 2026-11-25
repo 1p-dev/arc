@@ -83,7 +83,12 @@ function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessage
     ...(input.ownerAuthoritySource ? { ownerAuthoritySource: input.ownerAuthoritySource } : {}),
     ...(input.messageChannel ? { messageChannel: input.messageChannel } : {}),
   });
-  if (!running.runId || harnessTurnOutsideRefusal(sessionKey, own) || !sameTurnOrigin(own, running.origin)) {
+  // With the driver the runtime stamped on the message (`harnessDriverStamp`), as the delivery door asks it: a steer from
+  // a session that may not drive is refused here too (the #208 second look, item 8).
+  const driver = input.inputProvenance?.driverSessionKey
+    ? { driverSessionKey: input.inputProvenance.driverSessionKey }
+    : {};
+  if (!running.runId || harnessTurnOutsideRefusal(sessionKey, own, driver) || !sameTurnOrigin(own, running.origin)) {
     return { ok: false, result: "origin-differs" };
   }
   return { ok: true, sessionKey, agentId: resolution.meta.agent };

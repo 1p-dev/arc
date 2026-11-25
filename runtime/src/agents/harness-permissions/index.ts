@@ -79,6 +79,9 @@
  * - `auto-reply/reply/commands-acp/gate.ts`: `harnessTargetRefusal`, for
  *   every `/acp` action that names a session.
  * - `agents/team-chat/target.ts`: `harnessTargetRefusal`, for every send.
+ * - `agents/team-chat/runtime.ts`, `agents/team-chat/runtime-thread.ts`,
+ *   `agents/subagent-control.ts`: `harnessDriverStamp`, on a teammate message or
+ *   a steer to a harness, for the inside rule at the delivering door.
  * - `gateway/harness-heartbeat.ts`: the dispatch switch.
  * - `acp/harness-client/connection.ts`: `decideHarnessPermission`.
  * - `acp/harness-client/computer-session.ts`: `checkHarnessComputer`.
@@ -127,7 +130,12 @@ export {
   type HarnessComputerPlan,
   type HarnessComputerVerdict,
 } from "./computer.js";
-export { type HarnessTargetSender, harnessTargetRefusal, harnessTurnOutsideRefusal } from "./drive.js";
+export {
+  harnessDriverStamp,
+  type HarnessTargetSender,
+  harnessTargetRefusal,
+  harnessTurnOutsideRefusal,
+} from "./drive.js";
 export {
   mayHaveOwnMcpServers,
   mcpServerNeedsSecret,

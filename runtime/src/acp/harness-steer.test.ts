@@ -265,7 +265,24 @@ describe("a steered message keeps its own origin and authority, never the runnin
     await expect(
       steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "do it", inputProvenance: fromAgent }),
     ).resolves.toBe("origin-differs");
-    expect(hoisted.harnessTurnOutsideRefusal).toHaveBeenCalledWith(HARNESS, AGENT_TURN);
+    expect(hoisted.harnessTurnOutsideRefusal).toHaveBeenCalledWith(HARNESS, AGENT_TURN, {});
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  // The #208 second look, item 8: the gate asks with the driver the runtime stamped on the message, as the delivery door
+  // does, so a steer from a session that may not drive (sandboxed, public, a group) is refused here too.
+  it("asks the inside rule with the message's stamped driver", async () => {
+    originsByProvenance();
+    hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: AGENT_TURN });
+    hoisted.harnessTurnOutsideRefusal.mockReturnValue("the driver may not drive this harness");
+    const driven = { ...fromAgent, driverSessionKey: "agent:lead:subagent:sandboxed" };
+
+    await expect(
+      steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "do it", inputProvenance: driven }),
+    ).resolves.toBe("origin-differs");
+    expect(hoisted.harnessTurnOutsideRefusal).toHaveBeenCalledWith(HARNESS, AGENT_TURN, {
+      driverSessionKey: "agent:lead:subagent:sandboxed",
+    });
     expect(hoisted.steerTurn).not.toHaveBeenCalled();
   });
 

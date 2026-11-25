@@ -7,6 +7,8 @@ import {
   type SessionLastRequest,
   type StoredSessionLastTurn,
 } from "../../../config/sessions.js";
+import { isMessageOrigin } from "../../../sessions/message-origin.js";
+import { mergeScheduledJobsCarriers, scheduledJobsStamp } from "../../../sessions/turn-scheduled-jobs.js";
 import { resolveSessionAgentIds } from "../../agent-scope.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
 import { log } from "../logger.js";
@@ -153,6 +155,43 @@ function movedAccountFields(
 }
 
 export type PersistSessionLastTurnDeps = { mutateSessionStoreEntry: typeof mutateSessionStoreEntry };
+
+/**
+ * Records a turn's origin and scheduled jobs on its session's row as it starts (`lastTurnStart`), before the run,
+ * whether or not it ends with a measured reply: a turn that errors, is stopped or is cut off by a restart still
+ * replaces the one before it, with no origin when it had none. A system entry after a restart continues what this
+ * records (`sessions/session-origin.ts`), never `lastTurn`, which may be an earlier turn's. A failed write is logged;
+ * the row then still shows an earlier start with an earlier turn-start id, which no longer matches the id this run
+ * stamps on its messages in the transcript, so the read gives no origin (`sessions/turn-start-transcript.ts`).
+ */
+export async function persistSessionTurnStart(
+  run: RunEmbeddedPiAgentParams,
+  deps?: PersistSessionLastTurnDeps,
+): Promise<void> {
+  try {
+    const sessionKey = run.sessionKey?.trim();
+    const sessionId = run.sessionId;
+    if (!sessionKey || !sessionId || !isRepeatableSessionTurn(run)) {
+      return;
+    }
+    const origin = run.inputProvenance?.origin ?? run.messageOrigin;
+    const jobs = scheduledJobsStamp(mergeScheduledJobsCarriers(run.inputProvenance, run));
+    const turnStartId = run.turnStartId?.trim();
+    const lastTurnStart = {
+      sessionId,
+      ...(turnStartId ? { turnStartId } : {}),
+      ...(isMessageOrigin(origin) ? { origin } : {}),
+      ...jobs,
+    };
+    await (deps?.mutateSessionStoreEntry ?? mutateSessionStoreEntry)({
+      storePath: storePathFor(run.config, sessionKey, run.agentId),
+      sessionKey,
+      mutate: (existing) => (existing && existing.sessionId === sessionId ? { ...existing, lastTurnStart } : undefined),
+    });
+  } catch (error) {
+    log.warn(`evt=session-turn-start-not-recorded error=${error instanceof Error ? error.name : "unknown"}`);
+  }
+}
 
 /**
  * Writes a run's last turn and its last measured request on the session's row,

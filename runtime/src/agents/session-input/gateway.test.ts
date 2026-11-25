@@ -37,6 +37,8 @@ function queuedTeamChatInput(params?: { idempotencyKey?: string; replyGuidance?:
           kind: "inter_session",
           sourceSessionKey: "agent:researcher:worker",
           sourceTool: "teammate",
+          // As a real teammate send stamps it: the sending turn's origin (`turnProvenanceStamp`).
+          origin: "operator",
         },
         teamChat: {
           record: {
@@ -96,6 +98,7 @@ describe("session input active-run routing", () => {
             kind: "inter_session",
             sourceSessionKey: "agent:researcher:worker",
             sourceTool: "teammate",
+            origin: "operator",
           },
           teamChat: {
             record: {
@@ -139,6 +142,8 @@ describe("session input active-run routing", () => {
           kind: "inter_session",
           sourceSessionKey: "agent:researcher:worker",
           sourceTool: "teammate",
+          // As a real teammate send stamps it: the sending turn's origin (`turnProvenanceStamp`).
+          origin: "operator",
         },
         teamChat: {
           fromAgentId: "researcher",

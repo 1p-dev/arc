@@ -584,7 +584,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       entryPointInputSchema TEXT,
       supersededAt   TEXT,
       supersededBy   TEXT,
-      retiredAt      TEXT
+      retiredAt      TEXT,
+      makerOrigin    TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_flow_builds_flow      ON flow_builds(workspaceId, flowName, createdAt);
@@ -1198,6 +1199,12 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // columns only record the decision so a row can be read on its own.
   migrateAddColumn(db, "flow_builds", "supersededAt", "TEXT");
   migrateAddColumn(db, "flow_builds", "supersededBy", "TEXT");
+  // The origin of the turn that built the flow (`flowdown/builds/maker-origin.ts`), written by the runtime only. NULL on
+  // every build accepted before it existed, which reads as a maker nobody recorded: outside.
+  migrateAddColumn(db, "flow_builds", "makerOrigin", "TEXT");
+  // The origin that caps a run's build maker when its starter was outside (an app's start is `api`), written by the
+  // runtime only (`flowdown/builds/maker-origin.ts`). NULL: the build's maker alone counts.
+  migrateAddColumn(db, "flow_runs", "starterOrigin", "TEXT");
   // Backfill, and self-healing on every open. Without it the columns would be
   // NULL on every build accepted before they existed, and NULL reads as "this
   // is the live build" -- which is the exact ambiguity #613 is about, just

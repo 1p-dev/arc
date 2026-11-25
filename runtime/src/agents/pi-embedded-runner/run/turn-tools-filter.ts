@@ -75,8 +75,8 @@ export const EMPTY_DECISION_FAILED_CLOSED_ALLOW: readonly string[] = ["@tools-de
  * tokens rather than access, but on an outsider's turn it also skipped the
  * narrowing the decider applies for them.
  *
- * Who sent the turn decides, by the rule pins uses (`isTurnFromInside`,
- * `agents/pins/turn-from-inside.ts`):
+ * Who sent the turn decides, by the rule pins uses (`turnOriginIsOperator`,
+ * `agents/pins/turn-origin-is-operator.ts`):
  *
  *  - `failed_closed`: a jailed agent, a chat another instance opened (a public
  *    link, a connection chat), or a turn an outsider sent (a channel contact
@@ -104,7 +104,7 @@ export type EmptyToolDecision = "failed_closed" | "unfiltered" | "kernel";
 export function classifyEmptyToolDecision(params: {
   inputs: Pick<NonNullable<PluginHookBeforePromptBuildResult["toolVisibilityInputs"]>, "agentId" | "isSandbox">;
   failClosed: TurnToolsFailClosed | null;
-  /** `isTurnFromInside` for this turn. */
+  /** `turnOriginIsOperator` for this turn. */
   fromInside: boolean;
 }): EmptyToolDecision {
   if (params.failClosed !== null || params.inputs.isSandbox) {
@@ -186,7 +186,7 @@ export function resolveTurnToolsFilter(params: {
   /** The decider's kernel for this turn; absent when there were no inputs. */
   decidedAllow: readonly string[] | undefined;
   failClosed: TurnToolsFailClosed | null;
-  /** `isTurnFromInside` for this turn, read only when the decision is empty; absent counts as outside. */
+  /** `turnOriginIsOperator` for this turn, read only when the decision is empty; absent counts as outside. */
   fromInside?: boolean;
 }): TurnToolsFilter {
   const pluginTools = params.toolsPhaseResult?.tools;

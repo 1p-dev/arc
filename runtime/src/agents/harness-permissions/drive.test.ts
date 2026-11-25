@@ -29,6 +29,7 @@ vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
 vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
   noticeOriginForSession: () => "operator",
+  readSessionNoticeOrigin: () => "operator",
 }));
 
 const { harnessTargetRefusal } = await import("./drive.js");
@@ -86,7 +87,7 @@ describe("a message to a coding harness", async () => {
       targetSessionKey: HARNESS,
       sender: { sessionKey: SENDER, sandboxed: false, origin },
     });
-    expect(refusal).toContain("only a turn from inside this installation");
+    expect(refusal).toContain("may not message a coding harness");
   });
 
   it("is refused from a chat someone outside started, even in the operator's own turn", async () => {
@@ -108,7 +109,7 @@ describe("a message to a coding harness", async () => {
       targetSessionKey: "agent:worker:task-1",
       sender: { sessionKey: SENDER, sandboxed: false, origin: { origin: "contact", passedOn: false } },
     });
-    expect(refusal).toContain("only a turn from inside this installation");
+    expect(refusal).toContain("may not message a coding harness");
   });
 
   it("is left to the other checks when the target is no harness", async () => {

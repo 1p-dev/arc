@@ -21,7 +21,7 @@
  * the origin read here, at the two doors that deliver a harness's prompt.
  */
 
-import { holdRunTurnOrigin } from "../../agents/turn-origin.js";
+import { holdRunTurnOrigin, reportTurnFor } from "../../agents/turn-origin.js";
 import { type TurnOrigin, turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { AcpRunTurnInput } from "./manager.types.js";
@@ -31,11 +31,6 @@ export type HarnessTurn = { runId?: string; origin: TurnOrigin };
 
 const currentRunOfSession = resolveGlobalSingleton(Symbol.for("player-one.acp.harnessTurnRuns"), () => ({
   bySession: new Map<string, { runId: string; origin: TurnOrigin }>(),
-})).bySession;
-
-/** The origin of each session's last turn that settled, for a report it sends between turns (`readHarnessReportTurn`). */
-const lastSettledOfSession = resolveGlobalSingleton(Symbol.for("player-one.acp.harnessTurnLastSettled"), () => ({
-  bySession: new Map<string, TurnOrigin>(),
 })).bySession;
 
 const slotOf = (sessionKey: string): string => sessionKey.trim().toLowerCase();
@@ -61,7 +56,6 @@ export function holdHarnessTurnOrigin(params: { sessionKey: string; runId: strin
     releaseRun();
     if (currentRunOfSession.get(slot) === held) {
       currentRunOfSession.delete(slot);
-      lastSettledOfSession.set(slot, origin);
     }
   };
 }
@@ -73,30 +67,19 @@ export function readHarnessTurnOrigin(sessionKey: string): HarnessTurn {
 }
 
 /**
- * The turn a harness session's report to its starter (`manager_respond`) speaks
- * from: its current turn, else, between turns, its last settled turn's origin,
- * passed on. A harness that reports after its turn ended (a background command
- * finished, its own follow-up) is still carrying on the work that turn gave
- * it, as the runtime's own entry in a session continues its last turn
- * (`sessions/message-origin.ts`, `resolveTurnOrigin`). Before, it reported as
- * outside, and its manager could not answer, message or stop it from the turn
- * the report woke (23 Nov 2026). Only the report reads this: the tools a
- * harness is served between turns still judge it outside
- * (`readHarnessTurnOrigin`). A session no turn of this process settled, a
- * restart included, has none and reports as outside.
+ * The turn a harness session's report to its starter (`manager_respond`) and its own `teammate` sends speak from:
+ * the report on its work the runtime gives any session (`reportTurnFor`, `agents/turn-origin.ts`), with its current
+ * turn's run, else its latest run, ended in this process, and never wider than its session's own record. A harness
+ * an outside turn started reports as outside, whatever its last turn held (the #176 re-check, Bram 13:44), and the
+ * parent-stream relay (`acp-spawn-parent-stream.ts`) gives the same answer. Only these read it: the other tools a
+ * harness is served between turns still judge it outside (`readHarnessTurnOrigin`).
  */
-export function readHarnessReportTurn(sessionKey: string): TurnOrigin {
+export function readHarnessReportTurn(sessionKey: string): HarnessTurn {
   const current = readHarnessTurnOrigin(sessionKey);
-  if (current.runId) {
-    return current.origin;
-  }
-  const last = lastSettledOfSession.get(slotOf(sessionKey));
-  return last ? { ...last, passedOn: true } : current.origin;
-}
-
-/** Forgets a session's last settled turn: its session ended, or a test is done. */
-export function forgetHarnessReportTurn(sessionKey: string): void {
-  lastSettledOfSession.delete(slotOf(sessionKey));
+  return {
+    ...(current.runId ? { runId: current.runId } : {}),
+    origin: reportTurnFor({ ...(current.runId ? { runId: current.runId } : {}), sessionKey }),
+  };
 }
 
 /**
@@ -122,5 +105,4 @@ export function withHarnessTurnOrigin(input: AcpRunTurnInput, origin: TurnOrigin
 
 export function resetHarnessTurnOriginsForTests(): void {
   currentRunOfSession.clear();
-  lastSettledOfSession.clear();
 }

@@ -37,6 +37,7 @@ import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { markerForOneHalt } from "./bash-process-halt.js";
 import { fenceSessionForHalt } from "./halt-fence.js";
 import { keptHaltedInputs } from "./halted-inputs.js";
+import { harnessDriverStamp } from "./harness-permissions/index.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { isSessionRunQueued, type QueuedRunState } from "./pi-embedded-runner/queued-runs.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
@@ -1348,7 +1349,7 @@ export async function stopSessionByKey(params: {
  * it by steering (arc lane F review, re-check 2), and the gateway took the
  * message for the operator's.
  */
-function controllerInputProvenance(controller: ResolvedSubagentController): InputProvenance {
+function controllerInputProvenance(controller: ResolvedSubagentController, targetSessionKey: string): InputProvenance {
   return {
     kind: "inter_session",
     sourceSessionKey: controller.callerSessionKey,
@@ -1356,6 +1357,8 @@ function controllerInputProvenance(controller: ResolvedSubagentController): Inpu
     sourceTool: "subagents",
     // Where the controller's turn came from, carried to the turn it starts.
     ...turnProvenanceStamp(readRunTurnOrigin(controller.callerRunId)),
+    // And, to a coding harness, the controller as its driver, for the door's inside rule.
+    ...harnessDriverStamp(controller.callerSessionKey, targetSessionKey),
   };
 }
 
@@ -1443,7 +1446,7 @@ export async function steerControlledSubagentRun(params: {
     sessionKey: params.entry.childSessionKey,
     text: params.message,
     clientMessageId: `steer:${crypto.randomUUID()}`,
-    inputProvenance: controllerInputProvenance(params.controller),
+    inputProvenance: controllerInputProvenance(params.controller, params.entry.childSessionKey),
   });
   if (joined === "injected") {
     return {
@@ -1505,7 +1508,7 @@ export async function steerControlledSubagentRun(params: {
         channel: INTERNAL_MESSAGE_CHANNEL,
         lane: AGENT_LANE_SUBAGENT,
         timeout: 0,
-        inputProvenance: controllerInputProvenance(params.controller),
+        inputProvenance: controllerInputProvenance(params.controller, params.entry.childSessionKey),
       },
       timeoutMs: 10_000,
     });
@@ -1586,7 +1589,7 @@ export async function sendControlledSubagentMessage(params: {
       channel: INTERNAL_MESSAGE_CHANNEL,
       lane: AGENT_LANE_SUBAGENT,
       timeout: 0,
-      inputProvenance: controllerInputProvenance(params.controller),
+      inputProvenance: controllerInputProvenance(params.controller, targetSessionKey),
     },
     timeoutMs: 10_000,
   });

@@ -1,5 +1,5 @@
 import type { InputProvenance } from "../../sessions/input-provenance.js";
-import { isInsideOrigin, type TurnOrigin } from "../../sessions/message-origin.js";
+import { type TurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
 import { isOperatorMessage } from "../../sessions/message-speaker.js";
 import type { TeamChatRunContext } from "../../sessions/team-chat.js";
 
@@ -34,8 +34,6 @@ export function isOperatorRun(run: OperatorRunFacts, turn: TurnOrigin): boolean 
     return false;
   }
   const row = { role: "user", provenance: run.inputProvenance, teamChat: run.teamChat?.record };
-  // The inside rule on main is `isInsideOrigin`. #208 (arc/T-inside-rule) brings
-  // `turnIsInside(turn)`, which also refuses an unreadable store and a door's
-  // default: whichever of #208 and this lands second switches this to it.
-  return isOperatorMessage(row) && isInsideOrigin(turn.origin);
+  // The inside rule's turn half (`turnIsInside`, #208), which also refuses an unreadable store and a door's default.
+  return isOperatorMessage(row) && turnIsInside(turn);
 }

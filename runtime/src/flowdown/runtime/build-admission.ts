@@ -10,6 +10,7 @@
  * being absent from that entry point's surface rather than by a keyword.
  */
 
+import type { MessageOrigin, TurnOrigin } from "../../sessions/message-origin.js";
 /**
  * Compiling, accepting and smoke-testing a Flowdown build.
  *
@@ -34,6 +35,7 @@
  * modules a second time, and the plugin's boot writes through the seam.
  */
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { flowBuildMakerOriginOfTurn } from "../builds/maker-origin.js";
 import { type FlowRun } from "../lib/types.js";
 
 export interface FlowRuntimeCredentialExecutorInput {
@@ -69,6 +71,8 @@ export const FLOWDOWN_BUILD_ADMISSION_MARKER = Symbol("flowdown-build-admission"
 export type FlowdownBuildAdmission = Readonly<{
   marker: symbol;
   acceptanceMode: "modern";
+  /** The origin of the turn that asked for the build, recorded as the flow's maker (`builds/maker-origin.ts`). */
+  makerOrigin: MessageOrigin | null;
 }>;
 
 /**
@@ -77,10 +81,11 @@ export type FlowdownBuildAdmission = Readonly<{
  * the persisted job, dispatch, run, task and worker seal. JSON RPC callers
  * cannot reproduce the marker.
  */
-export function createFlowdownCompilerBuildAdmission(): FlowdownBuildAdmission {
+export function createFlowdownCompilerBuildAdmission(buildingTurn?: TurnOrigin): FlowdownBuildAdmission {
   return Object.freeze({
     marker: FLOWDOWN_BUILD_ADMISSION_MARKER,
     acceptanceMode: "modern" as const,
+    makerOrigin: flowBuildMakerOriginOfTurn(buildingTurn),
   });
 }
 

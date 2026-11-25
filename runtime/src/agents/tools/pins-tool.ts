@@ -23,7 +23,7 @@ import { INSIDE_TURN_WHO, OUTSIDE_TURN_WHO, readInsideTurnRefusal } from "./insi
  * started, a chat another instance opened and a tool built without its run's
  * facts (the HTTP `/tools/invoke` route) use no pins at all
  * (`agents/subagent-reach.ts`), and only a turn from inside this installation
- * pins (`pins/turn-from-inside.ts`), never one a channel contact, a hook or an
+ * pins (`pins/turn-origin-is-operator.ts`), never one a channel contact, a hook or an
  * app on the API sent.
  */
 

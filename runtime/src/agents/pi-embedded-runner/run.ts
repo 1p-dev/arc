@@ -27,6 +27,7 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
 import { addHandedOverRunCost } from "../../sessions/run-cost.js";
 import { mergeScheduledJobsCarriers } from "../../sessions/turn-scheduled-jobs.js";
+import { turnStartIdForRun } from "../../sessions/turn-start-transcript.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
@@ -121,6 +122,7 @@ import {
 import { providerDisplayName } from "../providers/provider-issue.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
+import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
@@ -142,7 +144,7 @@ import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
-import { persistSessionLastTurn } from "./run/session-last-turn-store.js";
+import { persistSessionLastTurn, persistSessionTurnStart } from "./run/session-last-turn-store.js";
 import { recordSessionLastTurn } from "./run/session-last-turn.js";
 import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";
 import { passthroughStopReason } from "./runtime-stop-reason.js";
@@ -439,23 +441,31 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // origin from here on, persisted with it, unless it already had one. A turn
   // with no provenance keeps it as its run's `messageOrigin`, so the session's
   // last turn records it for the runtime's own entries that continue it.
-  const turnOrigin = readTurnOrigin(input);
-  const params: RunEmbeddedPiAgentParams = input.inputProvenance
+  // Marked when its session may not pass an inside origin on (a group, a contact's chat), so nothing it sends, starts
+  // or schedules carries the operator's origin (`withSessionPassOnMark`; the #208 second look, item 1).
+  const turnOrigin = withSessionPassOnMark(readTurnOrigin(input), input.sessionKey);
+  // This turn's start id, minted here and never taken from the caller; a resumed failed turn keeps the one its
+  // persisted message carries (`sessions/turn-start-transcript.ts`, `turnStartIdForRun`).
+  const minted: RunEmbeddedPiAgentParams = { ...input, turnStartId: turnStartIdForRun(input) };
+  const params: RunEmbeddedPiAgentParams = minted.inputProvenance
     ? {
-        ...input,
+        ...minted,
         inputProvenance: {
-          ...stampInputProvenanceOrigin(input.inputProvenance, turnOrigin.messageOrigin),
+          ...stampInputProvenanceOrigin(minted.inputProvenance, turnOrigin.messageOrigin),
           // And the scheduled jobs the turn descends from, persisted with it, so an entry that later continues this
           // turn (a lock's grant, a restart's resume) carries them as it carries its origin.
           ...mergeScheduledJobsCarriers(input.inputProvenance, turnOrigin),
         },
       }
     : turnOrigin.messageOrigin && !input.messageOrigin
-      ? { ...input, messageOrigin: turnOrigin.messageOrigin }
-      : input;
+      ? { ...minted, messageOrigin: turnOrigin.messageOrigin }
+      : minted;
   // What shaped this turn's request, for a run that only compacts to repeat
   // (run/session-last-turn.ts).
   recordSessionLastTurn(params);
+  // And on its row, before the run, so a system entry after a restart continues this turn and not the one before it
+  // (run/session-last-turn-store.ts, `persistSessionTurnStart`).
+  await persistSessionTurnStart(params);
   // A turn queued cancels the session's idle check; its end arms it again
   // from the row (agents/compaction-idle-turns.ts).
   noteIdleTurnQueued(params);
@@ -1857,6 +1867,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   onAgentEvent: trackedOnAgentEvent,
                   extraSystemPrompt: params.extraSystemPrompt,
                   clientMessageId: params.clientMessageId,
+                  turnStartId: params.turnStartId,
                   uiResponse: params.uiResponse,
                   replyToMessage: params.replyToMessage,
                   inputProvenance: params.inputProvenance,

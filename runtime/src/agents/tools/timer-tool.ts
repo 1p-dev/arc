@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { parentLineageOf } from "../../cron/scheduled-lineage.js";
+import { originToRecord } from "../../sessions/message-origin.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
@@ -322,7 +323,8 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
           : undefined;
       const settingTurn =
         options?.operatorDeviceTurn?.origin ?? readRunTurnOrigin(options?.operatorDeviceTurn?.runId ?? undefined);
-      const settingOrigin = settingTurn.origin;
+      // As a job records it (`originToRecord`): a turn the inside rule refuses for its marks records no inside origin.
+      const settingOrigin = originToRecord(settingTurn);
       const created = await callGateway<{
         id?: string;
         state?: { nextRunAtMs?: number };

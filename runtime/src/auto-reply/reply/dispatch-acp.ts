@@ -289,7 +289,7 @@ export async function tryDispatchAcpReply(params: {
       ownerAuthoritySource: authorization.ownerAuthoritySource,
       messageChannel: turnMessageChannel,
     });
-    const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin);
+    const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin, params.ctx.InputProvenance);
     if (outsideRefusal) {
       throw new Error(outsideRefusal);
     }

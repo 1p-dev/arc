@@ -37,6 +37,7 @@ const {
 } = await import("./session-recovery.js");
 const { createTrashTool } = await import("./trash-tool.js");
 const { trashTurnRefusal } = await import("./trash-turn-gate.js");
+const { appInputProvenance } = await import("../../../apps/permissions/index.js");
 
 type Ctx = Parameters<typeof trashTurnRefusal>[0];
 type Execute = (id: string, params: Record<string, unknown>) => Promise<unknown>;
@@ -83,8 +84,10 @@ const turn = (origin: TurnOrigin, sessionKey = MAIN_CHAT, agentId = "main"): Ctx
   operatorDeviceTurn: { sessionKey, agentId, origin },
 });
 
-/** Outside turns as main's inside rule sees them. Hook and API turns pass on main until #208 replaces the rule. */
+/** Outside turns as the inside rule sees them (#208), a hook's and an API client's arriving directly included. */
 const OUTSIDE: ReadonlyArray<[string, Ctx, string]> = [
+  ["a webhook arriving directly", turn({ origin: "hook", passedOn: false }), "operator_only"],
+  ["an API client arriving directly", turn({ origin: "api", passedOn: false }), "operator_only"],
   ["a contact's DM", turn({ origin: "contact", passedOn: false }, "agent:main:telegram:direct:555"), "operator_only"],
   [
     "a stranger in a group chat",
@@ -135,6 +138,20 @@ describe("the Trash tools' turn gate", () => {
         expect(mocks.reached, tool.name).toHaveBeenCalled();
       }
     }
+  });
+
+  // An app on this installation is the operator (Frank, 24 Nov 2026, 23:02): its turn, stamped from its connection's mark
+  // (`appInputProvenance`), reaches the Trash tools as the operator's own chat does.
+  it("lets an Arc app's turn through, stamped as the runtime stamps it", () => {
+    const app = {
+      source: "arc" as const,
+      name: "arc-live",
+      credential: `appcred_${"0".repeat(32)}`,
+      mintedByOwner: true as const,
+    }; // secret-scan-ok -- a test mark, not a value
+    const origin = appInputProvenance(app).origin;
+    expect(origin).toBe("operator");
+    expect(trashTurnRefusal(turn({ origin, passedOn: false }))).toBeNull();
   });
 
   it("offers the recovery tools that trash, delete or rewire chats only to the owner, as the trash tool is", () => {

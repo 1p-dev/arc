@@ -26,15 +26,20 @@ vi.mock("../../../sessions/root-session-key.js", () => ({
     sessionKey ? (rootOf.get(sessionKey) ?? sessionKey) : undefined,
 }));
 
-vi.mock("../../../sessions/session-origin.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  readSessionOrigin: (sessionKey: string) => {
+vi.mock("../../../sessions/session-origin.js", async (importOriginal) => {
+  const readSessionOrigin = (sessionKey: string) => {
     if (sessionKey === "agent:main:subagent:unreadable") {
       throw new Error("store will not read");
     }
     return sessionOriginOf.get(sessionKey);
-  },
-}));
+  };
+  // The session question reads a session's record through `readSessionNoticeOrigin` (`noticeOriginFor`).
+  return {
+    ...(await importOriginal<Record<string, unknown>>()),
+    readSessionOrigin,
+    readSessionNoticeOrigin: readSessionOrigin,
+  };
+});
 
 vi.mock("../../policy/local-resource-principal.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -132,16 +137,49 @@ describe("a turn, by its origin", () => {
     );
   });
 
-  it("allows the operator's turns and the helpers they start, and this instance's hooks, jobs and API clients", () => {
+  // One predicate (Bram's ruling 2 on #208): a hook, a scheduled job with no inside maker and an API client no longer
+  // reach the devices on any surface. Before, they did everywhere but the inside rule's own doors.
+  it("allows the operator's turns and the helpers they start, and refuses this instance's hooks, jobs and API clients", () => {
     expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, origin: OPERATOR })).toBeUndefined();
     expect(resolveOperatorDeviceDenial({ sessionKey: HELPER, origin: { origin: "operator", passedOn: true } })).toBe(
       undefined,
     );
     for (const origin of ["hook", "cron", "api"] as const) {
       expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, origin: { origin, passedOn: false } })).toBe(
-        undefined,
+        "outside-entry",
       );
     }
+  });
+});
+
+// The #208 second look, item 18: a coding harness's own session reaches neither the computers nor other harnesses, and
+// is told so in those words; it may still ask the operator for its own access (the mcp_servers card for a Vault key).
+describe("a coding harness's own session", () => {
+  const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
+
+  it("is refused the devices and the cards as a harness session, not as a sandboxed one", () => {
+    expect(resolveOperatorDeviceDenial({ sessionKey: HARNESS, origin: OPERATOR })).toBe("harness-session");
+    expect(resolveOperatorDeviceDenial({ sessionKey: HARNESS, origin: OPERATOR, turnAct: true })).toBe(
+      "harness-session",
+    );
+  });
+
+  it("may ask for its own access from an inside turn, and only from one", () => {
+    expect(resolveOperatorDeviceDenial({ sessionKey: HARNESS, origin: OPERATOR, harnessOwnAsk: true })).toBeUndefined();
+    expect(
+      resolveOperatorDeviceDenial({
+        sessionKey: HARNESS,
+        origin: { origin: "contact", passedOn: true },
+        harnessOwnAsk: true,
+      }),
+    ).toBeDefined();
+    expect(
+      resolveOperatorDeviceDenial({ sessionKey: HARNESS, origin: { passedOn: true }, harnessOwnAsk: true }),
+    ).toBeDefined();
+    // The flag lifts only the harness-session refusal: another session asking with it is judged as before.
+    expect(resolveOperatorDeviceDenial({ sessionKey: HOSTED, origin: OPERATOR, harnessOwnAsk: true })).toBe(
+      "hosted-chat",
+    );
   });
 });
 
@@ -153,8 +191,9 @@ describe("a session with no turn named", () => {
     expect(resolveOperatorDeviceDenial({ sessionKey: HELPER })).toBeUndefined();
   });
 
-  it("is the operator's for a chat whose row records none", () => {
-    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT })).toBeUndefined();
+  // Trust, 24 Nov 08:18 (T-inside-rule): nothing defaults to the operator, a chat's door included.
+  it("is outside for a chat whose row records no origin, whatever its door", () => {
+    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT })).toBe("passed-on");
   });
 
   it("refuses when the row will not read", () => {
@@ -222,13 +261,14 @@ describe("the refusal", () => {
     expect(operatorDeviceRefusal("channel-stranger", "browser")).toMatch(/the operator's own browser/);
   });
 
-  it("tells the operator how to use their computers from a channel or a phone", () => {
+  it("tells the operator how to use their computers from a channel, and that a phone call never reaches them", () => {
     expect(operatorDeviceRefusal("channel-stranger", "computer")).toContain(
       '"Add your number to this channel\'s owner list to use your computers from here."',
     );
-    expect(operatorDeviceRefusal("phone-caller", "computer")).toContain(
-      '"Call from your own number, the one this phone line has as the operator\'s, to use your computers from here."',
-    );
+    // Frank, 24 Nov 08:47: caller ID can be spoofed, so a call from the operator's own number is outside too.
+    const phone = operatorDeviceRefusal("phone-caller", "computer");
+    expect(phone).toContain("a phone call never reaches the operator's computers or coding harnesses");
+    expect(phone).not.toContain("Call from your own number");
     expect(operatorDeviceRefusal("hosted-chat", "computer")).not.toMatch(/may be the operator/);
   });
 

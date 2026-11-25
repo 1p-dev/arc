@@ -58,7 +58,7 @@ import {
   resolveInternalSessionKey,
   resolveMainSessionAlias,
 } from "./tools/sessions-helpers.js";
-import { noticeTurnForSession, readRunTurnOrigin } from "./turn-origin.js";
+import { isHeldRunOfSession, noticeTurnForSession, readRunTurnOrigin } from "./turn-origin.js";
 
 const log = createSubsystemLogger("agents/subagent-spawn");
 
@@ -546,6 +546,15 @@ export async function spawnSubagentDirect(
   // An origin the caller states is narrowed by the one its run holds: it
   // may narrow it, never widen it.
   const spawningRunId = ctx.operatorDeviceTurn?.runId ?? ctx.compactionTurn?.runId ?? undefined;
+  // A run the caller names must be a live run of the requesting session, as the runtime holds it: a run of another
+  // session, or one no longer held, is refused, so no caller borrows another chat's turn (T-inside-rule, item 7).
+  if (spawningRunId?.trim() && !isHeldRunOfSession(spawningRunId, requesterInternalKey)) {
+    log.info(`evt=spawn-foreign-run-refused caller=${requesterInternalKey}`);
+    return {
+      status: "forbidden",
+      error: "The run this spawn names is not a running turn of the requesting session. Nothing was started.",
+    };
+  }
   const heldSpawningOrigin: TurnOrigin = spawningRunId
     ? readRunTurnOrigin(spawningRunId)
     : noticeTurnForSession(requesterInternalKey);

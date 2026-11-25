@@ -90,9 +90,12 @@ export function createEmbeddedRunQueueHandle(params: {
    * pi's flags stay set while it unwinds, so they cannot say this.
    */
   runAbortSignal: AbortSignal;
+  /** The run this handle is, whose held turn origin the steer check reads at push (`steerEmbeddedPiMessages`). */
+  runId?: string;
 }): EmbeddedPiQueueHandle {
   const { session } = params;
   return {
+    ...(params.runId ? { runId: params.runId } : {}),
     queueMessage: async (text: string) => {
       await session.steer(text);
     },

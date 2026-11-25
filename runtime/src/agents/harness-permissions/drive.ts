@@ -3,22 +3,20 @@
  * access to its folder, so whoever gives it work drives an unsandboxed
  * process.
  *
- * NOBODY OUTSIDE DRIVES A HARNESS (`harnessTurnOutsideRefusal`): a turn whose
- * origin may not reach the operator's own machines may not give it work
- * either: a contact's, another instance's (an outside harness on an API key
- * included) and an unstamped one are refused, however they reached the
- * session, before the harness sees them. The operator's own turns and this
- * installation's own hooks and API clients (the local CLI's `agentCommand`
- * among them) pass, since the operator set each of them up. A scheduled job's
- * turn carries its creator's standing (`cron/creator-owner.ts`,
- * `scheduledRunOrigin`: the operator's when the operator made it); a job that
- * records no creator reaches the harness as `cron` and is refused here, and
- * one that does passes here and then meets `scheduled.ts`, which asks whether
- * its maker could start the harness (the orchestrator's ruling on review
- * finding L10, 21 Nov 2026). It is the floor every door that delivers a
- * harness's prompt meets (`commands/agent.ts`,
- * `auto-reply/reply/dispatch-acp.ts`), with the turn's origin as
- * `acp/control-plane/harness-turn-origin.ts` records it.
+ * NOBODY OUTSIDE DRIVES A HARNESS (`harnessTurnOutsideRefusal`): only a turn
+ * positively inside this installation gives one work, by the inside rule
+ * (`tools/policy/operator-devices.ts`, `insideTurnDrives`; Frank, 24 Nov
+ * 2026): the operator's, any of this installation's own agents' whatever woke
+ * the turn, and a scheduled job's or flow's an inside maker wrote. A
+ * contact's, another instance's, a webhook's or an API client's arriving
+ * directly, an app's, and any turn with no origin are refused, however they
+ * reached the session, before the harness sees them. A scheduled job's turn
+ * carries its creator's origin (`cron/creator-owner.ts`, `scheduledRunOrigin`)
+ * and then meets `scheduled.ts`, which asks whether its maker could start the
+ * harness (the orchestrator's ruling on review finding L10, 21 Nov 2026). It
+ * is the floor every door that delivers a harness's prompt meets
+ * (`commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`), with the turn's
+ * origin as `acp/control-plane/harness-turn-origin.ts` records it.
  *
  * A MESSAGE TO ONE MEETS THE GUARDS A START MEETS (`harnessTargetRefusal`,
  * harness agents plan, part 6), asked by `team-chat/target.ts` for every form a
@@ -47,39 +45,48 @@ import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey } from "../../routing/session-key.js";
-import {
-  isInsideOrigin,
-  type MessageOrigin,
-  type TurnOrigin,
-  turnProvenanceStamp,
-} from "../../sessions/message-origin.js";
+import { type MessageOrigin, type TurnOrigin, turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { readSessionOrigin, readSessionScheduledJobs } from "../../sessions/session-origin.js";
 import { mergeScheduledJobsCarriers, type ScheduledJobsCarrier } from "../../sessions/turn-scheduled-jobs.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
-import { describeOperatorDeviceDenial, resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
+import {
+  describeOperatorDeviceDenial,
+  insideSessionMayDrive,
+  resolveOperatorDeviceDenial,
+  turnIsInside,
+} from "../tools/policy/operator-devices.js";
 import { type ScheduledMakerDeps, scheduledHarnessTurnRefusal } from "./scheduled.js";
 
 const log = createSubsystemLogger("acp");
 
-/** The origins that may give a harness work: the operator's own, and what the operator set up (hooks, API clients). */
-const DRIVING_ORIGINS: ReadonlySet<MessageOrigin> = new Set(["operator", "hook", "api"]);
+/** The session a delivered message names as its driver, as the runtime stamped it (`InputProvenance.driverSessionKey`). */
+export type HarnessTurnDriver = { driverSessionKey?: string };
 
 /**
  * The refusal for a turn that may not drive a harness, or undefined when it
- * may. Logged once here, where the turn is refused.
+ * may. Logged once here, where the turn is refused. A message the runtime
+ * stamped with its driver (`harnessDriverStamp`) passes only when that session
+ * may drive too: not hosted, not sandboxed or public, not a group chat.
  */
-export function harnessTurnOutsideRefusal(sessionKey: string, origin: TurnOrigin): string | undefined {
-  if (origin.origin !== undefined && DRIVING_ORIGINS.has(origin.origin)) {
+export function harnessTurnOutsideRefusal(
+  sessionKey: string,
+  origin: TurnOrigin,
+  driver?: HarnessTurnDriver,
+): string | undefined {
+  // The inside rule (`insideTurnDrives`): the turn as the harness reads it, and the session the runtime stamped as
+  // its sender, when there is one, which must itself be one that may drive.
+  const driverSessionKey = driver?.driverSessionKey?.trim();
+  if (turnIsInside(origin) && (!driverSessionKey || insideSessionMayDrive(driverSessionKey))) {
     return undefined;
   }
   log.info(
     `evt=harness-turn-refused reason=outside origin=${origin.origin ?? "none"} passedOn=${origin.passedOn} session=${sessionKey}`,
   );
   return (
-    "A coding harness runs on this machine with full access to its folder, so only the operator's own turns, " +
-    "this installation's own hooks and API clients, and a scheduled job whose maker could start it may give it " +
-    "work. This message came from somebody outside, or from a job that records no maker, so the harness was not " +
-    "given it."
+    "A coding harness runs on this machine with full access to its folder, so only work from inside this " +
+    "installation may give it work: the operator, this installation's own agents, and the jobs and flows they " +
+    "wrote. This message came from somebody outside (or from work an outside turn passed on, or with no origin " +
+    "recorded), so the harness was not given it."
   );
 }
 
@@ -132,6 +139,18 @@ function isHarnessSession(cfg: PlayerOneConfig, sessionKey: string): boolean {
   }
 }
 
+/**
+ * What a message to a coding harness carries of its sender for the door that delivers it: the session the runtime
+ * sent it from, which the door asks the inside rule about. Empty for any other target.
+ */
+export function harnessDriverStamp(
+  senderSessionKey: string | undefined,
+  targetSessionKey: string | undefined,
+): HarnessTurnDriver {
+  const driverSessionKey = senderSessionKey?.trim();
+  return driverSessionKey && isAcpSessionKey(targetSessionKey ?? "") ? { driverSessionKey } : {};
+}
+
 /** Why this sender may not message this harness session, or undefined when it may (or the target is no harness). */
 export async function harnessTargetRefusal(
   params: {
@@ -150,10 +169,12 @@ export async function harnessTargetRefusal(
   if (sandboxed) {
     return "A sandboxed session cannot message a coding harness: a harness runs on the host, outside the sandbox. Nothing was sent.";
   }
-  if (!isInsideOrigin(sender.origin.origin)) {
-    return "A coding harness runs on this machine with full access to its folder, so only a turn from inside this installation (the operator's own) may message one. Nothing was sent.";
-  }
-  const denial = resolveOperatorDeviceDenial({ sessionKey: sender.sessionKey, origin: sender.origin });
+  // The inside rule, with the reason its refusal names.
+  const denial = resolveOperatorDeviceDenial({
+    sessionKey: sender.sessionKey,
+    origin: sender.origin,
+    turnAct: true,
+  });
   if (denial) {
     return `This session may not message a coding harness, because ${describeOperatorDeviceDenial(denial)}. Nothing was sent.`;
   }
@@ -169,8 +190,14 @@ export async function harnessTargetRefusal(
       ? { passedOn: true }
       : target.origin !== undefined && target.origin !== "operator"
         ? { origin: target.origin, passedOn: true }
-        : { ...(stamp.origin ? { origin: stamp.origin } : {}), passedOn: true, ...jobs };
-  const outside = harnessTurnOutsideRefusal(params.targetSessionKey, deliveredTurn);
+        : {
+            ...(stamp.origin ? { origin: stamp.origin } : {}),
+            passedOn: true,
+            ...jobs,
+          };
+  const outside = harnessTurnOutsideRefusal(params.targetSessionKey, deliveredTurn, {
+    driverSessionKey: sender.sessionKey,
+  });
   if (outside) {
     return outside + NOTHING_SENT;
   }

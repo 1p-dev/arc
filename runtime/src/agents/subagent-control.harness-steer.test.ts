@@ -85,7 +85,12 @@ describe("a steer of a coding harness", () => {
         sessionKey: HARNESS,
         text: "also run the linter",
         clientMessageId: expect.stringMatching(/^steer:/),
-        inputProvenance: expect.objectContaining({ kind: "inter_session", sourceSessionKey: LEAD }),
+        // With the controller as the harness's driver, which the delivery door's inside rule checks (#208).
+        inputProvenance: expect.objectContaining({
+          kind: "inter_session",
+          sourceSessionKey: LEAD,
+          driverSessionKey: LEAD,
+        }),
       }),
     );
     expect(hoisted.abortEmbeddedPiRun).not.toHaveBeenCalled();
