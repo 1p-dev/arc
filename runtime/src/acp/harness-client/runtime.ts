@@ -46,6 +46,7 @@ import { HarnessConnectionPool } from "./pool.js";
 import { removeRemoteHarnessAgentHomes } from "./remote-agent-homes.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { findConfigOption, sessionEfforts, sessionModels } from "./session-state.js";
+import { steerTextWithCutNote } from "./steer-cut-note.js";
 import { adapterOffersSteering, HARNESS_STEER_METHOD, readSteerOutcome, steerRequestParams } from "./steering.js";
 import { LocalProcessTransport } from "./transport-local.js";
 import type { AcpTransport } from "./transport.js";
@@ -443,7 +444,12 @@ export class ArcHarnessRuntime implements AcpRuntime {
       return "unsupported";
     }
     try {
-      return readSteerOutcome(await session.request(HARNESS_STEER_METHOD, steerRequestParams(input.text)));
+      const text = steerTextWithCutNote({
+        definition: session.plan.definition,
+        text: input.text,
+        toolCallsInFlight: session.toolCallsInFlight,
+      });
+      return readSteerOutcome(await session.request(HARNESS_STEER_METHOD, steerRequestParams(text)));
     } catch (error) {
       // The code only: an adapter's error may quote the message, and message content never reaches a log.
       const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
