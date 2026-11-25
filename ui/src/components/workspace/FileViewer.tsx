@@ -466,9 +466,10 @@ function XlsxViewer({
               key={name}
               type="button"
               onClick={() => { setActiveSheet(i); setHtml(htmlBySheet[i]); }}
-              className={`px-3 py-1.5 text-xs rounded-t-md border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+              // One weight for every sheet tab, so selecting one never moves the others.
+              className={`px-3 py-1.5 text-xs font-medium rounded-t-md border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
                 i === activeSheet
-                  ? "border-primary text-foreground font-medium"
+                  ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground"
               }`}
             >

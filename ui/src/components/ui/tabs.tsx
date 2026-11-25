@@ -61,7 +61,9 @@ const tabsTriggerVariants = cva(
           "data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm",
         underline:
           "px-1 pb-3 -mb-px border-b-2 border-transparent text-muted-foreground hover:text-foreground " +
-          "data-[state=active]:border-primary data-[state=active]:text-foreground data-[state=active]:font-semibold",
+          // One weight in both states (the base's font-medium), so the selected tab's width never moves its neighbours
+          // (operator, 25 Nov 2026): the colour and the underline say which is selected.
+          "data-[state=active]:border-primary data-[state=active]:text-foreground",
         segmented:
           "rounded-lg px-3 py-1.5 " +
           "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm",

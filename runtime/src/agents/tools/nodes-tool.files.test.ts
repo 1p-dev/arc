@@ -35,6 +35,26 @@ vi.mock("./nodes-utils.js", () => ({
 // proves the wiring against the same code the agent runs.
 const { createNodesTool } = await import("./nodes-tool.js");
 const { FS_READ_INLINE_CHARS } = await import("./nodes-files.js");
+const { extractToolResultMediaPaths } = await import("../pi-embedded-subscribe.tools.js");
+
+/**
+ * Where a read that landed in a file put it, checked as the agent and the reply see it: the result names the path for
+ * the agent and marks nothing as media, so the file never rides the next reply to the person by itself (A-1125-50: a
+ * 3.2 MB binary reached the operator's chat on mai).
+ */
+function savedPath(result: unknown): string {
+  const details = (result as { details?: { localPath?: string; media?: unknown } }).details;
+  const filePath = details?.localPath ?? "";
+  const texts = ((result as { content?: unknown[] }).content ?? []).map(
+    (part) => (part as { text?: string }).text ?? "",
+  );
+  expect(texts.at(-1)).toBe(
+    `Saved at ${filePath}. To show it to the person, send it with the message tool or put MEDIA:${filePath} in your reply.`,
+  );
+  expect(details).not.toHaveProperty("media");
+  expect(extractToolResultMediaPaths(result)).toEqual([]);
+  return filePath;
+}
 
 const FILES_COMMANDS = ["fs.list", "fs.stat", "fs.read", "fs.write"];
 
@@ -254,11 +274,8 @@ describe("createNodesTool Sidekick file actions", () => {
     expect(texts[1]).toHaveLength(FS_READ_INLINE_CHARS);
     expect(texts[2]).toContain("file truncated: showing first 20,000 of 20,500 chars");
     expect(texts[2]).toContain("so read on with offset=20500");
-    const media = texts[3] ?? "";
-    expect(media.startsWith("MEDIA:")).toBe(true);
-    const filePath = media.slice("MEDIA:".length);
+    const filePath = savedPath(result);
     expect(readFileSync(filePath, "utf8")).toHaveLength(content.length);
-    expect(result?.details).toMatchObject({ localPath: filePath, media: { mediaUrls: [filePath] } });
   });
 
   // A-1125-38 (Frank's PC, 25 Nov 2026): a 1.2 MB PDF came back as its first megabyte, said only in passing.
@@ -273,7 +290,7 @@ describe("createNodesTool Sidekick file actions", () => {
     const texts = (result?.content ?? []).map((part) => (part as { text?: string }).text ?? "");
     expect(texts[0]).toBe("Read 1,258,291 bytes of binary from <home>/Documents/report.pdf.");
     expect(texts.some((text) => text.includes("Cut short"))).toBe(false);
-    const filePath = (texts.at(-1) ?? "").slice("MEDIA:".length);
+    const filePath = savedPath(result);
     expect(readFileSync(filePath).equals(pdf)).toBe(true);
     expect(result?.details).not.toHaveProperty("nextOffset");
   });
@@ -292,7 +309,7 @@ describe("createNodesTool Sidekick file actions", () => {
       "Cut short: this read holds 8,388,608 of 9,437,184 bytes, and the other 1,048,576 bytes start at offset=8388608. " +
         "Read on with fs_read offset=8388608 (one call answers at most 8,388,608 bytes, set with maxBytes).",
     );
-    const filePath = (texts.at(-1) ?? "").slice("MEDIA:".length);
+    const filePath = savedPath(result);
     expect(readFileSync(filePath).equals(big.subarray(0, 8 * 1024 * 1024))).toBe(true);
     expect(result?.details).toMatchObject({ bytes: 8_388_608, size: 9_437_184, nextOffset: 8_388_608 });
   });
@@ -328,7 +345,7 @@ describe("createNodesTool Sidekick file actions", () => {
     expect(texts[0]).toBe(
       `Read ${Buffer.byteLength(text).toLocaleString("en-US")} bytes of text from <home>/Documents/notes.md.`,
     );
-    const filePath = (texts.at(-1) ?? "").slice("MEDIA:".length);
+    const filePath = savedPath(result);
     expect(readFileSync(filePath, "utf8")).toBe(text);
   });
 
@@ -343,7 +360,7 @@ describe("createNodesTool Sidekick file actions", () => {
     expect(texts[0]).toBe("Read 5 bytes of binary from <home>/Documents/logo.png.");
     expect(texts).toHaveLength(2);
     expect(texts.some((text) => text.includes(png))).toBe(false);
-    const filePath = (texts[1] ?? "").slice("MEDIA:".length);
+    const filePath = savedPath(result);
     expect(filePath.endsWith(".png")).toBe(true);
     expect([...readFileSync(filePath)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d]);
   });

@@ -7,6 +7,7 @@
  */
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { MessageCallbacksContext, type MessageCallbacks } from "@/components/assistant-ui/thread/contexts";
+import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
 
 /** Where the incoming card draws unseen: over the shown one, inside the column's padding, at its width. */
@@ -28,16 +29,21 @@ export function CardTabBody({ uiId, callbacks }: { uiId: string; callbacks: Mess
     kept.current = null;
   }, [shown]);
   return (
-    <div ref={scroller} data-card-tab={shown} className="h-full overflow-y-auto">
-      <div className="relative mx-auto max-w-2xl px-5 py-6">
-        <MessageCallbacksContext.Provider value={callbacks}>
-          {[shown, ...(incoming ? [incoming] : [])].map((id) => (
-            <div key={id} style={id === incoming ? UNSEEN : undefined} aria-hidden={id === incoming ? true : undefined} data-card-incoming={id === incoming ? "" : undefined}>
-              <UiCardEntry args={{}} result={{ uiId: id }} isRunning={false} onSettled={id === incoming ? swap : undefined} />
-            </div>
-          ))}
-        </MessageCallbacksContext.Provider>
+    // The thin overlay bar, which takes no room, so the card never shifts when it grows past the tab (operator,
+    // 25 Nov 2026): the native bar is hidden, as PageShell's is.
+    <div className="relative h-full">
+      <div ref={scroller} data-card-tab={shown} className="scrollbar-none h-full overflow-y-auto">
+        <div className="relative mx-auto max-w-2xl px-5 py-6">
+          <MessageCallbacksContext.Provider value={callbacks}>
+            {[shown, ...(incoming ? [incoming] : [])].map((id) => (
+              <div key={id} style={id === incoming ? UNSEEN : undefined} aria-hidden={id === incoming ? true : undefined} data-card-incoming={id === incoming ? "" : undefined}>
+                <UiCardEntry args={{}} result={{ uiId: id }} isRunning={false} onSettled={id === incoming ? swap : undefined} />
+              </div>
+            ))}
+          </MessageCallbacksContext.Provider>
+        </div>
       </div>
+      <OverlayScrollbar scrollRef={scroller} />
     </div>
   );
 }
