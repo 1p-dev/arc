@@ -152,7 +152,7 @@ describe("a send the delivery would refuse is refused at the send, never accepte
     );
   });
 
-  it("refuses a send carrying a job whose maker could not start the harness", async () => {
+  it("refuses a send carrying a job whose maker is not one of this installation's own trusted agents", async () => {
     const origin = {
       ...operator,
       scheduledJobs: ["timer-1"],
@@ -192,7 +192,7 @@ describe("a send the delivery would refuse is refused at the send, never accepte
   });
 
   // Cases 1 and 4: a timer set in the operator's turn, its callback's send, and a send one hop further on.
-  it("takes a send from a fired timer's chain whose maker could start the harness, after the timer is gone", async () => {
+  it("takes a send from a fired timer's chain an own agent made, after the timer is gone", async () => {
     const callbackTurn = {
       ...operator,
       scheduledJobs: ["timer-1"],

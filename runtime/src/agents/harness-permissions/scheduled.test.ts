@@ -327,7 +327,7 @@ describe("a scheduled job's turn drives a harness only when the operator or an o
 
     // The review of lane G (eddd3a0a5b), G2: worker W's job runs in the harness's chat, whose turn sets timer T for
     // itself. T's callback came back as if set fresh in the harness's own turn; it carries W's job now, and W's
-    // maker could not start the harness.
+    // maker is no own trusted agent here.
     it("refuses a callback whose timer a worker's job's turn set, by the worker's standing", async () => {
       const workers = job({ id: "job-w", makerSessionKey: "agent:worker:main" });
       const makerIsOwnAgent = vi.fn((sessionKey: string) => sessionKey !== "agent:worker:main");
@@ -530,7 +530,7 @@ describe("a scheduled job is judged by the maker stamp its id carries, after the
       "The session that made this job is sandboxed",
     ],
     [
-      "a maker whose tools is not one of this installation's own trusted agents",
+      "a maker that is not one of this installation's own trusted agents",
       { makerSessionKey: "agent:helper:main" },
       { makerIsOwnAgent: vi.fn(() => false) },
       "is not one of this installation's own trusted agents",
