@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OrgPopupBody from "@/components/org-popup/OrgPopupBody";
+import { ANSWERED_SHOWN_MS } from "@/components/org-popup/answered-needs";
 import type { OrgNeedItem, OrgSession, OrgWaitingItem } from "@/components/org-popup/org-types";
 import { GatewayContext } from "@/gateway/store";
 import { ADA, ARCM, MAI, NOW, SESSIONS, UIM, need, session, waiting } from "./org-popup-fixtures";
@@ -123,20 +124,48 @@ describe("the organisation pop-up", () => {
     expect(answers).toEqual([{ requestId: "req-1", answer: "Merge after lunch", via: "in-app" }]);
   });
 
-  it("an answered card stays, saying Answered, after the runtime stops listing the question, and no longer counts as needing you", async () => {
-    const { gw } = mount();
+  it("an answered card says Answered for a moment, then leaves by its row's exit, and stops counting as needing you at once", async () => {
+    mount();
     fireEvent.click(await screen.findByRole("button", { name: "Merge" }));
-    await screen.findByTestId("org-need-answered");
-    // The answer announces a question change, and the next read no longer lists the request.
-    const needsReads = () => gw.request.mock.calls.filter(([method]) => method === "arc.needs").length;
-    await waitFor(() => expect(needsReads()).toBeGreaterThan(1), { timeout: 4000 });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    expect((await screen.findByTestId("org-need-answered")).textContent).toContain("Answered: Merge");
+    // The count drops with the answer; the card is still there, saying what was sent.
     expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 1 failed");
-    expect(screen.getByTestId("org-need-answered").textContent).toContain("Answered: Merge");
+    expect(needTitles()).toEqual(["Merge #178 into main?"]);
+    await waitFor(() => expect(needTitles()).toEqual([]), { timeout: ANSWERED_SHOWN_MS + 2500 });
+    // The section stays, so the last card left by its own exit, and says so.
     expect(screen.getByText("Needs you")).toBeTruthy();
     expect(screen.queryByText(/Needs you ·/)).toBeNull();
+    expect(screen.getByTestId("org-needs-none").textContent).toBe("Nothing else needs you.");
+  }, 10_000);
+
+  it("an answered card leaves though the pointer is over the rows: the person's own answer moves it, not a live change", async () => {
+    mount();
+    fireEvent.pointerEnter(await screen.findByTestId("org-popup-body"));
+    fireEvent.click(await screen.findByRole("button", { name: "Hold" }));
+    await screen.findByTestId("org-need-answered");
+    await waitFor(() => expect(needTitles()).toEqual([]), { timeout: ANSWERED_SHOWN_MS + 2500 });
+  }, 10_000);
+
+  it("while another card's box has focus an answered card does not leave, so the box being typed in never moves; it leaves on blur", async () => {
+    const first = need({ id: "req-1", question: "Merge #178 into main?", since: NOW - 10 * 60_000 });
+    const second = need({ id: "req-2", question: "Release v0.4.12 to tenants?", options: ["Release now", "Wait"], since: NOW - 5 * 60_000 });
+    mount({ sessions: SESSIONS, waiting: [], needs: [first, second] });
+    await screen.findByText("Release v0.4.12 to tenants?");
+    const box = screen.getByLabelText(/Your answer to Release/) as HTMLInputElement;
+    act(() => box.focus());
+    fireEvent.change(box, { target: { value: "Release after the" } });
+    fireEvent.click(within(screen.getAllByTestId("org-need")[0]).getByRole("button", { name: "Merge" }));
+    await screen.findByTestId("org-need-answered");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, ANSWERED_SHOWN_MS + 500));
+    });
+    expect(needTitles()).toEqual(["Merge #178 into main?", "Release v0.4.12 to tenants?"]);
+    expect(document.activeElement).toBe(box);
+    expect(box.value).toBe("Release after the");
+
+    act(() => box.blur());
+    await waitFor(() => expect(needTitles()).toEqual(["Release v0.4.12 to tenants?"]));
+    expect((screen.getByLabelText(/Your answer to Release/) as HTMLInputElement).value).toBe("Release after the");
   }, 10_000);
 
   it("a question that cannot be answered any more says why in the card's words", async () => {
