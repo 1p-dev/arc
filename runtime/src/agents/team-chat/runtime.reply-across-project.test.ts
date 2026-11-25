@@ -6,6 +6,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { createAgentChatRuntime } from "./runtime.js";
+import { ANSWER_WINDOW_MS } from "./runtime-thread.js";
 import { closeTeamChatThreadStore, openTeamChatThread, setTeamChatDbPathForTests } from "./thread-store.js";
 
 /**
@@ -26,6 +27,11 @@ const SESSION = "agent:main:aa:tester";
 const STARTED = "agent:main:aa:started-by-lead";
 /** A session nobody started and nobody wrote to, but another chat was written to. */
 const PLAIN = "agent:main:aa:plain";
+/** A session a move gave a new manager: its starter is LEAD, its lead now is NEW_LEAD. */
+const MOVED = "agent:main:aa:moved";
+/** A session with no lead that was written to. */
+const THREADED = "agent:main:aa:threaded";
+const NEW_LEAD = "agent:ops-manager:subagent:new-lead";
 const STRANGER = "agent:researcher:main";
 
 const ROWS: Record<string, Partial<SessionEntry>> = {
@@ -36,6 +42,9 @@ const ROWS: Record<string, Partial<SessionEntry>> = {
   [SESSION]: { spawnedBy: LEAD, parentSessionKey: LEAD },
   [STARTED]: { spawnedBy: LEAD, reportsTo: LEAD },
   [PLAIN]: {},
+  [NEW_LEAD]: {},
+  [THREADED]: {},
+  [MOVED]: { spawnedBy: LEAD, reportsTo: NEW_LEAD },
 };
 
 let tempDir = "";
@@ -62,7 +71,11 @@ function config(): PlayerOneConfig {
 }
 
 /** `senderKey` in a project that links only `linked` (as Harness Testing links neither arc-manager nor ops-manager). */
-function sendFrom(senderKey: string, linked: string[] = ["main", "coder"]) {
+function sendFrom(
+  senderKey: string,
+  linked: string[] = ["main", "coder"],
+  projects: Record<string, string> = {},
+) {
   const deliver = vi.fn(async (_params: DeliverSessionInputParams) => ({
     deliveryId: "delivery-1",
     status: "queued" as const,
@@ -85,6 +98,7 @@ function sendFrom(senderKey: string, linked: string[] = ["main", "coder"]) {
     },
     {
       deliverSessionInput: deliver,
+      projectOf: (key) => projects[key],
       resolveAgentProjectScope: ({ requesterAgentId }) => ({
         projectId: "harness-testing",
         agentIds: new Set([requesterAgentId, ...linked]),
@@ -95,7 +109,7 @@ function sendFrom(senderKey: string, linked: string[] = ["main", "coder"]) {
 }
 
 /** A thread the other session opened to this one: it wrote first. */
-function wroteTo(from: string, fromAgentId: string, to: string, toAgentId: string) {
+function wroteTo(from: string, fromAgentId: string, to: string, toAgentId: string, now?: number) {
   openTeamChatThread({
     kind: "explicit",
     requesterAgentId: fromAgentId,
@@ -103,6 +117,7 @@ function wroteTo(from: string, fromAgentId: string, to: string, toAgentId: strin
     targetAgentId: toAgentId,
     targetSessionKey: to,
     createdBy: from,
+    ...(now === undefined ? {} : { now }),
   });
 }
 
@@ -207,6 +222,69 @@ describe("what stays refused", () => {
     const { run, deliver } = sendFrom(SESSION);
 
     const result = await run({ action: "send", sessionKey: OPS, message: "Hello" });
+
+    expect(result.details).toMatchObject({ status: "forbidden" });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+});
+
+describe("a lead a move gave a session is answered inside one known project only", () => {
+  it("answers the manager it was moved under, when the catalogue puts both in one project", async () => {
+    const { run, deliver } = sendFrom(MOVED, undefined, { [MOVED]: "p1", [NEW_LEAD]: "p1" });
+
+    const result = await run({ action: "send", sessionKey: NEW_LEAD, message: "Done." });
+
+    expect(result.details).toMatchObject({ status: "accepted", sessionKey: NEW_LEAD });
+    expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["in another project", { [MOVED]: "p1", [NEW_LEAD]: "p2" }],
+    ["with no project on record for the manager", { [MOVED]: "p1" }],
+    ["with no project on record for the session", { [NEW_LEAD]: "p1" }],
+    ["with no project on record for either", {}],
+  ])("refuses the manager it was moved under, %s", async (_what, projects) => {
+    const { run, deliver } = sendFrom(MOVED, undefined, projects);
+
+    const result = await run({ action: "send", sessionKey: NEW_LEAD, message: "Done." });
+
+    expect(result.details).toMatchObject({ status: "forbidden" });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("does not answer the session that started it, once a move put it under someone else, unless that one wrote", async () => {
+    // LEAD started MOVED but is no longer its lead, and wrote nothing to it.
+    const { run } = sendFrom(MOVED, undefined, { [MOVED]: "p1", [NEW_LEAD]: "p1", [LEAD]: "p2" });
+
+    const result = await run({ action: "send", sessionKey: LEAD, message: "Moved, as you asked." });
+
+    expect(result.details).toMatchObject({ status: "forbidden" });
+  });
+
+  it("answers the starter, in another project, when no move came between (the starter is the lead)", async () => {
+    const { run } = sendFrom(STARTED, undefined, { [STARTED]: "p1", [LEAD]: "p2" });
+
+    expect((await run({ action: "send", sessionKey: LEAD, message: "Running." })).details).toMatchObject({
+      status: "accepted",
+    });
+  });
+});
+
+describe("a thread answers for a while, not for good", () => {
+  it("answers a session that wrote lately", async () => {
+    wroteTo(LEAD, "arc-manager", THREADED, "main", Date.now() - ANSWER_WINDOW_MS + 60_000);
+    const { run } = sendFrom(THREADED);
+
+    expect((await run({ action: "send", sessionKey: LEAD, message: "Back at you." })).details).toMatchObject({
+      status: "accepted",
+    });
+  });
+
+  it("refuses a session whose latest send to this one is older than the window", async () => {
+    wroteTo(LEAD, "arc-manager", THREADED, "main", Date.now() - ANSWER_WINDOW_MS - 60_000);
+    const { run, deliver } = sendFrom(THREADED);
+
+    const result = await run({ action: "send", sessionKey: LEAD, message: "Long after." });
 
     expect(result.details).toMatchObject({ status: "forbidden" });
     expect(deliver).not.toHaveBeenCalled();
