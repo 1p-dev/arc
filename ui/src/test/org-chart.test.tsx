@@ -62,6 +62,35 @@ describe("the chart draws any tree of nodes", () => {
     expect(lists[1].className).not.toMatch(/bg-sidebar/);
   });
 
+  // Frank, 25 Nov 2026: divisions wore a bare letter, and every Claude Code chat the same face.
+  it("draws a division's mark, a group's count, and a badge telling apart nodes that share a face", () => {
+    render(
+      <OrgChart
+        nodes={[
+          node("division:arc", [node("w1", [], { badge: "A2" }), node("more:arc", [], { kind: "more", count: 69, label: "69 more chats" })], { kind: "division", label: "Arc" }),
+        ]}
+        title="Kinds"
+      />,
+    );
+    const division = nodeEl("division:arc")!;
+    expect(division.querySelector("[data-org-chart-face]")).toHaveAttribute("data-org-chart-face", "division");
+    expect(division.querySelector("svg"), "a mark, not the letter").not.toBeNull();
+    expect(division.querySelector("[data-org-chart-face]")!.textContent).toBe("");
+    const more = nodeEl("more:arc")!;
+    expect(more.querySelector("[data-org-chart-face]")).toHaveTextContent("+69");
+    expect(more).toHaveTextContent("69 more chats");
+    expect(nodeEl("w1")!.querySelector("[data-org-chart-badge]")).toHaveTextContent("A2");
+  });
+
+  it("sizes a tray by the columns it is given, not a fixed width", () => {
+    const leaves = Array.from({ length: 10 }, (_, i) => node(`l${i}`));
+    render(<OrgChart nodes={[node("top", leaves)]} title="Tray" />);
+    const tray = screen.getByRole("list", { name: "Under TOP" });
+    expect(tray.className).not.toMatch(/max-w-/);
+    expect(tray).toHaveAttribute("data-org-chart-tray");
+    expect(tray.style.width).toMatch(/px$/);
+  });
+
   it("draws nothing for an empty tree", () => {
     const { container } = render(<OrgChart nodes={[]} title="None" />);
     expect(container).toBeEmptyDOMElement();

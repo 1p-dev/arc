@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import { clampZoom, fitZoom, MAX_ZOOM, MIN_ZOOM, wheelZoomStep, ZOOM_BUTTON_STEP } from "./pan-zoom";
+import { clampZoom, fitZoom, floorFitZoom, MAX_ZOOM, MIN_ZOOM, wheelZoomStep, ZOOM_BUTTON_STEP } from "./pan-zoom";
 
 /** Room left round a picture that is fitted, in pixels. */
 const FIT_PAD_PX = 24;
@@ -197,8 +197,12 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
     [middle, zoomTo],
   );
 
-  /** Fit the whole picture in the viewport, never larger than it is, and bring it into view. */
-  const fit = useCallback(() => {
+  /**
+   * Fit the whole picture in the viewport, never larger than it is, and bring it into view. With a `floor` (a map
+   * opening), never smaller than that zoom either: a picture that still does not fit shows its top, centred across,
+   * and the rest is reached by panning.
+   */
+  const fit = useCallback((floor?: number) => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     const style = getComputedStyle(viewport);
@@ -206,12 +210,13 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
       width: viewport.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0),
       height: viewport.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0),
     };
-    zoomRef.current = fitZoom(fitRoom, natural.current, FIT_PAD_PX);
+    zoomRef.current = floor === undefined ? fitZoom(fitRoom, natural.current, FIT_PAD_PX) : floorFitZoom(fitRoom, natural.current, FIT_PAD_PX, floor);
     // The whole picture is in view, as the sizer lays it out with no room, centred where it is smaller than the box.
+    // A floored picture wider than the box shows its middle across (an org chart's top node sits there), from the top.
     room.current = NO_ROOM;
     placed.current = { x: false, y: false };
     draw();
-    viewport.scrollLeft = 0;
+    viewport.scrollLeft = Math.max(0, (viewport.scrollWidth - viewport.clientWidth) / 2);
     viewport.scrollTop = 0;
     commitLevel();
   }, [viewportRef, draw, commitLevel]);

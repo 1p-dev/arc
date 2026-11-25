@@ -223,6 +223,33 @@ describe("a PanViewport asked to fit", () => {
     expect(level(el), "a new key fits again").toBe("0.48");
   });
 
+  // Frank, 25 Nov 2026: the org chart opened at 21%, where no name could be read.
+  it("never opens below the floor it is given: the picture's top shows, centred across, and the rest is panned to", () => {
+    stubBoxes({ view: [1000, 500], picture: [6000, 400] });
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(4500);
+    const view = render(
+      <PanViewport data-testid="board" zoom fitKey={1} fitFloor={0.75}>
+        <div>the picture</div>
+      </PanViewport>,
+    );
+    const el = view.getByTestId("board");
+    expect(level(el)).toBe("0.75");
+    // The fit button is the person's own ask for the whole picture: it ignores the floor.
+    Object.defineProperty(el, "scrollLeft", { value: 0, writable: true });
+    fireEvent.click(screen.getByRole("button", { name: "Fit to the view" }));
+    expect(level(el)).toBe("0.20");
+  });
+
+  it("opens fitted as before when the whole picture fits above the floor", () => {
+    stubBoxes({ view: [1000, 500], picture: [1100, 400] });
+    const view = render(
+      <PanViewport data-testid="board" zoom fitKey={1} fitFloor={0.75}>
+        <div>the picture</div>
+      </PanViewport>,
+    );
+    expect(level(view.getByTestId("board"))).toBe("0.87");
+  });
+
   it("fits nothing in a box that does not zoom", () => {
     stubBoxes();
     const { el } = board(false, { fitKey: 1 });
