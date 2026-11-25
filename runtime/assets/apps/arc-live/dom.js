@@ -84,17 +84,26 @@
   }
 
   /**
+   * The address of an agent's own picture (`/__avatars__/<agentId>`: the uploaded one, else the face Arc made for it,
+   * readable with no sign-in, and the app's own address under its `img-src 'self'`), or "" for anything that is not an
+   * agent id as the runtime makes them (`routing/session-key.ts`): never a path such as "..". `face` and the org chart's
+   * boxes both ask here.
+   */
+  function faceSrc(agentId) {
+    var id = typeof agentId === "string" ? agentId.trim() : "";
+    return AGENT_ID.test(id) ? "/__avatars__/" + encodeURIComponent(id) : "";
+  }
+
+  /**
    * An agent's own face, as Arc draws it everywhere (Frank, 25 Nov 2026: the agents' real avatars, not letters): its
-   * picture from the gateway (`/__avatars__/<agentId>`: the uploaded one, else the face Arc made for it, readable with
-   * no sign-in, and the app's own address under its `img-src 'self'`), over the name's initials, which stay only when
-   * the picture cannot load. Every page and the org chart use this one helper. Decorative: the name is written beside it.
+   * picture (`faceSrc`) over the name's initials, which stay only when the picture cannot load. Every page uses this one
+   * helper. Decorative: the name is written beside it.
    */
   function face(agentId, name, size) {
     var box = avatar(name, size);
-    var id = typeof agentId === "string" ? agentId.trim() : "";
-    // Only an agent id as the runtime makes them (`routing/session-key.ts`): never a path such as "..".
-    if (!AGENT_ID.test(id)) return box;
-    var img = h("img", { src: "/__avatars__/" + encodeURIComponent(id), alt: "", decoding: "async", loading: "lazy" });
+    var src = faceSrc(agentId);
+    if (!src) return box;
+    var img = h("img", { src: src, alt: "", decoding: "async", loading: "lazy" });
     img.addEventListener("load", function () {
       box.classList.add("has-img");
     });
@@ -314,6 +323,7 @@
     icon: icon,
     avatar: avatar,
     face: face,
+    faceSrc: faceSrc,
     agentOfKey: agentOfKey,
     initials: initials,
     clock: clock,
