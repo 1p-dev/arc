@@ -162,22 +162,24 @@ export function markReleased(params: { sessionKey: string; releasedBy: string; n
   writePauses(pauses);
 }
 
-/** Takes a release back: the wake could not be delivered, so the pause is still the lead's to release. */
-export function clearRelease(sessionKey: string): void {
+/**
+ * Takes a release back: it did not go through, so the pause is still the lead's to release. A retry of an earlier
+ * release that was stuck puts that one's time back instead of clearing it.
+ */
+export function clearRelease(sessionKey: string, previousReleasedAt?: number): void {
   const pauses = readPauses();
   const pause = pauses[sessionKey];
   if (!pause || pause.releasedAt === undefined) {
     return;
   }
   const { releasedAt: _releasedAt, releasedBy: _releasedBy, ...rest } = pause;
-  pauses[sessionKey] = rest;
+  pauses[sessionKey] = previousReleasedAt === undefined ? rest : { ...rest, releasedAt: previousReleasedAt };
   writePauses(pauses);
 }
 
 /**
- * Notes that a run other than the pause's own recovery turn started on the session: the operator typed in its chat,
- * or anything else woke it. Nothing is left to release. Called at every run start, so it reads nothing when no
- * pause was ever noted.
+ * Notes that the operator wrote in the session's chat after the pause: nothing is left to release. Called at every
+ * operator turn, so it reads nothing when no pause was ever noted.
  */
 export function markResumed(sessionKey: string, now: number = Date.now()): void {
   if (!fs.existsSync(pausesPath())) {

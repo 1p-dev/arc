@@ -33,6 +33,8 @@ export const RESTART_RELEASED_ENTRY_TYPE = "gateway-restart-released";
 export const MAX_RELEASE_REASON_CHARS = 120;
 /** A session's name in the notice and the journal is cut to this. */
 const MAX_NAME_CHARS = 60;
+/** A release whose session has not run again after this long is retried: its wake was lost. */
+export const RETRY_AFTER_MS = 2 * 60 * 1000;
 
 export type ReleaseDeps = {
   now: () => number;
@@ -108,18 +110,20 @@ export async function releaseRestartPause(
   }
   const now = deps.now();
   const pause = readPause(params.targetSessionKey);
-  // Paused and still waiting: not released, not run again since (the operator typing in its chat counts), and no older
-  // than the day after which boot recovery would not resume it either.
+  // Paused and still waiting: not run since by the operator, no older than the day after which boot recovery would not
+  // resume it either, and not released, or released a while ago and the wake never came (`RETRY_AFTER_MS`).
+  const releasedAt = pause?.releasedAt;
+  const stuckRelease = releasedAt !== undefined && now - releasedAt >= RETRY_AFTER_MS;
   if (
     !pause ||
-    pause.releasedAt !== undefined ||
+    (releasedAt !== undefined && !stuckRelease) ||
     pause.resumedAt !== undefined ||
     now - pause.pausedAt > RELEASE_LOOP_WINDOW_MS
   ) {
     return {
       status: "not_paused",
       error:
-        "That session is not waiting on the restart-loop safeguard (it was released, it has run since, or the pause is more than a day old).",
+        "That session is not waiting on the restart-loop safeguard (it was released, the operator has written in its chat since, or the pause is more than a day old).",
     };
   }
   if (pause.operatorOnly) {
@@ -137,6 +141,9 @@ export async function releaseRestartPause(
   }
   const by = plain(deps.labelOf(params.controllerSessionKey), MAX_NAME_CHARS);
   const label = plain(deps.labelOf(params.targetSessionKey), MAX_NAME_CHARS);
+  // Claimed before the first await: a second caller finds the pause taken, so two leads cannot both release it. Taken
+  // back below when the release does not go through.
+  markReleased({ sessionKey: params.targetSessionKey, releasedBy: params.controllerSessionKey, now });
   const journaled = await deps.writeJournal({
     sessionKey: params.controllerSessionKey,
     idemKey: `restart-release:${params.targetSessionKey}:${pause.rootRunId}`,
@@ -147,22 +154,19 @@ export async function releaseRestartPause(
       status: "completed",
       taskId: journalTaskId(pause.rootRunId),
       headline: plain(`Released ${label} from the restart pause`, 60),
-      note: plain(
-        `Released ${label} from the restart-loop pause (after ${pause.restartCount} restarts): ${reason}`,
-        300,
-      ),
+      note: plain(`Released ${label} from the restart-loop pause (after ${pause.restartCount} restarts): ${reason}`, 300),
     },
   });
   if (!journaled.ok) {
+    clearRelease(params.targetSessionKey, releasedAt);
     return { status: "error", error: "The release could not be written to the journal, so nothing was released." };
   }
-  // Marked before the wake: the woken run starts at once, and a second caller must find the pause taken.
-  markReleased({ sessionKey: params.targetSessionKey, releasedBy: params.controllerSessionKey, now });
   const text = releasedText({ by, reason, restartCount: pause.restartCount });
   try {
     const delivered = await deps.deliver({
       sessionKey: params.targetSessionKey,
-      idempotencyKey: `${pause.rootRunId}:gateway-restart-released:${pause.pausedAt}`,
+      // One key per attempt: a retry after a wake that was lost or dropped is a new delivery, not the old receipt.
+      idempotencyKey: `${pause.rootRunId}:gateway-restart-released:${pause.pausedAt}:${now}`,
       consumeOnClaim: true,
       input: {
         kind: "system",
@@ -179,11 +183,11 @@ export async function releaseRestartPause(
       },
     });
     if (delivered.status === "dropped") {
-      clearRelease(params.targetSessionKey);
+      clearRelease(params.targetSessionKey, releasedAt);
       return { status: "error", error: "The release was journaled but the queue dropped the wake: try again." };
     }
   } catch (error) {
-    clearRelease(params.targetSessionKey);
+    clearRelease(params.targetSessionKey, releasedAt);
     log.warn(`restart release of ${params.targetSessionKey} was journaled but not delivered`, {
       error: error instanceof Error ? error.message : String(error),
     });

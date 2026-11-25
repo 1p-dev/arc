@@ -147,6 +147,14 @@ describe("a pause that ended, and a release that did not land", () => {
     expect(readPause(SESSION)).toBeUndefined();
   });
 
+  it("puts an earlier release time back when a retry of it fails", () => {
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "run-1", now: T0 });
+    markReleased({ sessionKey: SESSION, releasedBy: "agent:main:lead", now: T0 + HOUR_MS });
+    markReleased({ sessionKey: SESSION, releasedBy: "agent:main:lead", now: T0 + 2 * HOUR_MS });
+    clearRelease(SESSION, T0 + HOUR_MS);
+    expect(readPause(SESSION)?.releasedAt).toBe(T0 + HOUR_MS);
+  });
+
   it("takes a release back, so the pause is the lead's to release again", () => {
     notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "run-1", now: T0 });
     markReleased({ sessionKey: SESSION, releasedBy: "agent:main:lead", now: T0 + HOUR_MS });

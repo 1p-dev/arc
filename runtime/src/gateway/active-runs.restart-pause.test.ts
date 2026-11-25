@@ -131,7 +131,7 @@ describe("the third restart's notice says who can release the session", () => {
   });
 });
 
-describe("a pause ends when the session runs again, but not with its own recovery turn", () => {
+describe("a pause ends when the operator writes in the chat, and for nothing else", () => {
   const registerRecovery = (runId: string) =>
     registerGatewayRestartRecoveryRun({
       deliveryId: "restart-delivery",
@@ -165,11 +165,19 @@ describe("a pause ends when the session runs again, but not with its own recover
     markRunEnded({ runId: "recovery-run" });
   });
 
-  it("counts an ordinary run, the operator typing in the chat, as the session moving on", () => {
+  it("counts the operator typing in the chat as the session moving on", () => {
     notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "interrupted-run", now: NOW });
-    markRunActive({ sessionKey: SESSION, runId: "operator-turn" });
+    prepareGatewayRestartRecoveryForOperatorTurn({ sessionKey: SESSION, chatAbortControllers: new Map() });
     expect(readPause(SESSION)?.resumedAt).toBeDefined();
-    markRunEnded({ runId: "operator-turn" });
+  });
+
+  it("does not count a run a timer, a lock wake or a teammate's ping started: the lead can still release it", () => {
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "interrupted-run", now: NOW });
+    markRunActive({ sessionKey: SESSION, runId: "timer-turn" });
+    markRunEnded({ runId: "timer-turn" });
+    markRunActive({ sessionKey: SESSION, runId: "ping-turn" });
+    markRunEnded({ runId: "ping-turn" });
+    expect(readPause(SESSION)?.resumedAt).toBeUndefined();
   });
 
   it("notes the pause the lazy fallback finds without that run having ended it", () => {
@@ -177,9 +185,6 @@ describe("a pause ends when the session runs again, but not with its own recover
     markRunActive({ sessionKey: SESSION, runId: "next-turn" });
     expect(readPause(SESSION)).toMatchObject({ restartCount: 3, rootRunId: "interrupted-run" });
     expect(readPause(SESSION)?.resumedAt).toBeUndefined();
-    markRunActive({ sessionKey: SESSION, runId: "turn-after" });
-    expect(readPause(SESSION)?.resumedAt).toBeDefined();
     markRunEnded({ runId: "next-turn" });
-    markRunEnded({ runId: "turn-after" });
   });
 });

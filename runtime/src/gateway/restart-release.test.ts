@@ -7,7 +7,7 @@ import { resolveSystemEntryToolDisable } from "../engram/runtime-policy.js";
 import { SYSTEM_ENTRY_TYPE_VALUES } from "../sessions/system-entry.js";
 import { hasControlOrInvisibleCharacter } from "../shared/text/control-characters.js";
 import { markReleased, markResumed, notePause, readPause } from "./restart-pause-store.js";
-import { MAX_RELEASE_REASON_CHARS, type ReleaseDeps, releaseRestartPause } from "./restart-release.js";
+import { MAX_RELEASE_REASON_CHARS, RETRY_AFTER_MS, type ReleaseDeps, releaseRestartPause } from "./restart-release.js";
 
 /**
  * Releasing a session the restart-loop safeguard paused (A-1125-32): the
@@ -308,5 +308,66 @@ describe("the release, the wake and what the model reads", () => {
     const raw = (writeJournal.mock.calls[0] as unknown as [{ raw: { taskId: string } }])[0].raw;
     expect(raw.taskId.length).toBeLessThanOrEqual(128);
     expect(raw.taskId).toMatch(/^restart-release-[0-9a-f]{16}$/);
+  });
+});
+
+describe("two leads, a lost wake, and a retry", () => {
+  it("lets only one of two releases at the same moment through", async () => {
+    notePause({ sessionKey: WORKER, restartCount: 3, rootRunId: "run-1", now: T0 });
+    const { deps, deliver } = fakeDeps({
+      writeJournal: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { ok: true as const };
+      },
+    });
+    const [first, second] = await Promise.all([
+      releaseRestartPause({ controllerSessionKey: LEAD, targetSessionKey: WORKER, reason: "one" }, deps),
+      releaseRestartPause({ controllerSessionKey: "agent:main:main", targetSessionKey: WORKER, reason: "two" }, deps),
+    ]);
+    expect([first.status, second.status].toSorted()).toEqual(["not_paused", "released"]);
+    expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the claim back when the journal refuses, so the next caller can release", async () => {
+    notePause({ sessionKey: WORKER, restartCount: 3, rootRunId: "run-1", now: T0 });
+    const refusing = fakeDeps({ writeJournal: async () => ({ ok: false as const, message: "no" }) });
+    await releaseRestartPause({ controllerSessionKey: LEAD, targetSessionKey: WORKER, reason: "go on" }, refusing.deps);
+    expect(readPause(WORKER)?.releasedAt).toBeUndefined();
+    const working = fakeDeps();
+    const result = await releaseRestartPause(
+      { controllerSessionKey: LEAD, targetSessionKey: WORKER, reason: "go on" },
+      working.deps,
+    );
+    expect(result).toMatchObject({ status: "released" });
+  });
+
+  it("retries a release whose session never ran again once the wake is overdue, as a new delivery", async () => {
+    notePause({ sessionKey: WORKER, restartCount: 3, rootRunId: "run-1", now: T0 });
+    const first = fakeDeps({ now: () => T0 + HOUR_MS });
+    await releaseRestartPause({ controllerSessionKey: LEAD, targetSessionKey: WORKER, reason: "go on" }, first.deps);
+    const tooSoon = fakeDeps({ now: () => T0 + HOUR_MS + 1_000 });
+    expect(
+      await releaseRestartPause({ controllerSessionKey: LEAD, targetSessionKey: WORKER, reason: "again" }, tooSoon.deps),
+    ).toMatchObject({ status: "not_paused" });
+    const retry = fakeDeps({ now: () => T0 + HOUR_MS + RETRY_AFTER_MS });
+    const result = await releaseRestartPause(
+      { controllerSessionKey: LEAD, targetSessionKey: WORKER, reason: "the wake was lost" },
+      retry.deps,
+    );
+    expect(result).toMatchObject({ status: "released" });
+    const firstKey = (first.deliver.mock.calls[0] as unknown as [{ idempotencyKey: string }])[0].idempotencyKey;
+    const retryKey = (retry.deliver.mock.calls[0] as unknown as [{ idempotencyKey: string }])[0].idempotencyKey;
+    expect(retryKey).not.toBe(firstKey);
+  });
+
+  it("does not retry a release once the operator has written in the session's chat", async () => {
+    notePause({ sessionKey: WORKER, restartCount: 3, rootRunId: "run-1", now: T0 });
+    const first = fakeDeps({ now: () => T0 + HOUR_MS });
+    await releaseRestartPause({ controllerSessionKey: LEAD, targetSessionKey: WORKER, reason: "go on" }, first.deps);
+    markResumed(WORKER, T0 + HOUR_MS + 10_000);
+    const later = fakeDeps({ now: () => T0 + 2 * HOUR_MS });
+    expect(
+      await releaseRestartPause({ controllerSessionKey: LEAD, targetSessionKey: WORKER, reason: "again" }, later.deps),
+    ).toMatchObject({ status: "not_paused" });
   });
 });

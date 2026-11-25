@@ -776,6 +776,10 @@ export function prepareGatewayRestartRecoveryForOperatorTurn(params: {
 
   gatewayRestartOperatorTurnSessions.add(sessionKey);
   surfaceInterruptedRun(sessionKey);
+  // The operator is typing in the chat: that ends a restart-loop pause, so nothing is left to release
+  // (`restart-release.ts`). Only an operator turn does: a timer, a lock wake or a teammate's ping starts a run on the
+  // paused session too, and must not lock its lead out of releasing it.
+  markResumed(sessionKey);
   const sessionHasActiveRun = [...params.chatAbortControllers.values()].some(
     (active) => active.sessionKey === sessionKey,
   );
@@ -997,12 +1001,6 @@ export function markRunActive(params: { sessionKey: string; runId: string }): vo
       recovery.started = true;
     }
     const isRecovery = recovery !== undefined;
-    if (!isRecovery) {
-      // A run that is not a pause's own recovery turn means the session moved on (the operator typed in its chat):
-      // nothing is left to release (`restart-release.ts`). Before the interrupted-run check below, which may note a
-      // new pause for this very run.
-      markResumed(params.sessionKey);
-    }
     let runs = readActiveRuns().filter((r) => r.runId !== params.runId);
     runs = isRecovery
       ? runs.filter((run) => run.sessionKey !== params.sessionKey || run.instanceId === currentInstanceId)
