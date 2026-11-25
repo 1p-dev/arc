@@ -500,6 +500,8 @@ export function buildGatewayInterruptionInput(facts: GatewayInterruptionFacts): 
         rootRunId: facts.rootRunId,
         ...(facts.interruptedBy ? { interruptedBy: facts.interruptedBy } : {}),
         ...(facts.recoveryStopped ? { recoveryStopped: true } : {}),
+        // The card says whether a lead can still release the session: not after a second loop.
+        ...(facts.loopedAfterRelease ? { loopedAfterRelease: true } : {}),
         ...(facts.resumeExpired ? { resumeExpired: true } : {}),
         ...(facts.deliveredChars !== undefined ? { deliveredChars: facts.deliveredChars } : {}),
       },

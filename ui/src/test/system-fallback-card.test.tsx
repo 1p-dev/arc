@@ -419,6 +419,16 @@ describe("a turn the installation took away", () => {
     expect(screen.queryByText(/the agent is aware/)).not.toBeInTheDocument();
   });
 
+  // A-1125-32: a session that looped again after a release is the operator's alone to release, so the card must not
+  // offer a lead's release that the runtime would refuse.
+  it("does not offer a lead's release when the session looped again after one", () => {
+    interruption({ restartCount: 4, recoveryStopped: true, loopedAfterRelease: true });
+
+    expect(screen.getByText(/stopped resuming it automatically/)).toBeInTheDocument();
+    expect(screen.getByText(/Send a message to continue\./)).toBeInTheDocument();
+    expect(screen.queryByText(/lead can release it/)).not.toBeInTheDocument();
+  });
+
   // A-1125-32: a session above it lifted the pause, so the person sees why the session carries on.
   it("says a session above released it from the restart-loop pause", () => {
     render(

@@ -1336,6 +1336,9 @@ const GATEWAY_INTERRUPTION_NOTICE_TEXT = {
   // has not read the notice yet. The conversation is intact.
   recoveryStopped:
     "The runtime kept restarting while it resumed this response, so it stopped resuming it automatically. The conversation is kept. Send a message to continue, or its lead can release it.",
+  // The same session looping again after a release (A-1125-32): only the operator can release it now.
+  recoveryStoppedAgain:
+    "The runtime kept restarting while it resumed this response, so it stopped resuming it automatically. The conversation is kept. Send a message to continue.",
   // #813: the installation came back more than a day after the turn was cut
   // short, so boot recovery started no turn.
   resumeExpired:
@@ -1366,7 +1369,11 @@ const GATEWAY_RESTART_NOTICE_TEXT =
   "The runtime restarted mid-response, the agent is aware of the situation";
 
 function gatewayInterruptionText(data: Record<string, unknown> | undefined): string {
-  if (data?.recoveryStopped === true) return GATEWAY_INTERRUPTION_NOTICE_TEXT.recoveryStopped;
+  if (data?.recoveryStopped === true) {
+    return data.loopedAfterRelease === true
+      ? GATEWAY_INTERRUPTION_NOTICE_TEXT.recoveryStoppedAgain
+      : GATEWAY_INTERRUPTION_NOTICE_TEXT.recoveryStopped;
+  }
   if (data?.resumeExpired === true) return GATEWAY_INTERRUPTION_NOTICE_TEXT.resumeExpired;
   if (data?.resumedBy === "orphan") return GATEWAY_INTERRUPTION_NOTICE_TEXT.resumedOrphan;
   if (data?.resumedBy === "reset") return GATEWAY_INTERRUPTION_NOTICE_TEXT.resumedReset;

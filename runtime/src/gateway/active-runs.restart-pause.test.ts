@@ -130,6 +130,32 @@ describe("the third restart's notice says who can release the session", () => {
     expect(text).toMatch(/only the operator can release/i);
     expect(readPause(SESSION)).toMatchObject({ operatorOnly: true });
   });
+
+  it("tells the card of an operator-only pause so, at the third restart and at the fourth that starts no turn", async () => {
+    notePause({ sessionKey: SESSION, restartCount: 3, rootRunId: "first-run", now: NOW - 2 * HOUR_MS });
+    markReleased({ sessionKey: SESSION, releasedBy: "agent:main:lead", now: NOW - HOUR_MS });
+    seedMarker(2, "third-gateway", "second-run");
+    const deliver = vi.fn(() => ({ deliveryId: "d", status: "queued" as const }));
+    await recover(deliver);
+    expect((deliver.mock.calls[0] as unknown as [{ input: { data: Record<string, unknown> } }])[0].input.data).toMatchObject({
+      loopedAfterRelease: true,
+    });
+
+    seedMarker(3, "fourth-gateway", "second-run");
+    await recover(deliver);
+    expect(systemEntryMocks.appendSystemEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ recoveryStopped: true, loopedAfterRelease: true }) }),
+    );
+  });
+
+  it("leaves the flag off a first pause", async () => {
+    seedMarker(2, "third-gateway");
+    const deliver = vi.fn(() => ({ deliveryId: "d", status: "queued" as const }));
+    await recover(deliver);
+    expect(
+      (deliver.mock.calls[0] as unknown as [{ input: { data: Record<string, unknown> } }])[0].input.data,
+    ).not.toHaveProperty("loopedAfterRelease");
+  });
 });
 
 describe("a pause ends when the operator writes in the chat, and for nothing else", () => {
