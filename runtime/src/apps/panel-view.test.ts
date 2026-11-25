@@ -6,7 +6,17 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { updateUiPref } from "../ui-prefs/store.js";
-import { APP_PANEL_VIEW_PREFS_KEY, parseAppPanelViews, readAppPanelView, setAppPanelView } from "./panel-view.js";
+import {
+  APP_PANEL_VIEW_PREFS_KEY,
+  FULL_MAP_CHATS_MAX,
+  fullMapTargetFor,
+  parseAppPanelViews,
+  parseFullMapOpens,
+  readAppPanelView,
+  readFullMapOpens,
+  setAppPanelView,
+  setFullMapOpens,
+} from "./panel-view.js";
 
 let db: DatabaseSync;
 let directory = "";
@@ -41,5 +51,36 @@ describe("an app's side panel choice", () => {
       a: { panel: "tab", tab: "now" },
     });
     expect(parseAppPanelViews([{ panel: "whole" }])).toEqual({});
+  });
+});
+
+/** Where Full map opens (Frank, 25 Nov 2026, 14:48): the preview pane by default, every chat's choice, a chat's own over it. */
+describe("where Full map opens", () => {
+  const CHAT = "agent:main:main";
+
+  it("is the preview pane until chosen, then every chat's choice, then a chat's own over it", () => {
+    expect(fullMapTargetFor(readFullMapOpens(db), CHAT)).toBe("panel");
+    setFullMapOpens({ target: "window" }, db);
+    expect(fullMapTargetFor(readFullMapOpens(db), CHAT)).toBe("window");
+    setFullMapOpens({ target: "browser", chat: CHAT }, db);
+    expect(fullMapTargetFor(readFullMapOpens(db), CHAT)).toBe("browser");
+    expect(fullMapTargetFor(readFullMapOpens(db), "agent:main:other")).toBe("window");
+    // A chat set back to null follows every chat's choice again.
+    setFullMapOpens({ target: null, chat: CHAT }, db);
+    expect(fullMapTargetFor(readFullMapOpens(db), CHAT)).toBe("window");
+    setFullMapOpens({ target: null }, db);
+    expect(fullMapTargetFor(readFullMapOpens(db), CHAT)).toBe("panel");
+  });
+
+  it("reads anything else as the preview pane, and keeps at most the last chats written", () => {
+    expect(parseFullMapOpens({ all: "tab", chats: { a: "sideways", b: "window" } })).toEqual({ chats: { b: "window" } });
+    expect(parseFullMapOpens("panel")).toEqual({ chats: {} });
+    for (let n = 0; n < FULL_MAP_CHATS_MAX + 5; n += 1) {
+      setFullMapOpens({ target: "window", chat: `agent:main:c${n}` }, db);
+    }
+    const kept = Object.keys(readFullMapOpens(db).chats);
+    expect(kept).toHaveLength(FULL_MAP_CHATS_MAX);
+    expect(kept).not.toContain("agent:main:c0");
+    expect(kept).toContain(`agent:main:c${FULL_MAP_CHATS_MAX + 4}`);
   });
 });

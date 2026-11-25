@@ -72,3 +72,71 @@ export async function saveArcAppPanelView(gateway: GatewayClient, appName: strin
     return false;
   }
 }
+
+/**
+ * Where the Organisation pop-up's "Open full map" opens Live arc (Frank, 25 Nov 2026, 14:48): the preview pane beside
+ * the chat (the default), a pop-out window, or a browser tab; every chat's choice, and a chat's own over it. The
+ * runtime's `apps/panel-view.ts` owns the shape; the agent sets it with the `apps` tool's `prefer` (`fullMap`).
+ */
+export const FULL_MAP_OPENS_PREFS_KEY = "apps.fullMapOpens";
+export const FULL_MAP_TARGETS = ["panel", "window", "browser"] as const;
+export type FullMapTarget = (typeof FULL_MAP_TARGETS)[number];
+export const FULL_MAP_TARGET_LABEL: Record<FullMapTarget, string> = {
+  panel: "Preview pane",
+  window: "Pop-out window",
+  browser: "Browser tab",
+};
+const FULL_MAP_CHATS_MAX = 200;
+
+export type FullMapOpens = { all?: FullMapTarget; chats: Record<string, FullMapTarget> };
+
+export function isFullMapTarget(value: unknown): value is FullMapTarget {
+  return typeof value === "string" && (FULL_MAP_TARGETS as readonly string[]).includes(value);
+}
+
+export function readFullMapOpens(prefs: Record<string, unknown>): FullMapOpens {
+  const raw = prefs[FULL_MAP_OPENS_PREFS_KEY];
+  const value = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const stored = value.chats && typeof value.chats === "object" && !Array.isArray(value.chats) ? (value.chats as Record<string, unknown>) : {};
+  const chats: Record<string, FullMapTarget> = {};
+  for (const [key, target] of Object.entries(stored)) if (isFullMapTarget(target)) chats[key] = target;
+  return { ...(isFullMapTarget(value.all) ? { all: value.all } : {}), chats };
+}
+
+/** Where Full map opens from this chat: its own choice, else every chat's, else the preview pane. */
+export function fullMapTargetFor(opens: FullMapOpens, sessionKey: string | null | undefined): FullMapTarget {
+  return (sessionKey ? opens.chats[sessionKey] : undefined) ?? opens.all ?? "panel";
+}
+
+export async function loadFullMapOpens(gateway: GatewayClient | null): Promise<FullMapOpens> {
+  if (!gateway) return { chats: {} };
+  try {
+    return readFullMapOpens(await loadUiPrefs(gateway));
+  } catch {
+    return readFullMapOpens(getCachedUiPrefs(gateway));
+  }
+}
+
+/** Writes every chat's choice (`chat` absent), or one chat's (null follows every chat's again). */
+export async function saveFullMapOpens(
+  gateway: GatewayClient,
+  change: { target: FullMapTarget | null; chat?: string },
+): Promise<FullMapOpens> {
+  const current = readFullMapOpens(await loadUiPrefs(gateway));
+  let next: FullMapOpens;
+  if (change.chat === undefined) {
+    const { all: _old, ...rest } = current;
+    next = change.target ? { ...rest, all: change.target } : rest;
+  } else {
+    const { [change.chat]: _gone, ...others } = current.chats;
+    const chats = change.target ? { ...others, [change.chat]: change.target } : others;
+    next = { ...(current.all ? { all: current.all } : {}), chats: Object.fromEntries(Object.entries(chats).slice(-FULL_MAP_CHATS_MAX)) };
+  }
+  patchCachedUiPrefs(gateway, { [FULL_MAP_OPENS_PREFS_KEY]: next });
+  try {
+    await gateway.request("ui.prefs.set", { prefs: { [FULL_MAP_OPENS_PREFS_KEY]: next } });
+  } catch {
+    /* kept in this page's cache; written again on the next change */
+  }
+  return next;
+}

@@ -23,7 +23,16 @@
  */
 
 import { APPS_TOOL_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "../../apps/apps-log.js";
-import { APP_TAB_PATTERN, setAppPanelView, type AppPanelView } from "../../apps/panel-view.js";
+import {
+  APP_TAB_PATTERN,
+  FULL_MAP_TARGETS,
+  isFullMapTarget,
+  setAppPanelView,
+  setFullMapOpens,
+  type AppPanelView,
+  type FullMapOpens,
+  type FullMapTarget,
+} from "../../apps/panel-view.js";
 import { getAppsService, type AppsService } from "../../apps/service.js";
 import { APP_PLACES, type AppRef } from "../../apps/types.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
@@ -56,7 +65,7 @@ export const CODING_APPS_ACTIONS: readonly string[] = ["list", "get", "add", "co
 export const APPS_TOOL_DESCRIPTION =
   "Arc apps: small web apps (a folder with index.html and app.json) the operator can place as a Page on the menu, a Side panel beside a chat, a Dashboard tile, or a Window on its own URL. " +
   "list and get show Arc's own apps and this project's, with why one does not read; add writes a new app into the project, copy copies one under a new name, remove deletes one (confirm: true; without it you see what would go). " +
-  "place and unplace put an app where the operator asked (page, panel, tile or window), on their own turns only; placements shows where apps are. prefer sets how an app opens in the side panel, the whole app or one of its tabs, on the operator's word and turn only. A coding agent may only list, get, add and copy. " +
+  "place and unplace put an app where the operator asked (page, panel, tile or window), on their own turns only; placements shows where apps are. prefer sets how an app opens in the side panel, the whole app or one of its tabs, and where the Organisation pop-up's Full map opens (fullMap: panel, window or browser; for this chat with scope chat), on the operator's word and turn only. A coding agent may only list, get, add and copy. " +
   "Not hosting's managed apps (host_site). Load the ui-apps skill before writing an app.";
 
 export type AppsToolContext = WorkspaceCallerContext & {
@@ -77,6 +86,8 @@ function preferredView(params: Record<string, unknown>): AppPanelView | null {
 }
 
 export type AppsToolDeps = {
+  /** Writes where Full map opens (`apps/panel-view.ts`); a test hands in its own. */
+  setFullMapOpens?: (change: { target: FullMapTarget | null; chat?: string }) => FullMapOpens;
   /** Writes the side panel choice (`apps/panel-view.ts`); a test hands in its own. */
   setPanelView?: (ref: AppRef, view: AppPanelView) => AppPanelView;
   service?: () => AppsService;
@@ -143,6 +154,32 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
     return refusal ? err("owner_only", refusal === "reach" ? PLACE_NOT_AVAILABLE : PLACE_FROM_OUTSIDE) : null;
   };
 
+  /**
+   * Where the Organisation pop-up's Full map opens Live arc: for every chat (`scope: "all"`, the default) or for this
+   * chat alone (`scope: "chat"`, where `fullMap: "default"` follows every chat's again). The operator's word and turn
+   * only, as every layout choice here.
+   */
+  function preferFullMap(params: Record<string, unknown>) {
+    const chat = params.scope === "chat";
+    const choice = params.fullMap;
+    if (!(isFullMapTarget(choice) || (chat && choice === "default"))) {
+      return err(
+        "invalid_view",
+        `fullMap must be one of ${FULL_MAP_TARGETS.join(", ")}${chat ? ", or default to follow every chat" : ""}.`,
+      );
+    }
+    if (chat && !ctx.sessionKey) {
+      return err("no_chat", "This run has no chat to set Full map for; leave scope out to set it for every chat.");
+    }
+    const refused = placeRefusal();
+    if (refused) {
+      return refused;
+    }
+    const write = deps.setFullMapOpens ?? setFullMapOpens;
+    const target = isFullMapTarget(choice) ? choice : null;
+    return ok({ fullMapOpens: write(chat ? { target, chat: ctx.sessionKey } : { target }) });
+  }
+
   async function run(params: Record<string, unknown>) {
     if (
       typeof params.action === "string" &&
@@ -204,6 +241,9 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
         return result.ok ? ok(result) : err(result.code, result.message);
       }
       case "prefer": {
+        if (params.fullMap !== undefined) {
+          return preferFullMap(params);
+        }
         if (!target) {
           return err("invalid_app", NO_REF);
         }

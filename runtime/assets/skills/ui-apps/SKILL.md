@@ -117,7 +117,7 @@ The tool always works on the chat's own project; it takes no project argument.
 - `copy`: `source` and `name` of the app to copy, optional `newName` (default `<name>-copy`). An app holding a link or a hard-linked file is not copied.
 - `remove`: without `confirm: true` it answers the files, bytes and places it would leave; with it the folder is deleted (there is no trash) and the app leaves every place.
 - `place`: `place` (`page`, `panel`, `tile` or `window`), optional `position` (0 first) and `replaces` (an app to swap out in the same spot, such as an older version). Only on the operator's own turns, when they asked.
-- `prefer`: how an app opens in the side panel, `panel: "whole"` or `panel: "tab"` with `tab` (the app's own name for it: `now`, `organization`, `activity`, `tasks`, `decisions` or `chats` for Live arc). Only on the operator's own turns, when they asked: it is their choice.
+- `prefer`: how an app opens in the side panel, `panel: "whole"` or `panel: "tab"` with `tab` (the app's own name for it: `now`, `organization`, `activity`, `tasks`, `decisions` or `chats` for Live arc). Only on the operator's own turns, when they asked: it is their choice. With `fullMap` (`panel`, `window` or `browser`; `scope: "chat"` for this chat alone, where `default` follows every chat again) it sets where the Organisation pop-up's Open full map shows Live arc, the same choice as Chat settings › Organisation.
 - `unplace`: from one `place`, or every place when none is given.
 - `placements`: where apps are placed now, each with its title and `missing` when the app has gone.
 

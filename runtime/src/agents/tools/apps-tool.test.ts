@@ -256,4 +256,25 @@ describe("the apps tool", () => {
     expect(refused).toMatchObject({ error: "owner_only" });
     expect(setPanelView).not.toHaveBeenCalled();
   });
+
+  // Frank, 25 Nov 2026, 14:48: where Open full map opens is a setting, for every chat or one chat.
+  it("sets where Full map opens, for every chat or this chat, on the operator's own turn", async () => {
+    const setFullMapOpens = vi.fn((change: unknown) => ({ chats: {}, change }));
+    const prefer = (params: Record<string, unknown>) =>
+      tool(undefined, { setFullMapOpens: setFullMapOpens as never }).execute("c", { action: "prefer", ...params });
+    await prefer({ fullMap: "window" });
+    expect(setFullMapOpens).toHaveBeenLastCalledWith({ target: "window" });
+    await prefer({ fullMap: "browser", scope: "chat" });
+    expect(setFullMapOpens).toHaveBeenLastCalledWith({ target: "browser", chat: SESSION });
+    await prefer({ fullMap: "default", scope: "chat" });
+    expect(setFullMapOpens).toHaveBeenLastCalledWith({ target: null, chat: SESSION });
+    for (const bad of [{ fullMap: "default" }, { fullMap: "tab" }, { fullMap: "" }]) {
+      expect(payload(await prefer(bad)), JSON.stringify(bad)).toMatchObject({ error: "invalid_view" });
+    }
+    expect(setFullMapOpens).toHaveBeenCalledTimes(3);
+    turn.refusal = "outside";
+    expect(payload(await prefer({ fullMap: "panel" }))).toMatchObject({ error: "owner_only" });
+    expect(setFullMapOpens).toHaveBeenCalledTimes(3);
+  });
 });
+
