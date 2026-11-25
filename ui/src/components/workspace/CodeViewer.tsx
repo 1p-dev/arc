@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { cn } from "@/lib/utils";
 import { anchorScroller, sourceRange } from "@/lib/reading-anchor/dom";
 import { lineRanges } from "@/lib/reading-anchor/source-text";
@@ -172,7 +173,7 @@ export default function CodeViewer({ content, mimeType, fileName, className }: C
           {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
         </button>
       </div>
-      <div className="flex-1 min-h-0 overflow-auto" {...anchorScroller}>
+      <QuietScroller axis="both" frameClassName="flex-1" className="overflow-auto" {...anchorScroller}>
         <div className={`hljs language-${language} font-mono text-[13px] leading-[1.6] !bg-transparent !p-0`}>
           {lines.map((line, i) => (
             <div key={i} className="flex items-start" {...(rows?.[i] ? sourceRange(rows[i].start, rows[i].end) : {})}>
@@ -192,7 +193,7 @@ export default function CodeViewer({ content, mimeType, fileName, className }: C
             </div>
           ))}
         </div>
-      </div>
+      </QuietScroller>
     </div>
   );
 }

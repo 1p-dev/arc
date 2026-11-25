@@ -3,6 +3,7 @@ import { MarkdownPlugin } from "@platejs/markdown";
 import { useEditorRef } from "platejs/react";
 import { EditorToolbar, MarkdownEditorContent, MarkdownEditorRoot } from "@/components/MarkdownEditor";
 import { MarkdownAssetsContext, type MarkdownAssets } from "@/components/markdown/plugins";
+import { QuietScroller } from "@/components/QuietScroller";
 import { anchorScroller } from "@/lib/reading-anchor/dom";
 import { anchorAtTop, offsetAtY, scrollTopFor } from "@/lib/reading-anchor/geometry";
 import { lfText } from "@/lib/reading-anchor/source-text";
@@ -38,14 +39,14 @@ export function FileTabRichEditor({
           <div className="flex-1" />
           {toolbarEnd}
         </div>
-        <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto" {...anchorScroller}>
+        <QuietScroller ref={scrollerRef} frameClassName="flex-1" className="overflow-y-auto" {...anchorScroller}>
           <div className="mx-auto max-w-3xl px-6 py-6">
             <MarkdownEditorContent
               className="prose prose-base dark:prose-invert min-h-[50vh] max-w-none focus:outline-none"
               placeholder="Start writing..."
             />
           </div>
-        </div>
+        </QuietScroller>
       </div>
       {/* Last, so the editor's blocks are drawn and mapped to the page before it measures them. */}
       <RichEditorAnchor scrollerRef={scrollerRef} opening={value} />
