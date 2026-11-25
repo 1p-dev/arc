@@ -572,8 +572,8 @@ describe("abort detection", () => {
         targetSessionKey: harnessKey,
         channel: "telegram",
       });
-      expect(result).toMatchObject({ handled: true, aborted: true });
       expect(result.refusal).toBeUndefined();
+      expect(result).toMatchObject({ handled: true, aborted: true });
       expect(acpManagerMocks.cancelSession).toHaveBeenCalledWith({ cfg, sessionKey: harnessKey, reason: "fast-abort" });
     });
 
