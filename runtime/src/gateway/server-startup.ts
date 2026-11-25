@@ -32,6 +32,7 @@ import { type PluginServicesHandle, startPluginServices } from "../plugins/servi
 import { repairCatalogueLineage } from "../sessions/catalogue-lineage-repair.js";
 import { repairHarnessSubagentRoots } from "../sessions/harness-subagent-root-repair.js";
 import { resolveLineageBackfillStorePaths, runLineageBackfill } from "../sessions/session-lineage-backfill.js";
+import { endHarnessSubagentsLeftRunning } from "./harness-subagent-boot-sweep.js";
 import { installGatewayVoiceRuntime } from "../voice/gateway-install.js";
 import type { BootJobs } from "./boot-jobs.js";
 import { startBrowserControlServerIfEnabled } from "./server-browser.js";
@@ -279,6 +280,25 @@ export async function startGatewaySidecars(params: {
   // Harness gateways opt out with the channels switch: the sweep is a
   // production refill, and a turn measured against a quiet loop must not meet
   // it.
+  // A harness's own subagents a stopped gateway left "running": no run of one can go on in a new process, so each is
+  // ended, as finished (`harness-subagent-boot-sweep.ts`, A-1125-65). One line says how many.
+  params.bootJobs.start("harness-subagent-sweep", async (signal) => {
+    try {
+      const { ended, live } = await endHarnessSubagentsLeftRunning({
+        storePaths: resolveLineageBackfillStorePaths(params.cfg),
+        signal,
+      });
+      (params.log.info ?? params.log.warn)(
+        `evt=harness-subagents-ended-at-boot ended=${ended} left-live=${live}`,
+      );
+    } catch (err) {
+      if (signal.aborted) {
+        throw err;
+      }
+      params.log.warn(`harness subagent sweep failed: ${String(err)}`);
+    }
+  });
+
   if (!skipChannels) {
     params.bootJobs.start("lineage-backfill", async (signal) => {
       await sleepWithAbort(LINEAGE_BACKFILL_BOOT_DELAY_MS, signal);

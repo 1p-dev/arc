@@ -96,6 +96,18 @@ const DEFAULT_DEPS: HarnessSubagentSessionDeps = {
   now: () => Date.now(),
 };
 
+/**
+ * The subagent sessions this process is recording a run of now: a row is added when its session is made or set
+ * running, and taken off when it ends. The boot sweep (`harness-subagent-boot-sweep.ts`) leaves these alone: every
+ * other row still marked running was running when an earlier process ended, and nothing will end it.
+ */
+const liveSubagentSessions = new Set<string>();
+
+/** Whether this process is recording a run of this subagent session now. */
+export function isHarnessSubagentLive(sessionKey: string): boolean {
+  return liveSubagentSessions.has(sessionKey);
+}
+
 /** The record of one subagent: its session made, then its rows and status written in order. */
 export function recordHarnessSubagentSession(
   params: Parameters<HarnessSubagentRecorder>[0],
@@ -109,6 +121,7 @@ export function recordHarnessSubagentSession(
     return undefined;
   }
   const storePath = parent.storePath;
+  liveSubagentSessions.add(sessionKey);
   // Every write in order, each after the session exists: what the adapter sends comes faster than a store write.
   let chain: Promise<unknown> = Promise.resolve();
   const then = (step: () => Promise<unknown>) => {
@@ -253,6 +266,11 @@ export function recordHarnessSubagentSession(
       });
     },
     status(status, error) {
+      if (status === "running") {
+        liveSubagentSessions.add(sessionKey);
+      } else {
+        liveSubagentSessions.delete(sessionKey);
+      }
       take(() => {
         if (status === "running") {
           if (idle) {
