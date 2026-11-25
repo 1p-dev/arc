@@ -36,7 +36,17 @@ export function arcAppWindowHref(name: string, query = "", hostChat?: string | n
   params.delete(APP_WINDOW_HOST_CHAT);
   if (hostChat) params.set(APP_WINDOW_HOST_CHAT, hostChat);
   const search = params.toString();
-  return `${APP_PAGE_PREFIX}/window/arc/${name}${search ? `?${search}` : ""}`;
+  // The trailing slash puts the window inside its app's install scope (`/apps/window/arc/<name>/`, runtime
+  // apps/app-install.ts), and keeps `arc-live`'s scope off `arc-live-two`'s window.
+  return `${APP_PAGE_PREFIX}/window/arc/${name}/${search ? `?${search}` : ""}`;
+}
+
+/**
+ * Where the runtime serves an Arc app's own web manifest (runtime apps/app-install.ts), which the app's window names so
+ * that the browser installs that app, scoped to its window, and not the whole of Arc. Null when the name is not an app's.
+ */
+export function arcAppManifestHref(name: string): string | null {
+  return isAppName(name) ? `/__apps__/arc/${name}/manifest.webmanifest` : null;
 }
 
 /** A window's address as the window reads it: the host's chat, and the view alone, which is all the app is given. */

@@ -28,6 +28,7 @@ import { initHostSite, reconcileHostApps } from "../../agents/tools/host-site.js
 import { serveFileHttpHandler } from "../../agents/tools/serve-file.js";
 import { installBackupMove } from "../../backup/move/consumer.js";
 import { BACKUP_MOVE_LISTING_ROUTE_PATH, backupMoveListingHttpHandler } from "../../backup/move/listing-route.js";
+import { APP_INSTALL_ROUTE, createAppInstallHttpHandler } from "../../apps/app-install.js";
 import { createBrandingHttpHandler } from "../../branding/http-handler.js";
 import { readBrandingIndex } from "../../branding/materialise.js";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
@@ -150,6 +151,15 @@ export function installPlayerOneHttpRoutes(): void {
         settingsJson: client,
       };
     }),
+    auth: "plugin",
+    match: "prefix",
+  });
+
+  // One of Arc's own apps installed as an app of its own (A-1124-17): its web manifest and icon, which a browser loads
+  // without the bearer token, as it does Arc's own under `/__branding__` (`apps/app-install.ts`).
+  api.registerHttpRoute({
+    path: APP_INSTALL_ROUTE,
+    handler: createAppInstallHttpHandler(),
     auth: "plugin",
     match: "prefix",
   });

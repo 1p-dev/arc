@@ -144,6 +144,12 @@ export default defineConfig(({ mode }) => ({
         changeOrigin: true,
         secure: true,
       },
+      // An Arc app's own web manifest and icon, for installing it (runtime/src/apps/app-install.ts).
+      "/__apps__": {
+        target: gatewayHttpTarget,
+        changeOrigin: true,
+        secure: true,
+      },
       "/__avatars__": {
         target: gatewayHttpTarget,
         changeOrigin: true,

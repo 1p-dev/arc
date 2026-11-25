@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Maximize2, Minimize2, MoreHorizontal } from "lucide-react";
+import { Download, Maximize2, Minimize2, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -24,6 +24,7 @@ import {
   type AppPanelView,
 } from "@/lib/app-panel-view";
 import { requestPanelsReveal } from "@/lib/panels-reveal";
+import { promptInstall, useInstallOffer } from "@/lib/install-prompt";
 import { CORNER_POPUP_PLACEMENT } from "@/components/shell/corner-segments";
 import {
   APP_PLACE_LABEL,
@@ -71,6 +72,10 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
   const navigate = useNavigate();
   const gateway = useGateway();
   const here = currentPlace(place);
+  // Install (A-1124-17): in the app's own window, which names the app's manifest, and only while the browser offers it
+  // (Chrome, Edge, Brave; never once installed). Anywhere else, nothing: no item, no hint.
+  const installOffered = useInstallOffer();
+  const canInstall = place === "window" && installOffered;
   const [paneView, setPaneView] = useState<AppPanelView | null>(null);
   const hasTabs = name === "arc-live";
   // Full screen hides the bar: the menu must not hand focus back to its button there, or the bar shows a ring.
@@ -169,6 +174,12 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
           {fullScreen.on ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
           {fullScreen.on ? "Leave full screen" : "Full screen"}
         </DropdownMenuItem>
+        {canInstall ? (
+          <DropdownMenuItem onSelect={() => void promptInstall()} className="gap-2" data-app-install>
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Install as an app
+          </DropdownMenuItem>
+        ) : null}
         {hasTabs ? (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger data-app-pane-view>In the preview pane</DropdownMenuSubTrigger>

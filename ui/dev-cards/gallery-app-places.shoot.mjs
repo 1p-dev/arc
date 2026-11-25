@@ -57,7 +57,7 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
 const SOCKET_URL = "ws://gateway.app-places.test/ws";
 const ROOT = "agent:main:main";
 const PANEL_URL = (theme) => `${base}/dev-cards/gallery-app-places.html?place=panel&theme=${theme}`;
-const WINDOW_URL = `${base}/apps/window/arc/arc-live?chat=${encodeURIComponent(ROOT)}`;
+const WINDOW_URL = `${base}/apps/window/arc/arc-live/?chat=${encodeURIComponent(ROOT)}`;
 const PAGE_URL = `${base}/dev-cards/gallery-app-places.html?place=page&theme=light`;
 // The app menu in the app's bar (`AppPlaceMenu`), and its "In its own window".
 const APP_MENU = '[data-app-menu]';
@@ -184,6 +184,26 @@ async function openContext(label, { viewport = { width: 1440, height: 900 }, col
     }
     if (body === null) return route.fulfill({ status: 404, body: "", headers: APP_HEADERS });
     return route.fulfill({ status: 200, body, headers: { ...APP_HEADERS, "Content-Type": type } });
+  });
+
+  // Install (A-1124-17): Arc's own manifest as the page names it, and an app's manifest and icon as the runtime builds
+  // them (`APP_INSTALL_DIR`, written by `runtime/src/apps/app-install.ts`'s builder before the gallery runs).
+  await context.route(/\/__branding__\/manifest\.webmanifest$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/manifest+json",
+      body: JSON.stringify({ name: "Player One", short_name: "Player One", start_url: "/", display: "standalone", icons: [] }),
+    }),
+  );
+  await context.route(/\/__apps__\/arc\/arc-live\/(manifest\.webmanifest|icon\.svg)$/, (route) => {
+    const dir = process.env.APP_INSTALL_DIR;
+    const file = new URL(route.request().url()).pathname.endsWith(".svg") ? "icon.svg" : "manifest.webmanifest";
+    if (!dir || !existsSync(path.join(dir, file))) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({
+      status: 200,
+      contentType: file === "icon.svg" ? "image/svg+xml" : "application/manifest+json",
+      body: readFileSync(path.join(dir, file)),
+    });
   });
 
   // The app's own window: the gallery, at the window's real address, so the pop-out opens a real window at its route.
@@ -413,7 +433,7 @@ for (const theme of ["light", "dark"]) {
     [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(APP_MENU).then(() => page.click(POP_OUT))]);
     await popup.waitForLoadState("load");
     const at = new URL(popup.url());
-    check(at.pathname === "/apps/window/arc/arc-live", `the window opened at ${at.pathname}`);
+    check(at.pathname === "/apps/window/arc/arc-live/", `the window opened at ${at.pathname}`);
     check(at.searchParams.get("chat") === ROOT && (!tabbed || at.searchParams.get("tab") === "organization"), `the window's view is ${at.search}`);
     await page.waitForSelector("[data-gallery-no-tabs]", { timeout: 5000 });
     check((await page.locator("[data-app-view]").count()) === 0, "the tab's app is still there: it was copied, not moved");
@@ -623,6 +643,52 @@ for (const theme of ["light", "dark"]) {
     const focused = await page.evaluate(() => document.activeElement?.hasAttribute("data-app-menu") ?? false);
     check(!focused, "the menu's button holds focus in full screen, so the bar shows a ring");
     await shot(page, "full-screen-bar-shown");
+  });
+  await context.close();
+}
+
+// (g) Install one of Arc's apps as an app of its own (A-1124-17): the window names the app's manifest, which Chromium
+// reads as installable as "Live arc", scoped to the window; and while the browser offers it, the app menu has
+// "Install as an app". Chromium's own install dialog cannot be driven here: Frank's Brave is the last check.
+if (process.env.APP_INSTALL_DIR) {
+  const { context } = await openContext("install");
+  const page = await context.newPage();
+  await kase("install: the app's window names its own manifest, which Chromium reads as installable", async () => {
+    await goto(page, WINDOW_URL);
+    await appFrame(page, "window");
+    const cdp = await context.newCDPSession(page);
+    let manifest = null;
+    for (let i = 0; i < 20; i += 1) {
+      manifest = await cdp.send("Page.getAppManifest");
+      if (manifest.url && manifest.url.includes("/__apps__/")) break;
+      await sleep(250);
+    }
+    check(manifest.url.endsWith("/__apps__/arc/arc-live/manifest.webmanifest"), `the page names ${manifest.url}`);
+    check(manifest.errors.length === 0, `Chromium finds the manifest wrong: ${JSON.stringify(manifest.errors)}`);
+    const parsed = manifest.parsed ?? {};
+    const data = JSON.parse(manifest.data);
+    check(data.name === "Live arc" && data.scope === "/apps/window/arc/arc-live/", `the manifest is ${manifest.data.slice(0, 200)}`);
+    const { installabilityErrors } = await cdp.send("Page.getInstallabilityErrors");
+    const ids = installabilityErrors.map((error) => error.errorId);
+    check(ids.length === 0, `Chromium would not install it: ${JSON.stringify(installabilityErrors)}`);
+    return `scope ${data.scope}, id ${data.id}, installable${parsed.scope ? `, parsed scope ${parsed.scope}` : ""}`;
+  });
+  await kase("install: the window's app menu offers Install as an app while the browser does, and asks the browser", async () => {
+    await page.evaluate(() => {
+      const event = new Event("beforeinstallprompt");
+      window.__installPrompted = 0;
+      event.prompt = async () => {
+        window.__installPrompted += 1;
+      };
+      event.userChoice = Promise.resolve({ outcome: "dismissed" });
+      window.dispatchEvent(event);
+    });
+    await page.click(APP_MENU);
+    await page.waitForSelector("[data-app-install]", { timeout: 5000 });
+    await shot(page, "install-menu-window");
+    await page.click("[data-app-install]");
+    await page.waitForFunction(() => window.__installPrompted === 1, null, { timeout: 5000 });
+    return "the item asks the browser's own install";
   });
   await context.close();
 }
