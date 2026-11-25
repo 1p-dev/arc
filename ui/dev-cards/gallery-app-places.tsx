@@ -269,9 +269,12 @@ function Gallery() {
   ) : isPage ? (
     // The page registers its help with the side chat, which the gallery stands in for.
     <SiteAssistContext.Provider value={{ register: () => () => undefined } as never}>
-      <Routes>
-        <Route path="/apps/arc/:name" element={<AppPage />} />
-      </Routes>
+      {/* As the app's layout gives its pages, the page fills the window's height. */}
+      <div className="h-screen">
+        <Routes>
+          <Route path="/apps/arc/:name" element={<AppPage />} />
+        </Routes>
+      </div>
     </SiteAssistContext.Provider>
   ) : (
     <Routes>

@@ -132,7 +132,7 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={fullScreen.toggle} data-app-full-screen>
+        <DropdownMenuItem onSelect={fullScreen.toggle} className="gap-2" data-app-full-screen>
           {fullScreen.on ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
           {fullScreen.on ? "Leave full screen" : "Full screen"}
         </DropdownMenuItem>

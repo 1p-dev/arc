@@ -102,6 +102,10 @@ async function kase(name, run) {
 }
 async function shot(page, name) {
   await page.evaluate(() => document.fonts.ready);
+  // A menu fades in and the full screen bar slides: shoot once every animation and transition has ended.
+  await page
+    .waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"), null, { timeout: 3000 })
+    .catch(() => undefined);
   await page.screenshot({ path: path.join(out, `${name}.png`) });
   if (process.env.SHOTS_AS_BASE64 === "1") console.log(`SHOT ${name} ${readFileSync(path.join(out, `${name}.png`)).toString("base64")}`);
 }
@@ -592,6 +596,8 @@ for (const theme of ["light", "dark"]) {
     const shown = await page.locator("[data-app-bar]").evaluate((bar) => bar.getBoundingClientRect().top >= 0 && bar.getBoundingClientRect().bottom > 20);
     await page.mouse.move(400, 20);
     check(shown, "the bar did not come back with the pointer near the top");
+    const solid = await page.locator("[data-app-bar]").evaluate((bar) => getComputedStyle(bar).backgroundColor);
+    check(!/(,|\/)\s*0?\.\d+\)$/.test(solid), `the bar lets the app show through: ${solid}`);
     await shot(page, "full-screen-bar-shown");
   });
   await context.close();

@@ -147,7 +147,7 @@ export function AppView({ initialQuery, className, onState, onLeave, ...options 
         data-app-bar-shown={barShown ? "" : undefined}
         className={cn(
           "flex h-9 shrink-0 items-center justify-end gap-1 px-1.5 transition-transform duration-150 ease-out",
-          hidesBar && "absolute inset-x-0 top-0 z-10 bg-background/95 shadow-[var(--shadow-floating)]",
+          hidesBar && "absolute inset-x-0 top-0 z-10 bg-background shadow-[var(--shadow-floating)]",
           hidesBar && !barShown && "-translate-y-full",
         )}
         onPointerLeave={hidesBar ? () => setBarShown(false) : undefined}
