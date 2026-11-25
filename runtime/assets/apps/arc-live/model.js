@@ -219,7 +219,7 @@
     var headlines = new Map();
     (entries || []).forEach(function (e) {
       if (e.runtime && e.status === "active" && !started.has(e.sessionKey)) started.set(e.sessionKey, e.at);
-      var said = !e.runtime && typeof e.headline === "string" ? e.headline.trim() : "";
+      var said = !e.runtime ? plainHeadline(e.headline) : "";
       if (said && !headlines.has(e.sessionKey)) headlines.set(e.sessionKey, said);
     });
     var list = [];
@@ -232,7 +232,7 @@
         role: s.role,
         division: divisionName(index, laneOf(index, s.key), name),
         // With no headline the row says only how the run stands: its title is already the chat's name.
-        line: shownName((s.latestEntry && s.latestEntry.headline) || headlines.get(s.key) || ""),
+        line: plainHeadline(s.latestEntry && s.latestEntry.headline) || headlines.get(s.key) || "",
         status: s.latestEntry ? s.latestEntry.status : "active",
         since: started.has(s.key) ? started.get(s.key) : null,
         active: Date.parse(s.lastActiveAt || "") || 0,
@@ -241,6 +241,15 @@
     return list.sort(function (a, b) {
       return b.active - a.active;
     });
+  }
+
+  /** A word that is a commit or a generated id (seven or more hex digits, letters and digits both), or a PR's address. */
+  var ID_WORD = /(^|[^0-9a-z])(?=[0-9]*[a-f])(?=[a-f]*[0-9])[0-9a-f]{7,}(?![0-9a-z])|[\w.-]+\/[\w.-]+#\d+/i;
+
+  /** A headline as words a person reads, or nothing when it is empty or carries an id (`ID_WORD`, `shownName`). */
+  function plainHeadline(text) {
+    var said = typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
+    return said && !ID_WORD.test(said) && shownName(said) ? said : "";
   }
 
   /** An entry's short title: its `headline`, else the first sentence of its note, cut at 60 characters. */
@@ -349,6 +358,7 @@
   window.ArcLiveModel = Object.freeze({
     divisionName: divisionName,
     TOP: TOP,
+    TOP_NAME: TOP_NAME,
     nameOf: nameOf,
     shownName: shownName,
     divisionNamesOf: divisionNamesOf,

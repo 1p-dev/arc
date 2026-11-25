@@ -309,8 +309,8 @@ describe("Needs you", () => {
     ]);
     expect(cards.map((card) => [card.who, card.division])).toEqual([
       ["Release helper", "Platform"],
-      ["Unnamed chat", "Management chat"],
-      ["Unnamed chat", "Management chat"],
+      ["Unnamed chat", ""],
+      ["Unnamed chat", ""],
     ]);
   });
 

@@ -182,6 +182,16 @@
     return model.divisionName(index, model.laneOf(index, entry.sessionKey, (entry.divisions || [])[0]), name);
   }
 
+  /**
+   * Where a row is filed for the Division filter: its division's name, or the lanes' name for the management chat's
+   * lane, which the filter offers as the other pages' filters do. A row's own line leaves that one out (`laneName`).
+   */
+  function placeOf(index, entry) {
+    var lane = model.laneOf(index, entry.sessionKey, (entry.divisions || [])[0]);
+    var d = index.divisions.get(lane);
+    return d ? d.name : model.TOP_NAME;
+  }
+
   /** Whether a journal task id names this record: the id itself, or the id with a part after it (`T-1a2b3c-review`). */
   function namesRecord(taskId, id) {
     return taskId === id || (taskId.indexOf(id) === 0 && /^[^0-9a-f]/i.test(taskId.charAt(id.length)));
@@ -285,6 +295,7 @@
       holder: holder,
       owner: owner,
       division: record ? divisionName(index.names, record.division) : laneName(index, latest, (holder || owner || {}).name),
+      place: record ? divisionName(index.names, record.division) : placeOf(index, latest),
       movedAt: latest ? latest.at : null,
       date: record ? record.date : "",
       summary: record ? readable(record.summary, titles, index.names) : "",
