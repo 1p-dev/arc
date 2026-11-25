@@ -303,12 +303,36 @@ describe("what waits on the operator, on Decisions", () => {
 });
 
 describe("the filed decisions", () => {
-  it("reads them once the tab is shown, with the arc's chat, their kind and the method's most", async () => {
+  // The Arc lead, 25 Nov 2026 17:58: arc-arc files thousands of decisions, and 1000 read and drawn at once hung the page.
+  it("reads them once the tab is shown, with the arc's chat and their kind, the newest fifty", async () => {
     const gw = start();
     await settle();
     expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toHaveLength(0);
     await openTab("decisions");
-    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toEqual([["arc.records.list", { sessionKey: LEAD, kind: "decision", limit: 1000 }]]);
+    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toEqual([["arc.records.list", { sessionKey: LEAD, kind: "decision", limit: 50 }]]);
+  });
+
+  it("shows the newest 24 settled, opens the rest in place 24 at a time, then asks the files for older ones", async () => {
+    const many = Array.from({ length: 50 }, (_, i) => record(`D-${String(i).padStart(8, "a")}`, `Decision ${i + 1}`, "decided", "designer", BRAND, `2026-10-${String(30 - Math.floor(i / 2)).padStart(2, "0")}`));
+    const ok = (payload: unknown) => ({ ok: true, payload });
+    const gw = fakeGateway({ records: ok({ ok: true, items: many, truncated: true }) });
+    start(gw);
+    await settle();
+    await openTab("decisions");
+    const fold = panel().querySelector('.rc-sec[data-section="settled"] .rc-fold') as HTMLButtonElement;
+    const count = () => (panel().querySelector('.rc-sec[data-section="settled"] .rc-n') as HTMLElement).textContent;
+    expect(titlesIn("settled")).toHaveLength(24);
+    expect([fold.hidden, fold.textContent, count()]).toEqual([false, "26 more", "50+"]);
+    fold.click();
+    expect(titlesIn("settled")).toHaveLength(48);
+    expect(fold.textContent).toBe("2 more");
+    fold.click();
+    expect(titlesIn("settled")).toHaveLength(50);
+    // All fifty read are shown and the files hold more: the next press asks for the next fifty.
+    expect(fold.textContent).toBe("Older decisions");
+    fold.click();
+    await settle();
+    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list").map(([, params]) => (params as { limit: number }).limit)).toEqual([50, 100]);
   });
 
   it("lists the settled ones newest first, then those not decided yet, each with who decided, its division and its day", async () => {
@@ -319,10 +343,10 @@ describe("the filed decisions", () => {
     expect(titlesIn("settled")).toEqual(["The wordmark is the logo", "The monogram is the logo", "Ship on Fridays"]);
     expect(titlesIn("open")).toEqual([SCRIPT]);
     const line = (title: string) => [rowOf(title).querySelector(".rc-chip")?.textContent, lineOf(rowOf(title))];
-    expect(line("The wordmark is the logo")).toEqual(["decided", "Frank · Brand · 24 Nov 2026"]);
-    expect(line("The monogram is the logo")).toEqual(["superseded", "designer · Brand · 20 Nov 2026"]);
+    expect(line("The wordmark is the logo")).toEqual(["decided", "Frank · Brand · yesterday"]);
+    expect(line("The monogram is the logo")).toEqual(["superseded", "designer · Brand · Fri 20 Nov"]);
     expect(line("Ship on Fridays")).toEqual(["decided", "Brand"]);
-    expect(line(SCRIPT)).toEqual(["open", "Operations · 23 Nov 2026"]);
+    expect(line(SCRIPT)).toEqual(["open", "Operations · Mon 23 Nov"]);
   });
 
   // Frank, 25 Nov 2026 12:05: the title is the click, never a separate Open button.
@@ -351,7 +375,7 @@ describe("the filed decisions", () => {
     expect(detail.querySelector(".rc-text")?.textContent).toBe("It reads at small sizes; the monogram did not.");
     expect(fieldsOf(wordmark)).toEqual([
       ["Decided by", "Frank"],
-      ["Date", "24 Nov 2026"],
+      ["Date", "yesterday"],
       ["Division", "Brand"],
       ["Status", "decided"],
       ["Replaces", "The monogram is the logo, and one not listed here"],
@@ -391,6 +415,25 @@ describe("the filed decisions", () => {
 
 // Arc lead, 25 Nov 2026: until the records feed (#191) is live, Decisions shows what the journal says was decided.
 describe("the journal's decisions", () => {
+  // The Arc lead, 25 Nov 2026 17:58: Settled 1018, most of it the journal's, with titles twice over.
+  // A-1125-64 (Ops' live check, 25 Nov 2026): the journal still showed filed decisions again under other words. With
+  // the feed live the files are the decisions (Frank, 15:31), so no journal row shows at all.
+  it("with the records feed live, shows the filed decisions only, and no journal row, whatever it says", async () => {
+    const at = (id: number, sessionKey: string, note: string) => ({ ...JOURNAL[0], id, at: NOW - id * MIN, sessionKey, who: sessionKey === LEAD ? "Lead chat" : "designer", note });
+    const journal = [
+      at(31, LEAD, "Decided: the launch page goes out on Friday. The copy is ready."),
+      at(32, WORKER, "Decided: the launch page goes out on Friday. Relayed to the designer."),
+      at(33, LEAD, "Frank 14:23 (direct): agreed, 24 chats a division and the rest behind a group."),
+      at(34, WORKER, "Decided: the wordmark is the logo."),
+    ];
+    start(fakeGateway({ journal }));
+    await settle();
+    await openTab("decisions");
+    const fromJournal = [...panel().querySelectorAll('.rc-sec[data-section="settled"] .rc')].filter((row) => row.textContent?.includes("from the journal")).map((row) => row.querySelector(".rc-title")?.textContent);
+    expect(fromJournal).toEqual([]);
+    expect(titlesIn("settled").length).toBeGreaterThan(0);
+  });
+
   const decided = (id: number, sessionKey: string, note: string) => ({ ...JOURNAL[0], id, at: NOW - id * MIN, sessionKey, who: sessionKey === LEAD ? "Lead chat" : "designer", note });
   const JOURNAL_DECIDED = [...JOURNAL, decided(6, WORKER, "Decided: the launch page goes out on Friday. The copy is ready."), decided(7, LEAD, "Decided D-1111aaaa: the wordmark is the logo.")];
 
@@ -403,6 +446,10 @@ describe("the journal's decisions", () => {
     // A leading "Decided:" goes: the row's chip says decided.
     expect(titlesIn("settled")).toEqual(["Decided another decision: the wordmark is the logo.", "The launch page goes out on Friday."]);
     for (const row of panel().querySelectorAll('.rc-sec[data-section="settled"] .rc')) expect(row.textContent).toContain("from the journal");
+    // Each says when it was written as the page says every moment, with the exact stamp on hover (Frank: human time).
+    const times = [...panel().querySelectorAll('.rc-sec[data-section="settled"] .rc time')] as HTMLElement[];
+    expect(times.map((t) => t.textContent)).toEqual(["7 min ago", "6 min ago"]);
+    expect(times.every((t) => /2026/.test(t.title))).toBe(true);
     expect(questionTitles()).toEqual([QUESTION.question]);
   });
 
@@ -427,13 +474,20 @@ describe("the journal's decisions", () => {
     ]);
   });
 
-  it("leaves out a journal decision that names a filed one, which is that decision already, and names the filed one by its title", async () => {
-    start(fakeGateway({ journal: JOURNAL_DECIDED }));
+  it("leaves out a journal decision that names a filed one while the feed is not live, and names the filed one by its title", async () => {
+    start(fakeGateway({ records: UNKNOWN_METHOD, journal: JOURNAL_DECIDED }));
     await settle();
     await openTab("decisions");
     const titles = titlesIn("settled");
     expect(titles).toContain("The launch page goes out on Friday.");
     expect(titles.filter((t) => /D-1111aaaa/.test(t ?? ""))).toEqual([]);
+  });
+
+  it("with the feed live, a journal decision the files lack waits for its record", async () => {
+    start(fakeGateway({ journal: JOURNAL_DECIDED }));
+    await settle();
+    await openTab("decisions");
+    expect(titlesIn("settled")).not.toContain("The launch page goes out on Friday.");
   });
 });
 
@@ -489,5 +543,48 @@ describe("the whole Decisions page", () => {
     vi.advanceTimersByTime(400);
     expect(questionTitles()).toEqual([ROUTINE.question, "Question asked-later?"]);
     expect(titlesIn("settled")[0]).toBe("Launch on a Tuesday");
+  });
+});
+
+// A-1125-66 (the Arc lead, 25 Nov 2026): while the filed decisions were read (~5 s on mai), the page showed the
+// journal's, then swapped them for the files: a flash and a shift. Nothing shows while the feed reads; the journal's
+// stand in only once it has answered that it is refused or not there.
+describe("Decisions while the filed decisions are read", () => {
+  const decidedNow = (id: number, note: string) => ({ ...JOURNAL[0], id, at: NOW - id * MIN, note });
+  const journal = [...JOURNAL, decidedNow(41, "Decided: the launch page goes out on Friday.")];
+  const settledRows = () => [...panel().querySelectorAll('.rc-sec[data-section="settled"] .rc')];
+  const emptyLine = () => (panel().querySelector(".rc-empty") as HTMLElement | null)?.textContent ?? "";
+
+  async function slowFeed() {
+    let answer!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      answer = resolve;
+    });
+    start(fakeGateway({ records: pending, journal }));
+    await settle();
+    await openTab("decisions");
+    return answer;
+  }
+
+  it("shows the loading line alone, no journal row and no empty line, then the filed decisions in their place", async () => {
+    const answer = await slowFeed();
+    expect([note().hidden, note().textContent]).toEqual([false, "Reading the filed decisions…"]);
+    expect(settledRows()).toEqual([]);
+    expect(emptyLine()).toBe("");
+
+    answer({ ok: true, payload: { ok: true, items: DECISIONS, truncated: false } });
+    await settle();
+    expect(settledRows().length).toBeGreaterThan(0);
+    expect(settledRows().some((row) => row.textContent?.includes("from the journal"))).toBe(false);
+  });
+
+  it("shows the journal's only once the feed answers that it is not there", async () => {
+    const answer = await slowFeed();
+    expect(settledRows()).toEqual([]);
+
+    answer(UNKNOWN_METHOD);
+    await settle();
+    expect(titlesIn("settled")).toContain("The launch page goes out on Friday.");
+    for (const row of settledRows()) expect(row.textContent).toContain("from the journal");
   });
 });

@@ -35,8 +35,10 @@
  * - over the port, in:  { t: "res", id, ok, payload, error } | { t: "evt", event, payload, seq } | { t: "status", status }
  *   | { t: "theme", mode } | { t: "context", context }
  *
- * The theme: until the page says otherwise the document follows the browser's (`prefers-color-scheme`), and from the
- * page's first word on it follows Arc's. Either way it is on `<html data-theme="light|dark">` for an app's CSS.
+ * The theme: from the start, Arc's where the app is open, which the page names the frame with
+ * (`window.name` = `player-one-app:theme=light|dark`, read before the first paint); with no such name, the browser's
+ * (`prefers-color-scheme`) until the page's first word. From then on it follows the page's. Either way it is on
+ * `<html data-theme="light|dark">` for an app's CSS.
  */
 (function () {
   "use strict";
@@ -63,8 +65,12 @@
     var root = document.documentElement;
     if (root && (mode === "light" || mode === "dark")) root.setAttribute("data-theme", mode);
   }
+  // Before the first paint: the theme the page named the frame with (`AppFrame`'s `appFrameName`), exactly "light" or
+  // "dark"; anything else, or none, starts from the device's, until the page's first word on it.
+  var NAMED_THEME = /^player-one-app:theme=(light|dark)$/;
   try {
-    applyTheme(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    var named = typeof window.name === "string" ? NAMED_THEME.exec(window.name) : null;
+    applyTheme(named ? named[1] : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
   } catch (error) {
     /* no media queries: the app's own default */
   }

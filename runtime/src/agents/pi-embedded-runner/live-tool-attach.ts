@@ -54,7 +54,7 @@ type ToolLike = {
   executionMode?: "sequential" | "parallel";
   execute?: (...args: never[]) => unknown;
 };
-type LiveAgent<T> = { state: { tools: T[] } };
+type LiveAgent<T> = { state: { tools: T[]; messages?: unknown[] } };
 
 export interface LiveToolAttach<T extends ToolLike> {
   /** Call once the agent session exists; attaches are no-ops before this. */
@@ -296,6 +296,43 @@ export function orderLikeNextTurn<T extends { name: string }>(tools: readonly T[
   return [...tools.slice(0, firstRendered), ...inRenderOrder, ...rest.filter((tool) => !rank.has(tool.name))];
 }
 
+/**
+ * Pure. Whether the model can see a planned-deferred tool on this run's next request, by the rule the payload wrapper
+ * applies (`proxy-stream-wrappers.ts`, pi-ai's `deferred-tools`): a `tools_load` result in the history reveals it (its
+ * `addedToolNames` names it), the session held it when the run began (sent immediate), or the history already calls
+ * it (sent immediate). Otherwise it is declared deferred with nothing revealing it: the one case a re-announce is for,
+ * after a compaction summarised its load away.
+ */
+export function isToolVisibleToModel(messages: readonly unknown[], name: string, held: ReadonlySet<string>): boolean {
+  if (held.has(name)) {
+    return true;
+  }
+  for (const message of messages) {
+    if (!message || typeof message !== "object") {
+      continue;
+    }
+    const record = message as { role?: unknown; addedToolNames?: unknown; content?: unknown };
+    if (record.role === "toolResult" && readNameList(record, "addedToolNames").includes(name)) {
+      return true;
+    }
+    if (record.role === "assistant" && Array.isArray(record.content)) {
+      for (const block of record.content) {
+        const call = block as { type?: unknown; name?: unknown };
+        // Compared without case: on a Claude sign-in the wire spells some names differently (`read` as `Read`).
+        if (
+          call &&
+          call.type === "toolCall" &&
+          typeof call.name === "string" &&
+          call.name.toLowerCase() === name.toLowerCase()
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 export function createLiveToolAttach<T extends ToolLike>(params: {
   /**
    * Resolve loadable tool names to session-ready definitions (the same
@@ -522,7 +559,16 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
     if (!result || typeof result !== "object") {
       return;
     }
-    const declared = names.filter((name) => isDeferredToolName(params.toolPlan, name));
+    // Only a name the model cannot see now: one the request sends deferred with nothing revealing it. Re-announcing a
+    // name it already sees (revealed, held at run start, or already called) moves an immediate tool to the deferred
+    // block, which changes the tool block and costs the whole prompt cache (mai, 25 Nov 2026, A-1125-69: an Email
+    // triage run re-loaded `decide` and its next call read nothing). Frank: an already-loaded tool is skipped with a
+    // notice and changes nothing; the load's own "already loaded" text is that notice.
+    const held = new Set(params.toolPlan?.heldAtRunStart ?? []);
+    const messages = agent?.state.messages ?? [];
+    const declared = names.filter(
+      (name) => isDeferredToolName(params.toolPlan, name) && !isToolVisibleToModel(messages, name, held),
+    );
     if (declared.length === 0) {
       return;
     }

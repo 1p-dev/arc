@@ -22,7 +22,8 @@ const APP_CLIENT = {
     app: {
       source: "arc" as const,
       name: "arc-live",
-      credential: `appcred_${"0".repeat(32)}`,
+      scopeProjectId: "00000000-0000-0000-0000-000000000000",
+      credential: `appcred_${"0".repeat(32)}`, // secret-scan-ok -- a test mark, not a value
       mintedByOwner: true as const,
     },
   },

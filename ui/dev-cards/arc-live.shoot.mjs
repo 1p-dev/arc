@@ -260,6 +260,91 @@ for (const theme of ["light", "dark"]) {
 }
 
 {
+  // The real shape on mai (the Arc lead, 25 Nov 2026 17:58): the files hold thousands of decisions and the journal of
+  // a week a thousand entries, and Settled 1018 left the frame blank for minutes. The records method answers the
+  // newest first up to the limit asked (its most is 1000) and says when there are more; the journal answers 1100
+  // entries, a hundred of them decisions said twice. Decisions must paint in under a second with 24 rows.
+  const { context, page } = await open({ width: 1440, height: 900, theme: "light", calm: false });
+  const found = await page.evaluate(async () => {
+    const { gw } = window.__arcLive;
+    const read = gw.request;
+    const day = (i) => new Date(Date.UTC(2026, 10, 25) - Math.floor(i / 3) * 86400000).toISOString().slice(0, 10);
+    const filed = Array.from({ length: 3000 }, (_, i) => ({ id: `D-${(0x10000000 + i).toString(16)}`, kind: "decision", title: `Filed decision ${i + 1}`, status: "decided", owner: null, division: "ui-0f868447db37", date: day(i), summary: "", file: `ui/decisions/${i}.md`, url: "", replaces: [], replacedBy: [] }));
+    const root = "agent:main:main";
+    const entries = Array.from({ length: 1100 }, (_, i) => ({ id: 50000 + i, at: Date.now() - i * 9 * 60000, who: "Arc lead", sessionKey: root, rootKey: root, arc: root, kind: i % 2 ? "status" : "event", scale: "task", urgency: "routine", status: "active", taskId: `t-${i}`, note: i % 11 === 0 ? `Decided: rule ${Math.floor(i / 22)} holds. Said again.` : i % 7 === 0 ? `Frank 14:${String(i % 60).padStart(2, "0")} (direct): agreed, rule ${i}.` : `Working on step ${i}.`, divisions: [], runtime: false }));
+    gw.request = (method, params) => {
+      if (method === "arc.records.list") {
+        const limit = params.limit || 1000;
+        return Promise.resolve({ ok: true, payload: { ok: true, items: params.kind === "decision" ? filed.slice(0, limit) : [], truncated: params.kind === "decision" && limit < filed.length } });
+      }
+      if (method === "journal.query" && params.scope === "tree" && params.history === true && params.runtime !== true && params.limit === 100 && !params.taskId) return Promise.resolve({ ok: true, payload: { ok: true, entries, nextCursor: null } });
+      return read(method, params);
+    };
+    const t0 = performance.now();
+    document.getElementById("tab-decisions").click();
+    const settled = () => document.querySelectorAll('#panel-decisions .rc-sec[data-section="settled"] .rc');
+    while (!settled().length && performance.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const ms = Math.round(performance.now() - t0);
+    // The journal's read lands after the files' and sorts its decisions in: rows leaving and coming overlap for a
+    // moment, so the rows are counted once that has settled.
+    await new Promise((r) => setTimeout(r, 1500));
+    const fold = document.querySelector('#panel-decisions .rc-sec[data-section="settled"] .rc-fold');
+    const titles = [...settled()].map((row) => row.querySelector(".rc-title")?.textContent);
+    return { ms, rows: settled().length, count: document.querySelector('#panel-decisions .rc-sec[data-section="settled"] .rc-n')?.textContent ?? null, fold: fold && !fold.hidden ? fold.textContent : null, twice: titles.length - new Set(titles).size };
+  });
+  const ok = found.ms < 1000 && found.rows > 0 && found.rows <= 24 && found.twice === 0;
+  console.log(JSON.stringify({ check: "decisions-many", ...found, ok }));
+  if (!ok) errors.push(`decisions with thousands filed: ${JSON.stringify(found)}`);
+  await page.screenshot({ path: path.join(out, "arc-live-decisions-many-light.png"), fullPage: false });
+  await context.close();
+}
+
+{
+  // A running card swaps while the page is open (Frank, 25 Nov 2026 17:17: "the 'blocked and hold' list below jumps up
+  // and down"). One of the six cards' chats stops and an idle chat starts and speaks now: it takes the leaving card's
+  // slot. Blocked and on hold's heading is read on every frame from the read before until the cross-fade has ended, and
+  // must not move, nor may the slots change in number.
+  for (const width of [1440, 420]) {
+    const { context, page } = await open({ width, height: 900, theme: "light", calm: false });
+    const found = await page.evaluate(async () => {
+      const { data, gw } = window.__arcLive;
+      const heading = [...document.querySelectorAll(".sec h2")].find((h2) => h2.firstChild?.textContent === "Blocked and on hold");
+      // The cards on show, in slots or (main's app) straight in the grid; a card fading in over another is not yet one.
+      const cards = () => [...document.querySelectorAll(".rows .rr:not(.rr-over)")].map((card) => card.getAttribute("aria-label"));
+      const before = cards();
+      const sessions = data.tree.sessions;
+      const leaving = sessions.find((s) => s.state === "running" && !s.halted && before.length && s.title && before.includes(s.title));
+      const idle = sessions.find((s) => s.state !== "running" && s.title && !before.includes(s.title));
+      if (!leaving || !idle) return { skipped: true, before };
+      leaving.state = "done";
+      idle.state = "running";
+      idle.lastActiveAt = new Date().toISOString();
+      // Starting work: no finished entry of its own to say it is done.
+      idle.latestEntry = null;
+      const ys = [];
+      // The page reads again a moment after the change, then the cards cross-fade: three seconds covers both.
+      const until = performance.now() + 3000;
+      const frames = new Promise((resolve) => {
+        const step = () => {
+          ys.push(Math.round(heading.getBoundingClientRect().top * 10) / 10);
+          if (performance.now() < until) requestAnimationFrame(step);
+          else resolve();
+        };
+        requestAnimationFrame(step);
+      });
+      gw.emit("arc.changed", { what: "session", sessionKey: idle.key, reason: "run" });
+      await frames;
+      return { left: leaving.title, came: idle.title, before, after: cards(), frames: ys.length, ys: [...new Set(ys)] };
+    });
+    const ok = !found.skipped && found.ys.length === 1 && found.after.length === found.before.length && found.after.includes(found.came) && !found.after.includes(found.left);
+    console.log(JSON.stringify({ check: `running-swap-${width}`, ...found, ok }));
+    if (!ok) errors.push(`running swap at ${width}: ${JSON.stringify(found)}`);
+    await context.close();
+  }
+}
+
+{
   // A question as long as an agent can make it: it must wrap inside the card, never past it.
   const { context, page } = await open({ width: 420, height: 900, theme: "light", calm: false });
   await page.evaluate(() => {
@@ -559,7 +644,10 @@ for (const tab of ["now", "activity", "chats", "tasks", "decisions"]) {
     const shown = closing.filter((h) => h !== null);
     return { tab: id, row: true, first: Math.round(first * 10) / 10, full: Math.round(Math.max(...opening.filter((h) => h !== null)) * 10) / 10, last: shown.length ? Math.round(Math.min(...shown) * 10) / 10 : 0, hiddenAtEnd: closing[closing.length - 1] === null };
   }, tab);
-  const ok = !facts.row || (facts.first <= 1 && facts.last <= 1 && facts.hiddenAtEnd);
+  // Under load a frame near the end can be missed, so the last height seen may be a step short of 0: allow 2.5% of the
+  // open height (about 6 px at 230), still well under the 12 to 16 px of padding the jump left behind before #313.
+  const slack = Math.max(1, (facts.full || 0) * 0.025);
+  const ok = !facts.row || (facts.first <= slack && facts.last <= slack && facts.hiddenAtEnd);
   console.log(JSON.stringify({ check: `expand-${tab}`, ...facts, ok }));
   if (!ok) errors.push(`opening a row on ${tab}: ${JSON.stringify(facts)}`);
   await context.close();

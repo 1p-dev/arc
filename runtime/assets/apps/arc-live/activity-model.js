@@ -8,6 +8,7 @@
 (function () {
   "use strict";
 
+  var dom = window.ArcLiveDom;
   var model = window.ArcLiveModel;
 
   /** Entries per read of the list, and of a task's history (the journal's most is 100). */
@@ -39,8 +40,6 @@
     { value: "status", name: "Updates" },
     { value: "event", name: "Events" },
   ];
-  var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
   function dotOf(status) {
     return DOT[status] || "running";
@@ -125,14 +124,10 @@
     return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
   }
 
-  /** "Today", "Yesterday", else "Mon 23 Nov" (with the year when it is not this one). */
+  /** A day's line: "Today", "Yesterday", "Mon 23 Nov", or "23 Nov 2025" in another year (`ArcLiveDom.day`). */
   function dayName(ms, now) {
-    var d = new Date(ms);
-    var today = new Date(now);
-    if (dayKey(ms) === dayKey(now)) return "Today";
-    if (dayKey(ms) === dayKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).getTime())) return "Yesterday";
-    var name = DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()];
-    return d.getFullYear() === today.getFullYear() ? name : name + " " + d.getFullYear();
+    var name = dom.day(ms, now);
+    return name.charAt(0).toUpperCase() + name.slice(1);
   }
 
   /** A division as a person reads it: its name, never its id. */

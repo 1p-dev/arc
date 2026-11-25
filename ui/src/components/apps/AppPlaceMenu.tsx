@@ -24,6 +24,7 @@ import {
   type AppPanelView,
 } from "@/lib/app-panel-view";
 import { requestPanelsReveal } from "@/lib/panels-reveal";
+import { CORNER_POPUP_PLACEMENT } from "@/components/shell/corner-segments";
 import {
   APP_PLACE_LABEL,
   appPageAt,
@@ -48,7 +49,16 @@ export type AppPlaceMenuProps = {
   /** Closes this place once the app has moved out of it (a tab closes itself); a page or a window has its own way. */
   onLeave?: () => void;
   fullScreen: { on: boolean; toggle: () => void };
+  /**
+   * Where the menu's button sits: in the app's bar (the default), or in the status corner beside the bell, on an app's
+   * page (`AppView`'s `menuInCorner`), where it is one of the corner's round controls.
+   */
+  look?: "bar" | "corner";
 };
+
+/** The corner's round controls (NotesButton, the bell): the floating row's surface, 32px. */
+const CORNER_TRIGGER =
+  "shell-float group flex w-8 items-center justify-center text-foreground transition-all hover:bg-accent data-[state=open]:bg-accent";
 
 /**
  * The app menu (A-1123-01; Frank, 25 Nov 2026, 15:00-15:01: "an icon that they all have that has a dropdown ... it
@@ -57,7 +67,7 @@ export type AppPlaceMenuProps = {
  * no app can draw one that looks like it. It moves the app between its places (`app-place-moves.ts`), turns full
  * screen on and off, and, for Live arc, sets how it sits in the preview pane (`lib/app-panel-view.ts`).
  */
-export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScreen }: AppPlaceMenuProps) {
+export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScreen, look = "bar" }: AppPlaceMenuProps) {
   const navigate = useNavigate();
   const gateway = useGateway();
   const here = currentPlace(place);
@@ -120,12 +130,18 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
   return (
     <DropdownMenu onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`${title}: app menu`} data-app-menu={name}>
-          <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-        </Button>
+        {look === "corner" ? (
+          <button type="button" className={CORNER_TRIGGER} aria-label={`${title}: app menu`} title={`${title}: app menu`} data-app-menu={name}>
+            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+          </button>
+        ) : (
+          <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`${title}: app menu`} data-app-menu={name}>
+            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        align="end"
+        {...(look === "corner" ? CORNER_POPUP_PLACEMENT : { align: "end" as const })}
         className="w-56"
         onCloseAutoFocus={(event) => {
           if (!toggledFullScreen.current) return;

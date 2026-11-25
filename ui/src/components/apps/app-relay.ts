@@ -8,9 +8,10 @@ import { isAppPopoutMessage, readAppViewMessage } from "./app-view";
  *
  * It takes the app's transport and nothing else: it has no handle on the page's own connection, so a request can
  * never fall back to it. Two kinds of request are answered here and never sent: `connect` (the connection is the
- * host's, made once with the app's credential) and `apps.session.*` (an app never mints or renews a credential;
- * the runtime refuses them for an app client too). Everything else is the runtime's to allow or refuse, against
- * the app's own credential and scopes.
+ * host's, made once with the app's credential) and `apps.session.*` (an app never mints or renews a credential:
+ * the runtime's method gate refuses `apps.session.mint` and `renew` to every app client too, `APP_SESSION_METHODS`
+ * in `runtime/src/apps/permissions/method-fence.ts`; `apps.session.context` is the host's own call, never the
+ * app's). Everything else is the runtime's to allow or refuse, against the app's own credential and scopes.
  *
  * Whatever arrives on the port is the app's, so it is read here once: a malformed request is answered, or dropped
  * when it has no id to answer. The page's own kinds never reach the gateway, and none is answered: an ask to open

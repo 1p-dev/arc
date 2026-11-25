@@ -6,6 +6,7 @@
  * reaches these methods. The lifecycle is `permission-requests/registry.ts`.
  */
 
+import { appResolverName } from "../../apps/permissions/index.js";
 import type { PermissionRequestStatus } from "../../canon/permission-requests.js";
 import { listPermissionRequests, resolvePermissionRequest } from "../../permission-requests/registry.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -36,7 +37,9 @@ export function createPermissionRequestHandlers(): GatewayRequestHandlers {
         );
         return;
       }
-      const resolvedBy = client?.connect?.client?.displayName ?? client?.connect?.client?.id ?? "operator";
+      // An app's approval is marked with the app it came from (`appResolverName`).
+      const resolvedBy =
+        appResolverName(client) ?? client?.connect?.client?.displayName ?? client?.connect?.client?.id ?? "operator";
       const result = await resolvePermissionRequest({ id, decision: p.decision, resolvedBy });
       if (!result.ok) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, result.reason));

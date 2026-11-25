@@ -191,6 +191,101 @@
   }
 
   /**
+   * Each chat's newest start of work, from the runtime's own rows in a journal read (newest first): a teammate's or a
+   * harness's run starting. Only those chats write them.
+   */
+  function runStartsOf(entries) {
+    var started = new Map();
+    (entries || []).forEach(function (e) {
+      if (e && e.runtime && e.status === "active" && e.sessionKey && typeof e.at === "number" && !started.has(e.sessionKey)) started.set(e.sessionKey, e.at);
+    });
+    return started;
+  }
+
+  /**
+   * Whether a chat is at work: its run is in progress, and its latest entry has not ended its work since its newest
+   * start row (`starts`, `runStartsOf`). A coding harness's run stays "running" for its whole life, so its finished
+   * work would otherwise read as running (the Arc lead, 25 Nov 2026 17:18 and 18:23). With no `starts` given (a list
+   * built without the journal), the run's state alone says it, as the org pop-up's model does.
+   */
+  function isAtWork(session, starts) {
+    if (!isRunning(session)) return false;
+    if (!starts) return true;
+    var latest = session.latestEntry;
+    if (!latest || !Object.prototype.hasOwnProperty.call(ENDS_WORK, String(latest.status))) return true;
+    return (starts.get(session.key) || 0) > (latest.at || 0);
+  }
+
+  /** When a chat last spoke, or wrote its latest journal entry, whichever is later (the org pop-up's `activeAt`). */
+  function activeAt(session) {
+    return Math.max(Date.parse(session.lastActiveAt || "") || 0, (session.latestEntry && session.latestEntry.at) || 0);
+  }
+
+  /**
+   * How chats are ordered wherever the app lists them (Frank, 25 Nov 2026: "the running should always be first,
+   * followed by waiting, and then idle"), the ended ones after: the org pop-up's `STANDINGS` (the parity test).
+   */
+  var STANDINGS = ["running", "waiting", "idle", "finished", "stopped", "failed"];
+  /** A run that ended badly (`error` is a harness's own word for it). */
+  var BAD_RUNS = { failed: true, error: true, timeout: true };
+  /** A latest entry that ends the chat's work, and the standing it gives. */
+  var ENDED = { completed: "finished", stopped: "stopped", failed: "failed" };
+
+  /** The chats something waits on: a question to the operator (`arc.needs`) or a task that waits (`arc.waiting`). */
+  function waitingKeysOf(read) {
+    var keys = new Set();
+    [read && read.needs && read.needs.items, read && read.waiting && read.waiting.items].forEach(function (items) {
+      (items || []).forEach(function (item) {
+        if (item && item.sessionKey) keys.add(item.sessionKey);
+      });
+    });
+    return keys;
+  }
+
+  /** A chat waits when its latest entry waits or is blocked, or something waits on it (`waitingKeysOf`). */
+  function isWaiting(session, waitingKeys) {
+    var status = session.latestEntry ? session.latestEntry.status : "";
+    return status === "waiting" || status === "blocked" || !!(waitingKeys && waitingKeys.has(session.key));
+  }
+
+  /**
+   * How a chat stands, one of `STANDINGS`: running (at work, `isAtWork`, when `starts` is given); else stopped by a
+   * manager's halt or a kill; else failed when its run ended badly; else waiting; else finished, stopped or failed by
+   * its latest entry (unless a run is queued); else idle.
+   */
+  function standingOf(session, waitingKeys, starts) {
+    if (isAtWork(session, starts)) return "running";
+    if (session.halted || session.state === "killed") return "stopped";
+    if (own(BAD_RUNS, session.state)) return "failed";
+    if (isWaiting(session, waitingKeys)) return "waiting";
+    var status = session.latestEntry ? session.latestEntry.status : "";
+    return own(ENDED, status) && session.state !== "queued" ? ENDED[status] : "idle";
+  }
+
+  /** Whether a word is one of a table's own keys, so a status such as "constructor" never reads as one. */
+  function own(table, key) {
+    return typeof key === "string" && Object.prototype.hasOwnProperty.call(table, key);
+  }
+
+  /**
+   * Chats in the order every list takes: `leadKey`'s first when given, then by standing, each the latest active first
+   * (`activeAt`), and the order given between equals. `starts` (`runStartsOf`) lets a finished harness chat stand as
+   * finished rather than running. A new array; the one given is left as it was.
+   */
+  function orderChats(sessions, waitingKeys, leadKey, starts) {
+    return (sessions || [])
+      .map(function (s, i) {
+        return { s: s, i: i, lead: leadKey && s.key === leadKey ? 0 : 1, rank: STANDINGS.indexOf(standingOf(s, waitingKeys, starts)), at: activeAt(s) };
+      })
+      .sort(function (a, b) {
+        return a.lead - b.lead || a.rank - b.rank || b.at - a.at || a.i - b.i;
+      })
+      .map(function (x) {
+        return x.s;
+      });
+  }
+
+  /**
    * The questions agents asked the operator, oldest first, one card each. `arc.needs` owns what counts as a question
    * (the operator inbox, never a journal wait), so nothing here decides that: it names who asked and in which division.
    */
@@ -226,30 +321,46 @@
   }
 
   /** The chats running now, the one that wrote last first, each with its latest line and when its run started. */
+  /** A latest entry that ends a chat's work. */
+  var ENDS_WORK = { completed: true, stopped: true, failed: true };
+
+  /**
+   * The chats running now, the one that spoke last first. A run in progress is not enough: a coding harness's run
+   * stays "running" for its whole life, so a chat whose latest entry finished, stopped or failed its work, with no
+   * start row since, is done and shows in Recently done instead (the Arc lead, 25 Nov 2026 17:18: finished cards in
+   * Running now). Its next start row, or a new entry of work, brings it back.
+   *
+   * Its line says what it is doing now: its own status line when that is plain words, else a plain headline from this
+   * run (written since its start row, within the journal this page read), else nothing and the card says how the run
+   * stands. A headline from an earlier run, such as yesterday's, never shows (17:18: stale titles under current work).
+   * The status line carries no time, so it cannot be told older than a headline; it is the chat's own "now".
+   */
   function runningOf(tree, entries) {
     var index = indexTree(tree);
     var started = new Map();
-    // Each chat's newest plain headline: what a running chat says it is doing (Arc lead, 25 Nov 2026: a task's headline,
-    // never its note or the chat's status line, which carry ids and PR text).
+    // Each chat's newest plain headline in the journal read, with when it was written.
     var headlines = new Map();
     (entries || []).forEach(function (e) {
       if (e.runtime && e.status === "active" && !started.has(e.sessionKey)) started.set(e.sessionKey, e.at);
       var said = !e.runtime ? plainHeadline(e.headline) : "";
-      if (said && !headlines.has(e.sessionKey)) headlines.set(e.sessionKey, said);
+      if (said && !headlines.has(e.sessionKey)) headlines.set(e.sessionKey, { said: said, at: e.at || 0 });
     });
     var list = [];
     index.sessions.forEach(function (s) {
-      if (!isRunning(s)) return;
+      if (!isAtWork(s, started)) return;
+      var latest = s.latestEntry || null;
+      var start = started.get(s.key) || 0;
+      var restarted = start > ((latest && latest.at) || 0);
       var name = nameOf(s, null, index.names);
+      var headline = headlines.get(s.key);
       list.push({
         key: s.key,
         name: name,
         role: s.role,
         division: divisionName(index, laneOf(index, s.key), name),
-        // With no headline the row says only how the run stands: its title is already the chat's name.
-        line: plainHeadline(s.latestEntry && s.latestEntry.headline) || headlines.get(s.key) || "",
-        status: s.latestEntry ? s.latestEntry.status : "active",
-        since: started.has(s.key) ? started.get(s.key) : null,
+        line: plainHeadline(s.statusLine) || (headline && headline.at >= start ? headline.said : ""),
+        status: latest && !restarted ? latest.status : "active",
+        since: start || null,
         active: Date.parse(s.lastActiveAt || "") || 0,
       });
     });
@@ -368,8 +479,7 @@
     var index = indexTree(tree);
     var list = [];
     index.sessions.forEach(function (s) {
-      // As the organisation pop-up's `activeAt`: when it last spoke, or wrote its latest journal entry, whichever is later.
-      var at = Math.max(Date.parse(s.lastActiveAt || "") || 0, (s.latestEntry && s.latestEntry.at) || 0);
+      var at = activeAt(s);
       if (!at) return;
       var name = nameOf(s, null, index.names);
       list.push({ key: s.key, name: name, division: divisionName(index, laneOf(index, s.key), name), role: s.role, at: at });
@@ -401,5 +511,13 @@
     holdsOf: holdsOf,
     doneOf: doneOf,
     latestChatsOf: latestChatsOf,
+    activeAt: activeAt,
+    STANDINGS: STANDINGS,
+    waitingKeysOf: waitingKeysOf,
+    isWaiting: isWaiting,
+    standingOf: standingOf,
+    runStartsOf: runStartsOf,
+    isAtWork: isAtWork,
+    orderChats: orderChats,
   });
 })();

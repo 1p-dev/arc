@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { useTheme } from "next-themes";
 import { connectApp, judgeReady } from "./app-bridge-handshake";
 
 /**
@@ -12,11 +13,23 @@ import { connectApp, judgeReady } from "./app-bridge-handshake";
  * one port through `onPort`, and reports a fault when the frame loads a second time (a document the app navigated its
  * own frame to is not the app and never receives a port), when the frame is found not to be opaque, or when it asks
  * for a second port. The page then closes the app's connection: it closes with the frame.
+ *
+ * The frame's `name` carries Arc's light or dark where it opens (`appFrameName`), so the SDK paints the app in Arc's
+ * theme before the page's first message (`runtime/assets/apps/sdk.js`); the page's theme messages follow from there.
+ * It names the theme and nothing else: the app can read it, and nothing in the frame is told by it but the theme.
  */
 
 export const APP_FRAME_SANDBOX = "allow-scripts allow-downloads";
 
 export type AppFrameFault = "left" | "lost-sandbox" | "second-ready";
+
+/** What the SDK reads from `window.name`, exactly, before the app's first paint; anything else is no theme. */
+export const APP_FRAME_NAME_PREFIX = "player-one-app:theme=";
+
+/** The frame's name for Arc's resolved theme, or none while it is not known (the SDK then starts from the device's). */
+export function appFrameName(resolvedTheme: string | undefined): string | undefined {
+  return resolvedTheme === "light" || resolvedTheme === "dark" ? `${APP_FRAME_NAME_PREFIX}${resolvedTheme}` : undefined;
+}
 
 export type AppFrameProps = {
   src: string;
@@ -33,6 +46,7 @@ export function AppFrame({ src, instanceId, title, onPort, onFault, className }:
   const loadsRef = useRef(0);
   const latest = useRef({ onPort, onFault });
   latest.current = { onPort, onFault };
+  const { resolvedTheme } = useTheme();
 
   // A layout effect, so the listener is in place before the frame's document can load and say ready.
   useLayoutEffect(() => {
@@ -61,6 +75,7 @@ export function AppFrame({ src, instanceId, title, onPort, onFault, className }:
       key={`${instanceId}:${src}`}
       ref={frameRef}
       title={title}
+      name={appFrameName(resolvedTheme)}
       src={src}
       sandbox={APP_FRAME_SANDBOX}
       referrerPolicy="no-referrer"

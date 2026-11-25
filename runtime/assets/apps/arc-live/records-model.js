@@ -11,9 +11,15 @@
 
   var model = window.ArcLiveModel;
 
-  /** A record's id, as the record repo names its files (`T-6a4f7e1c4a04`, `D-cb093dd594ac`). */
-  var RECORD_ID = /^[TD]-[0-9a-f]{6,}$/;
-  var RECORD_IDS = /\b([TD])-[0-9a-f]{6,}\b/g;
+  // A record's id as the method answers it (`arc-live/records/parse.ts`): a task's `T-<hex>`, a decision's `D-<hex>`,
+  // or, for a decision named in prose (`D-1125-arc-skills-plan-approved.md`), its whole name (A-1125-60: the page
+  // dropped every one of those). Anchored, each part one bounded class: linear on any line, timed in
+  // `arc-live-record-ids.test.ts`.
+  var RECORD_ID = /^(?:[TD]-[0-9a-f]{6,64}|D-[0-9A-Za-z][0-9A-Za-z._-]{0,249})$/;
+  /** A hex id, from the start of a token, ending where the token does or at a `-` or `_` before its slug. */
+  var HEX_ID = /^[TD]-[0-9a-f]{6,64}(?![0-9A-Za-z])/;
+  /** An id as someone writes it in words: one bounded run of name characters after the letter, each start tried once. */
+  var RECORD_IDS = /\b([TD])-[0-9A-Za-z][0-9A-Za-z_-]{0,250}/g;
   /** A division's id in someone's words: a readable start and twelve hex digits (`arc-000000000000`). */
   var DIVISION_IDS = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*?-[0-9a-f]{12}\b/g;
   /** The most ids a record's `replaces` or `replacedBy` holds: the method's own cap. */
@@ -88,7 +94,14 @@
       items.push(record);
     });
     // The method says `truncated` for more than it answers, and for a record file it left out (its size, a second name).
-    return { phase: "ok", items: items, truncated: payload.truncated === true };
+    var truncated = payload.truncated === true;
+    // `total` is how many matched, all pages together (#327). An answer that holds them all and is still truncated had
+    // files left out by the walk; one that holds fewer has more pages, which the page's "more" reads, so that is no
+    // gap. A gateway that answers no total says only `truncated`, read as before.
+    var answered = payload.items.length;
+    var total = typeof payload.total === "number" && payload.total >= 0 ? payload.total : null;
+    var leftOut = truncated && (total === null || answered >= total);
+    return { phase: "ok", items: items, truncated: truncated, leftOut: leftOut };
   }
 
   /** Why the filed records are not shown, by the method's refusal code; `{n}` is "tasks" or "decisions". */
@@ -106,7 +119,9 @@
   function noteOf(state, kind) {
     var words = "";
     if (state.phase === "reading") words = "Reading the filed {n}…";
-    else if (state.phase === "ok") words = state.truncated ? "Some filed {n} are not shown here." : "";
+    // Only for files the walk left out (its caps, a file it could not read): a page that holds the first of many says
+    // how many more in its own "more", and this line above Settled read as an error (the Arc lead, 25 Nov 2026).
+    else if (state.phase === "ok") words = state.leftOut ? "Some filed {n} are not shown here." : "";
     else if (state.phase === "refused") words = REFUSED[state.code] || "The filed {n} could not be read.";
     // An error answer that is not the gateway being down is a gateway with no records feed yet (an unknown method, or
     // one not open to apps): what shows is the journal's, for now.
@@ -131,9 +146,17 @@
    */
   function readable(text, titles, names) {
     return String(text || "")
-      .replace(RECORD_IDS, function (id, letter) {
-        var title = titles ? titles.get(id) : "";
-        return title ? "“" + title + "”" : letter === "T" ? "another task" : "another decision";
+      .replace(RECORD_IDS, function (token, letter) {
+        // A trailing `-` or `_` is the sentence's. A listed record by its whole id (a prose-named decision), else by
+        // the hex id it starts with; an unlisted hex id is "another task"; any other word starting `D-` is a word.
+        var id = token.replace(/[-_]+$/, "");
+        var rest = token.slice(id.length);
+        var whole = titles ? titles.get(id) : "";
+        if (whole) return "“" + whole + "”" + rest;
+        var hex = HEX_ID.exec(id);
+        if (!hex) return token;
+        var title = titles ? titles.get(hex[0]) : "";
+        return (title ? "“" + title + "”" : letter === "T" ? "another task" : "another decision") + token.slice(hex[0].length);
       })
       .replace(DIVISION_IDS, function (id) {
         return divisionName(names, id) || id;
@@ -197,11 +220,12 @@
     return taskId === id || (taskId.indexOf(id) === 0 && /^[^0-9a-f]/i.test(taskId.charAt(id.length)));
   }
 
-  /** Whether these words name the record, as a whole id. */
+  /** Whether these words name the record, as a whole id. A whole-name id ends at a character no name holds. */
   function mentions(text, id) {
     var words = String(text || "");
+    var after = HEX_ID.test(id) && HEX_ID.exec(id)[0] === id ? /[0-9a-f]/i : /[0-9A-Za-z_-]/;
     for (var at = words.indexOf(id); at >= 0; at = words.indexOf(id, at + 1)) {
-      if (!/[0-9a-z]/i.test(words.charAt(at - 1) || " ") && !/[0-9a-f]/i.test(words.charAt(at + id.length) || " ")) return true;
+      if (!/[0-9a-z]/i.test(words.charAt(at - 1) || " ") && !after.test(words.charAt(at + id.length) || " ")) return true;
     }
     return false;
   }
@@ -392,17 +416,27 @@
 
   /**
    * The decisions the journal records, settled, "from the journal": each event whose note says it is one, unless it
-   * names a filed decision, which is that decision already here. They show whether or not the records feed is live.
+   * names a filed decision, which is that decision already here. Read only while the records feed is not live.
    */
   function journalDecisions(index, entries, filed, titles) {
     var rows = [];
-    // The same ruling written twice (a status line, then an event) is one decision.
+    // One decision says one thing: the same words written twice (a status line, then an event, or the same ruling
+    // relayed by several chats) are one row, and so is a title a filed decision already has.
     var seen = new Set();
+    // Words as said: case, spacing and a closing full stop do not make two decisions ("The wordmark is the logo.").
+    var said = function (text) {
+      return str(text).replace(/\s+/g, " ").trim().replace(/[.!?\u2026]+$/, "").toLowerCase();
+    };
+    filed.forEach(function (record) {
+      seen.add(said(plainTitle(titles.get(record.id) || "")));
+    });
     (entries || []).forEach(function (e) {
       if (!e || e.runtime || !isDecisionNote(e.note)) return;
-      var said = str(e.note).replace(/\s+/g, " ").trim().toLowerCase();
-      if (seen.has(said)) return;
-      seen.add(said);
+      var title = plainTitle(readable(model.titleOf(e), titles, index.names));
+      var note = said(e.note);
+      if (seen.has(note) || seen.has(said(title))) return;
+      seen.add(note);
+      seen.add(said(title));
       var known = filed.some(function (record) {
         return mentions(e.note, record.id) || mentions(e.headline, record.id) || (typeof e.taskId === "string" && namesRecord(e.taskId, record.id));
       });
@@ -412,7 +446,7 @@
       rows.push({
         key: "jd:" + e.id,
         id: "jd:" + e.id,
-        title: plainTitle(readable(model.titleOf(e), titles, index.names)),
+        title: title,
         status: "decided",
         group: "settled",
         tone: "done",
@@ -421,6 +455,8 @@
         owner: { name: model.nameOf(session, e, index.names), sessionKey: e.sessionKey || null, agentId: str(session && session.agentId) || (agent ? agent[1] : "") },
         division: laneName(index, e, model.nameOf(session, e, index.names)),
         date: dayOfMoment(e.at),
+        // The moment it was written: the page says it as it says every moment, with the exact stamp on hover.
+        at: typeof e.at === "number" && e.at > 0 ? e.at : 0,
         summary: readable(str(e.note), titles, index.names),
         replaces: [],
         replacedBy: [],
@@ -434,7 +470,7 @@
    * Each filed decision: settled or not decided yet, replaced or not, who decided, and the chat that holds it; then
    * the decisions the journal records that no filed one is (`journalDecisions`).
    */
-  function decisionRows(tree, entries, records) {
+  function decisionRows(tree, entries, records, feedLive) {
     var index = model.indexTree(tree);
     var filed = records || [];
     var titles = titlesOf(filed, index.names, "decision");
@@ -456,16 +492,43 @@
         owner: owner,
         division: divisionName(index.names, record.division),
         date: record.date,
+        // The time of day its "Decided by" line gives, in minutes, for the order within its day; -1 with none.
+        minute: minuteOf(record.owner),
         summary: readable(record.summary, titles, index.names),
         replaces: record.replaces,
         replacedBy: record.replacedBy,
       };
-    }).concat(journalDecisions(index, entries, filed, titles));
+    // With the records feed live, the files are the arc's decisions and the journal is its log (Frank, 25 Nov 2026
+    // 15:31): a journal decision showed beside its filed one under other words ("Agents ask before using Frank's
+    // browser" and "Agents ask Frank before using his own Brave browser"). The journal's stand in only while the feed is
+    // refused or not there (A-1125-64).
+    }).concat(feedLive ? [] : journalDecisions(index, entries, filed, titles));
   }
 
-  /** Newest first; one with no date after every dated one; then by title. */
+  /**
+   * The first time of day a "Decided by" line gives ("Frank (15:16 and 15:31, through Mai)" is 15:16), in minutes
+   * after midnight; -1 with none. A file has a date only, and most of the arc's own decisions say when in that line.
+   * Read from the line's first 300 characters, by one anchored-by-digit pattern of fixed width: linear.
+   */
+  var TIME_OF_DAY = /(?:^|[^0-9:])([01]?[0-9]|2[0-3]):([0-5][0-9])(?![0-9])/;
+  function minuteOf(owner) {
+    var m = TIME_OF_DAY.exec(str(owner).slice(0, 300));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
+  }
+
+  /**
+   * Newest first; one with no date after every dated one. On one day a filed decision leads the journal's (the Arc
+   * lead, 25 Nov 2026), the filed ones by the time their "Decided by" line gives, newest first, those with none after
+   * them. Then by title.
+   */
   function newestFirst(a, b) {
     if (a.date !== b.date) return !a.date ? 1 : !b.date ? -1 : a.date < b.date ? 1 : -1;
+    if (!a.fromJournal !== !b.fromJournal) return a.fromJournal ? 1 : -1;
+    if (!a.fromJournal) {
+      var am = typeof a.minute === "number" ? a.minute : -1;
+      var bm = typeof b.minute === "number" ? b.minute : -1;
+      if (am !== bm) return bm - am;
+    }
     return a.title.localeCompare(b.title);
   }
 

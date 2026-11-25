@@ -16,8 +16,10 @@
  * - The parsed list is kept per checkout, HEAD sha and set of stored secrets,
  *   so a call does not reparse thousands of files, and calls that overlap
  *   share one search and one parse (`workspace.ts`, `cache.ts`).
- * - Known limit: at most 1000 items are answered, and there is no cursor; the
- *   org view reads at most that many of each kind.
+ * - A page at a time: `limit` (at most 1000) from `offset`, with `total`, the
+ *   number that matched. The asking arc's own division and those below it come
+ *   first, each newest first, so its own records are never the first cut
+ *   (`own-divisions.ts`, A-1125-60).
  */
 
 import path from "node:path";
@@ -26,6 +28,7 @@ import type { RepositoryFacts } from "../../memory-providers/repository-facts.js
 import { orderScrubValues, scrubOrderedValues } from "../../vault/exact-scrub.js";
 import { __testing as cacheTesting } from "./cache.js";
 import { byDateThenId } from "./order.js";
+import type { DivisionRank } from "./own-divisions.js";
 import type { ParsedRecord, RecordKind } from "./parse.js";
 import type { RecordsSources } from "./sources.js";
 import { readWorkspace } from "./workspace.js";
@@ -39,10 +42,21 @@ export type RecordsQuery = {
   division?: string;
   status?: string;
   limit: number;
+  /** How many of the ordered matches to skip: the page's start. */
+  offset: number;
+  /** The rank of each division for the asking chat, its own first (`own-divisions.ts`); every division alike when absent. */
+  rankOf?: DivisionRank;
 };
 
 export type RecordsAnswer =
-  | { ok: true; items: RecordItem[]; truncated: boolean }
+  | {
+      ok: true;
+      items: RecordItem[];
+      /** How many records matched, all pages together (at most the walk's caps). */
+      total: number;
+      /** More matched than this page holds after it, or the walk left a record file out. */
+      truncated: boolean;
+    }
   | { ok: false; code: "no_record_repo" | "protected_path" | "search_incomplete"; message: string };
 
 export const __testing = {
@@ -118,12 +132,21 @@ export async function listRecords(query: RecordsQuery, sources: RecordsSources):
           (query.division === undefined || record.division === query.division) &&
           (query.status === undefined || record.status === query.status.toLowerCase()),
       )
-      .toSorted(byDateThenId);
+      .toSorted((left, right) => {
+        const rank = query.rankOf ? query.rankOf(left.division) - query.rankOf(right.division) : 0;
+        return rank !== 0 ? rank : byDateThenId(left, right);
+      });
+    const end = query.offset + query.limit;
     // Masked again on the way out: the url and file are built after parsing.
     const items = matching
-      .slice(0, query.limit)
+      .slice(query.offset, end)
       .map((record) => maskItem({ ...record, url: recordUrl(located.repo, record.file) }, patterns));
-    return { ok: true, items, truncated: located.parsed.truncated || matching.length > query.limit };
+    return {
+      ok: true,
+      items,
+      total: matching.length,
+      truncated: located.parsed.truncated || matching.length > end,
+    };
   }
   return incomplete ? SEARCH_INCOMPLETE : NO_REPO;
 }

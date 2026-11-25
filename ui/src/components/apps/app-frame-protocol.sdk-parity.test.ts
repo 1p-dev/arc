@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { APP_FRAME_NAME_PREFIX, appFrameName } from "./AppFrame";
 import { APP_CONNECTED, APP_INSTANCE_META, APP_PORT_KINDS, APP_READY, APP_STATUSES, APP_THEME_MODES, type AppContext } from "./app-frame-protocol";
 
 /**
@@ -18,7 +19,7 @@ const ID = "9".repeat(32);
 
 type Listener = (event: unknown) => void;
 
-function runSdk(options: { framed?: boolean; meta?: string | null; prefersDark?: boolean } = {}) {
+function runSdk(options: { framed?: boolean; meta?: string | null; prefersDark?: boolean; name?: unknown } = {}) {
   const parent = { postMessage: vi.fn() };
   const listeners = new Set<Listener>();
   const win: Record<string, unknown> = {
@@ -31,6 +32,8 @@ function runSdk(options: { framed?: boolean; meta?: string | null; prefersDark?:
     win.matchMedia = (query: string) => ({ matches: query === "(prefers-color-scheme: dark)" && options.prefersDark === true });
   }
   win.parent = options.framed === false ? win : parent;
+  // The frame's name, as the page's `AppFrame` sets it (`appFrameName`).
+  if (options.name !== undefined) win.name = options.name;
   const meta = options.meta === undefined ? ID : options.meta;
   /** Every `data-theme` the SDK writes on `<html>`, in order. */
   const themes: string[] = [];
@@ -185,10 +188,37 @@ describe("the frame SDK speaks the page's frame protocol", () => {
     ]);
   });
 
-  it("follows the browser's look on <html> until the page says Arc's", () => {
+  it("follows the browser's look on <html> until the page says Arc's, when the frame is not named", () => {
     expect(runSdk().themes).toEqual(["light"]);
     expect(runSdk({ prefersDark: false }).themes).toEqual(["light"]);
     expect(runSdk({ prefersDark: true }).themes).toEqual(["dark"]);
+  });
+
+  it("wears the theme the page named the frame with before anything else, whatever the device says", () => {
+    // Frank, 25 Nov 2026, 18:56: a phone whose system is dark and whose Arc is light. No first paint in the wrong one.
+    expect(runSdk({ prefersDark: true, name: appFrameName("light") }).themes).toEqual(["light"]);
+    expect(runSdk({ prefersDark: false, name: appFrameName("dark") }).themes).toEqual(["dark"]);
+    expect(appFrameName("dark")).toBe(`${APP_FRAME_NAME_PREFIX}dark`);
+  });
+
+  it("takes only an exact light or dark from the frame's name, and otherwise starts from the device's", () => {
+    for (const name of [
+      "",
+      "dark",
+      `${APP_FRAME_NAME_PREFIX}Dark`,
+      `${APP_FRAME_NAME_PREFIX}system`,
+      `${APP_FRAME_NAME_PREFIX}dark `,
+      ` ${APP_FRAME_NAME_PREFIX}dark`,
+      `${APP_FRAME_NAME_PREFIX}dark\n`,
+      `${APP_FRAME_NAME_PREFIX}dark;x`,
+      `x${APP_FRAME_NAME_PREFIX}dark`,
+      42,
+      null,
+    ]) {
+      expect([name, runSdk({ prefersDark: false, name }).themes]).toEqual([name, ["light"]]);
+    }
+    // And the page names nothing it does not know: System before it resolves, or no theme at all.
+    expect([appFrameName(undefined), appFrameName("system"), appFrameName("Dark"), appFrameName("")]).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it("wears the theme the page sends, on <html> and to its listeners, and reads it back", async () => {

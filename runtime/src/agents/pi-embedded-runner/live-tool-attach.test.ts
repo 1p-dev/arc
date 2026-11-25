@@ -1,6 +1,6 @@
 import { Type, type TSchema } from "typebox";
 import { describe, expect, it, vi } from "vitest";
-import { createLiveToolAttach } from "./live-tool-attach.js";
+import { createLiveToolAttach, isToolVisibleToModel } from "./live-tool-attach.js";
 import { createRunToolPlan, INERT_RUN_TOOL_PLAN } from "./run-tool-plan.js";
 import { rewriteUnloadedToolCallsToToolsLoad } from "./run/attempt.progressive-tools.js";
 
@@ -693,5 +693,84 @@ describe("an autoloaded write keeps its call on the record (#807)", () => {
     await runToolsLoad("toolu_two", { tools: ["write", "read"], call: { path: "a", content: "b" } });
 
     expect(writes).toEqual([]);
+  });
+});
+
+// A-1125-69 (mai, 25 Nov 2026): an Email triage run re-loaded `decide`, which it held from the start and the request
+// sent immediate; the re-announce marked the no-op result with `addedToolNames`, pi deferred the tool, and the next
+// call's tool block changed (read 0 of 56k). Frank: a tool that is already loaded is skipped with a notice and changes
+// nothing. Only a tool the model cannot see (declared deferred, nothing revealing it, as after a compaction) is
+// re-announced, which adds its reference and leaves the tools array as it is.
+describe("a re-load of a tool already in the session", () => {
+  function setupPresent(params: { held?: string[]; messages?: unknown[] }) {
+    const plan = {
+      ...createRunToolPlan({ kernel: ["tools_load"], deferred: ["decide"], enabled: true, fingerprint: "fp-1" }),
+      heldAtRunStart: params.held ?? [],
+    };
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs: () => [],
+      allowedToolNames: new Set(["tools_load"]),
+      loadableToolNames: new Set(["decide"]),
+      toolPlan: plan,
+    });
+    const wrapped = attach.wrapTools([
+      {
+        name: "tools_load",
+        execute: async () => ({
+          status: "ok",
+          details: { loaded: [], alreadyPresent: ["decide"] },
+          content: [{ type: "text", text: "Already loaded earlier in this session." }],
+        }),
+      },
+    ]);
+    const agent = {
+      state: { tools: [makeTool("tools_load"), makeTool("decide")], messages: params.messages ?? [] },
+    };
+    attach.setAgent(agent);
+    return { wrapped, agent };
+  }
+
+  const called = [{ role: "assistant", content: [{ type: "toolCall", id: "c1", name: "decide", arguments: {} }] }];
+  const revealed = [{ role: "toolResult", toolName: "tools_load", addedToolNames: ["decide"], content: [] }];
+
+  it.each([
+    ["held when the run began", { held: ["decide"] }],
+    ["already revealed by an earlier load", { messages: revealed }],
+    ["already called in the history", { messages: called }],
+  ])("changes nothing when the tool is %s: no marker, the same tools", async (_name, params) => {
+    const { wrapped, agent } = setupPresent(params);
+    const before = JSON.stringify(agent.state.tools.map((tool) => tool.name));
+
+    const result = (await runToolsLoad(wrapped)) as Record<string, unknown>;
+
+    expect(Object.hasOwn(result, "addedToolNames")).toBe(false);
+    expect(JSON.stringify(agent.state.tools.map((tool) => tool.name))).toBe(before);
+  });
+
+  it("re-announces a tool the model cannot see, without touching the tools array", async () => {
+    const { wrapped, agent } = setupPresent({});
+    const before = JSON.stringify(agent.state.tools.map((tool) => tool.name));
+
+    const result = (await runToolsLoad(wrapped)) as Record<string, unknown>;
+
+    expect(result.addedToolNames).toEqual(["decide"]);
+    expect(JSON.stringify(agent.state.tools.map((tool) => tool.name))).toBe(before);
+  });
+});
+
+describe("isToolVisibleToModel", () => {
+  it("reads a held, revealed or called tool as visible, and nothing else", () => {
+    const held = new Set(["decide"]);
+    expect(isToolVisibleToModel([], "decide", held)).toBe(true);
+    expect(isToolVisibleToModel([], "decide", new Set())).toBe(false);
+    expect(isToolVisibleToModel([{ role: "toolResult", addedToolNames: ["decide"] }], "decide", new Set())).toBe(true);
+    expect(
+      isToolVisibleToModel(
+        [{ role: "assistant", content: [{ type: "toolCall", name: "Decide" }] }],
+        "decide",
+        new Set(),
+      ),
+    ).toBe(true);
+    expect(isToolVisibleToModel([{ role: "user", content: "decide" }], "decide", new Set())).toBe(false);
   });
 });

@@ -7,13 +7,18 @@
  *   (`auth.appCredential`), the app's instance id, the frame's address `src` (`/__files__/app_<instanceId>/`) and when
  *   the credential ends unless renewed (epoch milliseconds). An app the registry does not hold answers
  *   `{ ok: false, code: "not_found" }`; one whose manifest or files fail, `{ ok: false, code: "invalid_app" }`.
+ * - For an Arc app, `projectId` is the project the operator's page is in, and the app reaches that project and no
+ *   other (decision D-eb4868af24c2, 23 Nov 2026). Absent, it is the Default Project; a project the store does not
+ *   hold is a request error with `details.code: "invalid_project"`. A project's app is always scoped to its own.
  * - `apps.session.renew { credential }` answers `{ ok: true, expiresAt }` for a live credential this device minted,
  *   and `{ ok: false, code: "ended" }` otherwise; an app that has gone since ends its credential here.
  *
  * Both are WRITE, and both are the operator's own connection only (`isOperatorCaller`), from a paired device: an
  * agent's tool, the runtime's backend client, an app's own connection and a connection with no device are refused
- * (`operator_only`): `isOperatorCaller` answers no for an app, and the gate refuses an app both methods before this
- * (`apps/permissions/`). So every credential names the device that minted it, and only that device renews it.
+ * (`operator_only`): the method gate refuses both to every app (`APP_SESSION_METHODS`, `apps/permissions/`), and
+ * an app's connection has no device of its own. A credential carries the minting device's scopes for this
+ * installation's apps (`appScopesAtMint`), never more. Every credential names the device that minted it, and only
+ * that device renews it.
  * Malformed parameters are a request error; a refusal about the app is an answer, as the other `apps.*` methods give
  * it.
  */
@@ -22,9 +27,11 @@ import { connectionCarriesOwnerAuthority } from "../agents/session-owner-authori
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { isOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
 import type { GatewayRequestHandlers, RespondFn } from "../gateway/server-methods/types.js";
+import { getProject } from "../projects/store.js";
 import { getAppCredentialStore, type AppCredentialStore } from "./app-credential.js";
 import { APP_SESSION_MINTED_EVT, APPS_METHOD_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "./apps-log.js";
-import { readAppRef } from "./placements.js";
+import { appConnectionOf, appScopesAtMint } from "./permissions/index.js";
+import { readAppRef, readProjectId } from "./placements.js";
 import { appRefKey, type AppEntry, type AppRef } from "./types.js";
 
 export const APPS_SESSION_MINT_METHOD = "apps.session.mint";
@@ -41,8 +48,22 @@ export function appFrameSrc(instanceId: string): string {
 export type AppSessionDeps = {
   sessions?: () => AppCredentialStore;
   getApp: (ref: AppRef) => Promise<AppEntry | null>;
+  /** Does the project store hold this project. */
+  projectExists?: (projectId: string) => boolean;
   log?: AppsLog;
 };
+
+export const APP_INVALID_PROJECT_CODE = "invalid_project";
+
+/** The project an Arc app's credential is scoped to: undefined for none named, null for one that is not there. */
+function readScopeProjectId(params: unknown, projectExists: (projectId: string) => boolean): string | null | undefined {
+  const raw = params && typeof params === "object" ? (params as { projectId?: unknown }).projectId : undefined;
+  if (raw === undefined) {
+    return undefined;
+  }
+  const projectId = readProjectId(raw);
+  return projectId && projectExists(projectId) ? projectId : null;
+}
 
 type AppRefusal = { ok: false; code: "not_found" | "invalid_app" | "ended"; message: string };
 
@@ -61,6 +82,7 @@ function operatorOnly(respond: RespondFn, method: string): void {
 export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHandlers {
   const sessions = deps.sessions ?? getAppCredentialStore;
   const log = deps.log ?? appsLog();
+  const projectExists = deps.projectExists ?? ((projectId: string) => getProject(projectId) !== null);
 
   /** The app as the registry holds it now: a refusal answer, or the entry that reads. */
   async function readableApp(ref: AppRef): Promise<AppRefusal | Extract<AppEntry, { ok: true }>> {
@@ -104,6 +126,17 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
         return;
       }
       try {
+        const scopeProjectId = readScopeProjectId(params, projectExists);
+        if (scopeProjectId === null) {
+          respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, `${APPS_SESSION_MINT_METHOD} names no project this runtime holds`, {
+              details: { code: APP_INVALID_PROJECT_CODE },
+            }),
+          );
+          return;
+        }
         const entry = await readableApp(ref);
         if (!entry.ok) {
           respond(true, entry);
@@ -112,7 +145,15 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
         // Whether the minting device itself carries owner authority, by the owner resolver's own test: an app never gets
         // more than the device that opened it (the #208 delta look, R7-1).
         const mintedByOwner = connectionCarriesOwnerAuthority({ scopes: client?.connect?.scopes });
-        const record = sessions().mint({ ref, title: entry.manifest.title, mintedByDeviceId: deviceId, mintedByOwner });
+        const record = sessions().mint({
+          ref,
+          title: entry.manifest.title,
+          mintedByDeviceId: deviceId,
+          mintedByOwner,
+          // The minting device's own scopes for this installation's apps: an app never holds more than that device.
+          scopes: appScopesAtMint(ref, client?.connect?.scopes),
+          ...(scopeProjectId ? { scopeProjectId } : {}),
+        });
         // The app only: the instance id is the frame's address, a capability, and stays out of the log.
         log.info({ evt: APP_SESSION_MINTED_EVT, app: appRefKey(ref) });
         respond(true, {
@@ -162,11 +203,12 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
         fault(respond, log, APPS_SESSION_RENEW_METHOD, error);
       }
     },
-    // The app's host sends this over the app's own connection when the person switches project, with the project it
-    // stamps on every call. Nothing reads that stamp yet: the project fence that holds an app's call to it comes with
-    // #206 (A-1123-01's second PR), so this answers yes and nothing more.
-    [APPS_SESSION_CONTEXT_METHOD]: ({ respond }) => {
-      respond(true, { ok: true });
+    // The app's host sends this when the person switches project, so the project it stamps on every call reaches the
+    // gateway even while the app is quiet, and the connection's events follow it (`permissions/project-fence.ts`). The
+    // gate has already held the call and set the connection's project; this answers the project it holds.
+    [APPS_SESSION_CONTEXT_METHOD]: ({ respond, client }) => {
+      const app = appConnectionOf(client);
+      respond(true, { ok: true, projectId: app ? (app.currentProjectId ?? app.scopeProjectId) : null });
     },
   };
 }

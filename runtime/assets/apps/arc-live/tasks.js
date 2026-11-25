@@ -215,7 +215,7 @@
       return [
         who ? kit.person(who, null, true) : null,
         row.division,
-        row.movedAt ? "moved " + dom.ago(row.movedAt, now) : row.date ? "raised " + kit.day(row.date) : null,
+        row.movedAt ? dom.time(row.movedAt, now, "moved ") : row.date ? "raised " + kit.day(row.date) : null,
         row.fromJournal ? "from the journal" : null,
       ];
     }
@@ -230,7 +230,7 @@
       }
       var list = kit.fields([
         ["Held by", row.holder ? kit.person(row.holder, ctx.openChat, false) : null],
-        ["Last said", row.said ? [row.said, h("span", { class: "rc-at tnum" }, " · " + kit.when(row.movedAt, now))] : null],
+        ["Last said", row.said ? [row.said, h("span", { class: "rc-at tnum" }, " · ", dom.time(row.movedAt, now))] : null],
         ["Owner", row.owner ? row.owner.name : null],
         ["Division", row.division],
         ["Filed as", row.filed && row.filed !== row.status ? row.filed : null],
@@ -334,7 +334,7 @@
       return h(
         "li",
         { class: "rc-he" },
-        h("div", { class: "rc-hm" }, kit.joined([kit.person(who, ctx.openChat, false), h("span", { class: "tnum" }, kit.when(e.at, now)), records.STATUS_WORDS[status] || status])),
+        h("div", { class: "rc-hm" }, kit.joined([kit.person(who, ctx.openChat, false), dom.setTime(h("time", { class: "tnum" }), e.at, now), records.STATUS_WORDS[status] || status])),
         h("p", { class: "rc-hn" }, records.readable(e.note, titles, index.names)),
       );
     }

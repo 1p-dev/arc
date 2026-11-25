@@ -11,15 +11,21 @@ import { invalidRequest, readRequestParams, readSessionKeyParam } from "../../ga
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { ArcLiveDeps } from "../deps.js";
+import { divisionRowOf } from "../tree.js";
 import { chatAccess, RECORDS_APP_OTHER_PROJECT, RECORDS_CALLER_REFUSED, recordsCallerOf } from "./caller.js";
 import { listRecords } from "./list.js";
+import { type DivisionRank, divisionRanksFor } from "./own-divisions.js";
 
 export const ARC_RECORDS_LIST_METHOD = "arc.records.list";
 /** Items answered when the caller names no limit, and the most ever answered. */
 export const ARC_RECORDS_DEFAULT_LIMIT = 200;
 export const ARC_RECORDS_MAX_LIMIT = 1_000;
+/** The furthest a page may start: more than the walk's 20,000-file cap could ever match. */
+export const ARC_RECORDS_MAX_OFFSET = 100_000;
+/** Rows of the team tree read for the asking arc's divisions, as `arc.tree` reads at most. */
+const TREE_ROWS = 1_000;
 
-const PARAMS: ReadonlySet<string> = new Set(["sessionKey", "kind", "division", "status", "limit"]);
+const PARAMS: ReadonlySet<string> = new Set(["sessionKey", "kind", "division", "status", "limit", "offset"]);
 const KINDS = new Set(["task", "decision"]);
 
 type Handler = GatewayRequestHandlers[string];
@@ -41,6 +47,22 @@ function errorCodeOf(error: unknown): string {
   return typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code) ? code : "none";
 }
 
+/**
+ * The asking arc's own divisions first, or none: a team tree that cannot be read leaves the plain newest-first order,
+ * never a failed call (5d06abdb's look at #327). Its error's class only is logged.
+ */
+function ranksOrNone(live: ArcLiveDeps, sessionKey: string): DivisionRank | undefined {
+  try {
+    return divisionRanksFor(sessionKey, live.readTree(sessionKey, TREE_ROWS).rows.map(divisionRowOf));
+  } catch (error) {
+    log.warn("arc.records.list could not read the team tree: newest first, every division alike", {
+      evt: "arc-records-tree-unread",
+      errorClass: error instanceof Error ? error.constructor.name.slice(0, 60) : typeof error,
+    });
+    return undefined;
+  }
+}
+
 export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
   return async ({ params: raw, respond, client }) => {
     const caller = recordsCallerOf(client);
@@ -51,7 +73,7 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
     if (!params.ok) {
       return invalidRequest(respond, params.message);
     }
-    const { sessionKey: rawKey, kind, division, status, limit } = params.value;
+    const { sessionKey: rawKey, kind, division, status, limit, offset } = params.value;
     const sessionKey = readSessionKeyParam(rawKey, `${ARC_RECORDS_LIST_METHOD} needs sessionKey: a chat in the arc.`);
     if (!sessionKey.ok) {
       return invalidRequest(respond, sessionKey.message);
@@ -76,6 +98,15 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
         `${ARC_RECORDS_LIST_METHOD} limit must be a whole number from 1 to ${ARC_RECORDS_MAX_LIMIT}.`,
       );
     }
+    if (
+      offset !== undefined &&
+      !(typeof offset === "number" && Number.isInteger(offset) && offset >= 0 && offset <= ARC_RECORDS_MAX_OFFSET)
+    ) {
+      return invalidRequest(
+        respond,
+        `${ARC_RECORDS_LIST_METHOD} offset must be a whole number from 0 to ${ARC_RECORDS_MAX_OFFSET}.`,
+      );
+    }
     try {
       const live = deps();
       // One point read whether the chat is known or not: a range read for a known chat and a point read for an
@@ -90,6 +121,9 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
       if (access === "unknown") {
         return respond(true, { ok: false, code: "unknown_session", message: "No chat with that key is known here." });
       }
+      // The asking arc's own division and those below it first (A-1125-60), from the team tree as `arc.tree` reads it.
+      // Not needed when one division is asked for.
+      const rankOf = divisionParam.value === undefined ? ranksOrNone(live, sessionKey.value) : undefined;
       const answer = await listRecords(
         {
           projectId,
@@ -97,6 +131,8 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
           division: divisionParam.value,
           status: statusParam.value,
           limit: limit ?? ARC_RECORDS_DEFAULT_LIMIT,
+          offset: offset ?? 0,
+          ...(rankOf ? { rankOf } : {}),
         },
         sources,
       );

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arcLiveFile, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 import type { OrgNode, Page } from "./arc-live-org.test-helpers";
 import { NOW, MIN, ROOT, PLANNER, ARC_LEAD, UI_LEAD, CODER, DESIGNER, BRAND_LEAD, ARC, UI, BRAND, MARKUP, CODER_NOTE, session, TREE, ENTRIES, READ, readWith, OPS, OPS_ROOT, OPS_LEAD, OPS_TEAM, DOTS, SLASH, WRITER, IDS, OPS_READ } from "./arc-live-org.test-helpers";
-import { fakeChart, fakeResizeObserver, mountOrg, shape, all, ids, panel, heading, titleLink, rowNames, rowLinks, lit, button, shownText, openButtons, typeIn, clock } from "./arc-live-org.test-helpers";
+import { fakeChart, fakeResizeObserver, mountOrg, shape, all, ids, panel, heading, titleLink, rowNames, rowLinks, lit, button, shownText, openButtons, typeIn } from "./arc-live-org.test-helpers";
 import { CROWD, CROWD_LEAD, crowdedRead, helper, loose, range } from "./arc-live-org.test-helpers";
 
 /**
@@ -64,7 +64,7 @@ describe("the live arc's Organization tab", () => {
     // No status line: the latest entry's headline, else its note's first sentence.
     expect(node(CODER)).toEqual({ id: CODER, label: "<b>Coder</b>", sublabel: "Worker · 6 min ago", detail: "Waiting on the build host.", warning: true, face });
     expect(node(DESIGNER)).toEqual({ id: DESIGNER, label: "Designer", sublabel: "Worker · 2 min ago", detail: MARKUP, face });
-    expect(node(BRAND_LEAD)).toMatchObject({ label: "Brand manager", sublabel: "Manager · 1 h ago", warning: true });
+    expect(node(BRAND_LEAD)).toMatchObject({ label: "Brand manager", sublabel: "Manager · an hour ago", warning: true });
     // A division is no agent: it has no face, and says it is a division, for the chart to mark it as one.
     expect(node(`division:${UI}`)).toEqual({ id: `division:${UI}`, kind: "division", label: "UI", sublabel: "2 running · 3 chats", detail: "Led by UI manager" });
     expect(node(`division:${ARC}`)).toMatchObject({ kind: "division", label: "Arc", sublabel: "1 running · 1 chat" });
@@ -202,7 +202,9 @@ describe("the live arc's Organization tab", () => {
     expect((detail.querySelector(".org-status") as HTMLElement).hidden).toBe(true);
     expect(detail.querySelector(".org-latest .hl")?.textContent).toBe("Waiting on the build host.");
     expect(detail.querySelector(".org-latest .note")?.textContent).toBe(CODER_NOTE);
-    expect(detail.querySelector(".org-latest .when")?.textContent).toBe(`blocked · 3 min ago · ${clock(NOW - 3 * MIN)}`);
+    // When it was written is said as a person says it, the exact moment on hover.
+    expect(detail.querySelector(".org-latest .when")?.textContent).toBe("blocked · 3 min ago");
+    expect(detail.querySelector(".org-latest .when time")?.getAttribute("datetime")).toBe(new Date(NOW - 3 * MIN).toISOString());
     expect(detail.querySelector(".org-sess .org-lh")?.textContent).toBe("Sessions0");
     expect(rowNames(detail.querySelector(".org-sess"))).toEqual([]);
     expect(detail.querySelector(".org-sess > p.quiet")?.textContent).toBe("No sessions under this one.");
@@ -439,12 +441,12 @@ describe("the live arc's Organization tab", () => {
 describe("a crowded division on the Organization tab", () => {
   const MORE = `more:${CROWD}`;
   const LESS = `less:${CROWD}`;
-  // The lead, the three running helpers by latest activity, helper 20 (it wrote a minute ago), then helpers 1 to 19.
+  // The lead, the three running helpers by latest activity, then the idle: helper 20 (it wrote a minute ago), helpers 1 to 19.
   const FIRST_24 = [CROWD_LEAD, helper(27), helper(28), helper(29), helper(20), ...range(1, 19).map(helper)];
   const FOLDED = range(21, 26).map(helper);
   const ALL_30 = [...FIRST_24, ...FOLDED];
 
-  it("shows 24 of a division's 30 chats, the lead first, then the running ones, then the latest, and counts the rest in one box", () => {
+  it("shows 24 of a division's 30 chats, the lead first, then the running ones, then the idle by latest activity, and counts the rest in one box", () => {
     const chart = fakeChart();
     const { page } = mountOrg();
     page.update(crowdedRead(), NOW);
@@ -571,6 +573,36 @@ describe("a crowded division on the Organization tab", () => {
     expect([few.shown.length, few.opened]).toEqual([5, false]);
     const halted = tree.foldChats(sessions.map((s) => (s.key === helper(27) ? { ...s, halted: true } : s)), false, 3, null);
     expect(halted.shown.map((s) => s.key)).toEqual([helper(28), helper(29), helper(20)]);
+    // Halted, it has stopped: it goes after every chat still alive.
+    expect(halted.hidden.at(-1)?.key).toBe(helper(27));
+  });
+
+  // Frank, 25 Nov 2026: "the running should always be first, followed by waiting, and then idle", here as on Chats.
+  it("orders a division lead first, then the running, the waiting, the idle and the ended, each by latest activity", () => {
+    const chart = fakeChart();
+    const { page } = mountOrg();
+    // The coder no longer runs and its entry is a block, so it waits; the designer is done with its entry completed.
+    const base = readWith(CODER, { state: "idle" });
+    page.update({ ...base, tree: { ...base.tree, sessions: base.tree.sessions.map((s) => (s.key === DESIGNER ? { ...s, state: "done" } : s)) } }, NOW);
+    // The designer spoke later, but a waiting chat comes before a finished one.
+    expect(chart.childIds(`division:${UI}`)).toEqual([UI_LEAD, CODER, DESIGNER]);
+    const tree = (window as unknown as { ArcLiveOrgTree: { foldChats: (s: unknown[], open: boolean, max: number, lead: string, waiting: Set<string>) => { chats: Array<{ key: string }> } } }).ArcLiveOrgTree;
+    const ago = (min: number) => new Date(NOW - min * MIN).toISOString();
+    const entry = (status: string) => ({ id: 1, at: NOW - 60 * MIN, kind: "status", status, taskId: "t", note: "n" });
+    const chats = [
+      session("failed", CROWD_LEAD, { state: "failed", lastActiveAt: ago(1) }),
+      session("finished", CROWD_LEAD, { state: "done", lastActiveAt: ago(2), latestEntry: entry("completed") }),
+      session("idle", CROWD_LEAD, { lastActiveAt: ago(3) }),
+      // A question it asked the operator, or a task of its that waits, makes a chat a waiting one.
+      session("asked", CROWD_LEAD, { lastActiveAt: ago(9) }),
+      session("waits", CROWD_LEAD, { lastActiveAt: ago(4), latestEntry: entry("waiting") }),
+      session("stopped", CROWD_LEAD, { state: "running", halted: true, lastActiveAt: ago(0) }),
+      session("old-run", CROWD_LEAD, { state: "running", lastActiveAt: ago(50) }),
+      session("new-run", CROWD_LEAD, { state: "running", lastActiveAt: ago(5) }),
+      session(CROWD_LEAD, ROOT, { lastActiveAt: ago(900) }),
+    ];
+    const order = tree.foldChats(chats, true, 24, CROWD_LEAD, new Set(["asked"])).chats.map((s) => s.key);
+    expect(order).toEqual([CROWD_LEAD, "new-run", "old-run", "waits", "asked", "idle", "finished", "stopped", "failed"]);
   });
 });
 

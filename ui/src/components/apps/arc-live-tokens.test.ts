@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -30,13 +30,15 @@ function block(css: string, opener: RegExp): Map<string, string> {
 /** A rule's selector standing alone, however the file is spaced. */
 const ROOT = /(?:^|[\s{};]):root\s*\{/;
 const DARK = /(?:^|[\s{};])\.dark\s*\{/;
+/** The app's dark rule: Arc's theme where the app is open, as the SDK sets it on `<html data-theme>`. */
+const APP_DARK = /(?:^|[\s{};]):root\[data-theme="dark"\]\s*\{/;
 // Read from disk: vitest hands a stylesheet to a test as an empty string, `?raw` or not.
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
 const app = read("../runtime/assets/apps/arc-live/tokens.css");
 const figmaTokens = read("src/styles/figma-tokens.css");
 const uiTokens = read("src/index.css");
 const appLight = block(app, ROOT);
-const appDark = block(app.slice(app.search(/prefers-color-scheme:\s*dark/)), ROOT);
+const appDark = block(app, APP_DARK);
 const uiLight = new Map([...block(figmaTokens, ROOT), ...block(uiTokens, ROOT)]);
 const uiDark = block(uiTokens, DARK);
 
@@ -51,6 +53,18 @@ describe("the live arc app's tokens", () => {
     const shared = [...appDark.keys()].filter((name) => !APP_ONLY.has(name));
     expect(shared.length).toBeGreaterThan(15);
     for (const name of shared) expect([name, appDark.get(name)]).toEqual([name, uiDark.get(name)]);
+  });
+
+  it("follow Arc's theme where the app is open, never the device's own colour scheme", () => {
+    // Frank, 25 Nov 2026, 18:57: on a phone whose system is dark and whose Arc is light, the app was dark.
+    const sheets = [
+      ...readdirSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live"))
+        .filter((name) => name.endsWith(".css"))
+        .map((name) => `../runtime/assets/apps/arc-live/${name}`),
+      "../runtime/assets/apps/org-chart.css",
+    ];
+    expect(sheets.length).toBeGreaterThan(4);
+    for (const sheet of sheets) expect([sheet, /prefers-color-scheme/.test(read(sheet))]).toEqual([sheet, false]);
   });
 
   it("are loaded by the page, with every stylesheet it names", () => {
