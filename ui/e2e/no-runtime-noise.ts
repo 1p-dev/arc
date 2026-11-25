@@ -12,7 +12,7 @@ import type { Page } from "@playwright/test";
  *   "Failed to load resource". A 500 from any other path is still an error.
  */
 const SOCKET_OR_CERTIFICATE = /WebSocket|ws:\/\/|wss:\/\/|ServiceWorker|SSL certificate/i;
-const RUNTIME_ROUTE = /^\/(api|mcp|__branding__|__avatars__|__files__|__jobs__)(\/|$)/;
+const RUNTIME_ROUTE = /^\/(api|mcp|__branding__|__apps__|__avatars__|__files__|__jobs__)(\/|$)/;
 const FAILED_500 = /Failed to load resource: the server responded with a status of 500/;
 
 /** The page's errors from now on (an uncaught one, or a console error), without the noise above. */
