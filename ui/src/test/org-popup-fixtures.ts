@@ -37,6 +37,28 @@ export const SESSIONS: OrgSession[] = [
   session(ADA, { title: "Ada", role: "worker", parentKey: UIM, depth: 3, divisionId: "ui", divisionName: "Arc UI", state: "failed", statusLine: "Lint failed" }),
 ];
 
+/** Thirty helpers under Mai, helper n last heard from n minutes ago: the three oldest run, and helper 25 wrote half a minute ago. */
+export const helper = (n: number) => `agent:coder:subagent:helper-${n}`;
+export const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+export const RUNNING_HELPERS = [28, 29, 30];
+export const CROWD: OrgSession[] = [
+  session(MAI, { title: "Mai", role: "main", state: "running", statusLine: "Briefing the helpers" }),
+  ...range(1, 30).map((n) =>
+    session(helper(n), {
+      agentId: "coder",
+      title: `Helper ${n}`,
+      role: "worker",
+      parentKey: MAI,
+      depth: 1,
+      state: RUNNING_HELPERS.includes(n) ? "running" : "done",
+      lastActiveAt: new Date(NOW - n * 60_000).toISOString(),
+      latestEntry: n === 25 ? { id: 25, at: NOW - 30_000, kind: "status", status: "active", taskId: "notes", note: "Writing the launch notes." } : null,
+    }),
+  ),
+];
+/** The order the helpers take: running first by latest activity, then helper 25, then the rest by latest activity. */
+export const CROWD_ORDER = [28, 29, 30, 25, ...range(1, 24), 26, 27];
+
 /** A journal entry that waits: work status. It is never a question, whatever it says or who wrote it. */
 export function waiting(over: Partial<OrgWaitingItem> = {}): OrgWaitingItem {
   return {

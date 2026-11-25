@@ -194,12 +194,16 @@ window.orgGallery = {
   addQuestion: (question) => announce({ needs: [need("req-9", { question, since: NOW - 40 * 60_000, options: ["Yes", "No"] }), ...world.needs] }, QUESTION_CHANGE),
   removeQuestion: (question) => announce({ needs: world.needs.filter((item) => item.question !== question) }, QUESTION_CHANGE),
   setAdaLine: (line) => announce({ sessions: world.sessions.map((s) => (s.key === ADA ? { ...s, statusLine: line } : s)) }),
+  // The tree lists a parent's chats running first, then by latest activity: the two swap rows when they swap how they
+  // stand (the UI manager stops and goes quiet, Arc records starts and speaks), as a live update would bring.
   swapRows: () => {
-    const next = [...world.sessions];
-    const a = next.findIndex((s) => s.key === RECORDS);
-    const b = next.findIndex((s) => s.key === UIM);
-    [next[a], next[b]] = [next[b], next[a]];
-    announce({ sessions: next });
+    const records = world.sessions.find((s) => s.key === RECORDS);
+    const uim = world.sessions.find((s) => s.key === UIM);
+    if (!records || !uim) return;
+    const standing = (s: OrgSession) => ({ state: s.state, lastActiveAt: s.lastActiveAt, latestEntry: s.latestEntry });
+    announce({
+      sessions: world.sessions.map((s) => (s.key === RECORDS ? { ...s, ...standing(uim) } : s.key === UIM ? { ...s, ...standing(records) } : s)),
+    });
   },
   answers,
   reads,
