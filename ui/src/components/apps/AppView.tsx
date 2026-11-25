@@ -52,8 +52,6 @@ export type AppViewProps = AppSessionOptions & {
   onLeave?: () => void;
 };
 
-/** How near the top, in pixels, the pointer brings the hidden bar back in full screen. */
-const BAR_REVEAL_PX = 48;
 
 /** Full screen on one element (the app's whole view), and whether it is on now. */
 function useFullScreen(target: RefObject<HTMLElement | null>): { on: boolean; toggle: () => void } {
@@ -79,7 +77,12 @@ export function AppInProject({ project, children }: { project: AppProject; child
 export function AppView({ initialQuery, className, onState, onLeave, ...options }: AppViewProps) {
   const root = useRef<HTMLDivElement | null>(null);
   const fullScreen = useFullScreen(root);
+  // In full screen the bar hides until the pointer reaches the top edge. The frame takes the pointer's moves for
+  // itself, so the edge is a strip of Arc's own over it, and the bar hides again when the pointer leaves it.
   const [barShown, setBarShown] = useState(true);
+  useEffect(() => {
+    setBarShown(!fullScreen.on);
+  }, [fullScreen.on]);
   const lastView = useRef<string | null>(null);
   const { state, reopen: reopenSession } = useAppSession({
     ...options,
@@ -130,8 +133,10 @@ export function AppView({ initialQuery, className, onState, onLeave, ...options 
       data-app-view={options.name}
       data-app-place={options.place}
       data-app-full-screen={fullScreen.on ? "" : undefined}
-      onPointerMove={hidesBar ? (event) => setBarShown(event.clientY - (root.current?.getBoundingClientRect().top ?? 0) < BAR_REVEAL_PX) : undefined}
     >
+      {hidesBar && !barShown ? (
+        <div aria-hidden className="absolute inset-x-0 top-0 z-20 h-3" data-app-bar-edge onPointerEnter={() => setBarShown(true)} />
+      ) : null}
       <div
         data-app-bar
         className={cn(
@@ -140,6 +145,7 @@ export function AppView({ initialQuery, className, onState, onLeave, ...options 
           hidesBar && !barShown && "-translate-y-full",
         )}
         onFocusCapture={() => setBarShown(true)}
+        onPointerLeave={hidesBar ? () => setBarShown(false) : undefined}
       >
         <AppPlaceMenu
           name={options.name}

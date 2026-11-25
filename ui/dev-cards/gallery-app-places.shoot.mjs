@@ -470,7 +470,10 @@ for (const theme of ["light", "dark"]) {
       return went;
     });
 
-  await opened("chat: the app's own Open the chat button", async () => (await aHand(page), frame.click(".ni .btn")), [await pathFor(page, "chat", "agent:main:ui"), await pathFor(page, "chat", "agent:main:orch")]);
+  // Live arc's own Open the chat button, while it has one (Frank's 12:08 rule makes the row the click; Ada 09c5c458's).
+  if ((await frame.$(".ni .btn")) !== null) {
+    await opened("chat: the app's own Open the chat button", async () => (await aHand(page), frame.click(".ni .btn")), [await pathFor(page, "chat", "agent:main:ui"), await pathFor(page, "chat", "agent:main:orch")]);
+  }
   const draft = "Yes, start the first real test task now.";
   await opened("chat-draft: a chat with its composer prefilled, not sent", () => appOpen(frame, "chat", "agent:main:designer", { draft }), await pathFor(page, "chat", "agent:main:designer"));
   await kase("open chat-draft: the draft is in the chat's composer, and only there", async () => {
@@ -577,9 +580,10 @@ for (const theme of ["light", "dark"]) {
     const hidden = await page.locator("[data-app-bar]").evaluate((bar) => bar.getBoundingClientRect().bottom <= 1);
     check(hidden, "the bar did not slide away with the pointer below it");
     await shot(page, "full-screen-bar-hidden");
-    await page.mouse.move(400, 10);
+    await page.mouse.move(400, 2);
     await sleep(400);
     const shown = await page.locator("[data-app-bar]").evaluate((bar) => bar.getBoundingClientRect().top >= 0 && bar.getBoundingClientRect().bottom > 20);
+    await page.mouse.move(400, 20);
     check(shown, "the bar did not come back with the pointer near the top");
     await shot(page, "full-screen-bar-shown");
   });
