@@ -90,12 +90,21 @@ describe("abort detection", () => {
     commandsTextEnabled?: boolean;
     sessionIdsByKey?: Record<string, string>;
     nowMs?: number;
+    /** `commands.ownerAllowFrom`: who the operator is on a channel. */
+    ownerAllowFrom?: string[];
   }) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-abort-"));
     const storePath = path.join(root, "sessions.json");
     const cfg = {
       session: { store: storePath },
-      ...(typeof params?.commandsTextEnabled === "boolean" ? { commands: { text: params.commandsTextEnabled } } : {}),
+      ...(typeof params?.commandsTextEnabled === "boolean" || params?.ownerAllowFrom
+        ? {
+            commands: {
+              ...(typeof params?.commandsTextEnabled === "boolean" ? { text: params.commandsTextEnabled } : {}),
+              ...(params?.ownerAllowFrom ? { ownerAllowFrom: params.ownerAllowFrom } : {}),
+            },
+          }
+        : {}),
     } as PlayerOneConfig;
     if (params?.sessionIdsByKey) {
       await writeSessionStore(storePath, params.sessionIdsByKey, params.nowMs);
@@ -500,9 +509,12 @@ describe("abort detection", () => {
     expectSessionLaneCleared(sessionKey);
   });
 
-  // T-9d01c3c8537d: cancelling a harness's running turn is an /acp session action, so it meets #207's gate
-  // (`commands-acp/gate.ts`): operator.admin, which only the dashboard carries. An allowed sender is not enough.
+  // T-9d01c3c8537d: cancelling a harness's running turn meets #207's gate (`commands-acp/gate.ts`). A-1125-10: only its
+  // inside half, the rule a message to the harness meets (#208), so the operator's own direct message on a channel may
+  // stop one and a contact may not. An allowed sender is not enough.
   describe("who may stop a coding harness's turn", () => {
+    /** The operator's own id on Telegram (`commands.ownerAllowFrom`); telegram:123 is a contact. */
+    const OPERATOR_TELEGRAM = "telegram:999";
     // A key of its own per test: a refused stop leaves the harness's queued follow-up where it was.
     let harnessKey = "";
     const harnessSessionId = "session-stop-gate";
@@ -512,6 +524,7 @@ describe("abort detection", () => {
       harnessKey = `agent:codex:acp:stop-gate-${++harnessCount}`;
       const { root, cfg, storePath } = await createAbortConfig({
         sessionIdsByKey: { [harnessKey]: harnessSessionId },
+        ownerAllowFrom: [OPERATOR_TELEGRAM],
       });
       enqueueQueuedFollowupRun({ root, cfg, sessionId: harnessSessionId, sessionKey: harnessKey });
       acpManagerMocks.resolveSession.mockReturnValue({ kind: "ready", sessionKey: harnessKey, meta: {} as never });
@@ -544,7 +557,37 @@ describe("abort detection", () => {
       });
       expect(result).toMatchObject({ handled: true, aborted: false });
       expect(result.refusal).toMatch(/^To stop a coding harness's turn, open its chat on the dashboard/);
-      expect(result.refusal).toContain("operator.admin");
+      expect(result.refusal).toContain("may not message a coding harness");
+      expectHarnessStillRunning(storePath);
+    });
+
+    it("lets the operator stop it from their own Telegram direct message", async () => {
+      const { cfg } = await harnessTurnRunning();
+      const result = await runStopCommand({
+        cfg,
+        sessionKey: harnessKey,
+        from: OPERATOR_TELEGRAM,
+        to: OPERATOR_TELEGRAM,
+        targetSessionKey: harnessKey,
+        channel: "telegram",
+      });
+      expect(result).toMatchObject({ handled: true, aborted: true });
+      expect(result.refusal).toBeUndefined();
+      expect(acpManagerMocks.cancelSession).toHaveBeenCalledWith({ cfg, sessionKey: harnessKey, reason: "fast-abort" });
+    });
+
+    it("refuses the operator's own stop from a Telegram group chat", async () => {
+      const { cfg, storePath } = await harnessTurnRunning();
+      const result = await runStopCommand({
+        cfg,
+        // A group chat never drives a harness, the operator's own message included (#208).
+        sessionKey: "agent:main:telegram:group:-100123",
+        from: OPERATOR_TELEGRAM,
+        to: "telegram:-100123",
+        targetSessionKey: harnessKey,
+        channel: "telegram",
+      });
+      expect(result.refusal).toMatch(/^To stop a coding harness's turn/);
       expectHarnessStillRunning(storePath);
     });
 

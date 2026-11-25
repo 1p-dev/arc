@@ -14,9 +14,12 @@
  *   origin, read as `dispatch-acp.ts` reads a message's. A session that is no harness is left to the other checks.
  *
  * `/stop` and the abort words (`abort.ts`, `commands-session-abort.ts`) cancel a harness's running turn, so on a harness's
- * session they meet the same two halves (`acpSessionStopRefusal`), and an allowed sender's stop on any other session is
- * left as it was (T-9d01c3c8537d). The gateway's own stop doors (`chat.abort`, and `chat.send` with a stop word, in
- * `gateway/server-methods/chat.ts`) meet the admin half (`acpSessionStopAdminRefusal`), on the connection's scopes.
+ * session they meet the target half (`acpSessionStopRefusal`): the inside rule, as a message to the harness does. They
+ * do not meet the admin half: stopping a harness is less than driving it, and the operator's own direct message on a
+ * channel may drive one under the inside rule (A-1125-10, after #208). A contact, a group chat and every other outside
+ * sender are still refused. An allowed sender's stop on any other session is left as it was (T-9d01c3c8537d). The
+ * gateway's own stop doors (`chat.abort`, and `chat.send` with a stop word, in `gateway/server-methods/chat.ts`) have no
+ * turn to read an origin from, so they meet the admin half (`acpSessionStopAdminRefusal`), on the connection's scopes.
  */
 
 import { harnessTargetRefusal, isHarnessSession } from "../../../agents/harness-permissions/index.js";
@@ -115,7 +118,7 @@ export function acpSessionStopAdminRefusal(
 
 /**
  * Why this sender's stop may not cancel the turn on `targetSessionKey`, or undefined when it may or the session is no
- * harness. The two halves above, as every /acp session action meets them; a check that cannot answer refuses.
+ * harness. The target half above, the inside rule a message to the harness meets; a check that cannot answer refuses.
  */
 export async function acpSessionStopRefusal(
   params: AcpSessionGateParams,
@@ -123,14 +126,6 @@ export async function acpSessionStopRefusal(
 ): Promise<string | undefined> {
   if (!isHarnessSession(params.cfg, targetSessionKey)) {
     return undefined;
-  }
-  const scopeBlock = requireGatewayClientScope(params, {
-    label: "/stop on a coding harness",
-    allowedScopes: ["operator.admin"],
-    missingText: ACP_STOP_ADMIN_REFUSAL,
-  });
-  if (scopeBlock) {
-    return ACP_STOP_ADMIN_REFUSAL;
   }
   try {
     const refused = await acpSessionTargetRefusal(params, targetSessionKey);
