@@ -729,7 +729,8 @@ const ROLE_SKILLS = [
     skillBlock("flowdown", "# Flowdown"),
     skillBlock("channel-webchat", "# Webchat Guidance"),
     skillBlock("ui-assistant", "# Site Assistant Guidance"),
-    skillBlock("attachment", "# Attachment Skill"),
+    // No `attachment` block: a large upload no longer force-loads it, so a pending one moves nothing cached
+    // (A-1125-69, #344).
   ),
   [
     "## Additional Skills",
@@ -773,7 +774,7 @@ const UPLOADED_FILES = [
   "# UPLOADED_FILES",
   "",
   "Someone just uploaded the file(s) below. This is the start of a task, not",
-  "noise. Follow the `attachment` skill (force-loaded for you this turn):",
+  "noise. If the `attachment` skill is in your list, load it with `skills_load` and follow it. Either way:",
   "size it up first (do NOT blindly unpack a big archive), then work out what",
   "they want -- build a memory space / knowledge base from it, organise it,",
   "process or analyse it, or just store it. If the intent isn't already obvious",
@@ -1171,7 +1172,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
       ["flowdown", context],
       ["channel-webchat", context],
       ["ui-assistant", context],
-      ["attachment", context],
+      // `attachment` is no longer resolved for a pending upload (A-1125-69, #344).
     ]);
   });
 
@@ -1358,7 +1359,9 @@ describe("custom base, suppressed base and the legacy preload directive", () => 
     expect(state.cachedReads).toEqual([]);
   });
 
-  it("legacy preload directive: only when no skills rendered, preload is on and it is the first turn", async () => {
+  // A-1125-69 (#344): the directive sits in the cached system block, so it is the same on every turn and says to read a
+  // skill only if it has not been read yet; shown on the first turn only, it moved the cached prefix on turn 2.
+  it("legacy preload directive: only when no skills rendered and preload is on, the same on every turn", async () => {
     fullFixture();
     state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
     state.skillFiles = { "heal-diskspace": HEAL_BODY };
@@ -1373,7 +1376,7 @@ describe("custom base, suppressed base and the legacy preload directive", () => 
       [
         "## Preloaded Skills (MANDATORY)",
         "",
-        "Before starting work, read each of these skills using the `read` tool. They contain domain-specific protocols for your role:",
+        "Before you start work, read each of these skills with the `read` tool, unless you have already read it in this conversation. They contain domain-specific protocols for your role:",
         "",
         "- `/oc-home/skills/foo/SKILL.md`",
         "- `/oc-home/skills/bar/SKILL.md`",
@@ -1389,7 +1392,7 @@ describe("custom base, suppressed base and the legacy preload directive", () => 
     expect(first.appendFinalSystemContext).toContain("- `/oc-home/skills/bar/SKILL.md`\n\n\n## Runtime\n");
 
     const later = await handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
-    expect(later.appendFinalSystemContext).not.toContain("## Preloaded Skills");
+    expect(later.appendFinalSystemContext).toBe(first.appendFinalSystemContext);
   });
 });
 
@@ -1406,13 +1409,13 @@ describe("channels and voice", () => {
       config: CONFIG,
     });
 
-    expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["heal-diskspace", "channel-telegram", "attachment"]);
+    // `attachment` is no longer force-loaded for a pending upload (A-1125-69, #344).
+    expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["heal-diskspace", "channel-telegram"]);
     expect(result.appendFinalSystemContext).toContain(
       `${joinFiles(
         skillBlock("nano-worker-responsibilities", "# Worker Responsibilities"),
         skillBlock("heal-diskspace", "# Configured duplicate of heal-diskspace"),
         skillBlock("channel-telegram", "# Telegram Guidance"),
-        skillBlock("attachment", "# Attachment Skill"),
       )}\n\n## Additional Skills`,
     );
     expect(result.appendFinalSystemContext).toContain(
@@ -1460,8 +1463,7 @@ describe("channels and voice", () => {
       joinFiles(
         skillBlock("nano-worker-responsibilities", "# Worker Responsibilities"),
         skillBlock("heal-diskspace", "# Configured duplicate of heal-diskspace"),
-        skillBlock("attachment", "# Attachment Skill"),
-      ),
+      )}\n\n## Additional Skills`,
     );
   });
 
@@ -1555,7 +1557,8 @@ describe("channels and voice", () => {
       channelId: "voice-call",
     });
 
-    expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["heal-diskspace", "attachment"]);
+    // `attachment` is no longer force-loaded for a pending upload (A-1125-69, #344).
+    expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["heal-diskspace"]);
     expect(result.appendFinalSystemContext).toContain(
       runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "voice", channel: "voice-call" }),
     );
