@@ -185,6 +185,19 @@ describe("check-landing", () => {
     expect(out).not.toContain("smoke/");
   });
 
+  // A change to the system-entry catalogue gives runtime-whole-tree about 200 files, 2,300 to 3,600 cpu-seconds: on a
+  // 2.6-cpu build slot that step stopped at the 15 minute limit five times on 25 Nov 2026, with no verdict. The two
+  // whole-tree steps get a limit of their own; every other step keeps 15 minutes.
+  it("gives the whole-tree steps a longer limit than the others, which the caller may override", () => {
+    expect(plan("runtime/src/sessions/system-entry.ts")).toContain("step limits: 15m, the whole-tree steps 30m\n");
+    const overridden = execFileSync("bash", [SCRIPT, "--list", "runtime/src/sessions/system-entry.ts"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: { ...process.env, CHECK_LANDING_WHOLE_TREE_LIMIT: "45m" },
+    });
+    expect(overridden).toContain("step limits: 15m, the whole-tree steps 45m\n");
+  }, 120_000);
+
   it("refuses paths and --since together", () => {
     expect(() =>
       execFileSync("bash", [SCRIPT, "--list", "--since", "HEAD", "AGENTS.md"], {
