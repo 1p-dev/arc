@@ -67,7 +67,8 @@ vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
 }));
 
 const { runTeammatePlace } = await import("./teammate-place.js");
-const { insideSessionMayDrive } = await import("../tools/policy/inside-session.js");
+const { insideSessionMayDrive, insideSessionPassesOn } = await import("../tools/policy/inside-session.js");
+const { detachArcSession } = await import("../../sessions/arc-place-store.js");
 
 const TOP = "agent:main:main";
 const A = "agent:main:subagent:manager-a";
@@ -374,9 +375,20 @@ describe("teammate action=place, detaching", () => {
       [DM, DM_HELPER],
       [HOSTED, HOSTED_HELPER],
     ]) {
-      expect((await place(chat, { sessionKeys: [helper], top: true })).results).toEqual([
-        expect.objectContaining({ sessionKey: helper, status: "outside_branch" }),
-      ]);
+      // The chat's own turn is refused first, where #208's turn rule refuses it (a group's or a hosted chat's).
+      const asked = await place(chat, { sessionKeys: [helper], top: true });
+      expect(asked.status === "forbidden" || asked.results?.[0]).toBeTruthy();
+      if (asked.status !== "forbidden") {
+        expect(asked.results).toEqual([expect.objectContaining({ sessionKey: helper, status: "outside_branch" })]);
+      }
+      // And the detach itself refuses it whoever asks, by the rule's own answer for the session.
+      const decided = await detachArcSession({
+        callerKey: chat,
+        sessionKey: helper,
+        isRunning: () => false,
+        passesInsideOn: insideSessionPassesOn,
+      });
+      expect(decided).toMatchObject({ ok: false, status: "outside_branch" });
       expect(leadKeyOf(row(helper))).toBe(chat);
     }
     expect(helpers.map((key) => insideSessionMayDrive(key))).toEqual([false, false, false]);
