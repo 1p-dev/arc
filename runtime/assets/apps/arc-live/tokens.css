@@ -1,8 +1,9 @@
 /*
  * The web UI's own tokens (`ui/src/index.css` and `ui/src/styles/figma-tokens.css`), copied: the app's frame is its own
  * document and cannot read the UI's stylesheet. `ui/src/components/apps/arc-live-tokens.test.ts` fails when a value here
- * drifts from the UI's. The frame follows the browser's color scheme; the frame protocol carries no theme yet. The accent,
- * popover, sidebar and radius tokens are the shared org chart's (`__ui/org-chart.css`), which wears them.
+ * drifts from the UI's. The dark tokens follow Arc's own theme where the app is open, never the device's: the SDK puts
+ * the page's light or dark on `<html data-theme>` and changes it when the page does (Frank, 25 Nov 2026, 18:57). The
+ * accent, popover, sidebar and radius tokens are the shared org chart's (`__ui/org-chart.css`), which wears them.
  */
 :root {
   color-scheme: light;
@@ -47,38 +48,36 @@
   --font: Inter, "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --background: 60 3% 14%;
-    --foreground: 45 10% 92%;
-    --card: 60 1% 19%;
-    --page: 60 3% 14%;
-    --primary: 45 10% 92%;
-    --primary-foreground: 60 4% 10%;
-    --muted: 30 2% 19%;
-    --muted-foreground: 48 3% 65%;
-    --border: 40 3% 17%;
-    --input: 40 3% 23%;
-    --focus-ring: 45 4% 55%;
-    --destructive: 0 91% 71%;
-    --destructive-foreground: 60 4% 10%;
-    --accent: 30 2% 19%;
-    --accent-foreground: 45 10% 92%;
-    --popover: 60 1% 19%;
-    --popover-foreground: 45 10% 92%;
-    --sidebar-background: 60 4% 10%;
-    --button-border: 40 2% 32%;
-    --button-hover: 45 2% 28%;
-    --divider: 40 3% 28%;
-    --tone-info-fg: 213.1 93.9% 67.8%;
-    --tone-success-fg: 158.1 64.4% 51.6%;
-    --tone-warning-fg: 43.3 96.4% 56.3%;
-    --tone-danger-fg: 0 90.6% 70.8%;
-    --shadow-surface: 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 24px rgb(0 0 0 / 0.35);
-    --shadow-raised: 0 0 0 1px rgb(255 255 255 / 0.09), 0 0 32px rgb(0 0 0 / 0.5);
-    --shadow-floating: 0 0 0 1px rgb(255 255 255 / 0.1), 0 8px 32px rgb(0 0 0 / 0.55);
-    --av-bg-l: 22% 30%;
-    --av-fg-l: 60% 86%;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: 60 3% 14%;
+  --foreground: 45 10% 92%;
+  --card: 60 1% 19%;
+  --page: 60 3% 14%;
+  --primary: 45 10% 92%;
+  --primary-foreground: 60 4% 10%;
+  --muted: 30 2% 19%;
+  --muted-foreground: 48 3% 65%;
+  --border: 40 3% 17%;
+  --input: 40 3% 23%;
+  --focus-ring: 45 4% 55%;
+  --destructive: 0 91% 71%;
+  --destructive-foreground: 60 4% 10%;
+  --accent: 30 2% 19%;
+  --accent-foreground: 45 10% 92%;
+  --popover: 60 1% 19%;
+  --popover-foreground: 45 10% 92%;
+  --sidebar-background: 60 4% 10%;
+  --button-border: 40 2% 32%;
+  --button-hover: 45 2% 28%;
+  --divider: 40 3% 28%;
+  --tone-info-fg: 213.1 93.9% 67.8%;
+  --tone-success-fg: 158.1 64.4% 51.6%;
+  --tone-warning-fg: 43.3 96.4% 56.3%;
+  --tone-danger-fg: 0 90.6% 70.8%;
+  --shadow-surface: 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 24px rgb(0 0 0 / 0.35);
+  --shadow-raised: 0 0 0 1px rgb(255 255 255 / 0.09), 0 0 32px rgb(0 0 0 / 0.5);
+  --shadow-floating: 0 0 0 1px rgb(255 255 255 / 0.1), 0 8px 32px rgb(0 0 0 / 0.55);
+  --av-bg-l: 22% 30%;
+  --av-fg-l: 60% 86%;
 }
