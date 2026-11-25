@@ -8,8 +8,10 @@ import type { GatewayWsClient } from "./server/ws-types.js";
 
 /**
  * Frank's design, through the real gate and the real broadcaster: project A's app cannot read project B's chats,
- * jobs, team tree or events, including after a chat has moved between projects, and a project switch is the next
- * call's project. The stores are a mutable stand-in, read live as the real ones are.
+ * jobs, team tree or chat events, including after a chat has moved between projects, and a project switch is the
+ * next call's project. Instance-wide methods and events reach it, as they reach the operator's page: this
+ * installation's apps are the operator (Frank, 24 Nov 2026, 23:00-23:03). The stores are a mutable stand-in, read
+ * live as the real ones are.
  */
 
 const fixture = vi.hoisted(() => {
@@ -196,31 +198,27 @@ describe("project A's app, through the gate", () => {
     expect(JSON.stringify((await call(client, "arc.tree", { sessionKey: A_KEY })).payload)).toContain("B secret");
   });
 
-  it("is refused every method that is instance-wide or declares no scope, and every delivery field", async () => {
+  it("reaches every instance-wide method and may deliver, as the operator's page does; a method on no list is refused", async () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator.
     const client = appClient();
-    for (const method of [
-      "sessions.list",
-      "search.query",
-      "job.operatorInbox",
-      "job.clear",
-      "health",
-      "cron.list",
-      "someplugin.anything",
-    ]) {
-      const result = await call(client, method, { sessionKey: A_KEY });
-      expect(result.reached, method).toBe(false);
-      expect([APP_METHOD_REFUSED_CODE, APP_OUTSIDE_PROJECT_CODE], method).toContain(
-        (result.error?.details as { code?: string } | undefined)?.code,
-      );
+    for (const method of ["sessions.list", "search.query", "job.operatorInbox", "job.clear", "health", "cron.list"]) {
+      expect(await call(client, method, { sessionKey: A_KEY }), method).toMatchObject({ ok: true, reached: true });
     }
+    const unlisted = await call(client, "someplugin.anything", { sessionKey: A_KEY });
+    expect(unlisted.reached).toBe(false);
+    expect(unlisted.error?.details).toEqual({ code: APP_METHOD_REFUSED_CODE });
     for (const delivery of [
       { replyTo: "+15550100" },
       { deliver: true, replyChannel: "telegram", replyTo: "+1" },
       { to: "+1" },
     ]) {
       const result = await call(client, "agent", { message: "hi", sessionKey: A_KEY, ...delivery });
-      expect(result.reached, JSON.stringify(delivery)).toBe(false);
+      expect(result, JSON.stringify(delivery)).toMatchObject({ ok: true, reached: true });
     }
+    // The agent call is still held to A: delivery fields do not carry it into B's chat.
+    const intoB = await call(client, "agent", { message: "hi", sessionKey: B_KEY, to: "+1" });
+    expect(intoB.reached).toBe(false);
+    expect(intoB.error?.details).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
   });
 });
 
@@ -325,21 +323,23 @@ describe("events an app scoped to project A hears", () => {
     return { client, socket };
   }
 
-  it("never a chat event about B, never an instance event, never one that declares nothing; A's yes; the person hears all", () => {
+  it("never a chat event about B; A's yes, and instance events and ones that declare nothing; the person hears all", () => {
     const app = socketClient({ app: appMark() });
     const operator = socketClient(undefined);
     const { broadcast } = createGatewayBroadcaster({ clients: new Set([app.client, operator.client]) });
     broadcast("sessions.changed", { sessionKey: B_KEY, phase: "message" });
     broadcast("agent", { sessionKey: B_KEY, runId: "r-1" });
     broadcast("arc.changed", { what: "session", sessionKey: B_KEY, reason: "run" });
+    expect(app.socket.send).not.toHaveBeenCalled();
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, so instance events reach them.
     broadcast("sentry", { to: "+15550100", channel: "telegram", preview: "B's message" });
     broadcast("teams.changed", { ids: ["t-1"] });
     broadcast("a.new.event.nobody.declared", { sessionKey: A_KEY });
-    expect(app.socket.send).not.toHaveBeenCalled();
+    expect(app.socket.send).toHaveBeenCalledTimes(3);
     expect(operator.socket.send).toHaveBeenCalledTimes(6);
     broadcast("sessions.changed", { sessionKey: A_KEY, phase: "message" });
     broadcast("tick", { ts: 1 });
-    expect(app.socket.send).toHaveBeenCalledTimes(2);
+    expect(app.socket.send).toHaveBeenCalledTimes(5);
   });
 
   it("follow a chat that moves: its events stop reaching A's app when it leaves A, and start when it arrives", () => {

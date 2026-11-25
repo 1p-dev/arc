@@ -9,8 +9,10 @@ import type { GatewayWsClient } from "./server/ws-types.js";
 /**
  * Project scope through the real gate and the real broadcaster (decision D-eb4868af24c2, 23 Nov 2026): an app
  * opened in project A is refused project B's sessions before any handler, a read that names no project reaches the
- * handler pinned to A, and an event about a B session never reaches the app's socket. The rules themselves are
- * pinned one by one in `apps/permissions/project-fence.hostile.test.ts`; this holds the wiring.
+ * handler pinned to A, and an event about a B session never reaches the app's socket. An instance-wide method or
+ * event reaches it as it reaches the operator's page: this installation's apps are the operator (Frank, 24 Nov 2026,
+ * 23:00-23:03). The rules themselves are pinned one by one in `apps/permissions/project-fence.hostile.test.ts`; this
+ * holds the wiring.
  */
 
 const fixture = vi.hoisted(() => {
@@ -113,15 +115,20 @@ describe("an app scoped to project A at the gate", () => {
 });
 
 describe("a method on no list, through the gate", () => {
-  // `teams.update` is a classified write method that is instance-wide in the registry: naming the app's own chat or
-  // flow covers nothing (the review's structural hole).
-  it("is refused whatever it names, A's chat and flow included", async () => {
+  // `teams.update` is a classified write method that is instance-wide in the registry: it holds nothing to a project,
+  // so it reaches this installation's app whatever it names (Frank, 24 Nov 2026, 23:00-23:03: this installation's
+  // apps are the operator). A method no list classifies is still refused.
+  it("reaches an instance-wide method whatever it names, and is refused one no list classifies", async () => {
     for (const params of [{ target: A_KEY }, { team: "flow-a" }, { sessionKey: A_KEY, projectId: PROJECT_A }, {}]) {
-      const result = await call("teams.update", { ...params });
-      expect(result.reached, JSON.stringify(params)).toBe(false);
-      expect(result.ok, JSON.stringify(params)).toBe(false);
-      expect(result.error?.details, JSON.stringify(params)).toEqual({ code: APP_METHOD_REFUSED_CODE });
+      expect(await call("teams.update", { ...params }), JSON.stringify(params)).toMatchObject({
+        ok: true,
+        reached: true,
+      });
     }
+    const unlisted = await call("someplugin.anything", { target: A_KEY });
+    expect(unlisted.reached).toBe(false);
+    expect(unlisted.ok).toBe(false);
+    expect(unlisted.error?.details).toEqual({ code: APP_METHOD_REFUSED_CODE });
   });
 
   it("is, for a project-scoped method, refused another project's chat, flow or id named anywhere beside its own chat", async () => {
@@ -142,7 +149,8 @@ describe("a method on no list, through the gate", () => {
     });
   });
 
-  it("is refused outright for a method with no project scope, whatever the request names", async () => {
+  it("reaches a method with no project scope whatever the request names, as the operator's page does", async () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator.
     for (const [method, params] of [
       ["sessions.list", { keys: [A_KEY] }],
       ["search.query", { q: "x", projectId: PROJECT_A }],
@@ -150,9 +158,7 @@ describe("a method on no list, through the gate", () => {
       ["project.link", { projectId: PROJECT_A, entityType: "job", entityId: "job-b" }],
       ["memory_accounts.set_place", { sessionKey: A_KEY }],
     ] as const) {
-      const result = await call(method, { ...params });
-      expect(result.reached, method).toBe(false);
-      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+      expect(await call(method, { ...params }), method).toMatchObject({ ok: true, reached: true });
     }
   });
 });
@@ -184,13 +190,15 @@ describe("events an app scoped to project A hears", () => {
     expect(app.socket.send).toHaveBeenCalledTimes(1);
   });
 
-  it("never an agent event with no session key, or projects.updated; the person hears both", () => {
+  it("never an agent event with no session key, but projects.updated; the person hears both", () => {
     const app = socketClient({ app: appMark() });
     const operator = socketClient(undefined);
     const { broadcast } = createGatewayBroadcaster({ clients: new Set([app.client, operator.client]) });
     broadcast("agent", { runId: "r-1", stream: "assistant" });
-    broadcast("projects.updated", { projectId: PROJECT_A });
     expect(app.socket.send).not.toHaveBeenCalled();
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, so an instance event reaches them.
+    broadcast("projects.updated", { projectId: PROJECT_A });
+    expect(app.socket.send).toHaveBeenCalledTimes(1);
     expect(operator.socket.send).toHaveBeenCalledTimes(2);
   });
 });

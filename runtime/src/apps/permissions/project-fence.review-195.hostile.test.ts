@@ -6,7 +6,8 @@ import { appMethodRefusal, appProjectScope, type AppProjectLookup } from "./inde
 /**
  * Review of #195 at f4d6f83b90: each case is an app opened in project A reaching project B through a method the
  * fence lets through unpinned. The secure answer is a refusal, or the read pinned to A. Every case here fails at the
- * reviewed head.
+ * reviewed head. The cases on instance-wide methods no longer apply: this installation's apps are the operator, so
+ * they reach those as the operator's page does. They stay, turned round, so the change is visible.
  */
 
 const PROJECT_A = "aaaaaaaa-0000-4000-8000-00000000000a";
@@ -40,6 +41,12 @@ function expectFencedToA(method: string, params: Record<string, unknown>, pin: s
   expect(answer.params?.[pin], `${method} ${JSON.stringify(params)} reaches every project`).toBe(PROJECT_A);
 }
 
+/** Reached as the operator's page reaches it: past the method gate and the fence, with nothing pinned to a project. */
+function expectReaches(method: string, params: Record<string, unknown>): void {
+  expect(appMethodRefusal(method, mark, live), method).toBeNull();
+  expect(appProjectScope(method, params, inA, lookup), `${method} ${JSON.stringify(params)}`).toEqual({ ok: true });
+}
+
 /** Refused at the method gate or the fence. */
 function expectRefused(method: string, params: Record<string, unknown>): void {
   const gate = appMethodRefusal(method, mark, live);
@@ -52,16 +59,19 @@ describe("#195 review: reads that cover every project when they name none", () =
     expectFencedToA("session_index.search", { query: "salary" }, "projectId");
   });
 
-  it("search.query is pinned to the app's project", () => {
-    expectFencedToA("search.query", { q: "salary" }, "projectId");
+  it("search.query, which is instance-wide, reaches this installation's app unpinned", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator.
+    expectReaches("search.query", { q: "salary" });
   });
 
-  it("job.operatorInbox is pinned to the app's project", () => {
-    expectFencedToA("job.operatorInbox", {}, "projectId");
+  it("job.operatorInbox, which is instance-wide, reaches this installation's app unpinned", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator.
+    expectReaches("job.operatorInbox", {});
   });
 
-  it("sessions.list, which takes no project, is refused", () => {
-    expectRefused("sessions.list", { includeLastMessage: true, includeDerivedTitles: true });
+  it("sessions.list, which takes no project, reaches this installation's app", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator.
+    expectReaches("sessions.list", { includeLastMessage: true, includeDerivedTitles: true });
   });
 
   it("sidebar.chats.list cannot widen to every project with allProjects", () => {
@@ -70,12 +80,14 @@ describe("#195 review: reads that cover every project when they name none", () =
 });
 
 describe("#195 review: writes that reach another project", () => {
-  it("job.clear, which deletes every project's jobs, is refused", () => {
-    expectRefused("job.clear", {});
+  it("job.clear, which deletes every project's jobs, reaches this installation's app", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator.
+    expectReaches("job.clear", {});
   });
 
-  it("project.link cannot move another project's job into the app's project", () => {
-    // `job` is a single-project entity, so this moves B's job into A; then job.get on it passes jobInProject.
-    expectRefused("project.link", { projectId: PROJECT_A, entityType: "job", entityId: B_JOB });
+  it("project.link, which is instance-wide, may move another project's job as the operator's page may", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator. `job` is a single-project entity,
+    // so this moves B's job into A, as the operator may.
+    expectReaches("project.link", { projectId: PROJECT_A, entityType: "job", entityId: B_JOB });
   });
 });

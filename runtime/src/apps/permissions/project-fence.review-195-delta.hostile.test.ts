@@ -4,7 +4,9 @@ import type { AppConnectionMark } from "../app-credential.js";
 import { appHearsPayload, appParamsRefusal, type AppProjectLookup } from "./index.js";
 
 /**
- * Delta review of #195 at 06d1356b45. Each case fails at that head.
+ * Delta review of #195 at 06d1356b45. Each case failed at that head. Two findings no longer apply: this
+ * installation's apps are the operator, so they deliver and hear instance events as the operator's page does. The
+ * cases stay, turned round, so the change is visible.
  */
 
 const PROJECT_A = "aaaaaaaa-0000-4000-8000-00000000000a";
@@ -28,14 +30,16 @@ describe("#195 delta: agent's delivery target under another name", () => {
     [{ deliver: true, replyChannel: "telegram", replyTo: "+15550100" }],
     [{ deliver: true, channel: "whatsapp", replyTo: "+15550100" }],
     [{ deliver: true, replyChannel: "telegram", replyAccountId: "work", replyTo: "@someone" }],
-  ])("refuses %o", (extra) => {
-    expect(appParamsRefusal("agent", { sessionKey: A_KEY, message: "hi", ...extra }, inA)).not.toBeNull();
+  ])("lets this installation's app deliver with %o", (extra) => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, and the operator's page may deliver.
+    expect(appParamsRefusal("agent", { sessionKey: A_KEY, message: "hi", ...extra }, inA)).toBeNull();
   });
 });
 
-describe("#195 delta: events no fence places reach no app", () => {
-  it("sentry (a sent message's preview and its recipient) is not heard", () => {
+describe("#195 delta: events no fence places", () => {
+  it("sentry (a sent message's preview and its recipient) is heard by this installation's app", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, so an instance event reaches them.
     const sentry = { ts: 1, status: "sent", to: "+15550100", channel: "telegram", preview: "the payroll for B" };
-    expect(appHearsPayload(mark, sentry, lookup, "sentry")).toBe(false);
+    expect(appHearsPayload(mark, sentry, lookup, "sentry")).toBe(true);
   });
 });

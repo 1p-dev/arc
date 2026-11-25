@@ -1,14 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { AppConnectionMark } from "../app-credential.js";
-import { APP_OUTSIDE_PROJECT_CODE, APP_PROJECT_PINS, appProjectScope, type AppProjectLookup } from "./index.js";
+import {
+  APP_METHOD_REFUSED_CODE,
+  APP_OUTSIDE_PROJECT_CODE,
+  APP_PROJECT_PINS,
+  appMethodRefusal,
+  appProjectScope,
+  type AppProjectLookup,
+} from "./index.js";
 import { readTouches } from "./project-touch.js";
 
 /**
  * Frank's design (24 Nov 2026): the method registry decides what a call may do, and the value reader only refuses. A
  * call to a project-scoped method whose request also names another project's chat, project or entity, under any name
- * and at any depth, is refused; a call to an instance-wide method, or one that declares no scope, is refused whatever
- * it names, so naming one of its own things never covers it (the PR 195 review's structural hole).
+ * and at any depth, is refused. A call to an instance-wide method, or one that declares no scope, holds nothing to a
+ * project: this installation's apps are the operator and reach it as the operator's page does (Frank, 24 Nov 2026,
+ * 23:00-23:03). A method on no list at all is still refused at the method gate.
  */
 
 const PROJECT_A = "aaaaaaaa-0000-4000-8000-00000000000a";
@@ -46,6 +54,7 @@ const mark: AppConnectionMark = {
   credential: `appcred_${"a".repeat(32)}`, // secret-scan-ok -- a test mark, not a value
 };
 const inA = { internal: { app: mark } };
+const live = { isLive: () => true };
 
 const scope = (method: string, params: unknown) => appProjectScope(method, params, inA, lookup);
 const refused = (method: string, params: unknown) => {
@@ -62,16 +71,26 @@ const allowed = (method: string, params: unknown) => {
 const send = (extra: Record<string, unknown>) => ({ sessionKey: A_KEY, message: "hi", ...extra });
 
 describe("a method that is instance-wide or declares no scope", () => {
-  it("is refused whatever it names: naming one of the app's own things covers nothing", () => {
+  it("reaches this installation's app whatever it names, another project's things included, and pins nothing", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator.
     for (const method of ["cron.list", "cron.add", "agents.list", "agents.update", "teams.update", "health", "apps.list"]) {
-      refused(method, {});
-      refused(method, { limit: 5, message: "hello there" });
-      refused(method, { target: A_KEY });
-      refused(method, { sessionKey: A_KEY, jobId: "job-a", projectId: PROJECT_A });
+      expect(appMethodRefusal(method, mark, live), method).toBeNull();
+      for (const params of [
+        {},
+        { limit: 5, message: "hello there" },
+        { target: A_KEY },
+        { sessionKey: A_KEY, jobId: "job-a", projectId: PROJECT_A },
+        { target: B_KEY, jobId: "job-b", projectId: PROJECT_B },
+      ]) {
+        expect(scope(method, params), `${method} ${JSON.stringify(params)}`).toEqual({ ok: true });
+      }
     }
-    refused("someplugin.anything", { sessionKey: A_KEY });
-    refused("cron.list", [1, 2]);
-    refused("cron.list", null);
+    allowed("cron.list", [1, 2]);
+    allowed("cron.list", null);
+  });
+
+  it("is still refused at the method gate when it is on no list at all", () => {
+    expect(appMethodRefusal("someplugin.anything", mark, live)?.details).toEqual({ code: APP_METHOD_REFUSED_CODE });
   });
 });
 

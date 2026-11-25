@@ -68,15 +68,20 @@ describe("an app's sessions stay in its project", () => {
     expect(scope("chat.send", { sessionKey: A_KEY, message: "hi" })).toEqual({ ok: true });
   });
 
-  it("refuses another project's session under every name and list that carries one", () => {
+  it("refuses another project's session under every name and list that carries one, on a project method", () => {
     expectOutside("chat.fork", { sourceSessionKey: B_KEY });
     expectOutside("sessions.create", { parentSessionKey: B_KEY, projectId: PROJECT_A });
-    expectOutside("sessions.list", { spawnedBy: B_KEY });
     expectOutside("sessions.preview", { keys: [A_KEY, B_KEY] });
     expectOutside("session_index.archiveMany", { sessionKeys: [A_KEY, B_KEY] });
-    // `key` is `sessionKey`'s alias in the session index and Trash.
+    // `key` is `sessionKey`'s alias in the session index.
     expectOutside("session_index.get", { key: B_KEY });
-    expectOutside("trash.move", { type: "chat", items: [{ key: A_KEY }, { key: B_KEY }] });
+  });
+
+  it("lets an instance-wide method name another project's session, as the operator's page may", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, so an instance method holds nothing
+    // to a project.
+    expect(scope("sessions.list", { spawnedBy: B_KEY })).toEqual({ ok: true });
+    expect(scope("trash.move", { type: "chat", items: [{ key: A_KEY }, { key: B_KEY }] })).toEqual({ ok: true });
   });
 
   it("refuses a crafted key that the store would read as another session", () => {
@@ -144,15 +149,13 @@ describe("an app's agent call", () => {
     expect(scope("agent", { message: "hi", sessionKey: A_KEY })).toEqual({ ok: true });
   });
 
-  it("sends no session id and no delivery target", () => {
-    for (const params of [
-      { message: "hi", sessionKey: A_KEY, sessionId: "s-1" },
-      { message: "hi", sessionKey: A_KEY, to: "+15550100" },
-    ]) {
-      expect(appParamsRefusal("agent", params, inA)?.error?.details, JSON.stringify(params)).toEqual({
-        code: APP_METHOD_REFUSED_CODE,
-      });
-    }
+  it("sends no session id, and may name a delivery target", () => {
+    const withId = { message: "hi", sessionKey: A_KEY, sessionId: "s-1" };
+    expect(appParamsRefusal("agent", withId, inA)?.error?.details, JSON.stringify(withId)).toEqual({
+      code: APP_METHOD_REFUSED_CODE,
+    });
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, and the operator's page may deliver.
+    expect(appParamsRefusal("agent", { message: "hi", sessionKey: A_KEY, to: "+15550100" }, inA)).toBeNull();
   });
 });
 

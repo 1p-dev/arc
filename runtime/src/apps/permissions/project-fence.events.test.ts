@@ -5,8 +5,9 @@ import { appHearsPayload, type AppProjectLookup } from "./index.js";
 
 /**
  * An event an app hears (PR 195 review, P3): one that is about a chat must name it, so an `agent` event with no
- * session key cannot reach every app; `projects.updated` names entities of any project and no chat, so no app hears
- * it. Events with no chat to place (a tick, a health beat) still reach every app, as before.
+ * session key cannot reach every app. An instance-wide event (`projects.updated`, the health snapshot) is no chat's,
+ * and this installation's apps are the operator, so they hear it as the operator's page does. A tick still reaches
+ * every app, as before.
  */
 
 const PROJECT_A = "aaaaaaaa-0000-4000-8000-00000000000a";
@@ -50,14 +51,17 @@ describe("an event about a chat", () => {
 });
 
 describe("an event no chat can place", () => {
-  it("projects.updated is heard by no app, whatever it names", () => {
-    expect(appHearsPayload(app, { sessionKey: A_KEY }, lookup, "projects.updated")).toBe(false);
-    expect(appHearsPayload(app, { projectId: PROJECT_A }, lookup, "projects.updated")).toBe(false);
+  it("projects.updated is heard by this installation's app, whatever it names", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, so an instance event reaches them.
+    expect(appHearsPayload(app, { sessionKey: A_KEY }, lookup, "projects.updated")).toBe(true);
+    expect(appHearsPayload(app, { sessionKey: B_KEY }, lookup, "projects.updated")).toBe(true);
+    expect(appHearsPayload(app, { projectId: PROJECT_A }, lookup, "projects.updated")).toBe(true);
   });
 
-  it("a tick still reaches the app, the health snapshot is instance-wide and does not, and a call without an event name is judged by the payload alone", () => {
+  it("a tick and the instance-wide health snapshot reach the app, and a call without an event name is judged by the payload alone", () => {
     expect(appHearsPayload(app, { ts: 1 }, lookup, "tick")).toBe(true);
-    expect(appHearsPayload(app, undefined, lookup, "health")).toBe(false);
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, so an instance event reaches them.
+    expect(appHearsPayload(app, undefined, lookup, "health")).toBe(true);
     expect(appHearsPayload(app, { what: "journal" }, lookup)).toBe(true);
   });
 });
