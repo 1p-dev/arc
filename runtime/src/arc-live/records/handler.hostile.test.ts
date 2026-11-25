@@ -114,13 +114,19 @@ describe("a failed read logs the error's class and code, never its message", () 
 });
 
 describe("a chat's existence is one point read and its project one lookup", () => {
-  it("never reads a team tree to tell whether a chat exists, for a known chat or an unknown one", async () => {
+  it("never reads a team tree to tell whether a chat exists: only a known chat's tree, after it is answered as known", async () => {
     const { deps, asked } = await liveDeps();
     const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] } });
     const handlers = createArcLiveHandlers(() => ({ ...deps, records: async () => sources }));
-    await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
     await call(handlers, RECORDS, { sessionKey: UNKNOWN_CHAT, kind: "task" });
     expect(asked).toEqual([]);
+    // One division asked for needs no order across divisions.
+    await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task", division: "arc-000000000000" });
+    expect(asked).toEqual([]);
+    // The order of the asking arc's own divisions first (A-1125-60) reads the tree, for a chat already known and
+    // allowed: whether it exists is told by the answer itself by then.
+    await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
+    expect(asked).toEqual([{ sessionKey: KEYS.main, limit: 1000 }]);
   });
 
   it("looks the chat's project up once for a call", async () => {
@@ -129,5 +135,31 @@ describe("a chat's existence is one point read and its project one lookup", () =
     const answer = await call(await handlersWith(sources), RECORDS, { sessionKey: KEYS.main, kind: "task" });
     expect(answer.ok).toBe(true);
     expect(projectOf).toHaveBeenCalledTimes(1);
+  });
+});
+
+// 5d06abdb's look at #327: the order of the asking arc's own divisions first reads the team tree, and a tree that
+// cannot be read must leave the plain newest-first order, never fail the records.
+describe("a team tree that cannot be read", () => {
+  it("answers the records newest first, every division alike, and logs only the error's class", async () => {
+    const { deps } = await liveDeps();
+    const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] } });
+    const handlers = createArcLiveHandlers(() => ({
+      ...deps,
+      readTree: () => {
+        throw new Error("sessions.db busy at /srv/state/sessions.db");
+      },
+      records: async () => sources,
+    }));
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
+    expect(answer.ok).toBe(true);
+    expect(answer.payload).toMatchObject({ ok: true, total: 2, truncated: false });
+    expect((answer.payload.items as Array<{ id: string }>).map((item) => item.id)).toEqual([
+      "T-38349ddb27c2",
+      "T-0123456789ab",
+    ]);
+    expect(logged.warn).toHaveBeenCalledTimes(1);
+    expect(logged.warn.mock.calls[0]?.[1]).toMatchObject({ evt: "arc-records-tree-unread", errorClass: "Error" });
+    expect(JSON.stringify(logged.warn.mock.calls)).not.toContain("/srv/state");
   });
 });
