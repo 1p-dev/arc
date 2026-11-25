@@ -68,10 +68,9 @@ export const JOURNAL_DB_SCHEMA_VERSION = 6;
  * last; the rows it wrote before are found once, as the column is added, by
  * the fixed notes only it writes (`journal/runtime-notes.ts`).
  *
- * Version 6 (headlines and answer choices): `headline` is the entry's short
- * human line (`shared/headline.ts`) and `choices` a waiting entry's answer
- * choices as one JSON object (`journal/choices.ts`). Both nullable, and null
- * on every entry written before, which reads with neither.
+ * Version 6 (headlines): `headline` is the entry's short human line
+ * (`shared/headline.ts`), nullable, and null on every entry written before,
+ * which reads with none.
  */
 export function ensureJournalSchema(db: DatabaseSync): void {
   const stored = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
@@ -88,7 +87,6 @@ export function ensureJournalSchema(db: DatabaseSync): void {
   addColumnIfMissing(db, "project", COLUMN_DEFINITIONS.project);
   addRuntimeColumn(db);
   addColumnIfMissing(db, "headline", COLUMN_DEFINITIONS.headline);
-  addColumnIfMissing(db, "choices", COLUMN_DEFINITIONS.choices);
   rebuildEntriesForStatuses(db);
   ensureEntriesIndexesAndTriggers(db);
   db.exec(`PRAGMA user_version = ${JOURNAL_DB_SCHEMA_VERSION};`);
@@ -184,7 +182,6 @@ const COLUMN_DEFINITIONS = {
   project: "TEXT",
   runtime: "INTEGER NOT NULL DEFAULT 0 CHECK (runtime IN (0, 1))",
   headline: "TEXT",
-  choices: "TEXT",
 } as const;
 
 /** The status CHECK, with every status `journal/fields.ts` takes. */
@@ -223,8 +220,7 @@ const ENTRIES_COLUMNS = `
       arc         ${COLUMN_DEFINITIONS.arc},
       project     ${COLUMN_DEFINITIONS.project},
       runtime     ${COLUMN_DEFINITIONS.runtime},
-      headline    ${COLUMN_DEFINITIONS.headline},
-      choices     ${COLUMN_DEFINITIONS.choices}
+      headline    ${COLUMN_DEFINITIONS.headline}
     `;
 
 /**

@@ -1,6 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ArcRole } from "../sessions/session-role.js";
-import { entryExtras, readStoredChoices, type JournalEntryExtras } from "./choices.js";
 import type {
   JournalCursor,
   JournalKind,
@@ -23,8 +22,7 @@ import { createTaskLatestReader } from "./task-status.js";
 /** Rows one read may walk before it stops and hands back a cursor. */
 export const JOURNAL_SCAN_ROWS = 2_000;
 
-/** One entry as a read returns it; its headline and answer choices are absent when it has none (`choices.ts`). */
-export type JournalEntryView = JournalEntryExtras & {
+export type JournalEntryView = {
   id: number;
   at: number;
   who: string;
@@ -38,6 +36,8 @@ export type JournalEntryView = JournalEntryExtras & {
   taskId: string | null;
   files: string[];
   note: string;
+  /** The entry's headline (`shared/headline.ts`); absent when it has none, as on every entry written before headlines. */
+  headline?: string;
   role: ArcRole | null;
   /** Empty for an entry written before teams. */
   teams: string[];
@@ -91,7 +91,7 @@ function view(row: JournalRow, files: string[], currentStatus: JournalStatus | n
     project: row.project,
     currentStatus,
     runtime: row.runtime === 1,
-    ...entryExtras(row.headline, readStoredChoices(row.choices)),
+    ...(row.headline ? { headline: row.headline } : {}),
   };
 }
 

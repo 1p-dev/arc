@@ -1,4 +1,4 @@
-/** Control characters in journal text (`fields.ts`, `choices.ts`): one check, shared. */
+/** Control characters in journal text (`fields.ts`, `headline-field.ts`): one check, shared. */
 
 /**
  * A C0 control, DEL or C1 control in `text`, other than those `keeps` allows.

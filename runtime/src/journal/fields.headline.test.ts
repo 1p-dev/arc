@@ -3,8 +3,8 @@ import { HEADLINE_MAX_CHARS } from "../shared/headline.js";
 import { JOURNAL_LIMITS, parseJournalWrite } from "./fields.js";
 
 /**
- * A headline and a waiting entry's answer choices are agents' free text, read
- * by other agents and the operator: these pin what the validator keeps,
+ * A headline is an agent's free text, read by other agents and the operator:
+ * these pin what the validator keeps,
  * cuts and refuses, as `fields.hostile.test.ts` does for a note, and that no
  * refusal repeats the value it refused.
  */
@@ -13,7 +13,6 @@ const MARKER = "value-a-refusal-must-not-echo";
 
 const write = (overrides: Record<string, unknown>) =>
   parseJournalWrite({ kind: "status", scale: "task", urgency: "routine", status: "active", note: "ok", ...overrides });
-const waiting = (overrides: Record<string, unknown>) => write({ status: "waiting", ...overrides });
 
 describe("a journal write's headline", () => {
   it("is kept trimmed, with line breaks and tabs folded to single spaces", () => {
@@ -66,87 +65,12 @@ describe("a journal write's headline", () => {
   });
 });
 
-describe("a waiting entry's answer choices", () => {
-  it("are accepted: options trimmed, a recommendation, a default and its time", () => {
-    expect(
-      waiting({
-        options: [" Merge now ", "Wait for review"],
-        recommendation: "Wait for review",
-        default: "Merge now",
-        defaultBy: "2026-11-23T23:30:00+01:00",
-      }),
-    ).toMatchObject({
-      ok: true,
-      value: {
-        choices: {
-          options: ["Merge now", "Wait for review"],
-          recommendation: "Wait for review",
-          default: "Merge now",
-          defaultBy: "2026-11-23T23:30:00+01:00",
-        },
-      },
-    });
-  });
-
-  it("are absent when not given", () => {
-    const parsed = waiting({});
-    expect(parsed.ok && "choices" in parsed.value).toBe(false);
-  });
-
-  it("take one option alone", () => {
-    expect(waiting({ options: ["Go"] })).toMatchObject({ ok: true, value: { choices: { options: ["Go"] } } });
-  });
-
-  it.each<[string, string, Record<string, unknown>]>([
-    ["six options", "options", { options: ["a", "b", "c", "d", "e", "f"] }],
-    ["no options", "options", { options: [] }],
-    ["options not a list", "options", { options: "a, b" }],
-    ["an option of 41 characters", "options[1]", { options: ["a", "x".repeat(41)] }],
-    ["an empty option", "options[0]", { options: ["  ", "b"] }],
-    ["an option not a string", "options[0]", { options: [7] }],
-    ["an option over two lines", "options[0]", { options: [`a\n${MARKER}`] }],
-    ["a duplicate option after trim", "options[1]", { options: ["Merge", " Merge "] }],
-    ["a recommendation not among the options", "recommendation", { options: ["a", "b"], recommendation: MARKER }],
-    ["a recommendation with no options", "recommendation", { recommendation: "a" }],
-    ["a default not among the options", "default", { options: ["a", "b"], default: "c" }],
-    ["a default with a bad time", "defaultBy", { options: ["a"], default: "a", defaultBy: `tomorrow ${MARKER}` }],
-    ["a default time with no offset", "defaultBy", { options: ["a"], default: "a", defaultBy: "2026-11-23T23:30:00" }],
-    [
-      "a default time that is no date",
-      "defaultBy",
-      { options: ["a"], default: "a", defaultBy: "2026-13-45T25:00:00Z" },
-    ],
-    ["defaultBy without a default", "defaultBy", { options: ["a"], defaultBy: "2026-11-23T23:30:00Z" }],
-  ])("%s is refused by name", (_, field, overrides) => {
-    const parsed = waiting(overrides);
-    expect(parsed).toMatchObject({ ok: false, field });
-    expect(JSON.stringify(parsed)).not.toContain(MARKER);
-  });
-
-  it.each(["active", "blocked", "stopped", "completed", "failed"])(
-    "are refused on a %s entry, naming the field",
-    (status) => {
-      for (const [field, value] of [
-        ["options", ["a", "b"]],
-        ["recommendation", "a"],
-        ["default", "a"],
-        ["defaultBy", "2026-11-23T23:30:00Z"],
-      ] as const) {
-        const parsed = write({ status, [field]: value });
-        expect(parsed).toMatchObject({ ok: false, field });
-        expect(parsed.ok ? "" : parsed.message).toMatch(/waiting/);
-      }
-    },
-  );
-});
-
 /**
  * Text that draws differently from what it says (#188 review, P2): a headline
- * and an option label reach the UI and every agent that reads the journal,
- * and a tapped label goes on as the operator's message, so both are refused
- * as a name is (`shared/text/control-characters.ts`).
+ * reaches the UI and every agent that reads the journal, so it is refused as
+ * a name is (`shared/text/control-characters.ts`).
  */
-describe("a headline or option label that draws differently from what it says", () => {
+describe("a headline that draws differently from what it says", () => {
   const RLO = "\u202E";
   const ZWSP = "\u200B";
   // Tag characters spelling `rm -rf`: invisible, but a model reads them as ASCII.
@@ -167,16 +91,6 @@ describe("a headline or option label that draws differently from what it says", 
     expect(parsed.ok ? "" : parsed.field).toBe("headline");
   });
 
-  it.each(hidden)("refuses an option label with %s", (_, label) => {
-    const parsed = waiting({ options: [label, "Close"] });
-    expect(parsed.ok, JSON.stringify(parsed)).toBe(false);
-    expect(parsed.ok ? "" : parsed.field).toBe("options[0]");
-  });
-
-  it("refuses two options that draw the same, one with a zero-width space", () => {
-    expect(waiting({ options: ["Merge", `Merge${ZWSP}`] }).ok).toBe(false);
-  });
-
   it("keeps what names keep: a joiner in an emoji, a region's flag, a directional mark", () => {
     const kept = [
       "Family 👨\u200D👩\u200D👧 trip",
@@ -185,14 +99,12 @@ describe("a headline or option label that draws differently from what it says", 
     ];
     for (const text of kept) {
       expect(write({ headline: text }), text).toMatchObject({ ok: true, value: { headline: text } });
-      expect(waiting({ options: [text, "Close"] }), text).toMatchObject({ ok: true });
     }
   });
 
-  it("refuses a made-up flag that carries tag letters, in a headline and a label", () => {
+  it("refuses a made-up flag that carries tag letters", () => {
     const fake = `\u{1F3F4}${Array.from("pushprd", (c) => String.fromCodePoint(0xe0000 + c.codePointAt(0)!)).join("")}\u{E007F}`;
     expect(write({ headline: `Hold ${fake}` }).ok).toBe(false);
-    expect(waiting({ options: [`Hold ${fake}`, "Close"] }).ok).toBe(false);
   });
 
   it("refuses a real flag's tags cut from it by whitespace, which would be stored on their own", () => {
@@ -204,7 +116,6 @@ describe("a headline or option label that draws differently from what it says", 
     for (const code of ["gbeng", "gbsct", "gbwls"]) {
       const flag = `\u{1F3F4}${Array.from(code, (c) => String.fromCodePoint(0xe0000 + c.codePointAt(0)!)).join("")}\u{E007F}`;
       expect(write({ headline: `Go ${flag}` }), code).toMatchObject({ ok: true, value: { headline: `Go ${flag}` } });
-      expect(waiting({ options: [`Go ${flag}`, "Close"] }).ok, code).toBe(true);
     }
   });
 

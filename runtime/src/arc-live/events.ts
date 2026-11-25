@@ -19,13 +19,11 @@
  * throws never stops the others or the writer.
  */
 
-import type { JournalEntryExtras } from "../journal/choices.js";
 import type { JournalKind, JournalStatus } from "../journal/fields.js";
 
 export const ARC_CHANGED_EVENT = "arc.changed";
 
-/** The entry written; its headline and a waiting entry's answer choices are absent when it has none. */
-export type ArcChangedEntry = JournalEntryExtras & {
+export type ArcChangedEntry = {
   /** Absent on the runtime's own task row, whose write does not hand its id back. */
   id?: number;
   at: number;
@@ -33,6 +31,8 @@ export type ArcChangedEntry = JournalEntryExtras & {
   status: JournalStatus;
   taskId: string | null;
   note: string;
+  /** The entry's headline (`shared/headline.ts`); absent when it has none. */
+  headline?: string;
   /** The runtime's own task row (`journal/lifecycle-events.ts`), which reads leave out by default. */
   runtime: boolean;
 };

@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { emitArcChanged } from "../arc-live/events.js";
 import { resolveProjectIdByIdOrName } from "../projects/store.js";
 import { readJournalBranch, type JournalBranchReader } from "./branch.js";
-import { entryExtras } from "./choices.js";
 import { JOURNAL_ALL_PROJECTS, parseJournalWrite, type JournalStatus, type JournalWriteFields } from "./fields.js";
 import { identifyJournalSession, type JournalIdentity } from "./identity.js";
 import type { JournalScopeResolved } from "./query-plan.js";
@@ -117,8 +116,8 @@ function duplicateKey(callerKey: string | null, fields: JournalWriteFields): str
         fields.wholeNote,
         fields.taskId,
         fields.files,
-        // Only when given, so a write without them keeps the key it had before they existed.
-        ...(fields.headline || fields.choices ? [fields.headline ?? null, fields.choices ?? null] : []),
+        // Only when given, so a write without one keeps the key it had before headlines existed.
+        ...(fields.headline ? [fields.headline] : []),
       ]),
     )
     .digest("base64url")
@@ -161,7 +160,6 @@ function entryOf(
     project: identity.project,
     runtime: false,
     headline: fields.value.headline ?? null,
-    choices: fields.value.choices ?? null,
   };
   return { ok: true, entry, identity, warning: fields.value.warning };
 }
@@ -228,7 +226,7 @@ function announceEntry(entry: NewJournalEntry, id: number | undefined): void {
       taskId: entry.taskId,
       note: entry.note,
       runtime: entry.runtime,
-      ...entryExtras(entry.headline, entry.choices),
+      ...(entry.headline ? { headline: entry.headline } : {}),
     },
   });
 }

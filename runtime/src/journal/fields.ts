@@ -20,7 +20,6 @@
 
 import { redactSensitiveText } from "../logging/redact.js";
 import type { ArcRole } from "../sessions/session-role.js";
-import { parseJournalChoices, type JournalChoices } from "./choices.js";
 import { hasJournalControlCharacter } from "./control-characters.js";
 import { parseHeadlineField } from "./headline-field.js";
 
@@ -90,8 +89,6 @@ export type JournalWriteFields = {
   warning: string | null;
   /** The entry's short human line (`shared/headline.ts`); absent when none was given. */
   headline?: string;
-  /** A waiting entry's answer choices (`choices.ts`); absent when none were given. */
-  choices?: JournalChoices;
 };
 
 export type JournalCursor = { at: number; id: number };
@@ -262,10 +259,6 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
   if (!parsedHeadline.ok) {
     return parsedHeadline;
   }
-  const choices = parseJournalChoices(raw, parsedStatus.value);
-  if (!choices.ok) {
-    return choices;
-  }
   const warnings = [fitted.warning, parsedHeadline.value.warning].filter((line): line is string => line !== null);
   return {
     ok: true,
@@ -280,7 +273,6 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
       files: parsedFiles.value,
       warning: warnings.length > 0 ? warnings.join(" ") : null,
       ...(parsedHeadline.value.headline ? { headline: parsedHeadline.value.headline } : {}),
-      ...(choices.value ? { choices: choices.value } : {}),
     },
   };
 }
