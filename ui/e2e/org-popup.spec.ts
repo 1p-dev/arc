@@ -2,9 +2,10 @@
  * The organisation pop-up in a real browser: the map button's pop-up over a fake gateway (ui/dev-cards/
  * gallery-org-popup.tsx), beside a stand-in for the asking chat. It checks what jsdom cannot: the content is there
  * and nothing is empty or broken, there are no console errors, only what `arc.needs` lists reaches Needs you (fifty
- * waiting journal entries do not), a tap answers through the operator inbox, a card built to break holds its layout,
- * and the two rules of 21:51 and 21:52: the screen never moves under input (a typed answer, a search, a pointer over
- * the rows), and a row that is added, removed or reordered is animated, except under reduced motion.
+ * waiting journal entries do not), a tap answers through the operator inbox and the answered card then leaves, a card
+ * built to break holds its layout, the titles open their chats with no Open button anywhere (25 Nov 2026), and the two
+ * rules of 21:51 and 21:52: the screen never moves under input (a typed answer, a search, a pointer over the rows),
+ * and a row that is added, removed or reordered is animated, except under reduced motion.
  *
  * With ORG_SHOTS_DIR set, each state is shot there. From ui/:
  *
@@ -163,7 +164,7 @@ test("the questions stay in Needs you beside fifty journal entries, which wait u
   expect(problems).toEqual([]);
 });
 
-test("a tap on a choice answers through the operator inbox, and the card stays saying Answered", async ({ page }) => {
+test("a tap on a choice answers through the operator inbox; the card says Answered, then leaves with a fade while the cards below close up", async ({ page }) => {
   const problems = watchConsole(page);
   await open(page);
   const popup = page.getByTestId("org-popup");
@@ -171,17 +172,81 @@ test("a tap on a choice answers through the operator inbox, and the card stays s
   await expect(card).toHaveAttribute("data-urgency", "critical");
   await expect(card.getByTestId("org-need-context")).toContainText("With no answer by 18:00 I do not release");
   await shoot(page, "03a-critical-question");
+  const below = await box(page, '[data-org-row="need:req-reviewer"]');
+  // The pointer stays over the card: the person's own answer moves it, so the pointer does not hold its leaving.
   await card.getByRole("button", { name: "Wait for Sam's go" }).click();
+  const leaving = sampleRow(page, "need:req-release", SAMPLE_MS);
   await expect(card.getByTestId("org-need-answered")).toContainText("Answered: Wait for Sam's go");
   expect(await page.evaluate(() => window.orgGallery.answers)).toEqual([{ requestId: "req-release", answer: "Wait for Sam's go", via: "in-app" }]);
   await expect(page.getByTestId("asking-chat")).toContainText("Wait for Sam's go");
-  await shoot(page, "03b-answered");
-  // The runtime has stopped listing it, and the card is still here once the pointer leaves, saying so.
-  await page.mouse.move(5, 5);
-  await page.waitForTimeout(PAST_REFRESH_MS);
   await expect(popup.getByText("Needs you · 2")).toBeVisible();
-  await expect(card.getByTestId("org-need-answered")).toBeVisible();
+  await shoot(page, "03b-answered");
+  const frames = await leaving;
+  const seen = frames.filter(Boolean) as Array<{ opacity: number }>;
+  // It said Answered at full opacity for a moment, faded, and is gone.
+  expect(seen.filter((frame) => frame.opacity === 1).length).toBeGreaterThan(10);
+  expect(seen.some((frame) => frame.opacity > 0 && frame.opacity < 1)).toBe(true);
+  expect(frames[frames.length - 1]).toBeNull();
+  await expect(popup.getByText("Release v0.4.12 to every tenant now?")).toHaveCount(0);
+  expect((await box(page, '[data-org-row="need:req-reviewer"]')).y).toBeLessThan(below.y);
+  await shoot(page, "03b2-answered-card-left");
   expect(problems).toEqual([]);
+});
+
+test("an answered card does not leave while the person types in another card's box, so that box never moves; it leaves when they are done", async ({ page }) => {
+  await open(page);
+  const popup = page.getByTestId("org-popup");
+  const input = page.getByLabel(/Your answer to Merge #178/);
+  await input.click();
+  await input.fill("Merge after the standup");
+  // The card above is answered by a click from script, which leaves the focus in the box, so the hold is tested
+  // whatever the runner's speed. Its Answered line is shorter than its choices, so the cards below rise to it first.
+  const release = popup.getByTestId("org-need").filter({ hasText: "Release v0.4.12" });
+  await release.getByRole("button", { name: "Wait for Sam's go" }).evaluate((button) => (button as HTMLElement).click());
+  await expect(release.getByTestId("org-need-answered")).toBeVisible();
+  await expect(input).toBeFocused();
+  await page.waitForTimeout(500);
+  const before = await box(page, '[data-org-row="need:req-merge"]');
+  // Past the moment the card says Answered: it would have left by now, and it waits.
+  await page.waitForTimeout(PAST_REFRESH_MS);
+  await expect(popup.getByText("Release v0.4.12 to every tenant now?")).toBeVisible();
+  expect(await box(page, '[data-org-row="need:req-merge"]')).toEqual(before);
+  await expect(input).toHaveValue("Merge after the standup");
+  await shoot(page, "03e-answered-card-waits-while-typing");
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await expect(popup.getByText("Release v0.4.12 to every tenant now?")).toHaveCount(0);
+  await expect(input).toHaveValue("Merge after the standup");
+});
+
+test("a question's title shows it is a link on hover and opens the asking chat on Enter, and no Open the chat button is left in the pop-up", async ({ page }) => {
+  await open(page);
+  const popup = page.getByTestId("org-popup");
+  await popup.getByRole("button", { name: /Waiting on others/ }).click();
+  const names = await popup.getByRole("button").evaluateAll((buttons) => buttons.map((button) => (button.getAttribute("aria-label") ?? button.textContent ?? "").trim()));
+  expect(names.filter((name) => /^open\b/i.test(name))).toEqual(["Open full map"]);
+  const title = popup.getByTestId("org-need-title").filter({ hasText: "Merge #178 into main?" });
+  await title.hover();
+  expect(await title.evaluate((element) => getComputedStyle(element).textDecorationLine)).toContain("underline");
+  await shoot(page, "03f-question-title-hover");
+  await title.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("org-popup")).toHaveCount(0);
+});
+
+test("a tree row's title opens its chat, and the rest of the row opens and closes its team", async ({ page }) => {
+  await open(page);
+  const popup = page.getByTestId("org-popup");
+  const rows = popup.getByTestId("org-tree-row");
+  const count = await rows.count();
+  expect(count).toBeGreaterThan(1);
+  // The face of the first row is not its title: a click there closes its team and opens no chat.
+  await rows.first().locator("img").click();
+  await expect(rows).toHaveCount(1);
+  await rows.first().locator("img").click();
+  await expect(rows).toHaveCount(count);
+  await expect(page.getByTestId("org-popup")).toBeVisible();
+  await rows.first().getByTestId("org-tree-title").click();
+  await expect(page.getByTestId("org-popup")).toHaveCount(0);
 });
 
 test("a question with no choices is answered in the person's own words", async ({ page }) => {

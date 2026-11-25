@@ -180,6 +180,11 @@ export type TurnOrigin = {
   scheduledJobs?: readonly string[];
   /** And by id, the maker the runtime stamped on each as it fired; absent for a job an older build carried. */
   scheduledJobMakers?: ScheduledJobMakers;
+  /**
+   * Of `scheduledJobs`, those the turn only received in the message that woke it (`isReceivedSessionMessage`): they
+   * judge this turn, and nothing it sends, starts or records carries them on (`scheduledJobsStamp`; A-1125-28).
+   */
+  receivedScheduledJobs?: readonly string[];
   /** The session or job record would not read, so nothing can show the turn is inside. */
   unreadable?: true;
   /**
@@ -301,6 +306,10 @@ export function narrowStatedOrigin(stated: TurnOrigin, held: TurnOrigin): TurnOr
     ...(stated.unreadable || held.unreadable ? { unreadable: true as const } : {}),
     // Both lists: a job either names is one whose maker is judged, by a stamp only where both agree on it.
     ...mergeScheduledJobsCarriers(stated, held),
+    // And a job the held origin only received stays received, so nothing the turn passes on carries it (A-1125-28).
+    // Only the held side's list: a stated one could mark a held job received and drop it from what the turn passes
+    // on, which narrows nothing (the delta look of #282, P3).
+    ...(held.receivedScheduledJobs?.length ? { receivedScheduledJobs: [...held.receivedScheduledJobs] } : {}),
   };
 }
 

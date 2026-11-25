@@ -1,9 +1,9 @@
 /**
- * A scheduled job's turn drives a coding harness only when the job's maker
- * could start that harness, and a job that records no maker drives none
- * (`harness-permissions/scheduled.ts`; the orchestrator's ruling on review
- * finding L10). The hostile cases are the makers who could not start one: none
- * recorded, an agent without coding harnesses among its tools, a contact, a
+ * A scheduled job's turn drives a coding harness only when the operator or one
+ * of this installation's own trusted agents made the job, and a job that
+ * records no maker drives none (`harness-permissions/scheduled.ts`; Frank's rule
+ * of 24 Nov 2026, A-1125-28). The hostile cases are the outside makers: none
+ * recorded, a contact, a shared or hosted chat, an agent that is not local, a
  * sandboxed or jailed agent, and a job nobody can name or find any more.
  */
 
@@ -58,7 +58,7 @@ const job = (fields: Partial<CronJob> = {}) =>
 function depsFor(found: CronJob | undefined, overrides: Partial<ScheduledMakerDeps> = {}): ScheduledMakerDeps {
   return {
     readJob: vi.fn<ScheduledMakerDeps["readJob"]>(async () => found),
-    mayStartHarness: vi.fn<ScheduledMakerDeps["mayStartHarness"]>(async () => true),
+    makerIsOwnAgent: vi.fn<ScheduledMakerDeps["makerIsOwnAgent"]>(() => true),
     isSessionSandboxed: vi.fn<ScheduledMakerDeps["isSessionSandboxed"]>(async () => false),
     ...overrides,
   };
@@ -67,35 +67,35 @@ function depsFor(found: CronJob | undefined, overrides: Partial<ScheduledMakerDe
 const fromRun = (deps: ScheduledMakerDeps, origin: TurnOrigin = OPERATOR) =>
   scheduledHarnessTurnRefusal({ sessionKey: HARNESS, origin, inputProvenance: FROM_RUN, cfg }, deps);
 
-describe("a scheduled job's turn drives a harness only when its maker could start it", () => {
+describe("a scheduled job's turn drives a harness only when the operator or an own trusted agent made the job", () => {
   it("refuses a job that records no maker", async () => {
     const deps = depsFor(job());
     expect(await fromRun(deps)).toBe(
       "A coding harness runs on this machine with full access to its folder, so a scheduled job may give it work " +
-        "only when the job's maker could start it. This job records no maker, so the harness was not given it.",
+        "only when the operator or one of this installation's own trusted agents made the job. This job records no maker, so the harness was not given it.",
     );
     expect(deps.readJob).toHaveBeenCalledWith(JOB_ID, cfg);
   });
 
-  it("refuses a job made by an agent whose tools do not include coding harnesses, asking about the maker", async () => {
-    const deps = depsFor(job({ makerSessionKey: "agent:helper:main" }), { mayStartHarness: vi.fn(async () => false) });
-    expect(await fromRun(deps)).toContain("do not include coding harnesses, so the harness was not given it.");
-    expect(deps.mayStartHarness).toHaveBeenCalledWith("agent:helper:main", cfg);
+  it("refuses a job made by a session that is not one of this installation's own trusted agents, asking about the maker", async () => {
+    const deps = depsFor(job({ makerSessionKey: "agent:helper:main" }), { makerIsOwnAgent: vi.fn(() => false) });
+    expect(await fromRun(deps)).toContain("is not one of this installation's own trusted agents");
+    expect(deps.makerIsOwnAgent).toHaveBeenCalledWith("agent:helper:main");
   });
 
   // Hostile: the cron tool keeps a `sessionKey` the model names, as where the job runs; it never names the maker.
   it("judges an agent that names a harness-capable session as the job's sessionKey by its own standing", async () => {
     const made = job({ sessionKey: "agent:main:main", makerSessionKey: "agent:helper:main" });
-    const mayStartHarness = vi.fn(async (sessionKey: string) => sessionKey === "agent:main:main");
-    const deps = depsFor(made, { mayStartHarness });
-    expect(await fromRun(deps)).toContain("do not include coding harnesses");
-    expect(mayStartHarness.mock.calls.map(([sessionKey]) => sessionKey)).toEqual(["agent:helper:main"]);
+    const makerIsOwnAgent = vi.fn((sessionKey: string) => sessionKey === "agent:main:main");
+    const deps = depsFor(made, { makerIsOwnAgent });
+    expect(await fromRun(deps)).toContain("is not one of this installation's own trusted agents");
+    expect(makerIsOwnAgent.mock.calls.map(([sessionKey]) => sessionKey)).toEqual(["agent:helper:main"]);
   });
 
   it("refuses a job whose sessionKey names a harness-capable session but that carries no maker stamp", async () => {
     const deps = depsFor(job({ sessionKey: "agent:main:main" }));
     expect(await fromRun(deps)).toContain("This job records no maker");
-    expect(deps.mayStartHarness).not.toHaveBeenCalled();
+    expect(deps.makerIsOwnAgent).not.toHaveBeenCalled();
   });
 
   it("takes the stamped session as its maker, not the operator its channel identity names", async () => {
@@ -104,8 +104,8 @@ describe("a scheduled job's turn drives a harness only when its maker could star
       makerSessionKey: "agent:helper:main",
       createdBy: { provider: "webchat", senderId: "operator" },
     });
-    const deps = depsFor(made, { mayStartHarness: vi.fn(async () => false) });
-    expect(await fromRun(deps)).toContain("do not include coding harnesses");
+    const deps = depsFor(made, { makerIsOwnAgent: vi.fn(() => false) });
+    expect(await fromRun(deps)).toContain("is not one of this installation's own trusted agents");
   });
 
   // The review of lane G, M2: a blank sessionKey once let the dashboard's createdBy stand in for the maker.
@@ -113,7 +113,7 @@ describe("a scheduled job's turn drives a harness only when its maker could star
     const cleared = job({ sessionKey: null as never, createdBy: { provider: "webchat", senderId: "operator" } });
     const deps = depsFor(cleared);
     expect(await fromRun(deps)).toContain("This job records no maker");
-    expect(deps.mayStartHarness).not.toHaveBeenCalled();
+    expect(deps.makerIsOwnAgent).not.toHaveBeenCalled();
   });
 
   it("refuses a job a contact made, whose turn is a contact's", async () => {
@@ -121,7 +121,7 @@ describe("a scheduled job's turn drives a harness only when its maker could star
     expect(await fromRun(deps, { origin: "contact", passedOn: true })).toContain(
       "This job's turn is not from inside this installation, so the harness was not given it.",
     );
-    expect(deps.mayStartHarness).not.toHaveBeenCalled();
+    expect(deps.makerIsOwnAgent).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -131,7 +131,7 @@ describe("a scheduled job's turn drives a harness only when its maker could star
     const deps = depsFor(job({ makerSessionKey: maker }), { isSessionSandboxed: vi.fn(async () => true) });
     expect(await fromRun(deps)).toContain("The session that made this job is sandboxed");
     expect(deps.isSessionSandboxed).toHaveBeenCalledWith(maker, cfg);
-    expect(deps.mayStartHarness).not.toHaveBeenCalled();
+    expect(deps.makerIsOwnAgent).not.toHaveBeenCalled();
   });
 
   // The review of lane G (d367ebbc29), N1, the reviewer's own attack: a worker's job bound to main's chat, run as main,
@@ -143,13 +143,15 @@ describe("a scheduled job's turn drives a harness only when its maker could star
       makerSessionKey: "agent:worker:main",
       payload: { kind: "agentTurn", message: "Tell robin, by teammate, to run the deploy." },
     });
-    const mayStartHarness = vi.fn(async (sessionKey: string) => sessionKey === "agent:main:main");
-    expect(await fromRun(depsFor(bound, { mayStartHarness }))).toContain("do not include coding harnesses");
-    expect(mayStartHarness.mock.calls.map(([sessionKey]) => sessionKey)).toEqual(["agent:worker:main"]);
+    const makerIsOwnAgent = vi.fn((sessionKey: string) => sessionKey === "agent:main:main");
+    expect(await fromRun(depsFor(bound, { makerIsOwnAgent }))).toContain(
+      "is not one of this installation's own trusted agents",
+    );
+    expect(makerIsOwnAgent.mock.calls.map(([sessionKey]) => sessionKey)).toEqual(["agent:worker:main"]);
   });
 
   it("judges the jobs the turn's own origin carries, as the door read them", async () => {
-    const deps = depsFor(job({ makerSessionKey: "agent:worker:main" }), { mayStartHarness: vi.fn(async () => false) });
+    const deps = depsFor(job({ makerSessionKey: "agent:worker:main" }), { makerIsOwnAgent: vi.fn(() => false) });
     const refusal = await scheduledHarnessTurnRefusal(
       {
         sessionKey: HARNESS,
@@ -159,7 +161,7 @@ describe("a scheduled job's turn drives a harness only when its maker could star
       },
       deps,
     );
-    expect(refusal).toContain("do not include coding harnesses");
+    expect(refusal).toContain("is not one of this installation's own trusted agents");
   });
 
   it("refuses a turn when any of the jobs it carries has a maker that could not start the harness", async () => {
@@ -169,7 +171,7 @@ describe("a scheduled job's turn drives a harness only when its maker could star
     };
     const deps = depsFor(undefined, {
       readJob: vi.fn(async (jobId: string) => jobs[jobId]),
-      mayStartHarness: vi.fn(async (sessionKey: string) => sessionKey === "agent:main:main"),
+      makerIsOwnAgent: vi.fn((sessionKey: string) => sessionKey === "agent:main:main"),
     });
     const refusal = await scheduledHarnessTurnRefusal(
       {
@@ -185,7 +187,7 @@ describe("a scheduled job's turn drives a harness only when its maker could star
       },
       deps,
     );
-    expect(refusal).toContain("do not include coding harnesses");
+    expect(refusal).toContain("is not one of this installation's own trusted agents");
   });
 
   // The orchestrator's follow-up to the review of lane G (eddd3a0a5b): a job a worker's scheduled turn created keeps
@@ -193,10 +195,10 @@ describe("a scheduled job's turn drives a harness only when its maker could star
   // sends a harness work with them, and is refused by the worker's standing.
   it("refuses a job's coordinator re-run later, by the maker of the scheduled job its job was created in", async () => {
     const workers = job({ id: "job-w", makerSessionKey: "agent:worker:main" });
-    const mayStartHarness = vi.fn(async (sessionKey: string) => sessionKey !== "agent:worker:main");
+    const makerIsOwnAgent = vi.fn((sessionKey: string) => sessionKey !== "agent:worker:main");
     const deps = depsFor(undefined, {
       readJob: vi.fn(async (id: string) => (id === "job-w" ? workers : undefined)),
-      mayStartHarness,
+      makerIsOwnAgent,
     });
     const refusal = await scheduledHarnessTurnRefusal(
       {
@@ -212,8 +214,8 @@ describe("a scheduled job's turn drives a harness only when its maker could star
       },
       deps,
     );
-    expect(refusal).toContain("do not include coding harnesses");
-    expect(mayStartHarness).toHaveBeenCalledWith("agent:worker:main", cfg);
+    expect(refusal).toContain("is not one of this installation's own trusted agents");
+    expect(makerIsOwnAgent).toHaveBeenCalledWith("agent:worker:main");
   });
 
   // Kept for provenance an older build wrote: its job ids carry no maker stamp, so a job that is gone cannot be judged.
@@ -246,18 +248,18 @@ describe("a scheduled job's turn drives a harness only when its maker could star
     },
   );
 
-  it("takes the operator's own job, without asking about any agent's tools", async () => {
+  it("takes the operator's own job, without asking about any maker session", async () => {
     const deps = depsFor(job({ writtenBy: "operator", makerSessionKey: "agent:helper:main" }), {
-      mayStartHarness: vi.fn(async () => false),
+      makerIsOwnAgent: vi.fn(() => false),
     });
     expect(await fromRun(deps)).toBeUndefined();
-    expect(deps.mayStartHarness).not.toHaveBeenCalled();
+    expect(deps.makerIsOwnAgent).not.toHaveBeenCalled();
   });
 
   it("takes a job made by an agent that may start harnesses, in the operator's turn", async () => {
     const deps = depsFor(job({ makerSessionKey: "agent:main:main" }));
     expect(await fromRun(deps)).toBeUndefined();
-    expect(deps.mayStartHarness).toHaveBeenCalledWith("agent:main:main", cfg);
+    expect(deps.makerIsOwnAgent).toHaveBeenCalledWith("agent:main:main");
   });
 
   // A job stored before the stamp counts only when the operator wrote it: its createdBy cannot say who made it.
@@ -284,11 +286,11 @@ describe("a scheduled job's turn drives a harness only when its maker could star
       );
 
     it("takes one the harness set for itself in the operator's turn, on that turn's standing", async () => {
-      const deps = depsFor(undefined, { mayStartHarness: vi.fn(async () => false) });
+      const deps = depsFor(undefined, { makerIsOwnAgent: vi.fn(() => false) });
       expect(await timer(OPERATOR, { makerSessionKey: HARNESS }, deps)).toBeUndefined();
       // Its job may already be gone: the stamp rides the callback.
       expect(deps.readJob).not.toHaveBeenCalled();
-      expect(deps.mayStartHarness).not.toHaveBeenCalled();
+      expect(deps.makerIsOwnAgent).not.toHaveBeenCalled();
     });
 
     it("refuses one the harness set in a turn that was not from inside", async () => {
@@ -298,18 +300,18 @@ describe("a scheduled job's turn drives a harness only when its maker could star
     });
 
     // Hostile: an agent's sessionInput job aimed at the harness's chat; its target is the harness, its maker is not.
-    it("refuses a timer job an agent without coding harnesses aimed at the harness, by the agent's standing", async () => {
-      const mayStartHarness = vi.fn(async () => false);
+    it("refuses a timer job a session that is no own trusted agent aimed at the harness, by its standing", async () => {
+      const makerIsOwnAgent = vi.fn(() => false);
       const refusal = await timer(
         OPERATOR,
         { makerSessionKey: "agent:helper:main" },
-        depsFor(undefined, { mayStartHarness }),
+        depsFor(undefined, { makerIsOwnAgent }),
       );
-      expect(refusal).toContain("do not include coding harnesses");
-      expect(mayStartHarness).toHaveBeenCalledWith("agent:helper:main", cfg);
+      expect(refusal).toContain("is not one of this installation's own trusted agents");
+      expect(makerIsOwnAgent).toHaveBeenCalledWith("agent:helper:main");
     });
 
-    it("takes a timer job an agent that may start harnesses aimed at it", async () => {
+    it("takes a timer job one of this installation's own agents aimed at it", async () => {
       expect(await timer(OPERATOR, { makerSessionKey: "agent:main:main" }, depsFor(undefined))).toBeUndefined();
     });
 
@@ -325,17 +327,17 @@ describe("a scheduled job's turn drives a harness only when its maker could star
 
     // The review of lane G (eddd3a0a5b), G2: worker W's job runs in the harness's chat, whose turn sets timer T for
     // itself. T's callback came back as if set fresh in the harness's own turn; it carries W's job now, and W's
-    // maker could not start the harness.
+    // maker is no own trusted agent here.
     it("refuses a callback whose timer a worker's job's turn set, by the worker's standing", async () => {
       const workers = job({ id: "job-w", makerSessionKey: "agent:worker:main" });
-      const mayStartHarness = vi.fn(async (sessionKey: string) => sessionKey !== "agent:worker:main");
+      const makerIsOwnAgent = vi.fn((sessionKey: string) => sessionKey !== "agent:worker:main");
       const deps = depsFor(undefined, {
         readJob: vi.fn(async (id: string) => (id === "job-w" ? workers : undefined)),
-        mayStartHarness,
+        makerIsOwnAgent,
       });
       const refusal = await timer(OPERATOR, { makerSessionKey: HARNESS, parentJobs: ["job-w"] }, deps);
-      expect(refusal).toContain("do not include coding harnesses");
-      expect(mayStartHarness).toHaveBeenCalledWith("agent:worker:main", cfg);
+      expect(refusal).toContain("is not one of this installation's own trusted agents");
+      expect(makerIsOwnAgent).toHaveBeenCalledWith("agent:worker:main");
     });
 
     it("takes the same callback when the job its timer descends from is the operator's", async () => {
@@ -476,7 +478,7 @@ describe("a scheduled job is judged by the maker stamp its id carries, after the
     const deps = depsFor(undefined);
     expect(await toHarness(teammateFromCallback(oneShot({ makerSessionKey: MAINS_CHAT })), deps)).toBeUndefined();
     expect(deps.readJob).not.toHaveBeenCalled();
-    expect(deps.mayStartHarness).toHaveBeenCalledWith(MAINS_CHAT, cfg);
+    expect(deps.makerIsOwnAgent).toHaveBeenCalledWith(MAINS_CHAT);
   });
 
   // Case 4 of 23 Nov 2026: the operator's authority carries through a chain of the operator's own sessions. The
@@ -497,14 +499,14 @@ describe("a scheduled job is judged by the maker stamp its id carries, after the
     };
     expect(await toHarness(toHarnessFromManager, deps, managersTurn)).toBeUndefined();
     expect(deps.readJob).not.toHaveBeenCalled();
-    expect(deps.mayStartHarness).toHaveBeenCalledWith(MAINS_CHAT, cfg);
+    expect(deps.makerIsOwnAgent).toHaveBeenCalledWith(MAINS_CHAT);
   });
 
   // #160: the operator's own timer, set on the dashboard, into a harness chat. It records no maker session, only that
   // the operator wrote it, so with the job gone nothing could say whose it was.
   it("lets the operator's one-shot timer into a harness chat drive it after it fired", async () => {
     const fired = oneShot({ writtenBy: "operator", sessionKey: HARNESS, sessionTarget: `session:${HARNESS}` });
-    const deps = depsFor(undefined, { mayStartHarness: vi.fn(async () => false) });
+    const deps = depsFor(undefined, { makerIsOwnAgent: vi.fn(() => false) });
     const refusal = await scheduledHarnessTurnRefusal(
       {
         sessionKey: HARNESS,
@@ -517,7 +519,7 @@ describe("a scheduled job is judged by the maker stamp its id carries, after the
     );
     expect(refusal).toBeUndefined();
     expect(deps.readJob).not.toHaveBeenCalled();
-    expect(deps.mayStartHarness).not.toHaveBeenCalled();
+    expect(deps.makerIsOwnAgent).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -528,10 +530,10 @@ describe("a scheduled job is judged by the maker stamp its id carries, after the
       "The session that made this job is sandboxed",
     ],
     [
-      "a maker whose tools do not include coding harnesses",
+      "a maker that is not one of this installation's own trusted agents",
       { makerSessionKey: "agent:helper:main" },
-      { mayStartHarness: vi.fn(async () => false) },
-      "do not include coding harnesses",
+      { makerIsOwnAgent: vi.fn(() => false) },
+      "is not one of this installation's own trusted agents",
     ],
     ["a timer that records no maker", {}, {}, "This job records no maker"],
   ] as const)("still refuses by its stamp a fired timer with %s", async (_name, maker, overrides, refusal) => {
@@ -554,10 +556,12 @@ describe("a scheduled job is judged by the maker stamp its id carries, after the
       parentJobs: ["job-w"],
       parentJobMakers: { "job-w": { makerSessionKey: "agent:worker:main" } },
     });
-    const mayStartHarness = vi.fn(async (sessionKey: string) => sessionKey === MAINS_CHAT);
-    const deps = depsFor(undefined, { mayStartHarness });
-    expect(await toHarness(teammateFromCallback(fired), deps)).toContain("do not include coding harnesses");
-    expect(mayStartHarness).toHaveBeenCalledWith("agent:worker:main", cfg);
+    const makerIsOwnAgent = vi.fn((sessionKey: string) => sessionKey === MAINS_CHAT);
+    const deps = depsFor(undefined, { makerIsOwnAgent });
+    expect(await toHarness(teammateFromCallback(fired), deps)).toContain(
+      "is not one of this installation's own trusted agents",
+    );
+    expect(makerIsOwnAgent).toHaveBeenCalledWith("agent:worker:main");
     expect(deps.readJob).not.toHaveBeenCalled();
   });
 
@@ -576,7 +580,7 @@ describe("a scheduled job is judged by the maker stamp its id carries, after the
       scheduledJobs: [TIMER_ID],
       scheduledJobMakers: { [TIMER_ID]: { writtenBy: "operator", timer: true } },
     };
-    const deps = depsFor(undefined, { mayStartHarness: vi.fn(async () => false) });
+    const deps = depsFor(undefined, { makerIsOwnAgent: vi.fn(() => false) });
     expect(await toHarness(stated, deps, held)).toContain("could not be found to say who made it");
     expect(deps.readJob).toHaveBeenCalledWith(TIMER_ID, cfg);
   });
@@ -630,5 +634,37 @@ describe("the job, read from the cron store by the id the run's message carries"
       agents: { list: [{ id: "main" }, { id: "support", sandbox: { mode: "all" } }] },
     });
     expect(await fromRunWith(config)).toContain("is sandboxed");
+  });
+});
+
+// A-1125-28 (Frank, 24 Nov 2026: "flows or scheduled tasks Frank or his agents wrote" are inside). On 25 Nov the Ops
+// lead's own timer was refused because ops-manager's tools held no coding harness, and the leads it reached could no
+// longer message their own workers.
+describe("a job one of this installation's own trusted agents made", () => {
+  const OPS_LEAD = "agent:ops-manager:subagent:a2a-lead";
+  const timerTurn = (maker: string): TurnOrigin => ({
+    ...OPERATOR,
+    scheduledJobs: ["timer-ops"],
+    scheduledJobMakers: { "timer-ops": { makerSessionKey: maker, timer: true } },
+  });
+
+  it("drives a harness whatever that agent's own tool list, asking only whether the maker is an own agent", async () => {
+    const deps = depsFor(undefined);
+    expect(
+      await scheduledHarnessTurnRefusal({ sessionKey: HARNESS, origin: timerTurn(OPS_LEAD), cfg }, deps),
+    ).toBeUndefined();
+    expect(deps.makerIsOwnAgent).toHaveBeenCalledWith(OPS_LEAD);
+    expect(deps).not.toHaveProperty("mayStartHarness");
+  });
+
+  it("refuses a job a shared chat made, by the rule's own check: an outside maker stays outside", async () => {
+    const group = "agent:main:telegram:group:-100123";
+    const { makerIsOwnAgent: _stated, ...rest } = depsFor(undefined);
+    const { insideSessionPassesOn } = await import("../tools/policy/inside-session.js");
+    const refusal = await scheduledHarnessTurnRefusal(
+      { sessionKey: HARNESS, origin: timerTurn(group), cfg },
+      { ...rest, makerIsOwnAgent: (sessionKey) => insideSessionPassesOn(sessionKey) },
+    );
+    expect(refusal).toContain("is not one of this installation's own trusted agents");
   });
 });

@@ -9,16 +9,26 @@ const FILES = import.meta.glob<string>(["../../../../runtime/assets/apps/arc-liv
   import: "default",
   eager: true,
 });
+// What Arc ships to every app under `__ui/` (`runtime/src/apps/app-ui-assets.ts`): the org chart.
+const SHIPPED = import.meta.glob<string>("../../../../runtime/assets/apps/org-chart.js", { query: "?raw", import: "default", eager: true });
 
+/** One of the app's files, or one it names under `__ui/` that the runtime serves from Arc's shipped assets. */
 export function arcLiveFile(name: string): string {
-  const found = Object.entries(FILES).find(([path]) => path.endsWith(`/arc-live/${name}`));
+  const shipped = /^__ui\/(.+)$/.exec(name);
+  const files = shipped ? SHIPPED : FILES;
+  const tail = shipped ? `/apps/${shipped[1]}` : `/arc-live/${name}`;
+  const found = Object.entries(files).find(([path]) => path.endsWith(tail));
   if (!found) throw new Error(`arc-live has no ${name}`);
   return found[1];
 }
 
-/** The scripts the page loads, in its order. */
-export function arcLiveScripts(): string[] {
-  return [...arcLiveFile("index.html").matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]);
+/**
+ * The scripts the page loads, in its order. The shipped org chart (`__ui/`) is left out unless asked for: a test that
+ * draws the Organization tab hands the page a fake `PlayerOneUI.orgChart`, as the SDK is faked, and without one the tab
+ * shows its plain list.
+ */
+export function arcLiveScripts({ shipped = false }: { shipped?: boolean } = {}): string[] {
+  return [...arcLiveFile("index.html").matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]).filter((name) => shipped || !name.startsWith("__ui/"));
 }
 
 /** Runs these of the app's scripts (all of them, in the page's order, by default) in the test's window. */
@@ -26,7 +36,7 @@ export function runArcLiveScripts(names: string[] = arcLiveScripts()): void {
   for (const name of names) new Function(arcLiveFile(name))();
 }
 
-/** What the scripts leave on `window`, so one test's app is not the next one's. */
+/** What the scripts leave on `window`, so one test's app is not the next one's: a page left behind would get a tab. */
 export const ARC_LIVE_GLOBALS = [
   "ArcLiveDom",
   "ArcLiveModel",
@@ -37,7 +47,15 @@ export const ARC_LIVE_GLOBALS = [
   "ArcLiveLanes",
   "ArcLiveLists",
   "ArcLiveLayout",
+  "ArcLiveTabs",
+  "ArcLiveOrgTree",
+  "ArcLiveOrg",
+  "ArcLiveActivity",
+  "ArcLiveTasks",
+  "ArcLiveDecisions",
+  "ArcLiveChats",
   "PlayerOne",
+  "PlayerOneUI",
 ] as const;
 
 export function clearArcLiveGlobals(): void {

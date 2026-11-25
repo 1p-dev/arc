@@ -292,7 +292,11 @@ async function prompt(id, params) {
     update("s-forged", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "sessionId=s-forged" } });
   }
   if (text.includes("#steerable")) {
-    // A turn that runs until a message is steered into it, then says what it got and ends as usual.
+    // A turn that runs until a message is steered into it, then says what it got and ends as usual. With
+    // `#tool-done` its tool call has finished by then; without, it still runs when the message arrives.
+    if (text.includes("#tool-done")) {
+      update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" });
+    }
     update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
     const steered = await new Promise((resolve) => {
       session.steer = resolve;

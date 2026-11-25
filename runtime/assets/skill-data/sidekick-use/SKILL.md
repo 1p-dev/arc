@@ -226,6 +226,7 @@ Every input verb but `input_drag` runs in the background by default and leaves t
 
 ### What bites on Windows
 
+- **Load `windows-powershell` before the first command** whenever PowerShell is the shell. Its quirks fail quietly (`$w` and `$W` are one variable, there is no `grep`), and checking what a script made comes before relying on it.
 - A hotkey is refused outright on a modern app (Notepad, Settings, Calculator) unless it exposes the accelerator. Click the element instead.
 - Text aimed at a window rather than an element does not arrive on those apps. Always pass `element` to `input_type`.
 - Clear or overwrite a field with `input_type` and `replace: true`. Do not select its text with `ctrl+a` in the background: on some apps it types a literal "a" into the field.

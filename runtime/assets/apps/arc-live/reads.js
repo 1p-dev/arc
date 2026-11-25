@@ -98,7 +98,8 @@
             return gw.request("arc.tree", { sessionKey: root, limit: 1 }).then(function (res2) {
               var top = answer(res2);
               var first = top.ok && top.payload.sessions && top.payload.sessions[0];
-              return first ? { key: top.payload.rootKey || root, name: first.title || first.label || root } : null;
+              // Named as the page names it (`ArcLiveModel.nameOf`): never a key, a generated id or a lead's bare label.
+              return first ? { key: top.payload.rootKey || root, name: window.ArcLiveModel.nameOf(first, null, window.ArcLiveModel.divisionNamesOf(top.payload)) } : null;
             });
           }),
         );

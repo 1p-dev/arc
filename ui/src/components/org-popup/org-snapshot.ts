@@ -1,6 +1,6 @@
 import { fallbackHeadline } from "./org-headline";
 import { readNeedItems } from "./org-need-items";
-import { recentFromTree } from "./org-model";
+import { nameOf, recentFromTree } from "./org-model";
 import { NEEDS_LIMIT, WAITING_LIMIT, type OrgRecent, type OrgSession, type OrgSnapshot, type OrgState, type OrgTreeRead, type OrgWaitingItem } from "./org-types";
 
 /**
@@ -88,14 +88,18 @@ async function readTree(request: Request, sessionKey: string): Promise<OrgTreeRe
 
 type IndexRow = { sessionKey: string; agentId: string; title: string | null; firstText?: string | null; updatedAt: string; lastTextAt?: string | null };
 
+/**
+ * A recent chat from the session index: named as every chat in the pop-up is (`nameOf`), and with no line under it of
+ * its own, since the index has no role or division; the row shows its agent's name there (`RecentRows`), never the id.
+ */
 function recentOfIndex(row: IndexRow): OrgRecent {
   const at = Date.parse(row.lastTextAt || row.updatedAt);
   const state: OrgState = "idle";
   return {
     key: row.sessionKey,
     agentId: row.agentId,
-    title: (row.title || row.firstText || "Untitled chat").trim().slice(0, 80),
-    sub: row.agentId,
+    title: nameOf({ title: row.title, label: null, description: null, firstLine: fallbackHeadline(row.firstText ?? ""), agentId: row.agentId }),
+    sub: "",
     state,
     at: Number.isFinite(at) ? at : 0,
   };
