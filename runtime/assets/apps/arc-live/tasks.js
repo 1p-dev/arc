@@ -33,6 +33,7 @@
     var index = model.indexTree(null);
     /** The rows the held list last let through; the filters and Done's fold draw from these at once. */
     var applied = [];
+    var active = 0;
     var byKey = new Map();
     var titles = new Map();
     var nodes = new Map();
@@ -158,6 +159,10 @@
         if (row.id) titles.set(row.id, row.title);
       });
       drawDivisions();
+      // The tab's number: the tasks under way (running, waiting or blocked), whatever the filters show.
+      active = applied.filter(function (row) {
+        return row.section === "running" || row.section === "waiting" || row.section === "blocked";
+      }).length;
       var visible = applied.filter(matches);
       records.SECTIONS.forEach(function (id) {
         var part = parts[id];
@@ -175,6 +180,8 @@
         if (!byKey.has(key)) nodes.delete(key);
       });
       if (fold.getAttribute("aria-expanded") !== "true") fold.textContent = "Show " + parts.done.count.textContent + " done";
+      // The tab's number follows what this page now holds.
+      if (ctx.recount) ctx.recount();
       var phase = reader.state().phase;
       var words = "";
       if (!applied.length && phase === "ok") words = "No task is filed yet, and the journal names none.";
@@ -370,7 +377,9 @@
       draw();
     }
 
-    return { el: el, update: update, shown: shown };
+    return { el: el, update: update, shown: shown, count: function () {
+      return active;
+    } };
   }
 
   window.ArcLiveTasks = Object.freeze({ mount: mount });

@@ -236,6 +236,17 @@ describe("the Tasks tab", () => {
     expect([fold.textContent, fold.getAttribute("aria-expanded"), rows.hidden]).toEqual(["Hide done", "true", false]);
   });
 
+  it("counts the tasks under way on its tab, quietly, as the page sorts them, and only Decisions turns red", async () => {
+    start();
+    await settle();
+    await openTab("tasks");
+    await settle();
+    // Running 1, Waiting 1 and Blocked 2, from the sections above: open and done tasks are not under way.
+    const count = (id: string) => document.querySelector(`#tab-${id} .count`) as HTMLElement;
+    expect([count("tasks").textContent, count("tasks").hidden, count("tasks").classList.contains("quiet")]).toEqual(["4", false, true]);
+    expect(count("chats")?.classList.contains("quiet") ?? true).toBe(true);
+  });
+
   it("merges the journal's live state into a record: its latest entry says where it stands and who holds it", async () => {
     start();
     await settle();
