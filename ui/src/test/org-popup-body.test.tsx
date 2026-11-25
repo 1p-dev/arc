@@ -11,7 +11,8 @@ import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import type { AgentEntry } from "@/monitors/agents";
 import { ADA, ARCM, MAI, NOW, SESSIONS, UIM, need, session, waiting } from "./org-popup-fixtures";
 
-const mocks = vi.hoisted(() => ({ openChat: vi.fn() }));
+const mocks = vi.hoisted(() => ({ openChat: vi.fn(), openAppInPanel: vi.fn(async () => true) }));
+vi.mock("@/components/apps/useOpenAppInPanel", () => ({ useOpenAppInPanel: () => mocks.openAppInPanel }));
 vi.mock("@/hooks/useOpenChat", () => ({ useOpenChat: () => mocks.openChat }));
 vi.mock("@/monitors/hooks", () => ({
   useAgentList: () => [
@@ -94,6 +95,8 @@ const needTitles = () => screen.queryAllByTestId("org-need").map((card) => card.
 
 beforeEach(() => {
   mocks.openChat.mockClear();
+  mocks.openAppInPanel.mockClear();
+  mocks.openAppInPanel.mockImplementation(async () => true);
 });
 afterEach(cleanup);
 
@@ -496,3 +499,14 @@ describe("the screen never moves under input", () => {
     await waitFor(() => expect(treeNames()).toEqual(["Mai", "UI manager", "Arc manager"]));
   }, 10_000);
 });
+
+describe("Full map", () => {
+  // Frank, 23 Nov 2026, 21:34: "Full map opens the app in the side panel".
+  it("closes the pop-up and opens Live arc in the side panel beside this chat", async () => {
+    const { onClose } = mount();
+    fireEvent.click(screen.getByRole("button", { name: /open full map/i }));
+    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => expect(mocks.openAppInPanel).toHaveBeenCalledWith("arc-live", "Live arc"));
+  });
+});
+

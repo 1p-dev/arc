@@ -1,0 +1,294 @@
+import { describe, expect, it, vi } from "vitest";
+import type { ResponseFrame } from "@/gateway/types";
+import {
+  APP_OPEN_DRAFT_MAX_CHARS,
+  APP_OPEN_KEY_MAX_CHARS,
+  appOpenPath,
+  createAppOpener,
+  pageOpenCheck,
+  readAppOpen,
+  type AppOpenAsk,
+  type AppOpenKind,
+} from "./app-open";
+
+/**
+ * An app asking its page to open something (`app-open.ts`): the page reads the ask once, strictly, and opens only what
+ * its own connection says the person may open, in the app's own project. Everything else is ignored, unanswered.
+ */
+
+const open = (kind: unknown, ref: unknown, extra: Record<string, unknown> = {}) => ({ t: "open", kind, ref, ...extra });
+const flush = async () => {
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+};
+
+describe("an app's ask to open something, as the page reads it", () => {
+  it.each([
+    ["chat", "agent:main:main"],
+    ["chat", "agent:main:subagent:a2a-996d3b00"],
+    ["chat", "agent:ui-coder:aa:6f0c2e1a-9b7d-4a51-8f43-2a1c9e0b7d55"],
+    ["chat", "agent:main:telegram:group:-1001234"],
+    ["session", "agent:main:main"],
+    ["session", "agent:arc-coder:aa:task.v2@1+x"],
+    ["agent", "main"],
+    ["agent", "arc-coder"],
+    ["agent", "ui_coder2"],
+    ["job", "job_7f3a"],
+    ["job", "9b7d-4a51"],
+  ] as Array<[AppOpenKind, string]>)("takes a %s it can name plainly: %s", (kind, ref) => {
+    expect(readAppOpen(open(kind, ref))).toEqual({ kind, ref });
+  });
+
+  it.each([
+    ["a request, not an ask", { t: "req", kind: "chat", ref: "agent:main:main" }],
+    ["another kind of message", { type: "player-one-app:open", kind: "chat", ref: "agent:main:main" }],
+    ["the old shape, a chat alone", { t: "open", chat: "agent:main:main" }],
+    ["the old shape with a kind added", { t: "open", kind: "chat", chat: "agent:main:main" }],
+    ["an extra field riding along", open("chat", "agent:main:main", { path: "/admin" })],
+    ["a method riding along", open("agent", "main", { method: "sessions.delete" })],
+    ["an unknown kind", open("page", "/admin")],
+    ["a kind in another case", open("Chat", "agent:main:main")],
+    ["a kind that is not a string", open(["chat"], "agent:main:main")],
+    ["no kind", { t: "open", ref: "agent:main:main" }],
+    ["no ref", { t: "open", kind: "chat" }],
+    ["a ref that is not a string", open("job", 42)],
+    ["a ref that is an object", open("chat", { toString: () => "agent:main:main" })],
+    ["an array", ["open", "chat", "agent:main:main"]],
+    ["nothing", null],
+    ["a string", "agent:main:main"],
+  ])("ignores a forged message: %s", (_why, data) => {
+    expect(readAppOpen(data)).toBeNull();
+  });
+
+  const hostileKeys: Array<[string, string]> = [
+    ["a blank chat's route", "agent:main"],
+    ["an agent alone", "agent"],
+    ["not an agent's session", "cron:main:job"],
+    ["an absolute path", "/admin"],
+    ["a page's path", "/apps/arc/arc-live"],
+    ["a full address", "https://evil.example.com/x"],
+    ["a script address", "javascript:alert(1)"],
+    ["a scheme in a segment", "agent:main:javascript:alert(1)"],
+    ["a parent segment", "agent:main:.."],
+    ["a dot segment", "agent:.:main"],
+    ["traversal in a segment", "agent:main:../../admin"],
+    ["a slash in a segment", "agent:main:a/b"],
+    ["a backslash in a segment", "agent:main:a\\b"],
+    ["a percent-encoded parent", "agent:main:%2e%2e"],
+    ["a percent-encoded slash", "agent:main:a%2Fb"],
+    ["a double-encoded slash", "agent:main:a%252Fb"],
+    ["a query", "agent:main:main?tab=settings"],
+    ["a fragment", "agent:main:main#x"],
+    ["an empty segment", "agent::main"],
+    ["a trailing colon", "agent:main:main:"],
+    ["a line break", "agent:main:main\n"],
+    ["a null character", "agent:main:ma\u0000in"],
+    ["a right-to-left override", "agent:main:ma‮in"],
+    ["a space", "agent:main:main x"],
+    ["a different case of the marker", "Agent:main:main"],
+    ["a key past the limit", `agent:main:${"a".repeat(APP_OPEN_KEY_MAX_CHARS)}`],
+  ];
+
+  it.each(hostileKeys)("never reads a chat that is not a plain session key: %s", (_why, ref) => {
+    expect(readAppOpen(open("chat", ref))).toBeNull();
+  });
+
+  it.each(hostileKeys)("never reads a session that is not a plain session key: %s", (_why, ref) => {
+    expect(readAppOpen(open("session", ref))).toBeNull();
+  });
+
+  it("takes a key at the limit, and not one character past it (control)", () => {
+    const atLimit = `agent:main:${"a".repeat(APP_OPEN_KEY_MAX_CHARS - "agent:main:".length)}`;
+    expect(readAppOpen(open("chat", atLimit))).toEqual({ kind: "chat", ref: atLimit });
+    expect(readAppOpen(open("chat", `${atLimit}a`))).toBeNull();
+  });
+
+  const hostileIds: Array<[string, string]> = [
+    ["empty", ""],
+    ["traversal", "../admin"],
+    ["a parent alone", ".."],
+    ["a slash", "a/b"],
+    ["a backslash", "a\\b"],
+    ["percent-encoding", "a%2Fb"],
+    ["a scheme", "https:evil"],
+    ["a query", "main?x=1"],
+    ["a fragment", "main#x"],
+    ["a session key", "agent:main:main"],
+    ["a space", "arc coder"],
+    ["a line break", "main\n"],
+    ["a control character", "ma\u0007in"],
+    ["a right-to-left override", "ma‮in"],
+    ["a leading dash", "-main"],
+    ["a leading underscore", "_main"],
+    ["a dot", "arc.coder"],
+  ];
+
+  it.each(hostileIds)("never reads an agent id that is not plain: %s", (_why, ref) => {
+    expect(readAppOpen(open("agent", ref))).toBeNull();
+  });
+
+  it.each(hostileIds)("never reads a job id that is not plain: %s", (_why, ref) => {
+    expect(readAppOpen(open("job", ref))).toBeNull();
+  });
+
+  it("holds an agent id to 64 characters and a job id to 128", () => {
+    expect(readAppOpen(open("agent", "a".repeat(64)))).not.toBeNull();
+    expect(readAppOpen(open("agent", "a".repeat(65)))).toBeNull();
+    expect(readAppOpen(open("job", "j".repeat(128)))).not.toBeNull();
+    expect(readAppOpen(open("job", "j".repeat(129)))).toBeNull();
+  });
+});
+
+describe("a draft an app offers with a chat", () => {
+  it("takes plain text for a chat, line breaks and tabs included, up to the limit", () => {
+    const draft = "Answer to the logo question:\n\tthe second one.";
+    expect(readAppOpen(open("chat", "agent:main:main", { draft }))).toEqual({ kind: "chat", ref: "agent:main:main", draft });
+    const longest = "d".repeat(APP_OPEN_DRAFT_MAX_CHARS);
+    expect(readAppOpen(open("chat", "agent:main:main", { draft: longest }))).toEqual({ kind: "chat", ref: "agent:main:main", draft: longest });
+  });
+
+  it.each([
+    ["one character past the limit", "d".repeat(APP_OPEN_DRAFT_MAX_CHARS + 1)],
+    ["empty", ""],
+    ["a null character", "yes\u0000"],
+    ["a bell", "yes\u0007"],
+    ["a carriage return", "yes\rno"],
+    ["an escape sequence", "\u001b[2Jyes"],
+    ["DEL", "yes\u007f"],
+    ["a right-to-left override", "Approve ‮gnirts"],
+    ["a left-to-right embedding", "Approve ‪x"],
+    ["a first-strong isolate", "Approve ⁨x⁩"],
+    ["a number", 42],
+    ["an object", { text: "yes" }],
+    ["null", null],
+  ])("refuses the whole ask for a draft that is %s", (_why, draft) => {
+    expect(readAppOpen(open("chat", "agent:main:main", { draft }))).toBeNull();
+  });
+
+  it("refuses a draft key that carries nothing", () => {
+    expect(readAppOpen(open("chat", "agent:main:main", { draft: undefined }))).toBeNull();
+  });
+
+  it.each([
+    ["session", "agent:main:main"],
+    ["agent", "main"],
+    ["job", "job_1"],
+  ] as Array<[AppOpenKind, string]>)("refuses a draft with a %s: only a chat has a composer to fill", (kind, ref) => {
+    expect(readAppOpen(open(kind, ref, { draft: "yes" }))).toBeNull();
+  });
+
+  it("refuses a draft beside another extra field", () => {
+    expect(readAppOpen(open("chat", "agent:main:main", { draft: "yes", send: true }))).toBeNull();
+  });
+});
+
+describe("where an allowed ask goes", () => {
+  it("sends a chat and a session to the chat page, each segment encoded", () => {
+    expect(appOpenPath({ kind: "chat", ref: "agent:main:subagent:a2a-1" })).toBe("/chat/agent/main/subagent/a2a-1");
+    expect(appOpenPath({ kind: "session", ref: "agent:main:a@b+c" })).toBe("/chat/agent/main/a%40b%2Bc");
+  });
+
+  it("sends an agent to its page and a job to its page, encoded", () => {
+    expect(appOpenPath({ kind: "agent", ref: "arc-coder" })).toBe("/agents/arc-coder");
+    expect(appOpenPath({ kind: "job", ref: "job_7f3a" })).toBe("/jobs/job_7f3a");
+    // Never reached through readAppOpen, but the path is still built safely.
+    expect(appOpenPath({ kind: "agent", ref: "../admin" })).toBe("/agents/..%2Fadmin");
+    expect(appOpenPath({ kind: "job", ref: "a?b#c" })).toBe("/jobs/a%3Fb%23c");
+  });
+});
+
+describe("the page's own word on an ask", () => {
+  const frame = (ok: boolean, payload: unknown): ResponseFrame => ({ type: "res", id: "1", ok, payload });
+  const chat: AppOpenAsk = { kind: "chat", ref: "agent:main:main" };
+
+  it.each(["chat", "session"] as const)("opens a %s that is the catalogue's row, out of the Trash, in the app's project", async (kind) => {
+    const uiRequest = vi.fn(async (_method: string, params: Record<string, unknown>) => frame(true, { session: { sessionKey: params.sessionKey, trashed: false, projectId: "proj-a" } }));
+    await expect(pageOpenCheck(uiRequest, "proj-a")({ kind, ref: "agent:main:main" })).resolves.toBe(true);
+    expect(uiRequest.mock.calls).toEqual([["session_index.get", { sessionKey: "agent:main:main" }]]);
+  });
+
+  it.each([
+    ["the chat is in another project", frame(true, { session: { sessionKey: "agent:main:main", trashed: false, projectId: "proj-b" } })],
+    ["the row names no project", frame(true, { session: { sessionKey: "agent:main:main", trashed: false } })],
+    ["the chat is in the Trash", frame(true, { session: { sessionKey: "agent:main:main", trashed: true, projectId: "proj-a" } })],
+    ["the row is for another key", frame(true, { session: { sessionKey: "agent:main:other", projectId: "proj-a" } })],
+    ["there is no row", frame(true, { session: null })],
+    ["the row is not an object", frame(true, { session: "agent:main:main" })],
+    ["the answer has no payload", frame(true, undefined)],
+    ["the answer is a refusal", frame(false, { session: { sessionKey: "agent:main:main", projectId: "proj-a" } })],
+  ])("refuses a chat when %s", async (_why, answer) => {
+    await expect(pageOpenCheck(async () => answer, "proj-a")(chat)).resolves.toBe(false);
+  });
+
+  it("opens an agent on the person's agents list, and refuses one that is not", async () => {
+    const uiRequest = vi.fn(async () => frame(true, { agents: [{ id: "main" }, null, { id: "arc-coder" }] }));
+    const check = pageOpenCheck(uiRequest, "proj-a");
+    await expect(check({ kind: "agent", ref: "arc-coder" })).resolves.toBe(true);
+    await expect(check({ kind: "agent", ref: "someone-else" })).resolves.toBe(false);
+    expect(uiRequest).toHaveBeenCalledWith("agents.list", {});
+  });
+
+  it.each([
+    ["a refusal", frame(false, { agents: [{ id: "main" }] })],
+    ["no list", frame(true, { agents: "main" })],
+    ["no payload", frame(true, undefined)],
+  ])("refuses an agent on %s", async (_why, answer) => {
+    await expect(pageOpenCheck(async () => answer, "proj-a")({ kind: "agent", ref: "main" })).resolves.toBe(false);
+  });
+
+  it("opens a job job.get finds in the app's project, and refuses one it does not or one for another id", async () => {
+    const found = vi.fn(async (method: string, params: Record<string, unknown>) =>
+      method === "job.get" ? frame(true, { job: { id: params.jobId } }) : frame(true, { links: [{ projectId: "proj-a", entityType: "job", entityId: "job_1" }] }),
+    );
+    await expect(pageOpenCheck(found, "proj-a")({ kind: "job", ref: "job_1" })).resolves.toBe(true);
+    expect(found).toHaveBeenCalledWith("job.get", { jobId: "job_1" });
+    await expect(pageOpenCheck(async () => frame(true, { job: null }), "proj-a")({ kind: "job", ref: "job_1" })).resolves.toBe(false);
+    await expect(pageOpenCheck(async () => frame(false, { job: { id: "job_1" } }), "proj-a")({ kind: "job", ref: "job_1" })).resolves.toBe(false);
+    await expect(pageOpenCheck(async () => frame(true, { job: { id: "job_2" } }), "proj-a")({ kind: "job", ref: "job_1" })).resolves.toBe(false);
+  });
+});
+
+/** A person's hand on the page, one second apart for each ask: what the opener needs to take an ask at all. */
+function hand() {
+  let at = 0;
+  return { active: () => true, now: () => (at += 1000) };
+}
+
+describe("opening what an app asks for", () => {
+  it("opens an ask the check allows", async () => {
+    const open = vi.fn();
+    const check = vi.fn(async () => true);
+    createAppOpener({ check, open, ...hand() })({ kind: "agent", ref: "main" });
+    await flush();
+    expect(check.mock.calls).toEqual([[{ kind: "agent", ref: "main" }]]);
+    expect(open.mock.calls).toEqual([[{ kind: "agent", ref: "main" }]]);
+  });
+
+  it.each([
+    ["the check refuses", async () => false],
+    ["the page's own connection gave no answer", async () => Promise.reject(new Error("not connected"))],
+  ])("opens nothing when %s, and takes the next ask after", async (_why, first) => {
+    const open = vi.fn();
+    const check = vi.fn(first);
+    const opener = createAppOpener({ check, open, ...hand() });
+    opener({ kind: "chat", ref: "agent:main:main" });
+    await flush();
+    expect(open).not.toHaveBeenCalled();
+    check.mockImplementation(async () => true);
+    opener({ kind: "job", ref: "job_1" });
+    await flush();
+    expect(open.mock.calls).toEqual([[{ kind: "job", ref: "job_1" }]]);
+  });
+
+  it("takes one ask at a time: a flood of a hundred while the first is checked is one check and one open", async () => {
+    const open = vi.fn();
+    let answer: (allowed: boolean) => void = () => {};
+    const check = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    const opener = createAppOpener({ check, open, ...hand() });
+    opener({ kind: "chat", ref: "agent:main:first" });
+    for (let i = 0; i < 100; i += 1) opener({ kind: "chat", ref: `agent:main:flood-${i}` });
+    answer(true);
+    await flush();
+    expect(check.mock.calls).toEqual([[{ kind: "chat", ref: "agent:main:first" }]]);
+    expect(open.mock.calls).toEqual([[{ kind: "chat", ref: "agent:main:first" }]]);
+  });
+});

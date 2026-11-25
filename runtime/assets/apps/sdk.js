@@ -6,6 +6,20 @@
  *   const res = await gw.request("arc.tree", { sessionKey });   // { ok, payload, error }, as the web UI's client
  *   const off = gw.on("arc.changed", (payload) => { ... });     // returns an unsubscribe
  *   gw.onStatus((status) => { ... });                            // "connecting" | "connected" | "disconnected"
+ *   gw.openChat(sessionKey);                                     // asks the page to open that chat; no answer
+ *   gw.open("agent", "arc-coder");                               // a chat, session, agent or job; no answer
+ *   gw.open("chat", sessionKey, { draft: "Answer to ..." });     // a chat with its composer prefilled, never sent
+ *   gw.setView("tab=organization");                              // what the app shows now, kept by its place
+ *   gw.popout();                                                 // from a side panel tab: move to a window of its own
+ *   gw.onTheme((mode) => { ... });                               // "light" | "dark", Arc's own; also on <html data-theme>
+ *
+ *   PlayerOne.context();                                         // the page's context, or null before it has said
+ *   PlayerOne.onContextChange((context) => { ... });             // each change, not at subscribe; returns an unsubscribe
+ *   // context = { projectId, agentId, sessionKey, person: { id, name } | null, theme, locale }: what Arc's own pages
+ *   // have. The project is the one the person works in and follows their picker. Every request this SDK makes is held
+ *   // to it by the page, which adds it; the app passes nothing and cannot change it. Read it once, then listen:
+ *   //   const now = PlayerOne.context(); if (now) use(now); PlayerOne.onContextChange(use);
+ *   // Types: `sdk.d.ts`, beside this file in the Arc repo (it is not served into the frame).
  *
  * The app runs in a sandboxed frame with an opaque origin and no network of its own. The page that frames it holds
  * the app's own gateway connection, made with a short-lived credential minted for this app; the frame never sees
@@ -15,8 +29,14 @@
  * runs this file against them):
  * - to the parent, once: { type: "player-one-app:ready", instanceId }
  * - from the parent, with one MessagePort: { type: "player-one-app:connected", instanceId }
- * - over the port, out: { t: "req", id, method, params }
+ * - over the port, out: { t: "req", id, method, params } | { t: "open", kind, ref, draft? } (the page opens it only
+ *   when it is one the person may open in this app's project, and answers nothing either way) | { t: "view", query }
+ *   | { t: "popout" }
  * - over the port, in:  { t: "res", id, ok, payload, error } | { t: "evt", event, payload, seq } | { t: "status", status }
+ *   | { t: "theme", mode } | { t: "context", context }
+ *
+ * The theme: until the page says otherwise the document follows the browser's (`prefers-color-scheme`), and from the
+ * page's first word on it follows Arc's. Either way it is on `<html data-theme="light|dark">` for an app's CSS.
  */
 (function () {
   "use strict";
@@ -33,6 +53,43 @@
 
   var gateway = null;
   var waiting = [];
+  // The page's context, as it last said: a frozen copy, null before the first. Held out here, not in the gateway, so
+  // `PlayerOne.context()` answers the moment the page speaks, whether or not the app has called `connect` yet.
+  var context = null;
+  var contextListeners = [];
+  var OPEN_KINDS = ["chat", "session", "agent", "job"];
+
+  function applyTheme(mode) {
+    var root = document.documentElement;
+    if (root && (mode === "light" || mode === "dark")) root.setAttribute("data-theme", mode);
+  }
+  try {
+    applyTheme(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  } catch (error) {
+    /* no media queries: the app's own default */
+  }
+
+  function textOrNull(value) {
+    return typeof value === "string" && value ? value : null;
+  }
+
+  /** A snapshot as the page sends it, read down to its fields and frozen; null when it names no project. */
+  function readContext(raw) {
+    if (!raw || typeof raw !== "object" || typeof raw.projectId !== "string" || !raw.projectId) return null;
+    var who = raw.person;
+    var person =
+      who && typeof who === "object" && typeof who.id === "string" && typeof who.name === "string"
+        ? Object.freeze({ id: who.id, name: who.name })
+        : null;
+    return Object.freeze({
+      projectId: raw.projectId,
+      agentId: textOrNull(raw.agentId),
+      sessionKey: textOrNull(raw.sessionKey),
+      person: person,
+      theme: raw.theme === "dark" ? "dark" : "light",
+      locale: textOrNull(raw.locale) || "en",
+    });
+  }
 
   function settle() {
     var list = waiting;
@@ -45,7 +102,9 @@
     var pending = {};
     var events = {};
     var statusListeners = [];
+    var themeListeners = [];
     var status = "connecting";
+    var theme = null;
 
     function call(list, value) {
       for (var i = 0; i < list.length; i++) {
@@ -73,6 +132,15 @@
       } else if (msg.t === "status" && typeof msg.status === "string") {
         status = msg.status;
         call(statusListeners.slice(), status);
+      } else if (msg.t === "context") {
+        var next = readContext(msg.context);
+        if (!next) return;
+        context = next;
+        call(contextListeners.slice(), next);
+      } else if (msg.t === "theme" && (msg.mode === "light" || msg.mode === "dark")) {
+        theme = msg.mode;
+        applyTheme(theme);
+        call(themeListeners.slice(), theme);
       }
     };
 
@@ -115,6 +183,42 @@
           remove(statusListeners, fn);
         };
       },
+      /** Arc's look as the page last said it, or null before it has. */
+      get theme() {
+        return theme;
+      },
+      onTheme: function (fn) {
+        if (typeof fn !== "function") return function () {};
+        themeListeners.push(fn);
+        return function () {
+          remove(themeListeners, fn);
+        };
+      },
+      /**
+       * Ask the page to open a chat, session, agent or job. `options.draft` (a chat only, plain text up to 500
+       * characters) prefills its composer and is never sent. In a page or a tab Arc goes there; in a window, the Arc
+       * window that opened it does.
+       */
+      open: function (kind, ref, options) {
+        if (OPEN_KINDS.indexOf(kind) < 0 || typeof ref !== "string" || !ref) return;
+        var message = { t: "open", kind: kind, ref: ref };
+        if (options && typeof options.draft === "string" && options.draft) message.draft = options.draft;
+        port.postMessage(message);
+      },
+      /** Ask the page to open a chat by its session key. */
+      openChat: function (sessionKey) {
+        if (typeof sessionKey !== "string" || !sessionKey) return;
+        port.postMessage({ t: "open", kind: "chat", ref: sessionKey });
+      },
+      /** Say what the app shows now, as a query its address would carry ("tab=org&chat=..."), kept by its place. */
+      setView: function (query) {
+        if (typeof query !== "string") return;
+        port.postMessage({ t: "view", query: query });
+      },
+      /** From a side panel tab, move this app to a window of its own, at its view. Elsewhere nothing happens. */
+      popout: function () {
+        port.postMessage({ t: "popout" });
+      },
     });
   }
 
@@ -135,6 +239,19 @@
 
   window.PlayerOne = Object.freeze({
     instanceId: instanceId,
+    /** The page's context (project, agent, chat, person, theme, locale), or null before the page has sent it. */
+    context: function () {
+      return context;
+    },
+    /** Hears each change of the context, not the current one at subscribe. Returns an unsubscribe. */
+    onContextChange: function (fn) {
+      if (typeof fn !== "function") return function () {};
+      contextListeners.push(fn);
+      return function () {
+        var at = contextListeners.indexOf(fn);
+        if (at >= 0) contextListeners.splice(at, 1);
+      };
+    },
     /** Resolves to the app's gateway once the page has connected it. */
     connect: function () {
       if (gateway) return Promise.resolve(gateway);

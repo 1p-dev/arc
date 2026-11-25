@@ -45,7 +45,10 @@ export async function readAppFile(appDir: string, rel: string): Promise<AppFileR
   }
   let held: ContainedFile;
   try {
-    held = openContainedFileSync(appDir, path.join(appDir, ...rel.split("/")), { noFollow: true, rejectHardlinks: true });
+    held = openContainedFileSync(appDir, path.join(appDir, ...rel.split("/")), {
+      noFollow: true,
+      rejectHardlinks: true,
+    });
   } catch {
     // Missing, a link, a hard link, a folder, a pipe or outside the app: each answers as a missing file.
     return { kind: "not_found" };

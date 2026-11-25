@@ -125,7 +125,7 @@ describe("a headline that draws differently from what it says", () => {
   });
 });
 
-describe("a headline whose first character alone is over the limit (#188 review, P3)", () => {
+describe("a headline whose first character alone is over the limit", () => {
   it("is written as no headline, and the writer is told none was written, not that it was cut", () => {
     const parsed = write({ headline: `a${"́".repeat(HEADLINE_MAX_CHARS + 5)}` });
     expect(parsed.ok).toBe(true);

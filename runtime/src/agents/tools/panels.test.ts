@@ -70,7 +70,10 @@ describe("the panels tool", () => {
       "forge",
       "provider-approval",
       "card",
+      "app",
     ]);
+    // An app tab names its app, and nothing else says which of Arc's apps to show.
+    expect(PanelsInput.properties.appName.type).toBe("string");
   });
 
   it("opens through the service as the agent, on its own chat, and lists every tab in the result", async () => {
@@ -95,6 +98,20 @@ describe("the panels tool", () => {
     ]);
     // A site that refuses to be framed is a success the agent has to explain.
     expect(result.note).toContain("X-Frame-Options");
+  });
+
+  it("opens one of Arc's own apps by its name", async () => {
+    const service = fakeService();
+    const tool = createPanelsTool({ sessionKey: "agent:main:aa:x", agentId: "main" }, () => service);
+    await tool.execute("c", { action: "open", kind: "app", appName: "arc-live", title: "Live arc" });
+    expect(service.open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:aa:x",
+        kind: "app",
+        title: "Live arc",
+        source: { appName: "arc-live" },
+      }),
+    );
   });
 
   it("refuses on a messaging channel, where there are no tabs", async () => {

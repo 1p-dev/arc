@@ -77,11 +77,17 @@ const endsWith = (suffix: string) => (_op: string, at: string) => at.endsWith(`$
 
 describe("an apps folder swapped for a link after it was checked", () => {
   it("a remove deletes nothing outside the workspace", async () => {
-    expect(await addApp({ projectId: PROJECT_A, name: "board", files: goodFiles("board") }, fixture.roots)).toMatchObject({
+    expect(
+      await addApp({ projectId: PROJECT_A, name: "board", files: goodFiles("board") }, fixture.roots),
+    ).toMatchObject({
       ok: true,
     });
     const victim = writeAppFolder(outside, "board");
-    const swapped = swapOnce((op, at) => op === "readdir" && endsWith("apps")(op, at), fixture.project(PROJECT_A), outside);
+    const swapped = swapOnce(
+      (op, at) => op === "readdir" && endsWith("apps")(op, at),
+      fixture.project(PROJECT_A),
+      outside,
+    );
     const ref = { source: "project" as const, projectId: PROJECT_A, name: "board" };
     await removeAppFolder({ ref, confirm: true }, fixture.roots).catch(() => undefined);
     expect(swapped()).toBe(true);
@@ -95,7 +101,9 @@ describe("an apps folder swapped for a link after it was checked", () => {
       fixture.project(PROJECT_A),
       outside,
     );
-    await addApp({ projectId: PROJECT_A, name: "board", files: goodFiles("board") }, fixture.roots).catch(() => undefined);
+    await addApp({ projectId: PROJECT_A, name: "board", files: goodFiles("board") }, fixture.roots).catch(
+      () => undefined,
+    );
     expect(swapped()).toBe(true);
     expect(readdirSync(outside)).toEqual([]);
   });
@@ -148,7 +156,9 @@ describe("a folder inside the tree swapped for a link in the middle of a recursi
   });
 
   it("a remove's dry run counts nothing from where a swapped subfolder points", async () => {
-    expect(await addApp({ projectId: PROJECT_A, name: "board", files: goodFiles("board") }, fixture.roots)).toMatchObject({
+    expect(
+      await addApp({ projectId: PROJECT_A, name: "board", files: goodFiles("board") }, fixture.roots),
+    ).toMatchObject({
       ok: true,
     });
     for (let i = 0; i < 5; i += 1) {

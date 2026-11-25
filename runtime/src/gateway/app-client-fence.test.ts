@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import {
+  APP_ANSWER_METHODS,
   APP_CREDENTIAL_SCOPES,
   APP_METHOD_REFUSED_CODE,
   APP_REFUSED_METHODS,
@@ -87,7 +88,22 @@ describe("an Arc app's connection at the method gate", () => {
     }
   });
 
-  it("is refused the operator's own answers and opening apps, whatever its scopes", async () => {
+  it("answers the operator's requests: this installation's app answers as the operator, from that app", async () => {
+    // Frank, 23 Nov 2026, 21:40-21:41: an answer from the org map app is his own, marked as from that app.
+    const { client } = appClient();
+    expect([...APP_ANSWER_METHODS].toSorted()).toEqual([
+      "operator.cancelRequest",
+      "operator.claimAction",
+      "operator.finaliseAction",
+      "operator.releaseAction",
+      "operator.respondToRequest",
+    ]);
+    for (const method of APP_ANSWER_METHODS) {
+      expect(await call(method, client, { requestId: "r-1" }), method).toMatchObject({ ok: true, reached: true });
+    }
+  });
+
+  it("is refused where requests are sent and opening apps, whatever its scopes", async () => {
     const { client } = appClient(["operator.admin"]);
     expect([...APP_REFUSED_METHODS].toSorted()).toEqual([
       "apps.session.mint",
@@ -95,11 +111,6 @@ describe("an Arc app's connection at the method gate", () => {
       "flow.providers.setState",
       "job.approvePlan",
       "job.rejectPlan",
-      "operator.cancelRequest",
-      "operator.claimAction",
-      "operator.finaliseAction",
-      "operator.releaseAction",
-      "operator.respondToRequest",
       "operator.setConfig",
       "voice.event",
       "wake",
