@@ -39,6 +39,7 @@ type PersistSessionLastTurnParams = Parameters<
 const placementSpies = vi.hoisted(() => ({
   placedAccountMovedAtLimit: vi.fn<PlacedAccountMovedAtLimit>(),
   persistSessionLastTurn: vi.fn<(params: PersistSessionLastTurnParams) => void>(),
+  persistSessionAccountMove: vi.fn<(params: { from: string; to: string; cause: string; sessionKey?: string }) => void>(),
 }));
 
 vi.mock("./auth-profiles/place-session-account.js", async (importOriginal) => {
@@ -63,6 +64,10 @@ vi.mock("./pi-embedded-runner/run/session-last-turn-store.js", async (importOrig
     persistSessionLastTurn: async (params: PersistSessionLastTurnParams) => {
       placementSpies.persistSessionLastTurn(params);
       return await actual.persistSessionLastTurn(params);
+    },
+    persistSessionAccountMove: async (params: Parameters<typeof actual.persistSessionAccountMove>[0]) => {
+      placementSpies.persistSessionAccountMove(params);
+      return await actual.persistSessionAccountMove(params);
     },
   };
 });
@@ -1548,9 +1553,10 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     beforeEach(() => {
       placementSpies.placedAccountMovedAtLimit.mockClear();
       placementSpies.persistSessionLastTurn.mockClear();
+      placementSpies.persistSessionAccountMove.mockClear();
     });
 
-    it("hands the row the placed account it left and the one it served on, when it moved at a limit", async () => {
+    it("writes the move on the row the moment it leaves the placed account at a limit, and not again at the end", async () => {
       placementSpies.placedAccountMovedAtLimit.mockReturnValueOnce("openai:p1");
       await runAutoPinnedRotationCase({
         errorMessage: "rate limit",
@@ -1558,16 +1564,59 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
         runId: "run:placed-moved",
       });
 
-      expect(placementSpies.placedAccountMovedAtLimit).toHaveBeenCalledTimes(1);
       expect(placementSpies.placedAccountMovedAtLimit.mock.calls[0]?.[0]).toMatchObject({
         startedOn: "openai:p1",
         startedOnSource: "auto",
         servedOn: "openai:p2",
       });
+      expect(placementSpies.persistSessionAccountMove).toHaveBeenCalledTimes(1);
+      expect(placementSpies.persistSessionAccountMove.mock.calls[0]?.[0]).toMatchObject({
+        sessionKey: "agent:test:placed-moved",
+        from: "openai:p1",
+        to: "openai:p2",
+        cause: "limit",
+      });
+      // The turn's end starts from the account the row now names, so it writes no second move.
+      expect(placementSpies.placedAccountMovedAtLimit.mock.calls.at(-1)?.[0]).toMatchObject({
+        startedOn: "openai:p2",
+        servedOn: "openai:p2",
+      });
       expect(placementSpies.persistSessionLastTurn).toHaveBeenCalledTimes(1);
-      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]).toMatchObject({
-        authProfileId: "openai:p2",
-        accountMovedFrom: "openai:p1",
+      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]).toMatchObject({ authProfileId: "openai:p2" });
+      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]?.accountMovedFrom).toBeUndefined();
+    });
+
+    it("keeps the move when the turn fails after it, with no turn end to write it (A-1125-18)", async () => {
+      const { resetRateLimitLogForTests } = await import("./cooldown/rate-limit-log.js");
+      resetRateLimitLogForTests();
+      runEmbeddedAttemptMock.mockReset();
+      await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+        await writeAuthStore(agentDir);
+        runEmbeddedAttemptMock
+          .mockImplementationOnce(async (rawParams) => {
+            (rawParams as { onTurnPersisted?: () => void }).onTurnPersisted?.();
+            return makeAttempt({
+              assistantTexts: [],
+              lastAssistant: buildAssistant({ stopReason: "error", errorMessage: "429 rate limit exceeded" }),
+            });
+          })
+          // The account it moved to then fails the turn in a way that ends it without a reply.
+          .mockResolvedValueOnce(makeAttempt({ promptError: new Error("incorrect role information") }));
+        await runAutoPinnedOpenAiTurn({
+          agentDir,
+          workspaceDir,
+          sessionKey: "agent:test:moved-then-failed",
+          runId: "run:moved-then-failed",
+        });
+      });
+
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(2);
+      expect(placementSpies.persistSessionLastTurn).not.toHaveBeenCalled();
+      expect(placementSpies.persistSessionAccountMove).toHaveBeenCalledTimes(1);
+      expect(placementSpies.persistSessionAccountMove.mock.calls[0]?.[0]).toMatchObject({
+        from: "openai:p1",
+        to: "openai:p2",
+        cause: "limit",
       });
     });
 
@@ -1586,10 +1635,11 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       const p1 = usageStats["openai:p1"] as { usageCooldownUntil?: number } | undefined;
       expect(p1?.usageCooldownUntil).toBeUndefined();
       expect(placementSpies.placedAccountMovedAtLimit.mock.results[0]?.value).toBe("openai:p1");
-      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]).toMatchObject({
-        authProfileId: "openai:p2",
-        accountMovedFrom: "openai:p1",
+      expect(placementSpies.persistSessionAccountMove.mock.calls[0]?.[0]).toMatchObject({
+        from: "openai:p1",
+        to: "openai:p2",
       });
+      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]).toMatchObject({ authProfileId: "openai:p2" });
     });
 
     it("keeps no move, and asks the placer nothing, for a rotation on a failure that is not a limit", async () => {
@@ -1600,6 +1650,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
         runId: "run:not-a-limit",
       });
       expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]?.accountMovedFrom).toBeUndefined();
+      expect(placementSpies.persistSessionAccountMove).not.toHaveBeenCalled();
       expect(moverSpies.placeMovingSession).not.toHaveBeenCalled();
     });
 

@@ -154,6 +154,24 @@ describe("scheduleAutoTitle", () => {
     });
   });
 
+  it("follows the chat to the account it moved to at a limit (A-1125-18)", async () => {
+    // The run wrote the move on the row when it left the limited account, so the title asks the new one.
+    readAutoTitleSessionRow.mockReturnValue({
+      agentId: "main",
+      transcriptPath: "/state/x.jsonl",
+      title: null,
+      titleSource: null,
+      modelProvider: "player-one-dev-fake",
+      model: "echo-32k",
+      authProfileOverride: "player-one-dev-fake:moved-to",
+    });
+
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(completeSimpleText.mock.calls[0][0]).toMatchObject({ profileId: "player-one-dev-fake:moved-to" });
+  });
+
   it("hands each model the level its route entry carries", async () => {
     writeRoutingTable({
       rules: [
