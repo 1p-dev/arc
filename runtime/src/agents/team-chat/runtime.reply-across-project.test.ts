@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
-import { createAgentChatRuntime } from "./runtime.js";
 import { ANSWER_WINDOW_MS } from "./runtime-thread.js";
+import { createAgentChatRuntime } from "./runtime.js";
 import { closeTeamChatThreadStore, openTeamChatThread, setTeamChatDbPathForTests } from "./thread-store.js";
 
 /**
@@ -71,11 +71,7 @@ function config(): PlayerOneConfig {
 }
 
 /** `senderKey` in a project that links only `linked` (as Harness Testing links neither arc-manager nor ops-manager). */
-function sendFrom(
-  senderKey: string,
-  linked: string[] = ["main", "coder"],
-  projects: Record<string, string> = {},
-) {
+function sendFrom(senderKey: string, linked: string[] = ["main", "coder"], projects: Record<string, string> = {}) {
   const deliver = vi.fn(async (_params: DeliverSessionInputParams) => ({
     deliveryId: "delivery-1",
     status: "queued" as const,
