@@ -37,8 +37,10 @@ export type AppManifest = {
 
 /**
  * One row of the registry: an app that reads, or the problems that keep it from reading. `trust` says where it came
- * from: Arc's own apps (`arc`) are trusted and never ask; a project's app (`project`) starts with no access and asks
- * the operator once (part 2; operator ruling, 20 Nov 2026).
+ * from: Arc's own apps (`arc`) and a project's (`project`) are both this installation's own and act as the operator's
+ * own UI does, with no approval step (Frank's ruling, arc-arc D-1125-app-reach-in-org-view; A-1126-04). An app from
+ * outside this installation, when there is such a source, is told apart in one place only, `appIsThisInstallations`
+ * (`permissions/installation.ts`).
  */
 export type AppEntry =
   | { ref: AppRef; key: string; ok: true; manifest: AppManifest; trust: AppSource }

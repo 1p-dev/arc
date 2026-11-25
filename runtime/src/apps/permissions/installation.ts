@@ -12,6 +12,10 @@ import type { AppConnectionMark } from "../app-credential.js";
  * do not narrow this to Arc's own. When apps downloaded from somewhere else exist, this is where they answer no, from
  * their install record, and their per-app permissions are read in its place (Frank, 24 Nov 2026, 23:02: such apps will
  * be outside by default). Not built.
+ *
+ * This is the one seam (A-1126-04): a project's app opens and acts as Arc's own do, so nothing else in the runtime or
+ * the UI tells a project's app from Arc's for trust. A downloaded source, when it comes, answers no here, and every
+ * answer that asks (the fences, `appActsAsOwner`, `appScopesAtMint`) follows; do not add a second test elsewhere.
  */
 export function appIsThisInstallations(_app: Pick<AppConnectionMark, "source" | "name" | "projectId">): boolean {
   return true;

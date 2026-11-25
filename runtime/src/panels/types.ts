@@ -53,7 +53,11 @@ export type PanelCardSource = { uiId: string };
 export type PanelTeamSource = { teamId: string };
 /** One of Arc's own apps, live in its sandboxed frame; the page opens it on its own connection (`app-source.ts`). */
 /** An app tab: the app by name, and optionally the view it opens at (its query, such as `tab=decisions&single=1`). */
-export type PanelAppSource = { appName: string; query?: string };
+/**
+ * An app tab's app: one of Arc's own (`appName` alone), or a project's (`projectId` too, the project whose app it is,
+ * A-1126-04), and the view it opens at.
+ */
+export type PanelAppSource = { appName: string; projectId?: string; query?: string };
 
 export type PanelSourceByKind = {
   file: PanelFileSource;

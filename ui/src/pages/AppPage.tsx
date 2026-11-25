@@ -2,14 +2,16 @@ import { useCallback, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AppInProject, AppView } from "@/components/apps/AppView";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
-import { useAppProject } from "@/components/apps/useAppProject";
+import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
+import { isAppProjectId } from "@/lib/app-routes";
 import { ARC_LIVE_APP_NAME, useNewestArcChat } from "@/components/apps/useNewestArcChat";
 import type { AppSessionState } from "@/components/apps/useAppSession";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 /**
- * One of Arc's own apps as a page: `/apps/arc/<name>`, its sandboxed frame filling the page, with no header. The page's own query
+ * An app of this installation as a page: one of Arc's own at `/apps/arc/<name>`, a project's at
+ * `/apps/project/<projectId>/<name>` (A-1126-04, held to its own project), its sandboxed frame filling the page, with no header. The page's own query
  * goes on to the app (`?chat=<sessionKey>` tells the live arc app which arc to show), and a new query is a new
  * session and a new frame. The app opens in the project of the chat it names (a chat with no readable project opens
  * none), else the selected one, settled once (`useAppProject`). Live arc opened bare (no `?chat=`) opens as if from the
@@ -36,9 +38,14 @@ const APP_PAGE_ASSIST_DEF = defineAssist({
   prompts: [{ id: "what-is-this-app", label: "What does this app show?", prompt: "What does this app show, and where does it get it from?" }],
 });
 
-function AppPageBody({ name, search }: { name: string; search: string }) {
+/** A project's app's page names its project (`/apps/project/<projectId>/<name>`, A-1126-04): null when that is not one. */
+type AppPageProject = { appProjectId?: string | null };
+
+function AppPageBody({ name, search, appProjectId }: { name: string; search: string } & AppPageProject) {
   const navigate = useNavigate();
-  const project = useAppProject(new URLSearchParams(search).get("chat"));
+  // One of Arc's own opens in the chat's project, else the selected one; a project's app in its own project.
+  const chatProject = useAppProject(appProjectId === undefined ? new URLSearchParams(search).get("chat") : null);
+  const project = appProjectId === undefined ? chatProject : appOwnProject(appProjectId);
   const [app, setApp] = useState<{ title: string; description: string } | null>(null);
   const onState = useCallback((state: AppSessionState) => {
     if (state.status === "ready" || state.status === "ended") setApp(state.app);
@@ -58,6 +65,7 @@ function AppPageBody({ name, search }: { name: string; search: string }) {
               name={name}
               place="page"
               projectId={projectId}
+              appProjectId={appProjectId ?? null}
               chat={new URLSearchParams(search).get("chat")}
               initialQuery={search}
               onOpen={(ask) => openInThisWindow(ask, navigate)}
@@ -79,16 +87,18 @@ function withChat(search: string, chat: string): string {
 }
 
 /** The page at one address: Live arc opened bare first finds its arc, then the app opens. */
-function AppPageAt({ name, search }: { name: string; search: string }) {
-  const bare = name === ARC_LIVE_APP_NAME && !new URLSearchParams(search).has("chat");
+function AppPageAt({ name, search, appProjectId }: { name: string; search: string } & AppPageProject) {
+  const bare = appProjectId === undefined && name === ARC_LIVE_APP_NAME && !new URLSearchParams(search).has("chat");
   const newest = useNewestArcChat(bare);
   if (!newest.settled) return null;
-  return <AppPageBody name={name} search={bare && newest.chat ? withChat(search, newest.chat) : search} />;
+  return <AppPageBody name={name} search={bare && newest.chat ? withChat(search, newest.chat) : search} appProjectId={appProjectId} />;
 }
 
 export default function AppPage() {
   useAssistDefinition(APP_PAGE_ASSIST_DEF, "page");
-  const { name = "" } = useParams<{ name: string }>();
+  const { name = "", projectId } = useParams<{ name: string; projectId?: string }>();
   const { search } = useLocation();
-  return <AppPageAt key={`${name}${search}`} name={name} search={search} />;
+  // `/apps/project/<projectId>/<name>`: a project's app; the id must be one the project store could hold.
+  const appProjectId = projectId === undefined ? undefined : isAppProjectId(projectId) ? projectId : null;
+  return <AppPageAt key={`${projectId ?? ""}/${name}${search}`} name={name} search={search} appProjectId={appProjectId} />;
 }

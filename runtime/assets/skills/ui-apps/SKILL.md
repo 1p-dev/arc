@@ -1,7 +1,7 @@
 ---
 name: ui-apps
 description: "Arc apps: the Apps page (/apps, under Manage) listing every app with an Open link and an On the menu switch, and an app's own page (/apps/arc/<name>). Small web apps (a folder with index.html and app.json) placed as a Page on the menu, a Side panel, a Dashboard tile or a Window. Load when the operator asks what apps they have, how to get an app, put an app on the menu or take it off, open one, why a project's app will not open, what an app page shows, or to write, copy, remove or place an app with the apps tool."
-tags: [arc app, apps, apps page, manage apps, my apps, app list, on the menu, menu switch, put on the menu, take off the menu, open app, preview, needs approval, approve app, project app, app.json, manifest, app page, live arc, arc-live, player one sdk, PlayerOne.connect, open the app again, dashboard tile, side panel, menu page, mini app, widget]
+tags: [arc app, apps, apps page, manage apps, my apps, app list, on the menu, menu switch, put on the menu, take off the menu, open app, preview, project app, app.json, manifest, app page, live arc, arc-live, player one sdk, PlayerOne.connect, open the app again, dashboard tile, side panel, menu page, mini app, widget]
 tier: deferred
 metadata:
   player-one:
@@ -20,7 +20,7 @@ Use the `apps` tool; never write `apps.placements` in ui.prefs by hand.
 **Manage > Apps** (`/apps`) lists every app, one row each: Arc's own first, then the apps of the project on screen (every project's in All projects). A row shows the app's title, one line on what it is, and where it comes from: **Arc's own** or **Project: <the project's name>**. The page updates by itself when an app is added, fixed or placed.
 
 - An Arc app that opens as a page has **Open**, which goes to its page, and an **On the menu** switch. On gives the app a row in the main menu, off takes it out. The switch changes the Page place only: an app also placed as a tile, side panel or window stays there. It applies at once; if the runtime refuses (a place holds at most 20 apps) the switch goes back and says why.
-- A project's app has no Open and no switch yet. Its row says it needs the operator's approval before it can open, and that approving is not available yet; that comes in a later release. Say so plainly and never give a link to a project's app as if it worked.
+- A project's app opens as Arc's own do, with no approval step: an app of this installation, Arc's or a project's, acts as the operator's own UI does (Frank's ruling). Its row has Open and the **On the menu** switch when it is made to open as a page. It stays with its own project: it opens in that project and reaches only that one, whatever project is selected or whichever chat it opens beside. Only apps downloaded from somewhere else, when there are such apps, will stay outside.
 - An Arc app whose manifest does not list `page` has neither: it says it is not made to open as a page.
 - An app that does not read says it cannot open and lists what is wrong with its `app.json` or folder. Read the same problems with the `apps` tool's `get` and fix the files in the project's `apps/<name>` folder; it appears as readable on the page as soon as it reads.
 - There is no editor and no add or copy form on the page: agents make, copy and remove apps with the `apps` tool, and a new app shows up in the list when it is ready. An empty list says to ask your agent.
@@ -29,7 +29,7 @@ What the page does, the tool does: the list is the `apps` tool's `list` (Arc's o
 
 ## The app page
 
-Each of Arc's own apps placed as a Page has a row on the menu under its title, opening `/apps/arc/<name>` (the **On the menu** switch on the Apps page puts it there): the app's title and description over the app itself. Today only Arc's own apps open there; a project's app can be written, copied and placed, and has no page to open on yet.
+Each app placed as a Page has a row on the menu under its title (the **On the menu** switch on the Apps page puts it there): one of Arc's own opens at `/apps/arc/<name>`, a project's at `/apps/project/<projectId>/<name>`, and in a window of its own at `/apps/window/arc/<name>/` or `/apps/window/project/<projectId>/<name>/`.
 
 - The page passes its query on to the app, so `/apps/arc/arc-live?chat=<a chat's key>` opens the live arc on that chat's arc.
 - The app holds a short-lived session of its own while the page is open and closes when the page is left. If its session ends (Arc restarted, the app was removed) the page says so with **Open the app again**, which starts a new one.

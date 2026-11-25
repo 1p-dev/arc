@@ -24,6 +24,7 @@ import {
   type AppPanelView,
 } from "@/lib/app-panel-view";
 import { requestPanelsReveal } from "@/lib/panels-reveal";
+import { appAddress } from "@/lib/app-routes";
 import { promptInstall, useInstallOffer } from "@/lib/install-prompt";
 import { CORNER_POPUP_PLACEMENT } from "@/components/shell/corner-segments";
 import {
@@ -56,6 +57,8 @@ export type AppPlaceMenuProps = {
   /** Closes this place once the app has moved out of it (a tab closes itself); a page or a window has its own way. */
   onLeave?: () => void;
   fullScreen: { on: boolean; toggle: () => void };
+  /** A project's app (A-1126-04): the project whose app it is; its moves keep it that project's. */
+  appProjectId?: string | null;
   /**
    * In the preview pane only (A-1126-02; Frank, 26 Nov 2026, 00:09: "shuldnt be viisble unless im using it in a pane";
    * "using it seems to have no effect on the pane i'm in"): how the open tab shows the app now, and what turns the open
@@ -80,7 +83,8 @@ const CORNER_TRIGGER =
  * no app can draw one that looks like it. It moves the app between its places (`app-place-moves.ts`), turns full
  * screen on and off, and, for Live arc, sets how it sits in the preview pane (`lib/app-panel-view.ts`).
  */
-export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScreen, look = "bar", pane }: AppPlaceMenuProps) {
+export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScreen, look = "bar", pane, appProjectId }: AppPlaceMenuProps) {
+  const address = appAddress(name, appProjectId);
   const navigate = useNavigate();
   const gateway = useGateway();
   const here = currentPlace(place);
@@ -90,7 +94,8 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
   const canInstall = place === "window" && installOffered;
   const [paneView, setPaneView] = useState<AppPanelView | null>(null);
   // Live arc's tabs, in the pane where it is open: elsewhere there is no open tab for the choice to act on.
-  const hasTabs = name === "arc-live" && place === "panel" && pane !== undefined;
+  // Only Arc's own Live arc: a project's app of the same name is another app (A-1126-04).
+  const hasTabs = name === "arc-live" && !appProjectId && place === "panel" && pane !== undefined;
   // Full screen hides the bar: the menu must not hand focus back to its button there, or the bar shows a ring.
   const toggledFullScreen = useRef(false);
 
@@ -109,7 +114,7 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
         sessionKey,
         kind: "app",
         title,
-        source: { appName: name, ...(query ? { query } : {}) },
+        source: { appName: name, ...(appProjectId ? { projectId: appProjectId } : {}), ...(query ? { query } : {}) },
       });
       if (!res.ok || !(res.payload as { ok?: boolean } | undefined)?.ok) return false;
     } catch {
@@ -123,11 +128,11 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
     if (to === here) return;
     const shown = view();
     if (to === "window") {
-      if (openAppWindow(name, shown, chat)) onLeave?.();
+      if (openAppWindow(address, shown, chat)) onLeave?.();
       return;
     }
     if (to === "page") {
-      const path = appPageAt(name, shown);
+      const path = appPageAt(address, shown);
       if (!path) return;
       onLeave?.();
       goInMainWindow(path, place, navigate);

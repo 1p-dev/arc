@@ -75,7 +75,7 @@ function ResolvedApps() {
           description="Small web apps from Arc and your projects. Put one on the menu to open it from there."
           titleAction={(
             <AssistExplainButton
-              prompt="Explain what Arc apps are: where they come from, what putting one on the menu does, why a project's app cannot open yet, and how I get a new one."
+              prompt="Explain what Arc apps are: where they come from, what putting one on the menu does, and how I get a new one."
               title="Help with apps"
             />
           )}
