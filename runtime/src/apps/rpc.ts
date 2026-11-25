@@ -93,18 +93,25 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
         respond(
           false,
           undefined,
-          errorShape(ErrorCodes.UNAVAILABLE, `The apps service could not finish ${method} (${cause}). The runtime log has the line.`),
+          errorShape(
+            ErrorCodes.UNAVAILABLE,
+            `The apps service could not finish ${method} (${cause}). The runtime log has the line.`,
+          ),
         );
       }
     };
 
   return {
-    [APPS_LIST_METHOD]: handle(APPS_LIST_METHOD, async (p, service) => ({ apps: await service.list({ projectIds: projectIds(p.projectIds) }) })),
+    [APPS_LIST_METHOD]: handle(APPS_LIST_METHOD, async (p, service) => ({
+      apps: await service.list({ projectIds: projectIds(p.projectIds) }),
+    })),
     [APPS_GET_METHOD]: handle(APPS_GET_METHOD, async (p, service) => {
       const app = await service.get(ref(p.ref));
       return app ? { ok: true, app } : { ok: false, code: "not_found", message: "There is no such app." };
     }),
-    [APPS_PLACEMENTS_METHOD]: handle(APPS_PLACEMENTS_METHOD, async (_p, service) => ({ placements: await service.placements() })),
+    [APPS_PLACEMENTS_METHOD]: handle(APPS_PLACEMENTS_METHOD, async (_p, service) => ({
+      placements: await service.placements(),
+    })),
     [APPS_ADD_METHOD]: handle(APPS_ADD_METHOD, (p, service) =>
       service.add({ projectId: projectId(p.projectId), name: p.name, files: p.files }),
     ),
@@ -115,7 +122,9 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
         ...(p.name !== undefined ? { name: p.name } : {}),
       }),
     ),
-    [APPS_REMOVE_METHOD]: handle(APPS_REMOVE_METHOD, (p, service) => service.remove({ ref: ref(p.ref), confirm: p.confirm === true })),
+    [APPS_REMOVE_METHOD]: handle(APPS_REMOVE_METHOD, (p, service) =>
+      service.remove({ ref: ref(p.ref), confirm: p.confirm === true }),
+    ),
     [APPS_PLACE_METHOD]: handle(APPS_PLACE_METHOD, (p, service) => {
       const place = p.place;
       if (!isAppPlace(place)) {
