@@ -96,6 +96,39 @@ const DEFAULT_DEPS: HarnessSubagentSessionDeps = {
   now: () => Date.now(),
 };
 
+/** What a subagent's chat says when a gateway that stopped mid-run is found to have left it running (A-1125-65). */
+export const ENDED_AT_RESTART_NOTE = "Ended when the gateway restarted: this subagent's run did not go on in the new process.";
+
+/**
+ * Close a subagent's transcript as a live end closes it, with `text` as its last words: written by the same turn
+ * transcript (`acp-turn-transcript.ts`), so it reads as any other end. For a row the boot sweep ends, whose run
+ * stopped with the process that recorded it, so the chat says why it ended. Best effort: answers whether it was written.
+ */
+export async function appendHarnessSubagentEndNote(
+  params: { sessionKey: string; entry: SessionEntry; storePath: string; text: string },
+  deps: Pick<HarnessSubagentSessionDeps, "openTranscript" | "announce" | "now"> = DEFAULT_DEPS,
+): Promise<boolean> {
+  const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;
+  if (!agentId || !params.entry.sessionId) {
+    return false;
+  }
+  const rows: Array<Record<string, unknown>> = [];
+  const turn = createAcpTurnTranscript({ append: (row) => rows.push(row), emit: () => {}, now: () => deps.now() });
+  turn.onEvent({ type: "text_delta", text: params.text, stream: "output" });
+  turn.finish({ interrupted: true });
+  const transcript = await deps.openTranscript({
+    sessionKey: params.sessionKey,
+    entry: params.entry,
+    storePath: params.storePath,
+    agentId,
+  });
+  for (const row of rows) {
+    await transcript.append(row);
+  }
+  deps.announce(transcript.sessionFile, params.sessionKey);
+  return rows.length > 0;
+}
+
 /**
  * The subagent sessions this process is recording a run of now: a row is added when its session is made or set
  * running, and taken off when it ends. The boot sweep (`harness-subagent-boot-sweep.ts`) leaves these alone: every

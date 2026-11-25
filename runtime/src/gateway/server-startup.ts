@@ -284,11 +284,11 @@ export async function startGatewaySidecars(params: {
   // ended, as finished (`harness-subagent-boot-sweep.ts`, A-1125-65). One line says how many.
   params.bootJobs.start("harness-subagent-sweep", async (signal) => {
     try {
-      const { ended, live } = await endHarnessSubagentsLeftRunning({
+      const { ended, live, notesFailed } = await endHarnessSubagentsLeftRunning({
         storePaths: resolveLineageBackfillStorePaths(params.cfg),
         signal,
       });
-      (params.log.info ?? params.log.warn)(`evt=harness-subagents-ended-at-boot ended=${ended} left-live=${live}`);
+      (params.log.info ?? params.log.warn)(`evt=harness-subagents-ended-at-boot ended=${ended} left-live=${live} notes-failed=${notesFailed}`);
     } catch (err) {
       if (signal.aborted) {
         throw err;
