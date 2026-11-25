@@ -1,9 +1,10 @@
 /*
  * What the Tasks and Decisions pages draw alike (`tasks.js`, `decisions.js`): a row that opens in place, as Now's rows
  * do (`lists.js`), the labelled fields of an open row, a person with their face, the records one record names, and the
- * words for a day and a time. A row's title is the way into the chat that holds it, when there is one (Frank, 25 Nov
- * 2026 12:05: the title is the click, never a separate Open button); a press anywhere else on the row, or its chevron,
- * opens its detail under it. Text only: every title, note and name here was written by an agent or a person.
+ * words for a record's day (a moment is `ArcLiveDom.time`'s). A row's title is the way into the chat that holds it,
+ * when there is one (Frank, 25 Nov 2026 12:05: the title is the click, never a separate Open button); a press anywhere
+ * else on the row, or its chevron, opens its detail under it. Text only: every title, note and name here was written
+ * by an agent or a person.
  */
 (function () {
   "use strict";
@@ -19,14 +20,6 @@
   function day(iso) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
     return m ? Number(m[3]) + " " + (MONTHS[Number(m[2]) - 1] || m[2]) + " " + m[1] : "";
-  }
-
-  /** When something was written, in the viewer's own time: the time today, else the day and the time. */
-  function when(ms, now) {
-    var d = new Date(ms);
-    var today = new Date(now);
-    var same = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
-    return same ? dom.clock(ms) : d.getDate() + " " + MONTHS[d.getMonth()] + " " + dom.clock(ms);
   }
 
   function cut(text, max) {
@@ -196,5 +189,5 @@
     node._focus();
   }
 
-  window.ArcLiveRecordsRows = Object.freeze({ day: day, when: when, joined: joined, swap: swap, fields: fields, person: person, related: related, openRow: openRow, bringIn: bringIn });
+  window.ArcLiveRecordsRows = Object.freeze({ day: day, joined: joined, swap: swap, fields: fields, person: person, related: related, openRow: openRow, bringIn: bringIn });
 })();

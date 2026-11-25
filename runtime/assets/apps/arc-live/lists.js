@@ -1,7 +1,8 @@
 /*
  * The live arc's lists on Now: "Running now" (the chats whose run is in progress), "Blocked and on hold" (what waits),
  * "Recently done", the journal (newest first) and "Latest" (the chats that spoke last, and decisions, which this page
- * cannot read yet). Each keeps its rows by key, so a new row enters and the others move to make room.
+ * cannot read yet). Each keeps its rows by key, so a new row enters and the others move to make room. A moment reads
+ * as a person says it (`ArcLiveDom.when`, the exact moment on hover); how long something has been held is a span.
  */
 (function () {
   "use strict";
@@ -32,6 +33,7 @@
   }
 
   function mountRunning(openChat) {
+    var now = Date.now();
     var sec = section("Running now");
     var rows = h("div", { class: "rows rows2" });
     var none = emptyLine("Nothing is running. The arc is resting.");
@@ -41,7 +43,7 @@
       row.querySelector(".t .dot").className = "dot " + (DOT[item.status] || "running");
       row.querySelector(".ln").textContent = item.line || STATUS_WORDS[item.status] || "";
       row.querySelector(".role").textContent = [item.role, item.division].filter(Boolean).join(" · ");
-      row.querySelector(".since").textContent = item.since ? "since " + dom.clock(item.since) : "";
+      dom.setTime(row.querySelector(".since"), item.since, now, "started ");
     }
     var draw = dom.keyedList(rows, {
       key: function (item) {
@@ -53,7 +55,7 @@
           { class: "rr", "aria-label": item.name },
           h("div", { class: "t" }, h("h3", null, chatLink(item.name, item.key, openChat)), dot(item.status)),
           h("div", { class: "ln" }),
-          h("div", { class: "ft" }, dom.face(dom.agentOfKey(item.key), item.name, 18), h("span", { class: "role" }), h("span", { class: "grow" }), h("span", { class: "tnum since" })),
+          h("div", { class: "ft" }, dom.face(dom.agentOfKey(item.key), item.name, 18), h("span", { class: "role" }), h("span", { class: "grow" }), h("time", { class: "tnum since" })),
         );
         fill(row, item);
         return row;
@@ -62,8 +64,9 @@
     });
     var more = h("p", { class: "quiet", hidden: true });
     sec.el.appendChild(more);
-    /** The `max` that spoke last; the count says how many run in all. */
-    function update(list, max) {
+    /** The `max` that spoke last; the count says how many run in all. `at` is the time of the read. */
+    function update(list, max, at) {
+      now = at || Date.now();
       sec.note.textContent = list.length ? list.length + " in flight" : "";
       none.hidden = list.length > 0;
       more.hidden = list.length <= max;
@@ -74,6 +77,7 @@
   }
 
   function mountFeed(openChat) {
+    var now = Date.now();
     var sec = section("Journal", "newest first");
     sec.el.classList.add("c-feed");
     var feed = h("ol", { class: "feed", "aria-label": "Journal, newest first" });
@@ -93,12 +97,13 @@
             "div",
             null,
             chatLink(e.note, e.sessionKey, openChat, "button", "tx"),
-            h("div", { class: "mt" }, h("b", null, e.who), h("span", null, e.division), h("span", { class: "tnum" }, dom.clock(e.at)), h("span", { class: "kd", title: STATUS_WORDS[e.status] || e.status }, dot(e.status), h("span", { class: "sr" }, STATUS_WORDS[e.status] || e.status))),
+            h("div", { class: "mt" }, h("b", null, e.who), h("span", null, e.division), dom.setTime(h("time", { class: "tnum" }), e.at, now), h("span", { class: "kd", title: STATUS_WORDS[e.status] || e.status }, dot(e.status), h("span", { class: "sr" }, STATUS_WORDS[e.status] || e.status))),
           ),
         );
       },
     });
-    function update(list) {
+    function update(list, at) {
+      now = at || Date.now();
       none.hidden = list.length > 0;
       draw(list);
     }
@@ -106,6 +111,7 @@
   }
 
   function mountLatest(openChat) {
+    var now = Date.now();
     var sec = section("Latest");
     var chats = h("ul", { class: "lt", "aria-label": "Latest chats" });
     var noChats = emptyLine("No chat has spoken yet.");
@@ -114,20 +120,21 @@
       h("div", { class: "lt2" }, h("div", null, h("h3", { class: "lh" }, "Latest chats"), chats, noChats), h("div", null, h("h3", { class: "lh" }, "Latest decisions"), decisions)),
     );
     function fill(row, c) {
-      row.querySelector(".tm").textContent = dom.clock(c.at);
+      dom.setTime(row.querySelector(".tm"), c.at, now);
     }
     var draw = dom.keyedList(chats, {
       key: function (c) {
         return c.key;
       },
       make: function (c) {
-        var row = h("li", { class: "lr" }, dom.face(dom.agentOfKey(c.key), c.name, 24), h("div", { class: "tt" }, chatLink(c.name, c.key, openChat, "button", "n"), h("small", null, [c.role, c.division].filter(Boolean).join(" · "))), h("span", { class: "tm tnum" }));
+        var row = h("li", { class: "lr" }, dom.face(dom.agentOfKey(c.key), c.name, 24), h("div", { class: "tt" }, chatLink(c.name, c.key, openChat, "button", "n"), h("small", null, [c.role, c.division].filter(Boolean).join(" · "))), h("time", { class: "tm tnum" }));
         fill(row, c);
         return row;
       },
       update: fill,
     });
-    function update(list) {
+    function update(list, at) {
+      now = at || Date.now();
       noChats.hidden = list.length > 0;
       draw(list);
     }
@@ -179,7 +186,7 @@
     var none = emptyLine("Nothing is blocked or on hold.");
     var now = Date.now();
     function heldFor(item) {
-      return item.since ? "for " + dom.ago(item.since, now).replace(/ ago$/, "") : "";
+      return item.since ? "for " + dom.span(item.since, now) : "";
     }
     function rows(box, tone) {
       var draw = dom.keyedList(box, {
@@ -216,6 +223,7 @@
 
   /** "Recently done": the tasks that finished lately, newest first (`ArcLiveModel.doneOf`). */
   function mountDone(openChat) {
+    var now = Date.now();
     var sec = section("Recently done");
     var box = h("ul", { class: "xrows", "aria-label": "Recently done" });
     var none = emptyLine("Nothing has finished in the last hour.");
@@ -224,7 +232,7 @@
         return item.key;
       },
       make: function (item) {
-        return openRow(item, dom.clock(item.at), "done", openChat);
+        return openRow(item, dom.time(item.at, now), "done", openChat);
       },
     });
     var list = dom.held(box, draw, function (item) {
@@ -233,7 +241,8 @@
     sec.el.appendChild(list.pill);
     sec.el.appendChild(box);
     sec.el.appendChild(none);
-    function update(items) {
+    function update(items, at) {
+      now = at || Date.now();
       none.hidden = items.length > 0;
       list.update(items);
     }

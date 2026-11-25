@@ -1,10 +1,11 @@
 /*
  * The rows of the live arc's Activity tab (`activity.js` keeps the list): a line for each day, and an entry with its
- * writer's face, its short title, who wrote it, in which division and when, and its status as a dot and a word. The
- * title is the way into the chat that wrote it (Frank, 25 Nov 2026: titles are the click, never a separate button); a
- * press anywhere else on the row, or its chevron, opens it in place to the whole note, where its task stands now, its
- * task's name and files, and its task's every entry. Nothing on a row is an id: a task's name shows only when it is a
- * name (`ArcLiveModel.shownName`). Every name and note here was written by an agent: text only, never markup.
+ * writer's face, its short title, who wrote it, in which division and when (as a person says it, `ArcLiveDom.when`,
+ * the exact moment on hover), and its status as a dot and a word. The title is the way into the chat that wrote it
+ * (Frank, 25 Nov 2026: titles are the click, never a separate button); a press anywhere else on the row, or its
+ * chevron, opens it in place to the whole note, where its task stands now, its task's name and files, and its task's
+ * every entry. Nothing on a row is an id: a task's name shows only when it is a name (`ArcLiveModel.shownName`). Every
+ * name and note here was written by an agent: text only, never markup.
  */
 (function () {
   "use strict";
@@ -22,11 +23,6 @@
 
   function sep() {
     return h("span", { class: "act-sep", "aria-hidden": "true" }, "·");
-  }
-
-  /** "14:05" today, else "Yesterday 14:05" or "Mon 23 Nov 14:05", in the viewer's own time: a task can span days. */
-  function whenOf(ms, now) {
-    return act.dayKey(ms) === act.dayKey(now) ? dom.clock(ms) : act.dayName(ms, now) + " " + dom.clock(ms);
   }
 
   /** Whether the person is selecting text in `node`: a press that ends a selection does not open the row. */
@@ -84,7 +80,7 @@
                   "li",
                   { class: "act-hi", "aria-current": t.id === e.id ? "true" : null },
                   dot(t.status),
-                  h("span", { class: "act-hb" }, h("span", { class: "act-ht" }, act.titleOf(t)), h("span", { class: "act-hm" }, names[i] + " · " + act.wordOf(t.status) + " · " + whenOf(t.at, page.now()))),
+                  h("span", { class: "act-hb" }, h("span", { class: "act-ht" }, act.titleOf(t)), h("span", { class: "act-hm" }, names[i] + " · " + act.wordOf(t.status) + " · ", dom.time(t.at, page.now()))),
                 );
               }),
             ),
@@ -122,7 +118,7 @@
         dom.face(dom.agentOfKey(e.sessionKey), v.who, FACE_PX),
         title,
         more,
-        h("div", { class: "act-m" }, h("b", { class: "act-who" }, v.who), sep(), h("span", { class: "act-dv" }), sep(), h("span", { class: "act-at tnum" }, dom.clock(e.at)), h("span", { class: "act-s" }, dot(e.status), h("span", { class: "act-w" }, act.wordOf(e.status)))),
+        h("div", { class: "act-m" }, h("b", { class: "act-who" }, v.who), sep(), h("span", { class: "act-dv" }), sep(), dom.setTime(h("time", { class: "act-at tnum" }), e.at, page.now()), h("span", { class: "act-s" }, dot(e.status), h("span", { class: "act-w" }, act.wordOf(e.status)))),
       );
       var history = h("div", { class: "act-hist", id: historyId, hidden: true });
       var taskButton = e.taskId ? h("button", { type: "button", class: "btn btn-outline btn-sm", "aria-expanded": "false", "aria-controls": historyId }, "Task history") : null;

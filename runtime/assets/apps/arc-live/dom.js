@@ -1,6 +1,6 @@
 /*
- * The live arc's DOM helpers: elements, icons, faces, keyed lists that move by FLIP, and the clock words. Text only:
- * every note and name here was written by an agent, so nothing is ever set as HTML.
+ * The live arc's DOM helpers: elements, icons, faces, keyed lists that move by FLIP, and the words for a time. Text
+ * only: every note and name here was written by an agent, so nothing is ever set as HTML.
  */
 (function () {
   "use strict";
@@ -124,19 +124,109 @@
     return n < 10 ? "0" + n : String(n);
   }
 
-  /** "14:05", in the viewer's own time. */
+  var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  /** Whether `ms` is a moment a Date can hold. */
+  function valid(ms) {
+    return typeof ms === "number" && isFinite(ms) && !isNaN(new Date(ms).getTime());
+  }
+
+  /** "14:05", in the viewer's own time: a clock time, as the lanes' ruler marks it. */
   function clock(ms) {
     var d = new Date(ms);
     return pad(d.getHours()) + ":" + pad(d.getMinutes());
   }
 
-  /** "now", "9 min ago", "3 h ago", "2 d ago". */
-  function ago(ms, now) {
-    var min = Math.max(0, (now - ms) / 60000);
-    if (min < 1) return "now";
+  function sameDay(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+
+  /**
+   * The calendar day a moment fell on, in the viewer's own time: "today", "yesterday", "Mon 23 Nov" earlier this year,
+   * else "23 Nov 2025". `when` says a day this way, and so do Activity's day lines.
+   */
+  function day(ms, now) {
+    if (!valid(ms)) return "";
+    var d = new Date(ms);
+    var t = new Date(valid(now) ? now : Date.now());
+    if (sameDay(d, t)) return "today";
+    if (sameDay(d, new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1))) return "yesterday";
+    if (d.getFullYear() === t.getFullYear()) return DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()];
+    return d.getDate() + " " + MONTHS[d.getMonth()] + " " + d.getFullYear();
+  }
+
+  /**
+   * A moment as a person says it, in the viewer's own time (Frank, 25 Nov 2026: human time across the live app):
+   * "just now", "5 min ago", "an hour ago", "today 14:21", "yesterday 09:40", "Mon 23 Nov", "23 Nov 2025". A moment
+   * after `now` (a clock out of step) is "just now". Its twin in the UI is `ui/src/lib/human-time.ts`, and a parity
+   * test holds the two alike.
+   */
+  function when(ms, now) {
+    if (!valid(ms)) return "";
+    if (!valid(now)) now = Date.now();
+    var min = (now - ms) / 60000;
+    if (min < 1) return "just now";
     if (min < 60) return Math.floor(min) + " min ago";
-    if (min < 48 * 60) return Math.floor(min / 60) + " h ago";
-    return Math.floor(min / 1440) + " d ago";
+    if (min < 120) return "an hour ago";
+    var name = day(ms, now);
+    return name === "today" || name === "yesterday" ? name + " " + clock(ms) : name;
+  }
+
+  /** The exact moment, for a hover: "Tue 25 Nov 2026, 14:21:05", in the viewer's own time. */
+  function stamp(ms) {
+    if (!valid(ms)) return "";
+    var d = new Date(ms);
+    return DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()] + " " + d.getFullYear() + ", " + clock(ms) + ":" + pad(d.getSeconds());
+  }
+
+  /**
+   * How long since `ms`, as a span and never a moment: "under a minute", "41 min", "3 h", "2 d". A hold's "for 41 min"
+   * and "oldest waiting 29 min" say it.
+   */
+  function span(ms, now) {
+    var min = Math.max(0, (now - ms) / 60000);
+    if (min < 1) return "under a minute";
+    if (min < 60) return Math.floor(min) + " min";
+    if (min < 48 * 60) return Math.floor(min / 60) + " h";
+    return Math.floor(min / 1440) + " d";
+  }
+
+  function sayTime(el, now) {
+    var words = (el.getAttribute("data-prefix") || "") + when(Number(el.getAttribute("data-at")), now);
+    if (el.textContent !== words) el.textContent = words;
+  }
+
+  /**
+   * Points a `<time>` at a moment: its words are `when`'s, after `prefix` ("started "), its `datetime` the moment and
+   * its title the exact stamp. With no moment it is left empty. `retime` says it again as the clock moves on.
+   */
+  function setTime(el, ms, now, prefix) {
+    if (!valid(ms)) {
+      ["datetime", "title", "data-at", "data-prefix"].forEach(function (name) {
+        el.removeAttribute(name);
+      });
+      el.textContent = "";
+      return el;
+    }
+    el.setAttribute("datetime", new Date(ms).toISOString());
+    el.setAttribute("title", stamp(ms));
+    el.setAttribute("data-at", String(ms));
+    el.setAttribute("data-prefix", prefix || "");
+    sayTime(el, now);
+    return el;
+  }
+
+  /** A moment drawn as its own element: `<time datetime title>` with `when`'s words (`setTime`). */
+  function time(ms, now, prefix) {
+    return setTime(document.createElement("time"), ms, now, prefix);
+  }
+
+  /** Says every moment under `root` again as of `now`, so "2 min ago" does not stay put between reads. */
+  function retime(root, now) {
+    Array.prototype.forEach.call((root || document).querySelectorAll("time[data-at]"), function (el) {
+      sayTime(el, now);
+    });
   }
 
   function enter(node) {
@@ -327,7 +417,13 @@
     agentOfKey: agentOfKey,
     initials: initials,
     clock: clock,
-    ago: ago,
+    day: day,
+    when: when,
+    stamp: stamp,
+    span: span,
+    time: time,
+    setTime: setTime,
+    retime: retime,
     enter: enter,
     keyedList: keyedList,
     held: held,

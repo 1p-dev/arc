@@ -2,6 +2,7 @@
  * The live arc app (`runtime/assets/apps/arc-live/`) is plain script with no build and no type-check, so its tests run
  * its own files, raw, in the order its page loads them.
  */
+import { afterAll } from "vitest";
 
 // Scripts and the page only: vitest hands a stylesheet over as an empty string (`arc-live-tokens.test.ts` reads those).
 const FILES = import.meta.glob<string>(["../../../../runtime/assets/apps/arc-live/*.js", "../../../../runtime/assets/apps/arc-live/*.html"], {
@@ -60,4 +61,17 @@ export const ARC_LIVE_GLOBALS = [
 
 export function clearArcLiveGlobals(): void {
   for (const name of ARC_LIVE_GLOBALS) delete (window as unknown as Record<string, unknown>)[name];
+}
+
+/**
+ * Pins the viewer's time zone for the test file that calls this (Frank's, by default), so a moment said as a person
+ * says it ("today 11:00", `ArcLiveDom.when`) reads the same on every runner. Node takes a new `TZ` at once.
+ */
+export function pinTimeZone(zone = "Europe/Malta"): void {
+  const was = process.env.TZ;
+  process.env.TZ = zone;
+  afterAll(() => {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
+  });
 }

@@ -200,6 +200,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 /* A button sizes to its text, so a long name is held to its column and cut short there. */
 .lr .n, .lr small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lr small, .lr .tm { font-size: 11px; color: hsl(var(--muted-foreground)); }
+.lr .tm { white-space: nowrap; }
 
 /* The popover over a mark or a thread */
 .cpop { position: fixed; left: 0; top: 0; z-index: 50; width: max-content; max-width: min(280px, calc(100vw - 16px)); padding: 8px 11px; border-radius: 14px; background: hsl(var(--card)); box-shadow: var(--shadow-floating); font-size: 12px; line-height: 16px; pointer-events: none; opacity: 0; transition: opacity 0.12s var(--ease); }

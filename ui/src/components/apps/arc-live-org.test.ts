@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arcLiveFile, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 import type { OrgNode, Page } from "./arc-live-org.test-helpers";
 import { NOW, MIN, ROOT, PLANNER, ARC_LEAD, UI_LEAD, CODER, DESIGNER, BRAND_LEAD, ARC, UI, BRAND, MARKUP, CODER_NOTE, session, TREE, ENTRIES, READ, readWith, OPS, OPS_ROOT, OPS_LEAD, OPS_TEAM, DOTS, SLASH, WRITER, IDS, OPS_READ } from "./arc-live-org.test-helpers";
-import { fakeChart, fakeResizeObserver, mountOrg, shape, all, ids, panel, heading, titleLink, rowNames, rowLinks, lit, button, shownText, openButtons, typeIn, clock } from "./arc-live-org.test-helpers";
+import { fakeChart, fakeResizeObserver, mountOrg, shape, all, ids, panel, heading, titleLink, rowNames, rowLinks, lit, button, shownText, openButtons, typeIn } from "./arc-live-org.test-helpers";
 
 /**
  * The live arc's Organization tab (`runtime/assets/apps/arc-live/org.js`, its tree from `org-tree.js`), run over a fake
@@ -61,7 +61,7 @@ describe("the live arc's Organization tab", () => {
     // No status line: the latest entry's headline, else its note's first sentence.
     expect(node(CODER)).toEqual({ id: CODER, label: "<b>Coder</b>", sublabel: "Worker · 6 min ago", detail: "Waiting on the build host.", warning: true, face });
     expect(node(DESIGNER)).toEqual({ id: DESIGNER, label: "Designer", sublabel: "Worker · 2 min ago", detail: MARKUP, face });
-    expect(node(BRAND_LEAD)).toMatchObject({ label: "Brand manager", sublabel: "Manager · 1 h ago", warning: true });
+    expect(node(BRAND_LEAD)).toMatchObject({ label: "Brand manager", sublabel: "Manager · an hour ago", warning: true });
     // A division is no agent: it wears its name's first letter.
     expect(node(`division:${UI}`)).toEqual({ id: `division:${UI}`, label: "UI", sublabel: "2 running · 3 chats", detail: "Led by UI manager" });
     expect(node(`division:${ARC}`)).toMatchObject({ label: "Arc", sublabel: "1 running · 1 chat" });
@@ -197,7 +197,9 @@ describe("the live arc's Organization tab", () => {
     expect((detail.querySelector(".org-status") as HTMLElement).hidden).toBe(true);
     expect(detail.querySelector(".org-latest .hl")?.textContent).toBe("Waiting on the build host.");
     expect(detail.querySelector(".org-latest .note")?.textContent).toBe(CODER_NOTE);
-    expect(detail.querySelector(".org-latest .when")?.textContent).toBe(`blocked · 3 min ago · ${clock(NOW - 3 * MIN)}`);
+    // When it was written is said as a person says it, the exact moment on hover.
+    expect(detail.querySelector(".org-latest .when")?.textContent).toBe("blocked · 3 min ago");
+    expect(detail.querySelector(".org-latest .when time")?.getAttribute("datetime")).toBe(new Date(NOW - 3 * MIN).toISOString());
     expect(detail.querySelector(".org-sess .org-lh")?.textContent).toBe("Sessions0");
     expect(rowNames(detail.querySelector(".org-sess"))).toEqual([]);
     expect(detail.querySelector(".org-sess > p.quiet")?.textContent).toBe("No sessions under this one.");

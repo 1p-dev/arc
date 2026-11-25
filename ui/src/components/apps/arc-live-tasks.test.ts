@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
+import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, pinTimeZone, runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
  * The live arc's Tasks tab (`runtime/assets/apps/arc-live/tasks.js`) against a fake SDK: the filed tasks
@@ -16,6 +16,8 @@ const BRAND = "brand-4c2f9a1b0000";
 const OPS = "arc-000000000000";
 const NOW = Date.parse("2026-11-25T12:00:00Z");
 const MIN = 60_000;
+// A moment two hours back is said by its clock time, in the viewer's zone: Malta's here, so NOW is 13:00.
+pinTimeZone("Europe/Malta");
 const MARKUP = "<img src=x onerror=alert(1)>";
 const JOURNAL_ONLY = "The list is what the journal says.";
 
@@ -167,11 +169,6 @@ const rowOf = (title: string) => [...panel().querySelectorAll<HTMLElement>(".rc"
 const lineOf = (row: HTMLElement) => words(row.querySelector(".rc-meta"));
 const fieldsOf = (row: HTMLElement) => [...row.querySelectorAll(".rc-fields dt")].map((dt) => [dt.textContent, words(dt.nextElementSibling)]);
 const note = () => panel().querySelector(".rc-note") as HTMLElement;
-const pad = (n: number) => String(n).padStart(2, "0");
-const clock = (minAgo: number) => {
-  const at = new Date(NOW - minAgo * MIN);
-  return `${pad(at.getHours())}:${pad(at.getMinutes())}`;
-};
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -345,7 +342,7 @@ describe("the Tasks tab", () => {
     expect(detail.querySelector(".rc-text")?.textContent).toBe("The page needs one logo before the copy is set.");
     expect(fieldsOf(logo)).toEqual([
       ["Held by", "designer"],
-      ["Last said", `Which logo should the page use? I lean to the wordmark. · ${clock(4)}`],
+      ["Last said", "Which logo should the page use? I lean to the wordmark. · 4 min ago"],
       ["Owner", "designer"],
       ["Division", "Brand"],
       ["Filed as", "active"],
@@ -376,10 +373,12 @@ describe("the Tasks tab", () => {
     for (const taskId of ["T-bbbb222222", "T-bbbb222222-logo"]) expect(gw.request).toHaveBeenCalledWith("journal.query", { sessionKey: LEAD, scope: "tree", taskId, history: true, limit: 100 });
     const history = [...logo.querySelectorAll(".rc-he")].map((li) => [words(li.querySelector(".rc-hm")), li.querySelector(".rc-hn")?.textContent]);
     expect(history).toEqual([
-      [`designer · ${clock(4)} · waiting`, "Which logo should the page use?"],
-      [`designer · ${clock(90)} · working`, "Started on the logo."],
-      [`Lead chat · ${clock(120)} · working`, "Filed the logo task for the designer."],
+      ["designer · 4 min ago · waiting", "Which logo should the page use?"],
+      ["designer · an hour ago · working", "Started on the logo."],
+      ["Lead chat · today 11:00 · working", "Filed the logo task for the designer."],
     ]);
+    // Each moment has its exact stamp on hover.
+    expect(logo.querySelector(".rc-he time")?.getAttribute("title")).toBe("Wed 25 Nov 2026, 12:56:00");
     (logo.querySelectorAll(".rc-he .title-link")[2] as HTMLButtonElement).click();
     expect(gw.openChat).toHaveBeenLastCalledWith(LEAD);
   });

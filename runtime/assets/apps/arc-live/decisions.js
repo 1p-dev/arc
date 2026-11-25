@@ -117,7 +117,7 @@
             { class: "meta" },
             h("span", { class: "who" }, dom.face(dom.agentOfKey(item.sessionKey), item.who, 18), item.who),
             h("span", null, "· " + item.division),
-            h("span", { class: "tnum age" }),
+            h("time", { class: "tnum age" }),
             item.urgent ? h("span", { class: "chip urgent" }, "Urgent") : null,
           ),
           needs.answerBox(item, {
@@ -155,7 +155,7 @@
     function ages() {
       Array.prototype.forEach.call(list.querySelectorAll("li.ni"), function (row) {
         var age = row.querySelector(".age");
-        if (age && row._since) age.textContent = "· " + dom.ago(row._since, now);
+        if (age && row._since) dom.setTime(age, row._since, now, "· ");
       });
     }
 

@@ -167,7 +167,9 @@
         latestNote.textContent = entry.note;
         latestNote.hidden = !entry.note || entry.note.trim() === head;
         latestDot.className = "dot " + (DOT[entry.status] || "running");
-        latestWhen.textContent = [STATUS_WORDS[entry.status] || entry.status, entry.at ? dom.ago(entry.at, clock()) : "", entry.at ? dom.clock(entry.at) : ""].filter(Boolean).join(" · ");
+        var word = STATUS_WORDS[entry.status] || entry.status || "";
+        latestWhen.textContent = word;
+        if (entry.at) latestWhen.append(word ? " · " : "", dom.time(entry.at, clock()));
       }
       sessionWord.textContent = item.kind === "division" ? "Chats" : "Sessions";
       sessionRows.setAttribute("aria-label", sessionWord.textContent);
