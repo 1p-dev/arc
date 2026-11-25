@@ -165,12 +165,25 @@ describe("the organisation pop-up", () => {
     expect(within(screen.getAllByTestId("org-need")[0]).getByRole("button", { name: "Merge" })).toBeTruthy();
   });
 
-  it("Open on a card opens the asking chat and closes the pop-up", async () => {
-    const { onClose } = mount();
-    await screen.findByTestId("org-need");
-    fireEvent.click(within(screen.getByTestId("org-need")).getByRole("button", { name: "Open" }));
+  it("a question's title opens the asking chat through the open hook and closes the pop-up", async () => {
+    const { onClose, answers } = mount();
+    const card = await screen.findByTestId("org-need");
+    fireEvent.click(within(card).getByRole("button", { name: "Merge #178 into main?" }));
+    expect(mocks.openChat).toHaveBeenCalledTimes(1);
     expect(mocks.openChat).toHaveBeenCalledWith(ARCM);
     expect(onClose).toHaveBeenCalled();
+    expect(answers).toEqual([]);
+  });
+
+  it("no separate Open the chat button is left anywhere in the pop-up: the titles and rows are the click", async () => {
+    mount({ sessions: SESSIONS, waiting: [waiting()], needs: [need()] });
+    await screen.findByTestId("org-need");
+    fireEvent.click(screen.getByRole("button", { name: /Waiting on others/ }));
+    await screen.findByTestId("org-waiting-row");
+    const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "");
+    expect(names.filter((name) => /^open\b/i.test(name))).toEqual(["Open full map"]);
+    expect(screen.queryByRole("button", { name: /open (the )?chat/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /open (the )?chat/i })).toBeNull();
   });
 
   it("a click on a row opens its chat and closes the pop-up", async () => {
