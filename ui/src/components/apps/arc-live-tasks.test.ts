@@ -184,9 +184,10 @@ afterEach(() => {
 });
 
 describe("the Tasks tab", () => {
-  it("loads its stylesheet after org.css, and the pure model before the page", () => {
-    const page = arcLiveFile("index.html");
-    expect(page.indexOf('href="records.css"')).toBeGreaterThan(page.indexOf('href="org.css"'));
+  it("has its look in the pages' shared stylesheet, and loads the pure model before the page", () => {
+    // The pages beside Now share pages.css (an app holds at most 30 files); Tasks and Decisions have a section of it.
+    expect(arcLiveFile("index.html")).toContain('href="pages.css"');
+    expect(arcLiveFile("pages.css")).toContain("/* ---- Tasks and Decisions");
     const order = arcLiveScripts();
     expect(order.indexOf("records-model.js")).toBeGreaterThan(order.indexOf("org.js"));
     expect(order.indexOf("records-model.js")).toBeLessThan(order.indexOf("tasks.js"));

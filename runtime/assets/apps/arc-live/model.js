@@ -228,7 +228,11 @@
     if (headline) return headline;
     var note = String((entry && entry.note) || "").replace(/\s+/g, " ").trim();
     var first = (/^(.+?[.!?])(\s|$)/.exec(note) || [null, note])[1];
-    return first.length > 60 ? first.slice(0, 59).trimEnd() + "\u2026" : first;
+    if (first.length <= 60) return first;
+    // Cut at the last word that fits, unless that leaves too little; a word is never cut in half where it can be helped.
+    var cut = first.slice(0, 59);
+    var space = cut.lastIndexOf(" ");
+    return (space >= 40 ? cut.slice(0, space) : cut).replace(/[\s,;:–-]+$/, "") + "\u2026";
   }
 
   /**
