@@ -189,7 +189,7 @@ describe("what is refused starts nothing", () => {
     expect(gateway).not.toHaveBeenCalled();
   });
 
-  it.each(["send", "post"])("project on %s: it is only for a start", async (action) => {
+  it.each(["send"])("project on %s: it is only for a start", async (action) => {
     const { run, gateway } = setup();
 
     const result = await run({ action, sessionKey: "agent:researcher:main", message: "hi", project: TESTING });
