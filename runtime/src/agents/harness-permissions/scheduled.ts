@@ -1,8 +1,11 @@
 /**
- * Who may give a coding harness work on a scheduled job's behalf (the
- * orchestrator's ruling on review finding L10, 21 Nov 2026): a scheduled job's
- * turn drives a harness only when the job's maker could start that harness
- * itself, and a job that records no maker drives none. Asked after the floor
+ * Who may give a coding harness work on a scheduled job's behalf: a scheduled
+ * job's turn drives a harness only when the operator or one of this
+ * installation's own trusted agents made the job, and a job that records no
+ * maker drives none. Frank, 24 Nov 2026: "flows or scheduled tasks Frank or
+ * his agents wrote" are inside, so a job an own agent made is inside whatever
+ * that agent's own tool list (A-1125-28, which replaced the orchestrator's
+ * "its maker could start that harness" of 21 Nov, review finding L10). Asked after the floor
  * every turn meets (`drive.ts`, `harnessTurnOutsideRefusal`, which already
  * refuses a job with no origin at all), at the two doors that deliver a
  * harness's prompt (`commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`).
@@ -37,10 +40,10 @@
  * - the operator, when their own connection made the job or saved its words
  *   and nobody else has edited it since (`writtenBy`, `cron/written-by.ts`);
  * - else the session the runtime stamped as making it or last reshaping it
- *   (`makerSessionKey`, kept honest by `job-maker.ts`). It could start the harness
- *   when the start rule says so (`start.ts`: not sandboxed or jailed, coding
- *   harnesses among its agent's tools, a spawning session) and the job's turn
- *   is from inside;
+ *   (`makerSessionKey`, kept honest by `job-maker.ts`). It may when it is one of
+ *   this installation's own trusted agents' (`insideSessionPassesOn`: not a
+ *   contact's, a shared or hosted chat's, or an agent that is not local), is
+ *   not sandboxed or jailed, and the job's turn is from inside;
  * - else nobody, and the turn is refused. A job stored before the maker stamp
  *   is one of these unless the operator wrote it.
  *
@@ -72,7 +75,7 @@ import {
   timerCallbackScheduledJobs,
 } from "../../sessions/turn-scheduled-jobs.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
-import { sessionMayStartHarness } from "./start.js";
+import { insideSessionPassesOn } from "../tools/policy/inside-session.js";
 
 const log = createSubsystemLogger("acp");
 
@@ -92,7 +95,8 @@ export type ScheduledHarnessTurn = {
 /** What the rule reads beyond the turn, given so a test can state it. */
 export type ScheduledMakerDeps = {
   readJob: (jobId: string, cfg: PlayerOneConfig) => Promise<CronJob | undefined>;
-  mayStartHarness: (sessionKey: string, cfg: PlayerOneConfig) => Promise<boolean>;
+  /** Whether the session that made a job is one of this installation's own trusted agents' (`insideSessionPassesOn`). */
+  makerIsOwnAgent: (sessionKey: string) => boolean;
   isSessionSandboxed: (sessionKey: string, cfg: PlayerOneConfig) => Promise<boolean>;
 };
 
@@ -141,7 +145,7 @@ async function namesNoJob(turn: ScheduledHarnessTurn): Promise<boolean> {
 
 const RULE =
   "A coding harness runs on this machine with full access to its folder, so a scheduled job may give it work only " +
-  "when the job's maker could start it.";
+  "when the operator or one of this installation's own trusted agents made the job.";
 
 const WHY = {
   "no-maker": "This job records no maker",
@@ -150,7 +154,9 @@ const WHY = {
   "too-many": "This turn carries more scheduled jobs than can be judged",
   outside: "This job's turn is not from inside this installation",
   sandboxed: "The session that made this job is sandboxed, and a harness runs outside the sandbox",
-  tools: "The tools of the agent that made this job do not include coding harnesses",
+  "outside-maker":
+    "The session that made this job is not one of this installation's own trusted agents (a contact's, a shared or " +
+    "hosted chat's, or an agent that is not local)",
 } as const;
 
 function refuse(why: keyof typeof WHY, turn: ScheduledHarnessTurn, jobId: string | undefined): string {
@@ -210,7 +216,7 @@ async function jobRefusal(
   return await makerRefusal(turn, deps, scheduledJobMaker(job), job.id, timer);
 }
 
-/** The verdict on a job's maker: the operator, or a session that could start the harness, in a turn from inside. */
+/** The verdict on a job's maker: the operator, or one of this installation's own trusted agents, in a turn from inside. */
 async function makerRefusal(
   turn: ScheduledHarnessTurn,
   deps: ScheduledMakerDeps,
@@ -234,7 +240,10 @@ async function makerRefusal(
   if (await deps.isSessionSandboxed(maker.sessionKey, turn.cfg)) {
     return refuse("sandboxed", turn, jobId);
   }
-  return (await deps.mayStartHarness(maker.sessionKey, turn.cfg)) ? undefined : refuse("tools", turn, jobId);
+  // Frank, 24 Nov 2026: "flows or scheduled tasks Frank or his agents wrote" are inside. A job one of this
+  // installation's own trusted agents made is inside, whatever that agent's own tool list (A-1125-28); the cap bites
+  // only an outside maker.
+  return deps.makerIsOwnAgent(maker.sessionKey) ? undefined : refuse("outside-maker", turn, jobId);
 }
 
 /** The job by id from the cron store; none when it is gone or the store will not read. */
@@ -251,7 +260,7 @@ async function readCronJob(jobId: string, cfg: PlayerOneConfig): Promise<CronJob
 
 const defaultScheduledMakerDeps: ScheduledMakerDeps = {
   readJob: readCronJob,
-  mayStartHarness: sessionMayStartHarness,
+  makerIsOwnAgent: (sessionKey) => insideSessionPassesOn(sessionKey),
   // As a harness start and a harness agent's making read it: the session's sandbox, or its agent's jail.
   isSessionSandboxed: async (sessionKey, cfg) => {
     if (resolveSandboxRuntimeStatus({ cfg, sessionKey }).sandboxed) {

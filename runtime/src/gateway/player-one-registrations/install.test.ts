@@ -124,6 +124,12 @@ describe("the flipped registration surface", () => {
     expect(coreToolFactories().length - toolsBefore).toBe(pinned.toolFactories);
   });
 
+  // 720423ab96 (23 Nov 2026) deleted `oc_acp_test` and took its name out of `toolNames`, but left the count at 31, so
+  // the full-boot lane went red (A-1125-33). The count is one per name: a pin edited in one place fails here, at once.
+  it("pins one tool factory per pinned tool name", () => {
+    expect(pinned.toolFactories).toBe(pinned.toolNames.length);
+  });
+
   it("yields exactly the pinned tool names, in order, labelled as the core registrar (D3)", () => {
     // Verify-75 D3: the group label truthfully reads plugin:player-one-core now (194
     // tools) -- the registrar IS core, and the label is KEPT by ruling. This is
