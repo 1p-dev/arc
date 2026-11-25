@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sessionIndexSetLineage } from "../../chat-catalog/session-index.js";
+import { sessionIndexGet, sessionIndexSetLineage } from "../../chat-catalog/session-index.js";
 import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../../chat-catalog/store.js";
 import { clearConfigCache, loadConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
@@ -213,6 +213,20 @@ async function move(as: string, args: Record<string, unknown>, turn: Turn = {}) 
 }
 
 describe("teammate action=move", () => {
+  // A-1125-11 (25 Nov 2026): a move restamped only the branch sessions.db holds, so a catalogue row with no
+  // sessions.db row (a start that never got one) kept its old root and depth, and the arc's tree, which reads the
+  // catalogue, showed it in the wrong place.
+  it("moves a catalogue-only grandchild with its branch, to the right root and depth", async () => {
+    const GHOST = "agent:record-keeper:subagent:a2a-ghost";
+    sessionIndexSetLineage(GHOST, { leadKey: HELPER, rootKey: TOP, depth: 4 });
+    expect(loadSessionEntry(GHOST).entry).toBeUndefined();
+    // The worker goes up a level, from under A to under the top chat.
+    const result = await move(TOP, { label: "w", under: TOP });
+    expect(result).toMatchObject({ status: "moved", to: { manager: TOP } });
+    expect(sessionIndexGet(HELPER)).toMatchObject({ leadKey: WORKER, rootKey: TOP, depth: 2 });
+    expect(sessionIndexGet(GHOST)).toMatchObject({ leadKey: HELPER, rootKey: TOP, depth: 3 });
+  });
+
   it("moves a running worker under another manager, with its branch, and tells it once", async () => {
     const result = await move(TOP, { label: "w", under: "b" });
     expect(result).toEqual({

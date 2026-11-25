@@ -1,4 +1,5 @@
 import { emitArcChanged } from "../arc-live/events.js";
+import { reRootCatalogueBranch } from "../chat-catalog/catalogue-branch.js";
 import { sessionIndexGet, sessionIndexSetLineage } from "../chat-catalog/session-index.js";
 import { loadConfig } from "../config/config.js";
 import { SessionStore } from "../config/sessions.js";
@@ -179,6 +180,8 @@ export async function writeArcMove(params: {
     }));
     sessionIndexSetLineage(node.key, { leadKey: node.parentKey, rootKey, depth });
   }
+  // The catalogue's own branch too: a row with no sessions.db row is not in the read above (A-1125-11).
+  reRootCatalogueBranch({ sessionKey: plan.sessionKey, rootKey, depth: plan.depth });
   forgetRootSessionKeys();
   // A page showing the arc live moves the session, and the branch with it (`arc-live/events.ts`).
   const divisionIds = [plan.from.division, plan.to.division, plan.founds, ...(plan.teamsLed ?? [])].filter(
