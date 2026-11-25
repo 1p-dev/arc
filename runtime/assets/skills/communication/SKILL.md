@@ -121,6 +121,8 @@ Returns:
 - `{ status: "answered", answer: "yes", answeredVia: "telegram" }` if the operator replied in time
 - `{ status: "pending", requestId }` if not. End your turn: when the operator answers, on any channel, in the app or much later, the answer is delivered to this chat as a system message with the question and the answer, and you carry on from there. Do not poll and do not ask again.
 
+Put your recommendation and what happens if nobody answers in `context`: it shows under the question in the bell, in the organisation pop-up and on the live arc's **Needs you** card, which list the questions asked this way and nothing else. A journal entry that says `waiting` is work status, never a question to the operator; ask with `operator_ask`.
+
 An ask with no `timeoutMs` expires after 24 hours. When it expires the chat is told nobody answered, so decide how to carry on without the answer.
 
 Pass `options` (two to ten short choices) when the answer is one of a few: the operator gets buttons where the channel has them and a numbered list elsewhere, and a reply of the number or the choice's text picks it. Answering anywhere (a button, a reply, the app) settles the question everywhere; where the channel can edit, the message then shows the answer.

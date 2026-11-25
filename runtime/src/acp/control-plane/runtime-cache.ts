@@ -8,6 +8,8 @@ export type CachedRuntimeState = {
   mode: AcpRuntimeSessionMode;
   cwd?: string;
   appliedControlSignature?: string;
+  /** The handle opened again on the stored harness session (`ensureRuntimeHandle`). */
+  resumed?: boolean;
 };
 
 type RuntimeCacheEntry = {

@@ -42,8 +42,8 @@ Recall is one call, `context_search`, covered on [Fold, full-text search and con
 
 | Call | Effect |
 |---|---|
-| `save_memory({})` | Lists the Spaces this agent may write, current project first. With exactly one writable Space it returns that Space's guide instead. |
-| `save_memory({ target_slug })` | Checks write access and returns `READ.md`, `WRITE.md`, the audience and the guarded Workspace target. It writes no memory file. |
+| `save_memory({})` | Lists the Spaces this agent may write, current project first, a repository space attached to the project or every project included whatever its link, since its notes are filed in the repository and never through the link. With exactly one writable Space it returns that Space's guide instead. Where a repository space is listed, the answer says once that it is indexed from the repository itself, so a save holds only what its code does not (`REPOSITORY_MEMORY_NOTE`, `memory-space-registry/repository-save.ts`). |
+| `save_memory({ target_slug })` | Checks write access and returns `READ.md`, `WRITE.md`, the audience and the guarded Workspace target; a repository space's guide carries the same note. It writes no memory file. |
 | `save_memory({ skill, lesson })` | The one direct write route: appends an entry to that skill's `NOTES.md`. `{ skill, notes }` replaces the file. `scope` may be `shared`, `project` or `agent`. |
 | `save_memory({ lesson })` | Refused. There is no fallback store. |
 

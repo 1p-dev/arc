@@ -5,7 +5,7 @@ import { backendTool, call, DIVISION, KEYS, liveDeps } from "./rpc.test-helpers.
 /**
  * `arc.tree`: the arc's whole tree for a chat in it, each session with its
  * division, readable division name, status line and latest journal entry,
- * and the divisions with their managers, record keeper and counts. Operator
+ * and the divisions with their managers and counts. Operator
  * only, read only, bounded, and refusing what it does not take.
  */
 
@@ -67,7 +67,6 @@ describe("arc.tree", () => {
         name: "Arc UI",
         leadKey: KEYS.mgr,
         managerKeys: [KEYS.mgr],
-        recordKeeperKeys: [KEYS.rk],
         counts: { sessions: 3, managers: 1, workers: 2, running: 1 },
       },
     ]);

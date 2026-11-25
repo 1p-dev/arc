@@ -70,7 +70,7 @@ vi.mock("../server-methods.js", () => ({
 }));
 
 const { getAppCredentialStore } = await import("../../apps/app-credential.js");
-const { ARC_APP_INPUT_PROVENANCE } = await import("../../apps/permissions/index.js");
+const { ARC_APP_SOURCE_CHANNEL } = await import("../../apps/permissions/index.js");
 const { withPluginRuntimeGatewayRequestScope } = await import("../../plugins/runtime/gateway-request-scope.js");
 const { runGatewaySubagentFromSessionInput } = await import("../server-plugins.js");
 const { chatAppendHandlers } = await import("./chat-append.js");
@@ -98,7 +98,11 @@ function createContext() {
 
 /** A connection as the handshake leaves an app's: the runtime's client, read and write, and the live mark. */
 function appClient() {
-  const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Live arc" });
+  const record = getAppCredentialStore().mint({
+    ref: { source: "arc", name: "arc-live" },
+    title: "Live arc",
+    mintedByOwner: true,
+  });
   return {
     connect: {
       minProtocol: 3,
@@ -108,7 +112,7 @@ function appClient() {
       client: { id: "player-one-app", mode: "app", displayName: "Live arc", version: "1", platform: "web" },
     },
     connId: "app-conn",
-    internal: { app: { source: "arc", name: "arc-live", credential: record.credential } }, // secret-scan-ok -- the wire field, not a value
+    internal: { app: { source: "arc", name: "arc-live", credential: record.credential, mintedByOwner: true } }, // secret-scan-ok -- the wire field, not a value
   };
 }
 
@@ -207,7 +211,12 @@ describe("an Arc app's queued message", () => {
     expect(answer).toMatchObject({ ok: true, payload: { ok: true } });
     expect(queued).toHaveLength(1);
     const row = queued[0] ?? {};
-    expect((row.input as { inputProvenance?: unknown } | undefined)?.inputProvenance).toEqual(ARC_APP_INPUT_PROVENANCE);
+    // This installation's app is the operator: the row carries the operator's origin (Frank, 24 Nov 2026, 23:02).
+    expect((row.input as { inputProvenance?: unknown } | undefined)?.inputProvenance).toEqual({
+      kind: "external_user",
+      sourceChannel: ARC_APP_SOURCE_CHANNEL,
+      origin: "operator",
+    });
 
     const run = await dispatchQueuedRow(row);
     expect(run.senderIsOwner).toBe(false);

@@ -16,6 +16,11 @@ const events = vi.hoisted(() => ({
   emitSessionIndexUpdated: vi.fn(),
 }));
 
+vi.mock("../../runtime/src/agents/tools/sessions/trash-turn-gate.js", () => ({
+  // The turn gate has its own suite (trash-turn-gate.test.ts); here every call is the operator's own.
+  trashTurnRefusal: () => null,
+}));
+
 vi.mock("../../runtime/src/gateway/loopback/client.js", async (importOriginal) => ({
   // importOriginal plus one override: the recovery tools reach the runtime
   // through the loopback client, and there is no runtime in a unit test.
@@ -107,9 +112,13 @@ afterEach(() => {
   nodeFs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
+
+/** The operator's own chat on main, which the gate (mocked above) lets through. */
+const INSIDE = { agentId: "main", sessionKey: "agent:main:main" };
+
 describe("oc_sessions_adopt session index integration", () => {
   it("imports the adopted transcript metadata into session_index", async () => {
-    const tool = createSessionsAdoptTool();
+    const tool = createSessionsAdoptTool(INSIDE);
     const result = await tool.execute("call-adopt", {
       key: "agent:main:aa:imported-session",
       sessionId: "imported-session",

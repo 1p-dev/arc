@@ -20,9 +20,11 @@ import { scheduledJobsOfJobRow } from "./rows.js";
  */
 export function readJobOriginForSession(sessionKey: string): MessageOrigin | undefined {
   const jobId = getJobIdForSession(sessionKey);
-  if (!jobId) {
-    return undefined;
-  }
+  return jobId ? readJobOrigin(jobId) : undefined;
+}
+
+/** The origin a job records (`Job.origin`, else an older build's device denial), by its id; none for neither. */
+export function readJobOrigin(jobId: string): MessageOrigin | undefined {
   const row = getOrchestrationDb().prepare("SELECT origin, operatorDeviceDenial FROM jobs WHERE id = ?").get(jobId) as
     | { origin?: string | null; operatorDeviceDenial?: string | null }
     | undefined;
@@ -45,9 +47,11 @@ export function readJobOriginForSession(sessionKey: string): MessageOrigin | und
  */
 export function readJobScheduledJobsForSession(sessionKey: string): ScheduledJobsStamp {
   const jobId = getJobIdForSession(sessionKey);
-  if (!jobId) {
-    return {};
-  }
+  return jobId ? readJobScheduledJobs(jobId) : {};
+}
+
+/** The scheduled jobs a job records with their maker stamps (`Job.scheduledJobs`), by its id. */
+export function readJobScheduledJobs(jobId: string): ScheduledJobsStamp {
   const row = getOrchestrationDb()
     .prepare("SELECT scheduledJobs, scheduledJobMakers FROM jobs WHERE id = ?")
     .get(jobId) as { scheduledJobs?: string | null; scheduledJobMakers?: string | null } | undefined;

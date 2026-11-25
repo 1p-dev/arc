@@ -44,6 +44,7 @@ import { curatedCatalogueRevision, curatedDefaultFor, curatedKindModels } from "
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { endVoiceBotCall, getVoiceBotCall, startVoiceBotCall } from "../../voice/bot-http.js";
+import { voiceCallStarterOrigin } from "../../voice/call-starter-origin.js";
 import {
   getAgentVoiceConfig,
   getVoiceBotPublicUrl,
@@ -551,6 +552,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
         getVoiceTunnelClient()?.supportsCapability?.(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK),
       );
       const session = startVoiceSession({
+        // Who started the call, from this connection (`voice/call-starter-origin.ts`), never the request body.
+        startedByOrigin: voiceCallStarterOrigin(client),
         agentId: requestAgentId,
         callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
         instanceId: readVoiceParam(params, "instanceId", "instance_id") as string | undefined,

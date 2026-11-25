@@ -1,4 +1,4 @@
-import { isTurnFromInside } from "../pins/turn-from-inside.js";
+import { turnOriginIsOperator } from "../pins/turn-origin-is-operator.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import { resolveSubagentReach } from "../subagent-reach.js";
 
@@ -11,7 +11,7 @@ import { resolveSubagentReach } from "../subagent-reach.js";
  *   `/tools/invoke` route), which cannot show it is none of those
  *   (`agents/subagent-reach.ts`).
  * - `outside`: a turn whose origin is not the operator's
- *   (`pins/turn-from-inside.ts`): one a channel contact, a hook, a scheduled
+ *   (`pins/turn-origin-is-operator.ts`): one a channel contact, a hook, a scheduled
  *   job, an app on the API or another instance started, through however many
  *   sessions, and one that carries no origin.
  *
@@ -48,7 +48,7 @@ export function readInsideTurnRefusal(caller: InsideTurnCaller): InsideTurnRefus
   if (resolveSubagentReach({ sessionKey, sandboxed, runId, senderIsOwner }) !== "descendants") {
     return "reach";
   }
-  if (!isTurnFromInside(runId)) {
+  if (!turnOriginIsOperator(runId)) {
     return "outside";
   }
   return undefined;

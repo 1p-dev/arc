@@ -13,6 +13,8 @@ disable-model-invocation: true
 
 Manage inbound HTTP webhooks that let external services (GitHub, CI, monitoring, etc.) trigger agent actions in Arc.
 
+**A run reporting back to this chat** (a test runner, a build, any long command elsewhere telling you how it ended) is not a webhook you make: load `run_notice`, which mints a one-use URL bound to this chat and needs no hooks set up.
+
 ## The fast path: the `webhook` tool (use this first)
 
 When someone asks for an inbound webhook -- "give me a URL I can POST to that

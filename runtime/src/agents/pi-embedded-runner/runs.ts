@@ -1,12 +1,16 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { diagnosticLogger as diag, logMessageQueued, logSessionStateChange } from "../../logging/diagnostic.js";
+import { hasQueuedOperatorCommand } from "../../process/command-queue.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { turnIsInside } from "../../sessions/message-origin.js";
 import {
   advanceTeamChatTurnChain,
   endTeamChatTurnChain,
   takeQueuedTeamChatChain,
 } from "../../sessions/team-chat-turn-chain.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { readHeldRunTurnOrigin } from "../turn-origin.js";
+import { resolveSessionLane } from "./lanes.js";
 import { signalEmbeddedRunSteerabilityChange } from "./run-steerability-signal.js";
 
 // A mid-run custom injection. It reaches the LLM because pi converts role
@@ -31,7 +35,12 @@ export type EmbeddedRunOrigin = {
   threadId?: string | number;
 };
 
-export type EmbeddedSteerRejectReason = "no_active_run" | "not_streaming" | "compacting" | "origin_mismatch";
+export type EmbeddedSteerRejectReason =
+  | "no_active_run"
+  | "not_streaming"
+  | "compacting"
+  | "origin_mismatch"
+  | "operator_waiting";
 
 /**
  * What became of a request to take a steered batch back out of its run
@@ -89,6 +98,12 @@ type EmbeddedSteerOptions = {
    * that holds the owner's tools, so it takes a turn of its own instead.
    */
   refuseOwnerTurn?: boolean;
+  /**
+   * The message's own stamp is not positively inside (`steerInputIsOutside`, `agents/steering.ts`). The run that would
+   * take it decides at push: it is refused unless that run's OWN held turn is known to be outside
+   * (`outsideMessageRefusedBy`), so it takes a turn of its own, which carries its stamp (T-inside-rule, items 30-34).
+   */
+  outsideMessage?: boolean;
 };
 
 type EmbeddedPiQueueHandle = {
@@ -127,7 +142,20 @@ type EmbeddedPiQueueHandle = {
    * so a teammate's reply still joins it.
    */
   ownerTurn?: boolean;
+  /** The run this handle is (`queue-handle.ts`); a handle with none holds no origin the steer check can read. */
+  runId?: string;
 };
+
+/**
+ * Whether this run refuses a message whose stamp is not positively inside: unless the turn the run ITSELF holds is
+ * known to be outside, it does. A run with no id, or one whose origin this process does not hold, refuses: nothing
+ * shows the join is safe. Read from the run's own id, never the session's latest run, which a queued turn becomes at
+ * enqueue.
+ */
+function outsideMessageRefusedBy(handle: EmbeddedPiQueueHandle): boolean {
+  const held = handle.runId ? readHeldRunTurnOrigin(handle.runId) : undefined;
+  return held === undefined || turnIsInside(held);
+}
 
 export type ActiveEmbeddedRunSnapshot = {
   transcriptLeafId: string | null;
@@ -285,11 +313,27 @@ export function steerEmbeddedPiMessages(
   if (!handle || (messages.some((item) => item.kind === "agent") && typeof handle.steerMessage !== "function")) {
     return refuse("no_active_run");
   }
+  // In the same synchronous step that hands the message to the run: read this run's own held origin, decide, push.
+  // First of the refusals that a caller may arm for a re-offer (`not_streaming`, `compacting`, `operator_waiting`):
+  // an outside message is never armed, so it queues as a turn of its own at once, and never holds the session's place
+  // ahead of the operator's later steers (the #208 second look, item 16, against #224b).
+  if (opts?.outsideMessage && outsideMessageRefusedBy(handle)) {
+    return refuse("origin_mismatch", " (outside input, inside or unknown turn)");
+  }
   if (!handle.isStreaming()) {
     return refuse("not_streaming");
   }
   if (handle.isCompacting()) {
     return refuse("compacting");
+  }
+  // The operator's own message waits in this chat's lane as a run of its own
+  // (it came before the running turn streamed, or while it compacted). Nothing
+  // is steered into the running turn ahead of it, the operator's later
+  // messages included: each takes its place behind it, as a run or an armed
+  // steer for the next run (#224b; on mai at 12:08 on 24 Nov 2026 the first
+  // message waited 105 s while five later ones were steered in first).
+  if (hasQueuedOperatorCommand(resolveSessionLane(activeRunSessionKey(sessionId)?.trim() || sessionId))) {
+    return refuse("operator_waiting");
   }
   if (handle.closedToSteering) {
     return refuse("origin_mismatch", ` (${handle.closedToSteering.replaceAll("-", " ")})`);

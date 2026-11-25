@@ -233,6 +233,27 @@ describe("an ACP harness turn in its transcript", () => {
     ]);
   });
 
+  // 25 Nov 2026: a long step's input was cut as a text at 4,000 characters, which left invalid JSON in its row.
+  it("writes a long step's input as JSON still, cut inside its values and marked", () => {
+    const { written, feed } = harnessTurn();
+    const command = `bash -c '${"a".repeat(9_000)}'`;
+    feed({
+      type: "tool_call",
+      text: "Terminal",
+      title: "Terminal",
+      status: "completed",
+      kind: "execute",
+      toolCallId: "long1",
+      input: JSON.stringify({ command, description: "a long one" }),
+    });
+    const content = (written[0]?.content ?? []) as Array<{ arguments: { input: string } }>;
+    const input = content[0]?.arguments.input ?? "";
+    expect(input.length).toBeLessThanOrEqual(4_000);
+    const parsed = JSON.parse(input) as { command: string; description: string };
+    expect(parsed.description).toBe("a long one");
+    expect(parsed.command.endsWith("\n…(truncated)")).toBe(true);
+  });
+
   // Frank, 21 Nov: a harness's own subagents show as Arc's own helpers do, with their brief and their result. Claude
   // Code sends its Agent tool with the ACP kind `think`, which would otherwise fold it into the thinking.
   it("writes one of the harness's own subagents as a step with its brief and its report, not as thinking", () => {

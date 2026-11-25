@@ -56,7 +56,12 @@ import {
 import { isAcpSessionKey } from "../../routing/session-key.js";
 import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
 import { harnessSubagentSendRefusal } from "../../sessions/harness-subagent.js";
-import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
+import {
+  HARNESS_DRIVER_NOT_STATED,
+  INTER_SESSION_NOT_STATED,
+  normalizeInputProvenance,
+  type InputProvenance,
+} from "../../sessions/input-provenance.js";
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
 import { upgradeLegacySessionVersion } from "../../sessions/legacy-session-version.js";
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
@@ -127,6 +132,7 @@ import { ensureAgentRunTracking, readAgentRunTerminalOutcome } from "./agent-job
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
+import { acpBridgeProvenanceRefusal } from "./chat-acp-bridge.js";
 import { sendHarnessChatMessage } from "./chat-send-harness.js";
 import { chatSendReplyIsHarnessTurn, chatSendReplyText } from "./chat-send-reply-text.js";
 import { sanitizeChatSendMessageInput } from "./chat-send-sanitize.js";
@@ -300,6 +306,13 @@ function normalizeOptionalChatSystemReceipt(
   return { ok: true, receipt: receipt || undefined };
 }
 
+/**
+ * The ACP bridge, BY ITS OWN CONNECT FRAME: a client id, mode, display name and version any connection can send, so
+ * it vouches for nothing. What the claim buys is therefore held to what any caller could have anyway
+ * (`acpBridgeProvenanceRefusal`): an external user's turn on the bridge's channel, which only narrows a turn (it
+ * suppresses the session's owner stamp) and never makes one inside, and images it keeps itself. An Arc app cannot
+ * claim it at all (`apps/permissions/param-rules.ts`).
+ */
 function isAcpBridgeClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   const info = client?.connect?.client;
   return (
@@ -1256,6 +1269,23 @@ export const chatHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, SCHEDULED_JOB_MAKERS_NOT_STATED));
       return;
     }
+    // And so is a message from another session: the bridge's own is the editor's (`external_user`).
+    if (p.systemInputProvenance?.kind === "inter_session") {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, INTER_SESSION_NOT_STATED));
+      return;
+    }
+    // And so is the session that drove it into a coding harness (`agents/harness-permissions/drive.ts`).
+    if (p.systemInputProvenance?.driverSessionKey !== undefined) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, HARNESS_DRIVER_NOT_STATED));
+      return;
+    }
+    // And so is everything else but the bridge's own shape: the bridge is known only by what its connect frame says
+    // (`isAcpBridgeClient`), so claiming it may state nothing a turn could be widened by.
+    const bridgeRefusal = acpBridgeProvenanceRefusal(p.systemInputProvenance);
+    if (bridgeRefusal) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, bridgeRefusal));
+      return;
+    }
     // A CODING HARNESS, calling through `/mcp` with its API key. Its words are
     // never the operator's, so it never takes the direct run below: it goes
     // through the attributed-peer door onto the durable queue, named as itself
@@ -1399,10 +1429,11 @@ export const chatHandlers: GatewayRequestHandlers = {
         // rule as the local turn below, so the person's row is acknowledged
         // here the way it is there.
         ...(isChatUiClient(client?.connect?.client) ? { clientMessageId: p.idempotencyKey } : {}),
-        provenance: normalizeInputProvenance(p.systemInputProvenance) ?? {
-          kind: "external_user",
-          sourceChannel: "webchat",
-        },
+        provenance: appSenderFields(client).turnProvenance ??
+          normalizeInputProvenance(p.systemInputProvenance) ?? {
+            kind: "external_user",
+            sourceChannel: "webchat",
+          },
         // WHO IS STARTING THIS, stamped on the task so Stop can ask the same
         // question the local abort asks. Resolved by the SAME helper the local
         // rule uses, so a device is spelled one way on both halves of this RPC.
@@ -1573,7 +1604,9 @@ export const chatHandlers: GatewayRequestHandlers = {
     // does, and only the declaration suppresses the session's owner-authority
     // stamp (planning/oc-cron-owner-only-flip.md, mechanism B).
     const declaredInputProvenance = normalizeInputProvenance(p.systemInputProvenance);
+    // An Arc app's turn is outside, by its connection's server-side mark (`apps/permissions/sender.ts`).
     const inputProvenance =
+      appSenderFields(client).turnProvenance ??
       declaredInputProvenance ??
       ({
         kind: "external_user" as const,

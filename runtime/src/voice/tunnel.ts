@@ -429,6 +429,8 @@ export class VoiceTunnelClient {
         realtimeCues: _peerRealtimeCues,
         realtimeContext: _peerContext,
         turnEndSilenceMs: _peerTurnEnd,
+        // Who started the call is the gateway door's to record (`voice.session.start`), never the peer's.
+        startedByOrigin: _peerStartedBy,
         ...peerBody
       } = body ?? {};
       const session = startVoiceSession({

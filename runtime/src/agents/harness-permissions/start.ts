@@ -55,9 +55,23 @@ export async function sessionMayStartHarness(sessionKey: string, cfg: PlayerOneC
 
 /** What a gate reads, given so a test can state it. */
 export type HarnessStarterDeps = {
-  isTurnFromInside: (runId: string | undefined) => boolean;
+  /**
+   * Whether the session may start, make or change a harness in this turn by the inside rule (`insideTurnDrives`, read
+   * with the run's origin); that rule when left out. The one gate on who: a `teammate` start and a harness agent's
+   * making or change both ask it.
+   */
+  drives?: (sessionKey: string, runId: string | undefined) => boolean | Promise<boolean>;
   mayStartHarness: (sessionKey: string, cfg: PlayerOneConfig) => Promise<boolean>;
 };
+
+/** The inside rule, with the turn's origin as its run holds it; loaded on demand, as the allowlist is. */
+async function drivesByInsideRule(sessionKey: string, runId: string | undefined): Promise<boolean> {
+  const [{ insideTurnDrives }, { readRunTurnOrigin }] = await Promise.all([
+    import("../tools/policy/operator-devices.js"),
+    import("../turn-origin.js"),
+  ]);
+  return insideTurnDrives({ sessionKey, turn: readRunTurnOrigin(runId) });
+}
 
 /** A start's refusal, with the status the `teammate` answer carries. */
 export type HarnessStartRefusal = { status: "error" | "forbidden"; error: string };
@@ -70,11 +84,12 @@ export async function harnessTeammateStartRefusal(
   if (!params.starterKey) {
     return { status: "error", error: "A harness is started from a session, as its worker." };
   }
-  if (!deps.isTurnFromInside(params.runId)) {
+  const drives = deps.drives ?? drivesByInsideRule;
+  if (!(await drives(params.starterKey, params.runId))) {
     return {
       status: "forbidden",
       error:
-        "A harness runs on this machine with full access to its folder, so only a turn from inside this installation starts one. Nothing was started.",
+        "A harness runs on this machine with full access to its folder, so only work from inside this installation (the operator, its own agents, and the jobs and flows they wrote) starts one. This turn came from outside, or from work an outside turn passed on, or has no origin recorded. Nothing was started.",
     };
   }
   if (!(await deps.mayStartHarness(params.starterKey, params.cfg))) {
@@ -152,10 +167,10 @@ export async function harnessCreatorRefusal(
   if (!sessionKey || creator.sandboxed === true || deps.isSessionSandboxed(sessionKey)) {
     return refuse("harness_creator_forbidden", `A sandboxed agent cannot ${words.what} a harness agent. ${words.done}`);
   }
-  if (!deps.isTurnFromInside(creator.runId)) {
+  if (!(await (deps.drives ?? drivesByInsideRule)(sessionKey, creator.runId))) {
     return refuse(
       "harness_creator_forbidden",
-      `A harness agent runs on this machine with full access to its folder, so only a turn from inside this installation can ${words.what} one. ${words.done}`,
+      `A harness agent runs on this machine with full access to its folder, so only work from inside this installation (the operator, its own agents, and the jobs and flows they wrote) can ${words.what} one. ${words.done}`,
     );
   }
   if (!(await deps.mayStartHarness(sessionKey, deps.config()))) {

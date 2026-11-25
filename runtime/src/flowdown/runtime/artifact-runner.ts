@@ -1333,6 +1333,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
     shape: params.shape ?? "state-machine",
     buildId: params.buildId ?? null,
     sourceHash: params.sourceHash ?? null,
+    starterOrigin: params.starterOrigin ?? null,
     artifactSnapshot: artifact,
     parentRunId: params.parentRunId ?? null,
     callerStep: params.callerStep ?? null,

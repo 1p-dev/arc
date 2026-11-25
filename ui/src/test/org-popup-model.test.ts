@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { fallbackHeadline, rowHeadline } from "@/components/org-popup/org-headline";
 import { fullMapPath } from "@/components/org-popup/org-links";
 import { flattenOpen, initiallyOpen } from "@/components/org-popup/org-tree";
-import { buildTree, needsOf, nameOf, recentFromTree, searchSnapshot, stateOf, totalsLine } from "@/components/org-popup/org-model";
-import { ADA, ARCM, MAI, SESSIONS, UIM, session, snapshot, waiting } from "./org-popup-fixtures";
+import { buildTree, needsOf, nameOf, recentFromTree, searchSnapshot, stateOf, summaryLine, waitingOnOthersOf } from "@/components/org-popup/org-model";
+import type { OrgSession, OrgUrgency, OrgWaitingItem } from "@/components/org-popup/org-types";
+import { ADA, ARCM, MAI, NOW, SESSIONS, UIM, need, session, snapshot, waiting } from "./org-popup-fixtures";
 
 describe("the org pop-up's model", () => {
   it("never shows a machine key as a name", () => {
@@ -38,32 +39,119 @@ describe("the org pop-up's model", () => {
     expect(buildTree([session("x", { parentKey: "gone" })]).map((n) => n.key)).toEqual(["x"]);
   });
 
-  it("keeps only options of 1 to 5 labels of at most 40 characters, and a recommendation or default that is one of them", () => {
-    const [need] = needsOf(
-      snapshot({
-        waiting: [waiting({ options: ["A", "A", "x".repeat(41), "", "B", "C", "D", "E", "F"], recommendation: "Z", default: "B", defaultBy: "2026-11-24T00:00:00Z" })],
-      }),
+  it("draws a card from an arc.needs item: the short line, the whole question when it was cut, the context, the choices and the times", () => {
+    const item = need({ question: "Merge #178 into main? Hawk checked it on afl and 41 files pass.", options: ["Merge", "Hold"], deadline: NOW + 60_000 });
+    const [card] = needsOf(snapshot({ needs: [item] }));
+    expect(card).toEqual({
+      id: "req-1",
+      sessionKey: ARCM,
+      who: "Arc manager",
+      division: "Management",
+      headline: "Merge #178 into main?",
+      note: "Merge #178 into main? Hawk checked it on afl and 41 files pass.",
+      context: "I recommend Merge: the tests pass on afl. With no answer by 22:00 I hold the release.",
+      urgency: "normal",
+      options: ["Merge", "Hold"],
+      since: NOW - 4 * 60_000,
+      deadline: NOW + 60_000,
+    });
+  });
+
+  it("a question that fits its short line has no separate note, and a long one keeps all its words in the note", () => {
+    expect(needsOf(snapshot({ needs: [need({ question: "  Merge   #178 into main?  " })] }))[0]).toMatchObject({ headline: "Merge #178 into main?", note: "" });
+    const long = `${"Should we ship the compaction change to every tenant tonight ".repeat(3)}or wait?`;
+    const [card] = needsOf(snapshot({ needs: [need({ question: long })] }));
+    expect(card.headline.length).toBeLessThanOrEqual(60);
+    expect(card.note).toBe(long);
+  });
+
+  it("needs come only from arc.needs: a waiting journal entry with options, a manager and major urgency is not one any more", () => {
+    const entry = { ...waiting({ id: 7, taskId: "T-7", urgency: "major", sessionKey: UIM, headline: "Waits on Sam: merge #178" }), options: ["Merge", "Hold"], recommendation: "Merge", default: "Hold" };
+    const snap = snapshot({ needs: [], waiting: [entry] });
+    expect(needsOf(snap)).toEqual([]);
+    expect(waitingOnOthersOf(snap).map((row) => row.headline)).toEqual(["Waits on Sam: merge #178"]);
+    expect(searchSnapshot(snap, "merge").needs).toEqual([]);
+  });
+
+  it("names the asking chat from the tree when it is there, else by the item's own label, and never by a machine key", () => {
+    expect(needsOf(snapshot({ needs: [need({ sessionKey: UIM })] }))[0].who).toBe("UI manager");
+    expect(needsOf(snapshot({ needs: [need({ sessionKey: "agent:gone:chat:x", label: "Records" })] }))[0].who).toBe("Records");
+    expect(needsOf(snapshot({ needs: [need({ sessionKey: "agent:gone:chat:x", label: "agent:gone:chat:x" })] }))[0].who).toBe("Unnamed chat");
+    expect(needsOf(snapshot({ needs: [need({ sessionKey: "agent:gone:chat:x", label: null })] }))[0].who).toBe("Unnamed chat");
+  });
+
+  it("takes the division from the item, else from the asking chat in the tree", () => {
+    expect(needsOf(snapshot({ needs: [need({ divisionName: null, sessionKey: UIM })] }))[0].division).toBe("Arc UI");
+    expect(needsOf(snapshot({ needs: [need({ divisionName: null, sessionKey: "agent:gone:chat:x" })] }))[0].division).toBeNull();
+  });
+
+  it("lists the questions oldest first, with the request's id as the stable id, and a question from a chat outside the read still shows", () => {
+    const needs = needsOf(
+      snapshot({ needs: [need({ id: "req-2", since: 20 }), need({ id: "req-1", since: 10 }), need({ id: "req-3", since: 15, sessionKey: "agent:gone:chat:x" })] }),
     );
-    expect(need.options).toEqual(["A", "B", "C", "D", "E"]);
-    expect(need.recommendation).toBeNull();
-    expect(need.defaultOption).toBe("B");
-    expect(need.defaultBy).toBe(Date.parse("2026-11-24T00:00:00Z"));
+    expect(needs.map((n) => n.id)).toEqual(["req-1", "req-3", "req-2"]);
   });
 
-  it("treats an entry with no options, or no headline, as the older shape", () => {
-    const [need] = needsOf(snapshot({ waiting: [waiting({ options: undefined, headline: undefined, note: "Need a decision on the order. More detail." })] }));
-    expect(need.options).toEqual([]);
-    expect(need.headline).toBe("Need a decision on the order.");
+  it("a blank context is no context", () => {
+    expect(needsOf(snapshot({ needs: [need({ context: "   " })] }))[0].context).toBeNull();
+    expect(needsOf(snapshot({ needs: [need({ context: null })] }))[0].context).toBeNull();
   });
 
-  it("marks major and emergency as hard to undo, and routine and notable as not", () => {
-    const hard = (urgency: "routine" | "notable" | "major" | "emergency") => needsOf(snapshot({ waiting: [waiting({ urgency })] }))[0].hard;
-    expect([hard("routine"), hard("notable"), hard("major"), hard("emergency")]).toEqual([false, false, true, true]);
+  const places = (entries: OrgWaitingItem[], sessions = SESSIONS) => waitingOnOthersOf(snapshot({ sessions, waiting: entries })).map((r) => r.id.split("|")[1]);
+
+  it("every waiting journal entry is listed under Waiting on others, whoever wrote it, however urgent, whatever it carries", () => {
+    const urgencies: OrgUrgency[] = ["routine", "notable", "major", "emergency"];
+    const entries = [
+      ...urgencies.map((urgency) => waiting({ taskId: `T-${urgency}`, urgency })),
+      waiting({ taskId: "T-manager", sessionKey: UIM, urgency: "major" }),
+      waiting({ taskId: "T-worker", sessionKey: ADA }),
+      waiting({ taskId: "T-main", sessionKey: MAI }),
+      waiting({ taskId: "T-unknown", sessionKey: "agent:gone:chat:x" }),
+      { ...waiting({ taskId: "T-asks", urgency: "major" }), options: ["Merge", "Hold"], recommendation: "Merge", default: "Hold" },
+    ];
+    expect(places(entries).sort()).toEqual(
+      ["T-asks", "T-emergency", "T-main", "T-major", "T-manager", "T-notable", "T-routine", "T-unknown", "T-worker"].sort(),
+    );
   });
 
-  it("lists what waits oldest first, with a stable id per task", () => {
-    const needs = needsOf(snapshot({ waiting: [waiting({ id: 2, taskId: "T-2", since: 20 }), waiting({ id: 1, taskId: "T-1", since: 10 })] }));
-    expect(needs.map((n) => n.id)).toEqual([`${ARCM}|T-1`, `${ARCM}|T-2`]);
+  it("an entry with no task id is left out: nobody can close it", () => {
+    expect(places([waiting({ taskId: null }), waiting({ taskId: "" }), waiting({ taskId: "  " }), waiting({ taskId: "T-ok" })])).toEqual(["T-ok"]);
+  });
+
+  it("an entry from an ended session is left out: a killed, timed-out or halted session writes no more", () => {
+    const as = (over: Partial<OrgSession>) => SESSIONS.map((s) => (s.key === UIM ? { ...s, ...over } : s));
+    const entries = [waiting({ taskId: "T-n", sessionKey: UIM })];
+    for (const ended of [{ state: "killed" }, { state: "timeout" }, { halted: true }]) expect(places(entries, as(ended))).toEqual([]);
+    // A session between turns (done) or after a failed run can still be woken, so what it notes stays.
+    for (const alive of [{ state: "done" }, { state: "failed" }, { state: "running" }, { state: null }]) expect(places(entries, as(alive))).toEqual(["T-n"]);
+  });
+
+  it("an ended session's question still shows: the inbox, not the journal, says whether it waits", () => {
+    const sessions = SESSIONS.map((s) => (s.key === UIM ? { ...s, state: "killed" } : s));
+    expect(needsOf(snapshot({ sessions, needs: [need({ sessionKey: UIM })] }))).toHaveLength(1);
+  });
+
+  it("the others are listed apart, newest first", () => {
+    const entries = [
+      waiting({ id: 1, taskId: "T-old", since: 10, headline: "Frank away from 01:50", urgency: "notable" }),
+      waiting({ id: 3, taskId: "T-new", since: 20, status: "blocked", sessionKey: ADA, label: "ada", headline: undefined, note: "Lint failed. Needs the runner." }),
+    ];
+    const others = waitingOnOthersOf(snapshot({ waiting: entries }));
+    expect(others.map((row) => row.id)).toEqual([`${ADA}|T-new`, `${ARCM}|T-old`]);
+    expect(others[0]).toMatchObject({ who: "Ada", headline: "Lint failed.", block: true, sessionKey: ADA });
+    expect(others[1]).toMatchObject({ who: "Arc manager", division: "Management", headline: "Frank away from 01:50", urgency: "notable", block: false });
+  });
+
+  it("the footer counts what the lists show: running and failed chats, the questions, and the others waiting", () => {
+    const counts = (needs: number, others: number, more = { needsMore: false, othersMore: false }) => ({ needs, others, ...more });
+    expect(summaryLine(SESSIONS, counts(0, 0))).toBe("2 running · 1 failed");
+    expect(summaryLine(SESSIONS, counts(1, 0))).toBe("2 running · 1 needs you · 1 failed");
+    expect(summaryLine(SESSIONS, counts(2, 50))).toBe("2 running · 2 need you · 50 waiting · 1 failed");
+    expect(summaryLine(SESSIONS, counts(0, 200, { needsMore: false, othersMore: true }))).toBe("2 running · 200+ waiting · 1 failed");
+    expect(summaryLine(SESSIONS, counts(200, 0, { needsMore: true, othersMore: false }))).toBe("2 running · 200+ need you · 1 failed");
+    // A chat whose latest entry waits is a waiting row in the tree, but the footer's waiting count is the list's.
+    const waits = [session("w", { state: "done", latestEntry: { id: 1, at: 1, kind: "status", status: "waiting", taskId: null, note: "n" } })];
+    expect(summaryLine(waits, counts(0, 0))).toBe("");
   });
 
   it("makes the recent list from the tree, newest first, and counts states", () => {
@@ -74,7 +162,6 @@ describe("the org pop-up's model", () => {
     const recent = recentFromTree(sessions, 4);
     expect(recent.map((r) => r.key)).toEqual(["new", "old"]);
     expect(recent[0].sub).toBe("Manager · Arc UI");
-    expect(totalsLine(SESSIONS)).toBe("2 running · 1 failed");
   });
 
   it("searches names, roles, divisions and lines, every word, in any order", () => {
@@ -83,8 +170,13 @@ describe("the org pop-up's model", () => {
     expect(searchSnapshot(snapshot(), "UI  MANAGER").agents.map((n) => n.key)).toEqual([MAI, UIM]);
     expect(searchSnapshot(snapshot(), "directing ada").agents.map((n) => n.key)).toEqual([UIM]);
     expect(searchSnapshot(snapshot(), "failed lint").agents.map((n) => n.key)).toEqual([ADA]);
-    expect(searchSnapshot(snapshot(), "merge #178").needs).toHaveLength(1);
     expect(searchSnapshot(snapshot(), "zzzz")).toEqual({ agents: [], needs: [] });
+  });
+
+  it("searches the questions by their short line, the whole question, the context, who asked and the division", () => {
+    const snap = snapshot({ needs: [need({ question: "Merge #178 into main? Hawk checked it on afl." })] });
+    for (const query of ["merge #178", "hawk afl", "recommend release", "arc manager", "management"]) expect(searchSnapshot(snap, query).needs).toHaveLength(1);
+    expect(searchSnapshot(snap, "zzzz").needs).toEqual([]);
   });
 
   it("falls back to the first sentence of a note, cut at 60 characters on a word", () => {

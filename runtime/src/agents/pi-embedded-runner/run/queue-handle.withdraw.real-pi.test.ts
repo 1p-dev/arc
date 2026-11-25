@@ -15,6 +15,7 @@ import {
 } from "../../steering-pending.js";
 import { steerIntoActiveRun, withdrawMidTurnSteer } from "../../steering.js";
 import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../../turn-origin.js";
 import { __testing, clearActiveEmbeddedRun, setActiveEmbeddedRun } from "../runs.js";
 import { createEmbeddedRunQueueHandle, stopEmbeddedRun } from "./queue-handle.js";
 import { guardStreamAfterRunAbort } from "./run-abort-stream-guard.js";
@@ -163,7 +164,15 @@ async function startRun(turn: ReturnType<typeof createToolTurn>) {
     abort: () => {},
     origin: { provider: "webchat" },
     runAbortSignal: runAbortController.signal,
+    // As the attempt names its run (`attempt.ts`), whose operator origin the run holds before pi starts it (`run.ts`,
+    // `holdRunTurnOrigin`): the push-time steer check reads it (T-inside-rule).
+    runId: "run-withdraw-operator",
   });
+  const releaseOrigin = holdRunTurnOrigin(
+    "run-withdraw-operator",
+    { origin: "operator", passedOn: false },
+    SESSION_KEY,
+  );
   setActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY, "main");
   const unsubscribe = session.subscribe((event) => {
     if (event.type === "message_end") {
@@ -178,6 +187,7 @@ async function startRun(turn: ReturnType<typeof createToolTurn>) {
     stop: () => stopEmbeddedRun({ session, runAbortController, reason: new Error("stopped") }),
     teardown: () => {
       unsubscribe();
+      releaseOrigin();
       clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
       flushPendingMidTurnSteersForSession(
         SESSION_ID,
@@ -198,6 +208,8 @@ function sendWebchatMessage(text: string, settled: string[]): boolean {
     source: "user",
     steerId: `user-${text}`,
     displayText: text,
+    // The operator's own message, stamped by agent-runner through the owner check (`steer-origin.ts`).
+    inputProvenance: { kind: "external_user", origin: "operator" },
     origin: { provider: "webchat" },
     sessionKey: SESSION_KEY,
     onDrained: () => {
@@ -213,6 +225,7 @@ function sendWebchatMessage(text: string, settled: string[]): boolean {
 }
 
 afterEach(() => {
+  resetRunTurnOriginsForTest();
   __testingPendingSteers.reset();
   __testing.resetActiveEmbeddedRuns();
   for (const session of sessions.splice(0)) {

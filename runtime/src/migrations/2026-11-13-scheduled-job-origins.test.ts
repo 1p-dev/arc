@@ -29,14 +29,15 @@ const { createMessageOriginStampsMigration } = await import("./2026-11-13-messag
 const { createScheduledJobOriginsMigration } = await import("./2026-11-13-scheduled-job-origins.js");
 const { preparePlayerOneMigrations, runPlayerOneMigrations } = await import("./index.js");
 const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } = await import("../agents/turn-origin.js");
-const { isTurnFromInside } = await import("../agents/pins/turn-from-inside.js");
+const { turnOriginIsOperator } = await import("../agents/pins/turn-origin-is-operator.js");
 const { resolveOperatorDeviceDenial } = await import("../agents/tools/policy/operator-devices.js");
 
 const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
 const OPERATOR_CHAT = "agent:main:main";
 const HOOK_CHAT = "agent:main:hook:ingress";
 const ROWS: Record<string, Record<string, unknown>> = {
-  [OPERATOR_CHAT]: { sessionId: "s-main", ownerAuthority: true },
+  // The operator's: its row records the operator's origin (owner authority alone, or an earlier turn, records none).
+  [OPERATOR_CHAT]: { sessionId: "s-main", ownerAuthority: true, messageOrigin: "operator" },
   [HOOK_CHAT]: { sessionId: "s-hook" },
 };
 const sourceOrigin = (sessionKey: string) => creatorOriginOfSessionRow(sessionKey, ROWS[sessionKey]);
@@ -125,7 +126,7 @@ describe("stamping every scheduled job an older build created", () => {
     expect(second.results[0]?.outcome).not.toBe("failed");
     expect(await storedOrigin("email-triage")).toBe("operator");
     const run = scheduledRun(await storedOrigin("email-triage"));
-    expect(isTurnFromInside(run)).toBe(true);
+    expect(turnOriginIsOperator(run)).toBe(true);
     expect(resolveOperatorDeviceDenial({ sessionKey: "agent:main:cron:job", runId: run })).toBeUndefined();
   });
 
@@ -135,7 +136,7 @@ describe("stamping every scheduled job an older build created", () => {
     await boot([secondPass()]);
 
     expect(await storedOrigin("from-hook")).toBeUndefined();
-    expect(isTurnFromInside(scheduledRun(undefined))).toBe(false);
+    expect(turnOriginIsOperator(scheduledRun(undefined))).toBe(false);
   });
 
   it("gives a job the dashboard's scheduler made, with no session of its own, the operator's origin", async () => {

@@ -925,6 +925,50 @@ describe("loadGatewayPlugins", () => {
     });
   });
 
+  test("a queued row's queuedAt reaches the agent request, so its harness turn cuts only an older turn", async () => {
+    const scope = {
+      context: createTestContext("queued-at-session-input"),
+      client: { connect: { scopes: ["operator.write"] } } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+
+    await gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+      serverPluginsModule.runGatewaySubagentFromSessionInput(
+        {
+          sessionKey: "agent:main:main",
+          message: "Queued while the harness worked",
+          deliver: false,
+          clientMessageId: "queued-message-1",
+        },
+        undefined,
+        undefined,
+        undefined,
+        1_700_000_000_000,
+      ),
+    );
+
+    expect(getLastDispatchedParams()).toMatchObject({ queuedAt: 1_700_000_000_000 });
+  });
+
+  test("a row with no queuedAt sends none", async () => {
+    const scope = {
+      context: createTestContext("no-queued-at-session-input"),
+      client: { connect: { scopes: ["operator.write"] } } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+
+    await gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+      serverPluginsModule.runGatewaySubagentFromSessionInput({
+        sessionKey: "agent:main:main",
+        message: "Ordinary queued input",
+        deliver: false,
+        clientMessageId: "queued-message-2",
+      }),
+    );
+
+    expect(getLastDispatchedParams()).not.toHaveProperty("queuedAt");
+  });
+
   test("does not borrow ambient admin authority for an unmarked durable model override", async () => {
     const scope = {
       context: createTestContext("unmarked-durable-model-override"),

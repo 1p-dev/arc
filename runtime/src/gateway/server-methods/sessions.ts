@@ -55,7 +55,7 @@ import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { mcpHarnessPeerId } from "../../sessions/remote-author.js";
 import { isWellFormedSessionKey } from "../../sessions/session-key-utils.js";
 import { projectSessionLineage } from "../../sessions/session-lineage-stamp.js";
-import { leadKeyOf, leadLinkOf } from "../../sessions/session-lineage.js";
+import { isTopLevelMarker, leadKeyOf, leadLinkOf } from "../../sessions/session-lineage.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import { openTranscriptSync } from "../../sessions/transcript-file.js";
@@ -3073,7 +3073,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           entry?.parentSessionKey,
           p.parentKey,
         ];
-        for (const parentKey of new Set(parentKeys.map((value) => value?.trim()).filter(Boolean))) {
+        // A detached session's place is no key, so there is no list to take it off.
+        const keys = parentKeys
+          .map((value) => value?.trim())
+          .filter((value): value is string => Boolean(value) && !isTopLevelMarker(value));
+        for (const parentKey of new Set(keys)) {
           linksVerified = (await removeChildBacklink({ parentKey, childKeys })) && linksVerified;
         }
       } catch (error) {

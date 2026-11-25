@@ -14,6 +14,16 @@ import {
   waitForSystemEvent,
 } from "./test-helpers.js";
 
+// A run's report into its session goes through the durable session-input queue; here it is recorded, not run.
+const sessionNotices = vi.hoisted(() => ({ delivered: [] as unknown[] }));
+vi.mock("../agents/session-input/system-delivery.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/session-input/system-delivery.js")>()),
+  deliverSystemSessionInput: async (params: unknown) => {
+    sessionNotices.delivered.push(params);
+    return { status: "queued" };
+  },
+}));
+
 installGatewayTestHooks({ scope: "suite" });
 
 const resolveMainKey = () => resolveMainSessionKeyFromConfig();
@@ -761,6 +771,63 @@ describe("gateway server hooks", () => {
           expect(res.status).not.toBe(403);
           expect(res.status).not.toBe(410);
           expect(res.status).not.toBe(401);
+        });
+      });
+    });
+
+    // A session's run-notice URL (`run-notice/`): served with the inbound hooks off, which is the default, takes one
+    // post, and leaves every other name on the prefix to the plugin as before.
+    test("serves a session's run notice with the hooks off, once", async () => {
+      await withRegistry(async () => {
+        testState.hooksConfig = undefined;
+        sessionNotices.delivered = [];
+        createEndpoint({
+          name: "run-notice-secret",
+          kind: "session_notice",
+          target: { sessionKey: "agent:main:main" },
+          source: "agent",
+          auth: { mode: "path" },
+          oneShot: true,
+          contentTypes: ["application/json"],
+          maxBytes: 4096,
+          expiresAt: Date.now() + 60_000,
+        });
+        await withGatewayServer(async ({ port }) => {
+          const first = await postHook(port, "/webhooks/run-notice-secret", { status: "pass", rc: 0 }, { token: null });
+          expect(first.status).toBe(200);
+          expect(sessionNotices.delivered).toEqual([
+            expect.objectContaining({
+              sessionKey: "agent:main:main",
+              input: expect.objectContaining({ kind: "system", type: "run-result" }),
+            }),
+          ]);
+          const again = await postHook(port, "/webhooks/run-notice-secret", { status: "pass" }, { token: null });
+          expect(again.status).not.toBe(200);
+          expect(sessionNotices.delivered).toHaveLength(1);
+          // With the hooks off nothing else on the prefix is the gateway's: the wake built-in is not answered.
+          const wake = await postHook(port, "/webhooks/wake", { text: "Ping" }, { token: null });
+          expect(wake.status).not.toBe(200);
+          expect(wake.status).not.toBe(401);
+        });
+      });
+    });
+
+    test("answers a GET to a run notice with 405 and delivers nothing", async () => {
+      await withRegistry(async () => {
+        testState.hooksConfig = undefined;
+        sessionNotices.delivered = [];
+        createEndpoint({
+          name: "run-notice-get",
+          kind: "session_notice",
+          target: { sessionKey: "agent:main:main" },
+          source: "agent",
+          auth: { mode: "path" },
+          oneShot: true,
+        });
+        await withGatewayServer(async ({ port }) => {
+          const res = await fetch(`http://127.0.0.1:${port}/webhooks/run-notice-get`);
+          expect(res.status).toBe(405);
+          expect(sessionNotices.delivered).toEqual([]);
         });
       });
     });

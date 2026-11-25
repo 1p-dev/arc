@@ -39,7 +39,8 @@ async function deliverShareEntry(
   failure: string,
 ): Promise<PassiveEntryOutcome> {
   try {
-    return await deliverPassiveSystemEntry(params, passiveDeps);
+    // Its words are another instance's share: outside, so it never joins an inside turn (item 39).
+    return await deliverPassiveSystemEntry(params, passiveDeps, { messageOrigin: "remote" });
   } catch (error) {
     log.warn(`${failure}: ${String(error)}`);
     return "skipped";

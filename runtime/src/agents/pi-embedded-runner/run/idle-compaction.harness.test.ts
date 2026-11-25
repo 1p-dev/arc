@@ -67,6 +67,7 @@ const { subscribeDomainEvents } = await import("../../../infra/domain-events/bus
 const { createIdleCompactionTimer } = await import("../../../gateway/idle-compaction.js");
 const { installIdleCompactionTimer } = await import("../../../gateway/idle-compaction-running.js");
 const { liveIdleCompactionDeps } = await import("../../../gateway/idle-compaction-live.js");
+const { registerChannelChatOwnerCheck } = await import("../../tools/policy/operator-devices.js");
 
 const AGENT_ID = "dev";
 const MODEL = "chat-128k";
@@ -224,6 +225,12 @@ describe("idle compaction on a real Pi session", () => {
       }),
     });
 
+    // No owner check is registered (the gateway registers it at start, `gateway/server.impl.ts`), so the Telegram
+    // direct chat counts as a contact's: the inside rule refuses it the devices and hides Sidekick entries from it.
+    // It still compacts while idle, as on main, since its history holds no such entry to hide (Mai, 24 Nov 21:25:
+    // compaction follows the settings rule, not the inside rule; `attemptHistoryHidesEntries`).
+    registerChannelChatOwnerCheck(() => false);
+
     let current = fakeClockTimer();
     stopTimer = installIdleCompactionTimer(current.timer);
 
@@ -320,6 +327,7 @@ describe("idle compaction on a real Pi session", () => {
 
   afterAll(async () => {
     stopEvents();
+    registerChannelChatOwnerCheck(() => false);
     stopTimer();
     await stopTestHarnessServer();
     setSessionsDbPathForTests(null);

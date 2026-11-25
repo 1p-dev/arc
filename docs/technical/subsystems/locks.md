@@ -109,7 +109,7 @@ The backup census leaves the table behind (`leave` in `runtime/src/backup/census
 
 ## The skills
 
-Arc's protocol skills leave which lock to take, and when, to the skill for the work: `arc-coding` says it for code (a coder's brief names the lock; a harness takes it with `lock` on the Player One MCP, which has `wait`, since a grant or a time-out reaches it as a system notice, and no `break`, since its turn is never the operator's), and `arc-recovery` says that a replacement's locks are released, since it cannot know the state of the work under them. The `machines` skill takes a seat with `lock` before starting work on a machine and gives it back after.
+Arc's skills leave which lock to take, and when, to the operator's rules and the directive: `arc-worker` has a worker lock anything only one session may use at a time while it uses it, as its directive says, and `arc-coding` has a lead write in the operator's rules which lock each shared thing of code needs (a test runner, a deploy target, a branch). A harness takes one with `lock` on the Player One MCP, which has `wait`, since a grant or a time-out reaches it as a system notice, and no `break`, since its turn is never the operator's. The locks a position's last holder held are released when a replacement takes the position, since it cannot know the state of the work under them ([Arc](arc.md#positions-and-the-hand-over)). The `machines` skill takes a seat with `lock` before starting work on a machine and gives it back after.
 
 ## Related
 

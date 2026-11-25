@@ -138,7 +138,12 @@ describe("route: exec host=node", () => {
   });
 
   it("still reaches the computer from the operator's own chat", async () => {
-    const exec = toolNamed({ sessionKey: OWN_CHAT, messageProvider: "webchat", senderIsOwner: true }, "exec");
+    // The real caller: the operator's dashboard turn, whose owner verdict names its arm, as production gives it
+    // (`session-owner-authority.ts:216`, source "connection", carried by `get-reply-run.ts:527`).
+    const exec = toolNamed(
+      { sessionKey: OWN_CHAT, messageProvider: "webchat", senderIsOwner: true, ownerAuthoritySource: "connection" },
+      "exec",
+    );
     await expect(exec.execute("own-node", { command: "echo hi", host: "node" })).rejects.toThrow(
       /the node registry is empty/,
     );
@@ -154,7 +159,14 @@ describe("route: nodes tool", () => {
   });
 
   it("is still given to the operator's own chat", () => {
-    const names = toolNames({ sessionKey: OWN_CHAT, messageProvider: "webchat", senderIsOwner: true });
+    // As production gives the dashboard's turn: the owner verdict with its arm (`session-owner-authority.ts:216`). An
+    // owner flag with no source resolves as an API client's turn, which the inside rule refuses (#208).
+    const names = toolNames({
+      sessionKey: OWN_CHAT,
+      messageProvider: "webchat",
+      senderIsOwner: true,
+      ownerAuthoritySource: "connection",
+    });
     expect(names.some((name) => name === "nodes" || name === "oc_nodes")).toBe(true);
   });
 });
@@ -176,8 +188,9 @@ describe("route: browser tool on a person's own browser", () => {
   });
 
   it("still looks for the person's browser from the operator's own chat", async () => {
+    // The operator's dashboard turn, with the owner verdict's arm as production gives it (`get-reply-run.ts:527`).
     const browser = toolNamed(
-      { sessionKey: OWN_CHAT, messageProvider: "webchat", senderIsOwner: true },
+      { sessionKey: OWN_CHAT, messageProvider: "webchat", senderIsOwner: true, ownerAuthoritySource: "connection" },
       "browser",
       "oc_browser",
     );
@@ -192,8 +205,9 @@ describe("route: a phone caller who is not the operator", () => {
   it("is refused on a line bound to the operator's own chat, though the call arrives as webchat", async () => {
     const turn: Turn = { sessionKey: OWN_CHAT, messageProvider: "webchat", senderIsOwner: false, telephonyTurn: true };
     const exec = toolNamed(turn, "exec");
+    // A phone call never reaches the computer (item 26); the refusal says so.
     await expect(exec.execute("caller-node", { command: "echo hi", host: "node" })).rejects.toThrow(
-      /somebody on the phone who is not the operator/,
+      /a phone call never reaches the operator's computers/,
     );
     expect(listNodes).not.toHaveBeenCalled();
     const names = toolNames(turn);
@@ -201,7 +215,9 @@ describe("route: a phone caller who is not the operator", () => {
     expect(names).not.toContain("nodes");
   });
 
-  it("still reaches the computer when the operator calls from their own number", async () => {
+  // Frank, 24 Nov 08:47 (item 26): caller ID can be spoofed, so a call from the operator's own number is outside for
+  // the paired computer. It keeps owner authority for owner-only tools (`voice/telephony/operator-call-outside.test.ts`).
+  it("is refused when the operator calls from their own number too", async () => {
     // The agent method resolves the caller's owner authority for a call, as for any turn.
     const exec = toolNamed(
       {
@@ -214,9 +230,9 @@ describe("route: a phone caller who is not the operator", () => {
       "exec",
     );
     await expect(exec.execute("operator-call-node", { command: "echo hi", host: "node" })).rejects.toThrow(
-      /the node registry is empty/,
+      /a phone call never reaches the operator's computers/,
     );
-    expect(listNodes).toHaveBeenCalled();
+    expect(listNodes).not.toHaveBeenCalled();
   });
 });
 
@@ -353,4 +369,76 @@ describe("route: a job a denied turn created, run later by the coordinator's own
       /the node registry is empty/,
     );
   });
+});
+
+/**
+ * End to end, inside (T-inside-rule): the operator's own turn and an inside agent's turn still reach the paired
+ * computer and the person's own browser through the real tool assembly, the same rule `insideTurnDrives` decides.
+ * Each call passes the rule and meets the (empty) node registry: it is not refused.
+ */
+describe("inside turns still reach the paired computer and browser, end to end", () => {
+  const INSIDE_AGENT = "agent:main:subagent:inside-helper";
+  const turns: Array<[string, Turn]> = [
+    [
+      "the operator's own dashboard turn",
+      { sessionKey: OWN_CHAT, messageProvider: "webchat", senderIsOwner: true, ownerAuthoritySource: "connection" },
+    ],
+    [
+      "an inside agent's turn, woken by a teammate message the operator's turn stamped",
+      {
+        sessionKey: INSIDE_AGENT,
+        messageProvider: "webchat",
+        provenance: {
+          kind: "inter_session",
+          sourceSessionKey: OWN_CHAT,
+          sourceTool: "teammate",
+          origin: "operator",
+        } as InputProvenance,
+      },
+    ],
+  ];
+
+  /** The refusal text a call ended with, or "" when it was not refused (it failed further on, or ran). */
+  async function refusalOf(run: Promise<unknown>): Promise<string> {
+    try {
+      await run;
+      return "";
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return message.startsWith("Refused:") ? message : "";
+    }
+  }
+
+  for (const [name, turn] of turns) {
+    it(`${name}: exec host=node, nodes run and camera_snap, and the browser's snapshot, act and tabs`, async () => {
+      // The helper started by the operator's turn, as its row records it.
+      sessionOriginOf.set(INSIDE_AGENT, "operator");
+      const exec = toolNamed(turn, "exec");
+      expect(await refusalOf(exec.execute("in-exec", { command: "echo hi", host: "node" }))).toBe("");
+      // `nodes` is an owner-only tool (`tools/policy/owner-only.ts`), offered only to a turn with owner authority, as on
+      // main: a helper's teammate-woken turn is not offered it, which #208 does not change. Where it is offered (the
+      // operator's own turn), its run and camera_snap still pass the inside rule.
+      const nodes = toolsOf(turn).find((candidate) => ["nodes", "oc_nodes"].includes(candidate.name));
+      if (turn.sessionKey === INSIDE_AGENT) {
+        expect(nodes).toBeUndefined();
+      } else {
+        expect(nodes).toBeDefined();
+        expect(await refusalOf(nodes!.execute("in-run", { action: "run", node: "pc", command: ["ls"] }))).toBe("");
+        expect(await refusalOf(nodes!.execute("in-camera", { action: "camera_snap", node: "pc" }))).toBe("");
+      }
+      const browser = toolNamed(turn, "browser", "oc_browser");
+      for (const action of ["snapshot", "act", "tabs"]) {
+        expect(
+          await refusalOf(
+            browser.execute(`in-browser-${action}`, {
+              action,
+              node: "Brave on Windows",
+              ...(action === "act" ? { request: { kind: "click", ref: "e1" } } : {}),
+            }),
+          ),
+        ).toBe("");
+      }
+      expect(listNodes).toHaveBeenCalled();
+    });
+  }
 });

@@ -164,12 +164,41 @@ const ATTRIBUTED_PEER_PRINCIPALS: Record<
  * another instance, a share member and an API key's harness state none, and
  * the turn each starts is judged by its door.
  */
+/**
+ * The fields a peer door's delivery may carry: what its ingress derives from the authenticated principal (kind,
+ * channel, tool, the conversation, the author, its exchange's chain). An origin and the scheduled jobs a turn descends
+ * from ride only a harness session's report (`HARNESS_REPORT_FIELDS`). Anything else (a driver, an owner's block, a
+ * flow, an app, another session) is refused at the door (T-inside-rule, item 13).
+ */
+const ATTRIBUTED_PEER_FIELDS: ReadonlySet<string> = new Set([
+  "kind",
+  "sourceChannel",
+  "sourceTool",
+  "continuationId",
+  "remoteAuthor",
+  "chain",
+]);
+const HARNESS_REPORT_FIELDS: ReadonlySet<string> = new Set(["origin", "scheduledJobs", "scheduledJobMakers"]);
+
 export function assertAttributedPeerInput(
   input: DeliverSessionInputParams["input"],
   principal: AttributedPeerPrincipal,
 ): void {
   const spec = ATTRIBUTED_PEER_PRINCIPALS[principal];
   const provenance = input.kind === "user" ? input.inputProvenance : undefined;
+  if (provenance) {
+    const harnessReport = principal === "mcp" && isAcpHarnessSessionPeerId(provenance.remoteAuthor?.peerId ?? "");
+    const record = provenance as Record<string, unknown>;
+    const extra = Object.keys(record).filter(
+      (key) =>
+        record[key] !== undefined &&
+        !ATTRIBUTED_PEER_FIELDS.has(key) &&
+        !(harnessReport && HARNESS_REPORT_FIELDS.has(key)),
+    );
+    if (extra.length > 0) {
+      throw new Error(spec.refusal);
+    }
+  }
   const author = provenance?.remoteAuthor;
   const channel = provenance?.sourceChannel;
   const channelMatches = channel === undefined ? !spec.channelRequired : channel === spec.sourceChannel;

@@ -1,5 +1,6 @@
 import path from "node:path";
 import { resolveSessionFilePath } from "../../config/sessions/paths.js";
+import { mutateSessionStoreEntry } from "../../config/sessions/store.js";
 import { appendInjectedUserMessageToTranscript } from "../../gateway/server-methods/chat-transcript-inject.js";
 import { assertAttributedPeerInput } from "../../gateway/session-input-runtime.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
@@ -7,7 +8,9 @@ import { transcriptHasIdempotencyKey } from "../../gateway/system-entry.js";
 import { prepareTranscriptForSystemEntryAppend } from "../../gateway/transcript-warm.js";
 import { enqueueCommandInLane } from "../../process/command-queue.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { type MessageOrigin, moreOutsideOrigin } from "../../sessions/message-origin.js";
 import { resolveSessionLane } from "../pi-embedded-runner/lanes.js";
+import { readSessionLastTurn, recordSessionLastTurn } from "../pi-embedded-runner/run/session-last-turn.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import { acquireSessionWriteLock } from "../session-write-lock.js";
 import { steerIntoActiveRun } from "../steering.js";
@@ -107,6 +110,47 @@ export function appendRemoteRowToTranscript(params: {
   }).ok;
 }
 
+/**
+ * The origin a member's appended words give the session's latest turn: the provenance's own, never wider than a
+ * remote member's (`remote`).
+ */
+export function appendedOrigin(provenance: InputProvenance): MessageOrigin {
+  return provenance.origin === undefined ? "remote" : (moreOutsideOrigin(provenance.origin, "remote") ?? "remote");
+}
+
+/**
+ * A member's words appended with no run active are the session's latest input, so they are its latest turn's start
+ * (round 2 of PR #208, item 24): a lock grant, a notice or a restart resume after them continues an outside turn, never
+ * the operator's turn before them. Recorded where a system entry reads the latest turn: this process's memory of the
+ * session's last turn, its origin narrowed to the member's, and the row's `lastTurnStart`, which carries no turn-start id
+ * the transcript's latest turn matches, so after a restart it gives no origin at all. A row on another transcript is
+ * left alone.
+ */
+export async function recordAppendedTurnStart(params: {
+  storePath: string;
+  sessionKey: string;
+  sessionId: string;
+  origin: MessageOrigin;
+}): Promise<void> {
+  const last = readSessionLastTurn([params.sessionKey]);
+  if (last) {
+    recordSessionLastTurn({
+      ...last,
+      sessionKey: params.sessionKey,
+      inputProvenance: { ...(last.inputProvenance ?? { kind: "remote_peer" }), origin: params.origin },
+      messageOrigin: params.origin,
+    } as Parameters<typeof recordSessionLastTurn>[0]);
+  }
+  await mutateSessionStoreEntry({
+    storePath: params.storePath,
+    sessionKey: params.sessionKey,
+    mutate: (existing) =>
+      existing && existing.sessionId === params.sessionId
+        ? { ...existing, lastTurnStart: { sessionId: params.sessionId, origin: params.origin } }
+        : undefined,
+  });
+}
+
 /** Append one passive `remote_peer` row in the session's lane, once per idempotency key. */
 async function appendRemoteRowInLane(params: {
   sessionKey: string;
@@ -125,9 +169,10 @@ async function appendRemoteRowInLane(params: {
       storePath ? { sessionsDir: path.dirname(storePath) } : undefined,
     );
     const lock = await acquireSessionWriteLock({ sessionFile: transcriptPath });
+    let written: boolean;
     try {
       await prepareTranscriptForSystemEntryAppend(transcriptPath);
-      return appendRemoteRowToTranscript({
+      written = appendRemoteRowToTranscript({
         transcriptPath,
         text: params.text,
         provenance: params.provenance,
@@ -137,6 +182,15 @@ async function appendRemoteRowInLane(params: {
     } finally {
       await lock.release();
     }
+    if (written && storePath) {
+      await recordAppendedTurnStart({
+        storePath,
+        sessionKey: canonicalKey ?? params.sessionKey,
+        sessionId: entry.sessionId,
+        origin: appendedOrigin(params.provenance),
+      });
+    }
+    return written;
   });
 }
 

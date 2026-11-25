@@ -35,7 +35,7 @@ Project scope comes only from the global project dropdown; the page has no scope
 
 ## The queue panel
 
-Above the conversation list, a queue panel appears whenever this instance has a turn concurrency budget or work is queued or paused. The budget caps how many agent turns execute at once (derived from the instance's CPU allocation, or set by `agents.defaults.maxConcurrentTurns`); excess runs queue and start automatically when a slot frees; queued work is never dropped and needs no retry.
+Above the conversation list, a queue panel appears whenever this instance has a turn concurrency budget or work is queued or paused. The budget caps how many agent turns execute at once (`agents.defaults.maxConcurrentTurns`, the one turn limit, set from the instance's memory and cores at its first start and changed in Admin, Runtime; under the older `turnLimitMode` "lanes" it may instead be derived from the CPU allocation, or absent); excess runs queue and start automatically when a slot frees; queued work is never dropped and needs no retry.
 
 - The status line shows slots in use against the budget and how many runs are queued; a few slots are always reserved for chat, so chat turns never wait behind background work.
 - A stats strip shows the envelope the cap is defending: turn slots, CPU (with throttling, or the core count when nothing is throttled), memory used against the limit, and disk. Each colours amber or red as its own pressure state rises, so the operator can see whether to pause, wait, or free something. Values read "unknown" rather than zero when the monitor has no fresh reading.

@@ -22,9 +22,11 @@
 import { extractAssistantText } from "../agents/tools/sessions-helpers.js";
 import { VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE } from "../canon/voice-speech-models.js";
 import type { getGatewaySubagentRuntime } from "../plugins/runtime/index.js";
+import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { REMOTE_LIVE_VOICE_FIELD, remoteLiveVoiceOf } from "./remote-live-voice.js";
 import { getVoiceSession, type VoiceSessionRecord } from "./sessions.js";
+import { TELEPHONY_TRANSPORT } from "./telephony/entries.js";
 import { getVoiceTunnelClient } from "./tunnel-runtime.js";
 
 /** How long the voice waits for the agent's answer before it is told to go on without it. */
@@ -164,6 +166,18 @@ async function defaultDeps(): Promise<AskAgentDeps> {
 
 type AskParams = { call: VoiceSessionRecord; toolCallId: string; request: string };
 
+/**
+ * Pure. The origin a Fast voice request's turn carries (T-inside-rule, item 23): the more outside of who started the
+ * call and who speaks on it. A phone leg is a contact's, the operator's own number included; any other speaker is the
+ * call's starter. A call whose starter nothing recorded is `api`, outside: the turn never continues the chat's last
+ * turn's origin, which in the operator's own chat is theirs.
+ */
+export function voiceAskOrigin(call: Pick<VoiceSessionRecord, "startedByOrigin" | "transport">): MessageOrigin {
+  const starter = call.startedByOrigin ?? "api";
+  const speaker: MessageOrigin = call.transport === TELEPHONY_TRANSPORT ? "contact" : starter;
+  return moreOutsideOrigin(starter, speaker) ?? "api";
+}
+
 /** Runs the request as a turn of the agent in the call's chat and answers with what the agent said. */
 export async function askAgentFromVoice(params: AskParams, given?: AskAgentDeps): Promise<AskAgentAnswer> {
   const deps = given ?? (await defaultDeps());
@@ -236,6 +250,8 @@ async function askAndWait(
     // nothing in what the caller said is read as a chat command (`/model` and the like).
     message: "Carry out the Fast voice request in its typed entry.",
     inputSystemEntry: buildVoiceRequestEntry(call, requestId, request),
+    // Its own origin, so the entry never takes the chat's last turn's (`voiceAskOrigin`).
+    inputProvenance: { kind: "internal_system", origin: voiceAskOrigin(call) },
     deliver: false,
     idempotencyKey: requestId,
   });

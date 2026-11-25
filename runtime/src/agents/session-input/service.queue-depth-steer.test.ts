@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { enqueueCommandInLane, getQueueSize } from "../../process/command-queue.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { TeamChatRecord } from "../../sessions/team-chat.js";
 import { resolveSessionLane } from "../pi-embedded-runner/lanes.js";
 import {
@@ -18,6 +19,7 @@ import {
   __testingPendingSteers,
 } from "../steering-pending.js";
 import { steerIntoActiveRun } from "../steering.js";
+import { holdRunTurnOrigin } from "../turn-origin.js";
 import { createSessionInputDeliveryService } from "./service.js";
 import { createSessionInputQueueStore } from "./store.js";
 import type { QueuedSessionInput } from "./types.js";
@@ -65,9 +67,19 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 /** What pi's steering queue was handed, in the order the model would read it. */
 type Injected = { runLabel: string; content: string };
 
-function createRun(runLabel: string, injected: Injected[], onStreaming: (value: boolean) => void) {
+function createRun(
+  runLabel: string,
+  injected: Injected[],
+  onStreaming: (value: boolean) => void,
+  heldOrigin?: MessageOrigin,
+) {
   let streaming = false;
+  // A run holds its turn's origin under its own id, as a real run's handle does; the steer check reads it at push.
+  const runId = heldOrigin ? `run-${runLabel}-${Math.random()}` : undefined;
+  const releaseHeld =
+    runId && heldOrigin ? holdRunTurnOrigin(runId, { origin: heldOrigin, passedOn: true }) : undefined;
   const handle: EmbeddedPiQueueHandle = {
+    ...(runId ? { runId } : {}),
     queueMessage: async () => {},
     steerCustom: (message) => {
       const ref = { ...message };
@@ -99,13 +111,14 @@ function createRun(runLabel: string, injected: Injected[], onStreaming: (value: 
       clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
       // Anything still on the queue when a run ends is lost with it.
       flushPendingMidTurnSteersForSession(SESSION_ID);
+      releaseHeld?.();
     },
   };
 }
 
 type Harness = ReturnType<typeof createHarness>;
 
-function createHarness(options: { prepareMs?: number; runMs?: number } = {}) {
+function createHarness(options: { prepareMs?: number; runMs?: number; heldOrigin?: MessageOrigin } = {}) {
   const prepareMs = options.prepareMs ?? 30;
   const runMs = options.runMs ?? 220;
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
@@ -160,9 +173,14 @@ function createHarness(options: { prepareMs?: number; runMs?: number } = {}) {
         turnNo += 1;
         const label = `turn-${turnNo}`;
         await enqueueCommandInLane(resolveSessionLane(item.sessionKey), async () => {
-          const run = createRun(label, injected, (value) => {
-            live.streaming = value;
-          });
+          const run = createRun(
+            label,
+            injected,
+            (value) => {
+              live.streaming = value;
+            },
+            options.heldOrigin,
+          );
           run.start();
           await sleep(20); // warming up: registered, not yet steerable
           run.stream();
@@ -223,7 +241,13 @@ function deliverReply(harness: Harness, text = "verdict: 2.1 passed", idempotenc
     input: {
       kind: "user",
       text,
-      inputProvenance: { kind: "inter_session", sourceSessionKey: incoming.fromSessionKey, sourceTool: "teammate" },
+      // As a real teammate send stamps it: the sending turn's origin (`turnProvenanceStamp`).
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: incoming.fromSessionKey,
+        sourceTool: "teammate",
+        origin: "operator",
+      },
       teamChat: { record: incoming },
     },
     steerMode: "interrupt",
@@ -370,7 +394,9 @@ describe("the owner's message in a chat a peer's turn is running in", () => {
   }
 
   it("joins the running turn instead of waiting behind the peer's row", async () => {
-    const harness = createHarness({ runMs: 400 });
+    // The turn a peer's message started in the chat its instance opened holds that side's origin (`remote`): the
+    // owner's message, which carries no stamp, joins that outside turn (T-inside-rule).
+    const harness = createHarness({ runMs: 400, heldOrigin: "remote" });
     harnesses.push(harness);
 
     deliverPeer(harness);

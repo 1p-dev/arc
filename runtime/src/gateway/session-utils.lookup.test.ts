@@ -609,6 +609,12 @@ describe("canonicalizeSpawnedByForAgent", () => {
     expect(canonicalizeSpawnedByForAgent(cfg, "ops", "Unknown")).toBe("unknown");
   });
 
+  // A detached session's place (teammate action=place) is no key, and a whole-map reader must still read it as none.
+  test("keeps the detached mark as it is, unprefixed", () => {
+    expect(canonicalizeSpawnedByForAgent(cfg, "ops", "!top")).toBe("!top");
+    expect(canonicalizeSpawnedByForAgent(cfg, "ops", " !TOP ")).toBe("!top");
+  });
+
   test("scopes a bare key to the agent and resolves the main alias", () => {
     expect(canonicalizeSpawnedByForAgent(cfg, "ops", "Thread-1")).toBe("agent:ops:thread-1");
     expect(canonicalizeSpawnedByForAgent(cfg, "ops", "main")).toBe("agent:ops:work");

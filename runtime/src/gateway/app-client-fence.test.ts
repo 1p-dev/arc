@@ -54,7 +54,15 @@ async function call(method: string, client: GatewayClient, params?: Record<strin
 describe("an Arc app's connection at the method gate", () => {
   it("reaches read and write methods as the person: no allow-list", async () => {
     const { client } = appClient();
-    for (const method of ["arc.tree", "arc.waiting", "chat.history", "chat.send", "sessions.send", "apps.list"]) {
+    for (const method of [
+      "arc.tree",
+      "arc.waiting",
+      "arc.needs",
+      "chat.history",
+      "chat.send",
+      "sessions.send",
+      "apps.list",
+    ]) {
       expect(await call(method, client), method).toMatchObject({ ok: true, reached: true });
     }
   });
@@ -127,6 +135,30 @@ describe("an Arc app's connection at the method gate", () => {
     }
   });
 
+  it("reaches the paired computer, its browser and the Trash's writes, as the operator's own page does", async () => {
+    // Frank, 24 Nov 2026, 23:02: the operator's own apps are the operator. Downloaded third-party apps will be outside
+    // by default, with per-app permissions; until then nothing here refuses an app these methods.
+    const { client } = appClient();
+    for (const [method, params] of [
+      [
+        "node.invoke",
+        { nodeId: "sidekick-1", command: "system.run", params: { command: ["id"] }, idempotencyKey: "k" },
+      ],
+      ["browser.request", { method: "GET", path: "/tabs" }],
+      ["node.pending.enqueue", { nodeId: "sidekick-1", type: "location.request" }],
+      ["trash.move", { type: "chat", key: "agent:main:main" }],
+      ["trash.restore", { type: "chat", key: "agent:main:main" }],
+      ["trash.purge", { type: "chat", key: "agent:main:main" }],
+      ["trash.cleanupAbsent", { type: "chat", key: "agent:main:main" }],
+      ["trash.list", undefined],
+    ] as const) {
+      expect(await call(method, client, params ? { ...params } : undefined), method).toMatchObject({
+        ok: true,
+        reached: true,
+      });
+    }
+  });
+
   it("is deny-by-default for any method nobody has classified, a plugin's included", async () => {
     const { client } = appClient(["operator.admin"]);
     for (const method of [
@@ -194,16 +226,18 @@ describe("an Arc app's parameters at the gate", () => {
   const ANSWERS: Record<string, { payload?: unknown; error?: unknown }> = {
     "chat.appendMessage": { payload: { error: APP_METHOD_REFUSED_CODE } },
     agent: { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
+    "chat.send": { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
     "memory_accounts.set_place": { payload: { error: "operator_only" } },
   };
 
-  it("lists the agent's words, a turn's system prompt and session overrides, and a memory account's billing yes", () => {
+  it("lists the agent's words, a turn's system prompt, session overrides and provenance, and a memory account's billing yes", () => {
     const listed = Object.fromEntries(
       Object.entries(APP_REFUSED_PARAMS).map(([method, rule]) => [method, rule.refused]),
     );
     expect(listed).toEqual({
       "chat.appendMessage": { role: ["assistant"], extraSystemPrompt: "any", sessionOverrides: "any" },
-      agent: { extraSystemPrompt: "any", sessionOverrides: "any" },
+      agent: { extraSystemPrompt: "any", sessionOverrides: "any", inputProvenance: "any" },
+      "chat.send": { systemInputProvenance: "any", systemProvenanceReceipt: "any" },
       "memory_accounts.set_place": { confirm: [true], place: ["automatic"] },
     });
   });
@@ -235,6 +269,7 @@ describe("an Arc app's parameters at the gate", () => {
     for (const [method, params] of [
       ["chat.appendMessage", { role: "user", message: "hi" }],
       ["agent", { message: "hi" }],
+      ["chat.send", { sessionKey: "agent:main:main", message: "hi", idempotencyKey: "app-hi" }],
       ["memory_accounts.set_place", { id: "acct-1", place: "when-picked", confirm: false }],
     ] as const) {
       expect((await call(method, client, { ...params })).reached, method).toBe(true);

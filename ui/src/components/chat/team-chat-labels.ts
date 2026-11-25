@@ -3,7 +3,7 @@ import { useAgentList } from "@/monitors/hooks";
 import type { TeamChatDisplayMode } from "@/lib/team-chat-display";
 import type { TeamTally } from "@/lib/thread-layout";
 
-/** The names of the agents in a turn's messages, the chat's own first, as the roster names them. */
+/** The names of the agents in a run's messages, the chat's own first, as the roster names them. */
 export function useRunNames(tally: TeamTally): string[] {
   const agents = useAgentList();
   return useMemo(() => {
@@ -26,7 +26,7 @@ export function namesLabel(names: string[]): string {
   return `${names[0]} ↔ ${names.slice(1).join(", ")}`;
 }
 
-/** What the control for a turn's messages says it does: the line, the marker and the chip all read the same. */
+/** What the control for a run's messages says it does: the line, the marker and the chip all read the same. */
 export function runControlLabel(mode: TeamChatDisplayMode, open: boolean, names: string, count: string): string {
   return mode === "hide"
     ? `${open ? "Hide" : "Show"} ${count} between agents: ${names}`

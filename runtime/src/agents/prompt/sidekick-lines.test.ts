@@ -45,10 +45,23 @@ vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   resolveA2aHostedTurn: (sessionKey: string | null | undefined) =>
     sessionKey?.includes(":a2a:") ? { context: null } : null,
 }));
-// No chat here records an origin of its own (`sessions/session-origin.ts`).
+// No chat here records an origin of its own (`sessions/session-origin.ts`). The operator's chat records its latest
+// turn's start with the operator's origin, as every turn writes it before any tool runs (`run.ts`,
+// `persistSessionTurnStart`), and that start is its transcript's latest turn (`turn-start-transcript.ts`): what a
+// question with no run (an announcement) reads, through `noticeOriginFor` (T-inside-rule).
+const { OPERATOR_CHAT } = vi.hoisted(() => ({ OPERATOR_CHAT: "agent:main:aa:0b0e4a52-2f8c-4b4c-9d56-1a3c3c1d8f00" }));
 vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
   readSessionOrigin: () => undefined,
+  readSessionNoticeOrigin: () => undefined,
+  readSessionLastTurnRecorded: (sessionKey: string) => sessionKey === OPERATOR_CHAT,
+  readSessionLastTurnOrigin: (sessionKey: string) => (sessionKey === OPERATOR_CHAT ? "operator" : undefined),
+  readSessionLastTurnScheduledJobs: () => ({}),
+  readSessionScheduledJobs: () => ({}),
+}));
+vi.mock("../../sessions/turn-start-transcript.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/turn-start-transcript.js")>()),
+  readSessionTurnStartIsLatest: (sessionKey: string) => sessionKey === OPERATOR_CHAT,
 }));
 vi.mock("../../jobs/store/job-origin.js", () => ({
   readJobOriginForSession: () => undefined,
@@ -229,7 +242,9 @@ describe("the operator-device decider decides who is told (#810 follow-up)", () 
   // it denies is not told about them either, whatever its tool list says.
   const GROUP = "agent:main:telegram:acct:group:-100123";
 
-  it("writes nothing for a channel sender who is not the owner, and writes for the owner in the same chat", () => {
+  // A group chat never reaches the devices, the owner's own message there included: others' words are in its context
+  // (the inside rule, #208; Mai, 24 Nov 19:05). The owner is told in a chat of their own.
+  it("writes nothing for a channel sender in a group, nor for the owner there, and writes for the owner's own chat", () => {
     const stranger = resolveSidekickLineEntries({
       transcriptMessages: [],
       agentId: "main",
@@ -239,11 +254,20 @@ describe("the operator-device decider decides who is told (#810 follow-up)", () 
     });
     expect(stranger).toEqual([]);
 
-    const owner = resolveSidekickLineEntries({
+    const ownerInGroup = resolveSidekickLineEntries({
       transcriptMessages: [],
       agentId: "main",
       ...turnRun({ sessionKey: GROUP, channelId: "telegram", senderIsOwner: true }),
       messageProvider: "telegram",
+      reach: BOTH,
+    });
+    expect(ownerInGroup).toEqual([]);
+
+    const owner = resolveSidekickLineEntries({
+      transcriptMessages: [],
+      agentId: "main",
+      ...turnRun({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: true }),
+      messageProvider: "webchat",
       reach: BOTH,
     });
     expect(texts(owner).toSorted()).toEqual([BRAVE_LINE, PC_LINE].toSorted());
@@ -314,8 +338,11 @@ describe("sidekickEntriesHiddenFrom: whose model does not read the entries a cha
     ).toBe(true);
   });
 
-  it("shows them to the owner's own turns", () => {
+  it("shows them to the owner's own turns in a chat of their own, never in a group", () => {
     expect(sidekickEntriesHiddenFrom(turnRun({ sessionKey: GROUP, channelId: "telegram", senderIsOwner: true }))).toBe(
+      true,
+    );
+    expect(sidekickEntriesHiddenFrom(turnRun({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: true }))).toBe(
       false,
     );
     expect(sidekickEntriesHiddenFrom({ sessionKey: CHAT, channelId: "webchat" })).toBe(false);

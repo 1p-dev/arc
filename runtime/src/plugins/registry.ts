@@ -18,6 +18,7 @@ import { getPluginInstanceIdentity, type PluginInstanceIdentity } from "./plugin
 import { normalizeRegisteredProvider } from "./provider-validation.js";
 import { createEmptyPluginRegistry } from "./registry-empty.js";
 import { withPluginRuntimePluginIdScope } from "./runtime/gateway-request-scope.js";
+import { narrowPluginRun, narrowPluginSessionInput, narrowPluginSpawn } from "./runtime/plugin-session-input-origin.js";
 import type { PluginRuntime } from "./runtime/types.js";
 import { defaultSlotIdForKey } from "./slots.js";
 import { isPluginHookName, isPromptInjectionHookName, stripPromptMutationFieldsFromLegacyHookResult } from "./types.js";
@@ -857,13 +858,25 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
         if (prop === "memorySpaces") {
           return memorySpaces;
         }
+        if (prop === "sessionInput") {
+          // A loaded plugin states no inside origin (`plugins/runtime/plugin-session-input-origin.ts`).
+          const sessionInput: PluginRuntime["sessionInput"] = Reflect.get(target, prop, receiver);
+          return {
+            ensureTarget: (params) => sessionInput.ensureTarget(params),
+            deliver: (params) => sessionInput.deliver(narrowPluginSessionInput(params)),
+            deliveryStatus: (params) => sessionInput.deliveryStatus(params),
+            cancel: (params) => sessionInput.cancel(params),
+          } satisfies PluginRuntime["sessionInput"];
+        }
         if (prop !== "subagent") {
           return Reflect.get(target, prop, receiver);
         }
         const subagent = Reflect.get(target, prop, receiver);
         return {
-          run: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.run(params)),
-          spawn: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.spawn(params)),
+          // A loaded plugin's turns are outside, whatever it states (`plugins/runtime/plugin-session-input-origin.ts`).
+          run: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.run(narrowPluginRun(params))),
+          spawn: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.spawn(narrowPluginSpawn(params))),
+          // Its sends and posts too: the runtime's side reads the plugin's scope (`loadedPluginSenderTurn`).
           send: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.send(params)),
           post: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.post(params)),
           waitForRun: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.waitForRun(params)),

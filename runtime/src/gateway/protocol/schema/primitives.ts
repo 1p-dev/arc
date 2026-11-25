@@ -111,6 +111,8 @@ export const InputProvenanceSchema = Type.Object(
     scheduledJobs: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: MAX_KEPT_TURN_SCHEDULED_JOBS })),
     // And their maker stamps, which only the runtime's own connection states.
     scheduledJobMakers: Type.Optional(ScheduledJobMakersSchema),
+    // The session the runtime vouches sent it to a coding harness, which only the runtime's own connection states.
+    driverSessionKey: Type.Optional(Type.String({ minLength: 1 })),
     // The team-chat chain a harness session's report continues, so the turn it starts counts toward the loop limit
     // (`sessions/team-chat-turn-chain.ts`).
     chain: Type.Optional(

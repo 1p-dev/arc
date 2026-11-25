@@ -83,7 +83,7 @@ import {
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { chatPathForSessionKey } from "../src/lib/chat-routes";
 import { usePanelsOpen } from "../src/lib/panels-open-store";
-import { createShellGateway, galleryExtraProjects } from "./gallery-shell-gateway";
+import { createShellGateway, galleryBell, galleryExtraProjects } from "./gallery-shell-gateway";
 import { ChatHeaderControls } from "../src/components/assistant-ui/thread/ChatHeaderControls";
 import { NewChatControls } from "../src/components/assistant-ui/thread/NewChatControls";
 import { GALLERY_SESSION_KEY, GalleryChat, createGalleryThreads, gallerySharing, publishGalleryCall } from "./gallery-shell-thread";
@@ -117,7 +117,7 @@ try {
 /* ---------- fixtures ---------- */
 
 // The fixtures and the stand-in gateway are shared with the phone gallery's drawer (gallery-shell-gateway.ts).
-const gateway = createShellGateway({ chats: withChats, sharing: gallerySharing(params), projects: galleryExtraProjects(params) });
+const gateway = createShellGateway({ chats: withChats, sharing: gallerySharing(params), projects: galleryExtraProjects(params), bell: galleryBell(params) });
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 /** The chat page's chat: the fixture list's "Pottery studio timetable", the conversation the fixture thread is. */

@@ -155,10 +155,12 @@ export const CODING_TOOL_KERNEL: string[] = [...LEAN_TOOL_KERNEL_NAMES, "read", 
 /**
  * The agent tools a harness agent's session MCP lists from the start, beside its session tools and the three that find,
  * load and call the rest (`mcp-server/tools/session-tool-loading.ts`): its one messaging tool, whichever of the pair its
- * policy holds. Everything else of its policy is found and loaded on demand, as an Arc agent's is (harness agents round,
- * lane U, 22 Nov 2026: the whole list cost a harness 60,000 tokens a session, and Copilot CLI on GPT-4.1 could not start).
+ * policy holds, and `save_memory`, so it saves what it learned without a search first (arc skills redesign, 24 Nov
+ * 2026; its first prompt says so, `HARNESS_SAVE_MEMORY_BRIEF`). Everything else of its policy is found and loaded on
+ * demand, as an Arc agent's is (harness agents round, lane U, 22 Nov 2026: the whole list cost a harness 60,000 tokens a
+ * session, and Copilot CLI on GPT-4.1 could not start).
  */
-export const HARNESS_TOOL_KERNEL: string[] = [TEAMMATE_TOOL_NAME, TEAMMATE_SEND_TOOL_NAME];
+export const HARNESS_TOOL_KERNEL: string[] = [TEAMMATE_TOOL_NAME, TEAMMATE_SEND_TOOL_NAME, "save_memory"];
 
 /**
  * The worker group's tools that only do something in the web interface: cards

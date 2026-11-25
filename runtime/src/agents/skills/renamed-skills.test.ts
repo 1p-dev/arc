@@ -45,8 +45,8 @@ describe("RENAMED_SKILLS", () => {
   });
 });
 
-// A skill that names a retired skill works only while the alias does: the arc names expire once 4.0.37 has
-// shipped, and on 2026-11-17 `arc-coding` still named `arc-hand-down`, `arc-repository` and `arc-stopping`.
+// A skill that names a retired skill works only while the alias does: the arc names expire two releases on, and on
+// 2026-11-17 `arc-coding` still named `arc-hand-down`, `arc-repository` and `arc-stopping`.
 describe("every shipped skill", () => {
   const skillFiles = (dir: string): string[] =>
     fs.existsSync(dir)
@@ -63,6 +63,11 @@ describe("every shipped skill", () => {
     expect(files.length).toBeGreaterThan(100);
     const offenders: string[] = [];
     for (const file of files) {
+      // `arc-review` is parked (Frank and mc, 24 Nov 2026: left as it was in the arc skills redesign), so the old arc
+      // names it holds wait for it to be taken up again.
+      if (path.relative(bundle, file) === path.join("skill-data", "arc-review", "SKILL.md")) {
+        continue;
+      }
       const lines = fs.readFileSync(file, "utf8").split("\n");
       lines.forEach((line, index) => {
         // A `# dev` frontmatter comment is not loaded, and may say what a skill was called.
@@ -85,26 +90,26 @@ describe("every shipped skill", () => {
 describe("the name a skill ships under now", () => {
   it("is the product's rename, then the skill's own, and any other name as it is", () => {
     expect(currentSkillName("rider-router")).toBe("sidekick-router");
-    expect(currentSkillName("arc-worker")).toBe("arc-common");
-    expect(currentSkillName("arc-common")).toBe("arc-common");
+    expect(currentSkillName("arc-common")).toBe("arc-worker");
+    expect(currentSkillName("arc-worker")).toBe("arc-worker");
     expect(currentSkillName("constructor")).toBe("constructor");
   });
 
   it("gives a retired name as its successor when nothing answers to it and the successor does, each skill once", async () => {
-    const ships = async (name: string) => name === "arc-common";
-    expect(await skillNamesNow(["arc-worker", "arc-common", "arc-deep-dive"], ships)).toEqual(["arc-common"]);
+    const ships = async (name: string) => name === "arc-worker";
+    expect(await skillNamesNow(["arc-common", "arc-worker", "arc-harness"], ships)).toEqual(["arc-worker"]);
     // An operator's own skill under the old name wins.
-    expect(await skillNamesNow(["arc-worker"], async () => true)).toEqual(["arc-worker"]);
+    expect(await skillNamesNow(["arc-common"], async () => true)).toEqual(["arc-common"]);
     // With neither answering, the name stays as it was asked, so a miss names it.
-    expect(await skillNamesNow(["arc-worker"], async () => false)).toEqual(["arc-worker"]);
+    expect(await skillNamesNow(["arc-common"], async () => false)).toEqual(["arc-common"]);
   });
 
   it("looks up only a renamed name, so a turn pays nothing for the rest", async () => {
     const asked: string[] = [];
-    await skillNamesNow(["nano-loop", "arc-worker", "arc-manager"], async (name) => {
+    await skillNamesNow(["nano-loop", "arc-common", "arc-lead"], async (name) => {
       asked.push(name);
-      return name === "arc-common";
+      return name === "arc-worker";
     });
-    expect(asked).toEqual(["arc-worker", "arc-common"]);
+    expect(asked).toEqual(["arc-common", "arc-worker"]);
   });
 });

@@ -46,11 +46,11 @@ export type McpSessionActor = {
    */
   turn(): { runId?: string; origin: TurnOrigin };
   /**
-   * The turn a report to its starter speaks from (`manager_respond`): a
-   * harness session's current turn, else its last settled one
-   * (`readHarnessReportTurn`). Absent: `turn()`.
+   * The turn a report to its starter (`manager_respond`) and its own messages to other sessions speak from: a
+   * harness session's report on its work (`readHarnessReportTurn`, which asks `reportTurnFor`), with its current
+   * turn's run when one runs. Absent: `turn()`.
    */
-  reportTurn?(): TurnOrigin;
+  reportTurn?(): { runId?: string; origin: TurnOrigin };
 };
 
 /** The actor for a harness session: its own agent, in its own session, reporting to its starter when it has one. */

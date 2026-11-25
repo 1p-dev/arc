@@ -137,7 +137,8 @@ describe("mid-turn teammate delivery to a busy agent", () => {
             steerId: "delivery-1",
             clientMessageId: "delivery-1",
             displayText: BODY,
-            inputProvenance: { kind: "inter_session", sourceSessionKey: incoming.fromSessionKey },
+            // Its sender's turn's origin, as the team chat stamps it (`team-chat/runtime.ts`).
+            inputProvenance: { kind: "inter_session", sourceSessionKey: incoming.fromSessionKey, origin: "operator" },
             teamChat: incoming,
           });
           expect(accepted).toBe(true);
@@ -211,7 +212,8 @@ describe("mid-turn teammate delivery to a busy agent", () => {
         steerId: "delivery-2",
         clientMessageId: "delivery-2",
         sessionKey: SESSION_KEY,
-        inputProvenance: { kind: "inter_session", sourceSessionKey: incoming.fromSessionKey },
+        // Its sender's turn's origin, as the team chat stamps it (`team-chat/runtime.ts`).
+        inputProvenance: { kind: "inter_session", sourceSessionKey: incoming.fromSessionKey, origin: "operator" },
         teamChat: steeredRecord,
       }),
     ).toBe(true);

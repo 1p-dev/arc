@@ -2,6 +2,7 @@
 // in-process runtime one, and the loopback-gateway one used when the caller has
 // no runtime request scope. The client itself lives in ./client.ts.
 import type { SubagentWaitResult } from "../../plugins/runtime/types.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { toSubagentWaitResult } from "../agent-wait-result.js";
 import { connectGatewayClient } from "./client.js";
 
@@ -11,6 +12,8 @@ type SubagentRunRequest = {
   deliver?: boolean;
   idempotencyKey?: string;
   agentId?: string;
+  /** Whose message it is (a flow's, `flowRunInputProvenance`); its origin rides the in-process runtime only. */
+  inputProvenance?: InputProvenance;
 };
 
 export type SubagentBackend = {
@@ -34,6 +37,7 @@ type PluginApiLike = {
         deliver?: boolean;
         idempotencyKey?: string;
         agentId?: string;
+        inputProvenance?: InputProvenance;
       }) => Promise<{ runId: string }>;
       waitForRun: (params: { runId: string; timeoutMs?: number }) => Promise<SubagentWaitResult>;
       getSessionMessages: (params: { sessionKey: string; limit?: number }) => Promise<{ messages: unknown[] }>;
@@ -81,6 +85,9 @@ export async function createLoopbackGatewaySubagentBackend(
         deliver: request.deliver ?? true,
         ...(request.agentId ? { agentId: request.agentId } : {}),
         ...(request.idempotencyKey ? { idempotencyKey: request.idempotencyKey } : {}),
+        // A loopback connection may not state an origin (the `agent` method refuses one), so the message goes without
+        // it, which is outside: the fallback never carries more than the in-process runtime would.
+        ...(request.inputProvenance ? { inputProvenance: withoutOrigin(request.inputProvenance) } : {}),
       });
       if (typeof payload?.runId !== "string" || !payload.runId) {
         throw new Error("Gateway agent method returned an invalid runId.");
@@ -110,4 +117,9 @@ export async function createLoopbackGatewaySubagentBackend(
       client.close();
     },
   };
+}
+
+function withoutOrigin(provenance: InputProvenance): InputProvenance {
+  const { origin: _stated, ...rest } = provenance;
+  return rest;
 }

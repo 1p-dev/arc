@@ -1,3 +1,5 @@
+import type { TurnLimitMode } from "@/lib/turn-limit";
+
 // ---------------------------------------------------------------------------
 // Types (mirror the runtime wire shapes -- the UI redeclares, no shared
 // package). Canonical sources: runtime/src/infra/window-sampler.ts
@@ -5,7 +7,8 @@
 // runtime/src/infra/ws-metrics.ts (WsWindows), runtime/src/infra/
 // queue-metrics-report.ts (ClosedWindow, RecordedLoopBlock),
 // runtime/src/process/command-queue.ts (CommandLaneSnapshot) and
-// runtime/src/gateway/server-methods/system-queues.ts (the payload).
+// runtime/src/gateway/server-methods/system-queues.ts (the payload, its `turns` block
+// included).
 // ---------------------------------------------------------------------------
 
 /** One number's distribution over a window, in ms (counts for fan-out recipients). */
@@ -98,6 +101,25 @@ export interface LoopBlock {
   suspect: string;
 }
 
+/**
+ * The one turn limit, live (`agents.defaults.maxConcurrentTurns` and `turnLimitMode`): turns running against it and
+ * turns waiting, the operator's own among them (#224b), since those go first.
+ */
+export interface TurnsStatus {
+  mode: TurnLimitMode;
+  /** Null when no limit binds (lanes mode with none set). */
+  limit: number | null;
+  /** Slots kept for operator messages alone: 0, none is kept apart (#224b). Optional for older runtimes. */
+  reservedOperator?: number;
+  reservedInteractive?: number;
+  executing: { total: number; interactive: number; background: number };
+  waiting: { total: number; operator: number; interactive: number; background: number };
+  /** executing.total / limit: 0 to 1, past 1 while a lowered limit drains; null with no limit. */
+  full: number | null;
+  /** Hold keys. */
+  holds: string[];
+}
+
 export interface SystemQueuesStatus {
   nowMs: number;
   windowMs: number;
@@ -105,6 +127,8 @@ export interface SystemQueuesStatus {
   last: ClosedQueuesWindow | null;
   lanes: CommandLaneSnapshot[];
   blocks: LoopBlock[];
+  /** Newer runtimes only. */
+  turns?: TurnsStatus;
 }
 
 export const SYSTEM_QUEUES_METHOD = "system.queues.status";
@@ -202,4 +226,27 @@ export function laneRows(status: SystemQueuesStatus): CommandLaneSnapshot[] {
 /** The latest blocks, newest first. */
 export function blockRows(status: SystemQueuesStatus, limit = BLOCKS_SHOWN): LoopBlock[] {
   return [...status.blocks].sort((a, b) => b.endedAtMs - a.endedAtMs).slice(0, limit);
+}
+
+/** "Turns: 12/16, 3 waiting (1 operator)"; with no limit, "Turns: 12 running, …". */
+export function turnsLine(turns: TurnsStatus): string {
+  const running = turns.limit === null ? `${turns.executing.total} running` : `${turns.executing.total}/${turns.limit}`;
+  const operator = turns.waiting.operator > 0 ? ` (${turns.waiting.operator} operator)` : "";
+  return `Turns: ${running}, ${turns.waiting.total} waiting${operator}`;
+}
+
+/** How full the limit is, 0 to 100, for the line's fill bar; null with no limit. */
+export function turnsFillPercent(turns: TurnsStatus): number | null {
+  if (turns.limit === null || turns.limit <= 0) return null;
+  return Math.min(100, Math.max(0, Math.round((turns.executing.total / turns.limit) * 100)));
+}
+
+/** The mode in the operator's words: the one limit, or the older per-lane limits. */
+export function turnsModeLabel(turns: TurnsStatus): string {
+  return turns.mode === "lanes" ? "lanes" : "one limit";
+}
+
+/** Anything running or waiting against the limit, so the card is not empty. */
+export function turnsBusy(turns: TurnsStatus | undefined): boolean {
+  return !!turns && turns.executing.total + turns.waiting.total > 0;
 }

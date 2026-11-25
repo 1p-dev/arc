@@ -138,7 +138,7 @@ import { applyPiAutoCompactionGuard, isPlayerOneManagedCompactionMode } from "..
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
 import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
 import { createPlayerOneCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
-import { isTurnFromInside } from "../../pins/turn-from-inside.js";
+import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
@@ -243,6 +243,7 @@ import {
   installAttemptReplyTimeContext,
   persistAttemptTranscriptSystemEntries,
   resolveAttemptContextEngine,
+  attemptHistoryHidesEntries,
   resolveAttemptHistoryForTurn,
   resolveAttemptPromptOptions,
   resolveAttemptSystemPrompt,
@@ -2130,7 +2131,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // Who sent the turn, by the rule pins uses: the origin its run holds.
     // Asked only of an empty decision, and the answer to it unless a chat or
     // the jail answered first.
-    const turnFromInside = toolVisibilityInputs && decisionIsEmpty ? isTurnFromInside(params.runId) : undefined;
+    const turnFromInside = toolVisibilityInputs && decisionIsEmpty ? turnOriginIsOperator(params.runId) : undefined;
     const emptyToolDecision =
       toolVisibilityInputs && decisionIsEmpty && !engramPromptBuild && toolsEnabled
         ? classifyEmptyToolDecision({
@@ -2539,6 +2540,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
         clientMessageId: params.clientMessageId,
+        turnStartId: params.turnStartId,
         uiResponse: params.uiResponse,
         replyToMessage: params.replyToMessage,
         inputProvenance: params.inputProvenance,
@@ -3759,6 +3761,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // The owner's turn: a harness session's report is not steered into it.
         ownerTurn: params.senderIsOwner === true,
         runAbortSignal: runAbortController.signal,
+        runId: params.runId,
       });
       setActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey, params.agentId);
 
@@ -4606,11 +4609,16 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // A run that only compacts makes the call in place of the model call
           // it never made (run/compact-only.ts): its request is the one this
           // session's next turn would send, cut where the last turn's was measured.
+          // Held back only when this turn is shown less than the whole history (`attemptHistoryHidesEntries`).
+          const sidekickHistoryHidden = attemptHistoryHidesEntries({
+            messages: activeSession.messages,
+            sidekickEntriesHidden,
+          });
           const compactOnlyCall = params.compactOnly
             ? decideCompactOnlyCall({
                 managed: playerOneCompactionScheduler !== undefined && compactionBoundaries !== undefined,
                 historyLimited: historyLimitedForRun,
-                sidekickEntriesHidden,
+                sidekickEntriesHidden: sidekickHistoryHidden,
               })
             : undefined;
           if (compactOnlyCall && !compactOnlyCall.call) {
@@ -4622,7 +4630,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             !timedOut &&
             !yieldAborted &&
             !historyLimitedForRun &&
-            !sidekickEntriesHidden
+            !sidekickHistoryHidden
           ) {
             // The chat shows a compaction from here, not only once run.ts
             // starts it (run/compaction-call-signal.ts).

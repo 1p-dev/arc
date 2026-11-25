@@ -1,6 +1,5 @@
-import { isHardToUndo } from "./answer-question";
 import { rowHeadline } from "./org-headline";
-import type { OrgRecent, OrgSession, OrgSnapshot, OrgState, OrgUrgency, OrgWaitingItem } from "./org-types";
+import type { OrgNeedItem, OrgNeedUrgency, OrgRecent, OrgSession, OrgSnapshot, OrgState, OrgUrgency, OrgWaitingItem } from "./org-types";
 
 /**
  * What the pop-up shows, decided from one snapshot. Pure: no DOM, no clock of
@@ -94,59 +93,97 @@ export function buildTree(sessions: readonly OrgSession[]): OrgNode[] {
   return nodes;
 }
 
+/** One question the person is asked, as a card shows it: drawn from an `arc.needs` item, with nothing decided here. */
 export type OrgNeed = {
-  /** Stable across reads, so a card is the same card when the list updates. */
+  /** The operator request's id: stable across reads, and what an answer goes to. */
   id: string;
-  taskId: string | null;
+  sessionKey: string;
+  who: string;
+  division: string | null;
+  /** The question's short line. */
+  headline: string;
+  /** The whole question when the headline cut it, else empty. */
+  note: string;
+  /** The asker's own words: its recommendation and what happens with no answer. */
+  context: string | null;
+  urgency: OrgNeedUrgency;
+  options: string[];
+  since: number;
+  /** When it expires unanswered (ms), or null. */
+  deadline: number | null;
+};
+
+const filled = (text: string | null | undefined): boolean => typeof text === "string" && text.trim() !== "";
+
+/** One `arc.needs` item as a card. The asking chat's name comes from the tree when it is in the read, else from the item. */
+export function needOf(item: OrgNeedItem, session: OrgSession | undefined): OrgNeed {
+  const question = item.question.trim();
+  const headline = rowHeadline(null, question);
+  return {
+    id: item.id,
+    sessionKey: item.sessionKey,
+    who: session ? nameOf(session) : nameOf({ title: null, label: item.label }),
+    division: item.divisionName ?? session?.divisionName ?? null,
+    headline,
+    note: question.replace(/\s+/g, " ") === headline ? "" : question,
+    context: filled(item.context) ? item.context.trim() : null,
+    urgency: item.urgency,
+    options: item.options,
+    since: item.since,
+    deadline: item.deadline,
+  };
+}
+
+const sessionsByKey = (sessions: readonly OrgSession[]): Map<string, OrgSession> => new Map(sessions.map((session) => [session.key, session] as const));
+
+/** What the person is asked, oldest first: every item `arc.needs` answered, and nothing from the journal. */
+export function needsOf(snapshot: Pick<OrgSnapshot, "sessions" | "needs">): OrgNeed[] {
+  const byKey = sessionsByKey(snapshot.sessions);
+  return snapshot.needs.map((item) => needOf(item, byKey.get(item.sessionKey))).sort((a, b) => a.since - b.since);
+}
+
+/** A run that was stopped for good, or halted by a manager: it will not write again, so nobody can close what it left waiting. */
+const ENDED_RUNS: ReadonlySet<string> = new Set(["killed", "timeout"]);
+export const hasEnded = (session: Pick<OrgSession, "state" | "halted">): boolean => session.halted || (session.state !== null && ENDED_RUNS.has(session.state));
+
+/**
+ * A waiting journal entry is work status, never a question: the journal records no addressee, so it is an agent's
+ * own note, a block, or a question to someone else. Questions for the person come only from the operator inbox
+ * (`needsOf`). An entry with no task id, or from a session that has ended, is left out: nobody can close it.
+ */
+function isLeftOut(item: OrgWaitingItem, session: OrgSession | undefined): boolean {
+  return !filled(item.taskId) || (session !== undefined && hasEnded(session));
+}
+
+/** A waiting entry: listed, with no way to answer it. */
+export type OrgWaitingRow = {
+  id: string;
   sessionKey: string;
   who: string;
   division: string | null;
   headline: string;
-  note: string;
   urgency: OrgUrgency;
-  /** Hard to undo (`major` or `emergency`): answered in the chat, never by one tap. */
-  hard: boolean;
   block: boolean;
-  options: string[];
-  recommendation: string | null;
-  defaultOption: string | null;
-  defaultBy: number | null;
   since: number;
 };
 
-function cleanOptions(raw: OrgWaitingItem["options"]): string[] {
-  if (!Array.isArray(raw)) return [];
-  const labels = raw.filter((label): label is string => typeof label === "string" && label.trim() !== "" && label.length <= 40);
-  return [...new Set(labels)].slice(0, 5);
-}
-
-/** What waits on the person, oldest first. A choice the entry names only counts when it is one of its options. */
-export function needsOf(snapshot: Pick<OrgSnapshot, "sessions" | "waiting">): OrgNeed[] {
-  const byKey = new Map(snapshot.sessions.map((session) => [session.key, session] as const));
+/** Every waiting journal entry that is not left out, newest first. */
+export function waitingOnOthersOf(snapshot: Pick<OrgSnapshot, "sessions" | "waiting">): OrgWaitingRow[] {
+  const byKey = sessionsByKey(snapshot.sessions);
   return snapshot.waiting
-    .map((item): OrgNeed => {
-      const options = cleanOptions(item.options);
-      const session = byKey.get(item.sessionKey);
-      const by = item.defaultBy ? Date.parse(item.defaultBy) : Number.NaN;
-      return {
-        id: item.taskId ? `${item.sessionKey}|${item.taskId}` : `entry:${item.id}`,
-        taskId: item.taskId,
-        sessionKey: item.sessionKey,
-        who: session ? nameOf(session) : item.label || "Unnamed chat",
-        division: item.divisionName,
-        headline: rowHeadline(item.headline, item.note),
-        note: item.note,
-        urgency: item.urgency,
-        hard: isHardToUndo(item),
-        block: item.status === "blocked",
-        options,
-        recommendation: item.recommendation && options.includes(item.recommendation) ? item.recommendation : null,
-        defaultOption: item.default && options.includes(item.default) ? item.default : null,
-        defaultBy: item.default && Number.isFinite(by) ? by : null,
-        since: item.since,
-      };
-    })
-    .sort((a, b) => a.since - b.since);
+    .map((item) => ({ item, session: byKey.get(item.sessionKey) }))
+    .filter(({ item, session }) => !isLeftOut(item, session))
+    .map(({ item, session }): OrgWaitingRow => ({
+      id: `${item.sessionKey}|${item.taskId}`,
+      sessionKey: item.sessionKey,
+      who: session ? nameOf(session) : item.label || "Unnamed chat",
+      division: item.divisionName,
+      headline: rowHeadline(item.headline, item.note),
+      urgency: item.urgency,
+      block: item.status === "blocked",
+      since: item.since,
+    }))
+    .sort((a, b) => b.since - a.since);
 }
 
 /** The chats that spoke last, from the tree: the jump list inside an arc. */
@@ -174,12 +211,23 @@ export function totalsOf(sessions: readonly OrgSession[]): Record<Exclude<OrgSta
   return totals;
 }
 
-/** "9 running · 2 waiting · 1 failed", leaving out what is zero. */
-export function totalsLine(sessions: readonly OrgSession[]): string {
+/** What the footer counts from the two lists, and whether a read cut each ("200+"). */
+export type OrgListCounts = { needs: number; needsMore: boolean; others: number; othersMore: boolean };
+
+/**
+ * The footer: "9 running · 1 needs you · 12 waiting · 1 failed", leaving out what is zero. Running and failed count
+ * the chats in the tree; the other two are the lists on screen, so the footer says what the person can see.
+ */
+export function summaryLine(sessions: readonly OrgSession[], counts: OrgListCounts): string {
   const totals = totalsOf(sessions);
-  return (["running", "waiting", "failed"] as const)
-    .filter((state) => totals[state] > 0)
-    .map((state) => `${totals[state]} ${state}`)
+  const { needs, others } = counts;
+  return [
+    totals.running > 0 ? `${totals.running} running` : "",
+    needs > 0 ? `${needs}${counts.needsMore ? "+" : ""} ${needs === 1 && !counts.needsMore ? "needs" : "need"} you` : "",
+    others > 0 ? `${others}${counts.othersMore ? "+" : ""} waiting` : "",
+    totals.failed > 0 ? `${totals.failed} failed` : "",
+  ]
+    .filter(Boolean)
     .join(" · ");
 }
 
@@ -199,15 +247,15 @@ function flatten(nodes: readonly OrgNode[]): OrgNode[] {
   return nodes.flatMap((node) => [node, ...flatten(node.children)]);
 }
 
-/** The agents and waiting items that match: names, roles, divisions and the line each shows. */
-export function searchSnapshot(snapshot: Pick<OrgSnapshot, "sessions" | "waiting">, query: string): OrgSearchResult {
+/** The agents and questions that match: names, roles, divisions and the line each shows. */
+export function searchSnapshot(snapshot: Pick<OrgSnapshot, "sessions" | "needs">, query: string): OrgSearchResult {
   const agents = flatten(buildTree(snapshot.sessions))
     .filter((node) =>
       matchesQuery([node.name, node.session.label, roleWord(node.session), node.session.divisionName, node.line].filter(Boolean).join(" "), query),
     )
     .slice(0, MAX_RESULTS);
   const needs = needsOf(snapshot)
-    .filter((need) => matchesQuery([need.headline, need.note, need.who, need.division].filter(Boolean).join(" "), query))
+    .filter((need) => matchesQuery([need.headline, need.note, need.context, need.who, need.division].filter(Boolean).join(" "), query))
     .slice(0, MAX_RESULTS);
   return { agents, needs };
 }

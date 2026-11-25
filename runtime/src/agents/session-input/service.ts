@@ -133,7 +133,15 @@ export type SessionInputDeliveryDeps = {
   now?: () => number;
   leaseMs?: number;
   pollMs?: number;
-  maxConcurrent?: number;
+  /**
+   * How many inputs may be preparing to dispatch at once. A number, or a
+   * reader asked at every drain so a hot-reloaded limit applies at once: the
+   * gateway passes the one turn limit's width (`oneLimitWidth`), and null from
+   * it means the constant 2 (`turnLimitMode` "lanes"). A slot is freed when
+   * its turn dispatches, so this bounds pre-dispatch work, never running
+   * turns: the one limit alone counts those.
+   */
+  maxConcurrent?: number | (() => number | null);
   maxAttempts?: number;
   retryDelayMs?: (attempts: number) => number;
   receiptRetentionMs?: number;
@@ -502,7 +510,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const now = deps.now ?? Date.now;
   const leaseMs = Math.max(1_000, deps.leaseMs ?? DEFAULT_LEASE_MS);
   const pollMs = Math.max(50, deps.pollMs ?? DEFAULT_POLL_MS);
-  const maxConcurrent = Math.max(1, deps.maxConcurrent ?? DEFAULT_MAX_CONCURRENT);
+  const maxConcurrent = (): number => {
+    const configured = typeof deps.maxConcurrent === "function" ? deps.maxConcurrent() : deps.maxConcurrent;
+    return Math.max(1, Math.floor(configured ?? DEFAULT_MAX_CONCURRENT));
+  };
   const maxAttempts = Math.max(1, deps.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
   const retryDelayMs = deps.retryDelayMs ?? defaultRetryDelayMs;
   const receiptRetentionMs = Math.max(24 * 60 * 60_000, deps.receiptRetentionMs ?? DEFAULT_RECEIPT_RETENTION_MS);
@@ -1297,7 +1308,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
     // Capacity now bounds concurrent DISPATCH, not concurrent run-lifetime: a
     // slot is held only until its turn dispatches (see `capacityHeld`).
-    const capacity = maxConcurrent - capacityHeld.size;
+    const capacity = maxConcurrent() - capacityHeld.size;
     if (capacity <= 0) {
       logBlockedWaiters();
       return;

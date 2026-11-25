@@ -13,6 +13,7 @@ import { createAcpSessionMeta, createAcpTestConfig } from "./test-fixtures/acp-r
 const managerMocks = vi.hoisted(() => ({
   resolveSession: vi.fn(),
   runTurn: vi.fn(),
+  hasRunningTurn: vi.fn((_sessionKey: string) => false),
   getObservabilitySnapshot: vi.fn(() => ({
     turns: { queueDepth: 0 },
     runtimeCache: { activeSessions: 0 },
@@ -47,6 +48,14 @@ const sessionMetaMocks = vi.hoisted(() => ({
 }));
 
 const secretMocks = vi.hoisted(() => ({ values: [] as string[] }));
+
+const steerMocks = vi.hoisted(() => ({
+  steerIntoHarnessTurn: vi.fn(async (_input: Record<string, unknown>) => "no-turn" as string),
+}));
+
+vi.mock("../../acp/harness-steer.js", () => ({
+  steerIntoHarnessTurn: (input: Record<string, unknown>) => steerMocks.steerIntoHarnessTurn(input),
+}));
 
 vi.mock("../../agents/tool-result-mask/harness-secrets.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/tool-result-mask/harness-secrets.js")>()),
@@ -142,6 +151,7 @@ async function runDispatch(params: {
   ctxOverrides?: Record<string, unknown>;
   runId?: string;
   onTurnWritten?: () => void;
+  recordProcessed?: Parameters<typeof tryDispatchAcpReply>[0]["recordProcessed"];
 }) {
   return tryDispatchAcpReply({
     ctx: buildTestCtx({
@@ -164,7 +174,7 @@ async function runDispatch(params: {
     ...(params.onReplyStart ? { onReplyStart: params.onReplyStart } : {}),
     ...(params.runId ? { runId: params.runId } : {}),
     ...(params.onTurnWritten ? { onTurnWritten: params.onTurnWritten } : {}),
-    recordProcessed: vi.fn(),
+    recordProcessed: params.recordProcessed ?? vi.fn(),
     markIdle: vi.fn(),
   });
 }
@@ -214,6 +224,10 @@ describe("tryDispatchAcpReply", () => {
   beforeEach(() => {
     managerMocks.resolveSession.mockReset();
     managerMocks.runTurn.mockReset();
+    managerMocks.hasRunningTurn.mockReset();
+    managerMocks.hasRunningTurn.mockReturnValue(false);
+    steerMocks.steerIntoHarnessTurn.mockReset();
+    steerMocks.steerIntoHarnessTurn.mockResolvedValue("no-turn");
     managerMocks.getObservabilitySnapshot.mockReset();
     managerMocks.getObservabilitySnapshot.mockReturnValue({
       turns: { queueDepth: 0 },
@@ -588,6 +602,136 @@ describe("tryDispatchAcpReply", () => {
       const onTurnWritten = vi.fn();
       await runDispatch({ bodyForAgent: "hello", runId: "chat-run-2", onTurnWritten });
       expect(onTurnWritten).not.toHaveBeenCalled();
+    });
+
+    it("stamps its message's row with the page's client id, so the page stops showing it as delivering", async () => {
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), "dispatch-acp-client-id-"));
+      try {
+        setReadyAcpResolution();
+        // Busy, and the steer not taken: the message takes its own turn, and that turn writes its row.
+        managerMocks.hasRunningTurn.mockReturnValue(true);
+        steerMocks.steerIntoHarnessTurn.mockResolvedValue("unsupported");
+        sessionMetaMocks.readAcpSessionEntry.mockReturnValue({
+          cfg: createAcpTestConfig(),
+          storePath: path.join(dir, "sessions.json"),
+          sessionKey,
+          storeSessionKey: sessionKey,
+          entry: { sessionId: "dispatch-session", updatedAt: 1, acp: createAcpSessionMeta() },
+          acp: createAcpSessionMeta(),
+        });
+        managerMocks.runTurn.mockImplementationOnce(
+          async (input: {
+            onEvent: (event: unknown) => Promise<void>;
+            onTurnStart?: () => Promise<void> | void;
+            onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean }) => Promise<void> | void;
+          }) => {
+            await input.onTurnStart?.();
+            await input.onEvent({ type: "text_delta", text: "on it", tag: "agent_message_chunk" });
+            await input.onEvent({ type: "done" });
+            await input.onTurnSettled?.({ failed: false, cancelled: false });
+          },
+        );
+
+        await runDispatch({
+          bodyForAgent: "and the docs",
+          runId: "chat-run-3",
+          ctxOverrides: { ClientMessageId: "page-msg-2" },
+        });
+
+        const written = await writtenUnder(dir);
+        expect(written).toContain("and the docs");
+        expect(written).toContain('"clientMessageId":"page-msg-2"');
+      } finally {
+        await fs.rm(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  /**
+   * The operator's message to a harness that is working joins its running turn over ACP (`acp/harness-steer.ts`),
+   * rather than cutting it; anything but `injected` sends it as before, at once: cancel and send.
+   */
+  describe("a message to a harness that is working", () => {
+    it("joins the running turn when the harness takes it: no turn of its own, its write reported, its counts returned", async () => {
+      setReadyAcpResolution();
+      managerMocks.hasRunningTurn.mockReturnValue(true);
+      steerMocks.steerIntoHarnessTurn.mockResolvedValue("injected");
+      const { dispatcher, counts } = createDispatcher();
+      const onTurnWritten = vi.fn();
+      const recordProcessed = vi.fn();
+
+      const result = await runDispatch({
+        bodyForAgent: "also check the docs",
+        dispatcher,
+        onTurnWritten,
+        recordProcessed,
+        ctxOverrides: { ClientMessageId: "page-msg-1" },
+      });
+
+      expect(managerMocks.runTurn).not.toHaveBeenCalled();
+      expect(steerMocks.steerIntoHarnessTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionKey, text: "also check the docs", clientMessageId: "page-msg-1" }),
+      );
+      expect(onTurnWritten).toHaveBeenCalledTimes(1);
+      expect(recordProcessed).toHaveBeenCalledWith("completed", { reason: "acp_steered" });
+      expect(result).toEqual({ queuedFinal: false, counts });
+    });
+
+    it.each(["origin-differs", "unsupported", "no-turn", "failed"])(
+      "takes a prompt turn at once when the steer comes back %s, with no queuedAt, so the running turn is cut and never waited for",
+      async (outcome) => {
+        setReadyAcpResolution();
+        managerMocks.hasRunningTurn.mockReturnValue(true);
+        steerMocks.steerIntoHarnessTurn.mockResolvedValue(outcome);
+        mockVisibleTextTurn("answer");
+        const recordProcessed = vi.fn();
+
+        await runDispatch({ bodyForAgent: "stop and do this", recordProcessed });
+
+        expect(steerMocks.steerIntoHarnessTurn).toHaveBeenCalledTimes(1);
+        expect(managerMocks.runTurn).toHaveBeenCalledTimes(1);
+        const turn = managerMocks.runTurn.mock.calls[0]?.[0] as Record<string, unknown>;
+        expect(turn).toMatchObject({ sessionKey, text: "stop and do this", mode: "prompt" });
+        expect(turn).not.toHaveProperty("queuedAt");
+        expect(recordProcessed).not.toHaveBeenCalledWith("completed", { reason: "acp_steered" });
+      },
+    );
+
+    it("never tries to steer when the harness is idle, and its turn carries no queuedAt", async () => {
+      setReadyAcpResolution();
+      mockVisibleTextTurn("answer");
+
+      await runDispatch({ bodyForAgent: "hello" });
+
+      expect(steerMocks.steerIntoHarnessTurn).not.toHaveBeenCalled();
+      expect(managerMocks.runTurn).toHaveBeenCalledTimes(1);
+      expect(managerMocks.runTurn.mock.calls[0]?.[0]).not.toHaveProperty("queuedAt");
+    });
+
+    it("never steers a message with attachments: it takes a turn of its own", async () => {
+      setReadyAcpResolution();
+      managerMocks.hasRunningTurn.mockReturnValue(true);
+      mockVisibleTextTurn("answer");
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), "dispatch-acp-attach-"));
+      try {
+        const file = path.join(dir, "shot.png");
+        await fs.writeFile(file, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+        await runDispatch({
+          bodyForAgent: "see the shot",
+          ctxOverrides: {
+            MediaPaths: [file],
+            MediaTypes: ["image/png"],
+            // Already described: the dispatch reads no media provider.
+            MediaUnderstanding: [{ kind: "image.description", attachmentIndex: 0, text: "a shot", provider: "test" }],
+          },
+        });
+      } finally {
+        await fs.rm(dir, { recursive: true, force: true });
+      }
+
+      const turn = managerMocks.runTurn.mock.calls[0]?.[0] as { attachments?: unknown[] } | undefined;
+      expect(turn?.attachments).toHaveLength(1);
+      expect(steerMocks.steerIntoHarnessTurn).not.toHaveBeenCalled();
     });
   });
 });
