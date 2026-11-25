@@ -116,6 +116,8 @@ function duplicateKey(callerKey: string | null, fields: JournalWriteFields): str
         fields.wholeNote,
         fields.taskId,
         fields.files,
+        // Only when given, so a write without one keeps the key it had before headlines existed.
+        ...(fields.headline ? [fields.headline] : []),
       ]),
     )
     .digest("base64url")
@@ -157,6 +159,7 @@ function entryOf(
     arc: identity.arc,
     project: identity.project,
     runtime: false,
+    headline: fields.value.headline ?? null,
   };
   return { ok: true, entry, identity, warning: fields.value.warning };
 }
@@ -223,6 +226,7 @@ function announceEntry(entry: NewJournalEntry, id: number | undefined): void {
       taskId: entry.taskId,
       note: entry.note,
       runtime: entry.runtime,
+      ...(entry.headline ? { headline: entry.headline } : {}),
     },
   });
 }

@@ -3,6 +3,9 @@ import { hasControlOrInvisibleCharacter, quoteWithoutControlCharacters } from ".
 
 // A real region flag (England): the black flag, `gbeng` in tag characters, the cancel tag.
 const ENGLAND = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
+/** A black flag carrying `code` in tag letters and digits, then the cancel tag. */
+const tagFlag = (code: string) =>
+  `\u{1f3f4}${Array.from(code, (c) => String.fromCodePoint(0xe0000 + c.codePointAt(0)!)).join("")}\u{e007f}`;
 
 const HIDDEN = [
   ["NUL", "\u0000"],
@@ -42,6 +45,10 @@ describe("a character that hides or reorders text is found wherever it sits", ()
     ["a flag followed by a stray tag character", `${ENGLAND}\u{e0041}.md`],
     ["a black flag and a cancel tag with no code between", "\u{1f3f4}\u{e007f}.md"],
     ["a flag code in upper-case tag letters", "\u{1f3f4}\u{e0047}\u{e0042}\u{e0045}\u{e004e}\u{e0047}\u{e007f}.md"],
+    // Only the three recommended flags (UTS #51) are kept: any other code is hidden text a model reads.
+    ["a made-up flag carrying seven tag letters", `Hold ${tagFlag("pushprd")}`],
+    ["a well-formed but not recommended subdivision flag", tagFlag("ustx")],
+    ["several made-up flags in a row", `${tagFlag("rmrf")}${tagFlag("now")}`],
   ])("finds %s", (_why, text) => {
     expect(hasControlOrInvisibleCharacter(text)).toBe(true);
   });
@@ -63,6 +70,7 @@ describe("a character that is a real part of a name is not one of them", () => {
     ["the Arabic letter mark", "ملف؜ 2.md"],
     ["an Arabic number sign", "؀١٢٣.md"],
     ["a region flag, tag characters and all", `${ENGLAND} trip.md`],
+    ["the Scotland and Wales flags", `${tagFlag("gbsct")} ${tagFlag("gbwls")}.md`],
     ["an emoji with no joiner", "🚀 launch.md"],
     ["the empty string", ""],
   ])("finds none in %s", (_why, text) => {

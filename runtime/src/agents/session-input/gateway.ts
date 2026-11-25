@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRemoteSpeakerResolver } from "../../a2a/conversation/speaker-label.js";
-import { steerIntoHarnessTurn } from "../../acp/harness-steer.js";
+import { harnessTurnIsComing, steerIntoHarnessTurnWhenItStarts } from "../../acp/harness-steer.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveSessionFilePath } from "../../config/sessions.js";
 import {
@@ -290,12 +290,22 @@ function liftHaltForSteeredInput(sessionKey: string, input: Parameters<typeof re
 }
 
 /**
+ * A turn of the harness session is coming: one the ACP manager holds or queues, one the input queue dispatched and has
+ * not yet started, or another row of the session still in the queue (the one steered is a row too). With none, an idle
+ * harness's message falls back at once, as before.
+ */
+function harnessTurnComing(store: SessionInputQueueStore, sessionKey: string): boolean {
+  return harnessTurnIsComing(sessionKey) || store.countQueued(sessionKey) > 1;
+}
+
+/**
  * A person's or a teammate's words for a coding harness's running turn, over ACP (`steerIntoHarnessTurn`). Typed system
  * input, input with attachments and input bound to a channel origin are not steered: a notice waits for the turn as it
  * always has (`commands/agent.ts`), and the others take a turn of their own.
  */
 function steerQueuedSessionInputIntoHarnessTurn(params: {
   cfg: PlayerOneConfig;
+  store: SessionInputQueueStore;
   sessionKey: string;
   item: QueuedSessionInput;
   callbacks: SessionInputSteerCallbacks;
@@ -307,17 +317,21 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
   }
   const fallBack = callbacks.onExpired ?? (() => callbacks.onLost("ended"));
   callbacks.onArmed();
-  void steerIntoHarnessTurn({
-    cfg: params.cfg,
-    sessionKey: params.sessionKey,
-    text: input.text,
-    clientMessageId: item.idempotencyKey,
-    ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
-    ...(input.teamChat ? { teamChat: input.teamChat } : {}),
-    senderIsOwner: hasTrustedOwnerTurnAuthorization(item.payload),
-    // Judged by the channel its own queued turn would name (`commands/agent.ts`, `replyChannel ?? channel`).
-    ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
-  })
+  // Armed: a turn about to start (the next queued one, or one the manager holds) takes it when it starts.
+  void steerIntoHarnessTurnWhenItStarts(
+    {
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      text: input.text,
+      clientMessageId: item.idempotencyKey,
+      ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+      ...(input.teamChat ? { teamChat: input.teamChat } : {}),
+      senderIsOwner: hasTrustedOwnerTurnAuthorization(item.payload),
+      // Judged by the channel its own queued turn would name (`commands/agent.ts`, `replyChannel ?? channel`).
+      ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
+    },
+    { turnComing: (sessionKey) => harnessTurnComing(params.store, sessionKey) },
+  )
     .then((outcome) => {
       if (outcome !== "injected") {
         fallBack();
@@ -519,6 +533,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       if (loaded.entry?.acp) {
         return steerQueuedSessionInputIntoHarnessTurn({
           cfg: loaded.cfg,
+          store,
           sessionKey: loaded.canonicalKey,
           item,
           callbacks,

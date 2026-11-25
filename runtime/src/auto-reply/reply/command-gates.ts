@@ -61,7 +61,10 @@ export function requireGatewayClientScopeForInternalChannel(
  * messaging channel has none, so it is refused, whatever its context carries.
  */
 export function requireGatewayClientScope(
-  params: HandleCommandsParams,
+  params: {
+    ctx: Pick<HandleCommandsParams["ctx"], "GatewayClientScopes">;
+    command: Pick<HandleCommandsParams["command"], "channel">;
+  },
   config: GatewayClientScopeGate,
 ): CommandHandlerResult | null {
   const scopes = isInternalMessageChannel(params.command.channel) ? (params.ctx.GatewayClientScopes ?? []) : [];

@@ -31,6 +31,8 @@ export type ArcChangedEntry = {
   status: JournalStatus;
   taskId: string | null;
   note: string;
+  /** The entry's headline (`shared/headline.ts`); absent when it has none. */
+  headline?: string;
   /** The runtime's own task row (`journal/lifecycle-events.ts`), which reads leave out by default. */
   runtime: boolean;
 };

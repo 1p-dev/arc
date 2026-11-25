@@ -11,7 +11,8 @@
  * replies with nothing to read, each with its chip on the footer row just above it; and two of the operator's messages
  * in a row, merged. `?thread=running` has a run above a reply still running with words (the chip stays on the settled
  * footer above, never beside the progress line), and `?thread=starting` the same with a reply that has no words yet.
- * `?squeezed=1` is the narrow chat beside the tabs: 480 px, no avatar gutter.
+ * `?squeezed=1` is the narrow chat beside the tabs: 480 px, no avatar gutter. `?thread=guided` is Frank's 25 Nov 11:28
+ * shot: two empty replies with a folded message and its unseen guidance line between them, one footer for both.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, type ReactNode } from "react";
@@ -158,10 +159,29 @@ const RUNNING_HEAD: ThreadMessageLike[] = [
   received(3, 2, "c2", "Yes, afl is yours until 11:20."),
 ];
 
+/**
+ * Frank's 25 Nov 11:28 shot: under his message, two empty replies with a folded message between them, which carries the
+ * team chat's guidance line to the agent (a system entry the chat draws nothing for). One footer row stands for both.
+ */
+const GUIDED: ThreadMessageLike[] = [
+  operator(0, 1, "u1", "Did you send the UI changes yet?"),
+  assistant(1, "a1", loadStep("a1"), usage(300, 30, 12_000)),
+  {
+    ...received(2, 2, "c1", "The footer fix is merged and goes in the next roll."),
+    metadata: meta("c1", 2, {
+      teamChat: record(false),
+      timelineAfter: [{ id: "c1-guidance", content: [{ type: "text", text: "Reply with teammate to answer the reviewer." }], createdAt: at(2.5), custom: { system: { type: "team-chat-guidance", severity: "info" } } }],
+    }),
+  },
+  assistant(3, "a2", loadStep("a2"), usage(320, 30, 13_000)),
+];
+
 const thread = params.get("thread") ?? "steps";
 const running = thread === "running" || thread === "starting";
 const MESSAGES: ThreadMessageLike[] =
-  thread === "frank"
+  thread === "guided"
+    ? GUIDED
+    : thread === "frank"
     ? FRANK
     : thread === "running"
     ? [...RUNNING_HEAD, producing(4, "a2", "The checks are running on afl: lint and format passed, the tests are next.")]

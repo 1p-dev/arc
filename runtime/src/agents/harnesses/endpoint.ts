@@ -17,9 +17,8 @@ import type { EndpointSettingsHome, EndpointSettingsInput, HarnessBehaviour } fr
  *
  * - Claude Code speaks Anthropic Messages to the strict surface, which forwards its requests untouched, and is handed
  *   the ids the endpoint serves in the variables it reads its model and aliases from. The model Arc sets is
- *   translated into Claude Code's alias for it behind a gateway (`harnessEndpointModelValue`: the adapter's `default`
- *   is Sonnet on a sign-in, and Claude Code's own default model behind a gateway), and what it lists is read back
- *   into Arc's names. Proven on a runner with the real Claude Code against a stand-in that serves only the 5.x ids
+ *   translated into Claude Code's alias for it behind a gateway (`harnessEndpointModelValue`), and what it lists is
+ *   read back into Arc's names; its own `default` is the session's model (`slots.mainAlias`, A-1125-17). Proven on a runner with the real Claude Code against a stand-in that serves only the 5.x ids
  *   (2026-11-17). Any id it still names that the endpoint does not serve is served there as the session's model
  *   (`gateway/harness-pool/model-id.ts`).
  * - Codex speaks the Responses API to the OpenAI surface, from a Codex home of Arc's with that provider, the session's
@@ -173,7 +172,9 @@ const CONTEXT_VARIANT_SUFFIX = /\[1m\]$/u;
 
 /**
  * The reverse of `harnessEndpointModelValue`, for what a routed session's harness lists: its name for a model behind
- * the endpoint (`sonnet`, `opus[1m]`) as Arc names it (`default`, `opus`). Unchanged when there is no such name.
+ * the endpoint (`sonnet`, `opus[1m]`) as Arc names it (`sonnet`, `opus`). The harness's name for its own main slot
+ * (`slots.mainAlias`, Claude Code's `default`) is the session's model, whatever that is. Unchanged when there is no
+ * such name.
  */
 export function harnessEndpointArcModelName(
   agent: string | undefined,
@@ -188,6 +189,15 @@ export function harnessEndpointArcModelName(
   }
   const base = listed.replace(CONTEXT_VARIANT_SUFFIX, "");
   const provider = access?.models?.provider;
+  const main = access?.models?.main;
+  const mainAlias = routed?.endpoint.slots?.mainAlias;
+  if (mainAlias !== undefined && base === mainAlias) {
+    // Never left as the name it is: in Arc's vocabulary the same word may be another model.
+    const runs = served.find(
+      (candidate) => candidate.id === main && (candidate.provider === undefined || candidate.provider === provider),
+    );
+    return (runs && names.arc(runs)) ?? main ?? listed;
+  }
   const model = served.find(
     (candidate) => names.harness(candidate, candidate.provider ?? provider) === base || candidate.id === base,
   );

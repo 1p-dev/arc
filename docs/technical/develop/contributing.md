@@ -16,7 +16,7 @@ The repository root `AGENTS.md` is the router. It holds the fundamentals and poi
    sh scripts/install-git-hooks.sh
    ```
 
-   Git keeps hooks out of version control, so a fresh clone has none. The tracked pre-commit hook scans the lines you are adding for API keys, private key blocks, credentialed URLs and email addresses, and blocks the commit on a hit. Audit the whole tree with `node scripts/secret-scan.mjs --all`. Silence a false positive in `.secret-scan.json` or with an inline `secret-scan-ok` pragma on the line, never by turning the scan off. Note that installing dependencies in `runtime/` re-points `core.hooksPath` at a relative `git-hooks` folder that does not exist at the repository root, which disables both hooks silently: re-run the installer afterwards and confirm `git config --get core.hooksPath` names an absolute path.
+   Git keeps hooks out of version control, so a fresh clone has none. The tracked pre-commit hook scans the lines you are adding for API keys, private key blocks, credentialed URLs and email addresses, and blocks the commit on a hit. Audit the whole tree with `node scripts/secret-scan.mjs --all`. Silence a false positive in `.secret-scan.json` or with an inline `secret-scan-ok` pragma on the line, never by turning the scan off. Installing dependencies in `runtime/` runs the same installer, so it leaves the hooks on; `git config --get core.hooksPath` prints `scripts/git-hooks`.
 
 3. **Take a branch, and keep the change to one concern.** A fix and an unrelated tidy-up in the same change are harder to review and harder to revert. Maintainers commit to `main` by path in a checkout several of them edit at once, which is why every staging rule below names paths rather than whole-tree commands.
 

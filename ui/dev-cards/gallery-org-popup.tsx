@@ -15,6 +15,7 @@
  * waiting entry; `plain=N` adds N waiting journal entries (agents' own notes, as the journal holds many);
  * `refuse=<code>` makes every answer fail with that runtime code (`already_answered`, `already_timed_out`, ...);
  * `stress=1` adds a question built to break a card: markup in its text, twelve choices, one of them very long;
+ * `untitled=1` adds three chats with no title, named by a description, a first line and an agent;
  * `theme=dark` wears the dark theme.
  */
 /* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
@@ -41,7 +42,7 @@ const RECORDS = "agent:records:chat:records";
 function session(key: string, over: Partial<OrgSession>): OrgSession {
   return {
     key, parentKey: null, depth: 0, agentId: "main", label: null, title: null, state: "done", halted: false, role: null,
-    divisionId: "mgmt", divisionName: "Management", leads: [], statusLine: null,
+    divisionId: "mgmt", divisionName: "Management", leads: [], statusLine: null, description: null, firstLine: null,
     lastActiveAt: new Date(NOW - 60_000).toISOString(), latestEntry: null, ...over,
   };
 }
@@ -53,6 +54,14 @@ const SESSIONS: OrgSession[] = [
   session(UIM, { title: "UI manager", role: "manager", parentKey: ARCM, depth: 2, divisionId: "ui", divisionName: "Arc UI", state: "running", statusLine: "Directing Ada on the chat layout", lastActiveAt: new Date(NOW - 2 * 60_000).toISOString() }),
   session(ADA, { title: "Ada", role: "worker", parentKey: UIM, depth: 3, divisionId: "ui", divisionName: "Arc UI", state: "running", statusLine: "Building the org pop-up", lastActiveAt: new Date(NOW - 30_000).toISOString() }),
   session("agent:coder:subagent:hawk", { title: "Hawk", role: "worker", parentKey: UIM, depth: 3, divisionId: "ui", divisionName: "Arc UI", state: "failed", statusLine: "Lint failed on three files", lastActiveAt: new Date(NOW - 9 * 60_000).toISOString() }),
+  // `untitled=1`: chats with no title (A-1125-11). Each is named by its description, its first line, or its agent.
+  ...(PARAMS.get("untitled") === "1"
+    ? [
+        session("agent:main:subagent:untitled-described", { parentKey: ARCM, depth: 2, description: "Collect the open review threads for #245" }),
+        session("agent:main:subagent:untitled-first-line", { parentKey: ARCM, depth: 2, firstLine: "From the Arc lead: check the runner queue before noon" }),
+        session("agent:record-keeper:subagent:a2a-untitled", { agentId: "record-keeper", parentKey: ARCM, depth: 2 }),
+      ]
+    : []),
 ];
 
 function waiting(id: number, over: Partial<OrgWaitingItem>): OrgWaitingItem {

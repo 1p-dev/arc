@@ -12,6 +12,7 @@ import type { FlowGraph } from "@flowdown/visualGraph.js";
 import { useVisualGraphLayout, type CardPosition } from "./useVisualGraphLayout";
 import { FlowCard, type FlashKind } from "./FlowCard";
 import { FlowLinesLayer } from "./FlowLinesLayer";
+import { clampZoom, MAX_ZOOM, MIN_ZOOM, WHEEL_NOTCH_STEP, ZOOM_BUTTON_STEP, zoomAtPoint } from "@/components/pan-zoom";
 import "./flowdown.css";
 
 // ---------------------------------------------------------------------------
@@ -61,8 +62,6 @@ interface FlowCanvasProps {
   rightOverlayWidth?: number;
 }
 
-const MIN_ZOOM = 0.2;
-const MAX_ZOOM = 2;
 const CLICK_THRESHOLD_PX = 5;
 const FOCUS_ZOOM = 1.0;
 
@@ -323,12 +322,10 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
     const oldZoom = liveViewRef.current.zoom;
-    const step = e.deltaY > 0 ? -0.08 : 0.08;
-    const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, oldZoom + step));
+    const step = e.deltaY > 0 ? -WHEEL_NOTCH_STEP : WHEEL_NOTCH_STEP;
+    const newZoom = clampZoom(oldZoom + step);
     if (newZoom === oldZoom) return;
-    const newPanX = mx - (mx - liveViewRef.current.panX) * (newZoom / oldZoom);
-    const newPanY = my - (my - liveViewRef.current.panY) * (newZoom / oldZoom);
-    liveViewRef.current = { panX: newPanX, panY: newPanY, zoom: newZoom };
+    liveViewRef.current = zoomAtPoint(liveViewRef.current, mx, my, newZoom);
     beginInteraction();
     endInteractionSoon();
     applyTransform();
@@ -475,11 +472,11 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
 
   const resetView = useCallback(() => commitView(0, 0, 1, true), [commitView]);
   const zoomIn = useCallback(() => {
-    const z = Math.min(MAX_ZOOM, liveViewRef.current.zoom + 0.15);
+    const z = Math.min(MAX_ZOOM, liveViewRef.current.zoom + ZOOM_BUTTON_STEP);
     commitView(liveViewRef.current.panX, liveViewRef.current.panY, z, true);
   }, [commitView]);
   const zoomOut = useCallback(() => {
-    const z = Math.max(MIN_ZOOM, liveViewRef.current.zoom - 0.15);
+    const z = Math.max(MIN_ZOOM, liveViewRef.current.zoom - ZOOM_BUTTON_STEP);
     commitView(liveViewRef.current.panX, liveViewRef.current.panY, z, true);
   }, [commitView]);
 

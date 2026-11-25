@@ -276,49 +276,71 @@ describe("ACP harness sessions and the host rules", () => {
     expect(pending()).toBe(false);
   });
 
-  it("sends it again when resuming the stored harness session fails and the manager starts another", async () => {
+  // These three pinned the fresh fallback (25 Nov 2026, removed): a failed resume now holds the session instead
+  // (`acp/runtime/resume-held.ts`), so each pins the held rule where it stood, with the host rules.
+  function storedId(): string | undefined {
+    const identity = hoisted.store.get(KEY)?.acp?.identity as
+      | { acpxSessionId?: string; agentSessionId?: string }
+      | undefined;
+    return identity?.acpxSessionId ?? identity?.agentSessionId;
+  }
+
+  it("holds the session when resuming the stored harness session fails: no other session, its id kept, nothing sent", async () => {
     const runtime = useRuntime();
     failResumes(runtime);
-    await new AcpSessionManager().initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
-    const before = new AcpSessionManager();
-    await turn(before, "first");
+    // The first turn on the process that opened the session (no resume); the next process resumes it.
+    const opened = new AcpSessionManager();
+    await opened.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    await turn(opened, "first");
+    const before = storedId();
     expect(pending()).toBe(false);
 
     const restarted = new AcpSessionManager();
-    await turn(restarted, "second");
-    await turn(restarted, "third");
+    await expect(turn(restarted, "second")).rejects.toThrow(
+      /could not be resumed.*It is held: nothing was started fresh/su,
+    );
 
-    expect(runtime.ensureSession.mock.calls.some(([input]) => input.resumeSessionId === "acpx-session-1")).toBe(true);
-    expect(runtime.sent).toEqual([
-      prependHostRules(firstPromptLead("first"), [acmePackage]),
-      prependHostRules(firstPromptLead("second"), [acmePackage]),
-      "third",
-    ]);
+    expect(runtime.ensureSession.mock.calls.filter(([input]) => !input.resumeSessionId)).toHaveLength(1);
+    expect(runtime.ensureSession.mock.calls.at(-1)?.[0].resumeSessionId).toBe("acpx-session-1");
+    expect(storedId()).toBe(before);
+    expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("first"), [acmePackage])]);
+    expect(pending()).toBe(false);
   });
 
-  it("does not send it again when the resume fallback lands on the same harness session", async () => {
+  it("owes the host rules no second time when a held session later resumes its own harness session", async () => {
     const runtime = useRuntime();
-    failResumes(runtime, "acpx-session-1");
-    await new AcpSessionManager().initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
-    await turn(new AcpSessionManager(), "first");
+    failResumes(runtime);
+    // The first turn on the process that opened the session (no resume); the next process resumes it.
+    const opened = new AcpSessionManager();
+    await opened.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    await turn(opened, "first");
+    await expect(turn(new AcpSessionManager(), "second")).rejects.toThrow(/It is held/u);
 
-    await turn(new AcpSessionManager(), "second");
+    // Its computer is back: the stored session resumes.
+    runtime.ensureSession.mockImplementation(async (input) => ({
+      sessionKey: input.sessionKey,
+      backend: "acpx",
+      runtimeSessionName: `${input.sessionKey}:${input.mode}:runtime-back`,
+      backendSessionId: input.resumeSessionId ?? "acpx-session-new",
+    }));
+    await turn(new AcpSessionManager(), "third");
 
-    expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("first"), [acmePackage]), "second"]);
+    expect(runtime.ensureSession.mock.calls.at(-1)?.[0].resumeSessionId).toBe("acpx-session-1");
+    expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("first"), [acmePackage]), "third"]);
   });
 
-  it("sends the guard again to the session a failed resume falls back to, with no operator packages", async () => {
+  it("holds the session with no operator packages too, and owes no guard again", async () => {
     withPackages([]);
     const runtime = useRuntime();
     failResumes(runtime);
-    await new AcpSessionManager().initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
-    await turn(new AcpSessionManager(), "first");
-    await turn(new AcpSessionManager(), "second");
+    // The first turn on the process that opened the session (no resume); the next process resumes it.
+    const opened = new AcpSessionManager();
+    await opened.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    await turn(opened, "first");
+    await expect(turn(new AcpSessionManager(), "second")).rejects.toThrow(/It is held/u);
 
-    expect(runtime.sent).toEqual([
-      prependHostRules(firstPromptLead("first"), []),
-      prependHostRules(firstPromptLead("second"), []),
-    ]);
+    expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("first"), [])]);
+    expect(pending()).toBe(false);
   });
 
   it("sends it again after a first turn that failed before any output, then stops", async () => {

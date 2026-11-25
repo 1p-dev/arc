@@ -6,19 +6,23 @@ import { forgetLastSeen } from "@/components/chat-settings/last-seen";
 // first read.
 afterEach(() => forgetLastSeen());
 
-Object.defineProperty(window, "matchMedia", {
-  writable: true,
-  value: (query: string) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => {},
-  }),
-});
+// A test file that opts into the node environment (`@vitest-environment node`, as the apps bundle's build test does,
+// because esbuild's TextEncoder check fails under jsdom) has no window to give a matchMedia to.
+if (typeof window !== "undefined") {
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => {},
+    }),
+  });
+}
 
 // jsdom has no ResizeObserver. Several components measure themselves with it --
 // the overlay scrollbar on every page shell, the responsive tab header, the

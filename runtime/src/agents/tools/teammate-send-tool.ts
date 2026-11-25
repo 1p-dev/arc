@@ -53,6 +53,11 @@ const TeammateSendToolSchema = Type.Object({
     }),
   ),
   message: Type.String(),
+  headline: Type.Optional(
+    Type.String({
+      description: "Give every send one: a few plain words for lists, no ids, hashes or paths; at most 60 characters.",
+    }),
+  ),
   replyTo: Type.Optional(
     Type.Array(Type.String(), {
       maxItems: 50,
@@ -85,7 +90,7 @@ export function createTeammateSendTool(options?: AgentChatRuntimeOptions): AnyAg
       if (unknown.length > 0) {
         return jsonResult({
           status: "error",
-          error: `${TEAMMATE_SEND_TOOL_NAME} only sends, and takes sessionKey, label, agentId or to, message and replyTo, not ${unknown.slice(0, 5).join(", ")}. To start or wait, load teammate.`,
+          error: `${TEAMMATE_SEND_TOOL_NAME} only sends, and takes sessionKey, label, agentId or to, message, headline and replyTo, not ${unknown.slice(0, 5).join(", ")}. To start or wait, load teammate.`,
         });
       }
       const sessionKey = named(input.sessionKey);
@@ -117,6 +122,7 @@ export function createTeammateSendTool(options?: AgentChatRuntimeOptions): AnyAg
           ...(agentId !== undefined ? { agentId } : {}),
           ...(to !== undefined ? { to } : {}),
           message: input.message,
+          ...(input.headline != null ? { headline: input.headline } : {}),
           ...(input.replyTo != null ? { replyTo: input.replyTo } : {}),
         },
         signal,

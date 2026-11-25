@@ -14,6 +14,8 @@ export function session(key: string, over: Partial<OrgSession> = {}): OrgSession
     agentId: "main",
     label: key.split(":").pop() ?? key,
     title: null,
+    description: null,
+    firstLine: null,
     state: "done",
     halted: false,
     role: null,

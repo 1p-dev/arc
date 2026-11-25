@@ -55,8 +55,8 @@ export function insertJournalEntry(
     .prepare(
       `INSERT INTO journal_entries
          (at, who, session_key, manager_key, root_key, status, task_id, note, idem_key, role, teams,
-          kind, scale, urgency, arc, project, runtime)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          kind, scale, urgency, arc, project, runtime, headline)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       entry.at,
@@ -77,6 +77,7 @@ export function insertJournalEntry(
       entry.arc,
       entry.project,
       entry.runtime ? 1 : 0,
+      entry.headline ?? null,
     );
   const id = Number(inserted.lastInsertRowid);
   const file = db.prepare("INSERT INTO journal_files (entry_id, at, path, name) VALUES (?, ?, ?, ?)");

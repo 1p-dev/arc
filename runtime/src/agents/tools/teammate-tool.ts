@@ -92,6 +92,12 @@ const TeammateToolSchema = Type.Object({
         "start only. Tool names or toolset ids loaded for the new session, within its agent's tool policy. A tool named on its own that cannot load fails the start; a toolset's tools the agent may not have are left out and named in the result.",
     }),
   ),
+  headline: Type.Optional(
+    Type.String({
+      description:
+        "start and send: give each one a few plain words for lists, no ids or paths, at most 60 characters. E.g. Delete guard fix ready.",
+    }),
+  ),
   message: Type.Optional(
     Type.String({
       minLength: 1,
@@ -229,6 +235,12 @@ const HARNESS_START_MOVED =
  */
 function namesHarnessAgent(agentId: unknown): HarnessAgentReading {
   return typeof agentId === "string" && agentId.trim() !== "" ? readHarnessAgentForRefusal(agentId.trim()) : "ordinary";
+}
+
+/** The answer's warnings as one, or nothing when there are none. */
+function warningOf(...warnings: unknown[]): { warning?: string } {
+  const lines = warnings.filter((line): line is string => typeof line === "string" && line !== "");
+  return lines.length > 0 ? { warning: lines.join(" ") } : {};
 }
 
 export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentTool {
@@ -414,8 +426,9 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         ...(details.timersPassed !== undefined ? { timersPassed: details.timersPassed } : {}),
         // action=start: the 64 KB warning on what it pinned, and a toolset's tools left out.
         ...(details.pins !== undefined ? { pins: details.pins } : {}),
-        // action=start on a model outside routing the manager's brief names: it may bill per use.
-        ...(warning && details.status === "accepted" ? { warning } : {}),
+        // action=start on a model outside routing the manager's brief names: it may bill per use; and a headline
+        // cut to fit (`team-chat/runtime.ts`).
+        ...warningOf(warning && details.status === "accepted" ? warning : undefined, details.warning),
       };
       const teamChatMessages = Array.isArray(details.teamChatMessages) ? details.teamChatMessages : [];
       return textResult(JSON.stringify(payload, null, 2), {

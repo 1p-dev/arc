@@ -21,6 +21,10 @@ export type OrgSession = {
   agentId: string;
   label: string | null;
   title: string | null;
+  /** What the chat is for, in one sentence, from the agent that spawned it; null when nobody described it. */
+  description: string | null;
+  /** The first line of its first message, trimmed and capped by the server; null before it spoke. */
+  firstLine: string | null;
   /** The run's state (`running`, `done`, `failed`, `killed`, `timeout`); null before it ran. */
   state: string | null;
   halted: boolean;

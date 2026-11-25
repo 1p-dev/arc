@@ -29,6 +29,7 @@ import { randomBytes } from "node:crypto";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
+import { resumeHeldError } from "../runtime/resume-held.js";
 import type { AcpRuntimeComputer, AcpRuntimeMcpServer, AcpRuntimeSessionMode } from "../runtime/types.js";
 import { ArcMcpOverAcp, arcMcpGoesOverAcp } from "./arc-mcp-over-acp.js";
 import type { ArcMcpForSession } from "./arc-mcp.js";
@@ -139,12 +140,6 @@ export class HarnessLiveSession {
   private pending: { connection: HarnessConnection; poolKey: string | undefined } | undefined;
   /** The key files a turn was last told of, for a harness on a computer that cannot take them in its environment. */
   private toldKeyFiles = "";
-  /**
-   * It is a new session that took the place of one it could not resume (a resume that failed, here or at the
-   * manager's ensure): its next turn tells the harness and the chat that it keeps none of the earlier turns
-   * (`fresh-session.ts`). Lane W's live check, 23 Nov 2026: such a chat lost its context with nothing said.
-   */
-  private startedFresh = false;
   /** Its adapter answered that it holds no such session (ACP's `Resource not found`): it is opened again once. */
   private gone = false;
   /**
@@ -200,7 +195,7 @@ export class HarnessLiveSession {
     const session = new HarnessLiveSession(params.plan, params.deps, params.resumeSessionId ?? "");
     if (params.resumeSessionId) {
       session.prompted = true;
-      await session.openOnConnection({ resume: true, freshOnFailure: false });
+      await session.openOnConnection({ resume: true });
     }
     return session;
   }
@@ -213,18 +208,6 @@ export class HarnessLiveSession {
   /** A turn is about to prompt it: from now on it is resumed, never opened fresh. */
   markPrompted(): void {
     this.prompted = true;
-  }
-
-  /** It took the place of a session that could not be resumed; its next turn says so. */
-  noteStartedFresh(): void {
-    this.startedFresh = true;
-  }
-
-  /** Whether its next turn is its first since it took the place of a lost session; read once. */
-  takeStartedFresh(): boolean {
-    const fresh = this.startedFresh;
-    this.startedFresh = false;
-    return fresh;
   }
 
   /** Its adapter no longer holds it (a prompt answered `Resource not found`): `reopenGone` opens it again. */
@@ -241,8 +224,7 @@ export class HarnessLiveSession {
 
   /**
    * Opens it again after its adapter answered that it holds no such session (its CLI died while the adapter lived on):
-   * resumed when its stored session can be, else a new one that says it starts fresh. Never a turn that fails the same
-   * way every time until the adapter restarts (lane W's live check, 23 Nov 2026).
+   * resumed from its stored session, or held (`acp/runtime/resume-held.ts`): never started fresh in its place.
    */
   async reopenGone(): Promise<void> {
     await this.reopen("session-gone");
@@ -294,7 +276,7 @@ export class HarnessLiveSession {
   /** Before a turn: opens it the first time, again on a new adapter when it went, or with new facts when they changed. */
   async ensureCurrent(): Promise<void> {
     if (!this.started) {
-      await this.openOnConnection({ resume: false, freshOnFailure: false });
+      await this.openOnConnection({ resume: false });
       return;
     }
     if (!this.alive) {
@@ -524,7 +506,18 @@ export class HarnessLiveSession {
     log.info(
       `evt=harness-session-reopen session=${this.plan.sessionKey} harness=${this.plan.definition.id} why=${why} resume=${resume}`,
     );
-    await this.openOnConnection({ resume, freshOnFailure: true });
+    try {
+      await this.openOnConnection({ resume });
+    } catch (error) {
+      if (!resume) {
+        throw error;
+      }
+      // Its own session, never a fresh one in its place: the turn fails, held, and the stored id stays for the next.
+      log.warn(
+        `evt=harness-session-resume-held session=${this.plan.sessionKey} harness=${this.plan.definition.id} why=${why}`,
+      );
+      throw resumeHeldError(error);
+    }
   }
 
   /** Closes this session on a shared adapter that keeps running, when the adapter can close one. Never throws. */
@@ -545,7 +538,7 @@ export class HarnessLiveSession {
     });
   }
 
-  private async openOnConnection(params: { resume: boolean; freshOnFailure: boolean }): Promise<void> {
+  private async openOnConnection(params: { resume: boolean }): Promise<void> {
     this.opening = true;
     try {
       await this.openOnConnectionNow(params);
@@ -554,7 +547,7 @@ export class HarnessLiveSession {
     }
   }
 
-  private async openOnConnectionNow(params: { resume: boolean; freshOnFailure: boolean }): Promise<void> {
+  private async openOnConnectionNow(params: { resume: boolean }): Promise<void> {
     const prepared = await this.prepare();
     const { definition } = this.plan;
     // A session that is not routed is given no login: no harness has one of its own (Frank, 22 Nov 2026). The
@@ -594,17 +587,6 @@ export class HarnessLiveSession {
       }
       // The adapter's answer may quote what it was sent, the session's credential in a header among it.
       const scrub = (text: string) => withoutHarnessSessionSecrets(this.plan.sessionKey, text);
-      if (params.resume && params.freshOnFailure) {
-        // Prefer the recorded id, fresh on failure: the new session carries the hand-over in its own `session/new`.
-        log.warn(
-          `evt=harness-session-resume-failed session=${this.plan.sessionKey} harness=${definition.id} fallback=fresh-session error=${JSON.stringify(scrub(String(error instanceof Error ? error.message : error)).slice(0, 300))}`,
-        );
-        this.sessionId = "";
-        this.prompted = false;
-        await this.openOnConnection({ resume: false, freshOnFailure: false });
-        this.startedFresh = true;
-        return;
-      }
       const failure = scrub(describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error }));
       // The raw answer is not kept as the cause, since whatever logs the cause would log what it quoted.
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", failure, {

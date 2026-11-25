@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { prefersReducedMotion } from "@/lib/reduced-motion";
 
 /** Where an item is in its life on screen: drawn as it was, just added, or on its way out. */
 export type Phase = "settled" | "entering" | "leaving";
@@ -19,9 +20,6 @@ type Life<T> = {
   leaving: Map<string, { item: T; until: number }>;
 };
 
-function reducedMotion(): boolean {
-  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-}
 
 /** Whether the keys are the ones drawn last, as sets: a key given twice is drawn once, and must not read as a change every render. */
 function sameKeys<T>(known: Map<string, T>, keys: readonly string[]): boolean {
@@ -53,7 +51,7 @@ export function useGrowth<T>(items: readonly T[], keyOf: (item: T) => string): G
 
   let current = life;
   if (!sameKeys(life.known, keys)) {
-    const still = reducedMotion();
+    const still = prefersReducedMotion();
     const now = Date.now();
     const known = new Map(items.map((item) => [keyOf(item), item]));
     const entering = new Map(life.entering);

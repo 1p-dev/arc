@@ -5,6 +5,8 @@ import { resolveAppDir, type AppRoots } from "./folders.js";
 import type { AppRef } from "./types.js";
 
 export const FAKE_SDK = "/* the shipped SDK */";
+/** What the harness serves for each shipped component file (`app-ui-assets.ts`). */
+export const FAKE_UI_FILES: Record<string, string> = { "org-chart.js": "/* the shipped org chart */", "org-chart.css": "/* the shipped org chart styles */" };
 
 export type Served = { status: number; headers: Record<string, string | number>; body: Buffer | undefined };
 
@@ -16,6 +18,7 @@ export function appServeHarness(roots: AppRoots, overrides: Partial<AppServeDeps
     sessions: () => sessions,
     resolveDir: (ref) => resolveAppDir(ref, roots),
     readSdk: async () => Buffer.from(FAKE_SDK),
+    readUiFile: async (file) => (file in FAKE_UI_FILES ? Buffer.from(FAKE_UI_FILES[file]) : null),
     ...overrides,
   };
   async function get(instanceId: string, restRaw: string | undefined, method = "GET"): Promise<Served | null> {

@@ -130,7 +130,7 @@ const NOTHING_SENT = " Nothing was sent.";
  * `resolveSession`): an ACP key, or any row with ACP meta, whatever its key. A row that cannot be read counts as a
  * harness, so the check fails closed.
  */
-function isHarnessSession(cfg: PlayerOneConfig, sessionKey: string): boolean {
+export function isHarnessSession(cfg: PlayerOneConfig, sessionKey: string): boolean {
   if (isAcpSessionKey(sessionKey)) {
     return true;
   }

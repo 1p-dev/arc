@@ -118,7 +118,7 @@ const VAULT_TOOL_NAME = "oc_vault";
  * The arguments of the agent tools served here that carry prose to another session (a `teammate` message and its
  * title), masked of the stored secrets the harness may have read before they leave (security re-read of lane J, G3).
  */
-const PROSE_ARGUMENTS = ["message", "title", "description", "note"] as const;
+const PROSE_ARGUMENTS = ["message", "title", "description", "note", "headline"] as const;
 
 /** Tool names whose schema would not convert, each logged once per process. */
 const skippedSchemas = new Set<string>();

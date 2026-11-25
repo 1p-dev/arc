@@ -20,6 +20,13 @@ describe("harnessDeliveryFields", () => {
     expect(fields.harnessDeliveryNote).toContain("turn of its own");
   });
 
+  it("a message for a harness between turns says it is queued and joins the next turn", () => {
+    const fields = harnessDeliveryFields("next-turn");
+    expect(fields.harnessDelivery).toBe("joins_next_turn");
+    expect(fields.harnessDeliveryNote).toContain("queued and joins its next turn");
+    expect(fields.harnessDeliveryNote).toContain("turn of its own");
+  });
+
   it("names its facts in their own fields, never as a status", () => {
     expect(Object.keys(harnessDeliveryFields("joins-turn")).toSorted()).toEqual([
       "harnessDelivery",
