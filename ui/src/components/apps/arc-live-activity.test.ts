@@ -185,7 +185,12 @@ const BASE = { sessionKey: ROOT, scope: "tree", history: true, runtime: true, li
 const lastRead = (sdk: Sdk) => sdk.reads[sdk.reads.length - 1];
 const rows = (root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(".act-row")];
 const titles = (root: ParentNode = document) => rows(root).map((row) => row.querySelector(".act-t")?.textContent);
-const meta = (row: HTMLElement) => [...row.querySelectorAll(".act-who, .act-dv, .act-at")].map((n) => n.textContent).join(" · ");
+// A part the row hides (no division) is not on its line, nor its dot.
+const meta = (row: HTMLElement) =>
+  [...row.querySelectorAll<HTMLElement>(".act-who, .act-dv, .act-at")]
+    .filter((n) => !n.hidden)
+    .map((n) => n.textContent)
+    .join(" · ");
 const faceOf = (row: HTMLElement) => row.querySelector(".act-h > .av img")?.getAttribute("src") ?? null;
 const buttonIn = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === name);
 const chip = (name: string) => buttonIn(document.querySelector(".act-kinds") as HTMLElement, name) as HTMLButtonElement;
@@ -245,11 +250,14 @@ describe("the live arc's Activity tab", () => {
     for (const title of titles()) expect(Array.from(title ?? "").length).toBeLessThanOrEqual(60);
     expect(rows().map(meta)).toEqual([
       `designer · Brand · ${clock(NOW - 2 * MIN)}`,
-      `Helper · Management chat · ${clock(NOW - 5 * MIN)}`,
+      `Helper · ${clock(NOW - 5 * MIN)}`,
       `designer · Brand · ${clock(NOW - 9 * MIN)}`,
-      `Lead chat · Management chat · ${clock(NOW - 12 * MIN)}`,
-      `Lead chat · Management chat · ${clock(NOW - 20 * MIN)}`,
+      `Lead chat · ${clock(NOW - 12 * MIN)}`,
+      `Lead chat · ${clock(NOW - 20 * MIN)}`,
     ]);
+    // A chat in no division has no division word on its row, and no dot for one (Arc lead, 25 Nov 2026).
+    const helper = rows()[1];
+    expect([(helper.querySelector(".act-dv") as HTMLElement).hidden, (helper.querySelector(".act-dvs") as HTMLElement).hidden]).toEqual([true, true]);
     expect(rows().map((row) => row.querySelector(".act-w")?.textContent)).toEqual(["waiting", "finished", "working", "working", "blocked"]);
     expect(rows().map((row) => row.querySelector(".act-s .dot")?.className)).toEqual(["dot warn", "dot done", "dot running", "dot running", "dot bad"]);
     // The agent's own picture, from the gateway, over the name's initials, which show only if it cannot load.
@@ -270,7 +278,7 @@ describe("the live arc's Activity tab", () => {
       entry(1, 4, "agent:ops:other", "active", "Still here.", { who: "ops-manager-5e0f9a3c" }),
     ];
     await shown(fakeSdk(named));
-    expect(rows().map(meta)).toEqual([`Ops lead · Ops · ${clock(NOW - MIN)}`, `ops chat · Ops · ${clock(NOW - 2 * MIN)}`, `Ops lead · Ops · ${clock(NOW - 3 * MIN)}`, `Unnamed chat · Management chat · ${clock(NOW - 4 * MIN)}`]);
+    expect(rows().map(meta)).toEqual([`Ops lead · ${clock(NOW - MIN)}`, `ops chat · Ops · ${clock(NOW - 2 * MIN)}`, `Ops lead · ${clock(NOW - 3 * MIN)}`, `Unnamed chat · ${clock(NOW - 4 * MIN)}`]);
     expect(rows().map(faceOf)).toEqual(["/__avatars__/ops", "/__avatars__/ops", "/__avatars__/ops", "/__avatars__/ops"]);
     expect(options("Division")).toEqual(["All divisions", "Management chat", "Brand", "Ops"]);
     expect(options("Person")).toEqual(["Everyone", "Lead chat", "designer", "Helper", "Ops lead", "ops chat"]);

@@ -56,6 +56,9 @@ const ORIGIN = "http://arc-live.test";
 
 const SHOTS = [
   { name: "page", width: 1440, height: 900, full: true },
+  // A page beside the sidebar, and a wide pane: Frank's shots of 25 Nov 2026 15:28 were of both.
+  { name: "narrow-page", width: 1024, height: 800, full: true },
+  { name: "pane", width: 760, height: 900, full: true },
   { name: "panel", width: 420, height: 900, full: false },
   { name: "phone", width: 390, height: 844, full: false },
 ];
@@ -123,6 +126,43 @@ async function open({ width, height, theme, calm, query = "" }) {
 
 /** Shots that scrolled sideways: a page that is wider than its window is a failed shot, as a console error is. */
 const sideways = [];
+/** Now shots whose parts left a hole in their column, or reached past their card's or the page's edge. */
+const badLayouts = [];
+
+/**
+ * How Now's parts sit, run in the page (Frank, 25 Nov 2026 15:28: "the columns and rows are badly organized"): each
+ * column's parts in order with the room between them (`holes`: more than the one gap), the order they read in, and
+ * what reaches past its card's edge or the stage's (`cut`). Both must be empty.
+ */
+function nowLayout() {
+  const stage = document.getElementById("stage");
+  const box = (el) => el.getBoundingClientRect();
+  const drawn = (el) => el.getClientRects().length > 0 && box(el).height > 0;
+  const columns = stage.dataset.layout === "one" ? [stage] : [...stage.children];
+  const gap = parseFloat(getComputedStyle(columns[0]).rowGap) || 0;
+  const holes = [];
+  const order = columns.map((col) => {
+    const parts = [...col.children].filter(drawn);
+    parts.slice(1).forEach((part, i) => {
+      const room = box(part).top - box(parts[i]).bottom;
+      if (room > gap + 1) holes.push(`${parts[i].className} > ${part.className}: ${Math.round(room)}px`);
+    });
+    return parts.map((part) => part.className.replace(/^a-/, ""));
+  });
+  const edge = box(stage);
+  const cut = [];
+  for (const card of stage.querySelectorAll(".sec, .nd-card")) {
+    if (!drawn(card)) continue;
+    const c = box(card);
+    if (c.left < edge.left - 0.5 || c.right > edge.right + 0.5) cut.push(`${card.className} past the page`);
+    for (const el of card.querySelectorAll("input, textarea, button, .ans-other, h2, h3, p")) {
+      if (!drawn(el)) continue;
+      const e = box(el);
+      if (e.left < c.left - 0.5 || e.right > c.right + 0.5) cut.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ").join(".")} in ${card.className}`);
+    }
+  }
+  return { order, holes, cut: cut.slice(0, 6) };
+}
 
 async function facts(page, shot) {
   const found = await page.evaluate((name) => ({
@@ -134,7 +174,7 @@ async function facts(page, shot) {
     threads: document.querySelectorAll(".th").length,
     needs: document.querySelectorAll(".ni").length,
     running: document.querySelectorAll(".rr").length,
-    feed: document.querySelectorAll(".fe").length,
+    feed: document.querySelectorAll(".fe, .feed, .lt2").length,
     // Every layout the page took since it loaded: more than one change means it flapped.
     layouts: window.__layouts.join(">"),
     sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -145,7 +185,8 @@ async function facts(page, shot) {
       .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(" ").join(".")}`),
   }), shot);
   if (found.sideways) sideways.push(shot);
-  return found;
+  // Run in the page: the function is sent there as its source.
+  return { ...found, ...(await page.evaluate(nowLayout)) };
 }
 
 for (const theme of ["light", "dark"]) {
@@ -154,7 +195,9 @@ for (const theme of ["light", "dark"]) {
     const file = `arc-live-${shot.name}-${theme}.png`;
     await page.screenshot({ path: path.join(out, file), fullPage: shot.full });
     if (!shot.full) await page.screenshot({ path: path.join(out, `arc-live-${shot.name}-${theme}-full.png`), fullPage: true });
-    console.log(JSON.stringify(await facts(page, file)));
+    const found = await facts(page, file);
+    if (found.holes.length || found.cut.length) badLayouts.push(file);
+    console.log(JSON.stringify(found));
     await context.close();
   }
 }
@@ -326,4 +369,5 @@ if (many) {
 await browser.close();
 console.log(errors.length ? `ERRORS (${errors.length}):\n${errors.join("\n")}` : "no console errors");
 console.log(sideways.length ? `SIDEWAYS: ${sideways.join(", ")}` : "nothing scrolls sideways");
-if (errors.length || sideways.length) process.exitCode = 1;
+console.log(badLayouts.length ? `NOW LAYOUT: holes or cut parts in ${badLayouts.join(", ")}` : "Now: no holes, nothing cut");
+if (errors.length || sideways.length || badLayouts.length) process.exitCode = 1;

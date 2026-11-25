@@ -152,7 +152,7 @@
       var key = dayKey(e.at);
       if (key !== day) items.push({ day: true, key: "d:" + key, at: e.at });
       day = key;
-      items.push({ day: false, key: "e:" + e.id, e: e, who: feed[i].who, division: divisionLabel(feed[i].division), title: titleOf(e) });
+      items.push({ day: false, key: "e:" + e.id, e: e, who: feed[i].who, division: feed[i].division ? divisionLabel(feed[i].division) : "", title: titleOf(e) });
     });
     return items;
   }

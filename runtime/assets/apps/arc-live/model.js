@@ -98,9 +98,22 @@
     return id && index.divisions.has(id) ? id : TOP;
   }
 
-  function divisionName(index, laneId) {
+  /**
+   * A chat's division as a row's line names it beside the chat's own name (`name`): the division's name, or nothing
+   * for the lane of chats in no division, whose "Management chat" labels a lane and is no one's name (Arc lead, 25 Nov
+   * 2026: real names on every row), and nothing when the name already says it (a lead read as "Ops lead", in Ops).
+   */
+  function divisionName(index, laneId, name) {
     var d = index.divisions.get(laneId);
-    return d ? d.name : TOP_NAME;
+    if (!d) return "";
+    return saysDivision(name, d.name) ? "" : d.name;
+  }
+
+  /** Whether a chat's name is its division's, or its division's lead's ("Ops lead" in Ops). */
+  function saysDivision(name, division) {
+    var said = String(name || "").trim().toLowerCase();
+    var div = String(division || "").trim().toLowerCase();
+    return !!div && (said === div || said === div + " lead");
   }
 
   /**
@@ -177,6 +190,7 @@
     return (needItems || [])
       .map(function (item) {
         var lane = laneOf(index, item.sessionKey, item.divisionId);
+        var who = nameOf(index.sessions.get(item.sessionKey), { who: item.label }, index.names);
         return {
           id: item.id,
           sessionKey: item.sessionKey,
@@ -185,8 +199,8 @@
           options: (Array.isArray(item.options) ? item.options : []).filter(function (option) {
             return typeof option === "string" && option !== "";
           }),
-          who: nameOf(index.sessions.get(item.sessionKey), { who: item.label }, index.names),
-          division: divisionName(index, lane),
+          who: who,
+          division: divisionName(index, lane, who),
           since: item.since,
           urgent: item.urgency === "critical",
         };
@@ -200,18 +214,25 @@
   function runningOf(tree, entries) {
     var index = indexTree(tree);
     var started = new Map();
+    // Each chat's newest plain headline: what a running chat says it is doing (Arc lead, 25 Nov 2026: a task's headline,
+    // never its note or the chat's status line, which carry ids and PR text).
+    var headlines = new Map();
     (entries || []).forEach(function (e) {
       if (e.runtime && e.status === "active" && !started.has(e.sessionKey)) started.set(e.sessionKey, e.at);
+      var said = !e.runtime && typeof e.headline === "string" ? e.headline.trim() : "";
+      if (said && !headlines.has(e.sessionKey)) headlines.set(e.sessionKey, said);
     });
     var list = [];
     index.sessions.forEach(function (s) {
       if (!isRunning(s)) return;
+      var name = nameOf(s, null, index.names);
       list.push({
         key: s.key,
-        name: nameOf(s, null, index.names),
+        name: name,
         role: s.role,
-        division: divisionName(index, laneOf(index, s.key)),
-        line: s.statusLine || (s.latestEntry && s.latestEntry.note) || "",
+        division: divisionName(index, laneOf(index, s.key), name),
+        // With no headline the row says only how the run stands: its title is already the chat's name.
+        line: shownName((s.latestEntry && s.latestEntry.headline) || headlines.get(s.key) || ""),
         status: s.latestEntry ? s.latestEntry.status : "active",
         since: started.has(s.key) ? started.get(s.key) : null,
         active: Date.parse(s.lastActiveAt || "") || 0,
@@ -243,6 +264,7 @@
     var index = indexTree(tree);
     var rows = (waitingItems || []).map(function (item) {
       var session = index.sessions.get(item.sessionKey);
+      var who = nameOf(session, { who: item.label }, index.names);
       return {
         key: (item.taskId || "") + "|" + item.sessionKey + "|" + item.id,
         sessionKey: item.sessionKey,
@@ -250,8 +272,8 @@
         blocked: item.status === "blocked",
         title: titleOf(item),
         note: String(item.note || ""),
-        who: nameOf(session, { who: item.label }, index.names),
-        division: divisionName(index, laneOf(index, item.sessionKey, item.divisionId)),
+        who: who,
+        division: divisionName(index, laneOf(index, item.sessionKey, item.divisionId), who),
         since: item.since || 0,
       };
     });
@@ -271,14 +293,15 @@
       var key = e.taskId || "entry:" + e.id;
       if (seen.has(key)) return;
       seen.add(key);
+      var who = nameOf(index.sessions.get(e.sessionKey), e, index.names);
       list.push({
         key: key,
         sessionKey: e.sessionKey,
         taskId: e.taskId || null,
         title: titleOf(e),
         note: String(e.note || ""),
-        who: nameOf(index.sessions.get(e.sessionKey), e, index.names),
-        division: divisionName(index, laneOf(index, e.sessionKey, (e.divisions || [])[0])),
+        who: who,
+        division: divisionName(index, laneOf(index, e.sessionKey, (e.divisions || [])[0]), who),
         at: e.at,
       });
     });
@@ -289,13 +312,14 @@
   function feedOf(tree, entries, limit) {
     var index = indexTree(tree);
     return (entries || []).slice(0, limit).map(function (e) {
+      var who = nameOf(index.sessions.get(e.sessionKey), e, index.names);
       return {
         id: e.id,
         at: e.at,
         // The chat that wrote it: its note opens that chat, and its face is that chat's agent's.
         sessionKey: e.sessionKey,
-        who: nameOf(index.sessions.get(e.sessionKey), e, index.names),
-        division: divisionName(index, laneOf(index, e.sessionKey, (e.divisions || [])[0])),
+        who: who,
+        division: divisionName(index, laneOf(index, e.sessionKey, (e.divisions || [])[0]), who),
         status: e.status,
         urgency: e.urgency,
         runtime: e.runtime === true,
@@ -312,7 +336,8 @@
       // As the organisation pop-up's `activeAt`: when it last spoke, or wrote its latest journal entry, whichever is later.
       var at = Math.max(Date.parse(s.lastActiveAt || "") || 0, (s.latestEntry && s.latestEntry.at) || 0);
       if (!at) return;
-      list.push({ key: s.key, name: nameOf(s, null, index.names), division: divisionName(index, laneOf(index, s.key)), role: s.role, at: at });
+      var name = nameOf(s, null, index.names);
+      list.push({ key: s.key, name: name, division: divisionName(index, laneOf(index, s.key), name), role: s.role, at: at });
     });
     return list
       .sort(function (a, b) {
@@ -322,6 +347,7 @@
   }
 
   window.ArcLiveModel = Object.freeze({
+    divisionName: divisionName,
     TOP: TOP,
     nameOf: nameOf,
     shownName: shownName,

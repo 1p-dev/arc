@@ -270,7 +270,7 @@ describe("the Tasks tab", () => {
     await settle();
     await openTab("tasks");
     expect(lineOf(rowOf(`${MARKUP} sketching.`))).toBe("designer · Brand · moved 8 min ago · from the journal");
-    expect(lineOf(rowOf("Hosting is set up."))).toBe("Lead chat · Management chat · moved 30 min ago · from the journal");
+    expect(lineOf(rowOf("Hosting is set up."))).toBe("Lead chat · moved 30 min ago · from the journal");
     expect(rowOf("Hosting is set up.").querySelector(".rc-chip")?.textContent).toBe("finished");
     expect(titlesIn(panel())).not.toContain("The run started.");
   });

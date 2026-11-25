@@ -101,7 +101,7 @@ function fakeGateway(opts: { waiting?: unknown[]; needs?: unknown[]; needsRead?:
   const events: Record<string, Array<(payload: unknown) => void>> = {};
   const journal = [
     entry(9, 4, WORKER, "waiting", "Which logo?", { taskId: "logo" }),
-    entry(8, 6, WORKER, "active", "<img src=x onerror=alert(1)>", { taskId: "logo" }),
+    entry(8, 6, WORKER, "active", "<img src=x onerror=alert(1)>", { taskId: "logo", headline: "<b>bold</b> claims <img src=x onerror=alert(2)>" }),
     entry(7, 12, LEAD, "active", "Planning the launch"),
   ];
   const waiting = opts.waiting ?? [{ id: 9, taskId: "logo", sessionKey: WORKER, note: "Which logo?", label: "designer", divisionId: BRAND, divisionName: "Brand", status: "waiting", urgency: "major", since: NOW - 4 * MIN }];
@@ -192,7 +192,7 @@ const treeReads = (gw: ReturnType<typeof fakeGateway>) => gw.request.mock.calls.
 const text = (selector: string) => document.querySelector(selector)?.textContent ?? "";
 /** Who asked and in which division, per card: the face's initials sit beside the name, so read the name's own text. */
 const askers = () =>
-  [...document.querySelectorAll(".nd-card .ni .meta")].map((meta) => [meta.querySelector(".who")?.lastChild?.textContent, meta.children[1]?.textContent]);
+  [...document.querySelectorAll(".nd-card .ni .meta")].map((meta) => [meta.querySelector(".who")?.lastChild?.textContent, meta.querySelector(".dv")?.textContent]);
 const card = (i = 0) => document.querySelectorAll(".nd-card .ni")[i] as HTMLElement;
 const titles = () => [...document.querySelectorAll(".nd-card .ni h3")].map((n) => n.textContent);
 /** The line under a composer that says what became of what was written. */
@@ -224,7 +224,7 @@ describe("the live arc app", () => {
     for (const name of named) expect(() => arcLiveFile(name)).not.toThrow();
   });
 
-  it("shows the arc it was opened with: a lane per division, the questions for the operator, what runs and the journal", async () => {
+  it("shows the arc it was opened with: a lane per division, the questions for the operator and what runs", async () => {
     const gw = start(`?chat=${encodeURIComponent(WORKER)}`);
     await settle();
     expect(gw.request).toHaveBeenCalledWith("arc.tree", { sessionKey: WORKER, limit: 300 });
@@ -240,7 +240,6 @@ describe("the live arc app", () => {
     expect(text(".nd-card .count")).toBe("1");
     expect(document.querySelector(".nd-card .chip.urgent")).not.toBeNull();
     expect([...document.querySelectorAll(".rr h3")].map((n) => n.textContent)).toEqual(["Lead chat", "designer"]);
-    expect(document.querySelectorAll(".fe")).toHaveLength(3);
     expect(text("#live-text")).toBe("Live · last entry 4 min ago");
   });
 
@@ -252,8 +251,7 @@ describe("the live arc app", () => {
     expect(pictures.length).toBeGreaterThan(0);
     for (const img of pictures) expect([img.parentElement?.classList.contains("av"), img.getAttribute("src")]).toEqual([true, "/__avatars__/main"]);
     expect([...document.querySelectorAll("b")].some((b) => b.textContent === "bold")).toBe(false);
-    expect(text(".feed")).toContain("<img src=x onerror=alert(1)>");
-    expect(text(".rows")).toContain("<b>bold</b> claims");
+    expect(text(".rows")).toContain("<b>bold</b> claims <img src=x onerror=alert(2)>");
   });
 
   it("goes calm when nothing was asked, and says when it last looked", async () => {
@@ -347,7 +345,6 @@ describe("the live arc app", () => {
     await settle();
     expect(text("#arc-title")).toBe("Brand lead");
     expect([...document.querySelectorAll(".rr h3")].map((n) => n.textContent)).toEqual(["Brand lead", "ops chat"]);
-    expect([...document.querySelectorAll(".lr .title-link")].map((n) => n.textContent)).toEqual(["Brand lead", "ops chat"]);
     expect(text(".msg-card h2")).toBe("Write to Brand lead");
     for (const id of ["4c2f9a1b0000", "89d554ad", "agent:"]) expect([id, document.body.textContent?.includes(id)]).toEqual([id, false]);
   });
@@ -362,8 +359,8 @@ describe("the live arc app", () => {
     await settle();
     expect(askers()).toEqual([
       ["designer", "· Brand"],
-      ["Release helper", "· Management chat"],
-      ["Unnamed chat", "· Management chat"],
+      ["Release helper", undefined],
+      ["Unnamed chat", undefined],
     ]);
   });
 
@@ -382,7 +379,7 @@ describe("the live arc app", () => {
     expect(text("#notice")).toContain(`Questions for you could not be read: ${why}`);
     // The rest of the arc is still on screen.
     expect(document.querySelectorAll(".lane")).toHaveLength(2);
-    expect(document.querySelectorAll(".fe")).toHaveLength(3);
+    expect(document.querySelectorAll(".rr")).toHaveLength(2);
   });
 
   it("drops the questions it held when a later read of them fails, and goes calm only when a read succeeds empty", async () => {
@@ -423,7 +420,7 @@ describe("the live arc app", () => {
     expect(c.querySelector("h3")?.textContent).toBe("<b>bold</b> <img src=x onerror=alert(1)>");
     expect(c.querySelector(".ctx")?.textContent).toBe('<script>alert(2)</script><a href="javascript:alert(3)">click</a>');
     expect([...c.querySelectorAll(".opt")].map((n) => n.textContent)).toEqual(["<b>yes</b>", "<img src=x onerror=alert(4)>"]);
-    expect(askers()).toEqual([["<i>sneaky</i>", "· Management chat"]]);
+    expect(askers()).toEqual([["<i>sneaky</i>", undefined]]);
   });
 
   it("holds a long question, a long context and fifty choices on the card as text, each in its own wrapping element", async () => {
@@ -911,31 +908,15 @@ describe("the message to the arc", () => {
 
 describe("the way into a chat", () => {
   // Frank, 25 Nov 2026 12:05: a title, a name, a mark is the way into its chat; no separate Open the chat buttons.
-  it("opens the chat a name, a line or a mark is about: Running now, the journal, Latest and the lanes", async () => {
+  it("opens the chat a name or a mark is about: Running now and the lanes", async () => {
     const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
     await settle();
     const press = (el: Element | null | undefined) => (el as HTMLButtonElement).click();
     press([...document.querySelectorAll(".rr")].find((row) => row.getAttribute("aria-label") === "designer")?.querySelector("h3 .title-link"));
-    // The newest entry is the designer's; the chat that spoke last is the lead's.
-    press(document.querySelector(".fe .title-link"));
-    press(document.querySelector(".lr .title-link"));
     press(document.querySelector('.lane[data-lane="brand-4c2f9a1b"] .mk'));
     press(document.querySelector('.lane[data-lane=""] .mk'));
-    expect(gw.openChat.mock.calls).toEqual([[WORKER], [WORKER], [LEAD], [WORKER], [LEAD]]);
+    expect(gw.openChat.mock.calls).toEqual([[WORKER], [WORKER], [LEAD]]);
     expect(gw.open).not.toHaveBeenCalled();
-  });
-
-  it("opens a journal entry's own chat from its note, under the face of the agent that wrote it", async () => {
-    const gw = fakeGateway();
-    gw.journal.unshift(entry(16, 0, OPS_TEAM, "active", "Ops rota drafted.", { who: "Ops team" }));
-    start(`?chat=${encodeURIComponent(LEAD)}`, gw);
-    await settle();
-    const row = document.querySelector(".fe") as HTMLElement;
-    const note = row.querySelector(".title-link") as HTMLButtonElement;
-    expect(note.textContent).toBe("Ops rota drafted.");
-    expect(row.querySelector(".av img")?.getAttribute("src")).toBe("/__avatars__/ops");
-    note.click();
-    expect(gw.openChat.mock.calls).toEqual([[OPS_TEAM]]);
   });
 });
 
@@ -964,12 +945,13 @@ describe("Blocked and on hold, and Recently done", () => {
     start(`?chat=${encodeURIComponent(LEAD)}`, finished());
     await settle();
     expect(emptyLines()).toEqual([true, true]);
-    expect(rows("Blocked")).toEqual([["No key for the shop.", "Lead chat · Management chat", "for 20 min"]]);
+    // The lead chat is in no division: its rows name it alone, never by the lanes' "Management chat".
+    expect(rows("Blocked")).toEqual([["No key for the shop.", "Lead chat", "for 20 min"]]);
     expect(rows("On hold")).toEqual([["Which logo?", "designer · Brand", "for 4 min"]]);
     // The runtime's own row is not a task done, and the logo's earlier finish is the same task.
     expect(rows("Recently done")).toEqual([
       ["Logo picked.", "designer · Brand", clock(NOW - MIN)],
-      ["Brief written.", "Lead chat · Management chat", clock(NOW - 2 * MIN)],
+      ["Brief written.", "Lead chat", clock(NOW - 2 * MIN)],
     ]);
   });
 
@@ -1070,11 +1052,11 @@ describe("an agent's face", () => {
     expect(faces.getAttribute("title")).toBe("Brand lead, ops chat");
   });
 
-  it("puts the asker's face on its question, and the writer's on its journal entry", async () => {
+  it("puts the asker's face on its question, and each running chat's on its row", async () => {
     start(`?chat=${encodeURIComponent(LEAD)}`);
     await settle();
     expect(card().querySelector(".who .av img")?.getAttribute("src")).toBe("/__avatars__/main");
-    expect([...document.querySelectorAll(".fe")].map((row) => row.querySelector(".av img")?.getAttribute("src"))).toEqual(["/__avatars__/main", "/__avatars__/main", "/__avatars__/main"]);
+    expect([...document.querySelectorAll(".rr")].map((row) => row.querySelector(".av img")?.getAttribute("src"))).toEqual(["/__avatars__/main", "/__avatars__/main"]);
   });
 
   // Attack what you build (2026-10-01): the picture's address is made from a session key, which a run's agent names.

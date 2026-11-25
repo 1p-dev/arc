@@ -21,7 +21,9 @@ type Model = {
   divisionNamesOf: (tree: unknown) => Map<string, string>;
   lanesOf: (tree: unknown, waiting?: unknown[]) => Lane[];
   needsOf: (tree: unknown, needItems: unknown[]) => Card[];
-  runningOf: (tree: unknown, entries: Entry[]) => Array<{ key: string; since: number | null }>;
+  runningOf: (tree: unknown, entries: Entry[]) => Array<{ key: string; since: number | null; line: string; division: string }>;
+  divisionName: (index: unknown, laneId: string, name?: string) => string;
+  indexTree: (tree: unknown) => unknown;
   latestChatsOf: (tree: unknown, limit: number) => Array<{ key: string }>;
   feedOf: (tree: unknown, entries: Entry[], limit: number) => Array<{ id: number; who: string; division: string; sessionKey: string }>;
   holdsOf: (tree: unknown, waiting: unknown[]) => { blocked: Array<Row & { since: number }>; onHold: Array<Row & { since: number }> };
@@ -342,6 +344,32 @@ describe("the lists", () => {
     ]);
   });
 
+  // Arc lead, 25 Nov 2026 15:29: Running now showed notes and status lines ("#279 is green at 74224f1f10…").
+  it("say what a running chat is doing by its newest plain headline, never its note or its status line", () => {
+    const shown = (sessions: Record<string, unknown>, entries: Entry[]) => {
+      const t = tree();
+      t.sessions = t.sessions.map((s) => (s.key === "designer" ? { ...s, ...sessions } : s));
+      return model.runningOf(t, entries).find((r) => r.key === "designer")?.line;
+    };
+    const busy = { statusLine: "Draft PR 1p-dev/arc#303 (head e7f6c48edb)", latestEntry: { id: 90, at: NOW - MIN, status: "active", note: "#279 is green at 74224f1f10." } };
+    expect(shown(busy, [])).toBe("");
+    expect(shown(busy, [entry("designer", 1, "active", { headline: "Logo for the launch page", note: "#279 is green." }), entry("designer", 5, "active", { headline: "Older task" })])).toBe("Logo for the launch page");
+    expect(shown({ ...busy, latestEntry: { ...busy.latestEntry, headline: "Wordmark drawn" } }, [entry("designer", 1, "active", { headline: "Other" })])).toBe("Wordmark drawn");
+    // A headline that carries a generated id is no plain headline; the runtime's own rows are not the chat's words.
+    expect(shown(busy, [entry("designer", 1, "active", { headline: "Fix for 74224f1f10" })])).toBe("");
+    expect(shown(busy, [entry("designer", 1, "active", { runtime: true, headline: "Run started" })])).toBe("");
+  });
+
+  it("name a row's division in words, nothing for the management chat's lane or a lead its name already places", () => {
+    const index = model.indexTree(tree());
+    expect(model.divisionName(index, "ui-0f8684", "Designer")).toBe("UI");
+    expect(model.divisionName(index, model.TOP, "Launch")).toBe("");
+    expect(model.divisionName(index, "ui-0f8684", "UI lead")).toBe("");
+    expect(model.divisionName(index, "ui-0f8684", "UI")).toBe("");
+    // Only the division's own name or its lead's: a chat whose name merely starts with it keeps it.
+    expect(model.divisionName(index, "ui-0f8684", "UI review")).toBe("UI");
+  });
+
   it("list the chats that spoke last, newest first, and leave out one that never spoke", () => {
     expect(model.latestChatsOf(tree(), 4).map((c) => c.key)).toEqual(["platform-lead", "designer"]);
     expect(model.latestChatsOf(tree(), 1).map((c) => c.key)).toEqual(["platform-lead"]);
@@ -365,7 +393,7 @@ describe("the lists", () => {
     // The key is the entry's own chat: its note opens that chat, and its face is that chat's agent's.
     expect(feed.map((f) => [f.who, f.division, f.sessionKey])).toEqual([
       ["Designer", "UI", "designer"],
-      ["Launch", "Management chat", "main"],
+      ["Launch", "", "main"],
     ]);
   });
 
@@ -404,7 +432,7 @@ describe("the lists", () => {
     expect(done(10).map((row) => [row.title, row.who, row.division, row.at])).toEqual([
       ["Logo picked.", "Designer", "UI", NOW - MIN],
       ["Deploy done.", "Platform manager", "Platform", NOW - 6 * MIN],
-      ["Brief written.", "Launch", "Management chat", NOW - 7 * MIN],
+      ["Brief written.", "Launch", "", NOW - 7 * MIN],
     ]);
     expect(done(2).map((row) => row.title)).toEqual(["Logo picked.", "Deploy done."]);
   });
@@ -446,7 +474,8 @@ describe("a row's short title", () => {
 });
 
 describe("the layout", () => {
-  it("is one column on a phone and a side panel, two beside the sidebar, three on a wide page", () => {
-    expect([390, 420, 699, 700, 1139, 1140, 1384].map(modeFor)).toEqual(["one", "one", "one", "two", "two", "three", "three"]);
+  // Frank, 25 Nov 2026 15:28: one column where two would cramp, and never a third column.
+  it("is one column on a phone, a side panel and a narrow page, and two on a page with room for both", () => {
+    expect([390, 420, 699, 859, 860, 1140, 1440, 2200].map(modeFor)).toEqual(["one", "one", "one", "one", "two", "two", "two", "two"]);
   });
 });

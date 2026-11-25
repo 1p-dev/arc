@@ -1,7 +1,7 @@
 /*
- * The live arc's lists on Now: "Running now" (the chats whose run is in progress), "Blocked and on hold" (what waits),
- * "Recently done", the journal (newest first) and "Latest" (the chats that spoke last, and decisions, which this page
- * cannot read yet). Each keeps its rows by key, so a new row enters and the others move to make room.
+ * The live arc's lists on Now: "Running now" (the chats whose run is in progress), "Blocked and on hold" (what waits)
+ * and "Recently done", the one feed Now keeps (the journal is the Activity tab's, the latest chats the Chats tab's and
+ * the decisions the Decisions tab's). Each keeps its rows by key, so a new row enters and the others move to make room.
  */
 (function () {
   "use strict";
@@ -69,67 +69,6 @@
       more.hidden = list.length <= max;
       more.textContent = "And " + (list.length - max) + " more running.";
       draw(list.slice(0, max));
-    }
-    return { el: sec.el, update: update };
-  }
-
-  function mountFeed(openChat) {
-    var sec = section("Journal", "newest first");
-    sec.el.classList.add("c-feed");
-    var feed = h("ol", { class: "feed", "aria-label": "Journal, newest first" });
-    var none = emptyLine("Nothing written yet.");
-    sec.el.appendChild(feed);
-    sec.el.appendChild(none);
-    var draw = dom.keyedList(feed, {
-      key: function (e) {
-        return e.id;
-      },
-      make: function (e) {
-        return h(
-          "li",
-          { class: "fe", "data-u": e.runtime ? "routine" : e.urgency },
-          dom.face(dom.agentOfKey(e.sessionKey), e.who, 26),
-          h(
-            "div",
-            null,
-            chatLink(e.note, e.sessionKey, openChat, "button", "tx"),
-            h("div", { class: "mt" }, h("b", null, e.who), h("span", null, e.division), h("span", { class: "tnum" }, dom.clock(e.at)), h("span", { class: "kd", title: STATUS_WORDS[e.status] || e.status }, dot(e.status), h("span", { class: "sr" }, STATUS_WORDS[e.status] || e.status))),
-          ),
-        );
-      },
-    });
-    function update(list) {
-      none.hidden = list.length > 0;
-      draw(list);
-    }
-    return { el: sec.el, update: update };
-  }
-
-  function mountLatest(openChat) {
-    var sec = section("Latest");
-    var chats = h("ul", { class: "lt", "aria-label": "Latest chats" });
-    var noChats = emptyLine("No chat has spoken yet.");
-    var decisions = emptyLine("Decisions are not recorded where this page can read them yet.");
-    sec.el.appendChild(
-      h("div", { class: "lt2" }, h("div", null, h("h3", { class: "lh" }, "Latest chats"), chats, noChats), h("div", null, h("h3", { class: "lh" }, "Latest decisions"), decisions)),
-    );
-    function fill(row, c) {
-      row.querySelector(".tm").textContent = dom.clock(c.at);
-    }
-    var draw = dom.keyedList(chats, {
-      key: function (c) {
-        return c.key;
-      },
-      make: function (c) {
-        var row = h("li", { class: "lr" }, dom.face(dom.agentOfKey(c.key), c.name, 24), h("div", { class: "tt" }, chatLink(c.name, c.key, openChat, "button", "n"), h("small", null, [c.role, c.division].filter(Boolean).join(" · "))), h("span", { class: "tm tnum" }));
-        fill(row, c);
-        return row;
-      },
-      update: fill,
-    });
-    function update(list) {
-      noChats.hidden = list.length > 0;
-      draw(list);
     }
     return { el: sec.el, update: update };
   }
@@ -240,5 +179,5 @@
     return { el: sec.el, update: update };
   }
 
-  window.ArcLiveLists = Object.freeze({ mountRunning: mountRunning, mountFeed: mountFeed, mountLatest: mountLatest, mountHolds: mountHolds, mountDone: mountDone });
+  window.ArcLiveLists = Object.freeze({ mountRunning: mountRunning, mountHolds: mountHolds, mountDone: mountDone });
 })();
