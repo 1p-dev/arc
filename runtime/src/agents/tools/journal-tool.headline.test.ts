@@ -6,9 +6,9 @@ import { createJournalTool, JOURNAL_TOOL_DESCRIPTION } from "./journal-tool.js";
 import { assertToolArguments } from "./tool-arguments.js";
 
 /**
- * `journal`'s headline and a waiting entry's answer choices through the
- * tool's public surface: the argument check, then execute; and the harness's
- * `journal` on the Player One MCP takes the same arguments.
+ * `journal`'s headline through the tool's public surface: the argument
+ * check, then execute; and the harness's `journal` on the Player One MCP
+ * takes the same argument.
  */
 
 function setup() {
@@ -26,7 +26,7 @@ function setup() {
 
 const WRITE = { action: "write", kind: "status", scale: "task", urgency: "routine", note: "working" };
 
-describe("the journal tool's headline and choices", () => {
+describe("the journal tool's headline", () => {
   it("writes a headline and reads it back on the entry", async () => {
     const { run } = setup();
     await run({ ...WRITE, status: "active", headline: "Delete guard fix ready for review" });
@@ -42,46 +42,16 @@ describe("the journal tool's headline and choices", () => {
     });
   });
 
-  it("writes a waiting entry's choices and reads them back", async () => {
+  it("refuses a headline on a read", async () => {
     const { run } = setup();
-    await run({
-      ...WRITE,
-      status: "waiting",
-      urgency: "major",
-      headline: "Waits on Frank: merge #178",
-      options: ["Merge", "Hold"],
-      recommendation: "Merge",
-      default: "Hold",
-      defaultBy: "2026-11-23T23:30:00+01:00",
-    });
-    const read = await run({ action: "read" });
-    expect(read.entries).toEqual([
-      expect.objectContaining({
-        options: ["Merge", "Hold"],
-        recommendation: "Merge",
-        default: "Hold",
-        defaultBy: "2026-11-23T23:30:00+01:00",
-      }),
-    ]);
-  });
-
-  it("refuses choices on a read", async () => {
-    const { run } = setup();
-    await expect(run({ action: "read", options: ["a"] })).rejects.toThrow(/read does not take options/);
+    await expect(run({ action: "read", headline: "a" })).rejects.toThrow(/read does not take headline/);
   });
 
   it("asks for a headline in its description", () => {
     expect(JOURNAL_TOOL_DESCRIPTION).toMatch(/headline/);
   });
 
-  it("promises nothing the runtime does not keep, and leaves the choices to their parameters (#188 review, P3)", () => {
-    expect(JOURNAL_TOOL_DESCRIPTION).not.toMatch(/one tap/);
-    expect(JOURNAL_TOOL_DESCRIPTION).not.toMatch(/recommendation/);
-  });
-
-  it("the harness's journal on the MCP takes the same new arguments", () => {
-    for (const name of ["headline", "options", "recommendation", "default", "defaultBy"]) {
-      expect(SESSION_JOURNAL_TOOL.inputSchema).toHaveProperty(name);
-    }
+  it("the harness's journal on the MCP takes the headline too", () => {
+    expect(SESSION_JOURNAL_TOOL.inputSchema).toHaveProperty("headline");
   });
 });

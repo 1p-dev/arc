@@ -177,7 +177,7 @@ describe("a harness session's journal on the MCP", () => {
     const read = await call(SESSION_JOURNAL_TOOL, { action: "read", scope: "tree", text: "Should not land" });
     expect((read.structuredContent as { entries: unknown[] }).entries).toEqual([]);
   });
-  it("writes a headline and a waiting entry's choices, which come back in the order given", async () => {
+  it("writes a headline, which comes back on the entry", async () => {
     const written = await call(SESSION_JOURNAL_TOOL, {
       action: "write",
       kind: "status",
@@ -186,18 +186,12 @@ describe("a harness session's journal on the MCP", () => {
       status: "waiting",
       note: "Ready to merge",
       headline: "Waits on the operator: merge",
-      options: ["Merge", "Hold", "Close"],
-      recommendation: "Hold",
       taskId: "T-headline",
     });
     expect(written.isError, JSON.stringify(written)).toBeFalsy();
     const read = await call(SESSION_JOURNAL_TOOL, { action: "read", scope: "tree", taskId: "T-headline" });
     const entries = (read.structuredContent as { entries: Array<Record<string, unknown>> }).entries;
-    expect(entries[0]).toMatchObject({
-      headline: "Waits on the operator: merge",
-      options: ["Merge", "Hold", "Close"],
-      recommendation: "Hold",
-    });
+    expect(entries[0]).toMatchObject({ headline: "Waits on the operator: merge" });
   });
 });
 

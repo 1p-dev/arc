@@ -1,5 +1,4 @@
 import { Type } from "@sinclair/typebox";
-import { JOURNAL_CHOICE_FIELDS, JOURNAL_CHOICE_LIMITS } from "../../journal/choices.js";
 import { encodeJournalCursor } from "../../journal/cursor.js";
 import { JournalUnavailableError } from "../../journal/database.js";
 import {
@@ -102,28 +101,6 @@ export const JournalInput = Type.Object(
         description: `write: a few plain words a person reads in a list, e.g. Delete guard fix ready for review; at most ${HEADLINE_MAX_CHARS} characters (longer is cut, with a warning).`,
       }),
     ),
-    options: Type.Optional(
-      Type.Array(Type.String({ maxLength: JOURNAL_CHOICE_LIMITS.optionChars }), {
-        minItems: 1,
-        maxItems: JOURNAL_CHOICE_LIMITS.options,
-        description: `write, status waiting only: 1 to ${JOURNAL_CHOICE_LIMITS.options} answer labels, one line and at most ${JOURNAL_CHOICE_LIMITS.optionChars} characters each.`,
-      }),
-    ),
-    recommendation: Type.Optional(
-      Type.String({
-        maxLength: JOURNAL_CHOICE_LIMITS.optionChars,
-        description: "write, waiting: the option you recommend.",
-      }),
-    ),
-    default: Type.Optional(
-      Type.String({
-        maxLength: JOURNAL_CHOICE_LIMITS.optionChars,
-        description: "write, waiting: the option taken if nobody answers by defaultBy.",
-      }),
-    ),
-    defaultBy: Type.Optional(
-      Type.String({ maxLength: 40, description: "write, with default: when, as ISO 8601 with an offset." }),
-    ),
     taskId: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.taskIdChars,
@@ -189,7 +166,7 @@ export const JournalInput = Type.Object(
   { additionalProperties: false },
 );
 
-const WRITE_ONLY: readonly string[] = ["note", "files", "scale", "urgency", "headline", ...JOURNAL_CHOICE_FIELDS];
+const WRITE_ONLY: readonly string[] = ["note", "files", "scale", "urgency", "headline"];
 const READ_ONLY: readonly string[] = [
   "minScale",
   "minUrgency",
@@ -252,10 +229,6 @@ function entryForModel(entry: JournalEntryView, show: { root: boolean; project: 
     ...(entry.files.length > 0 ? { files: entry.files } : {}),
     ...(entry.headline ? { headline: entry.headline } : {}),
     note: entry.note,
-    ...(entry.options ? { options: entry.options } : {}),
-    ...(entry.recommendation ? { recommendation: entry.recommendation } : {}),
-    ...(entry.default ? { default: entry.default } : {}),
-    ...(entry.defaultBy ? { defaultBy: entry.defaultBy } : {}),
   };
 }
 
