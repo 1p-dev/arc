@@ -7,7 +7,12 @@ import type { AppManifest } from "./types.js";
  * Arc's own apps by a name the catalogue passes, with the app's own words never spliced into either.
  */
 
-const LIVE: AppManifest = { name: "arc-live", title: "Live arc", description: "An arc as it runs.", places: ["page", "panel", "window"] };
+const LIVE: AppManifest = {
+  name: "arc-live",
+  title: "Live arc",
+  description: "An arc as it runs.",
+  places: ["page", "panel", "window"],
+};
 
 type Sent = { status: number; headers: Record<string, string>; body: string };
 
@@ -41,7 +46,9 @@ describe("an Arc app's web manifest", () => {
       display: "standalone",
     });
     expect(appWindowScope("arc-live")).toBe("/apps/window/arc/arc-live/");
-    expect(manifest.icons).toEqual([{ src: "/__apps__/arc/arc-live/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }]);
+    expect(manifest.icons).toEqual([
+      { src: "/__apps__/arc/arc-live/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+    ]);
   });
 
   it("carries the app's own title and description as text, through the JSON writer", async () => {
@@ -52,7 +59,18 @@ describe("an Arc app's web manifest", () => {
     expect(parsed.description).toBe(hostile.description);
     expect(parsed.scope).toBe("/apps/window/arc/arc-live/");
     expect(Object.keys(parsed).toSorted()).toEqual(
-      ["background_color", "description", "display", "icons", "id", "name", "scope", "short_name", "start_url", "theme_color"].toSorted(),
+      [
+        "background_color",
+        "description",
+        "display",
+        "icons",
+        "id",
+        "name",
+        "scope",
+        "short_name",
+        "start_url",
+        "theme_color",
+      ].toSorted(),
     );
   });
 
@@ -111,7 +129,10 @@ describe("the install route", () => {
 
   it("answers 404 for an app the catalogue does not read, or that reads under another name", async () => {
     expect((await get("/__apps__/arc/nope/manifest.webmanifest")).sent.status).toBe(404);
-    expect((await get("/__apps__/arc/arc-live/manifest.webmanifest", { "arc-live": { ...LIVE, name: "other" } })).sent.status).toBe(404);
+    expect(
+      (await get("/__apps__/arc/arc-live/manifest.webmanifest", { "arc-live": { ...LIVE, name: "other" } })).sent
+        .status,
+    ).toBe(404);
     const throwing = createAppInstallHttpHandler(async () => {
       throw new Error("the catalogue could not be read");
     });

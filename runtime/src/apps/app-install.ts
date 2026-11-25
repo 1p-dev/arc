@@ -41,7 +41,9 @@ export function appManifestHref(name: string): string {
  * The web manifest for one Arc app: its title and description, standalone, and its window's address as the id, the
  * start and the scope. A trailing slash on the scope, so `arc-live` never claims `arc-live-two`'s window.
  */
-export function buildAppWebManifest(manifest: Pick<AppManifest, "name" | "title" | "description">): Record<string, unknown> {
+export function buildAppWebManifest(
+  manifest: Pick<AppManifest, "name" | "title" | "description">,
+): Record<string, unknown> {
   const scope = appWindowScope(manifest.name);
   return {
     id: scope,
@@ -84,7 +86,10 @@ function send(res: ServerResponse, status: number, body: string, headers: Record
 
 /** The `/__apps__/arc/<name>/manifest.webmanifest` and `.../icon.svg` route. */
 export function createAppInstallHttpHandler(readApp: AppReader = readArcApp) {
-  return async function appInstallHttpHandler(req: { url?: string; method?: string }, res: ServerResponse): Promise<boolean> {
+  return async function appInstallHttpHandler(
+    req: { url?: string; method?: string },
+    res: ServerResponse,
+  ): Promise<boolean> {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (url.pathname !== APP_INSTALL_ROUTE && !url.pathname.startsWith(`${APP_INSTALL_ROUTE}/`)) {
       return false;
