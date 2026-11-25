@@ -301,8 +301,12 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
       expect(plans.get("a2")?.footer).toBe("own");
     });
 
-    it("does not fold a reply of the new turn into the footer of the turn before it", () => {
-      expect(footers([ask(), reply("a1"), incoming("t1", 9), stepsOnly("s2"), reply("a2")], mode)).toEqual({ a1: ["a1"], a2: ["s2", "a2"] });
+    // The turn splits, but the message that splits it is folded behind a chip: nothing is drawn between the turns, so
+    // a silent wake of the new turn joins the footer just above the message rather than standing as a row of its own.
+    it("splits the turn at the message, and folds the new turn's reply with nothing to read into the footer above it", () => {
+      const rows = [ask(), reply("a1"), incoming("t1", 9), stepsOnly("s2"), reply("a2")];
+      expect(turns(rows, mode).map((turn) => turn.id)).toEqual(["a1", "t1"]);
+      expect(footers(rows, mode)).toEqual({ a1: ["a1", "s2"], a2: ["a2"] });
     });
 
     it("starts the new turn at the card, with the card in it", () => {
