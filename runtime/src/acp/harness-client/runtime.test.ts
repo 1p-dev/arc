@@ -834,7 +834,8 @@ describe("the id a turn's session opened on", () => {
     expect((await runtime.getStatus({ handle })).backendSessionId).toBe(told[0]?.sessionId);
   });
 
-  it("is told again, before the turn is sent again, when a session its adapter lost opened afresh on a new id", async () => {
+  // 25 Nov 2026: a lost session opened afresh told the manager a new id, which was written over the stored one.
+  it("is told no new id when a session its adapter lost cannot be resumed: the turn fails held and the id stays", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--strict-resume") });
     const handle = await ensureOpen({
       sessionKey: "agent:claude:acp:told-lost",
@@ -845,17 +846,11 @@ describe("the id a turn's session opened on", () => {
     await turn(handle, "hello");
     const told: Told[] = [];
 
-    expect((await turnTelling(handle, "#gone-lost then answer", told)).at(-1)).toEqual({
-      type: "done",
-      stopReason: "end_turn",
-    });
+    await expect(turnTelling(handle, "#gone-lost then answer", told)).rejects.toThrow(/It is held/u);
 
-    const [first, second] = logged("session/new");
-    expect(told).toEqual([
-      { sessionId: `s-${first?.pid}-1`, promptsBefore: 1 },
-      { sessionId: `s-${second?.pid}-2`, promptsBefore: 2 },
-    ]);
-    expect(logged("session/prompt")).toHaveLength(3);
+    const [first] = logged("session/new");
+    expect(logged("session/new")).toHaveLength(1);
+    expect(told).toEqual([{ sessionId: `s-${first?.pid}-1`, promptsBefore: 1 }]);
   });
 
   it("is never an id the harness claims, in its own session's updates or on another's", async () => {
