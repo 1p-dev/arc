@@ -26,6 +26,7 @@ type Model = {
   feedOf: (tree: unknown, entries: Entry[], limit: number) => Array<{ id: number; who: string; division: string; sessionKey: string }>;
   holdsOf: (tree: unknown, waiting: unknown[]) => { blocked: Array<Row & { since: number }>; onHold: Array<Row & { since: number }> };
   doneOf: (tree: unknown, entries: Entry[], limit: number) => Array<Row & { at: number }>;
+  titleOf: (entry: { headline?: string | null; note?: string } | null) => string;
 };
 type Timeline = {
   WINDOW_MIN: number;
@@ -430,6 +431,17 @@ describe("the names", () => {
     expect(model.nameOf(null, { who: "team-chat-ops-manager-89d554ad" })).toBe("Unnamed chat");
     // Eight is the line, and an id has a letter in it: a short code, or a date (Ada, 25 Nov 2026), is a name.
     expect(["arc-000000000000", "run_89d554ad.log", "ui-0f8684", "deploy-20261125", "Q4 plan"].map((text) => model.shownName(text))).toEqual(["", "", "ui-0f8684", "deploy-20261125", "Q4 plan"]);
+  });
+});
+
+describe("a row's short title", () => {
+  it("is the headline, else the note's first sentence, cut at a word near 60 characters, never mid-word", () => {
+    expect(model.titleOf({ headline: " Shipped ", note: "Long note." })).toBe("Shipped");
+    expect(model.titleOf({ note: "Short one. And more after it." })).toBe("Short one.");
+    const long = model.titleOf({ note: "Box whole-tree flakes fixed: cause CPU oversubscription on the runners and the cure" });
+    expect(long).toBe("Box whole-tree flakes fixed: cause CPU oversubscription on…");
+    // One word longer than the room is cut where the room ends.
+    expect(model.titleOf({ note: "a".repeat(80) })).toBe("a".repeat(59) + "…");
   });
 });
 
