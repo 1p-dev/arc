@@ -8,8 +8,22 @@ import { ADA, ARCM, MAI, NOW, SESSIONS, UIM, need, session, snapshot, waiting } 
 
 describe("the org pop-up's model", () => {
   it("never shows a machine key as a name", () => {
-    expect(nameOf({ title: null, label: "agent:main:chat:x" })).toBe("Unnamed chat");
-    expect(nameOf({ title: "Ada", label: "agent:x" })).toBe("Ada");
+    expect(nameOf(session("agent:main:chat:x", { label: "agent:main:chat:x" }))).toBe("main chat");
+    expect(nameOf(session("x", { title: "Ada", label: "agent:x" }))).toBe("Ada");
+    expect(nameOf(session("x", { label: "agent:x", description: "agent:x", firstLine: "agent:x", agentId: "coder" }))).toBe("coder chat");
+  });
+
+  it("names a chat with no title by its label, else its description, else its first line, else its agent's chat, never Unnamed chat", () => {
+    const untitled = session("agent:record-keeper:subagent:rk", { agentId: "record-keeper", label: null });
+    expect(nameOf({ ...untitled, label: "ui-records", description: "Keeps records", firstLine: "Write it up" })).toBe("ui-records");
+    expect(nameOf({ ...untitled, description: "Keeps the arc's records.", firstLine: "Write it up" })).toBe("Keeps the arc's records.");
+    expect(nameOf({ ...untitled, description: "  ", firstLine: "Write up the login decision" })).toBe("Write up the login decision");
+    expect(nameOf(untitled)).toBe("record-keeper chat");
+    // The tree, the recent list and an asker in the tree all read the same name.
+    const snap = snapshot({ sessions: [untitled], needs: [need({ sessionKey: untitled.key, label: "ignored" })] });
+    expect(buildTree(snap.sessions)[0].name).toBe("record-keeper chat");
+    expect(recentFromTree(snap.sessions, 4)[0].title).toBe("record-keeper chat");
+    expect(needsOf(snap)[0].who).toBe("record-keeper chat");
   });
 
   it("reads a session's state: running, failed, waiting on its latest entry, else idle", () => {
@@ -78,6 +92,14 @@ describe("the org pop-up's model", () => {
     expect(needsOf(snapshot({ needs: [need({ sessionKey: "agent:gone:chat:x", label: "Records" })] }))[0].who).toBe("Records");
     expect(needsOf(snapshot({ needs: [need({ sessionKey: "agent:gone:chat:x", label: "agent:gone:chat:x" })] }))[0].who).toBe("Unnamed chat");
     expect(needsOf(snapshot({ needs: [need({ sessionKey: "agent:gone:chat:x", label: null })] }))[0].who).toBe("Unnamed chat");
+  });
+
+  it("names a waiting entry from a chat the tree does not hold by its label, never by a machine key", () => {
+    const gone = (label: string | null) => waiting({ sessionKey: "agent:gone:chat:x", label });
+    const who = (label: string | null) => waitingOnOthersOf(snapshot({ waiting: [gone(label)] }))[0].who;
+    expect(who("Records")).toBe("Records");
+    expect(who("agent:gone:chat:x")).toBe("Unnamed chat");
+    expect(who(null)).toBe("Unnamed chat");
   });
 
   it("takes the division from the item, else from the asking chat in the tree", () => {

@@ -11,10 +11,29 @@
   var TOP = "";
   var TOP_NAME = "Management chat";
 
+  /** Text that can name a chat: trimmed, and empty when it is blank or a machine key (`agent:...`). */
+  function shownName(text) {
+    var name = typeof text === "string" ? text.trim() : "";
+    return /^agent:/.test(name) ? "" : name;
+  }
+
+  /**
+   * A chat's name, as the org pop-up's `nameOf` gives it (the parity test): its title, else a label that is not a key,
+   * else its description, else the first line of its first message, else its agent's chat ("record-keeper chat"). A
+   * chat the tree does not hold is named by its entry's `who`, which a session with no label writes as its key: never
+   * shown, so that one is "Unnamed chat".
+   */
   function nameOf(session, entry) {
-    var name = (session && (session.title || session.label)) || (entry && entry.who) || "";
-    // A session with no label writes its key as `who`: never show an id as a name.
-    return name && !/^agent:/.test(name) ? name : "Unnamed chat";
+    if (session) {
+      var fields = [session.title, session.label, session.description, session.firstLine];
+      for (var i = 0; i < fields.length; i++) {
+        var name = shownName(fields[i]);
+        if (name) return name;
+      }
+      var agent = shownName(session.agentId);
+      if (agent) return agent + " chat";
+    }
+    return shownName(entry && entry.who) || "Unnamed chat";
   }
 
   /** The tree's sessions by key, and its divisions by id. */

@@ -44,6 +44,11 @@ export type SessionTeamRow = SessionGroupMember & {
   lastActiveAt: string | null;
   /** Catalogue message count, which the strip prefers over the transcript. */
   messageCount: number;
+  /**
+   * The start of the chat's first message, from the catalogue (cut to
+   * FIRST_TEXT_CHARS in the read): what names a chat with no title.
+   */
+  firstText: string | null;
 };
 
 export type SessionTeam = {
@@ -67,7 +72,10 @@ export type SessionTeam = {
   totalHelpers: number;
 };
 
-const TEAM_COLUMNS = `sessionKey, agentId, depth, leadKey, rootKey, title, lastTextAt, messageCount`;
+/** How much of the first message a team row carries: enough for its first line, never the whole message. */
+const FIRST_TEXT_CHARS = 400;
+
+const TEAM_COLUMNS = `sessionKey, agentId, depth, leadKey, rootKey, title, lastTextAt, messageCount, substr(firstText, 1, ${FIRST_TEXT_CHARS}) AS firstText`;
 
 /**
  * The rows a team lists below a chat: live ones. A chat in the Trash has left
@@ -86,6 +94,7 @@ type CatalogueRow = {
   title: string | null;
   lastActiveAt: string | null;
   messageCount: number;
+  firstText: string | null;
 };
 
 function cell(value: unknown): string | null {
@@ -107,6 +116,7 @@ function toCatalogueRow(row: Record<string, unknown>): CatalogueRow {
     title: cell(row.title),
     lastActiveAt: cell(row.lastTextAt),
     messageCount: Number(row.messageCount ?? 0),
+    firstText: cell(row.firstText),
   };
 }
 
@@ -133,6 +143,7 @@ function buildTeamRow(
     rootKey: row.rootKey,
     lastActiveAt: row.lastActiveAt,
     messageCount: row.messageCount,
+    firstText: row.firstText,
   };
 }
 

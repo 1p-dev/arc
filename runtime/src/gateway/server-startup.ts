@@ -29,6 +29,7 @@ import { sleepWithAbort } from "../infra/backoff.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import type { loadPlayerOnePlugins } from "../plugins/loader.js";
 import { type PluginServicesHandle, startPluginServices } from "../plugins/services.js";
+import { repairCatalogueLineage } from "../sessions/catalogue-lineage-repair.js";
 import { resolveLineageBackfillStorePaths, runLineageBackfill } from "../sessions/session-lineage-backfill.js";
 import { installGatewayVoiceRuntime } from "../voice/gateway-install.js";
 import type { BootJobs } from "./boot-jobs.js";
@@ -296,6 +297,12 @@ export async function startGatewaySidecars(params: {
         }
       } catch (err) {
         params.log.warn(`lineage backfill failed: ${String(err)}`);
+      }
+      // After the sweep, which settles the rows sessions.db stamps: the catalogue-only rows a move left behind (A-1125-11).
+      try {
+        repairCatalogueLineage();
+      } catch (err) {
+        params.log.warn(`catalogue lineage repair failed: ${String(err)}`);
       }
     });
   }

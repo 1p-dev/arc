@@ -57,14 +57,16 @@ function seed(params: {
   deleted?: boolean;
   /** A chat that has been created but has not produced a message yet. */
   silent?: boolean;
+  /** The chat's first message as the catalogue stored it. */
+  firstText?: string;
 }): void {
   const stamp = new Date(NOW - (params.agoMs ?? 0)).toISOString();
   getChatCatalogDb()
     .prepare(
       `INSERT INTO session_index
          (sessionKey, sessionId, agentId, title, leadKey, rootKey, depth, messageCount,
-          lastTextAt, createdAt, updatedAt, deletedAt)
-       VALUES (?, ?, 'main', ?, ?, ?, ?, 3, ?, ?, ?, ?)`,
+          lastTextAt, createdAt, updatedAt, deletedAt, firstText)
+       VALUES (?, ?, 'main', ?, ?, ?, ?, 3, ?, ?, ?, ?, ?)`,
     )
     .run(
       params.key,
@@ -77,6 +79,7 @@ function seed(params: {
       stamp,
       stamp,
       params.deleted ? stamp : null,
+      params.firstText ?? null,
     );
 }
 
@@ -346,6 +349,23 @@ describe("the spawner's title and description on a team row", () => {
     const treeRow = readSessionTeamTree({ rootKey: LEAD }).rows.find((row) => row.key === HELPER_A);
     expect(treeRow?.displayName).toBe(`title ${HELPER_A}`);
     expect(treeRow?.description).toBe("Rebuilding the settings page so it loads without a flash.");
+  });
+
+  it("carries the start of the first message, cut short, and null for a chat that has not spoken", () => {
+    seed({ key: LEAD, rootKey: LEAD, depth: 0 });
+    seed({
+      key: HELPER_A,
+      leadKey: LEAD,
+      rootKey: LEAD,
+      depth: 1,
+      firstText: `Fix the login form\n${"x".repeat(2000)}`,
+    });
+    const rows = readSessionTeamTree({ rootKey: LEAD }).rows;
+    const helper = rows.find((row) => row.key === HELPER_A);
+    expect(helper?.firstText?.startsWith("Fix the login form\n")).toBe(true);
+    // The read takes the start only: a long first message never rides on every row.
+    expect(helper?.firstText?.length).toBe(400);
+    expect(rows.find((row) => row.key === LEAD)?.firstText).toBeNull();
   });
 
   it("leaves the description off a chat nobody described", () => {

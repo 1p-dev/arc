@@ -1,4 +1,5 @@
 import { emitArcChanged } from "../arc-live/events.js";
+import { reRootCatalogueBranch } from "../chat-catalog/catalogue-branch.js";
 import { sessionIndexGet, sessionIndexSetLineage } from "../chat-catalog/session-index.js";
 import { SessionStore } from "../config/sessions.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
@@ -104,6 +105,8 @@ export async function writeArcDetach(params: { plan: ArcDetachPlan; branch: ArcB
     }));
     sessionIndexSetLineage(node.key, { leadKey: node.parentKey, rootKey, depth: node.depth });
   }
+  // The catalogue's own branch too: a row with no sessions.db row is not in the read above (A-1125-11).
+  reRootCatalogueBranch({ sessionKey: plan.sessionKey, rootKey, depth: 0 });
   forgetRootSessionKeys();
   emitArcChanged({
     what: "division",
