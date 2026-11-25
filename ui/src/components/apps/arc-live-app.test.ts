@@ -1198,6 +1198,19 @@ describe("the row of the arc's pages", () => {
     select.dispatchEvent(new Event("change"));
     expect(alone.setView.mock.calls.at(-1)).toEqual([`chat=${encodeURIComponent("agent:main:other")}&tab=organization&single=1`]);
   });
+
+  // Frank, 25 Nov 2026 15:09: switching tabs never moves the screen sideways, nor the other tabs.
+  it("keeps each tab's room when it is chosen: its name reserves its own bold width, and the scrollbar's room never changes", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    for (const tab of tabs()) {
+      const name = tab.querySelector(".tab-name") as HTMLElement;
+      expect([tab.id, name.getAttribute("data-name"), name.textContent]).toEqual([tab.id, name.textContent, name.textContent]);
+    }
+    const css = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pulse.css"), "utf8");
+    expect(css).toMatch(/html \{[^}]*scrollbar-gutter: stable/);
+    expect(css).toMatch(/\.tabs \.tab-name::after \{[^}]*content: attr\(data-name\) \/ "";[^}]*font-weight: 500/);
+  });
 });
 
 describe("the lanes on their own", () => {

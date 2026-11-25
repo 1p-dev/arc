@@ -323,6 +323,36 @@ if (many) {
   await context.close();
 }
 
+// Switching tabs moves nothing sideways (Frank, 25 Nov 2026 15:09): not the content, when one page scrolls and the next
+// does not, and not the other tabs, when the chosen one turns bold. Each tab is chosen in turn at page and side-panel
+// width; the content's left edge and width, and every tab's place, must stay the same throughout.
+for (const width of [1440, 420]) {
+  const { context, page } = await open({ width, height: 900, theme: "light", calm: false });
+  const ids = await page.evaluate(() => [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.id));
+  const seen = [];
+  for (const id of [...ids, ids[0]]) {
+    await page.click(`#${id}`);
+    await sleep(300);
+    seen.push(
+      await page.evaluate((chosen) => {
+        const main = document.querySelector("main").getBoundingClientRect();
+        return {
+          tab: chosen,
+          scrolls: document.documentElement.scrollHeight > document.documentElement.clientHeight,
+          content: [Math.round(main.left), Math.round(main.width), document.documentElement.clientWidth],
+          tabs: [...document.querySelectorAll('[role="tab"]')].map((tab) => Math.round(tab.getBoundingClientRect().left * 10) / 10),
+        };
+      }, id),
+    );
+  }
+  const first = JSON.stringify([seen[0].content, seen[0].tabs]);
+  const moved = seen.filter((s) => JSON.stringify([s.content, s.tabs]) !== first).map((s) => s.tab);
+  const ok = moved.length === 0;
+  console.log(JSON.stringify({ check: `tabs-${width}`, scrolling: seen.filter((s) => s.scrolls).map((s) => s.tab), still: seen.filter((s) => !s.scrolls).map((s) => s.tab), moved, ok }));
+  if (!ok) errors.push(`switching tabs at ${width}: ${JSON.stringify(seen)}`);
+  await context.close();
+}
+
 await browser.close();
 console.log(errors.length ? `ERRORS (${errors.length}):\n${errors.join("\n")}` : "no console errors");
 console.log(sideways.length ? `SIDEWAYS: ${sideways.join(", ")}` : "nothing scrolls sideways");
