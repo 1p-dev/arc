@@ -3,6 +3,7 @@ import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
 import type { callGateway } from "../../gateway/call.js";
 import { stampReportToLead } from "../../gateway/session-report-stamp.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { redactSensitiveText } from "../../logging/redact.js";
@@ -119,16 +120,15 @@ type OrientedThread = {
   firstContact: boolean;
 };
 
-/** How long a session that wrote is still answered: from its latest send, so an old thread is no standing licence. */
-export const ANSWER_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
-
 /**
- * Whether sending to `targetSessionKey` is an answer to it: the session wrote to this one lately (it opened a team chat
- * thread to it), or it is this session's lead. The project rule is for first contact: an answer reaches only a session
- * that already reached this one, whatever project it sits in, so a chat in a project that links neither of its senders'
- * agents can still answer them (A-1125-63). The lead covers what opens no thread: a harness start and the
- * `manager_respond` relay. A lead the session's starter chose answers whatever project it sits in; a manager a move
- * gave it is answered only inside one project the catalogue knows for both, as a move itself requires
+ * Whether sending to `targetSessionKey` is an answer to it: the session wrote to this one (it opened a team chat thread
+ * to it) and could still write to it, or it is this session's lead. The project rule is for first contact: an answer
+ * reaches only a session that already reached this one, whatever project it sits in, so a chat in a project that
+ * links neither of its senders' agents can still answer them (A-1125-63). A thread is no standing licence: the first
+ * contact's own rule is asked again at each answer, so a session whose project has since stopped linking this one's
+ * agent is no longer answered, as it could no longer write. The lead covers what opens no thread: a harness start and
+ * the `manager_respond` relay. A lead the session's starter chose answers whatever project it sits in; a manager a
+ * move gave it is answered only inside one project the catalogue knows for both, as a move itself requires
  * (`decideArcMove`), since a move is not the session's own placement.
  */
 function answersSender(params: {
@@ -141,10 +141,10 @@ function answersSender(params: {
   if (!target) {
     return false;
   }
-  if (hasTeamChatThreadFrom(target, mine, Date.now() - ANSWER_WINDOW_MS)) {
+  const entry = params.context.loadSessionEntry(mine).entry;
+  if (hasTeamChatThreadFrom(target, mine) && couldStillWriteToMe({ target, mine, entry, ...params })) {
     return true;
   }
-  const entry = params.context.loadSessionEntry(mine).entry;
   if (leadKeyOf(entry) !== target) {
     return false;
   }
@@ -153,6 +153,26 @@ function answersSender(params: {
   }
   const mineProject = params.deps.projectOf(mine);
   return mineProject !== undefined && mineProject === params.deps.projectOf(target);
+}
+
+/** The first contact's own rule, from the other side: would `target`'s project still link this session's agent. */
+function couldStillWriteToMe(params: {
+  target: string;
+  mine: string;
+  entry: SessionEntry | undefined;
+  context: AgentChatToolContext;
+  deps: TeamChatRuntimeDeps;
+}): boolean {
+  // A coding harness chat is reachable as such (`isAuthorizedAcpSession`), as `rejectUnavailableProjectAgent` has it.
+  if (isAcpSessionKey(params.mine) && isAuthorizedAcpSession(params.mine, params.entry)) {
+    return true;
+  }
+  const scope = params.deps.resolveAgentProjectScope({
+    cfg: params.context.cfg,
+    requesterSessionKey: params.target,
+    requesterAgentId: resolveAgentIdFromSessionKey(params.target),
+  });
+  return scope.agentIds.has(params.context.requesterAgentId);
 }
 
 function rejectUnavailableProjectAgent(params: {
