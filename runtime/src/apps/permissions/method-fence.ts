@@ -1,36 +1,19 @@
 /**
- * What an Arc app's connection may not call, whatever its scopes say. An app reaches the gateway as the person who
- * opened it (decision 1 of 21 Nov 2026: no method allow-list), bound to the project each call carries, so there is no
- * list of what it may call. The method registry says what each method is (`gateway/method-project-scope.ts`): the
- * project fence holds a project method to the call's project (`project-fence.ts`). This installation's own apps are
- * the operator (Frank, 24 Nov 2026, 23:00-23:03), so an instance-wide method, or one that declares no project scope,
- * reaches them as it reaches the operator's page; only an app that is not this installation's (a downloaded app,
- * none yet) is refused them. Beside that, a short list of what only the person's own hand does:
+ * What an Arc app's connection may not call, whatever its scopes say.
  *
  * - The credential must still be live on every call, as a local runtime capability is: a revoked, expired or
  *   removed app's socket answers nothing even before it is closed.
- * - The approvals and pairing groups: answering an exec approval, pairing a device or a peer, revoking a token.
- *   Decision 5 makes these a separate app permission, off by default (layer 3, `access.ts`). An app never gets more
- *   than the device that opened it, and admin stays off its credential.
- * - Where operator requests are sent (`operator.setConfig`).
- * - Minting or renewing an app credential: only the operator's page opens an app, so an app cannot open another, or
- *   keep itself alive.
- * - Other consents and lasting reach: approving or rejecting a job's plan, activating a flow provider (whose
- *   `overrideApproval` skips its checks), and a webhook, a public endpoint that would outlive the credential. The flow
- *   runtime's own verbs (`flow.runtime.*`) are a running flow's, never an app's: `injectIntoSession` queues a turn
- *   under the flow's provenance.
- * - Deferred work that runs as the owner or as another's verb: `wake` queues a system event the gateway stamps with
- *   the owner's run authority for the next sentry run; `voice.event` writes a runtime notice into any chat and is
- *   the voice bot's; `webhook.register` and `webhook.setEnabled`, like `webhook.create`, open a public endpoint.
- * - Any method nobody has classified: those default to the write scope (`method-scopes.ts`), so every plugin
- *   method would reach an app unreviewed (`voicecall.initiate` spends money). An app is deny-by-default for them.
- *
- * The operator inbox's answers (`APP_OWNER_ANSWER_METHODS`) reach an app that acts as the owner (`appActsAsOwner`):
- * an answer from the org map is the operator's own, marked as from that app (Frank, 23 Nov 2026, 21:40-21:41;
- * `appAnswerer` in `sender.ts`). The paired computer, its browser and the Trash's writes (`node.invoke`,
- * `browser.request`, `node.pending.enqueue`, `trash.*`) are not on the list either: an app is written by the operator
- * or the operator's own agents, so it is the operator, as their page is (Frank, 24 Nov 2026, 23:02). Downloaded
- * third-party apps will be outside by default, with per-app permissions for these; that is not built.
+ * - This installation's own apps, Arc's and its projects' (`appIsThisInstallations`), are the operator, like the UI
+ *   (Frank, 24 Nov 2026, 23:00-23:03: "No fence and no setting"). Nothing here refuses them: the ordinary role and
+ *   scope checks hold them to the scopes their minting device gave them (`appScopesAtMint`, R7-1: never more than
+ *   that device), so an owner's page gives its app admin, approvals and pairing. The project fence still holds their
+ *   project methods to the project they name, as context (`project-fence.ts`), and the gateway marks what they send,
+ *   answer and approve with the app it came from (`sender.ts`, `param-rules.ts`).
+ * - Any other app (a downloaded one; none exist) is refused, until per-app permissions exist: an instance-wide or
+ *   undeclared method (`gateway/method-project-scope.ts`), the approvals and pairing groups, the methods below (the
+ *   operator inbox's answers and where requests are sent, minting or renewing an app credential, a job's plan, a flow
+ *   provider, webhooks, `wake` and `voice.event`), the flow runtime's own verbs (`flow.runtime.*`), and any method
+ *   nobody has classified, which would otherwise default to the write scope.
  */
 
 import { isProjectScopedMethod } from "../../gateway/method-project-scope.js";
@@ -38,10 +21,15 @@ import { isApprovalMethod, isGatewayMethodClassified, isPairingMethod } from "..
 import { ErrorCodes, errorShape } from "../../gateway/protocol/schema/error-codes.js";
 import type { ErrorShape } from "../../gateway/protocol/schema/types.js";
 import type { AppConnectionMark, AppCredentialStore } from "../app-credential.js";
-import { appActsAsOwner, appHoldsFullAccess, appIsThisInstallations } from "./access.js";
+import { appHoldsFullAccess, appIsThisInstallations } from "./access.js";
 
 /** Methods only the person's own connection calls. The approvals and pairing groups are refused by group. */
 export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
+  "operator.respondToRequest",
+  "operator.cancelRequest",
+  "operator.claimAction",
+  "operator.finaliseAction",
+  "operator.releaseAction",
   "operator.setConfig",
   "apps.session.mint",
   "apps.session.renew",
@@ -53,15 +41,6 @@ export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
   "webhook.setEnabled",
   "wake",
   "voice.event",
-]);
-
-/** The operator inbox's answers and their action lease: an app that acts as the owner answers as the operator. */
-export const APP_OWNER_ANSWER_METHODS: ReadonlySet<string> = new Set([
-  "operator.respondToRequest",
-  "operator.cancelRequest",
-  "operator.claimAction",
-  "operator.finaliseAction",
-  "operator.releaseAction",
 ]);
 
 /** Method families an app never reaches. */
@@ -84,18 +63,26 @@ export function appMethodRefusal(
       details: { code: APP_SESSION_ENDED_CODE },
     });
   }
+  // This installation's apps are the operator, like the UI (Frank, 24 Nov 2026, 23:00-23:03): nothing here refuses
+  // them, and the ordinary scope checks hold them to the scopes their minting device gave them (`appScopesAtMint`).
+  if (appIsThisInstallations(app)) {
+    return null;
+  }
   const consentGroup = !appHoldsFullAccess(app) && (isApprovalMethod(method) || isPairingMethod(method));
   if (
     !isGatewayMethodClassified(method) ||
-    (!isProjectScopedMethod(method) && !appIsThisInstallations(app)) ||
-    (APP_OWNER_ANSWER_METHODS.has(method) && !appActsAsOwner(app)) ||
+    !isProjectScopedMethod(method) ||
     consentGroup ||
     APP_REFUSED_METHODS.has(method) ||
     APP_REFUSED_PREFIXES.some((prefix) => method.startsWith(prefix))
   ) {
-    return errorShape(ErrorCodes.INVALID_REQUEST, `method not permitted for an app: ${method}`, {
-      details: { code: APP_METHOD_REFUSED_CODE },
-    });
+    return refused(method);
   }
   return null;
+}
+
+function refused(method: string): ErrorShape {
+  return errorShape(ErrorCodes.INVALID_REQUEST, `method not permitted for an app: ${method}`, {
+    details: { code: APP_METHOD_REFUSED_CODE },
+  });
 }

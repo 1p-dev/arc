@@ -1,8 +1,9 @@
 /**
  * What an Arc app may not send to a method it may call: a table of parameters per method, asked once at the gate
  * with the request's parameters (`handleGatewayRequest`, `gateway/server-methods.ts`), so no handler carries its own
- * app check. An app writes the person's own words and nothing else: never the agent's, never a turn's system prompt
- * or its session's settings, and never a consent that can bill.
+ * app check. Every app's words are marked as the app's (`APP_STAMPED_PARAMS`): never the agent's, a bridge's or a
+ * provenance of its choosing. An app that is not this installation's also sends no turn system prompt, session
+ * settings or consent that can bill (`APP_REFUSED_PARAMS`); this installation's apps send what the operator's page may.
  *
  * A check that needs state the gate lacks stays in its handler and asks a named function here: a chat another
  * instance opened is known only from the session store, so `chat.appendMessage` asks `appHostedChatRefusal`.
@@ -10,7 +11,8 @@
 
 import { ErrorCodes, errorShape } from "../../gateway/protocol/schema/error-codes.js";
 import type { ErrorShape } from "../../gateway/protocol/schema/types.js";
-import { isAppClient, type AppMarkedClient } from "./identity.js";
+import { appIsThisInstallations } from "./access.js";
+import { appConnectionOf, type AppMarkedClient } from "./identity.js";
 import { APP_METHOD_REFUSED_CODE } from "./method-fence.js";
 
 /** A parameter an app may not send: with any value at all, or with one of the values listed. */
@@ -38,28 +40,42 @@ const CHAT_APPEND_ANSWER: AppRefusalAnswer = {
   message: "An app adds the person's own message to an ordinary chat, and nothing else.",
 };
 
-export const APP_REFUSED_PARAMS: Readonly<Record<string, AppParamRule>> = {
-  // The agent's words, the turn's system prompt and its session's overrides.
+/**
+ * What every app's message may not say about itself, this installation's included: whose words they are and where
+ * they came from are the runtime's to stamp, so each message, answer and approval is marked with the app it came from
+ * (`sender.ts`, `appInputProvenance`, `appAnswerer`). An app writes as the operator, never as the agent, a bridge or a
+ * provenance of its own choosing.
+ */
+export const APP_STAMPED_PARAMS: Readonly<Record<string, AppParamRule>> = {
   "chat.appendMessage": {
-    refused: { role: ["assistant"], extraSystemPrompt: "any", sessionOverrides: "any" },
+    refused: { role: ["assistant"] },
     answer: CHAT_APPEND_ANSWER,
   },
-  // The same two, as `chat.appendMessage` refuses them, and any provenance: where a message came from is the
-  // runtime's to stamp, and an app's is always the app's (`sender.ts`, `appInputProvenance`). And a session id,
-  // which is no session key the project fence can place: the session is named by key (`project-fence.ts`). Where
-  // the reply goes is not refused: this installation's apps are the operator, and the operator's page may deliver
-  // (Frank, 24 Nov 2026, 23:02).
   agent: {
-    refused: { extraSystemPrompt: "any", sessionOverrides: "any", inputProvenance: "any", sessionId: "any" },
-    answer: {
-      in: "error",
-      message: "an app sends a message to a session it names by key, never a system prompt, session overrides, a session id or provenance",
-    },
+    refused: { inputProvenance: "any" },
+    answer: { in: "error", message: "an app's message carries the provenance the runtime stamps, never its own" },
   },
   // The ACP bridge's provenance and receipt: an app is never the bridge, whatever its connect frame says.
   "chat.send": {
     refused: { systemInputProvenance: "any", systemProvenanceReceipt: "any" },
     answer: { in: "error", message: "an app sends a message, never a bridge's provenance" },
+  },
+};
+
+/**
+ * What an app that is not this installation's (a downloaded one; none exist) may not send, beside the stamps above.
+ * This installation's apps are the operator, like the UI (Frank, 24 Nov 2026, 23:00-23:03), and send what the
+ * operator's page may.
+ */
+export const APP_REFUSED_PARAMS: Readonly<Record<string, AppParamRule>> = {
+  // A turn's system prompt and its session's overrides.
+  "chat.appendMessage": {
+    refused: { extraSystemPrompt: "any", sessionOverrides: "any" },
+    answer: CHAT_APPEND_ANSWER,
+  },
+  agent: {
+    refused: { extraSystemPrompt: "any", sessionOverrides: "any" },
+    answer: { in: "error", message: "an app sends a message, never a system prompt or session overrides" },
   },
   // Making an account's memories automatic can bill, and `confirm` is the page's yes to that: the person's own (the
   // design review of 21 Nov 2026). An app may still move an account to when-picked.
@@ -71,8 +87,7 @@ export const APP_REFUSED_PARAMS: Readonly<Record<string, AppParamRule>> = {
       message: "Only the operator makes a memory account automatic or confirms it, on the Accounts page.",
     },
   },
-  // An app tab is opened by the person or their agent; an app opening another app (or itself again) would mint a
-  // session the person never asked for, as `apps.session.*` is refused to an app.
+  // An app opening another app would mint a session the person never asked for.
   "panels.open": {
     refused: { kind: ["app"] },
     answer: { in: "error", message: "an app does not open an app; the person opens it, or their agent" },
@@ -94,14 +109,18 @@ function sends(value: unknown, refused: AppRefusedParam): boolean {
 
 /** The gate's answer for an app's request by its parameters, or null when it may send them. */
 export function appParamsRefusal(method: string, params: unknown, client: AppMarkedClient): AppRefusal | null {
-  const rule = Object.hasOwn(APP_REFUSED_PARAMS, method) ? APP_REFUSED_PARAMS[method] : undefined;
-  if (!rule || !isAppClient(client)) {
+  const app = appConnectionOf(client);
+  if (!app) {
     return null;
   }
   const sent = params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
-  for (const [name, refused] of Object.entries(rule.refused)) {
-    if (sends(sent[name], refused)) {
-      return refusalOf(rule.answer);
+  const tables = appIsThisInstallations(app) ? [APP_STAMPED_PARAMS] : [APP_STAMPED_PARAMS, APP_REFUSED_PARAMS];
+  for (const table of tables) {
+    const rule = Object.hasOwn(table, method) ? table[method] : undefined;
+    for (const [name, refused] of Object.entries(rule?.refused ?? {})) {
+      if (rule && sends(sent[name], refused)) {
+        return refusalOf(rule.answer);
+      }
     }
   }
   return null;
@@ -112,5 +131,7 @@ export function appParamsRefusal(method: string, params: unknown, client: AppMar
  * The handler knows that from the session store, and asks only for an app's request (`isHostedChat` is lazy).
  */
 export function appHostedChatRefusal(client: AppMarkedClient, isHostedChat: () => boolean): AppRefusal | null {
-  return isAppClient(client) && isHostedChat() ? refusalOf(CHAT_APPEND_ANSWER) : null;
+  // This installation's apps are the operator, and append where the operator's page may.
+  const app = appConnectionOf(client);
+  return app && !appIsThisInstallations(app) && isHostedChat() ? refusalOf(CHAT_APPEND_ANSWER) : null;
 }

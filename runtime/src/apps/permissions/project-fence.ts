@@ -76,7 +76,10 @@ export type AppProjectLookup = {
 };
 
 /** The gate's answer: refused, or allowed with the parameters to hand the handler when the fence pinned a project. */
-export type AppProjectScope = { ok: true; params?: Record<string, unknown> } | { ok: false; error: ErrorShape };
+/** The answer: refused, or held, with the project the call was held to and the parameters with any pin put in. */
+export type AppProjectScope =
+  | { ok: true; project?: string; params?: Record<string, unknown> }
+  | { ok: false; error: ErrorShape };
 
 /** Parameters that name a session on every method. */
 const SESSION_KEY_PARAMS: readonly string[] = [
@@ -294,12 +297,22 @@ export function appProjectScope(
     return { ok: true };
   }
   const sent = params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
-  const project = appCallProject(app, call);
+  let project = appCallProject(app, call);
   let refusal: AppProjectScope | null;
   try {
     // A stamped project the store does not hold, or another project than a project's own app is bound to, is refused.
     if (typeof call?.project === "string" && call.project.trim() && call.project.trim() !== project) {
       return outside("the call names another project than the app's own");
+    }
+    // The project is context, not authority (Arc lead, 25 Nov 2026, 11:34): this installation's app that names a
+    // project in the call (`projectId`, `project`) is held to that one, as the UI switches project, and everything
+    // else the call names is judged against it. A call that names none stays on the app's current project.
+    const named = appIsThisInstallations(app) ? namedProject(sent) : undefined;
+    if (named !== undefined && named !== project) {
+      if (!lookup.isProject?.(named)) {
+        return outside("the call names a project the store does not hold");
+      }
+      project = named;
     }
     if (lookup.isProject && !lookup.isProject(project)) {
       return outside("the call's project is not one the store holds");
@@ -313,7 +326,15 @@ export function appProjectScope(
     return refusal;
   }
   const pin = Object.hasOwn(APP_PROJECT_PINS, method) ? APP_PROJECT_PINS[method] : undefined;
-  return pin && sent[pin] === undefined ? { ok: true, params: { ...sent, [pin]: project } } : { ok: true };
+  return pin && sent[pin] === undefined ? { ok: true, project, params: { ...sent, [pin]: project } } : { ok: true, project };
+}
+
+/** The one project a call names in its project parameters, when they agree; undefined when it names none or two. */
+function namedProject(sent: Record<string, unknown>): string | undefined {
+  const named = new Set(
+    PROJECT_PARAMS.map((name) => sent[name]).filter((value): value is string => isText(value)).map((value) => value.trim()),
+  );
+  return named.size === 1 ? [...named][0] : undefined;
 }
 
 /**

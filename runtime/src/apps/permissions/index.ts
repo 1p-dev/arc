@@ -67,12 +67,18 @@
  * mark, `isAppClient`, `fromApp`, `SenderIsApp`) in any file this header does not name.
  */
 
-export { APP_ACT_METHODS, APP_CREDENTIAL_SCOPES, appActsAsOwner, appIsThisInstallations } from "./access.js";
+export {
+  APP_ACT_METHODS,
+  APP_CREDENTIAL_SCOPES,
+  appActsAsOwner,
+  appIsTheOperator,
+  appIsThisInstallations,
+  appScopesAtMint,
+} from "./access.js";
 export { appHearsEvent } from "./event-fence.js";
 export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
 export {
   APP_METHOD_REFUSED_CODE,
-  APP_OWNER_ANSWER_METHODS,
   APP_REFUSED_METHODS,
   APP_REFUSED_PREFIXES,
   APP_SESSION_ENDED_CODE,
@@ -81,6 +87,7 @@ export {
 } from "./method-fence.js";
 export {
   APP_REFUSED_PARAMS,
+  APP_STAMPED_PARAMS,
   appHostedChatRefusal,
   appParamsRefusal,
   type AppParamRule,
@@ -102,6 +109,7 @@ export {
 export {
   ARC_APP_SOURCE_CHANNEL,
   appAnswerer,
+  appResolverName,
   appInputProvenance,
   appProvenanceMayCommand,
   appSenderFields,

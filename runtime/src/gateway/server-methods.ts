@@ -373,7 +373,8 @@ export async function handleGatewayRequest(
   // The call held, the connection's current project follows it (events follow that), and a method that returns the
   // rows of a team or an arc is answered with the call's project's rows only (`app-result-filters.ts`).
   const appMark = appConnectionOf(client);
-  const callProject = appMark ? appCallProject(appMark, call) : undefined;
+  // The project the fence held the call to: the one the call named, or the host's stamp, or the connection's last.
+  const callProject = appMark ? (appScope.project ?? appCallProject(appMark, call)) : undefined;
   if (appMark && callProject) {
     appMark.currentProjectId = callProject;
   }
