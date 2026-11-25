@@ -7,9 +7,10 @@
  *
  *   cd ui && npx playwright install chromium && node dev-cards/gallery-provider-status.strip.mjs .local/provider-strip
  *
- * Per theme, at 1280 wide and at a phone's 390: opened, the strip's scroll position, the selected tile, the tiles shown whole, the arrows
- * shown and the strip's box; then after a press on the right arrow, the same (the strip's box must not move). A shot
- * of the panel's top each time. Prints one `MEASURE` line of JSON per theme; records facts, sets no expectations.
+ * Per theme, at 1280 wide and at a phone's 390: opened, the strip's scroll position, the selected tile, the tiles shown
+ * whole, the arrows shown and the strip's box; then after a press on the right arrow, the same (the strip's box must
+ * not move). A shot of the panel's top each time. Prints one `MEASURE` line of JSON per theme; records facts, sets no
+ * expectations.
  */
 import { mkdirSync } from "node:fs";
 import path from "node:path";
