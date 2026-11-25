@@ -651,7 +651,7 @@ for (const theme of ["light", "dark"]) {
           check(now.theme === expect, `the frame says ${now.theme}, not ${expect}: ${JSON.stringify(now)}`);
           const want = expect === "dark" ? DARK_BACKGROUND : LIGHT_BACKGROUND;
           check(now.background === want, `the frame's background is ${now.background}, not ${want}: ${JSON.stringify(now)}`);
-          if (arc !== "system" && place !== "window") await shot(page, `theme-${size}-${place}-arc-${arc}-device-${os}`);
+          if (arc !== "system") await shot(page, `theme-${size}-${place}-arc-${arc}-device-${os}`);
           return `${now.theme}, --background ${now.background}`;
         });
       }

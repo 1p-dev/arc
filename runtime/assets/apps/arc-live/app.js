@@ -94,7 +94,8 @@
     pages,
     { single: opened.get("single") === "1" },
   );
-  document.querySelector(".c-top").after(tabs.el);
+  // The tabs come first; the arc's name, live line and chooser follow them on the same row (pulse.css, `.c-head`).
+  document.querySelector(".c-top").before(tabs.el);
   byId("panel-now").after.apply(byId("panel-now"), tabs.panels);
   var jump = dom.h("button", { type: "button", class: "jump", hidden: true }, dom.icon("arrow", 14), "Needs you", dom.h("span", { class: "count tnum" }));
   document.body.appendChild(jump);
