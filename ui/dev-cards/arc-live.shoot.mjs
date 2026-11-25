@@ -8,7 +8,8 @@
  *
  * It writes `arc-live-{page,panel,phone}-{light,dark}.png` (page, side panel and phone widths, the mock-up's three),
  * `arc-live-calm-light.png` (no question for the operator), `arc-live-drop-light.png` (a new entry dropping in) and
- * `arc-live-long-panel.png` (a question, context and fifty choices as long as an agent can write them), and prints what
+ * `arc-live-long-panel.png` (a question, context and fifty choices as long as an agent can write them) and
+ * `arc-live-sent-panel.png` (a message and an answer sent under the app's sandbox, which allows no forms), and prints what
  * a person would notice: the layout taken, lanes and marks drawn, the questions on Needs you, sideways scroll, anything
  * on Needs you drawn past its card, and every console error. Meant for a runner (RUN_ON_IMAGE=browser): never on the dev
  * machine. `SAMPLE`, `CLOCK`, `SHOT_TZ` and `AVATARS_FROM` are described where they are read.
@@ -19,7 +20,8 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const appDir = path.resolve(here, "../../runtime/assets/apps/arc-live");
+// `APP_DIR=<folder>` shoots another copy of the app (an older one, to show what a change fixed).
+const appDir = process.env.APP_DIR ? path.resolve(process.env.APP_DIR) : path.resolve(here, "../../runtime/assets/apps/arc-live");
 // `SAMPLE=<file>` shoots over another sample with the same globals (a real arc's journal, kept out of the repo).
 const sampleFile = process.env.SAMPLE ? path.resolve(process.env.SAMPLE) : path.resolve(here, "arc-live-sample.js");
 // Times read as the person reads them: Frank is in Malta (`SHOT_TZ` to change it). `CLOCK=<ISO time>` stands the page's
@@ -87,7 +89,17 @@ async function open({ width, height, theme, calm }) {
   await page.addInitScript((opts) => {
     const data = window.__arcLiveSample(Date.now(), opts);
     const gw = window.__arcLiveFakeSdk(data);
-    window.__arcLive = { data, gw };
+    // What the page sends (an answer, a message), kept for the send check and answered as the gateway does.
+    const sent = [];
+    const read = gw.request.bind(gw);
+    gw.request = (method, params) => {
+      if (method === "chat.send" || method === "operator.respondToRequest") {
+        sent.push([method, params]);
+        return Promise.resolve({ ok: true, payload: { ok: true } });
+      }
+      return read(method, params);
+    };
+    window.__arcLive = { data, gw, sent };
     window.PlayerOne = Object.freeze({ instanceId: "shots", connect: () => Promise.resolve(gw) });
   }, { calm });
   await page.goto(`${ORIGIN}/index.html?chat=${encodeURIComponent("agent:main:main")}`, { waitUntil: "load" });
@@ -173,6 +185,32 @@ for (const theme of ["light", "dark"]) {
   });
   await page.screenshot({ path: path.join(out, "arc-live-long-panel.png"), fullPage: true });
   console.log(JSON.stringify({ ...(await facts(page, "arc-live-long-panel.png")), pastTheCard: past }));
+  await context.close();
+}
+
+/*
+ * Sending, as the person does, under the app's own sandbox (the CSP above, as the runtime sends it: no allow-forms,
+ * form-action closed), at the side panel's width. A form here is blocked before its handler runs, as it was for Frank
+ * on 25 Nov 2026 at 14:00, so both Sends must reach the gateway from script: the message's button, and Enter in a
+ * question's box.
+ */
+{
+  const { context, page } = await open({ width: 420, height: 900, theme: "light", calm: false });
+  await page.fill(".msg-card .ans-input", "Hold the launch until the logo is picked.");
+  await page.click(".msg-card .ans-other button");
+  const plain = page.locator(".nd-card .ni:not(.urgent) .ans-input").first();
+  await plain.fill("Friday");
+  await plain.press("Enter");
+  await sleep(1200);
+  const facts = await page.evaluate(() => ({
+    forms: document.querySelectorAll("form").length,
+    sent: window.__arcLive.sent.map(([method]) => method),
+    status: [...document.querySelectorAll(".msg-card .how, .nd-card .how.done")].map((n) => n.textContent),
+  }));
+  await page.screenshot({ path: path.join(out, "arc-live-sent-panel.png"), fullPage: false });
+  const ok = facts.forms === 0 && facts.sent.includes("chat.send") && facts.sent.includes("operator.respondToRequest");
+  console.log(JSON.stringify({ shot: "arc-live-sent-panel.png", ...facts, ok }));
+  if (!ok) errors.push(`sending: ${JSON.stringify(facts)}`);
   await context.close();
 }
 
