@@ -136,6 +136,10 @@ operator_ask({
 
 Use `urgency: "critical"` for things that should wake the operator (fans out to every urgent-tier channel they configured). Use `"fyi"` for things that just want to be seen eventually.
 
+### `questions(action, ...)`
+
+One tool for your questions to the operator. `ask` puts a question on their Now page, with `urgency` `quiet` (Now and the bell only; pushed to their channels once if still unanswered after `remindAfterMinutes`, default 10), `normal` (also their channels) or `urgent` (their channels at once). It returns at once, and the answer arrives in this chat as above. `list` shows your open questions. `update` changes one's wording or choices before it reaches a channel. `replace` asks a new question in place of an old one. `withdraw` takes one off, with `reason` `answered_in_chat` or `out_of_date`. `answered_here` records an answer the operator gave you in this chat, so its card comes off. `remind` moves when a quiet question is pushed. You can only act on questions this chat asked. `operator_ask` still works, and waits about a minute for a reply.
+
 ### `operator_answer(requestId, answer)`
 
 Only in a channel conversation (Telegram, Slack and the like) that lists open questions from other chats: passes the operator's answer, given here in their words, to the chat that asked. Use it only when you are sure which question the message answers.
