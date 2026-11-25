@@ -14,6 +14,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isPlainObject } from "../../utils.js";
 import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, jsonResult, readStringParam, ToolInputError } from "./common.js";
+import { configSnapshotToolResult, configValueForRead, configWriteToolResult } from "./config-tool-results.js";
 import { callGatewayTool, readGatewayCallOptions } from "./gateway.js";
 
 const log = createSubsystemLogger("gateway-tool");
@@ -51,7 +52,7 @@ function resolveConfigValueFromSnapshot(snapshot: unknown, requestedPath: string
   const hash = resolveBaseHashFromSnapshot(snapshot);
   return {
     path,
-    value,
+    ...configValueForRead(value, path),
     ...(hash ? { hash } : {}),
   };
 }
@@ -108,7 +109,7 @@ export function createGatewayTool(opts?: { agentSessionKey?: string; config?: Pl
     name: "gateway",
     ownerOnly: true,
     description:
-      "Restart, inspect config, inspect a specific config schema path, apply config, or update the gateway in-place (SIGUSR1). Use config.get with a targeted dot path; omit path only when the entire config snapshot is explicitly needed. Use config.schema.lookup with a targeted dot path before config edits. Use config.patch for safe partial config updates (merges with existing). Use config.apply only when replacing entire config. Both trigger restart after writing. Use delivery.unpin with `chat` to unlink a channel from a chat it shares (a config write that drops the binding does not unlink). Always pass a human-readable completion message via the `note` parameter so the system can deliver it to the user after restart. config.patch, config.apply and delivery.unpin require `acknowledged_skills_loaded: true`; the gateway refuses the call otherwise and the error names the config-safety skill family that must be loaded first.",
+      "Restart, inspect config, inspect a specific config schema path, apply config, or update the gateway in-place (SIGUSR1). Use config.get with a targeted dot path; without one it returns the hash, validity and an outline of the config (its keys and sizes, agent ids), and a value too large to return whole comes back as an outline the same way, so narrow the path. Use config.schema.lookup with a targeted dot path before config edits. Use config.patch for safe partial config updates (merges with existing). Use config.apply only when replacing entire config. Both answer with what changed (each key path with its value before and after, secrets redacted), the new hash for the next write, and whether a restart is scheduled; both restart after writing unless the change applies live. Use delivery.unpin with `chat` to unlink a channel from a chat it shares (a config write that drops the binding does not unlink). Always pass a human-readable completion message via the `note` parameter so the system can deliver it to the user after restart. config.patch, config.apply and delivery.unpin require `acknowledged_skills_loaded: true`; the gateway refuses the call otherwise and the error names the config-safety skill family that must be loaded first.",
     parameters: GatewayToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -212,9 +213,13 @@ export function createGatewayTool(opts?: { agentSessionKey?: string; config?: Pl
           ? readStringParam(params, "path", { required: true, label: "path" })
           : undefined;
         const result = await callGatewayTool("config.get", gatewayOpts, {});
+        if (requestedPath) {
+          return jsonResult({ ok: true, result: resolveConfigValueFromSnapshot(result, requestedPath) });
+        }
+        const hash = resolveBaseHashFromSnapshot(result);
         return jsonResult({
           ok: true,
-          result: requestedPath ? resolveConfigValueFromSnapshot(result, requestedPath) : result,
+          result: { ...configSnapshotToolResult(result), ...(hash ? { hash } : {}) },
         });
       }
       if (action === "config.schema.lookup") {
@@ -236,7 +241,7 @@ export function createGatewayTool(opts?: { agentSessionKey?: string; config?: Pl
           restartDelayMs,
           acknowledged_skills_loaded,
         });
-        return jsonResult({ ok: true, result });
+        return jsonResult({ ok: true, result: configWriteToolResult(result) });
       }
       if (action === "config.patch") {
         const { raw, baseHash, sessionKey, note, restartDelayMs, acknowledged_skills_loaded } =
@@ -249,7 +254,7 @@ export function createGatewayTool(opts?: { agentSessionKey?: string; config?: Pl
           restartDelayMs,
           acknowledged_skills_loaded,
         });
-        return jsonResult({ ok: true, result });
+        return jsonResult({ ok: true, result: configWriteToolResult(result) });
       }
       if (action === "delivery.unpin") {
         const chat = readStringParam(params, "chat", { required: true, label: "chat" });

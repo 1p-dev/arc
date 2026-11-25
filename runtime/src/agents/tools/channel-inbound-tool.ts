@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, jsonResult, readStringParam } from "./common.js";
+import { configWriteToolResult } from "./config-tool-results.js";
 import { callGatewayTool, readGatewayCallOptions } from "./gateway.js";
 
 /**
@@ -85,7 +86,8 @@ async function setUnclaimed(params: {
     acknowledged_skills_loaded: true,
     ...(snapshot?.hash ? { baseHash: snapshot.hash } : {}),
   });
-  return { channel: params.channel, accountId, unclaimed: params.unclaimed, patched: result };
+  // What changed and the restart, never the whole config the patch answers with.
+  return { channel: params.channel, accountId, unclaimed: params.unclaimed, patched: configWriteToolResult(result) };
 }
 
 export function createChannelInboundTool(): AnyAgentTool {
