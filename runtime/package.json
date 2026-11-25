@@ -733,7 +733,7 @@
     "plugins:sync": "node --import tsx scripts/sync-plugin-versions.ts",
     "postinstall": "node scripts/apply-pi-coding-agent-patch.mjs && node scripts/patch-pi-ai-oauth-urls.mjs",
     "prepack": "pnpm build",
-    "prepare": "command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git config core.hooksPath git-hooks || exit 0",
+    "prepare": "ROOT=$(git rev-parse --show-toplevel 2>/dev/null) && test -f \"$ROOT/scripts/install-git-hooks.sh\" && sh \"$ROOT/scripts/install-git-hooks.sh\" >/dev/null || exit 0",
     "protocol:check": "pnpm protocol:gen && git diff --exit-code -- dist/protocol.schema.json",
     "protocol:gen": "node --import tsx scripts/protocol-gen.ts",
     "release:check": "pnpm config:docs:check && pnpm plugin-sdk:api:check && node scripts/stage-bundled-plugin-runtime-deps.mjs && node --import tsx scripts/release-check.ts",
