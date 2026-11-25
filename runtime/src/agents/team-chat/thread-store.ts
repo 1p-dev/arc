@@ -273,6 +273,26 @@ export function isTeamChatTarget(sessionKey: string): boolean {
   );
 }
 
+/**
+ * Whether `fromSessionKey` has itself opened a team chat thread to `toSessionKey`: it wrote to it. A thread is only
+ * opened by a send that passed the sender's own project check, so the receiver answering it reaches nobody the sender
+ * had not already reached (`rejectUnavailableProjectAgent`, `runtime-thread.ts`). A store that will not open answers no.
+ */
+export function hasTeamChatThreadFrom(fromSessionKey: string, toSessionKey: string): boolean {
+  const store = open();
+  const from = fromSessionKey.trim();
+  const to = toSessionKey.trim();
+  if (!store || !from || !to) {
+    return false;
+  }
+  return (
+    stmt(
+      store,
+      "SELECT 1 AS hit FROM team_chat_threads WHERE requester_session_key = ? AND target_session_key = ? LIMIT 1",
+    ).get(from, to) !== undefined
+  );
+}
+
 export function findPairTeamChatThread(params: {
   requesterSessionKey: string;
   targetAgentId: string;

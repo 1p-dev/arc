@@ -9,6 +9,7 @@ import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
+import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { findArcTeamLeadInTree, writeArcTeam } from "../../sessions/arc-team-store.js";
 import {
@@ -57,6 +58,7 @@ import {
   enqueueTeamChatPost,
   getTeamChatPost,
   getTeamChatThread,
+  hasTeamChatThreadFrom,
   openTeamChatThread,
   recordTeamChatRun,
   type TeamChatThread,
@@ -115,9 +117,28 @@ type OrientedThread = {
   firstContact: boolean;
 };
 
+/**
+ * Whether sending to `targetSessionKey` is an answer to it: the session wrote to this one (it opened a team chat thread
+ * to it), or it started this one and is its lead (a harness start and a `manager_respond` relay open no thread). The
+ * project rule is for first contact: an answer reaches only a session that already reached this one, whatever project
+ * it sits in, so a chat in a project that links neither of its senders' agents can still answer them (A-1125-63).
+ */
+function answersSender(params: { targetSessionKey?: string; context: AgentChatToolContext }): boolean {
+  const target = params.targetSessionKey?.trim();
+  if (!target) {
+    return false;
+  }
+  if (hasTeamChatThreadFrom(target, params.context.requesterSessionKey)) {
+    return true;
+  }
+  return leadKeyOf(params.context.loadSessionEntry(params.context.requesterSessionKey).entry) === target;
+}
+
 function rejectUnavailableProjectAgent(params: {
   targetAgentId: string;
   targetSessionKey?: string;
+  /** A first message (a start) is never an answer, whatever the target wrote before. */
+  firstContact?: boolean;
   context: AgentChatToolContext;
   deps: TeamChatRuntimeDeps;
 }): ReturnType<typeof jsonResult> | undefined {
@@ -126,6 +147,9 @@ function rejectUnavailableProjectAgent(params: {
     if (isAuthorizedAcpSession(loaded.canonicalKey, loaded.entry)) {
       return undefined;
     }
+  }
+  if (!params.firstContact && answersSender(params)) {
+    return undefined;
   }
   const scope = params.deps.resolveAgentProjectScope({
     cfg: params.context.cfg,
@@ -243,6 +267,7 @@ export async function resolveTeamChatThread(params: {
     const projectError = rejectUnavailableProjectAgent({
       targetAgentId: target.target.targetAgentId,
       targetSessionKey: target.target.targetSessionKey,
+      firstContact: true,
       context: params.context,
       deps: params.deps,
     });
