@@ -37,7 +37,8 @@ type RecordsModel = {
   noteOf: (state: State, kind: string) => string;
   isDecisionNote: (note: unknown) => boolean;
   taskRows: (tree: unknown, entries: unknown[], records: Filed[]) => TaskRow[];
-  decisionRows: (tree: unknown, entries: unknown[], records: Filed[]) => DecisionRow[];
+  decisionRows: (tree: unknown, entries: unknown[], records: Filed[], feedLive?: boolean) => DecisionRow[];
+  readable: (text: string, titles: Map<string, string> | null, names: Map<string, string> | null) => string;
   byMoved: (a: TaskRow, b: TaskRow) => number;
   newestFirst: (a: DecisionRow, b: DecisionRow) => number;
 };
@@ -285,5 +286,90 @@ describe("the decisions", () => {
   it("orders them newest first, one with no date after every dated one", () => {
     const rows = records.decisionRows(TREE, [], filed(DECISIONS, "decision"));
     expect(rows.sort(records.newestFirst).map((row) => row.title)).toEqual(["The wordmark is the logo", "Which host", "The monogram is the logo", "Old rule", "Ship on Fridays"]);
+  });
+});
+
+// A-1125-60 (25 Nov 2026, mai): a decision written in prose is filed under its whole name, and the method answers that
+// name as its id (`D-1125-arc-skills-plan-approved`, `runtime/src/arc-live/records/parse.ts`). The page kept only hex
+// ids, so with the newest 50 read, all 21 of the day's decisions were dropped and the journal's showed alone.
+describe("decisions filed under their whole name", () => {
+  // Real ids from mai's record repo.
+  const TODAY = [
+    ["D-1125-arc-skills-plan-approved", "The arc-skills plan for Live arc is approved"],
+    ["D-1125-ask-before-franks-brave", "Agents ask Frank before using his own Brave browser"],
+    ["D-1125-decisions-live-in-files", "Decisions live in the arc's decision files; the journal is the live log"],
+    ["D-1125-beta-round", "The Arc stable round closes, and a Beta round opens"],
+  ];
+  const day = { date: "2026-11-25", file: `${BRAND}/decisions/x.md` };
+
+  it("are read with their whole name as their id, beside hex ids", () => {
+    const got = filed(
+      [...TODAY.map(([id, title]) => item(id, title, "decided", day)), item("D-167ee89880cc", "The blur rule is retired", "decided", day)],
+      "decision",
+    );
+    expect(got.map((r) => r.id)).toEqual([...TODAY.map(([id]) => id), "D-167ee89880cc"]);
+  });
+
+  it("are no task, and a name with a space, a slash or past 255 characters is no id", () => {
+    expect(filed([item("T-1125-not-a-task", "No", "open")], "task")).toEqual([]);
+    // At most 252: the file name's 255 bytes less `.md`, as the runtime reads it.
+    expect(filed([item(`D-${"a".repeat(250)}`, "Longest", "decided", day)], "decision")).toHaveLength(1);
+    for (const id of ["D-1125 two words", "D-1125/../x", `D-${"a".repeat(251)}`, "D-", "D-.hidden"]) {
+      expect(filed([item(id, "No", "decided", day)], "decision"), id).toEqual([]);
+    }
+  });
+
+  it("link from Replaces by their whole name", () => {
+    const [one] = filed([item("D-1125-beta-round", "Beta", "decided", { replaces: ["D-1125-arc-skills-plan-approved", "D-004d51d6b7c2"] })], "decision");
+    expect(one.replaces).toEqual(["D-1125-arc-skills-plan-approved", "D-004d51d6b7c2"]);
+  });
+
+  it("lead the journal's decisions of the same day, then title order; an older day comes after both", () => {
+    const journal = [
+      entry(1, 30, LEAD, "completed", "Decided: Agents ask before using Frank's browser"),
+      entry(2, 20, LEAD, "completed", "Decided: All tests happen in the Testing project"),
+    ];
+    const rows = records
+      .decisionRows(
+        TREE,
+        journal,
+        filed(
+          [
+            ...TODAY.map(([id, title]) => item(id, title, "decided", day)),
+            item("D-0000aaaa1111", "An older one", "decided", { date: "2026-11-24" }),
+          ],
+          "decision",
+        ),
+        true,
+      )
+      .toSorted(records.newestFirst);
+    expect(rows.map((row) => [row.title, (row as { fromJournal?: boolean }).fromJournal === true])).toEqual([
+      ["Agents ask Frank before using his own Brave browser", false],
+      ["Decisions live in the arc's decision files; the journal is the live log", false],
+      ["The Arc stable round closes, and a Beta round opens", false],
+      ["The arc-skills plan for Live arc is approved", false],
+      ["Agents ask before using Frank's browser", true],
+      ["All tests happen in the Testing project", true],
+      ["An older one", false],
+    ]);
+  });
+
+  it("are named by their title in words, and a word that only starts like one is left as written", () => {
+    const titles = new Map([["D-1125-beta-round", "Beta"], ["D-004d51d6b7c2", "Records are local"]]);
+    expect(records.readable("Replaces D-1125-beta-round, and D-004d51d6b7c2-slug.", titles, null)).toBe("Replaces “Beta”, and “Records are local”-slug.");
+    expect(records.readable("On D-Day, T-shirts; D-cb093dd594ac too.", titles, null)).toBe("On D-Day, T-shirts; another decision too.");
+  });
+
+  it("stay linear on a worst-case line: 20 runs of each in under 200 ms", () => {
+    const time = (run: () => unknown) => {
+      const start = performance.now();
+      for (let i = 0; i < 20; i += 1) run();
+      return performance.now() - start;
+    };
+    const N = 20_000;
+    expect(time(() => records.answerOf(ok([item(`D-${"a".repeat(N)}`, "x", "decided"), item(`D-${"0".repeat(N)}!`, "x", "decided")]), "decision"))).toBeLessThan(200);
+    expect(time(() => records.readable("D-".repeat(N / 2), new Map(), null))).toBeLessThan(200);
+    expect(time(() => records.readable(`D-${"a".repeat(250)} `.repeat(N / 252), new Map(), null))).toBeLessThan(200);
+    expect(time(() => records.readable(`D-${"0".repeat(64)}`.repeat(N / 66), new Map(), null))).toBeLessThan(200);
   });
 });
