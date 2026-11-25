@@ -95,7 +95,7 @@ const TeammateToolSchema = Type.Object({
   headline: Type.Optional(
     Type.String({
       description:
-        "start and send: give every one a few plain words for lists, no ids, hashes or paths, e.g. Delete guard fix ready for review. At most 60 characters.",
+        "start and send: give each one a few plain words for lists, no ids or paths, at most 60 characters. E.g. Delete guard fix ready.",
     }),
   ),
   message: Type.Optional(
