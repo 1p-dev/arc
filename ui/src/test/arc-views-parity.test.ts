@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { clearArcLiveGlobals, runArcLiveScripts } from "@/components/apps/arc-live.test-helpers";
-import { nameOf, needsOf, recentFromTree, stateOf, waitingOnOthersOf } from "@/components/org-popup/org-model";
+import { nameOf, needsOf, STANDINGS, standingOf, stateOf, waitingOnOthersOf } from "@/components/org-popup/org-model";
 import { readSnapshot } from "@/components/org-popup/org-snapshot";
 import type { OrgSession } from "@/components/org-popup/org-types";
 import { session, waiting } from "./org-popup-fixtures";
@@ -68,7 +68,11 @@ type AppModel = {
   needsOf: (tree: unknown, items: unknown[]) => Card[];
   lanesOf: (tree: unknown, waiting: unknown[]) => Array<{ id: string; waits: number }>;
   runningOf: (tree: unknown, entries: unknown[]) => Array<{ key: string }>;
-  latestChatsOf: (tree: unknown, limit: number) => Array<{ key: string }>;
+  STANDINGS: string[];
+  activeAt: (session: OrgSession) => number;
+  waitingKeysOf: (read: unknown) => Set<string>;
+  standingOf: (session: OrgSession, waitingKeys?: Set<string>) => string;
+  orderChats: (sessions: OrgSession[], waitingKeys?: Set<string>, leadKey?: string | null) => OrgSession[];
 };
 type AppRead = { ok: boolean; tree: unknown; waiting: { items: unknown[] }; needs: { items: unknown[]; truncated: boolean } | null };
 
@@ -180,12 +184,45 @@ describe("the helpers each view still holds agree", () => {
     ]);
   });
 
-  it("list the chats that spoke last the same way, counting a journal entry as speaking, and leaving out one that never did", () => {
+  // Frank, 25 Nov 2026: "the running should always be first, followed by waiting, and then idle".
+  it("order the recent chats the same way, the running, the waiting, the idle, then the ended, leaving out one that never spoke", async () => {
+    const quiet = session("agent:main:subagent:quiet", { label: "quiet", lastActiveAt: null });
+    const { model, snapshot, read } = await bothViews(gateway({ "arc.tree": ok({ ...TREE, sessions: [...SESSIONS, quiet] }) }));
+    const sessions = (read.tree as { sessions: OrgSession[] }).sessions;
+    const live = model
+      .orderChats(sessions, model.waitingKeysOf(read))
+      .filter((s) => model.activeAt(s) > 0)
+      .map((s) => s.key);
+    // The manager wrote last and runs; the worker asked the operator a question, so it waits before the older idle chat.
+    expect(snapshot?.recent.map((chat) => chat.key)).toEqual([MGR, ROOT, W1, "agent:main:subagent:old"]);
+    expect(live).toEqual(snapshot?.recent.map((chat) => chat.key));
+  });
+
+  it("say how a chat stands the same way, over every case the order names", () => {
     const { model } = app();
-    const never = [...SESSIONS, session("agent:main:subagent:quiet", { label: "quiet", lastActiveAt: null })];
-    const live = model.latestChatsOf({ ...TREE, sessions: never }, 3).map((chat) => chat.key);
-    expect(live).toEqual(recentFromTree(never, 3).map((chat) => chat.key));
-    expect(live).toEqual([MGR, W1, ROOT]);
+    expect(model.STANDINGS).toEqual([...STANDINGS]);
+    const entry = (status: string) => ({ id: 1, at: NOW - MIN, kind: "status", status, taskId: "t", note: "n" });
+    const cases = [
+      session("a", { state: "running" }),
+      session("b", { state: "running", halted: true }),
+      session("c", { state: "killed" }),
+      session("d", { state: "timeout", latestEntry: entry("waiting") }),
+      session("e", { state: "error" }),
+      session("f", { latestEntry: entry("waiting") }),
+      session("g", { latestEntry: entry("blocked") }),
+      session("asked", { state: null }),
+      session("h", { latestEntry: entry("completed") }),
+      session("i", { latestEntry: entry("stopped") }),
+      session("j", { latestEntry: entry("failed") }),
+      session("k", { state: "running", latestEntry: entry("completed") }),
+      session("l", { state: "queued", latestEntry: entry("completed") }),
+      session("m", { latestEntry: entry("active") }),
+      session("n", { state: null, latestEntry: entry("constructor") }),
+    ];
+    const keys = new Set(["asked"]);
+    const popup = cases.map((s) => standingOf(s, keys));
+    expect(popup).toEqual(["running", "stopped", "stopped", "failed", "failed", "waiting", "waiting", "waiting", "finished", "stopped", "failed", "running", "idle", "idle", "idle"]);
+    expect(cases.map((s) => model.standingOf(s, keys))).toEqual(popup);
   });
 
   it("count the chats running now the same way, and a halted one does not run", () => {

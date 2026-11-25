@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { readNeedItems } from "@/components/org-popup/org-need-items";
 import { readSnapshot, type Request } from "@/components/org-popup/org-snapshot";
 import { touchesSnapshot } from "@/components/org-popup/useOrgSnapshot";
-import { ARCM, MAI, NOW, SESSIONS, need, snapshot, waiting } from "./org-popup-fixtures";
+import { ARCM, MAI, NOW, SESSIONS, need, session, snapshot, waiting } from "./org-popup-fixtures";
 
 const ok = (payload: unknown) => ({ ok: true, payload });
 
@@ -22,6 +22,24 @@ describe("reading the pop-up's snapshot", () => {
     expect(read?.needs).toEqual([need()]);
     expect(read?.recent.length).toBeGreaterThan(0);
     expect(request).not.toHaveBeenCalledWith("session_index.list", expect.anything());
+  });
+
+  // Frank, 25 Nov 2026: "the running should always be first, followed by waiting, and then idle".
+  it("in an arc lists the recent chats running, then waiting (a question for the person or a task that waits), then idle", async () => {
+    const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
+    const sessions = [
+      session("agent:main:idle", { lastActiveAt: ago(1) }),
+      session("agent:main:asked", { lastActiveAt: ago(3) }),
+      session("agent:main:waits", { lastActiveAt: ago(4) }),
+      session("agent:main:runs", { state: "running", lastActiveAt: ago(9) }),
+    ];
+    const request = requests({
+      "arc.tree": ok({ ok: true, rootKey: MAI, sessions, divisions: [{ id: "ui", name: "Arc UI" }], truncated: false }),
+      "arc.waiting": ok({ ok: true, items: [waiting({ sessionKey: "agent:main:waits" })], truncated: false }),
+      "arc.needs": ok({ ok: true, items: [need({ sessionKey: "agent:main:asked" })], truncated: false }),
+    });
+    const read = await readSnapshot(request, MAI, NOW);
+    expect(read?.recent.map((r) => r.key)).toEqual(["agent:main:runs", "agent:main:asked", "agent:main:waits", "agent:main:idle"]);
   });
 
   it("needs come only from arc.needs: a waiting journal entry is never one, whatever it carries", async () => {

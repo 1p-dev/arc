@@ -168,6 +168,74 @@
     return session.state === "running" && !session.halted;
   }
 
+  /** When a chat last spoke, or wrote its latest journal entry, whichever is later (the org pop-up's `activeAt`). */
+  function activeAt(session) {
+    return Math.max(Date.parse(session.lastActiveAt || "") || 0, (session.latestEntry && session.latestEntry.at) || 0);
+  }
+
+  /**
+   * How chats are ordered wherever the app lists them (Frank, 25 Nov 2026: "the running should always be first,
+   * followed by waiting, and then idle"), the ended ones after: the org pop-up's `STANDINGS` (the parity test).
+   */
+  var STANDINGS = ["running", "waiting", "idle", "finished", "stopped", "failed"];
+  /** A run that ended badly (`error` is a harness's own word for it). */
+  var BAD_RUNS = { failed: true, error: true, timeout: true };
+  /** A latest entry that ends the chat's work, and the standing it gives. */
+  var ENDED = { completed: "finished", stopped: "stopped", failed: "failed" };
+
+  /** The chats something waits on: a question to the operator (`arc.needs`) or a task that waits (`arc.waiting`). */
+  function waitingKeysOf(read) {
+    var keys = new Set();
+    [read && read.needs && read.needs.items, read && read.waiting && read.waiting.items].forEach(function (items) {
+      (items || []).forEach(function (item) {
+        if (item && item.sessionKey) keys.add(item.sessionKey);
+      });
+    });
+    return keys;
+  }
+
+  /** A chat waits when its latest entry waits or is blocked, or something waits on it (`waitingKeysOf`). */
+  function isWaiting(session, waitingKeys) {
+    var status = session.latestEntry ? session.latestEntry.status : "";
+    return status === "waiting" || status === "blocked" || !!(waitingKeys && waitingKeys.has(session.key));
+  }
+
+  /**
+   * How a chat stands, one of `STANDINGS`: running; else stopped by a manager's halt or a kill; else failed when its
+   * run ended badly; else waiting; else finished, stopped or failed by its latest entry (unless a run is queued); else
+   * idle.
+   */
+  function standingOf(session, waitingKeys) {
+    if (isRunning(session)) return "running";
+    if (session.halted || session.state === "killed") return "stopped";
+    if (own(BAD_RUNS, session.state)) return "failed";
+    if (isWaiting(session, waitingKeys)) return "waiting";
+    var status = session.latestEntry ? session.latestEntry.status : "";
+    return own(ENDED, status) && session.state !== "queued" ? ENDED[status] : "idle";
+  }
+
+  /** Whether a word is one of a table's own keys, so a status such as "constructor" never reads as one. */
+  function own(table, key) {
+    return typeof key === "string" && Object.prototype.hasOwnProperty.call(table, key);
+  }
+
+  /**
+   * Chats in the order every list takes: `leadKey`'s first when given, then by standing, each the latest active first
+   * (`activeAt`), and the order given between equals. A new array; the one given is left as it was.
+   */
+  function orderChats(sessions, waitingKeys, leadKey) {
+    return (sessions || [])
+      .map(function (s, i) {
+        return { s: s, i: i, lead: leadKey && s.key === leadKey ? 0 : 1, rank: STANDINGS.indexOf(standingOf(s, waitingKeys)), at: activeAt(s) };
+      })
+      .sort(function (a, b) {
+        return a.lead - b.lead || a.rank - b.rank || b.at - a.at || a.i - b.i;
+      })
+      .map(function (x) {
+        return x.s;
+      });
+  }
+
   /**
    * The questions agents asked the operator, oldest first, one card each. `arc.needs` owns what counts as a question
    * (the operator inbox, never a journal wait), so nothing here decides that: it names who asked and in which division.
@@ -309,8 +377,7 @@
     var index = indexTree(tree);
     var list = [];
     index.sessions.forEach(function (s) {
-      // As the organisation pop-up's `activeAt`: when it last spoke, or wrote its latest journal entry, whichever is later.
-      var at = Math.max(Date.parse(s.lastActiveAt || "") || 0, (s.latestEntry && s.latestEntry.at) || 0);
+      var at = activeAt(s);
       if (!at) return;
       list.push({ key: s.key, name: nameOf(s, null, index.names), division: divisionName(index, laneOf(index, s.key)), role: s.role, at: at });
     });
@@ -336,5 +403,11 @@
     holdsOf: holdsOf,
     doneOf: doneOf,
     latestChatsOf: latestChatsOf,
+    activeAt: activeAt,
+    STANDINGS: STANDINGS,
+    waitingKeysOf: waitingKeysOf,
+    isWaiting: isWaiting,
+    standingOf: standingOf,
+    orderChats: orderChats,
   });
 })();

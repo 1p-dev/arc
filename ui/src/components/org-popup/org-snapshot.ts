@@ -1,6 +1,6 @@
 import { fallbackHeadline } from "./org-headline";
 import { readNeedItems } from "./org-need-items";
-import { nameOf, recentFromTree } from "./org-model";
+import { nameOf, recentFromTree, waitingKeysOf } from "./org-model";
 import { NEEDS_LIMIT, WAITING_LIMIT, type OrgRecent, type OrgSession, type OrgSnapshot, type OrgState, type OrgTreeRead, type OrgWaitingItem } from "./org-types";
 
 /**
@@ -121,12 +121,14 @@ export async function readSnapshot(request: Request, sessionKey: string, now: nu
   if (!tree || !needsAnswer || !Array.isArray(needsAnswer.items)) return null;
   const inArc = tree.divisions.length > 0 || tree.sessions.some((session) => session.divisionId);
   const waiting = Array.isArray(waitingAnswer?.items) ? (waitingAnswer.items as OrgWaitingItem[]) : [];
-  const recent = inArc ? recentFromTree(tree.sessions, RECENT_IN_ARC) : await readRecentOutside(request).catch(() => []);
+  const needs = readNeedItems(needsAnswer.items);
+  // In an arc the recent list runs as the live arc's lists do: the running, then the waiting, the idle and the ended.
+  const recent = inArc ? recentFromTree(tree.sessions, RECENT_IN_ARC, waitingKeysOf({ needs, waiting })) : await readRecentOutside(request).catch(() => []);
   return {
     rootKey: tree.rootKey,
     inArc,
     sessions: tree.sessions,
-    needs: readNeedItems(needsAnswer.items),
+    needs,
     needsTruncated: needsAnswer.truncated === true,
     waiting,
     recent,
