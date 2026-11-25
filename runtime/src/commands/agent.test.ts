@@ -132,6 +132,16 @@ vi.mock("../agents/auth-profiles/place-session-account.js", async (importOrigina
   };
 });
 
+vi.mock("../agents/auth-profiles/place-moving-session.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/auth-profiles/place-moving-session.js")>();
+  return {
+    ...actual,
+    settleSessionAccountForTurn: vi.fn((params: Parameters<typeof actual.settleSessionAccountForTurn>[0]) =>
+      actual.settleSessionAccountForTurn(placementSeam.deps ? { ...params, deps: placementSeam.deps } : params),
+    ),
+  };
+});
+
 vi.mock("../agents/workspace.js", async (importOriginal) => {
   // The real module's constants (file names such as DEFAULT_ROLE_FILENAME)
   // stay, so a module that imports one more of them still loads; only the
@@ -4105,6 +4115,76 @@ describe("agentCommand", () => {
             ensureStore.mockImplementation(previous);
           }
         }
+      });
+    });
+
+    // Part 6: a quiet session moves for free once its cache is cold on an account past its stop point.
+    function placedRowWithLastRequest(sessionId: string, startedAt: number) {
+      return {
+        sessionId,
+        updatedAt: startedAt,
+        authProfileOverride: "anthropic:one",
+        authProfileOverrideSource: "auto",
+        authProfileOverrideCompactionCount: 0,
+        lastTurn: {
+          sessionId,
+          turn: {},
+          request: {
+            startedAt,
+            provider: "anthropic",
+            model: "claude-x",
+            api: "anthropic-messages",
+            authProfileId: "anthropic:one",
+            promptTokens: 1000,
+          },
+        },
+      };
+    }
+
+    it("moves a quiet session whose cache is cold off an account past its stop point, and writes the move", async () => {
+      await withTempHome(async (home) => {
+        await withPlacementStore(async () => {
+          const store = path.join(home, "sessions.json");
+          const sessionKey = "agent:main:subagent:cold-helper";
+          writeSessionStoreSeed(store, {
+            [sessionKey]: placedRowWithLastRequest("session-cold-helper", Date.now() - 2 * 60 * 60 * 1000),
+          });
+          mockConfig(home, store);
+
+          placementSeam.deps = placementDeps({ "anthropic:one": 95, "anthropic:two": 10 });
+          await agentCommand({ message: "back after a while", sessionKey }, runtime);
+
+          expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:two");
+          const row = readSessionStore<PlacedRow & { authProfileMove?: unknown }>(store)[sessionKey];
+          expect(row?.authProfileOverride).toBe("anthropic:two");
+          expect(row?.authProfileOverrideSource).toBe("auto");
+          expect(row?.authProfileMove).toMatchObject({
+            from: "anthropic:one",
+            to: "anthropic:two",
+            cause: "cache_cold",
+          });
+        });
+      });
+    });
+
+    it("keeps a busy session whose cache is warm on its account, however full", async () => {
+      await withTempHome(async (home) => {
+        await withPlacementStore(async () => {
+          const store = path.join(home, "sessions.json");
+          const sessionKey = "agent:main:subagent:warm-helper";
+          writeSessionStoreSeed(store, {
+            [sessionKey]: placedRowWithLastRequest("session-warm-helper", Date.now() - 1000),
+          });
+          mockConfig(home, store);
+
+          placementSeam.deps = placementDeps({ "anthropic:one": 99, "anthropic:two": 10 });
+          await agentCommand({ message: "next turn", sessionKey }, runtime);
+
+          expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:one");
+          const row = readSessionStore<PlacedRow & { authProfileMove?: unknown }>(store)[sessionKey];
+          expect(row?.authProfileOverride).toBe("anthropic:one");
+          expect(row?.authProfileMove).toBeUndefined();
+        });
       });
     });
 

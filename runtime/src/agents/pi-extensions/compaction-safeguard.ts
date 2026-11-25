@@ -15,6 +15,8 @@ import { extractKeywords, isQueryStopWordToken } from "../../search/query-expans
 import { readStampedTurnNo } from "../../sessions/external-user-input.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
 import { runWithAuthProfileRotation } from "../auth-profile-rotation.js";
+import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
   PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS,
   PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS,
@@ -45,6 +47,7 @@ import {
 import { collectTextContentBlocks } from "../content-blocks.js";
 import { isProviderKeyFromEnvironment } from "../model-auth-env.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
+import { persistSessionAccountMove } from "../pi-embedded-runner/run/session-last-turn-store.js";
 import { signInDestinationRefusal } from "../providers/sign-in-destination.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
 import {
@@ -124,6 +127,7 @@ const POLICY_OFF_EXACT_IDENTIFIERS_INSTRUCTION =
   "For ## Exact identifiers, include identifiers only when needed for continuity; do not enforce literal-preservation rules.";
 const compactionSafeguardDeps = {
   summarizeInStagesV2,
+  persistSessionAccountMove,
 };
 
 type ToolFailure = {
@@ -1474,12 +1478,21 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       // session failed while ordinary turns rotated past it. Each candidate
       // account gets one full attempt; a non-auth failure (an overflow, say)
       // still propagates from the first.
+      //
+      // Account placement, part 6: a compaction runs on the turn's own
+      // account, where the conversation is cached. When that account fails or
+      // is limited it moves rather than stops (Frank, 25 Nov 2026), through the
+      // placer, and the account it moved to is written on the row as the
+      // session's, so the next turn runs where the compaction just cached.
+      let servedOn: string | undefined;
       const summaryArtifacts = await runWithAuthProfileRotation({
         model,
         cfg: runtime?.cfg,
         agentDir: runtime?.agentDir,
         workspaceDir: runtime?.workspaceDir,
         preferredProfileId: runtime?.authProfileId,
+        chooseMove: (available: readonly string[], store: AuthProfileStore) =>
+          placeMovingSession({ cfg: runtime?.cfg, store, provider: model.provider, among: available }),
         fallback: { apiKey },
         inheritedHeaders: auth.ok ? auth.headers : undefined,
         onEvent: (event) => {
@@ -1518,8 +1531,9 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
               `attempt(s); last failure: ${event.message}`,
           );
         },
-        attempt: (binding) =>
-          compactionSafeguardDeps.summarizeInStagesV2({
+        attempt: (binding) => {
+          servedOn = binding.profileId;
+          return compactionSafeguardDeps.summarizeInStagesV2({
             messages: summaryMessages,
             // Priced as THIS binding's account, from the listed price: a
             // rotation off a plan account onto a per-token one records the
@@ -1545,8 +1559,19 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
             expectedNonce: shortCompactionMarkerNonce(operationId),
             ...(runtime?.sessionKey ? { sessionKey: runtime.sessionKey } : {}),
             sourceUntrusted: runtime?.compactorSourceUntrusted === true,
-          }),
+          });
+        },
       });
+      const turnAccount = runtime?.authProfileId;
+      if (turnAccount && servedOn && servedOn !== turnAccount) {
+        await compactionSafeguardDeps.persistSessionAccountMove({
+          config: runtime?.cfg,
+          sessionKey: runtime?.sessionKey,
+          from: turnAccount,
+          to: servedOn,
+          cause: "compaction",
+        });
+      }
       const summary = summaryArtifacts.checkpoint;
       warnIfCompactionArtifactExceedsSoftTarget({
         artifact: "checkpoint",
@@ -1604,6 +1629,9 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
 export const __testing = {
   setSummarizeInStagesV2ForTest(next?: typeof summarizeInStagesV2) {
     compactionSafeguardDeps.summarizeInStagesV2 = next ?? summarizeInStagesV2;
+  },
+  setPersistSessionAccountMoveForTest(next?: typeof persistSessionAccountMove) {
+    compactionSafeguardDeps.persistSessionAccountMove = next ?? persistSessionAccountMove;
   },
   buildMarkedCompactionSource,
   buildRetainedTrailContinuityHint,

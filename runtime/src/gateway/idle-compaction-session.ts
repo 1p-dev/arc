@@ -15,6 +15,7 @@ import {
   resolveStorePath,
 } from "../config/sessions.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { resolveSessionAccount } from "../sessions/session-account.js";
 import type { IdleSessionSnapshot } from "./idle-compaction.js";
 import { readSessionCompactionSettings } from "./session-compaction-read.js";
 
@@ -56,6 +57,7 @@ export function idleSessionSnapshot(params: {
   }
   const { idle } = readSessionCompactionSettings(params);
   const stored = readStoredSessionLastTurn(entry);
+  const account = stored.ok ? resolveSessionAccount(entry, stored.request.provider)?.profileId : undefined;
   return {
     sessionId: entry.sessionId,
     facts: {
@@ -76,6 +78,7 @@ export function idleSessionSnapshot(params: {
     },
     transcriptPath: params.transcriptPath,
     ...(stored.ok ? { lastRequest: stored.request } : {}),
+    ...(account ? { account } : {}),
   };
 }
 
