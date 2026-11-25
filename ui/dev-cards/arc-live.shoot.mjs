@@ -345,6 +345,60 @@ for (const theme of ["light", "dark"]) {
 }
 
 {
+  // A lead's row on Chats, as Frank saw one on 26 Nov 2026 00:17: active now, its latest entry finished hours ago, a
+  // task of its own still waiting, and under it two chats of one name, one of them finished, and one that failed. Its
+  // pill, the open part's "What waits" and entry heading, and the chats under it must agree and read plainly.
+  for (const width of [1440, 420]) {
+    const { context, page } = await open({ width, height: 900, theme: "light", calm: false, query: "tab=chats" });
+    const found = await page.evaluate(async () => {
+      const { data, gw } = window.__arcLive;
+      const now = Date.now();
+      const sessions = data.tree.sessions;
+      const lead = sessions.find((s) => s.key === "agent:main:company");
+      // The dev-card sample's Company lead; another sample (a real arc's) has none, and the check is the sample's.
+      if (!lead) return { skipped: true };
+      lead.state = "done";
+      lead.lastActiveAt = new Date(now - 60000).toISOString();
+      lead.latestEntry = { id: 7001, at: now - 4 * 3600000, kind: "status", status: "completed", taskId: "notes", note: "Release notes filed and linked from the launch page." };
+      const kid = (key, title, state, minAgo, latestEntry) => ({ ...lead, key: `agent:main:${key}`, parentKey: lead.key, depth: 2, title, label: null, role: "worker", state, leads: [], statusLine: null, lastActiveAt: new Date(now - minAgo * 60000).toISOString(), latestEntry });
+      sessions.push(
+        kid("gemini-new", "Gemini live check", "running", 2, null),
+        kid("gemini-old", "Gemini live check", "done", 190, { id: 7002, at: now - 190 * 60000, kind: "status", status: "completed", taskId: "g1", note: "Checked." }),
+        kid("helper-old", "Old helper", "failed", 300, null),
+      );
+      data.waiting.items.push({ id: 7003, sessionKey: lead.key, taskId: "go", status: "waiting", note: "Waiting on the operator's go for the release.", since: now - 3 * 3600000, label: "Company manager", divisionId: null });
+      gw.emit("arc.changed", { what: "session", sessionKey: lead.key, reason: "run" });
+      await new Promise((r) => setTimeout(r, 1500));
+      const row = [...document.querySelectorAll(".ch-row")].find((r) => r.querySelector(".ch-nt")?.textContent === "Company");
+      if (!row) return { row: false };
+      row.querySelector('.ch-more, [aria-expanded][aria-controls]')?.click();
+      await new Promise((r) => setTimeout(r, 600));
+      row.scrollIntoView({ block: "start" });
+      const kids = () => [...row.querySelectorAll(".ch-kids li")].map((li) => li.textContent);
+      const result = {
+        row: true,
+        pill: row.querySelector(".ch-run")?.textContent,
+        waits: [...row.querySelectorAll(".ch-wl li")].map((li) => li.textContent),
+        heading: row.querySelector(".ch-dl")?.textContent,
+        entry: row.querySelector(".ch-dm")?.textContent,
+        kids: kids(),
+      };
+      row.querySelector(".ch-kfold")?.click();
+      result.opened = kids();
+      row.querySelector(".ch-kfold")?.click();
+      const box = row.getBoundingClientRect();
+      result.past = [...row.querySelectorAll("*")].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > box.right + 0.5).length;
+      return result;
+    });
+    const ok = found.skipped || (found.row && found.pill === "Waiting" && found.waits.length === 1 && /^Latest journal entry, 4 h ago$/.test(found.heading) && found.entry === "Finished" && found.kids.length === 3 && /^Gemini live check · .+ · running$/.test(found.kids[0]) && found.kids[2] === "2 more" && found.opened.length === 5 && found.past === 0);
+    console.log(JSON.stringify({ check: `chats-lead-row-${width}`, ...found, ok }));
+    if (!ok) errors.push(`chats lead row at ${width}: ${JSON.stringify(found)}`);
+    await page.screenshot({ path: path.join(out, `arc-live-chats-lead-row-${width}-light.png`), fullPage: false });
+    await context.close();
+  }
+}
+
+{
   // A question as long as an agent can make it: it must wrap inside the card, never past it.
   const { context, page } = await open({ width: 420, height: 900, theme: "light", calm: false });
   await page.evaluate(() => {
