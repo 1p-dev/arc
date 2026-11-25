@@ -236,6 +236,9 @@ async function tabFacts(page, tab, shot, errorsBefore) {
 
 const TAB_SHOTS = [
   { width: 1440, height: 900, theme: "light", full: true },
+  // A pane beside the chat, wide enough for the chart rather than its lines.
+  { width: 820, height: 900, theme: "light", full: false },
+  { width: 820, height: 900, theme: "dark", full: false },
   { width: 420, height: 900, theme: "light", full: false },
   { width: 390, height: 844, theme: "light", full: false },
   { width: 1440, height: 900, theme: "dark", full: true },
@@ -258,13 +261,41 @@ for (const tab of await tabsBesideNow()) {
   }
 }
 
-/** The org chart's own facts: the zoom it opened at, how many nodes across a tray takes, and how many nodes it draws. */
+/**
+ * The org chart's own facts: the zoom it is at, how many nodes across a tray takes, how many nodes it draws, and
+ * whether each corner of the chart can be dragged to the middle of the view (A-1123-01, Frank 15:04): with the view
+ * scrolled to its far end, the chart's far corner must reach the middle, and to its start, its near corner. The view is
+ * put back where it was.
+ */
 async function orgFacts(page) {
-  return page.evaluate(() => ({
-    zoom: document.querySelector("[data-pan-zoom]")?.getAttribute("data-pan-zoom") ?? null,
-    trays: [...document.querySelectorAll("[data-org-chart-tray]")].map((tray) => Number(tray.getAttribute("data-org-chart-tray"))),
-    nodes: document.querySelectorAll('[data-org-chart="tree"] [data-org-chart-node]').length,
-  }));
+  return page.evaluate(() => {
+    const box = document.querySelector('[data-org-chart="tree"]');
+    // The viewport is the box itself: its sizer, and the scaled layer inside that.
+    const layer = box?.querySelector(":scope > div > div");
+    if (!box || !layer) return { zoom: null, trays: [], nodes: 0 };
+    const at = { left: box.scrollLeft, top: box.scrollTop };
+    const frame = box.getBoundingClientRect();
+    const middle = { x: frame.left + box.clientWidth / 2, y: frame.top + box.clientHeight / 2 };
+    box.scrollLeft = box.scrollWidth;
+    box.scrollTop = box.scrollHeight;
+    const far = layer.getBoundingClientRect();
+    const farReach = { x: Math.round(far.right - middle.x), y: Math.round(far.bottom - middle.y) };
+    box.scrollLeft = 0;
+    box.scrollTop = 0;
+    const near = layer.getBoundingClientRect();
+    const nearReach = { x: Math.round(near.left - middle.x), y: Math.round(near.top - middle.y) };
+    box.scrollLeft = at.left;
+    box.scrollTop = at.top;
+    return {
+      zoom: box.getAttribute("data-pan-zoom"),
+      trays: [...document.querySelectorAll("[data-org-chart-tray]")].map((tray) => Number(tray.getAttribute("data-org-chart-tray"))),
+      nodes: box.querySelectorAll("[data-org-chart-node]").length,
+      // Within a pixel or two of 0: the corner reaches the middle and no further.
+      farCornerFromMiddle: farReach,
+      nearCornerFromMiddle: nearReach,
+      sidewaysBars: getComputedStyle(box).scrollbarWidth,
+    };
+  });
 }
 
 /**
@@ -284,6 +315,22 @@ async function orgZooms(page, base) {
   await sleep(300);
   await page.screenshot({ path: path.join(out, `${base}-fitall.png`), fullPage: false });
   console.log(JSON.stringify({ shot: `${base}-fitall.png`, chart: await orgFacts(page) }));
+  // The most and the least zoom, the most seen dragged to its far corner (Frank 15:04: "at 164% ... only empty canvas").
+  for (let i = 0; i < 20 && !(await button("Zoom in").isDisabled()); i += 1) await button("Zoom in").click();
+  await sleep(200);
+  await page.evaluate(() => {
+    const box = document.querySelector('[data-org-chart="tree"]');
+    if (box) Object.assign(box, { scrollLeft: box.scrollWidth, scrollTop: box.scrollHeight });
+  });
+  await sleep(300);
+  await page.screenshot({ path: path.join(out, `${base}-max-corner.png`), fullPage: false });
+  console.log(JSON.stringify({ shot: `${base}-max-corner.png`, chart: await orgFacts(page) }));
+  for (let i = 0; i < 40 && !(await button("Zoom out").isDisabled()); i += 1) await button("Zoom out").click();
+  await sleep(300);
+  await page.screenshot({ path: path.join(out, `${base}-min.png`), fullPage: false });
+  console.log(JSON.stringify({ shot: `${base}-min.png`, chart: await orgFacts(page) }));
+  await button("Fit to the view").click();
+  await sleep(300);
   // A division's "N more chats", pressed with the pointer still on the chart: the group opens there and then.
   const more = page.locator('[data-org-chart="tree"] [data-org-chart-node^="more:"]').first();
   if (!(await more.count())) return;
