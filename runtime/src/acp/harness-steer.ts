@@ -21,6 +21,7 @@ import { harnessTurnOutsideRefusal } from "../agents/harness-permissions/index.j
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { readTurnOrigin } from "../agents/turn-origin.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { isGatewayDraining } from "../process/command-queue.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
 import { applyInputProvenanceToUserMessage, type InputProvenance } from "../sessions/input-provenance.js";
 import type { TurnOrigin } from "../sessions/message-origin.js";
@@ -103,6 +104,11 @@ export function harnessDeliveryOutlook(
   input: Omit<HarnessSteerInput, "text" | "clientMessageId" | "teamChat">,
 ): "joins-turn" | "own-turn" | undefined {
   const gate = gateHarnessSteer(input);
+  // A draining gateway joins no turn: the send waits in the queue for the next process (25 Nov 2026, a send at 11:06
+  // said it joined the running turn and was delivered 87 s later, after the restart).
+  if (gate.ok && isGatewayDraining()) {
+    return "own-turn";
+  }
   if (gate.ok) {
     return "joins-turn";
   }
@@ -150,4 +156,45 @@ export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<Ha
     advanceTeamChatTurnChain(sessionKey, chain);
   }
   return outcome;
+}
+
+/** How long an armed steer waits for the gap between two turns to close, whatever else says a turn is coming. */
+export const HARNESS_STEER_GAP_MS = 2_000;
+/** How long an armed steer waits at most for a turn that is coming to start. */
+export const HARNESS_STEER_ARM_MAX_MS = 15_000;
+const ARM_POLL_MS = 200;
+
+export type HarnessSteerArmDeps = {
+  /** A turn of the session is coming: pending in the manager, or dispatched by the input queue and not yet running. */
+  turnComing: (sessionKey: string) => boolean;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+};
+
+/**
+ * `steerIntoHarnessTurn`, armed: a message that finds no running turn while one is about to start waits for it, then
+ * joins it, as an embedded run's steer is armed for its next run (`agents/steering.ts`). Between two queued turns there
+ * is a gap of a few milliseconds; a steer that met it fell back to the queue and waited behind the next turn, its whole
+ * length (25 Nov 2026, 09c5c458: a send at 11:07:15 Malta met the gap 17 ms before a turn started, and reached the
+ * harness 212 s later, after messages sent after it). With nothing coming, it answers `no-turn` at once.
+ */
+export async function steerIntoHarnessTurnWhenItStarts(
+  input: HarnessSteerInput,
+  deps: HarnessSteerArmDeps,
+): Promise<HarnessSteerResult> {
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const armedAt = now();
+  for (;;) {
+    const outcome = await steerIntoHarnessTurn(input);
+    if (outcome !== "no-turn") {
+      return outcome;
+    }
+    const waited = now() - armedAt;
+    const coming = waited < HARNESS_STEER_GAP_MS || deps.turnComing(input.sessionKey);
+    if (!coming || waited >= HARNESS_STEER_ARM_MAX_MS) {
+      return "no-turn";
+    }
+    await sleep(ARM_POLL_MS);
+  }
 }

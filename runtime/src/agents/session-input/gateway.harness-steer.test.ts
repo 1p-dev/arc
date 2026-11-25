@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import type { SessionInputSteerCallbacks } from "./service.js";
+import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { createSessionInputQueueStore } from "./store.js";
 import type { QueuedSessionInput } from "./types.js";
 
@@ -21,10 +22,15 @@ const hoisted = vi.hoisted(() => ({
   liftSessionHalt: vi.fn(async () => true),
   steerIntoActiveRun: vi.fn(() => false),
   trySteer: undefined as TrySteer | undefined,
+  armDeps: undefined as { turnComing: (sessionKey: string) => boolean } | undefined,
 }));
 
 vi.mock("../../acp/harness-steer.js", () => ({
-  steerIntoHarnessTurn: hoisted.steerIntoHarnessTurn,
+  // The arming is `harness-steer.test.ts`'s; here, what the gateway does with the outcome.
+  steerIntoHarnessTurnWhenItStarts: (input: unknown, deps: unknown) => {
+    hoisted.armDeps = deps as { turnComing: (sessionKey: string) => boolean };
+    return hoisted.steerIntoHarnessTurn(input);
+  },
 }));
 vi.mock("../../gateway/session-utils.js", () => ({
   loadSessionEntry: (sessionKey: string) => ({
@@ -214,5 +220,23 @@ describe("a queued message for a working harness", () => {
     expect(gatewayTrySteer()(bound, cb)).toBe(false);
     expect(hoisted.steerIntoHarnessTurn).not.toHaveBeenCalled();
     expect(cb.onArmed).not.toHaveBeenCalled();
+  });
+});
+
+describe("a harness steer armed for the next turn", () => {
+  it("counts a turn the input queue dispatched and has not yet started as coming", async () => {
+    const trySteer = gatewayTrySteer();
+    hoisted.steerIntoHarnessTurn.mockResolvedValue("injected");
+    expect(trySteer(fromLead, callbacks())).toBe(true);
+    await settle();
+    const turnComing = hoisted.armDeps?.turnComing;
+    expect(turnComing?.(HARNESS)).toBe(false);
+    const release = beginPendingSessionTurn(HARNESS);
+    try {
+      expect(turnComing?.(HARNESS)).toBe(true);
+    } finally {
+      release();
+    }
+    expect(turnComing?.(HARNESS)).toBe(false);
   });
 });

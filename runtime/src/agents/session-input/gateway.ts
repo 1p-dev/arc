@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRemoteSpeakerResolver } from "../../a2a/conversation/speaker-label.js";
-import { steerIntoHarnessTurn } from "../../acp/harness-steer.js";
+import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
+import { steerIntoHarnessTurnWhenItStarts } from "../../acp/harness-steer.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveSessionFilePath } from "../../config/sessions.js";
 import {
@@ -39,7 +40,7 @@ import { openTranscriptSync, readTranscriptFileSync } from "../../sessions/trans
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { onHaltFenceLifted } from "../halt-fence.js";
-import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
+import { beginPendingSessionTurn, hasPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { cancelArmedSteer } from "../steering-armed.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun, withdrawMidTurnSteer } from "../steering.js";
@@ -289,6 +290,11 @@ function liftHaltForSteeredInput(sessionKey: string, input: Parameters<typeof re
   }
 }
 
+/** A turn of the harness session is coming: one the ACP manager holds or queues, or one the input queue dispatched. */
+function harnessTurnComing(sessionKey: string): boolean {
+  return getAcpSessionManager().hasLiveTurn(sessionKey) || hasPendingSessionTurn(sessionKey);
+}
+
 /**
  * A person's or a teammate's words for a coding harness's running turn, over ACP (`steerIntoHarnessTurn`). Typed system
  * input, input with attachments and input bound to a channel origin are not steered: a notice waits for the turn as it
@@ -307,7 +313,9 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
   }
   const fallBack = callbacks.onExpired ?? (() => callbacks.onLost("ended"));
   callbacks.onArmed();
-  void steerIntoHarnessTurn({
+  // Armed: a turn about to start (the next queued one, or one the manager holds) takes it when it starts.
+  void steerIntoHarnessTurnWhenItStarts(
+    {
     cfg: params.cfg,
     sessionKey: params.sessionKey,
     text: input.text,
@@ -317,7 +325,9 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
     senderIsOwner: hasTrustedOwnerTurnAuthorization(item.payload),
     // Judged by the channel its own queued turn would name (`commands/agent.ts`, `replyChannel ?? channel`).
     ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
-  })
+    },
+    { turnComing: harnessTurnComing },
+  )
     .then((outcome) => {
       if (outcome !== "injected") {
         fallBack();

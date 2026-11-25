@@ -25,6 +25,7 @@ const hoisted = vi.hoisted(() => {
     harnessTurnOutsideRefusal: vi.fn(),
     advanceTeamChatTurnChain: vi.fn(),
     readAcpSessionEntry: vi.fn(),
+    isGatewayDraining: vi.fn(() => false),
   };
 });
 
@@ -54,7 +55,18 @@ vi.mock("../agents/prompt/operator-section.js", () => ({
   operatorTimeZoneForTurn: () => "UTC",
 }));
 
-const { harnessDeliveryOutlook, steerIntoHarnessTurn } = await import("./harness-steer.js");
+vi.mock("../process/command-queue.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../process/command-queue.js")>()),
+  isGatewayDraining: hoisted.isGatewayDraining,
+}));
+
+const {
+  HARNESS_STEER_ARM_MAX_MS,
+  HARNESS_STEER_GAP_MS,
+  harnessDeliveryOutlook,
+  steerIntoHarnessTurn,
+  steerIntoHarnessTurnWhenItStarts,
+} = await import("./harness-steer.js");
 
 const cfg = {} as PlayerOneConfig;
 const HARNESS = "agent:claude:acp:11111111-1111-1111-1111-111111111111";
@@ -343,6 +355,11 @@ describe("harnessDeliveryOutlook", () => {
     expect(outlook()).toBe("own-turn");
   });
 
+  it("a draining gateway means a turn of its own: the send waits for the next process", () => {
+    hoisted.isGatewayDraining.mockReturnValueOnce(true);
+    expect(outlook()).toBe("own-turn");
+  });
+
   it("an idle harness or no harness says nothing", () => {
     hoisted.hasRunningTurn.mockReturnValue(false);
     expect(outlook()).toBeUndefined();
@@ -353,5 +370,81 @@ describe("harnessDeliveryOutlook", () => {
   it("only reads the gate: nothing is sent", () => {
     outlook();
     expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A steer that meets the gap between two queued turns waits for the next one, instead of falling back to the queue and
+ * waiting behind that whole turn (25 Nov 2026, 09c5c458: 212 s late, after messages sent after it).
+ */
+describe("steerIntoHarnessTurnWhenItStarts", () => {
+  function clock() {
+    let at = 0;
+    const slept: number[] = [];
+    return {
+      slept,
+      now: () => at,
+      sleep: async (ms: number) => {
+        slept.push(ms);
+        at += ms;
+      },
+    };
+  }
+  const steerInput = () => ({ cfg, sessionKey: HARNESS, text: "hello", clientMessageId: "m-1" });
+
+  it("joins a running turn at once, without waiting", async () => {
+    const time = clock();
+    await expect(
+      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time }),
+    ).resolves.toBe("injected");
+    expect(time.slept).toEqual([]);
+  });
+
+  it("waits for a coming turn to start, then joins it", async () => {
+    const time = clock();
+    hoisted.hasRunningTurn.mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValueOnce(false);
+    await expect(
+      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => true, ...time }),
+    ).resolves.toBe("injected");
+    expect(time.slept.length).toBe(3);
+    expect(hoisted.steerTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it("covers the gap between two turns even before anything says a turn is coming", async () => {
+    const time = clock();
+    hoisted.hasRunningTurn.mockReturnValueOnce(false);
+    await expect(
+      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time }),
+    ).resolves.toBe("injected");
+  });
+
+  it("answers no-turn once the gap has passed and nothing is coming", async () => {
+    const time = clock();
+    hoisted.hasRunningTurn.mockReturnValue(false);
+    await expect(
+      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time }),
+    ).resolves.toBe("no-turn");
+    expect(time.now()).toBeGreaterThanOrEqual(HARNESS_STEER_GAP_MS);
+    expect(time.now()).toBeLessThan(HARNESS_STEER_GAP_MS + 1_000);
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("gives up on a coming turn that never starts, at the arm's bound", async () => {
+    const time = clock();
+    hoisted.hasRunningTurn.mockReturnValue(false);
+    await expect(
+      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => true, ...time }),
+    ).resolves.toBe("no-turn");
+    expect(time.now()).toBeGreaterThanOrEqual(HARNESS_STEER_ARM_MAX_MS);
+    expect(time.now()).toBeLessThan(HARNESS_STEER_ARM_MAX_MS + 1_000);
+  });
+
+  it("does not wait on a refusal: only a missing turn is waited out", async () => {
+    const time = clock();
+    hoisted.runningTurnOffersSteering.mockReturnValue(false);
+    await expect(
+      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => true, ...time }),
+    ).resolves.toBe("unsupported");
+    expect(time.slept).toEqual([]);
   });
 });
