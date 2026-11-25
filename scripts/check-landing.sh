@@ -58,8 +58,10 @@
 # the other paths. UI changes keep their own
 # checks (AGENTS.md).
 #
-# It takes the test-runner lock itself, and no step runs past STEP_LIMIT, so it
-# holds the lock for minutes. Exit 0 means every step passed.
+# It takes the test-runner lock itself, and no step runs past its limit
+# (STEP_LIMIT, or WHOLE_TREE_LIMIT for the two whole-tree steps), so it holds the
+# lock for minutes. Exit 0 means every step passed. A step that fails prints the
+# tail of its log as well, since a runner's container takes the log with it.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -94,6 +96,13 @@ FALLBACK_TESTS=(
   'runtime/src/backup/census.test.ts'
 )
 STEP_LIMIT=15m
+# The whole-tree steps run the most CPU time: a change to the system-entry catalogue gives runtime-whole-tree 227 files,
+# 2,300 to 3,600 cpu-seconds, which a 2.6-cpu build slot cannot finish in 15 minutes (it stopped at 900 s five times
+# on 25 Nov 2026, with no verdict; about 23 minutes at the worst load seen). CHECK_LANDING_WHOLE_TREE_LIMIT overrides it.
+WHOLE_TREE_LIMIT="${CHECK_LANDING_WHOLE_TREE_LIMIT:-30m}"
+unset LIMIT_FOR_STEP   # set only by the calls below, never by the caller's environment
+# How much of a failed step's log is printed with its verdict.
+FAIL_TAIL=40
 CI_TESTS=(unit/ci-battery-workflow.test.ts unit/ci-lane-scope.test.ts unit/ci-affected-tests.test.ts)
 
 SINCE=""
@@ -359,19 +368,21 @@ if [ "$LIST" = 1 ]; then
   plan "runtime whole-tree tests (${#RUNTIME_WHOLE[@]}):" ${RUNTIME_WHOLE[@]+"${RUNTIME_WHOLE[@]}"}
   plan "platform whole-tree tests (${#PLATFORM_WHOLE[@]}):" ${PLATFORM_WHOLE[@]+"${PLATFORM_WHOLE[@]}"}
   [ "$CI_CHANGED" = 1 ] && plan "CI tests:" "${CI_TESTS[@]}"
+  echo "step limits: ${STEP_LIMIT}, the whole-tree steps ${WHOLE_TREE_LIMIT}"
   exit 0
 fi
 
 FAILED=()
-# step <name> <dir> <command...>: the output goes to a log, the verdict to the screen.
+# step <name> <dir> <command...>: the output goes to a log, the verdict to the screen. LIMIT_FOR_STEP=<duration> before it
+# replaces STEP_LIMIT for that step.
 step() {
-  local name="$1" dir="$2" log started rc
+  local name="$1" dir="$2" limit="${LIMIT_FOR_STEP:-$STEP_LIMIT}" log started rc
   shift 2
   log="$WORK/$name.log"
   started=$SECONDS
-  (cd "$ROOT/$dir" && timeout --kill-after=30s "$STEP_LIMIT" "$@") > "$log" 2>&1
+  (cd "$ROOT/$dir" && timeout --kill-after=30s "$limit" "$@") > "$log" 2>&1
   rc=$?
-  [ "$rc" -lt 124 ] || [ "$rc" -gt 137 ] || echo "check-landing: ${name} stopped at the ${STEP_LIMIT} limit" >> "$log"
+  [ "$rc" -lt 124 ] || [ "$rc" -gt 137 ] || echo "check-landing: ${name} stopped at the ${limit} limit" >> "$log"
   if [ "$rc" = 0 ]; then
     printf 'PASS  %-18s %4ds\n' "$name" "$((SECONDS - started))"
     return 0
@@ -380,6 +391,13 @@ step() {
   sed 's/\x1b\[[0-9;]*m//g' "$log" \
     | grep -aE '^ FAIL |^AssertionError|^Error: |^check:boundaries: FAILED|reproduce with|^[^ ]+:[0-9]+:[0-9]+: error|: error TS[0-9]+:|^MISSING from the page|^STALE on the page|^the page says|^PROBLEM |^regenerate it' \
     | sort -u | head -20 | sed 's/^/      /'
+  # On a runner the log is inside the container and goes with it, so what the step printed last comes out here, in the
+  # run's own log: for a step stopped at its limit, the files it had finished.
+  echo "      --- the last ${FAIL_TAIL} lines of ${log#"$ROOT"/}:"
+  # Node's warnings repeat once per fork (SQLite is experimental, and how to trace a warning) and fill a tail on their own.
+  sed 's/\x1b\[[0-9;]*m//g' "$log" \
+    | grep -avE '^[[:space:]]*$|ExperimentalWarning|^\(Use `node --trace-warnings' \
+    | tail -n "$FAIL_TAIL" | sed 's/^/      | /'
   FAILED+=("$name")
 }
 
@@ -393,9 +411,9 @@ if [ "$DTS" = 1 ]; then
   rm -rf "$WORK/plugin-sdk-dts"
 fi
 [ "${#RUNTIME_WHOLE[@]}" -eq 0 ] \
-  || step runtime-whole-tree runtime pnpm vitest run --config vitest.config.ts --passWithNoTests "${RUNTIME_WHOLE[@]}"
+  || LIMIT_FOR_STEP=$WHOLE_TREE_LIMIT step runtime-whole-tree runtime pnpm vitest run --config vitest.config.ts --passWithNoTests "${RUNTIME_WHOLE[@]}"
 [ "${#PLATFORM_WHOLE[@]}" -eq 0 ] \
-  || step platform-whole-tree platform-tests npx vitest run --passWithNoTests "${PLATFORM_WHOLE[@]}"
+  || LIMIT_FOR_STEP=$WHOLE_TREE_LIMIT step platform-whole-tree platform-tests npx vitest run --passWithNoTests "${PLATFORM_WHOLE[@]}"
 [ "$CI_CHANGED" = 0 ] || step ci-tests platform-tests npx vitest run "${CI_TESTS[@]}"
 
 if [ "${#FAILED[@]}" -gt 0 ]; then
