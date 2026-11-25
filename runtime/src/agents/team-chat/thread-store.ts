@@ -274,11 +274,12 @@ export function isTeamChatTarget(sessionKey: string): boolean {
 }
 
 /**
- * Whether `fromSessionKey` has itself opened a team chat thread to `toSessionKey`: it wrote to it. A thread is only
- * opened by a send that passed the sender's own project check, so the receiver answering it reaches nobody the sender
- * had not already reached (`rejectUnavailableProjectAgent`, `runtime-thread.ts`). A store that will not open answers no.
+ * Whether `fromSessionKey` has itself opened a team chat thread to `toSessionKey` and written to it since `since` (ms):
+ * it wrote to it. A thread is only opened by a send that passed the sender's own project check, so the receiver
+ * answering it reaches nobody the sender had not already reached (`answersSender`, `runtime-thread.ts`). The thread's
+ * time is its latest send, so a session that wrote long ago is no longer answered. A store that will not open answers no.
  */
-export function hasTeamChatThreadFrom(fromSessionKey: string, toSessionKey: string): boolean {
+export function hasTeamChatThreadFrom(fromSessionKey: string, toSessionKey: string, since = 0): boolean {
   const store = open();
   const from = fromSessionKey.trim();
   const to = toSessionKey.trim();
@@ -288,8 +289,8 @@ export function hasTeamChatThreadFrom(fromSessionKey: string, toSessionKey: stri
   return (
     stmt(
       store,
-      "SELECT 1 AS hit FROM team_chat_threads WHERE requester_session_key = ? AND target_session_key = ? LIMIT 1",
-    ).get(from, to) !== undefined
+      "SELECT 1 AS hit FROM team_chat_threads WHERE requester_session_key = ? AND target_session_key = ? AND updated_at >= ? LIMIT 1",
+    ).get(from, to, since) !== undefined
   );
 }
 

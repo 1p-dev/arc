@@ -7,6 +7,7 @@ import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { JOURNAL_LIMITS } from "../../journal/fields.js";
 import { parseHeadlineField } from "../../journal/headline-field.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
+import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { findArcTeamLeadInTree, readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
@@ -196,6 +197,7 @@ export function createAgentChatRuntime(
     callGateway: overrides?.callGateway ?? options.callGateway ?? callGateway,
     deliverSessionInput: overrides?.deliverSessionInput ?? ((params) => gatewaySessionInput().deliver(params)),
     inheritSessionProjectId: overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
+    projectOf: overrides?.projectOf ?? ((sessionKey) => sessionIndexGet(sessionKey)?.projectId),
     resolveAgentProjectScope: overrides?.resolveAgentProjectScope ?? agentProjectScopeResolver,
     applySessionHandOver: overrides?.applySessionHandOver ?? applySessionHandOver,
     labelTakeover: overrides?.labelTakeover ?? {

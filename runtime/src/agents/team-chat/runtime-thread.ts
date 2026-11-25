@@ -24,7 +24,7 @@ import {
   type TurnOrigin,
 } from "../../sessions/message-origin.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
-import { leadKeyOf } from "../../sessions/session-lineage.js";
+import { leadKeyOf, starterKeyOf } from "../../sessions/session-lineage.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
 import { type ScheduledJobsCarrier, scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
@@ -71,6 +71,8 @@ export type TeamChatRuntimeDeps = {
   callGateway: typeof callGateway;
   deliverSessionInput: PluginRuntime["sessionInput"]["deliver"];
   inheritSessionProjectId: typeof inheritSessionProjectId;
+  /** The project the catalogue holds for a session, or undefined when it holds none (`sessionIndexGet`). */
+  projectOf: (sessionKey: string) => string | undefined;
   resolveAgentProjectScope: typeof resolveAgentProjectScope;
   /** Pins and kept skills `start` hands the session it creates (`session-hand-over-apply.ts`). */
   applySessionHandOver: ApplySessionHandOver;
@@ -117,21 +119,40 @@ type OrientedThread = {
   firstContact: boolean;
 };
 
+/** How long a session that wrote is still answered: from its latest send, so an old thread is no standing licence. */
+export const ANSWER_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+
 /**
- * Whether sending to `targetSessionKey` is an answer to it: the session wrote to this one (it opened a team chat thread
- * to it), or it started this one and is its lead (a harness start and a `manager_respond` relay open no thread). The
- * project rule is for first contact: an answer reaches only a session that already reached this one, whatever project
- * it sits in, so a chat in a project that links neither of its senders' agents can still answer them (A-1125-63).
+ * Whether sending to `targetSessionKey` is an answer to it: the session wrote to this one lately (it opened a team chat
+ * thread to it), or it is this session's lead. The project rule is for first contact: an answer reaches only a session
+ * that already reached this one, whatever project it sits in, so a chat in a project that links neither of its senders'
+ * agents can still answer them (A-1125-63). The lead covers what opens no thread: a harness start and the
+ * `manager_respond` relay. A lead the session's starter chose answers whatever project it sits in; a manager a move
+ * gave it is answered only inside one project the catalogue knows for both, as a move itself requires
+ * (`decideArcMove`), since a move is not the session's own placement.
  */
-function answersSender(params: { targetSessionKey?: string; context: AgentChatToolContext }): boolean {
+function answersSender(params: {
+  targetSessionKey?: string;
+  context: AgentChatToolContext;
+  deps: TeamChatRuntimeDeps;
+}): boolean {
   const target = params.targetSessionKey?.trim();
+  const mine = params.context.requesterSessionKey;
   if (!target) {
     return false;
   }
-  if (hasTeamChatThreadFrom(target, params.context.requesterSessionKey)) {
+  if (hasTeamChatThreadFrom(target, mine, Date.now() - ANSWER_WINDOW_MS)) {
     return true;
   }
-  return leadKeyOf(params.context.loadSessionEntry(params.context.requesterSessionKey).entry) === target;
+  const entry = params.context.loadSessionEntry(mine).entry;
+  if (leadKeyOf(entry) !== target) {
+    return false;
+  }
+  if (starterKeyOf(entry) === target) {
+    return true;
+  }
+  const mineProject = params.deps.projectOf(mine);
+  return mineProject !== undefined && mineProject === params.deps.projectOf(target);
 }
 
 function rejectUnavailableProjectAgent(params: {

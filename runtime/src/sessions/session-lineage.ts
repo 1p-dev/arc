@@ -94,6 +94,15 @@ export function leadKeyOf(entry: LineageFields | null | undefined): string | nul
 }
 
 /**
+ * Who started a chat, from its own row: the session that made it, which a move does not change (`spawnedBy`, written by
+ * the spawn paths, or `parentSessionKey`, written by dashboard-created children). History, not a place: for who is above
+ * the chat now, `leadKeyOf`. A reader that needs to tell the lead its starter chose from one a move gave it asks both.
+ */
+export function starterKeyOf(entry: LineageFields | null | undefined): string | null {
+  return entry ? (trimmed(entry.spawnedBy) ?? trimmed(entry.parentSessionKey)) : null;
+}
+
+/**
  * The place of a session detached from its lead (`teammate action=place`,
  * `sessions/arc-place.ts`): stored in `reportsTo`, it says the session reports
  * to nobody, so `leadKeyOf` reads no lead although `spawnedBy` still names who
