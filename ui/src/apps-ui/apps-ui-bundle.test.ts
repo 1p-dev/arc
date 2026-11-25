@@ -24,7 +24,15 @@ const read = (file: string) => readFileSync(path.join(assets, file));
 const BUDGET_GZIP_BYTES = 92_000;
 
 /** The bundle's own source files that Tailwind need not scan, since none carries a class name (a hook, a number, a helper). */
-const CLASS_FREE: string[] = [];
+const CLASS_FREE: string[] = [
+  "src/components/pan-zoom.ts",
+  "src/components/usePanZoom.ts",
+  "src/components/name-popup-intent.ts",
+  "src/components/ui/fresh-hover-intent.ts",
+  "src/hooks/use-viewport.ts",
+  "src/lib/reduced-motion.ts",
+  "src/lib/utils.ts",
+];
 
 describe("the org chart bundle for apps", () => {
   it("is shipped beside the SDK: a script and its styles", () => {
@@ -97,7 +105,9 @@ describe("the org chart bundle for apps", () => {
       .filter((o) => o.type === "chunk")
       .flatMap((o) => Object.keys(o.modules ?? {}))
       .filter((id) => id.startsWith(src))
-      .map((id) => id.split("?")[0]);
+      .map((id) => id.split("?")[0])
+      // The stylesheet's own source is not scanned for classes: it is the rules.
+      .filter((file) => /\.tsx?$/.test(file));
     const unscanned = [...new Set(inBundle)].filter((file) => !scanned.has(file)).map((file) => path.relative(process.cwd(), file));
     expect(
       unscanned.filter((file) => !CLASS_FREE.includes(file)),
