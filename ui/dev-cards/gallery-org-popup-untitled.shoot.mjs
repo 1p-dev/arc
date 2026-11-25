@@ -42,7 +42,10 @@ for (const theme of ["light", "dark"]) {
     }
   });
   page.on("response", (response) => {
-    if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`.slice(0, 300));
+    // The dev server's generated avatar has no picture for an agent the gallery's stand-in roster lacks: not this check's.
+    if (response.status() >= 400 && !response.url().includes("/__avatars__/generated/")) {
+      errors.push(`${response.status()} ${response.url()}`.slice(0, 300));
+    }
   });
   const url = `${base}/dev-cards/gallery-org-popup.html?untitled=1&empty=1&theme=${theme}`;
   for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -63,11 +66,16 @@ for (const theme of ["light", "dark"]) {
   }
   await popup.getByText(WANTED[2]).first().scrollIntoViewIfNeeded();
   await sleep(500);
+  // A long name is cut inside its row, never over the time beside it.
+  const overflow = await popup.locator("b[title]").evaluateAll((names) =>
+    names.filter((name) => name.scrollWidth > name.clientWidth + 1 && getComputedStyle(name).textOverflow !== "ellipsis").length,
+  );
   const text = (await popup.innerText()).replace(/\s+/g, " ");
   report.rows[theme] = {
     named: WANTED.filter((name) => text.includes(name)),
     unnamed: (text.match(/Unnamed chat/g) ?? []).length,
     keys: (text.match(/agent:[a-z0-9-]+:/gi) ?? []).length,
+    overflow,
   };
   const shot = path.join(out, `org-untitled${theme === "dark" ? "-dark" : ""}.png`);
   await popup.screenshot({ path: shot });
@@ -80,6 +88,6 @@ report.errors = errors;
 writeFileSync(path.join(out, "org-untitled-check.json"), JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report));
 const failed = Object.values(report.rows).some(
-  (row) => row.named.length !== WANTED.length || row.unnamed > 0 || row.keys > 0,
+  (row) => row.named.length !== WANTED.length || row.unnamed > 0 || row.keys > 0 || row.overflow > 0,
 );
 process.exit(failed || errors.length > 0 ? 1 : 0);
