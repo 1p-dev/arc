@@ -97,7 +97,8 @@ const DEFAULT_DEPS: HarnessSubagentSessionDeps = {
 };
 
 /** What a subagent's chat says when a gateway that stopped mid-run is found to have left it running (A-1125-65). */
-export const ENDED_AT_RESTART_NOTE = "Ended when the gateway restarted: this subagent's run did not go on in the new process.";
+export const ENDED_AT_RESTART_NOTE =
+  "Ended when the gateway restarted: this subagent's run did not go on in the new process.";
 
 /**
  * Close a subagent's transcript as a live end closes it, with `text` as its last words: written by the same turn

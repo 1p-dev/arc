@@ -288,7 +288,9 @@ export async function startGatewaySidecars(params: {
         storePaths: resolveLineageBackfillStorePaths(params.cfg),
         signal,
       });
-      (params.log.info ?? params.log.warn)(`evt=harness-subagents-ended-at-boot ended=${ended} left-live=${live} notes-failed=${notesFailed}`);
+      (params.log.info ?? params.log.warn)(
+        `evt=harness-subagents-ended-at-boot ended=${ended} left-live=${live} notes-failed=${notesFailed}`,
+      );
     } catch (err) {
       if (signal.aborted) {
         throw err;

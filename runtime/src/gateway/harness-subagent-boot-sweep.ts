@@ -87,9 +87,7 @@ export async function endHarnessSubagentsLeftRunning(
       if (ended) {
         result.ended += 1;
         // Its chat says why it ended (the Arc lead: "ended when the gateway restarted"), closed as a live end closes it.
-        const written = await deps
-          .endNote({ sessionKey, entry: ended, storePath })
-          .catch(() => false);
+        const written = await deps.endNote({ sessionKey, entry: ended, storePath }).catch(() => false);
         if (!written) {
           result.notesFailed += 1;
         }
