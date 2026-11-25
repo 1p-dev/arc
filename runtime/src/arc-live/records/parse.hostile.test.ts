@@ -199,7 +199,6 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
     ["RECORD_IDS on many near-ids", all(P.RECORD_IDS, "T-00000 ".repeat(N / 8))],
     ["ISO_DATE on a line of digits", () => P.ISO_DATE.exec("1".repeat(N))],
     ["ISO_DATE on many near-dates", () => P.ISO_DATE.exec("2026-11-2x".repeat(N / 10))],
-
     ["STATUS_PHRASE on alternating letters and hyphens", () => P.STATUS_PHRASE.exec("a-".repeat(N / 2))],
     ["NOTHING on a line that starts like a nothing word", () => P.NOTHING.exec("n".repeat(N))],
     ["DIVISION_NAME on a 255-byte name that fails at its end", () => DIVISION_NAME.test(`${"a".repeat(254)}!`)],
@@ -229,6 +228,7 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
     expect(plainText("[a\nb](x)")).toBe("[a b](x)");
     expect(plainText("[a](b\nc)")).toBe("[a](b c)");
   });
+});
 
 // The delta look of #191 (5d06abdb, 25 Nov 2026): the bound per line let one 256 KiB file of ~131 bracket-filled
 // header fields cost ~0.35 s, and the 64 MiB cap let 256 such files in, ~89 s of synchronous work for one parse.
