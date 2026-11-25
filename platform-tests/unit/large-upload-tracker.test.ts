@@ -429,13 +429,18 @@ describe("renderLargeUploadSection is prompt text", () => {
     expect(renderLargeUploadSection(undefined as never)).toBe("");
   });
 
+  // A-1125-69 (#344): a large upload no longer force-loads `attachment`, so the note says to load it, with the loader
+  // the agent has (`sandbox_skills_load` for a sandboxed one), and the steps that matter either way.
   it("renders the UPLOADED_FILES block byte for byte", () => {
+    expect(renderLargeUploadSection(items, { sandboxed: true })).toContain(
+      "noise. If the `attachment` skill is in your list, load it with `sandbox_skills_load` and follow it. Either way:",
+    );
     expect(renderLargeUploadSection(items)).toBe(
       [
         "# UPLOADED_FILES",
         "",
         "Someone just uploaded the file(s) below. This is the start of a task, not",
-        "noise. Follow the `attachment` skill (force-loaded for you this turn):",
+        "noise. If the `attachment` skill is in your list, load it with `skills_load` and follow it. Either way:",
         "size it up first (do NOT blindly unpack a big archive), then work out what",
         "they want -- build a memory space / knowledge base from it, organise it,",
         "process or analyse it, or just store it. If the intent isn't already obvious",
