@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hasControlOrInvisibleCharacter } from "../../shared/text/control-characters.js";
-import { LINKED_IDS_MAX, parseRecord, type ParsedRecord } from "./parse.js";
+import { LINKED_IDS_MAX, parseRecord, type ParsedRecord, RECORD_PATTERNS_FOR_TEST } from "./parse.js";
+import { DIVISION_NAME } from "./walk.js";
 import { timed } from "./records.test-helpers.js";
 
 /**
@@ -159,5 +160,39 @@ describe("a record that replaces or is replaced by several records says all of t
     const ids = Array.from({ length: 25 }, (_, i) => `D-${i.toString(16).padStart(12, "0")}`);
     const item = decision(`# D\n\n**Replaces:** ${ids.join(", ")}\n`);
     expect(item?.replaces).toEqual(ids.slice(0, LINKED_IDS_MAX));
+  });
+});
+
+// The Arc lead's rule for #191 (25 Nov 2026): a regex on agent-written input stays only when it is bounded, on a capped
+// line, with no nested quantifier. Each is timed here on the worst line of the cap it runs under.
+describe("every pattern the parser runs stays linear on a worst-case capped line", () => {
+  const P = RECORD_PATTERNS_FOR_TEST;
+  const N = P.LINE_CHARS;
+  /** Runs `run` 20 times and answers the milliseconds taken. */
+  const twentyRuns = (run: () => unknown): number => {
+    const start = performance.now();
+    for (let i = 0; i < 20; i += 1) {
+      run();
+    }
+    return performance.now() - start;
+  };
+  const all = (pattern: RegExp, line: string) => () => [...line.matchAll(pattern)];
+  const cases: Array<[string, () => unknown]> = [
+    ["ID_OF_FILE on a 255-byte name of hex that never ends in .md", () => P.ID_OF_FILE.task.exec(`T-${"0".repeat(250)}.mdx`)],
+    ["ID_OF_FILE on a 255-byte name of dashes", () => P.ID_OF_FILE.decision.exec(`D-${"0".repeat(6)}${"-".repeat(240)}`)],
+    ["HEADER on bold marks that never close", () => P.HEADER.exec(`- **${"a".repeat(N - 4)}`)],
+    ["HEADER on repeated field-like openings", () => P.HEADER.exec("**a:".repeat(N / 4))],
+    ["RECORD_IDS on one long hex run", all(P.RECORD_IDS, `T-${"0".repeat(N - 2)}`)],
+    ["RECORD_IDS on many near-ids", all(P.RECORD_IDS, "T-00000 ".repeat(N / 8))],
+    ["ISO_DATE on a line of digits", () => P.ISO_DATE.exec("1".repeat(N))],
+    ["ISO_DATE on many near-dates", () => P.ISO_DATE.exec("2026-11-2x".repeat(N / 10))],
+    ["LINK on a line of brackets", all(P.LINK, "[".repeat(N))],
+    ["LINK on links whose target never closes", all(P.LINK, `[a](${"b".repeat(N - 4)}`)],
+    ["STATUS_PHRASE on alternating letters and hyphens", () => P.STATUS_PHRASE.exec("a-".repeat(N / 2))],
+    ["NOTHING on a line that starts like a nothing word", () => P.NOTHING.exec("n".repeat(N))],
+    ["DIVISION_NAME on a 255-byte name that fails at its end", () => DIVISION_NAME.test(`${"a".repeat(254)}!`)],
+  ];
+  it.each(cases)("%s: 20 runs in under 50 ms", (_what, run) => {
+    expect(twentyRuns(run)).toBeLessThan(50);
   });
 });

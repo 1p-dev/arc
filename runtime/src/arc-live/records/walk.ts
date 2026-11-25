@@ -45,8 +45,11 @@ export const CHECKOUT_CANDIDATES_MAX = 8;
  */
 export const LIST_NAMES_MAX = 50_000;
 
-/** A record folder's name is plain: no space, control or bidi character, and nothing an object holds already. */
-const DIVISION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+/**
+ * A record folder's name is plain: no space, control or bidi character, and nothing an object holds already.
+ * Anchored, one character class of at most 80: linear, and a folder name is at most 255 bytes anyway.
+ */
+export const DIVISION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const RECORD_FOLDERS: ReadonlyArray<{ folder: string; kind: RecordKind }> = [
   { folder: "tasks", kind: "task" },
   { folder: "decisions", kind: "decision" },

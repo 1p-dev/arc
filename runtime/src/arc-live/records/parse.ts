@@ -55,16 +55,26 @@ const PLAIN_TEXT_MAX_CHARS = 4_000;
 /** The most record ids a `Replaces` or `Replaced by` line answers. */
 export const LINKED_IDS_MAX = 10;
 
+// Every pattern below runs only on a line cut to `LINE_CHARS` (or a file name, which the system caps at 255 bytes),
+// and none nests a quantifier inside another or lets two quantifiers compete for the same characters, so each is linear
+// in its input. `parse.hostile.test.ts` times each on a worst-case capped line.
+/** Anchored at both ends; the id's hex run and the free tail are separated by a literal `-`. */
 const ID_OF_FILE = { task: /^(T-[0-9a-f]{6,})(?:-.*)?\.md$/, decision: /^(D-[0-9a-f]{6,})(?:-.*)?\.md$/ } as const;
 // The value is `[\s\S]*`, not `.*`: a line separator (U+2028) inside a value must not make the field vanish.
+/** Anchored; the field name is at most 60 characters and cannot hold a `*`, so it ends at the first `:**`. */
 const HEADER = /^(?:[-*]\s+)?\*\*([^*\n]{1,60}?):\*\*\s*([\s\S]*)$/;
+/** One literal prefix and one hex run: each start is tried once and runs to the first non-hex character. */
 const RECORD_IDS = /\b([TD]-[0-9a-f]{6,})\b/g;
+/** Fixed width: at most ten characters are read from each start. */
 const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
 /** A markdown link or image, its text and target bounded, so a line of `[` is read in linear time. */
 const LINK = /!?\[([^\]\n]{0,300})\]\([^)\n]{0,500}\)/g;
-/** Up to four words of a status, split by spaces or single hyphens: `in progress`, `done`; not `done - merged`. */
+/**
+ * Up to four words of a status, split by spaces or single hyphens: `in progress`, `done`; not `done - merged`.
+ * Anchored; each word ends at a separator, which no word can contain, so each repeat starts where the last ended.
+ */
 const STATUS_PHRASE = /^[A-Za-z]+(?:[ -][A-Za-z]+){0,3}/;
-/** A "Waits on" or "Blocked by" that says there is nothing to wait for. */
+/** A "Waits on" or "Blocked by" that says there is nothing to wait for. Anchored alternatives of fixed words. */
 const NOTHING = /^(nothing|none|no one|nobody|n\/a|-)\.?$/i;
 /** Header words a decision uses when it is still a question. */
 const OPEN_DECISION_FIELDS = new Set(["until decided", "answered, not yet resolved", "decides"]);
@@ -238,3 +248,15 @@ export function parseRecord(params: {
     ...(replacedBy.length > 0 ? { replacedBy } : {}),
   };
 }
+
+/** The patterns above, for the timing tests that prove each linear on a worst-case line (`parse.hostile.test.ts`). */
+export const RECORD_PATTERNS_FOR_TEST = {
+  ID_OF_FILE,
+  HEADER,
+  RECORD_IDS,
+  ISO_DATE,
+  LINK,
+  STATUS_PHRASE,
+  NOTHING,
+  LINE_CHARS,
+} as const;

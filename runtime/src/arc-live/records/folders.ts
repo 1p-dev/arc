@@ -29,7 +29,6 @@ export type PlainRead =
   /** Not there: it was never there, or it was deleted since it was listed (`gone`: a pull removes files as this reads). */
   | { kind: "none"; gone: boolean };
 
-const NONE: PlainRead = { kind: "none", gone: false };
 const GONE: PlainRead = { kind: "none", gone: true };
 const leftOut = (why: LeftOut): PlainRead => ({ kind: "left-out", why });
 
