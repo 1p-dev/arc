@@ -56,7 +56,6 @@ vi.mock("@/gateway/jobsApi", () => ({
 vi.mock("@/site-assist/schema", () => ({ defineAssist: (definition: unknown) => definition }));
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 vi.mock("@/site-assist/AssistPrompt", () => ({ ASSIST_PILL_CLASS: "", AssistPromptButton: () => null }));
-vi.mock("@/components/setup/ProviderHelpVideo", () => ({ ProviderHelpVideo: () => null }));
 vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: ({ name }: { name: string }) => <span>{name} logo</span> }));
 vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
 vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true }));

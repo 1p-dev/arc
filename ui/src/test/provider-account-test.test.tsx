@@ -44,7 +44,6 @@ vi.mock("@/site-assist/schema", () => ({ defineAssist: (definition: unknown) => 
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 vi.mock("@/site-assist/AssistPrompt", () => ({ ASSIST_PILL_CLASS: "", AssistPromptButton: () => null }));
 vi.mock("@/components/setup/ProviderSetupScreen", () => ({ ProviderSetupScreen: () => null }));
-vi.mock("@/components/setup/ProviderHelpVideo", () => ({ ProviderHelpVideo: () => null }));
 vi.mock("@/components/ProviderLogo", () => ({
   ProviderLogo: ({ name }: { name: string }) => <span>{name} logo</span>,
 }));
