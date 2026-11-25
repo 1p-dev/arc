@@ -71,14 +71,14 @@ const refusal = (code: string) => ({ ok: true, payload: { ok: false, code, messa
  * `needs` are the questions; `needsRead` replaces the answer to `arc.needs`; `records` the answer to
  * `arc.records.list`; `answerError` is the runtime's reason for refusing an answer.
  */
-function fakeGateway(opts: { needs?: unknown[]; needsRead?: unknown; records?: unknown; answerError?: string } = {}) {
+function fakeGateway(opts: { needs?: unknown[]; needsRead?: unknown; records?: unknown; answerError?: string; journal?: unknown[] } = {}) {
   const events: Record<string, Array<(payload: unknown) => void>> = {};
   const ok = (payload: unknown) => ({ ok: true, payload });
   const needs = [...(opts.needs ?? [QUESTION])];
   const decisions = [...DECISIONS];
   const request = vi.fn(async (method: string, params: Record<string, unknown>): Promise<unknown> => {
     if (method === "arc.records.list") return opts.records ?? ok({ ok: true, items: params.kind === "decision" ? decisions : [], truncated: false });
-    if (method === "journal.query" && params.sessionKey) return ok({ ok: true, entries: JOURNAL, nextCursor: null });
+    if (method === "journal.query" && params.sessionKey) return ok({ ok: true, entries: opts.journal ?? JOURNAL, nextCursor: null });
     if (method === "journal.query") return ok({ ok: true, entries: [{ arc: LEAD, rootKey: LEAD }] });
     if (method === "arc.tree") return ok(params.limit === 1 ? { ...TREE, sessions: TREE.sessions.slice(0, 1) } : TREE);
     if (method === "arc.waiting") return ok({ ok: true, rootKey: LEAD, truncated: false, items: [] });
@@ -355,7 +355,7 @@ describe("the filed decisions", () => {
   });
 
   it.each([
-    ["the gateway does not know arc.records.list yet", UNKNOWN_METHOD, "Filed decisions cannot be read here yet."],
+    ["the gateway does not know arc.records.list yet", UNKNOWN_METHOD, "From the journal for now: full records once the records feed is live."],
     ["no record repo is connected", refusal("no_record_repo"), "This project has no record repo connected, so its filed decisions are not shown."],
     ["the search stopped short", refusal("search_incomplete"), "Arc could not find the record repo in this project's workspaces, so its filed decisions are not shown."],
     ["the repo is in a protected folder", refusal("protected_path"), "The record repo is in a protected folder, so its filed decisions are not shown."],
@@ -368,6 +368,32 @@ describe("the filed decisions", () => {
     expect(panel().querySelectorAll(".rc")).toHaveLength(0);
     expect((panel().querySelector(".rc-empty") as HTMLElement).hidden).toBe(true);
     expect(questionTitles()).toEqual([QUESTION.question]);
+  });
+});
+
+// Arc lead, 25 Nov 2026: until the records feed (#191) is live, Decisions shows what the journal says was decided.
+describe("the journal's decisions", () => {
+  const decided = (id: number, sessionKey: string, note: string) => ({ ...JOURNAL[0], id, at: NOW - id * MIN, sessionKey, who: sessionKey === LEAD ? "Lead chat" : "designer", note });
+  const JOURNAL_DECIDED = [...JOURNAL, decided(6, WORKER, "Decided: the launch page goes out on Friday. The copy is ready."), decided(7, LEAD, "Decided D-1111aaaa: the wordmark is the logo.")];
+
+  it("shows each decision the journal records, settled and from the journal, while the records feed is not live", async () => {
+    start(fakeGateway({ records: UNKNOWN_METHOD, journal: JOURNAL_DECIDED }));
+    await settle();
+    await openTab("decisions");
+    expect([note().hidden, note().textContent]).toEqual([false, "From the journal for now: full records once the records feed is live."]);
+    // No record id shows: one the page cannot name reads as "another decision". Both are today's, so they go by title.
+    expect(titlesIn("settled")).toEqual(["Decided another decision: the wordmark is the logo.", "Decided: the launch page goes out on Friday."]);
+    for (const row of panel().querySelectorAll('.rc-sec[data-section="settled"] .rc')) expect(row.textContent).toContain("from the journal");
+    expect(questionTitles()).toEqual([QUESTION.question]);
+  });
+
+  it("leaves out a journal decision that names a filed one, which is that decision already, and names the filed one by its title", async () => {
+    start(fakeGateway({ journal: JOURNAL_DECIDED }));
+    await settle();
+    await openTab("decisions");
+    const titles = titlesIn("settled");
+    expect(titles).toContain("Decided: the launch page goes out on Friday.");
+    expect(titles.filter((t) => /D-1111aaaa/.test(t ?? ""))).toEqual([]);
   });
 });
 
