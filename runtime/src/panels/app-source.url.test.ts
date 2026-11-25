@@ -7,7 +7,12 @@ import { appTabForUrl } from "./app-source.js";
  */
 describe("the app tab a URL stands for", () => {
   it("is the app for its page, as a path or an absolute address, with or without a trailing slash", () => {
-    for (const url of ["/apps/arc/arc-live", "/apps/arc/arc-live/", "https://mai.example/apps/arc/arc-live", "http://localhost:5173/apps/arc/arc-live?x=1#y"]) {
+    for (const url of [
+      "/apps/arc/arc-live",
+      "/apps/arc/arc-live/",
+      "https://mai.example/apps/arc/arc-live",
+      "http://localhost:5173/apps/arc/arc-live?x=1#y",
+    ]) {
       expect(appTabForUrl(url), url).toEqual({ appName: "arc-live" });
     }
   });

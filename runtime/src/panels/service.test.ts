@@ -395,7 +395,11 @@ describe("an Arc app's own page asked for as a URL tab", () => {
       trust: "arc" as const,
       manifest: { name: "arc-live", title: "Live arc", description: "d", places: ["page", "panel"] },
     });
-    const notices: PanelNotices = { record: () => undefined, flushAll: async () => undefined, recordSaved: () => undefined };
+    const notices: PanelNotices = {
+      record: () => undefined,
+      flushAll: async () => undefined,
+      recordSaved: () => undefined,
+    };
     const withApps = createPanelsService({ now: () => 1000, notices, sources: { getApp: getApp as never } });
     const opened = await withApps.open({
       sessionKey: KEY,
@@ -410,4 +414,3 @@ describe("an Arc app's own page asked for as a URL tab", () => {
     expect(tab?.source).toEqual({ appName: "arc-live" });
   });
 });
-

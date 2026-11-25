@@ -14,7 +14,11 @@ const { operatorHandlers } = await import("./operator.js");
 
 /** An Arc app's own connection, as the connect handler marks it, its title the one its credential was minted with. */
 const appClient = {
-  connect: { role: "operator", scopes: ["operator.read", "operator.write"], client: { id: "player-one-app", mode: "app", displayName: "Spoofed", version: "1", platform: "web" } },
+  connect: {
+    role: "operator",
+    scopes: ["operator.read", "operator.write"],
+    client: { id: "player-one-app", mode: "app", displayName: "Spoofed", version: "1", platform: "web" },
+  },
   internal: {
     app: { source: "arc" as const, name: "arc-live", title: "Live arc", credential: `appcred_${"a".repeat(32)}` }, // secret-scan-ok -- a test mark, not a value
   },
@@ -22,7 +26,14 @@ const appClient = {
 
 async function call(method: "operator.respondToRequest" | "operator.cancelRequest", params: Record<string, unknown>) {
   const respond = vi.fn();
-  await operatorHandlers[method]({ params, respond, client: appClient as never, req: {} as never, context: {} as never, isWebchatConnect: () => false });
+  await operatorHandlers[method]({
+    params,
+    respond,
+    client: appClient as never,
+    req: {} as never,
+    context: {} as never,
+    isWebchatConnect: () => false,
+  });
   return respond;
 }
 
@@ -42,12 +53,20 @@ describe("an operator request an app answers or cancels", () => {
       from: { senderId: "someone-else", displayName: "Somebody" },
     });
     expect(registry.respond).toHaveBeenCalledWith(
-      expect.objectContaining({ requestId: "r-1", answer: "yes", via: "arc-app", from: { senderId: "app:arc:arc-live", displayName: "Live arc" } }),
+      expect.objectContaining({
+        requestId: "r-1",
+        answer: "yes",
+        via: "arc-app",
+        from: { senderId: "app:arc:arc-live", displayName: "Live arc" },
+      }),
     );
   });
 
   it("is cancelled with the gateway's reason naming the app, not the reason the app sent", async () => {
     await call("operator.cancelRequest", { requestId: "r-2", reason: "the agent said so" });
-    expect(registry.cancel).toHaveBeenCalledWith({ requestId: "r-2", reason: "cancelled by the operator from the Live arc app" });
+    expect(registry.cancel).toHaveBeenCalledWith({
+      requestId: "r-2",
+      reason: "cancelled by the operator from the Live arc app",
+    });
   });
 });
