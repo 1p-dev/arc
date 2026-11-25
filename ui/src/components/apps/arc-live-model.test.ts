@@ -21,7 +21,7 @@ type Model = {
   divisionNamesOf: (tree: unknown) => Map<string, string>;
   lanesOf: (tree: unknown, waiting?: unknown[]) => Lane[];
   needsOf: (tree: unknown, needItems: unknown[]) => Card[];
-  runningOf: (tree: unknown, entries: Entry[]) => Array<{ key: string; since: number | null; line: string; division: string }>;
+  runningOf: (tree: unknown, entries: Entry[]) => Array<{ key: string; since: number | null; line: string; division: string; status: string }>;
   divisionName: (index: unknown, laneId: string, name?: string) => string;
   indexTree: (tree: unknown) => unknown;
   latestChatsOf: (tree: unknown, limit: number) => Array<{ key: string }>;
@@ -44,7 +44,7 @@ let modeFor: (width: number) => string;
 let mountLayout: (stage: HTMLElement, parts: Record<string, HTMLElement>) => { apply: (width: number) => string };
 
 beforeAll(() => {
-  runArcLiveScripts(["dom.js", "model.js", "timeline.js", "layout.js"]);
+  runArcLiveScripts(["dom.js", "model.js", "timeline.js", "layout.js", "lists.js"]);
   const w = window as unknown as { ArcLiveModel: Model; ArcLiveTimeline: Timeline; ArcLiveLayout: { modeFor: (width: number) => string; mount: typeof mountLayout } };
   model = w.ArcLiveModel;
   timeline = w.ArcLiveTimeline;
@@ -349,19 +349,72 @@ describe("the lists", () => {
   });
 
   // Arc lead, 25 Nov 2026 15:29: Running now showed notes and status lines ("#279 is green at 74224f1f10…").
-  it("say what a running chat is doing by its newest plain headline, never its note or its status line", () => {
+  // The Arc lead, 25 Nov 2026 17:18: a card under current work still carried yesterday's headline.
+  it("say what a running chat is doing: its own plain status line, else a plain headline from this run, never an older one", () => {
     const shown = (sessions: Record<string, unknown>, entries: Entry[]) => {
       const t = tree();
       t.sessions = t.sessions.map((s) => (s.key === "designer" ? { ...s, ...sessions } : s));
       return model.runningOf(t, entries).find((r) => r.key === "designer")?.line;
     };
-    const busy = { statusLine: "Draft PR 1p-dev/arc#303 (head e7f6c48edb)", latestEntry: { id: 90, at: NOW - MIN, status: "active", note: "#279 is green at 74224f1f10." } };
+    // A status line with a commit or a PR's address is not plain, and the tree's latest entry is no source: it may be a day old.
+    const busy = { statusLine: "Draft PR 1p-dev/arc#303 (head e7f6c48edb)", latestEntry: { id: 90, at: NOW - 26 * 60 * MIN, status: "active", headline: "Security: one inside rule (#208)", note: "#279 is green at 74224f1f10." } };
     expect(shown(busy, [])).toBe("");
     expect(shown(busy, [entry("designer", 1, "active", { headline: "Logo for the launch page", note: "#279 is green." }), entry("designer", 5, "active", { headline: "Older task" })])).toBe("Logo for the launch page");
-    expect(shown({ ...busy, latestEntry: { ...busy.latestEntry, headline: "Wordmark drawn" } }, [entry("designer", 1, "active", { headline: "Other" })])).toBe("Wordmark drawn");
+    // The chat's own status line leads when it is plain: it is the chat's word on what it does now.
+    expect(shown({ ...busy, statusLine: "#321 quiet scroll bars: full run going" }, [entry("designer", 1, "active", { headline: "Arc skills redesign" })])).toBe("#321 quiet scroll bars: full run going");
+    // A headline written before this run's start is not this run's.
+    expect(shown(busy, [entry("designer", 2, "active", { runtime: true }), entry("designer", 9, "active", { headline: "Yesterday's task" })])).toBe("");
     // A headline that carries a generated id is no plain headline; the runtime's own rows are not the chat's words.
     expect(shown(busy, [entry("designer", 1, "active", { headline: "Fix for 74224f1f10" })])).toBe("");
     expect(shown(busy, [entry("designer", 1, "active", { runtime: true, headline: "Run started" })])).toBe("");
+  });
+
+  // The Arc lead, 25 Nov 2026 17:18: finished cards showed in Running now. A coding harness's run stays "running" for
+  // its whole life, so its latest entry says whether its work is done.
+  it("leave out a running chat whose latest entry ended its work, until its next start row or entry of work", () => {
+    const keys = (latestEntry: Record<string, unknown>, entries: Entry[] = []) => {
+      const t = tree();
+      t.sessions = t.sessions.map((s) => (s.key === "designer" ? { ...s, latestEntry } : s));
+      return model.runningOf(t, entries).map((r) => [r.key, r.status]);
+    };
+    for (const status of ["completed", "stopped", "failed"]) expect(keys({ id: 1, at: NOW - 5 * MIN, status })).toEqual([["main", "active"], ["ui-lead", "active"]]);
+    // Its next start row brings it back, working.
+    expect(keys({ id: 1, at: NOW - 5 * MIN, status: "completed" }, [entry("designer", 2, "active", { runtime: true })])).toEqual([
+      ["designer", "active"],
+      ["main", "active"],
+      ["ui-lead", "active"],
+    ]);
+    // A start row from before it finished does not.
+    expect(keys({ id: 1, at: NOW - 5 * MIN, status: "completed" }, [entry("designer", 9, "active", { runtime: true })]).map(([key]) => key)).toEqual(["main", "ui-lead"]);
+    // Work it is doing, or waiting on, keeps it running.
+    expect(keys({ id: 1, at: NOW - 5 * MIN, status: "waiting" })[0]).toEqual(["designer", "waiting"]);
+  });
+
+  // Frank, 25 Nov 2026 17:18: "'running now' card swaps ... are the transitions" that moved what was below.
+  it("keep each running card in its slot, put a chat that comes in where one went, and keep the more line's room", () => {
+    const lists = (window as unknown as { ArcLiveLists: { mountRunning: (open: () => void) => { el: HTMLElement; update: (list: unknown[], max: number, at: number) => void } } }).ArcLiveLists;
+    const running = lists.mountRunning(() => {});
+    const item = (key: string) => ({ key, name: key, role: "worker", division: "UI", line: `${key} line`, status: "active", since: null, active: 0 });
+    const slots = () => [...running.el.querySelectorAll(".rr-slot")] as HTMLElement[];
+    const shown = () => slots().map((slot) => slot.querySelector(".rr")?.getAttribute("aria-label"));
+    const more = running.el.querySelector(".rr-more") as HTMLElement;
+    running.update(["a", "b", "c", "d", "e", "f", "g", "h"].map(item), 6, NOW);
+    expect(shown()).toEqual(["a", "b", "c", "d", "e", "f"]);
+    expect([more.hidden, more.style.visibility, more.textContent]).toEqual([false, "", "And 2 more running."]);
+    const before = slots();
+    const cardB = before[1].querySelector(".rr");
+    // g spoke last and f fell out of the six: g takes f's slot, and every other card stays where it was.
+    running.update(["g", "a", "b", "c", "d", "e", "f", "h"].map(item), 6, NOW);
+    expect(shown()).toEqual(["a", "b", "c", "d", "e", "g"]);
+    expect(slots()).toEqual(before);
+    expect(slots()[1].querySelector(".rr")).toBe(cardB);
+    // Six in all: the line says nothing but keeps its room, so one more or one fewer moves nothing.
+    running.update(["a", "b", "c", "d", "e", "g"].map(item), 6, NOW);
+    expect([more.hidden, more.style.visibility, more.textContent]).toEqual([false, "hidden", ""]);
+    // Fewer than six: the slot of the one that went goes, the rest keep theirs.
+    running.update(["a", "b", "d", "e", "g"].map(item), 6, NOW);
+    expect(shown()).toEqual(["a", "b", "d", "e", "g"]);
+    expect(more.hidden).toBe(true);
   });
 
   it("name a row's division in words, nothing for the management chat's lane or a lead its name already places", () => {
