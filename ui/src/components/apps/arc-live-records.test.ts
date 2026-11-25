@@ -340,7 +340,8 @@ describe("decisions filed under their whole name", () => {
           ],
           "decision",
         ),
-        true,
+        // The model's order over a mix; the page itself shows no journal row while the feed is live (A-1125-64).
+        false,
       )
       .slice()
       .sort(records.newestFirst);
@@ -422,7 +423,8 @@ describe("the day's filed decisions, by the time their Decided by line gives", (
           REAL.map(([id, owner]) => item(id, titleOf(id), "decided", { owner, date: "2026-11-25", file: `${BRAND}/decisions/${id}.md` })),
           "decision",
         ),
-        true,
+        // The model's order over a mix; the page itself shows no journal row while the feed is live (A-1125-64).
+        false,
       )
       .slice()
       .sort(records.newestFirst);
@@ -467,5 +469,27 @@ describe("the day's filed decisions, by the time their Decided by line gives", (
       one("1:".repeat(25_000));
     }
     expect(performance.now() - start).toBeLessThan(200);
+  });
+});
+
+// A-1125-64 (Ops' live check, 25 Nov 2026): with the records feed live, the journal's decisions showed beside their
+// filed ones under other words. Frank, 15:31: the files are the decisions, the journal is the log.
+describe("the journal's decisions while the records feed is live", () => {
+  const journal = [
+    entry(1, 30, LEAD, "completed", "Decided: Agents ask before using Frank's browser"),
+    entry(2, 20, LEAD, "completed", "Ruling: a decision no file holds yet"),
+  ];
+  const one = filed([item("D-1125-ask-before-franks-brave", "Agents ask Frank before using his own Brave browser", "decided", { date: "2026-11-25" })], "decision");
+
+  it("are not shown at all: only the filed decisions are", () => {
+    const rows = records.decisionRows(TREE, journal, one, true);
+    expect(rows.map((row) => row.title)).toEqual(["Agents ask Frank before using his own Brave browser"]);
+  });
+
+  it("stand in while the feed is not live", () => {
+    expect(records.decisionRows(TREE, journal, [], false).map((row) => row.title)).toEqual([
+      "Agents ask before using Frank's browser",
+      "A decision no file holds yet",
+    ]);
   });
 });
