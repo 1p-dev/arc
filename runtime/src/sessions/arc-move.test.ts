@@ -62,6 +62,9 @@ function facts(
     isAbove: above(rows),
     underDepth: 1,
     branchHeight: 0,
+    // Both sit in one project unless a case says otherwise: a move fails closed on a project it cannot read.
+    sessionProject: "p1",
+    underProject: "p1",
     ...over,
   };
 }
@@ -345,6 +348,21 @@ describe("decideArcMove", () => {
       expect(decideArcMove(noSession)).toMatchObject({ ok: false, status: "unknown_session" });
       const noManager = facts({ callerKey: TOP, sessionKey: WORKER, underKey: GONE });
       expect(decideArcMove(noManager)).toMatchObject({ ok: false, status: "unknown_session" });
+    });
+
+    it("refuses a move when the catalogue holds no project for the session or for the new manager", () => {
+      const base = facts({ callerKey: TOP, sessionKey: WORKER, underKey: MANAGER_B });
+      expect(decideArcMove({ ...base, sessionProject: undefined })).toMatchObject({
+        ok: false,
+        status: "other_project",
+        error: expect.stringMatching(/no project on record/),
+      });
+      expect(decideArcMove({ ...base, underProject: undefined })).toMatchObject({
+        ok: false,
+        status: "other_project",
+        error: expect.stringMatching(/no project on record/),
+      });
+      expect(decideArcMove(base)).toMatchObject({ ok: true });
     });
 
     it("refuses a branch that would end past eight levels below the top", () => {
