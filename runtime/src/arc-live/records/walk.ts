@@ -300,7 +300,8 @@ export async function readRecordFiles(
     repo,
     (name) => DIVISION_NAME.test(name) && !(name in Object.prototype) && !ROOT_RECORD_FOLDERS.has(name),
   );
-  truncated = divisions.capped;
+  // `||=`: the top decisions/ is read first now, and what it left out must stay said (5d06abdb's look at #312).
+  truncated ||= divisions.capped;
   for (const division of divisions.names) {
     await withSubfolder(
       repo,

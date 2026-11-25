@@ -12,7 +12,7 @@ import fixture from "./fixtures/arc-000000000000-decisions.json" with { type: "j
 import { dedupeById } from "./order.js";
 import { parseRecord, plainText, type ParsedRecord, recordIdOfFile } from "./parse.js";
 import { tempDir, withRoot, write } from "./records.test-helpers.js";
-import { readRecordFiles } from "./walk.js";
+import { RECORD_FILE_MAX_BYTES, readRecordFiles } from "./walk.js";
 
 const ARC = "arc-000000000000";
 const files = fixture.files as Record<string, string>;
@@ -95,6 +95,14 @@ describe("an arc's own decision files all show", () => {
   it("reads the arc's top decisions/ first, so the caps leave out a division's records before them", async () => {
     const { items } = await readAll();
     expect(items[0]?.file).toBe("decisions/D-1125-arc-wide-example.md");
+  });
+
+  it("says it left something out when a top decision is over the file cap, though the divisions are read after", async () => {
+    write(path.join(root, "decisions", "D-1125-too-big.md"), "x".repeat(RECORD_FILE_MAX_BYTES + 1));
+    const { items, truncated } = await readAll();
+    expect(truncated).toBe(true);
+    expect(items.some((item) => item.file === "decisions/D-1125-too-big.md")).toBe(false);
+    expect(items.some((item) => item.division === ARC)).toBe(true);
   });
 
   it("keeps decisions of one day apart when their names start with the date", async () => {
