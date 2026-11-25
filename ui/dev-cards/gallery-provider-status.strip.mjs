@@ -49,6 +49,20 @@ const read = () => {
     return { left: Math.round(r.left), right: Math.round(r.right), overStrip: r.left >= box.left - 1 && r.right <= box.right + 1 };
   };
   const selected = tiles.find((tile) => tile.getAttribute("aria-selected") === "true");
+  // The part of the strip no arrow's band covers, and any tile only partly in it: a value shown cut.
+  const band = (label) => document.querySelector(`[aria-label="${label}"]`)?.parentElement?.getBoundingClientRect() ?? null;
+  const leftBand = band("Scroll status tabs left");
+  const rightBand = band("Scroll status tabs right");
+  const openLeft = leftBand && leftBand.left <= box.left + 1 ? leftBand.right : box.left;
+  const openRight = rightBand && rightBand.right >= box.right - 1 ? rightBand.left : box.right;
+  const cut = tiles
+    .filter((tile) => {
+      const r = tile.getBoundingClientRect();
+      const inside = r.right > openLeft + 0.5 && r.left < openRight - 0.5;
+      const wholeInside = r.left >= openLeft - 0.5 && r.right <= openRight + 0.5;
+      return inside && !wholeInside;
+    })
+    .map((tile) => tile.getAttribute("aria-label").split(",")[0]);
   return {
     panelWidth: Math.round(panel.getBoundingClientRect().width),
     strip: { left: Math.round(box.left), width: Math.round(box.width) },
@@ -58,6 +72,8 @@ const read = () => {
     firstTileAtStart: Math.round(tiles[0].getBoundingClientRect().left - box.left),
     selected: selected ? selected.getAttribute("aria-label").split(",").slice(0, 2).join(",") : null,
     selectedWhole: selected ? whole.includes(selected) : null,
+    shownCut: cut,
+    bands: { left: leftBand ? Math.round(leftBand.width) : 0, right: rightBand ? Math.round(rightBand.width) : 0 },
     left: arrow("Scroll status tabs left"),
     right: arrow("Scroll status tabs right"),
   };
@@ -82,6 +98,11 @@ for (const width of [1280, 390]) for (const set of ["late", "full"]) for (const 
     await right.click();
     await sleep(700);
     measure.afterRight = await page.evaluate(read);
+    if (await right.count()) {
+      await right.click();
+      await sleep(700);
+      measure.afterRight2 = await page.evaluate(read);
+    }
     measure.stripMoved = measure.afterRight.strip.left !== measure.opened.strip.left || measure.afterRight.strip.width !== measure.opened.strip.width;
     await page.screenshot({ path: `${OUT}/strip-${width}-${set}-right-${theme}.png`, clip: await clip() });
   }
