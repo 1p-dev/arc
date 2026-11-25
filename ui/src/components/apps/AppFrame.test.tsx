@@ -1,4 +1,5 @@
 import { fireEvent, render } from "@testing-library/react";
+import { ThemeProvider } from "next-themes";
 import { describe, expect, it, vi } from "vitest";
 import { chatEmbedSandbox } from "@/lib/chat-embed-sandbox";
 import { APP_READY } from "./app-frame-protocol";
@@ -32,6 +33,21 @@ describe("the frame an Arc app runs in", () => {
     expect(iframe.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(iframe.getAttribute("title")).toBe("Live arc");
     expect(iframe.getAttribute("src")).toBe(`${SRC}?chat=agent%3Amain%3Amain`);
+  });
+
+  it("is named with Arc's theme where it opens, so the app paints in it from the start, and with nothing else", () => {
+    for (const theme of ["light", "dark"]) {
+      window.localStorage.removeItem("app-frame-test-theme");
+      const view = render(
+        <ThemeProvider attribute="class" defaultTheme={theme} storageKey="app-frame-test-theme">
+          <AppFrame src={SRC} instanceId={INSTANCE} title="Live arc" onPort={vi.fn()} onFault={vi.fn()} />
+        </ThemeProvider>,
+      );
+      expect((view.container.querySelector("iframe") as HTMLIFrameElement).getAttribute("name")).toBe(`player-one-app:theme=${theme}`);
+      view.unmount();
+    }
+    // With no theme known (no provider), no name: the SDK starts from the device's until the page says.
+    expect(frame().iframe.hasAttribute("name")).toBe(false);
   });
 
   it("is not how a hosted site is framed (control: that embed keeps its origin)", () => {
