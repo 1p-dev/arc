@@ -312,6 +312,7 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
     runId: readOptionalString(record.runId),
     jobId: readOptionalString(record.jobId),
     taskId: readOptionalString(record.taskId),
+    // As given: the `agent` RPC takes a record too, so a consumer runs it through `normalizeHeadline` first.
     headline: readOptionalString(record.headline),
     chain: normalizeTeamChatCausalChain(record.chain),
     remoteAuthor,

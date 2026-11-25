@@ -2,16 +2,16 @@ import { redactSensitiveText } from "../logging/redact.js";
 import { HEADLINE_MAX_CHARS, normalizeHeadline } from "../shared/headline.js";
 import { hasControlOrInvisibleCharacter } from "../shared/text/control-characters.js";
 import { hasJournalControlCharacter } from "./control-characters.js";
+import type { JournalFieldRefusal, Parsed } from "./fields.js";
 
 /**
  * The `headline` field of a journal write, and of a teammate send or start
  * (`agents/team-chat/runtime.ts`): one parse for both.
  */
 
-type Refusal = { ok: false; field: string; message: string };
-type Parsed<T> = { ok: true; value: T } | Refusal;
-
-const refuse = (field: string, message: string): Refusal => ({ ok: false, field, message });
+// The result shapes are `fields.ts`'s, imported as types only: `fields.ts` imports this module, so a value import
+// of its `refuse` would be a cycle, and the refusal built here is that shape.
+const refuse = (field: string, message: string): JournalFieldRefusal => ({ ok: false, field, message });
 
 /** Tab, line feed, vertical tab, form feed, carriage return and NEL: folded to a space (`shared/headline.ts`). */
 const FOLDED: ReadonlySet<number> = new Set([0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x85]);

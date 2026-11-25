@@ -23,6 +23,7 @@
 
 import { Type } from "@sinclair/typebox";
 import { isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
+import { HEADLINE_MAX_CHARS } from "../../shared/headline.js";
 import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import { jsonResult } from "./common.js";
@@ -55,7 +56,7 @@ const TeammateSendToolSchema = Type.Object({
   message: Type.String(),
   headline: Type.Optional(
     Type.String({
-      description: "Give every send one: a few plain words for lists, no ids, hashes or paths; at most 60 characters.",
+      description: `Give every send one: a few plain words for lists, no ids, hashes or paths; at most ${HEADLINE_MAX_CHARS} characters.`,
     }),
   ),
   replyTo: Type.Optional(

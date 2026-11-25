@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
+import { HEADLINE_MAX_CHARS } from "../../shared/headline.js";
 import { type HarnessAgentReading, readHarnessAgentForRefusal } from "../harness-permissions/index.js";
 import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import { createAgentChatRuntime } from "../team-chat/runtime.js";
@@ -95,7 +96,7 @@ const TeammateToolSchema = Type.Object({
   headline: Type.Optional(
     Type.String({
       description:
-        "start and send: give each one a few plain words for lists, no ids or paths, at most 60 characters. E.g. Delete guard fix ready.",
+        `start and send: give each one a few plain words for lists, no ids or paths, at most ${HEADLINE_MAX_CHARS} characters. E.g. Delete guard fix ready.`,
     }),
   ),
   message: Type.Optional(
