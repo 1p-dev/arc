@@ -439,7 +439,6 @@ function comparePrerelease(a: string[] | null, b: string[] | null): number {
   return 0;
 }
 
-
 export async function checkUpdateStatus(params: {
   root: string | null;
   timeoutMs?: number;

@@ -8,9 +8,9 @@ import { resolveStateDir } from "../config/paths.js";
 import { runCommandWithTimeout } from "../process/exec.js";
 import { VERSION } from "../version.js";
 import { writeJsonAtomic } from "./json-files.js";
+import { NPM_REGISTRY_CHECK_DISABLED } from "./npm-registry-check.js";
 import { resolvePlayerOnePackageRoot } from "./player-one-root.js";
 import { normalizeUpdateChannel, DEFAULT_PACKAGE_CHANNEL } from "./update-channels.js";
-import { NPM_REGISTRY_CHECK_DISABLED } from "./npm-registry-check.js";
 import { checkUpdateStatus, compareSemverStrings, resolveNpmChannelTag } from "./update-check.js";
 
 type UpdateCheckState = {
