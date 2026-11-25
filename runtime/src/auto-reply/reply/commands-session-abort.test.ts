@@ -34,7 +34,7 @@ vi.mock("../../sessions/session-origin.js", async (importOriginal) => {
 const OPERATOR_TELEGRAM_ID = "999";
 // The operator named, and every sender let send commands (a contact in `commands.allowFrom`).
 const cfg = {
-  commands: { text: true, ownerAllowFrom: [`telegram:${OPERATOR_TELEGRAM_ID}`], allowFrom: ["*"] },
+  commands: { text: true, ownerAllowFrom: [`telegram:${OPERATOR_TELEGRAM_ID}`], allowFrom: { "*": ["*"] } },
 } as PlayerOneConfig;
 const HARNESS_KEY = "agent:claude:acp:stop-gate";
 const ORDINARY_KEY = "agent:main:telegram:direct:123";

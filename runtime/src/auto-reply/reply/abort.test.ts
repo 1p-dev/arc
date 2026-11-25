@@ -102,7 +102,7 @@ describe("abort detection", () => {
             commands: {
               ...(typeof params?.commandsTextEnabled === "boolean" ? { text: params.commandsTextEnabled } : {}),
               // The operator named, and every sender let send commands (a contact in `commands.allowFrom`).
-              ...(params?.ownerAllowFrom ? { ownerAllowFrom: params.ownerAllowFrom, allowFrom: ["*"] } : {}),
+              ...(params?.ownerAllowFrom ? { ownerAllowFrom: params.ownerAllowFrom, allowFrom: { "*": ["*"] } } : {}),
             },
           }
         : {}),
