@@ -135,29 +135,112 @@ function withoutCacheControl(value: unknown): unknown {
 
 const bytes = (value: unknown) => JSON.stringify(withoutCacheControl(value));
 
-/**
- * The cached prefix `next` must repeat from `previous`, in bytes: its tools,
- * its system blocks and every message `previous` carried, one string each so
- * a failure names the message that moved.
- */
-function expectPrefixKept(previous: AnthropicBody | undefined, next: AnthropicBody | undefined): void {
-  expect(previous).toBeDefined();
-  expect(next).toBeDefined();
-  const earlier = previous?.messages ?? [];
-  expect(earlier.length).toBeGreaterThan(0);
-  expect((next?.messages ?? []).length).toBeGreaterThan(earlier.length);
-  expect(bytes(next?.tools)).toBe(bytes(previous?.tools));
-  expect(bytes(next?.system)).toBe(bytes(previous?.system));
-  expect((next?.messages ?? []).slice(0, earlier.length).map(bytes)).toEqual(earlier.map(bytes));
+// --- Shapes: what a failure prints. Counts, roles, block types and tool names, never content. ---
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
-/** Whether any message of the request carries an image block. */
-function sendsImage(body: AnthropicBody | undefined): boolean {
-  return /"type":"image"/u.test(JSON.stringify(body?.messages ?? []));
+/** A content array's block types, one level into a tool result: `text,image,tool_result>text`. */
+function blockKinds(content: unknown): string {
+  if (typeof content === "string") {
+    return "str";
+  }
+  if (!Array.isArray(content)) {
+    return "-";
+  }
+  return content
+    .map((block) => {
+      const record = asRecord(block);
+      const type = typeof record?.type === "string" ? record.type : "?";
+      const nested = record && Array.isArray(record.content) ? `>${blockKinds(record.content)}` : "";
+      return `${type}${nested}`;
+    })
+    .join(",");
 }
 
-function tool(body: AnthropicBody | undefined, name: string): AnthropicTool | undefined {
-  return (body?.tools ?? []).find((entry) => entry.name === name);
+function messageShape(message: unknown): string {
+  const record = asRecord(message);
+  const role = typeof record?.role === "string" ? record.role : "?";
+  return `${role}(${blockKinds(record?.content)})`;
+}
+
+function imageCount(body: AnthropicBody | undefined): number {
+  return (JSON.stringify(body?.messages ?? []).match(/"type":"image"/gu) ?? []).length;
+}
+
+function requestShape(body: AnthropicBody | undefined): string {
+  if (!body) {
+    return "none";
+  }
+  const messages = body.messages ?? [];
+  const text = JSON.stringify(messages);
+  const tools = (body.tools ?? []).map((entry) => `${entry.name ?? "?"}${entry.defer_loading === true ? "*" : ""}`);
+  return [
+    `${messages.length} msgs [${messages.map(messageShape).join(" ")}]`,
+    `images ${imageCount(body)}`,
+    `tool_use ${text.includes('"type":"tool_use"') ? "yes" : "no"}`,
+    `tool_result ${text.includes('"type":"tool_result"') ? "yes" : "no"}`,
+    `system ${bytes(body.system).length} B`,
+    `tools (${tools.length}, * deferred) ${tools.join(",")}`,
+  ].join("; ");
+}
+
+/** The transcript a chat's turns wrote, as entry types, roles and block types. */
+function transcriptShape(sessionFile: string): string {
+  if (!fs.existsSync(sessionFile)) {
+    return "no transcript";
+  }
+  return fs
+    .readFileSync(sessionFile, "utf8")
+    .split(/\r?\n/u)
+    .filter((line) => line.trim())
+    .map((line) => {
+      const entry = asRecord(JSON.parse(line));
+      const type = typeof entry?.type === "string" ? entry.type : "?";
+      const custom = typeof entry?.customType === "string" ? `/${entry.customType}` : "";
+      return entry?.message ? `${type}:${messageShape(entry.message)}` : `${type}${custom}`;
+    })
+    .join(" ");
+}
+
+/** Undefined when the two tool arrays match in bytes, else where they part, by name and deferral. */
+function toolsDiff(previous: AnthropicBody, next: AnthropicBody): string | undefined {
+  const before = previous.tools ?? [];
+  const after = next.tools ?? [];
+  if (bytes(before) === bytes(after)) {
+    return undefined;
+  }
+  const index = before.findIndex((entry, i) => bytes(entry) !== bytes(after[i]));
+  const at = index === -1 ? before.length : index;
+  const label = (entry: AnthropicTool | undefined) =>
+    entry ? `${entry.name ?? "?"}${entry.defer_loading === true ? " (deferred)" : ""}` : "nothing";
+  const where = `tools part at index ${at} of ${before.length}/${after.length}`;
+  return `${where}: ${label(before[at])} became ${label(after[at])}`;
+}
+
+function systemDiff(previous: AnthropicBody, next: AnthropicBody): string | undefined {
+  const before = bytes(previous.system);
+  const after = bytes(next.system);
+  if (before === after) {
+    return undefined;
+  }
+  let at = 0;
+  while (at < before.length && before[at] === after[at]) {
+    at += 1;
+  }
+  return `system parts at byte ${at} of ${before.length}/${after.length}`;
+}
+
+function messagesDiff(previous: AnthropicBody, next: AnthropicBody): string | undefined {
+  const before = previous.messages ?? [];
+  const after = next.messages ?? [];
+  const index = before.findIndex((message, i) => bytes(message) !== bytes(after[i]));
+  if (index === -1) {
+    return undefined;
+  }
+  const where = `message ${index} of ${before.length} changed`;
+  return `${where}: ${messageShape(before[index])} became ${messageShape(after[index])}`;
 }
 
 /** Script the harness's next replies, for requests that carry no session header. */
@@ -165,8 +248,8 @@ function script(steps: Array<Record<string, unknown>>): void {
   testHarnessServerState()?.setScenario("default", { steps } as never);
 }
 
-function expectScriptSpent(): void {
-  expect(testHarnessServerState()?.getScenario("default")?.remaining ?? 0).toBe(0);
+function scriptRemaining(): number {
+  return testHarnessServerState()?.getScenario("default")?.remaining ?? 0;
 }
 
 describe("a chat's turns through the real attempt keep the Anthropic cached prefix", () => {
@@ -174,17 +257,56 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
   let pluginRegistry: { registry: PluginRegistry; key: string } | undefined;
   const timings: Array<{ runId: string; ms: number; requests: number }> = [];
 
-  function session(name: string, index: number) {
+  type Chat = { sessionId: string; sessionKey: string; sessionFile: string; trail: string[] };
+
+  function session(name: string, index: number): Chat {
     return {
       sessionId: `00000000-0000-4000-8000-0000000c${String(index).padStart(4, "0")}`,
       sessionKey: `agent:${AGENT_ID}:aa:cache-prefix-${name}`,
       sessionFile: path.join(sessionsDir, `cache-prefix-${name}.jsonl`),
+      trail: [],
     };
+  }
+
+  /** What a failure in this chat prints: every turn's requests and run end, then the transcript. */
+  function evidence(chat: Chat): string {
+    return `\n  ${chat.trail.join("\n  ")}\n  transcript: ${transcriptShape(chat.sessionFile)}`;
+  }
+
+  /**
+   * The cached prefix `next` must repeat from `previous`, in bytes: its tools,
+   * its system blocks and every message `previous` carried. A failure says
+   * where they part, by shape.
+   */
+  function expectPrefixKept(
+    chat: Chat,
+    label: string,
+    previous: AnthropicBody | undefined,
+    next: AnthropicBody | undefined,
+  ): void {
+    expect(previous, `${label}: the earlier request was never sent${evidence(chat)}`).toBeDefined();
+    expect(next, `${label}: the later request was never sent${evidence(chat)}`).toBeDefined();
+    if (!previous || !next) {
+      return;
+    }
+    const earlier = (previous.messages ?? []).length;
+    const later = (next.messages ?? []).length;
+    expect(
+      later,
+      `${label}: the later request carries ${later} messages and the earlier ${earlier}; ` +
+        `it must carry every earlier one and more${evidence(chat)}`,
+    ).toBeGreaterThan(earlier);
+    expect(toolsDiff(previous, next), `${label}: the tools must not change${evidence(chat)}`).toBeUndefined();
+    expect(systemDiff(previous, next), `${label}: the system prompt must not change${evidence(chat)}`).toBeUndefined();
+    expect(
+      messagesDiff(previous, next),
+      `${label}: every earlier message must go out again as it was${evidence(chat)}`,
+    ).toBeUndefined();
   }
 
   /** Runs one turn of a chat and returns the Anthropic requests it sent, in order. */
   async function turn(
-    chat: ReturnType<typeof session>,
+    chat: Chat,
     runId: string,
     input: Pick<RunParams, "prompt"> & Partial<RunParams>,
   ): Promise<AnthropicBody[]> {
@@ -205,14 +327,22 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
       provider: PROVIDER,
       model: MODEL,
       timeoutMs: scaleTestTimeout(120_000),
-      ...chat,
+      sessionId: chat.sessionId,
+      sessionKey: chat.sessionKey,
+      sessionFile: chat.sessionFile,
       runId,
       ...input,
     } as RunParams);
-    expect(result.meta.error ?? null).toBeNull();
     const sent = allBodies().slice(before);
     timings.push({ runId, ms: Date.now() - startedAt, requests: sent.length });
-    expect(sent.length).toBeGreaterThan(0);
+    const meta = result.meta;
+    chat.trail.push(
+      `${runId}: run ended stopReason=${meta.stopReason ?? "-"} aborted=${meta.aborted === true} ` +
+        `error=${meta.error ? "yes" : "no"}; ${sent.length} request(s)`,
+      ...sent.map((body, index) => `${runId} request ${index + 1}: ${requestShape(body)}`),
+    );
+    expect(meta.error ?? null, `${runId}: the run must end without an error${evidence(chat)}`).toBeNull();
+    expect(sent.length, `${runId}: the run must send a request${evidence(chat)}`).toBeGreaterThan(0);
     return sent;
   }
 
@@ -283,10 +413,11 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
 
       // The request is the real catalogue row's, on the Anthropic wire, with a
       // tool array and a system prompt worth comparing.
-      expect(first?.model).toBe(MODEL);
-      expect((first?.tools ?? []).length).toBeGreaterThan(0);
-      expect(bytes(first?.system).length).toBeGreaterThan(1_000);
-      expectPrefixKept(first, second);
+      const seen = evidence(chat);
+      expect(first?.model, `the request names the catalogue model${seen}`).toBe(MODEL);
+      expect((first?.tools ?? []).length, `the request carries tools${seen}`).toBeGreaterThan(0);
+      expect(bytes(first?.system).length, `the request carries the system prompt${seen}`).toBeGreaterThan(1_000);
+      expectPrefixKept(chat, "ordinary-2 after ordinary-1", first, second);
     },
     CASE_BUDGET_MS,
   );
@@ -300,7 +431,7 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
         images: [{ type: "image", data: PNG_1X1, mimeType: "image/png" }],
       });
       const [ordinary] = await turn(chat, "system-entry-2", { prompt: "thanks" });
-      const [systemEntry] = await turn(chat, "system-entry-3", {
+      const systemEntryRequests = await turn(chat, "system-entry-3", {
         prompt: "a system notice",
         inputSystemEntry: {
           type: "system-notice",
@@ -308,16 +439,20 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
           idempotencyKey: "cache-prefix-system-notice-1",
         },
       });
+      const systemEntry = systemEntryRequests.at(-1);
 
       // The image went to the model once, and the ordinary turn after the
       // answer sent the marker in its place: the history to keep.
-      expect(sendsImage(withImage)).toBe(true);
-      expect(sendsImage(ordinary)).toBe(false);
-      expect(JSON.stringify(ordinary?.messages)).toContain(PRUNED_HISTORY_IMAGE_MARKER);
+      expect(imageCount(withImage), `the image turn sends its image${evidence(chat)}`).toBeGreaterThan(0);
+      expect(imageCount(ordinary), `the ordinary turn after the answer sends no image${evidence(chat)}`).toBe(0);
+      expect(
+        JSON.stringify(ordinary?.messages ?? []).includes(PRUNED_HISTORY_IMAGE_MARKER),
+        `the ordinary turn sends the prune marker where the answered image was${evidence(chat)}`,
+      ).toBe(true);
       // The system-entry turn sends that same history, and the same tools and
       // system prompt, so it reads the ordinary turn's cache.
-      expect(sendsImage(systemEntry)).toBe(false);
-      expectPrefixKept(ordinary, systemEntry);
+      expect(imageCount(systemEntry), `the system-entry turn sends no image${evidence(chat)}`).toBe(0);
+      expectPrefixKept(chat, "system-entry-3 after system-entry-2", ordinary, systemEntry);
     },
     CASE_BUDGET_MS,
   );
@@ -345,16 +480,25 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
         { type: "text", text: "ok" },
       ]);
       const [beforeLoad, afterLoad] = await turn(chat, "tools-load-1", { prompt: `load ${HELD_TOOL} please` });
-      expectScriptSpent();
+      const remaining = scriptRemaining();
       const [nextTurn] = await turn(chat, "tools-load-2", { prompt: "and now?" });
 
-      expect(tool(beforeLoad, HELD_TOOL)).toBeDefined();
-      expect(tool(beforeLoad, HELD_TOOL)?.defer_loading).not.toBe(true);
+      const names = (beforeLoad?.tools ?? []).map((entry) => entry.name);
+      const seen = evidence(chat);
+      expect(names, `the request offers tools_load, which the scripted reply calls${seen}`).toContain("tools_load");
+      expect(names, `the request carries the held ${HELD_TOOL}${seen}`).toContain(HELD_TOOL);
+      expect(
+        tool(beforeLoad, HELD_TOOL)?.defer_loading === true,
+        `the held ${HELD_TOOL} goes out immediate before the load${evidence(chat)}`,
+      ).toBe(false);
+      expect(
+        remaining,
+        `both scripted replies are used: the tools_load call and the answer after its result${evidence(chat)}`,
+      ).toBe(0);
       // The load's own result is the notice; the request after it, and the
       // next turn's, keep the tools, the system prompt and the history.
-      expect(JSON.stringify(afterLoad?.messages)).toContain("tools_load");
-      expectPrefixKept(beforeLoad, afterLoad);
-      expectPrefixKept(afterLoad, nextTurn);
+      expectPrefixKept(chat, "tools-load-1 request 2 after request 1", beforeLoad, afterLoad);
+      expectPrefixKept(chat, "tools-load-2 after tools-load-1", afterLoad, nextTurn);
     },
     CASE_BUDGET_MS,
   );
@@ -367,20 +511,24 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
       const [before] = await turn(chat, "upload-1", { prompt: "first question" });
       try {
         // An archive counts at any size.
-        expect(
-          maybeRecordUpload({
-            workspaceId,
-            workspaceRoot: workspaceDir,
-            path: "uploads/bundle.zip",
-            sizeBytes: 1,
-          }),
-        ).toBe(true);
+        const recorded = maybeRecordUpload({
+          workspaceId,
+          workspaceRoot: workspaceDir,
+          path: "uploads/bundle.zip",
+          sizeBytes: 1,
+        });
+        expect(recorded, "the tracker records a .zip of any size").toBe(true);
         const [pending] = await turn(chat, "upload-2", { prompt: "I sent you a file" });
 
-        // The upload reached the model, in the request's tail.
-        expect(JSON.stringify(pending?.messages)).toContain("UPLOADED_FILES");
-        expect(bytes(pending?.system)).toBe(bytes(before?.system));
-        expectPrefixKept(before, pending);
+        expect(
+          JSON.stringify(pending?.messages ?? []).includes("UPLOADED_FILES"),
+          `the upload reaches the model, in the request's tail${evidence(chat)}`,
+        ).toBe(true);
+        expect(
+          before && pending ? systemDiff(before, pending) : "a request is missing",
+          `the system prompt is the same with the upload pending${evidence(chat)}`,
+        ).toBeUndefined();
+        expectPrefixKept(chat, "upload-2 after upload-1", before, pending);
       } finally {
         clearLargeUploads(workspaceId);
       }
@@ -388,3 +536,7 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
     CASE_BUDGET_MS,
   );
 });
+
+function tool(body: AnthropicBody | undefined, name: string): AnthropicTool | undefined {
+  return (body?.tools ?? []).find((entry) => entry.name === name);
+}
