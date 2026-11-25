@@ -86,6 +86,22 @@ describe("a row's read-back to its queue time", () => {
     expect(scan.covered).toBe(false);
   });
 
+  // A-1125-34's own case: a send queued before a restart waits behind older rows, never tried, and must still arrive.
+  it("replays a row queued before the restart, never tried, that the read-back proves absent", async () => {
+    const older = { type: "message", timestamp: at(-10 * MINUTE), message: { role: "user", content: "earlier" } };
+    const transcript = writeTranscript([older, ...turnOutput(9, 200_000)]);
+    const warn = vi.fn();
+    await expect(
+      gatewayTesting.hasOrRepairPersistedSessionInput({
+        item: row(QUEUED_AT),
+        transcriptPath: transcript,
+        processStartedAt: QUEUED_AT + 17 * MINUTE,
+        log: { warn },
+      }),
+    ).resolves.toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("dispatches a row it proves absent", async () => {
     const transcript = writeTranscript(turnOutput(3, 1000));
     await expect(
