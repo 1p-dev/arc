@@ -26,18 +26,19 @@ const SESSION = "agent:arc-coder:acp:worker-1";
 let stateDir: string;
 let previousStateDir: string | undefined;
 
-function seedMarker(recoveryRestartCount: number, instanceId: string, root = "interrupted-run"): void {
+/** A stale marker: an ordinary run (no count), or the recovery turn of a chain that already restarted `recoveryRestartCount` times. */
+function seedMarker(recoveryRestartCount: number | undefined, instanceId: string, root = "interrupted-run"): void {
   fs.writeFileSync(
     path.join(stateDir, "active-runs.json"),
     JSON.stringify([
       {
         sessionKey: SESSION,
-        runId: `${root}:gateway-restart:previous`,
+        runId: recoveryRestartCount === undefined ? root : `${root}:gateway-restart:previous`,
         instanceId,
         startedAt: NOW + 123,
-        recovery: "gateway-restart",
-        recoveryRootRunId: root,
-        recoveryRestartCount,
+        ...(recoveryRestartCount === undefined
+          ? {}
+          : { recovery: "gateway-restart", recoveryRootRunId: root, recoveryRestartCount }),
       },
     ]),
   );
@@ -78,8 +79,11 @@ describe("the pause is noted when the safeguard pauses a session", () => {
     expect(readPause(SESSION)).toMatchObject({ restartCount: 4, rootRunId: "interrupted-run" });
   });
 
-  it.each([1, 2])("notes nothing for the first or second restart (count %i)", async (previous) => {
-    seedMarker(previous - 1, "next-gateway");
+  it.each([
+    ["first", undefined],
+    ["second", 1],
+  ])("notes nothing for the %s restart", async (_which, previous) => {
+    seedMarker(previous, "next-gateway");
     const deliver = vi.fn(() => ({ deliveryId: "d", status: "queued" as const }));
     await recover(deliver);
     expect(readPause(SESSION)).toBeUndefined();

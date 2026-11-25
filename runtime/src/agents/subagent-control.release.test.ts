@@ -19,7 +19,11 @@ import {
   resolveSubagentController,
 } from "./subagent-control.js";
 import type { SubagentReach } from "./subagent-reach.js";
-import { addSubagentRunForTests, getSubagentRunByChildSessionKey, resetSubagentRegistryForTests } from "./subagent-registry.js";
+import {
+  addSubagentRunForTests,
+  getSubagentRunByChildSessionKey,
+  resetSubagentRegistryForTests,
+} from "./subagent-registry.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
 import { createSubagentsTool } from "./tools/subagents-tool.js";
 

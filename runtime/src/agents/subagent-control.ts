@@ -12,6 +12,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { getSessionEntry, resolveStorePath, SessionStore } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
+import { releaseRestartPause } from "../gateway/restart-release.js";
 import { noticeHaltedSessionStopped } from "../gateway/session-end-notices.js";
 import {
   cancelGatewayHarnessTurn,
@@ -26,7 +27,6 @@ import { endSeatKeysOfSession } from "../seat-keys/end.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { turnProvenanceStamp } from "../sessions/message-origin.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
-import { releaseRestartPause } from "../gateway/restart-release.js";
 import { isSessionAncestor } from "../sessions/session-subtree.js";
 import {
   formatDurationCompact,

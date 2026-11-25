@@ -18,7 +18,7 @@
 
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../agents/session-input/types.js";
-import { appendJournalEntry } from "../journal/service.js";
+import { appendJournalEntry, defaultJournalServiceDeps } from "../journal/service.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { markReleased, readPause } from "./restart-pause-store.js";
 
@@ -49,7 +49,8 @@ export type ReleaseResult =
 export function defaultReleaseDeps(): ReleaseDeps {
   return {
     now: () => Date.now(),
-    labelOf: (sessionKey) => sessionKey,
+    // The journal's own name for a session ("<division>:<role>" or its label), else its key.
+    labelOf: (sessionKey) => defaultJournalServiceDeps().identify(sessionKey)?.who ?? sessionKey,
     writeJournal: async (params) => {
       const written = await appendJournalEntry(params);
       return written.ok ? { ok: true } : { ok: false, message: written.message };
@@ -112,7 +113,10 @@ export async function releaseRestartPause(
       status: "completed",
       taskId: `restart-release-${pause.rootRunId}`,
       headline: clip(`Released ${label} from the restart pause`, 60),
-      note: clip(`Released ${label} from the restart-loop pause (after ${pause.restartCount} restarts): ${reason}`, 300),
+      note: clip(
+        `Released ${label} from the restart-loop pause (after ${pause.restartCount} restarts): ${reason}`,
+        300,
+      ),
     },
   });
   if (!journaled.ok) {
