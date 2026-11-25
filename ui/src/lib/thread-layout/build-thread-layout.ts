@@ -11,15 +11,17 @@
  * in by position. The layout reads what the thread holds and dedupes nothing: a duplicated tail is a turn with one
  * piece more, never a second stack of footers.
  *
- * Within a turn each reply with something to read keeps its own footer, and only the replies with nothing to read fold
- * (`turn-block.ts`). The messages between agents are laid out over the whole thread, by where they arrived, not by turn
- * (`team-runs.ts`).
+ * Each reply with something to read keeps its own footer, and only the replies with nothing to read fold
+ * (`turn-footer-owners.ts`), over the whole thread: a fold crosses the messages between agents, which are folded too,
+ * and so the turn an incoming one starts. The messages between agents are laid out over the whole thread as well, by
+ * where they arrived, not by turn (`team-runs.ts`).
  */
 import { classifyRow, hasNoticeAfter, hasNoticeBefore, turnNumbersOf, type RowClass } from "./classify-row";
 import { MODE_RULES } from "./mode-rules";
 import { isOperatorBubble, threadHasOtherParticipant } from "./names";
 import { layOutRuns, runStandOf } from "./team-runs";
-import { drawTurn, type DraftPiece } from "./turn-block";
+import { drawTurn, slotOf, type DraftPiece } from "./turn-block";
+import { footerOwners, type FooterPiece } from "./turn-footer-owners";
 import { NO_EXCHANGE, nextExchange, startsTurn, type Exchange } from "./turn-stamp";
 import { sumTurnFooter } from "./turn-footer";
 import type { LayoutContext, LayoutRow, RowPlan, ThreadBlock, ThreadLayout } from "./types";
@@ -81,6 +83,19 @@ function continuesBubble(rows: readonly LayoutRow[], classes: readonly RowClass[
   );
 }
 
+/** The thread's rows as the footers see them: something is drawn before a reply whose author is not the last reply's. */
+function footerPieces(rows: readonly LayoutRow[], classes: readonly RowClass[]): FooterPiece[] {
+  let author: string | null = null;
+  return rows.map((row, index) => {
+    const cls = classes[index];
+    const slot = slotOf({ row, cls });
+    if (cls.kind !== "reply") return { row, slot };
+    const breakBefore = author !== null && author !== cls.authorKey;
+    author = cls.authorKey;
+    return breakBefore ? { row, slot, breakBefore } : { row, slot };
+  });
+}
+
 export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext): ThreadLayout {
   const mode = ctx.exempt ? "show" : ctx.mode;
   const classes = rows.map((row) => classifyRow(row, ctx.ownAgentId));
@@ -95,12 +110,13 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
     !MODE_RULES[mode].hideObviousNames || ctx.namesSticky === true || threadHasOtherParticipant(rows, classes, ctx.ownAgentId);
   const merge = MODE_RULES[mode].mergeSender;
   const continued = rows.map((_, index) => merge && continuesBubble(rows, classes, index));
+  const owners = footerOwners(footerPieces(rows, classes));
   let draft: Draft | null = null;
   /** The turns the operator's last row carried, for the block that follows it. */
   let opening: readonly number[] = [];
   const close = () => {
     if (!draft) return;
-    const done = drawTurn(draft.pieces, draft.authorKey ?? `agent:${ctx.ownAgentId ?? ""}`, ctx.ownAgentId, namesNeeded);
+    const done = drawTurn(draft.pieces, draft.authorKey ?? `agent:${ctx.ownAgentId ?? ""}`, ctx.ownAgentId, namesNeeded, owners);
     blocks.push(done.block);
     for (const [rowId, plan] of done.plans) plans.set(rowId, plan);
     draft = null;

@@ -1,5 +1,5 @@
 /**
- * Which reply draws which footer in a turn, and what each footer sums.
+ * Which reply draws which footer, over the whole thread, and what each footer sums.
  *
  * A reply with something to read draws a footer of its own. A reply with nothing to read (a `tools_load`, a silent
  * wake, a message to a teammate) gives up its own footer row: its steps and usage fold into the nearest footer that
@@ -7,8 +7,11 @@
  * (Frank, 25 Nov 2026: the empty cache lines aggregate where nothing is between them; a reply with words keeps its own).
  *
  * What is drawn between two replies: another reply with something to read, a reply still running (its progress line),
- * and a notice the thread draws after a row (`hasNoticeAfter`). The messages between agents are not: folded behind a
- * chip, they are no more drawn than the replies with nothing to read.
+ * a notice the thread draws after a row (`hasNoticeAfter`), and any row that is not the agent's reply or a message
+ * between agents: the operator's words, a card, a divider, another author's reply (`breakBefore`). The messages between
+ * agents are not: folded behind a chip, they are no more drawn than the replies with nothing to read, so a fold crosses
+ * them, and the turn an incoming message starts with them (Frank, 24 Nov 2026: team messages landing between replies
+ * broke the grouping).
  *
  * The footer an earlier reply already draws is the first choice, so a footer on screen only ever gains its steps and
  * never loses its row or changes height when a later reply lands (the thread is pinned to its bottom). A reply that has
@@ -29,10 +32,15 @@ export type Slot =
   /** A message between agents. */
   | "team"
   /** A row drawn as nothing. */
-  | "quiet";
+  | "quiet"
+  /** Anything else drawn: nothing folds across it. */
+  | "break";
+
+/** A row as the footers see it: what it is, and whether something is drawn just before it (another author's reply). */
+export type FooterPiece = { row: LayoutRow; slot: Slot; breakBefore?: boolean };
 
 /** The rows each footer sums, by the row that draws it, in the order the rows came. The drawing row is among them. */
-export function footerOwners<P extends { row: LayoutRow }>(pieces: readonly P[], slotOf: (piece: P) => Slot): Map<string, LayoutRow[]> {
+export function footerOwners(pieces: readonly FooterPiece[]): Map<string, LayoutRow[]> {
   const carried = new Map<string, LayoutRow[]>();
   /** Replies with nothing to read that no footer before them took: the next one that draws takes them, else they share a row. */
   let waiting: LayoutRow[] = [];
@@ -42,10 +50,15 @@ export function footerOwners<P extends { row: LayoutRow }>(pieces: readonly P[],
     if (waiting.length > 0) carried.set(waiting[waiting.length - 1].id, waiting);
     waiting = [];
   };
-  for (const piece of pieces) {
-    const slot = slotOf(piece);
-    const { row } = piece;
-    if (slot === "body" || slot === "starting") {
+  const cut = () => {
+    share();
+    before = null;
+  };
+  for (const { row, slot, breakBefore } of pieces) {
+    if (breakBefore) cut();
+    if (slot === "break") {
+      cut();
+    } else if (slot === "body" || slot === "starting") {
       carried.set(row.id, [...waiting, row]);
       waiting = [];
       // A reply still running has no footer on screen yet, only its line: nothing folds back into it.
@@ -55,10 +68,7 @@ export function footerOwners<P extends { row: LayoutRow }>(pieces: readonly P[],
       else waiting.push(row);
     }
     // A notice drawn after the row, whatever the row is: what comes next is on the other side of it.
-    if (hasNoticeAfter(row)) {
-      share();
-      before = null;
-    }
+    if (hasNoticeAfter(row)) cut();
   }
   share();
   return carried;

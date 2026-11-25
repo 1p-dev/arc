@@ -122,6 +122,30 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
     expect(footers([operator("u"), withNotice(stepsOnly("s1")), stepsOnly("s2"), reply("a1")], mode)).toEqual({ s1: ["s1"], a1: ["s2", "a1"] });
   });
 
+  // Frank, 24 Nov (item (a)): team messages landing between the replies broke the grouping. An incoming message nobody
+  // asked for starts a turn of its own, and it is folded too, so nothing is drawn where the turns meet.
+  it("folds across a message between agents that starts a new turn, both ways", () => {
+    const back = [stamp(operator("u"), 1), reply("a1"), stepsOnly("s1"), stamp(card("t1"), 2), stepsOnly("s2"), reply("a2")];
+    expect(turns(back, mode).map((turn) => turn.id)).toEqual(["a1", "t1"]);
+    expect(footers(back, mode)).toEqual({ a1: ["a1", "s1", "s2"], a2: ["a2"] });
+    expect(buildThreadLayout(back, ctx(mode)).plans.get("s2")).toEqual({ draw: "none", footer: "none" });
+    // After a notice nothing folds back: the reply waits across the new turn for the next one with words.
+    const forward = [stamp(operator("u"), 1), withNotice(reply("a1")), stepsOnly("s1"), stamp(card("t1"), 2), reply("a2")];
+    expect(turns(forward, mode).map((turn) => turn.id)).toEqual(["a1", "t1"]);
+    expect(footers(forward, mode)).toEqual({ a1: ["a1"], a2: ["s1", "a2"] });
+    expect(footerRows(forward, mode)).toEqual(["a1", "a2"]);
+  });
+
+  it("does not fold across the operator's words, a user row from anyone else, or another author's reply", () => {
+    expect(footers([operator("u"), reply("a1"), operator("u2"), stepsOnly("s1")], mode)).toEqual({ a1: ["a1"], s1: ["s1"] });
+    const peer: LayoutRow = { id: "p", role: "user", content: text("from a peer"), metadata: { custom: { interSession: { sourceSessionKey: "agent:other:main" } } } };
+    expect(footers([operator("u"), reply("a1"), peer, stepsOnly("s1")], mode)).toEqual({ a1: ["a1"], s1: ["s1"] });
+    const other = reply("o1", { agentId: "writer" });
+    expect(footers([operator("u"), stepsOnly("s1", { agentId: "main" }), other, stepsOnly("s2", { agentId: "main" })], mode)).toEqual({ s1: ["s1"], o1: ["o1"], s2: ["s2"] });
+    // A coding harness's report is a message between agents: folded, it is not in the way.
+    expect(footers([operator("u"), reply("a1"), harnessReport("h1"), stepsOnly("s1")], mode)).toEqual({ a1: ["a1", "s1"] });
+  });
+
   it("keeps every reply with words apart, whatever is between them", () => {
     // Four replies of the screenshot, with traffic and a notice between: four footers.
     const rows = [

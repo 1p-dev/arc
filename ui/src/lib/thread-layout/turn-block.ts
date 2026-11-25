@@ -1,6 +1,6 @@
 /** A turn drawn from the rows it gathered: its pieces, its footers, and what each of its replies draws. */
 import type { RowClass } from "./classify-row";
-import { footerOwners, type Slot } from "./turn-footer-owners";
+import type { Slot } from "./turn-footer-owners";
 import { sumTurnFooter } from "./turn-footer";
 import type { LayoutRow, RowPlan, ThreadBlock, TurnFooter, TurnPiece } from "./types";
 
@@ -8,10 +8,12 @@ export type DraftPiece = { row: LayoutRow; cls: RowClass };
 
 export type TurnBlock = Extract<ThreadBlock, { kind: "turn" }>;
 
+/** What a row is to the footers (`turn-footer-owners.ts`): a reply's by what it has to read, anything not a reply drawn. */
 export function slotOf({ row, cls }: DraftPiece): Slot {
   if (cls.kind === "team") return "team";
   if (cls.kind === "quiet") return "quiet";
-  if (cls.kind === "reply" && cls.hasBody && !cls.teammateStep) return "body";
+  if (cls.kind !== "reply") return "break";
+  if (cls.hasBody && !cls.teammateStep) return "body";
   return row.isRunning === true ? "starting" : "silent";
 }
 
@@ -23,22 +25,27 @@ function pieceOf(piece: DraftPiece, slot: Slot): TurnPiece {
 }
 
 /**
- * The turn's block and what each of its replies draws (`turn-footer-owners.ts`): a reply with something to read draws
- * its own footer; a reply with nothing to read gives up its row, and its steps and usage go into a footer beside it, or,
- * where there is none to join, into one row shared with the replies like it next to it. While a reply is running it
- * draws its progress line in the footer's place. A row drawn as nothing draws nothing. The messages between agents are
- * the thread's to lay out (`team-runs.ts`): where they arrived, not by turn.
+ * The turn's block and what each of its replies draws, by the footers the thread's replies draw (`owners`,
+ * `turn-footer-owners.ts`, laid out over the whole thread, since a fold crosses the messages between agents that end a
+ * turn): a reply with something to read draws its own footer; a reply with nothing to read gives up its row, and its
+ * steps and usage go into a footer beside it, or, where there is none to join, into one row shared with the replies like
+ * it next to it. While a reply is running it draws its progress line in the footer's place. A row drawn as nothing draws
+ * nothing. The messages between agents are the thread's to lay out (`team-runs.ts`): where they arrived, not by turn.
  */
 export function drawTurn(
   draft: readonly DraftPiece[],
   authorId: string,
   ownAgentId: string | null | undefined,
   namesNeeded: boolean,
+  owners: ReadonlyMap<string, readonly LayoutRow[]>,
 ): { block: TurnBlock; plans: Map<string, RowPlan> } {
   const slots = draft.map(slotOf);
   const pieces = draft.map((piece, index) => pieceOf(piece, slots[index]));
-  const owners = footerOwners(draft, slotOf);
-  const footers: TurnFooter[] = [...owners].map(([rowId, rows]) => sumTurnFooter(rows, rowId));
+  // The footers this turn's replies draw, whichever turn the replies folded into them came from.
+  const footers: TurnFooter[] = draft.flatMap(({ row }) => {
+    const rows = owners.get(row.id);
+    return rows ? [sumTurnFooter(rows, row.id)] : [];
+  });
   const footerOf = new Map(footers.map((footer) => [footer.rowId, footer]));
   // The chat's own agent is plain; a failed attempt is its too.
   const plain = authorId === `agent:${ownAgentId ?? ""}` || authorId.startsWith("failed:");
