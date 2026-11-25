@@ -126,12 +126,12 @@ describe("createDeadlineTimer", () => {
   function harness(deadlines: Array<string | null>) {
     let now = Date.parse("2026-11-25T14:00:00.000Z");
     const timers: Array<{ run: () => void; at: number; cleared: boolean }> = [];
-    const expire = vi.fn(async () => {
+    const runDue = vi.fn(async () => {
       deadlines.shift();
     });
     const timer = createDeadlineTimer({
-      nextDeadline: () => deadlines[0] ?? null,
-      expire,
+      nextDue: () => deadlines[0] ?? null,
+      runDue,
       now: () => now,
       setTimer: (run, ms) => {
         const entry = { run, at: now + ms, cleared: false };
@@ -143,11 +143,11 @@ describe("createDeadlineTimer", () => {
       },
     });
     const live = () => timers.filter((entry) => !entry.cleared);
-    return { timer, expire, live, advance: (ms: number) => (now += ms) };
+    return { timer, runDue, live, advance: (ms: number) => (now += ms) };
   }
 
   it("waits for the earliest deadline, fires just after it, expires, and moves to the next", async () => {
-    const { timer, expire, live, advance } = harness(["2026-11-25T14:00:10.000Z", "2026-11-25T14:05:00.000Z"]);
+    const { timer, runDue, live, advance } = harness(["2026-11-25T14:00:10.000Z", "2026-11-25T14:05:00.000Z"]);
     timer.start();
     expect(live()).toHaveLength(1);
     expect(live()[0].at).toBe(Date.parse("2026-11-25T14:00:10.050Z"));
@@ -155,7 +155,7 @@ describe("createDeadlineTimer", () => {
     const first = live()[0];
     first.cleared = true;
     first.run();
-    await vi.waitFor(() => expect(expire).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(runDue).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(live().at(-1)?.at).toBe(Date.parse("2026-11-25T14:05:00.050Z")));
   });
 

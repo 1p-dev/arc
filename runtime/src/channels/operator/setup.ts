@@ -59,6 +59,7 @@ import {
   settledOperatorRequestMessage,
   startOperatorDeadlineTimer,
   stopOperatorDeadlineTimer,
+  escalateDueReminders as opEscalateDueReminders,
   timeoutPastDeadline as opTimeoutPastDeadline,
   type OperatorConfig,
   type OperatorRequest,
@@ -430,15 +431,16 @@ function timeoutSweepSlot(): { unregister: (() => void) | null } {
 }
 
 /**
- * Starts the sweep that times out operator requests past their deadline and
- * prunes their old deliveries: a job on the gateway's maintenance scheduler
+ * Starts the sweep that times out operator requests past their deadline,
+ * prunes their old deliveries and pushes the quiet questions whose reminder is
+ * due: a job on the gateway's maintenance scheduler
  * (#13), first one minute after it starts and then every minute, never in the
  * same tick as another maintenance job. Once per process and idempotent; an
  * in-process restart hands the job on to the next scheduler, so a second
  * setup adds nothing.
  *
  * The sweep is the backstop: the deadline timer (`deadline-timer.ts`) times
- * each request out within a moment of its own deadline, so a question leaves
+ * each request out, and pushes each reminder, within a moment of its own time, so a question leaves
  * the bell, Now and the channels then, not up to a minute later (25 Nov 2026).
  */
 export function startOperatorTimeoutSweep(): void {
@@ -451,9 +453,12 @@ export function startOperatorTimeoutSweep(): void {
     name: OPERATOR_TIMEOUT_SWEEP_JOB,
     label: "Operator request timeouts",
     description:
-      "Times out requests to the operator that have passed their deadline, and deletes their old deliveries.",
+      "Times out requests to the operator that have passed their deadline, deletes their old deliveries, and pushes a quiet question nobody answered to the operator's channels.",
     intervalMs: OPERATOR_TIMEOUT_SWEEP_INTERVAL_MS,
-    run: () => opTimeoutPastDeadline(),
+    run: async () => {
+      await opTimeoutPastDeadline();
+      await opEscalateDueReminders();
+    },
   });
 }
 

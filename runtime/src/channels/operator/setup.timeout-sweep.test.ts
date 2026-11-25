@@ -14,6 +14,7 @@ import {
 import { __resetPeriodicTasksForTest } from "../../infra/periodic-tasks.js";
 
 const timeoutPastDeadline = vi.hoisted(() => vi.fn(async () => ({ timedOut: 0 })));
+const escalateDueReminders = vi.hoisted(() => vi.fn(async () => ({ escalated: 0 })));
 
 vi.mock("./adapters/telegram.js", () => ({ createTelegramAdapter: () => ({ channel: "telegram" }) }));
 vi.mock("../../plugins/interactive.js", () => ({ registerCoreInteractiveHandler: vi.fn() }));
@@ -23,6 +24,7 @@ vi.mock("./registry.js", async (importOriginal) => {
   return {
     ...actual,
     timeoutPastDeadline,
+    escalateDueReminders,
     registerOperatorChannelAdapter: vi.fn(),
     setOperatorConfigReader: vi.fn(),
     setOperatorOutboundSender: vi.fn(),
@@ -50,6 +52,7 @@ describe("the operator timeout sweep", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     timeoutPastDeadline.mockClear();
+    escalateDueReminders.mockClear();
     schedulerErrors.length = 0;
     __resetMaintenanceRegistrationsForTest();
     gateway = startMaintenanceScheduler({
@@ -80,6 +83,13 @@ describe("the operator timeout sweep", () => {
     expect(timeoutPastDeadline).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(timeoutPastDeadline).toHaveBeenCalledTimes(2);
+  });
+
+  it("pushes the quiet questions whose reminder is due on the same sweep, after timing the late ones out", async () => {
+    setUp();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(escalateDueReminders).toHaveBeenCalledTimes(1);
+    expect(timeoutPastDeadline.mock.invocationCallOrder[0]).toBeLessThan(escalateDueReminders.mock.invocationCallOrder[0]);
   });
 
   it("leaves the scheduler when stopped, and sweeps nothing more", async () => {

@@ -26,6 +26,7 @@
 import { randomBytes } from "node:crypto";
 import { getAgentProfile } from "../../agents/registry/profiles.js";
 import type { InteractiveReply } from "../../interactive/payload.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -37,7 +38,7 @@ import {
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
 import { createDeadlineTimer } from "./deadline-timer.js";
-import { announceQuestionChange } from "./question.js";
+import { announceQuestionChange, quietReminderDelayMs } from "./question.js";
 import {
   AGENT_ASK_DEFAULT_TTL_MS,
   noteOperatorRequestSent,
@@ -157,6 +158,12 @@ export type OperatorRequest = {
   timedOutAt?: string;
   cancelledAt?: string;
   cancelReason?: string;
+  /**
+   * A quiet question (Now and the bell only): when it is pushed to the
+   * operator's channels if still unanswered, and when it was.
+   */
+  remindAt?: string;
+  escalatedAt?: string;
 };
 
 /**
@@ -347,20 +354,36 @@ function stillWaiting(request: Pick<OperatorRequest, "status" | "deadline">, now
   return !Number.isFinite(deadline) || deadline > nowMs;
 }
 
-/** The timer that times requests out at their deadline (`deadline-timer.ts`); started with the gateway's sweep. */
+/**
+ * The timer that times requests out at their deadline and pushes a quiet
+ * question that nobody answered (`deadline-timer.ts`); started with the
+ * gateway's sweep. A question's deadline and its reminder are the two times a
+ * pending request comes due.
+ */
 const deadlineTimer = resolveGlobalSingleton(Symbol.for("player-one.operator-channel.deadline-timer"), () =>
   createDeadlineTimer({
-    nextDeadline: () =>
+    nextDue: () =>
       (
         getDb()
           .prepare(
-            "SELECT MIN(deadline) AS next FROM operator_requests WHERE status = 'pending' AND deadline IS NOT NULL",
+            `SELECT MIN(due) AS next FROM (
+               SELECT deadline AS due FROM operator_requests WHERE status = 'pending' AND deadline IS NOT NULL
+               UNION ALL
+               SELECT remindAt AS due FROM operator_requests
+                WHERE status = 'pending' AND remindAt IS NOT NULL AND escalatedAt IS NULL
+             )`,
           )
           .get() as { next: string | null } | undefined
       )?.next ?? null,
-    expire: () => timeoutPastDeadline(),
+    runDue: async () => {
+      // Time out first: a question past its deadline is not reminded.
+      await timeoutPastDeadline();
+      await escalateDueReminders();
+    },
   }),
 );
+
+const log = createSubsystemLogger("operator-channel");
 
 /** Start timing requests out at their own deadlines (the gateway's start, `setup.ts`). */
 export function startOperatorDeadlineTimer(): void {
@@ -597,6 +620,8 @@ type Row = {
   expectsReply?: number | null;
   noticeUnread?: number | null;
   readAt?: string | null;
+  remindAt?: string | null;
+  escalatedAt?: string | null;
 };
 
 function rowToRequest(row: Row): OperatorRequest {
@@ -623,6 +648,8 @@ function rowToRequest(row: Row): OperatorRequest {
     timedOutAt: row.timedOutAt ?? undefined,
     cancelledAt: row.cancelledAt ?? undefined,
     cancelReason: row.cancelReason ?? undefined,
+    ...(row.remindAt ? { remindAt: row.remindAt } : {}),
+    ...(row.escalatedAt ? { escalatedAt: row.escalatedAt } : {}),
   };
 }
 
@@ -728,6 +755,13 @@ export type AskOperatorParams = {
   timeoutMs?: number;
   channels?: string[];
   /**
+   * Keep the question quiet: on the in-app bell and Now only, with no push to
+   * a channel, and pushed to the urgency's channels once if still unanswered
+   * after `remindAfterMs` (`question.ts` bounds it). Never for a critical
+   * question: an urgent one is not kept quiet. Ignored for a notice.
+   */
+  quiet?: { remindAfterMs?: number };
+  /**
    * Whether this ask expects a reply. Default `true`. When `false`
    * (one-way notification), the reply mark is NOT added on
    * external channels -- there's nothing to reply to.
@@ -774,15 +808,23 @@ export type AskOperatorResult = {
 
 export async function askOperator(params: AskOperatorParams): Promise<AskOperatorResult> {
   const urgency = params.urgency ?? "normal";
-  const channels = resolveChannelList(urgency, params.channels);
+  const expectReply = params.expectReply !== false;
+  const quiet = expectReply ? params.quiet : undefined;
+  if (quiet && urgency === "critical") {
+    // Enforced here, where the row is made, so no caller can keep an urgent question off the channels.
+    throw new Error("quiet_refused_for_critical: a critical question goes to the operator's channels");
+  }
+  const channels = quiet ? ["in-app"] : resolveChannelList(urgency, params.channels);
   const now = new Date();
   const createdAt = now.toISOString();
-  const expectReply = params.expectReply !== false;
   // An agent's question gets a deadline even when it names none, so the
   // timeout sweep clears one nobody answered instead of it waiting forever.
   const timeoutMs =
     params.timeoutMs ?? (expectReply && params.source.kind === "agent" ? AGENT_ASK_DEFAULT_TTL_MS : undefined);
   const deadline = timeoutMs ? new Date(now.getTime() + timeoutMs).toISOString() : null;
+  const remindAt = quiet
+    ? new Date(now.getTime() + quietReminderDelayMs(quiet.remindAfterMs, timeoutMs)).toISOString()
+    : null;
 
   const id = generateRequestId();
   const token = generateToken();
@@ -801,6 +843,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     ...(options ? { options } : {}),
     createdAt,
     deadline: deadline ?? undefined,
+    ...(remindAt ? { remindAt } : {}),
   };
 
   const db = getDb();
@@ -813,8 +856,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const insert = db
     .prepare(
       `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
-      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
+      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       ...sqlParams(
@@ -831,6 +874,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         deadline,
         expectReply ? 1 : 0,
         options ? JSON.stringify(options) : null,
+        remindAt,
       ),
     );
 
@@ -857,135 +901,20 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     state.inlineWaits.add(id);
   }
   announceQuestionChange({ source: params.source, action: params.action, expectReply });
-  if (deadline) {
+  if (deadline || remindAt) {
     deadlineTimer.arm();
   }
 
-  // Fan out to configured channels. In-app always "succeeds" because the
-  // inbox UI reads from operator_requests directly; no outbound needed.
-  const notified: string[] = [];
-  const failed: Array<{ channel: string; error: string }> = [];
-  const text = params.question;
-
   // A fan-out that throws must not leave an inline wait behind: the caller
   // never learns the request id, so nothing would ever end it.
+  let sent: ChannelFanOut;
   try {
-    const config = readConfig();
-    for (const channelId of channels) {
-      if (channelId === "in-app") {
-        notified.push(channelId);
-        continue;
-      }
-      const targets = config.channels[channelId];
-      if (!targets || targets.length === 0) {
-        failed.push({ channel: channelId, error: "no_target_configured" });
-        continue;
-      }
-      const sender = state.sender;
-      if (!sender) {
-        failed.push({ channel: channelId, error: "sender_not_wired" });
-        continue;
-      }
-      // Fan out to every configured target on this channel. Any success counts
-      // the channel as notified; a failure on any individual target is recorded
-      // with its label so the operator can tell which one broke.
-      // Per-channel text: markdown kept only where the channel declares it,
-      // escaped newlines normalised everywhere, and the reply mark on a
-      // question where the channel declares a native reply. One-way
-      // notifications (operator_notify) pass expectReply: false and carry no
-      // mark: there is nothing to answer.
-      let channelOk = false;
-      let successfulTarget: OperatorChannelTarget | null = null;
-      for (let i = 0; i < targets.length; i++) {
-        const target = targets[i];
-        const tag = target.label
-          ? `${channelId}[${target.label}]`
-          : targets.length > 1
-            ? `${channelId}[#${i}]`
-            : channelId;
-        // Choices go out as buttons where this channel and account render
-        // them, and as a numbered list in the text everywhere else.
-        const buttons = Boolean(options && operatorChannelHasButtons(channelId, target.account ?? target.accountId));
-        const body = options && !buttons ? `${text}\n\n${numberedOperatorOptions(options)}` : text;
-        const marked =
-          expectReply && !buttons && operatorChannelFormatting(channelId).nativeReply
-            ? `${body}\n\n${OPERATOR_REPLY_MARK}`
-            : body;
-        const channelText = formatForChannel(marked, channelId);
-        try {
-          const result = await sender({
-            channel: channelId,
-            target,
-            text: channelText,
-            ...(options && buttons ? { interactive: operatorOptionButtons(request.id, options) } : {}),
-            request,
-          });
-          if (result.ok) {
-            channelOk = true;
-            if (!successfulTarget) {
-              successfulTarget = target;
-            }
-            if (result.sessionKey) {
-              noteOperatorRequestSent({ request, channelSessionKey: result.sessionKey, expectReply });
-            }
-            // Every delivery is recorded, a notice's too: a native reply to
-            // any of them goes back to where the message came from, until
-            // the question's deadline or, for a notice, the reply window.
-            if (result.messageId) {
-              const conversationId = result.conversationId ?? operatorTargetAddress(channelId, target);
-              if (conversationId) {
-                recordOperatorRequestDelivery({
-                  requestId: request.id,
-                  channel: channelId,
-                  accountId: result.accountId ?? target.account ?? target.accountId,
-                  conversationId,
-                  messageId: result.messageId,
-                  sessionKey: result.sessionKey,
-                  expiresAt: deadline ?? new Date(now.getTime() + OPERATOR_NOTICE_REPLY_WINDOW_MS).toISOString(),
-                });
-              }
-            }
-          } else {
-            failed.push({ channel: tag, error: result.error ?? "send_failed" });
-          }
-        } catch (err) {
-          failed.push({ channel: tag, error: err instanceof Error ? err.message : String(err) });
-        }
-      }
-      if (channelOk) {
-        notified.push(channelId);
-        // After at least one target succeeded on this channel, let the
-        // return-adapter (if any) set up channel-native return plumbing --
-        // e.g. Telegram binds the conversation so future inbound routes
-        // through inbound_claim. Best-effort; failures here don't unwind
-        // the send.
-        const adapter = state.channelAdapters.get(channelId);
-        // One-way notifications (operator_notify, expectReply === false)
-        // must NOT bind the conversation. A binding makes every future
-        // plain message on that chat route into the plugin's
-        // inbound_claim, which returns no-match for something that was
-        // never an operator_request -- surfacing Player One's fallback text
-        // ("The bound plugin X did not handle this message") on every
-        // unrelated reply the operator sends. Binding is only meaningful
-        // when we are actively waiting for an operator to answer.
-        if (expectReply && adapter?.onOutbound && adapter.enabled() && successfulTarget) {
-          try {
-            await adapter.onOutbound({
-              request,
-              target: successfulTarget,
-              ttlMs: timeoutMs,
-            });
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            failed.push({ channel: `${channelId}[onOutbound]`, error: msg });
-          }
-        }
-      }
-    }
+    sent = await deliverToChannels({ request, channels, expectReply, deadline, timeoutMs, now });
   } catch (error) {
     state.inlineWaits.delete(id);
     throw error;
   }
+  const { notified, failed } = sent;
 
   return {
     requestId: id,
@@ -994,6 +923,147 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     failedChannels: failed,
     deduplicated: false,
   };
+}
+
+type ChannelFanOut = { notified: string[]; failed: Array<{ channel: string; error: string }> };
+
+/**
+ * Send a pending question to channels, and record where each copy went so a
+ * native reply finds its way back. The first send (`askOperator`) and a quiet
+ * question's reminder (`escalateDueReminders`) both go through it.
+ *
+ * In-app always "succeeds": the inbox UI reads from operator_requests
+ * directly, so there is no outbound to make.
+ */
+async function deliverToChannels(params: {
+  request: OperatorRequest;
+  channels: string[];
+  expectReply: boolean;
+  /** When a native reply to the copies stops being routed to where it came from; none for a notice. */
+  deadline: string | null;
+  /** How long the channel's return binding lasts: the time left to the deadline. */
+  timeoutMs: number | undefined;
+  now: Date;
+}): Promise<ChannelFanOut> {
+  const { request, channels, expectReply, deadline, timeoutMs, now } = params;
+  const options = request.options;
+  const notified: string[] = [];
+  const failed: Array<{ channel: string; error: string }> = [];
+  const text = request.question;
+
+  const config = readConfig();
+  for (const channelId of channels) {
+    if (channelId === "in-app") {
+      notified.push(channelId);
+      continue;
+    }
+    const targets = config.channels[channelId];
+    if (!targets || targets.length === 0) {
+      failed.push({ channel: channelId, error: "no_target_configured" });
+      continue;
+    }
+    const sender = state.sender;
+    if (!sender) {
+      failed.push({ channel: channelId, error: "sender_not_wired" });
+      continue;
+    }
+    // Fan out to every configured target on this channel. Any success counts
+    // the channel as notified; a failure on any individual target is recorded
+    // with its label so the operator can tell which one broke.
+    // Per-channel text: markdown kept only where the channel declares it,
+    // escaped newlines normalised everywhere, and the reply mark on a
+    // question where the channel declares a native reply. One-way
+    // notifications (operator_notify) pass expectReply: false and carry no
+    // mark: there is nothing to answer.
+    let channelOk = false;
+    let successfulTarget: OperatorChannelTarget | null = null;
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i];
+      const tag = target.label
+        ? `${channelId}[${target.label}]`
+        : targets.length > 1
+          ? `${channelId}[#${i}]`
+          : channelId;
+      // Choices go out as buttons where this channel and account render
+      // them, and as a numbered list in the text everywhere else.
+      const buttons = Boolean(options && operatorChannelHasButtons(channelId, target.account ?? target.accountId));
+      const body = options && !buttons ? `${text}\n\n${numberedOperatorOptions(options)}` : text;
+      const marked =
+        expectReply && !buttons && operatorChannelFormatting(channelId).nativeReply
+          ? `${body}\n\n${OPERATOR_REPLY_MARK}`
+          : body;
+      const channelText = formatForChannel(marked, channelId);
+      try {
+        const result = await sender({
+          channel: channelId,
+          target,
+          text: channelText,
+          ...(options && buttons ? { interactive: operatorOptionButtons(request.id, options) } : {}),
+          request,
+        });
+        if (result.ok) {
+          channelOk = true;
+          if (!successfulTarget) {
+            successfulTarget = target;
+          }
+          if (result.sessionKey) {
+            noteOperatorRequestSent({ request, channelSessionKey: result.sessionKey, expectReply });
+          }
+          // Every delivery is recorded, a notice's too: a native reply to
+          // any of them goes back to where the message came from, until
+          // the question's deadline or, for a notice, the reply window.
+          if (result.messageId) {
+            const conversationId = result.conversationId ?? operatorTargetAddress(channelId, target);
+            if (conversationId) {
+              recordOperatorRequestDelivery({
+                requestId: request.id,
+                channel: channelId,
+                accountId: result.accountId ?? target.account ?? target.accountId,
+                conversationId,
+                messageId: result.messageId,
+                sessionKey: result.sessionKey,
+                expiresAt: deadline ?? new Date(now.getTime() + OPERATOR_NOTICE_REPLY_WINDOW_MS).toISOString(),
+              });
+            }
+          }
+        } else {
+          failed.push({ channel: tag, error: result.error ?? "send_failed" });
+        }
+      } catch (err) {
+        failed.push({ channel: tag, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    if (channelOk) {
+      notified.push(channelId);
+      // After at least one target succeeded on this channel, let the
+      // return-adapter (if any) set up channel-native return plumbing --
+      // e.g. Telegram binds the conversation so future inbound routes
+      // through inbound_claim. Best-effort; failures here don't unwind
+      // the send.
+      const adapter = state.channelAdapters.get(channelId);
+      // One-way notifications (operator_notify, expectReply === false)
+      // must NOT bind the conversation. A binding makes every future
+      // plain message on that chat route into the plugin's
+      // inbound_claim, which returns no-match for something that was
+      // never an operator_request -- surfacing Player One's fallback text
+      // ("The bound plugin X did not handle this message") on every
+      // unrelated reply the operator sends. Binding is only meaningful
+      // when we are actively waiting for an operator to answer.
+      if (expectReply && adapter?.onOutbound && adapter.enabled() && successfulTarget) {
+        try {
+          await adapter.onOutbound({
+            request,
+            target: successfulTarget,
+            ttlMs: timeoutMs,
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          failed.push({ channel: `${channelId}[onOutbound]`, error: msg });
+        }
+      }
+    }
+  }
+  return { notified, failed };
 }
 
 // ---------------------------------------------------------------------------
@@ -1548,6 +1618,73 @@ export async function cancelOperatorRequest(params: {
 }
 
 /**
+ * Change what a still-pending question says (its text, its context, its
+ * choices), in the same row, so its timers and its place on Now stay. The pages
+ * that show it read again. Refused for anything no longer pending.
+ */
+export function updateOperatorQuestionText(params: {
+  requestId: string;
+  question?: string;
+  context?: string | null;
+  options?: string[] | null;
+}): { ok: boolean; error?: string } {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(params.requestId)) as
+    | Row
+    | undefined;
+  if (!row) {
+    return { ok: false, error: "not_found" };
+  }
+  if (row.status !== "pending") {
+    return { ok: false, error: `already_${row.status}` };
+  }
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  if (params.question !== undefined) {
+    sets.push("question = ?");
+    values.push(params.question);
+  }
+  if (params.context !== undefined) {
+    sets.push("context = ?");
+    values.push(params.context);
+  }
+  if (params.options !== undefined) {
+    sets.push("options = ?");
+    values.push(params.options && params.options.length > 0 ? JSON.stringify(params.options) : null);
+  }
+  if (sets.length === 0) {
+    return { ok: true };
+  }
+  const changed = db
+    .prepare(`UPDATE operator_requests SET ${sets.join(", ")} WHERE id = ? AND status = 'pending'`)
+    .run(...sqlParams(...values, params.requestId)).changes;
+  if (changed === 0) {
+    return { ok: false, error: "not_pending" };
+  }
+  announceQuestionChange(rowToRequest(row));
+  return { ok: true };
+}
+
+/**
+ * Move a quiet question's reminder to another time. A reminder is only moved,
+ * never taken away: it must still be waiting (set, and not yet pushed), and
+ * the new time is the caller's to bound (`question.ts`, `quietReminderDelayMs`).
+ */
+export function moveOperatorReminder(params: { requestId: string; remindAt: string }): { ok: boolean; error?: string } {
+  const changed = getDb()
+    .prepare(
+      `UPDATE operator_requests SET remindAt = ?
+        WHERE id = ? AND status = 'pending' AND remindAt IS NOT NULL AND escalatedAt IS NULL`,
+    )
+    .run(...sqlParams(params.remindAt, params.requestId)).changes;
+  if (changed === 0) {
+    return { ok: false, error: "no_reminder_waiting" };
+  }
+  deadlineTimer.arm();
+  return { ok: true };
+}
+
+/**
  * Cancel the pending request carrying this dedupe key.
  *
  * A notification raised for something that is now settled has to leave the
@@ -1990,8 +2127,72 @@ export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
   return { timedOut: count };
 }
 
+/**
+ * Pushes every quiet question that is still unanswered at its reminder time to
+ * the operator's channels, once: the channels its urgency routes to, as an
+ * ordinary ask would have gone, never a list the asker chose. A question
+ * answered, withdrawn or timed out by then is not pushed. Safe to call
+ * repeatedly; the deadline timer fires it, and the minute's sweep backs it up.
+ */
+export async function escalateDueReminders(): Promise<{ escalated: number }> {
+  const db = getDb();
+  const nowDate = new Date();
+  const now = nowDate.toISOString();
+  const rows = db
+    .prepare(
+      `SELECT * FROM operator_requests
+        WHERE status = 'pending' AND remindAt IS NOT NULL AND remindAt <= ? AND escalatedAt IS NULL AND ${BEFORE_DEADLINE}`,
+    )
+    .all(...sqlParams(now, now)) as Row[];
+
+  let escalated = 0;
+  for (const row of rows) {
+    // Claim the push before making it, so it happens once however many timers
+    // run and however a send ends: a failed push is not tried again every tick.
+    const claimed = db
+      .prepare(
+        "UPDATE operator_requests SET escalatedAt = ? WHERE id = ? AND status = 'pending' AND escalatedAt IS NULL",
+      )
+      .run(...sqlParams(now, row.id)).changes;
+    if (claimed === 0) {
+      continue;
+    }
+    escalated++;
+    const channels = resolveChannelList(row.urgency as Urgency);
+    // The row names where the question went, so a cancel or a timeout reaches every channel's adapter.
+    db.prepare("UPDATE operator_requests SET channels = ? WHERE id = ?").run(
+      ...sqlParams(JSON.stringify(channels), row.id),
+    );
+    const request = rowToRequest({ ...row, channels: JSON.stringify(channels), escalatedAt: now });
+    try {
+      const { notified, failed } = await deliverToChannels({
+        request,
+        channels,
+        expectReply: true,
+        deadline: request.deadline ?? null,
+        timeoutMs: request.deadline ? Date.parse(request.deadline) - nowDate.getTime() : undefined,
+        now: nowDate,
+      });
+      log.info("quiet question pushed to the operator's channels", {
+        evt: "quiet-reminder-pushed",
+        requestId: request.id,
+        urgency: request.urgency,
+        notified,
+        failed: failed.map((entry) => entry.channel),
+      });
+    } catch (err) {
+      log.warn("quiet question could not be pushed to the operator's channels", {
+        evt: "quiet-reminder-failed",
+        requestId: request.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return { escalated };
+}
+
 /** Rewrite a settled request's delivered messages; see `settleOperatorRequestMessages`. */
-function settleDeliveredMessages(request: OperatorRequest, outcome: "answered" | "expired"): void {
+export function settleDeliveredMessages(request: OperatorRequest, outcome: "answered" | "expired"): void {
   const deliveries = listOperatorRequestDeliveries(request.id);
   if (deliveries.length === 0) {
     return;

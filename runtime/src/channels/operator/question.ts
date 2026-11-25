@@ -32,3 +32,22 @@ export function announceQuestionChange(request: Pick<OperatorRequest, "source" |
     emitArcChanged({ what: "session", sessionKey, reason: "question" });
   }
 }
+
+/**
+ * A quiet question is on Now and the bell only, and is pushed to the
+ * operator's channels once if nobody has answered it after a while. The wait is
+ * the asker's to shorten but never to drop or lengthen past half the
+ * question's own deadline, so a question kept quiet is always pushed in time
+ * to be answered.
+ */
+export const QUIET_ASK_DEFAULT_REMIND_MS = 10 * 60_000;
+/** The shortest wait: a reminder sooner than this is an ordinary ask. */
+export const QUIET_ASK_MIN_REMIND_MS = 60_000;
+
+/** How long a quiet question waits before it is pushed: what was asked, within the bounds above. */
+export function quietReminderDelayMs(requestedMs: number | undefined, timeoutMs: number | undefined): number {
+  const asked =
+    typeof requestedMs === "number" && Number.isFinite(requestedMs) ? requestedMs : QUIET_ASK_DEFAULT_REMIND_MS;
+  const delay = Math.max(asked, QUIET_ASK_MIN_REMIND_MS);
+  return typeof timeoutMs === "number" && Number.isFinite(timeoutMs) ? Math.max(0, Math.min(delay, timeoutMs / 2)) : delay;
+}
