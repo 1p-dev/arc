@@ -145,6 +145,7 @@ describe("the Trash tools' turn gate", () => {
   it("lets an Arc app's turn through, stamped as the runtime stamps it", () => {
     const app = {
       source: "arc" as const,
+      scopeProjectId: "00000000-0000-0000-0000-000000000000",
       name: "arc-live",
       credential: `appcred_${"0".repeat(32)}`,
       mintedByOwner: true as const,

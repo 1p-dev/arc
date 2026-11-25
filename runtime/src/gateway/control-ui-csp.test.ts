@@ -45,8 +45,7 @@ describe("buildControlUiCspHeader", () => {
     const frameSrc = csp.split("; ").filter((d) => d.startsWith("frame-src"));
     // Exactly one: a PDF built from bytes in the page is framed as a blob:
     // (FileViewer's PdfViewer); a page tab beside the chat frames the https
-    // page it shows (private-repo/1p/plans/panels/, ruling of 2026-10-13), which also covers
-    // the provider help video's Vimeo player (ProviderHelpVideo).
+    // page it shows (private-repo/1p/plans/panels/, ruling of 2026-10-13).
     expect(frameSrc).toEqual(["frame-src 'self' blob: https:"]);
     expect(frameSrc[0]).not.toMatch(/\bhttp:|\*|data:/);
     // Adding frame-src must not loosen who may frame the UI itself.

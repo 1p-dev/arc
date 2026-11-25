@@ -204,6 +204,19 @@ describe("checkDepsStatus", () => {
 });
 
 describe("checkUpdateStatus", () => {
+  it("never asks the npm registry, even when a caller asks for it (A-1125-41)", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      await expect(checkUpdateStatus({ root: null, includeRegistry: true, timeoutMs: 1000 })).resolves.toMatchObject({
+        registry: undefined,
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("returns unknown install status when root is missing", async () => {
     await expect(checkUpdateStatus({ root: null, includeRegistry: false, timeoutMs: 1000 })).resolves.toEqual({
       root: null,

@@ -18,6 +18,7 @@ import {
 } from "../../agents/harnesses/index.js";
 import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { readHarnessSessionReporting } from "../../gateway/harness-pool/reporting-store.js";
 import { recordHarnessSessionsAtStop, type StoppedHarnessSession } from "../../gateway/harness-work-lost.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
@@ -72,6 +73,8 @@ const CAPABILITIES: AcpRuntimeCapabilities = {
 };
 
 export type ArcHarnessRuntimeDeps = {
+  /** A harness's reporting settings as a session starts; its stored list's (`reporting-store.ts`) when absent. */
+  reporting?: LiveSessionDeps["reporting"];
   /** The harness definitions (`canon/harnesses/`); tests hand in their own. */
   definitionOf?: (agent: string | undefined) => HarnessDefinition | undefined;
   transport?: AcpTransport;
@@ -140,6 +143,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(deps.ownTurns ? { ownTurns: deps.ownTurns } : {}),
       ...(deps.subagents ? { subagents: deps.subagents } : {}),
       sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
+      reporting: deps.reporting ?? ((harness) => readHarnessSessionReporting(harness)),
     };
   }
 

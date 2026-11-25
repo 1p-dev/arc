@@ -325,7 +325,10 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
   // keeps its own Esc for the next press.
   const closeNow = useRef(close);
   closeNow.current = close;
-  useEffect(() => {
+  // In the commit, not after it: the first open is a lazily loaded chunk committed on its own, and an Esc pressed
+  // between the dialog's appearing and a passive effect was lost (1 run in about 50 of the ui lane's zoom test, 25 Nov
+  // 2026), in a browser as much as in a test.
+  useLayoutEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();

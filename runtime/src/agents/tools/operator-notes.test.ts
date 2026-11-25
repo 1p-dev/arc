@@ -20,9 +20,12 @@ vi.mock("../../a2a/conversation/hosted-turn.js", () => ({
 import { onContactsChanged } from "../../flowdown/runtime/contact-events.js";
 import {
   agentNotesRevision,
+  createContact,
   getContact,
   OPERATOR_AGENT_NOTES_MAX_BYTES,
+  OperatorCardFieldRefusal,
   readOperatorCardNotes,
+  updateContact,
 } from "../../flowdown/runtime/contacts.js";
 import {
   ensureOperatorCard,
@@ -378,6 +381,23 @@ describe("operator_notes", () => {
     expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("timezone");
     expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("language");
     expect(readOperatorCardNotes(ensureOperatorCard().id)?.agentNotes).toBeNull();
+  });
+
+  it("cannot turn the operator's Gravatar on: a privacy switch only the operator sets (A-1125-41)", async () => {
+    // Any agent that has operator_notes (a contact's or a group's chat
+    // included) would otherwise be able to send the operator's email hash to
+    // Gravatar. The switch is Admin > User's, on the card.
+    expect(await call({ action: "set_gravatar", on: true })).toMatchObject({
+      status: "error",
+      error: "invalid_action",
+    });
+    expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("gravatar");
+    // The card holds it, and only the operator's card.
+    updateContact(ensureOperatorCard().id, { gravatar: true });
+    expect(getContact(ensureOperatorCard().id)?.gravatar).toBe(true);
+    const other = createContact({ listId: "list_main", displayName: "Betsy", kind: "customer" });
+    expect(() => updateContact(other.id, { gravatar: true })).toThrow(OperatorCardFieldRefusal);
+    expect(getContact(other.id)).not.toHaveProperty("gravatar");
   });
 
   it("refuses an unknown action", async () => {

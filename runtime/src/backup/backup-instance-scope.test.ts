@@ -74,6 +74,60 @@ vi.mock("../vault/runtime.js", async (importOriginal) => {
   };
 });
 
+// The bundle as the export wrote it, so a refused export can say which field held a credential's shape. This test
+// failed once in a whole-tree run with "instance/instance.json holds text shaped like a credential" (25 Nov 2026,
+// c856315ec2) and never alone; the failure message now names the field and the first characters of the value.
+const writtenBundle = vi.hoisted(() => ({ text: undefined as string | undefined }));
+vi.mock("./token-scan.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./token-scan.js")>();
+  class CapturingZipPartWriter extends actual.ObservedZipPartWriter {
+    override async append(
+      name: string,
+      data: Buffer | string,
+      options?: Parameters<InstanceType<typeof actual.ObservedZipPartWriter>["append"]>[2],
+    ): Promise<void> {
+      if (name === "instance/instance.json") {
+        writtenBundle.text = typeof data === "string" ? data : data.toString("utf8");
+      }
+      return await super.append(name, data, options);
+    }
+  }
+  return { ...actual, ObservedZipPartWriter: CapturingZipPartWriter };
+});
+
+/** Which string of the written bundle has a credential's shape, its value cut to its first characters. */
+async function bundleTokenNote(): Promise<string> {
+  const { hasTokenShape } = await import("./token-scan.js");
+  if (!writtenBundle.text) {
+    return "no instance/instance.json was written";
+  }
+  const hits: string[] = [];
+  const walk = (value: unknown, at: string): void => {
+    if (typeof value === "string") {
+      if (hasTokenShape(value)) {
+        hits.push(`${at}: ${JSON.stringify(value.slice(0, 6))}… (${value.length} chars)`);
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach((item, index) => walk(item, `${at}[${index}]`));
+    } else if (value && typeof value === "object") {
+      for (const [key, item] of Object.entries(value)) {
+        if (hasTokenShape(key)) {
+          hits.push(`a key of ${at}: ${JSON.stringify(key.slice(0, 6))}… (${key.length} chars)`);
+        }
+        walk(item, `${at}.${key}`);
+      }
+    }
+  };
+  try {
+    walk(JSON.parse(writtenBundle.text), "bundle");
+  } catch {
+    return "instance/instance.json is not JSON";
+  }
+  return hits.length > 0
+    ? `credential-shaped in instance/instance.json: ${hits.join("; ")}`
+    : "no single string of instance/instance.json has a credential's shape";
+}
+
 // The password re-check reads the user signed in on a browser device; these
 // tests stand one in for the right password and keep the real refusals.
 vi.mock("./reauth.js", async (importOriginal) => {
@@ -100,6 +154,7 @@ let home = "";
 let env: ReturnType<typeof captureEnv>;
 
 beforeEach(() => {
+  writtenBundle.text = undefined;
   clearEstimateCacheForTests();
   env = captureEnv(ENV_KEYS);
   root = fs.mkdtempSync(path.join(os.tmpdir(), "instance-scope-"));
@@ -264,7 +319,7 @@ describe("the instance scope", () => {
     ).not.toBe(true);
 
     const { record, parts } = await runInstanceExport();
-    expect(record.status).toBe("ready");
+    expect(record.status, await bundleTokenNote()).toBe("ready");
     const dir = path.join(root, "extracted");
     for (const part of parts) {
       await extractAllToDir(part, dir);
@@ -295,7 +350,7 @@ describe("the instance scope", () => {
     const localPath = path.join(root, "unlinked-workspace");
     fs.writeFileSync(path.join(localPath, "notes.md"), "deploy key: sk-customerA1b2C3d4E5f6G7h8\n"); // secret-scan-ok: a test canary, not a credential
     const { record } = await runInstanceExport({ includeWorkspaceFiles: true });
-    expect(record.status).toBe("ready");
+    expect(record.status, await bundleTokenNote()).toBe("ready");
     const ready = listAudit(1, 0, { action: "export.ready", targetId: record.id })[0];
     expect(ready?.details?.warningCount).toBe(1);
     expect(ready?.details?.warnings).toEqual([
@@ -322,7 +377,7 @@ describe("the instance scope", () => {
       .run("main-mem", folder, path.join(folder, "memory"), now, now);
 
     const { record, parts } = await runInstanceExport();
-    expect(record.status).toBe("ready");
+    expect(record.status, await bundleTokenNote()).toBe("ready");
     const dir = path.join(root, "extracted");
     for (const part of parts) {
       await extractAllToDir(part, dir);
@@ -361,7 +416,7 @@ describe("the instance scope", () => {
     fs.writeFileSync(path.join(state, "extensions", "acme", "index.js"), "export default {};\n");
 
     const { record, parts } = await runInstanceExport();
-    expect(record.status).toBe("ready");
+    expect(record.status, await bundleTokenNote()).toBe("ready");
     const ready = listAudit(1, 0, { action: "export.ready", targetId: record.id })[0];
     expect(ready?.details?.warningCount).toBe(2);
     const warnings = (ready?.details?.warnings ?? []) as Array<{ archivePath: string }>;
@@ -417,7 +472,7 @@ describe("the instance scope", () => {
     fs.rmSync(path.join(pkg, "cache.dat"));
     fs.copyFileSync(path.join(state, "tool-secrets.json"), path.join(pkg, "cache.dat"));
     const { record } = await runInstanceExport();
-    expect(record.status).toBe("ready");
+    expect(record.status, await bundleTokenNote()).toBe("ready");
     expect(listAudit(1, 0, { action: "export.ready", targetId: record.id })[0]?.details?.warningCount).toBe(1);
   });
 
@@ -436,7 +491,7 @@ describe("the instance scope", () => {
     ); // secret-scan-ok: a test canary, not a credential
     fs.linkSync(path.join(pkg, ".pnpm", "left-pad@1.0.0", "index.js"), path.join(pkg, "left-pad", "index.js"));
     const { record } = await runInstanceExport();
-    expect(record.status).toBe("ready");
+    expect(record.status, await bundleTokenNote()).toBe("ready");
     const ready = listAudit(1, 0, { action: "export.ready", targetId: record.id })[0];
     const warned = ((ready?.details?.warnings ?? []) as Array<{ archivePath: string }>).map(
       (warning) => warning.archivePath,
@@ -495,7 +550,7 @@ describe("the instance scope", () => {
     });
     try {
       const { record, parts } = await runInstanceExport();
-      expect(record.status).toBe("ready");
+      expect(record.status, await bundleTokenNote()).toBe("ready");
       // The race happened: both folders were links when the walk came to open them.
       expect(swapped.toSorted()).toEqual(["creds", "data"]);
       const dir = path.join(root, "extracted");
@@ -560,7 +615,7 @@ describe("the instance scope", () => {
     fs.symlinkSync(path.join(state, "credentials"), path.join(state, "canvas", "creds"));
 
     const { record, parts } = await runInstanceExport();
-    expect(record.status).toBe("ready");
+    expect(record.status, await bundleTokenNote()).toBe("ready");
     const dir = path.join(root, "extracted");
     for (const part of parts) {
       await extractAllToDir(part, dir);
@@ -733,7 +788,7 @@ describe("sizing a full backup before it starts", () => {
       includeAgentSkills: true,
       partBytesThreshold: partBytes,
     });
-    expect(record.status).toBe("ready");
+    expect(record.status, await bundleTokenNote()).toBe("ready");
     // The fixture really is packed more than once: more parts than the files on disk fill.
     expect(parts.length).toBeGreaterThanOrEqual(6);
     expect(estimate.response.partCount).toBeGreaterThanOrEqual(parts.length);
@@ -1611,7 +1666,7 @@ describe("a project scope, an exclusion and the full backup", () => {
     );
     fs.writeFileSync(path.join(voice, "ROLE.md"), "# Voice\n");
     const { record, parts } = await runInstanceExport({ includeWorkspaceFiles: true });
-    expect(record.status).toBe("ready");
+    expect(record.status, await bundleTokenNote()).toBe("ready");
     const dir = path.join(root, "extracted");
     for (const part of parts) {
       await extractAllToDir(part, dir);
@@ -1664,7 +1719,7 @@ describe("a project scope, an exclusion and the full backup", () => {
       )
       .run("ws-memory", folder, memory, now, now);
     const { record, parts } = await runInstanceExport({ includeWorkspaceFiles: true });
-    expect(record.status).toBe("ready");
+    expect(record.status, await bundleTokenNote()).toBe("ready");
     const dir = path.join(root, "extracted");
     for (const part of parts) {
       await extractAllToDir(part, dir);
@@ -1713,7 +1768,7 @@ describe("a project scope, an exclusion and the full backup", () => {
         .run(slug, folder, path.join(folder, dir), now, now);
     }
     const { record, parts } = await runInstanceExport({ includeWorkspaceFiles: true });
-    expect(record.status).toBe("ready");
+    expect(record.status, await bundleTokenNote()).toBe("ready");
     const dir = path.join(root, "extracted");
     for (const part of parts) {
       await extractAllToDir(part, dir);
@@ -1849,7 +1904,7 @@ describe("a project scope, an exclusion and the full backup", () => {
     usage.exec("CREATE TABLE t (x TEXT)");
     usage.close();
     const { record, parts } = await runInstanceExport();
-    expect(record.status).toBe("ready");
+    expect(record.status, await bundleTokenNote()).toBe("ready");
     const dir = path.join(root, "extracted");
     for (const part of parts) {
       await extractAllToDir(part, dir);
@@ -2157,5 +2212,20 @@ describe("a project scope, an exclusion and the full backup", () => {
       reauth: { password: "right" }, // secret-scan-ok: a test password
     });
     expect(badExclude).toMatchObject({ ok: false, error: { code: "invalid_scope" } });
+  });
+});
+
+describe("the note a refused export's ready check carries", () => {
+  it("names the bundle field that holds a credential's shape, with only the value's first characters", async () => {
+    const planted = "ghp_Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56"; // secret-scan-ok: a fake token, planted to be found
+    writtenBundle.text = JSON.stringify({
+      sourceRoots: { state: `/tmp/${planted}/state`, home: "/tmp/home" },
+      files: [],
+    });
+    const note = await bundleTokenNote();
+    expect(note).toContain("bundle.sourceRoots.state");
+    expect(note).not.toContain(planted);
+    writtenBundle.text = JSON.stringify({ sourceRoots: { state: "/tmp/state" } });
+    expect(await bundleTokenNote()).toBe("no single string of instance/instance.json has a credential's shape");
   });
 });

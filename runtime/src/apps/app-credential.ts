@@ -10,9 +10,12 @@
  *   again.
  * - Bound to one app (`source`, `name`, `projectId`), to the app's instance id (`app_<32 hex>`, the address its files
  *   are served under, `app-serve.ts`) and to the device that minted it. The instance ends with its credential.
- * - Read and write only (`APP_CREDENTIAL_SCOPES`, owned with the rest of what an app may do by `permissions/`): never
- *   admin, approvals or pairing. Admin passes every scope check and makes a chat message the owner's (the design
- *   review of 21 Nov 2026, "Layer 1 as it will be built").
+ * - Scoped to one project (`scopeProjectId`): the one the operator's page opened an Arc app in, the Default Project
+ *   when it named none, and always its own for a project's app. The app reaches that whole project and nothing in
+ *   another (decision D-eb4868af24c2, 23 Nov 2026; `permissions/project-fence.ts`).
+ * - The scopes of the device that minted it, for this installation's apps (`appScopesAtMint`, owned with the rest of
+ *   what an app may do by `permissions/`): they are the operator, like the UI (Frank, 24 Nov 2026, 23:00-23:03), and
+ *   never more than that device (R7-1). Read and write only (`APP_CREDENTIAL_SCOPES`) for any other app.
  * - Fifteen minutes from its last renewal. `renew` extends the same credential; a credential past its expiry is gone
  *   and is never renewed.
  * - Ended early when its app is removed (`revokeForApp`), when the device that minted it is removed or revoked
@@ -20,10 +23,11 @@
  *   told to the `onRevoke` listeners, which close the app's live sockets (`gateway/app-connections.ts`).
  *
  * A leaf on purpose: the connect handler and the method gate import it, so it imports nothing but the app
- * permissions (themselves a leaf), the app types and the global singleton. The clock, the random source and the sweep timer are deps.
+ * permissions (themselves a leaf), the app and project types and the global singleton. The clock, the random source and the sweep timer are deps.
  */
 
 import { randomBytes } from "node:crypto";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { APP_CREDENTIAL_SCOPES } from "./permissions/index.js";
 import type { AppRef } from "./types.js";
@@ -41,6 +45,14 @@ export type AppConnectionMark = {
   source: AppRef["source"];
   name: string;
   projectId?: string;
+  /** The project the app was opened in (`AppCredentialRecord.scopeProjectId`): the one its calls are held to until a call says otherwise. */
+  scopeProjectId: string;
+  /**
+   * The project this connection last held: the one the app's host stamped on its latest call (`apps/permissions/`).
+   * Events follow it. Absent until a call carries one. Never set by the app, whose frames reach the gateway only
+   * through its host page.
+   */
+  currentProjectId?: string;
   /** The app's title from its manifest, as minted (`AppCredentialRecord.title`): what an answer it gives is marked with. */
   title?: string;
   credential: string;
@@ -56,6 +68,8 @@ export type AppCredentialRecord = {
   ref: AppRef;
   title: string;
   instanceId: string;
+  /** The project the app was opened in: a project's app's own, or the one the page named for an Arc app. */
+  scopeProjectId: string;
   scopes: readonly string[];
   mintedByDeviceId?: string;
   /** The minting connection carried owner authority (`connectionCarriesOwnerAuthority`), read once, at mint. */
@@ -78,11 +92,15 @@ export type AppCredentialDeps = {
 };
 
 export type AppCredentialStore = {
+  /** `scopeProjectId` is read for an Arc app only (the Default Project when absent); a project's app is its own. */
   mint: (input: {
     ref: AppRef;
     title: string;
     mintedByDeviceId?: string;
     mintedByOwner?: boolean;
+    scopeProjectId?: string;
+    /** The credential's scopes (`appScopesAtMint`); read and write when absent. */
+    scopes?: readonly string[];
   }) => AppCredentialRecord;
   /** Extends a live credential by a whole lifetime; null when it is unknown or has ended. */
   renew: (credential: string) => AppCredentialRecord | null;
@@ -201,7 +219,7 @@ export function createAppCredentialStore(deps: AppCredentialDeps = {}): AppCrede
   }
 
   return {
-    mint({ ref, title, mintedByDeviceId, mintedByOwner }) {
+    mint({ ref, title, mintedByDeviceId, mintedByOwner, scopeProjectId, scopes }) {
       const at = now();
       if (!Number.isFinite(at)) {
         throw new Error("app credential clock is not a number");
@@ -211,7 +229,8 @@ export function createAppCredentialStore(deps: AppCredentialDeps = {}): AppCrede
         ref: { ...ref },
         title,
         instanceId: freshId("app_", (id) => byInstance.has(id) || !APP_INSTANCE_ID_PATTERN.test(id)),
-        scopes: [...APP_CREDENTIAL_SCOPES],
+        scopeProjectId: ref.source === "project" ? ref.projectId : (scopeProjectId ?? DEFAULT_PROJECT_ID),
+        scopes: [...(scopes ?? APP_CREDENTIAL_SCOPES)],
         ...(mintedByDeviceId ? { mintedByDeviceId } : {}),
         ...(mintedByOwner === true ? { mintedByOwner: true as const } : {}),
         mintedAt: at,

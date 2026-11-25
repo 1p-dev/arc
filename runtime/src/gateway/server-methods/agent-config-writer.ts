@@ -1,4 +1,4 @@
-import { isAppClient } from "../../apps/permissions/index.js";
+import { appIsTheOperator } from "../../apps/permissions/index.js";
 import {
   AGENT_TOOL_CLIENT_DISPLAY_NAME,
   GATEWAY_CLIENT_IDS,
@@ -16,10 +16,14 @@ import type { GatewayClient } from "./types.js";
  * config methods' imports.
  */
 export function isAgentConfigWriter(client: GatewayClient | null | undefined): boolean {
-  // An Arc app's own connection writes no more than an agent may: exec approvals and signed requests are the
-  // operator's alone (the design review of 21 Nov 2026).
-  if (client?.internal?.localRuntimeCapability || isAppClient(client)) {
+  if (client?.internal?.localRuntimeCapability) {
     return true;
+  }
+  // An Arc app's own connection: this installation's app that an owner's device minted is the operator, like the UI
+  // (Frank, 24 Nov 2026, 23:00-23:03); any other app writes no more than an agent may.
+  const appAsOperator = appIsTheOperator(client);
+  if (appAsOperator !== undefined) {
+    return !appAsOperator;
   }
   const info = client?.connect?.client;
   return (
@@ -35,8 +39,8 @@ export function isAgentConfigWriter(client: GatewayClient | null | undefined): b
  * they give, and not a request with no connection at all. An action that spends
  * the operator's money (making a per-token key routable) asks this, so a tool
  * that reaches the method over the loopback is refused as an agent is. An Arc
- * app's connection is not the operator's either: it acts as them, but never
- * gives their consent (`isAgentConfigWriter` above answers yes for it).
+ * app's connection is the operator's when the app is the operator
+ * (`appIsTheOperator`), and is refused as an agent is otherwise.
  */
 export function isOperatorCaller(client: GatewayClient | null | undefined): boolean {
   if (!client?.connect?.client || isAgentConfigWriter(client)) {

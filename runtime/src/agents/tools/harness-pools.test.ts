@@ -14,6 +14,7 @@ vi.mock("../../gateway/loopback/client.js", () => ({
 vi.mock("./permission-request-tool.js", () => ({ askForAccess: mocks.askForAccess }));
 
 const { createHarnessPoolsTool } = await import("./harness-pools.js");
+const { holdRunOperatorText } = await import("../run-operator-text.js");
 
 const run = (params: Record<string, unknown>) =>
   createHarnessPoolsTool({ agentId: "main", sessionKey: "agent:main:main" }).execute("call-1", params);
@@ -122,5 +123,56 @@ describe("the harness_pools tool", () => {
   it("refuses a harness that is not a routing name, and an account it does not know", async () => {
     expect(await run({ action: "list", harness: "Claude Code" })).toMatchObject({ status: "error" });
     expect(await run({ action: "add", harness: "claude", profileId: "nobody" })).toMatchObject({ error: "not_found" });
+  });
+});
+
+describe("the harness_pools tool's settings", () => {
+  const runAs = (runId: string, params: Record<string, unknown>) =>
+    createHarnessPoolsTool({ agentId: "main", sessionKey: "agent:main:main", runId }).execute("call-1", params);
+
+  it("refuses to change reporting on a turn the operator's own words did not start, changing nothing", async () => {
+    const result = (await runAs("run-not-operator", {
+      action: "set",
+      harness: "claude",
+      setting: "reporting",
+      value: "off",
+    })) as Record<string, unknown>;
+    expect(result).toMatchObject({ status: "error", error: "operator_only" });
+    expect(mocks.request).not.toHaveBeenCalledWith("harnesses.settings.set", expect.anything());
+  });
+
+  it("sets it on the operator's own message in the turn, through the page's own method", async () => {
+    const release = holdRunOperatorText("run-operator", "Turn Claude Code's reporting off.");
+    try {
+      const result = (await runAs("run-operator", {
+        action: "set",
+        harness: "claude",
+        setting: "reporting",
+        value: "off",
+      })) as Record<string, unknown>;
+      expect(result).toMatchObject({ status: "ok", setting: "reporting", value: "off" });
+      expect(mocks.request).toHaveBeenCalledWith("harnesses.settings.set", {
+        harness: "claude",
+        setting: "reporting",
+        value: "off",
+      });
+    } finally {
+      release();
+    }
+  });
+
+  it("refuses a setting or value it does not know", async () => {
+    const release = holdRunOperatorText("run-operator-2", "Turn it off.");
+    try {
+      const result = (await runAs("run-operator-2", {
+        action: "set",
+        harness: "claude",
+        setting: "telemetry",
+        value: "off",
+      })) as Record<string, unknown>;
+      expect(result).toMatchObject({ status: "error", error: "invalid_params" });
+    } finally {
+      release();
+    }
   });
 });

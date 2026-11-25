@@ -3,6 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HaltedInput } from "../../agents/halted-inputs.js";
+import { setResumedInputDelivery } from "../../agents/session-input/resumed-inputs.js";
+import type { DeliverSessionInputParams } from "../../agents/session-input/types.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import { getSessionEntry, mutateSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
@@ -25,6 +28,8 @@ const state = vi.hoisted(() => ({
   sessionId: "session-halt-lift",
   transcriptPath: "",
   storePath: "",
+  /** Holds the operator's dispatch open while set, as a turn that is still running does. */
+  dispatchGate: undefined as Promise<void> | undefined,
 }));
 
 vi.mock("../../chat-catalog/store.js", async (importOriginal) => ({
@@ -59,6 +64,7 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
       replyOptions?: { runId?: string; onAgentRunStart?: (runId: string) => void };
     }) => {
       params.replyOptions?.onAgentRunStart?.(params.replyOptions.runId ?? "run-1");
+      await state.dispatchGate;
       params.dispatcher.sendFinalReply({ text: "ok" });
       params.dispatcher.markComplete();
       await params.dispatcher.waitForIdle();
@@ -178,5 +184,91 @@ describe("a halt is lifted", () => {
   it("not by the stopper above, which is not its own manager", async () => {
     await expect(liftSessionHalt({ sessionKey: WORKER, from: { sessionKey: MAIN } })).resolves.toBe(false);
     expect(haltedAtOf(WORKER)).toBe(900);
+  });
+});
+
+// A-1125-49, the Arc lead: what others wrote while a session was halted comes after the operator's own message that
+// resumes it, never before. The operator's message is dispatched at `chat.send`'s door, outside the queue the held
+// messages go back on, so they are queued only once its dispatch has ended.
+describe("messages held while halted, when the operator resumes the session", () => {
+  let fixtureDir = "";
+  let delivered: DeliverSessionInputParams[] = [];
+  let unset: (() => void) | undefined;
+  const held: HaltedInput = {
+    idempotencyKey: "ops-1",
+    queuedAt: 950,
+    from: "agent:ops:main",
+    preview: "Status?",
+    input: { text: "Status?" },
+    afterHalt: true,
+  };
+
+  beforeEach(async () => {
+    setPlayerOneDbPathForTests(":memory:");
+    fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-chat-halt-held-"));
+    state.transcriptPath = path.join(fixtureDir, "session.jsonl");
+    state.storePath = path.join(fixtureDir, "sessions.json");
+    fs.writeFileSync(
+      state.transcriptPath,
+      `${JSON.stringify({
+        type: "session",
+        version: CURRENT_SESSION_VERSION,
+        id: state.sessionId,
+        timestamp: new Date(0).toISOString(),
+        cwd: "/tmp",
+      })}\n`,
+      "utf-8",
+    );
+    await seedRow(MAIN, {});
+    await seedRow(LEAD, { spawnedBy: MAIN });
+    await seedRow(WORKER, { spawnedBy: LEAD, haltedAt: 900, haltedBy: LEAD, haltedInputs: [held] });
+    delivered = [];
+    unset = setResumedInputDelivery(async (params) => {
+      delivered.push(params);
+      return { deliveryId: "d-1", status: "queued" };
+    });
+  });
+
+  afterEach(() => {
+    unset?.();
+    state.dispatchGate = undefined;
+    setPlayerOneDbPathForTests(null);
+    fs.rmSync(fixtureDir, { recursive: true, force: true });
+  });
+
+  it("are queued only after the operator's message has been dispatched, never before it", async () => {
+    let endTurn!: () => void;
+    state.dispatchGate = new Promise<void>((resolve) => {
+      endTurn = resolve;
+    });
+    const context = createContext();
+    await chatHandlers["chat.send"]({
+      params: { sessionKey: WORKER, message: "Carry on.", idempotencyKey: "operator-held-1" },
+      respond: vi.fn() as never,
+      req: { type: "req", id: "operator-held-1", method: "chat.send" },
+      client: { connect: { scopes: [ADMIN_SCOPE] } } as never,
+      isWebchatConnect: () => false,
+      context,
+    });
+
+    // The halt is lifted at the door, while the operator's turn is still running: nothing is queued yet.
+    await vi.waitFor(() => {
+      expect(haltedAtOf(WORKER)).toBeUndefined();
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(delivered).toEqual([]);
+    // Kept on the row meanwhile, not only in memory: a restart during the operator's turn loses nothing.
+    expect(getSessionEntry(state.storePath, WORKER)?.haltedInputs?.map((item) => item.idempotencyKey)).toEqual([
+      "ops-1",
+    ]);
+
+    endTurn();
+    await vi.waitFor(() => {
+      expect(delivered.map((params) => params.idempotencyKey)).toEqual([`resumed:${WORKER}:ops-1`]);
+    });
+    expect(delivered[0]).toMatchObject({ sessionKey: WORKER, steerMode: "defer", input: { text: "Status?" } });
+    await vi.waitFor(() => {
+      expect(getSessionEntry(state.storePath, WORKER)?.haltedInputs).toBeUndefined();
+    });
   });
 });
