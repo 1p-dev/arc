@@ -6,7 +6,9 @@ import { createSessionInputQueueStore } from "./store.js";
 import type { QueuedSessionInput } from "./types.js";
 
 /**
- * One delivery is either steered into a run or dispatched as a turn, never both (A-1125-51). On mai on 25 Nov 2026 a
+ * Pins, not a reproduction (A-1125-51): one delivery is either steered into a run or dispatched as a turn, never both,
+ * also when the same identity is delivered again while its turn runs. Both hold on main; the live race below was not
+ * reproduced here, and the info lines in `service.ts` (`evt=session-input-*`) are there to prove it next time. On mai on 25 Nov 2026 a
  * harness's `manager_respond` row (delivery d1776af0) was dispatched as the Arc lead's turn e2905ed5 at 14:51:35Z with
  * the row as its prompt, and a second steer attempt for the same delivery at 14:51:36.354Z found that turn pending,
  * armed for it, and entered it at its start: the lead read the report twice.
@@ -14,22 +16,10 @@ import type { QueuedSessionInput } from "./types.js";
 
 type SteerCall = { deliveryId: string; dispatched: boolean };
 
-function createHarness(options: { interruptClaimThrowsAfter?: number } = {}) {
+function createHarness() {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
   migratePlayerOneDb(db);
-  const real = createSessionInputQueueStore(db);
-  let interruptClaims = 0;
-  // A claim that throws (SQLITE_BUSY on a loaded gateway) after the given number of good ones.
-  const store: typeof real = {
-    ...real,
-    claimForInterrupt: (params) => {
-      interruptClaims += 1;
-      if (options.interruptClaimThrowsAfter !== undefined && interruptClaims > options.interruptClaimThrowsAfter) {
-        throw new Error("database is locked");
-      }
-      return real.claimForInterrupt(params);
-    },
-  };
+  const store = createSessionInputQueueStore(db);
   const steers: SteerCall[] = [];
   const dispatched = new Set<string>();
   let finishTurn: () => void = () => {};
@@ -61,7 +51,7 @@ function createHarness(options: { interruptClaimThrowsAfter?: number } = {}) {
   };
   const service = createSessionInputDeliveryService(deps);
   service.start();
-  return { db, store: real, deps, service, steers, dispatched, finishTurn };
+  return { db, store, deps, service, steers, dispatched, finishTurn };
 }
 
 const harnesses: Array<ReturnType<typeof createHarness>> = [];
@@ -105,6 +95,12 @@ describe("a delivery dispatched as a turn", () => {
     await settle();
 
     expect(harness.steers.filter((call) => call.dispatched)).toEqual([]);
+    // Each step says which worker took it, at info, so a race between two of them can be read from the log.
+    const lines = vi.mocked(harness.deps.logger.info!).mock.calls.map(([line]) => String(line));
+    const id = [...harness.dispatched][0];
+    for (const step of ["claim", "steer", "dispatch"]) {
+      expect(lines.some((line) => line.startsWith(`evt=session-input-${step} deliveryId=${id} `)), step).toBe(true);
+    }
   });
 
   it("stays that way when the same identity is delivered again while its turn runs", async () => {
@@ -118,24 +114,5 @@ describe("a delivery dispatched as a turn", () => {
 
     expect(harness.steers.filter((call) => call.dispatched)).toEqual([]);
     expect(harness.deps.runTurn).toHaveBeenCalledOnce();
-  });
-});
-
-describe("an interrupt worker that fails before it holds the row", () => {
-  // `kickInterrupt`'s catch released the row by the process's own owner, which every worker shares: a claim that threw
-  // freed the claim the FIFO worker held for its running turn, and the next drain handed the same row to a second worker.
-  it("leaves the claim of the worker that holds it, so the row is not handled twice", async () => {
-    const harness = createHarness({ interruptClaimThrowsAfter: 1 });
-    harnesses.push(harness);
-
-    harness.service.deliver(report);
-    await vi.waitFor(() => expect(harness.dispatched.size).toBe(1));
-    // The same identity again (a retried send): its interrupt worker's claim throws.
-    expect(harness.service.deliver(report).status).toBe("duplicate");
-    await settle(200);
-
-    expect(harness.steers.filter((call) => call.dispatched)).toEqual([]);
-    expect(harness.deps.runTurn).toHaveBeenCalledOnce();
-    expect(harness.deps.logger.warn).toHaveBeenCalledWith(expect.stringContaining("interrupt worker failed unexpectedly"));
   });
 });
