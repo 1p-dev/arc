@@ -70,7 +70,7 @@ export function AppListRow({
                 <Switch checked={onMenu} disabled={menuLocked} onCheckedChange={onMenuChange} aria-describedby={titleId} />
                 On the menu
               </label>
-              {row.ref.name === "arc-live" && row.places.includes("panel") ? <AppPanelViewChoice appName={row.ref.name} /> : null}
+              {row.ref.source === "arc" && row.ref.name === "arc-live" && row.places.includes("panel") ? <AppPanelViewChoice appName={row.ref.name} /> : null}
             </>
           ) : (
             <p className="text-xs text-muted-foreground sm:text-right">{NOT_A_PAGE_NOTE}</p>

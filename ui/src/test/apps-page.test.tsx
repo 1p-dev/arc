@@ -7,9 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The Apps page (Manage > Apps, `/apps`): one list of Arc's own apps and the project's, each with where it comes from;
- * Open and an On the menu switch for Arc's own apps that open as a page; a plain note, and no dead link, for a
- * project's app; the problems of an app that does not read; the switch is `apps.place` / `apps.unplace` for the page
- * place; and the list reads again when the apps change.
+ * Open and an On the menu switch for every app that opens as a page, Arc's own or a project's (A-1126-04); the
+ * problems of an app that does not read; the switch is `apps.place` / `apps.unplace` for the page place; and the list
+ * reads again when the apps change.
  */
 
 const state = vi.hoisted(() => ({
@@ -174,12 +174,21 @@ describe("the Apps page list", () => {
     expect(link.getAttribute("href")).toBe("/apps/arc/arc-live");
   });
 
-  it("says a project's app needs approval, and offers it no Open link and no switch", async () => {
+  it("gives a project's app that opens as a page Open to its own project's page and the switch, with no approval step (A-1126-04)", async () => {
+    const P = "aaaaaaaa-0000-4000-8000-00000000000a";
+    state.apps = [{ ...projectApp(P, "arc-live", "Their live arc"), manifest: manifest("arc-live", "Their live arc", ["page", "panel"]) }];
     mount();
-    const mine = await rowOf("project/project-a/standup", "Standup");
-    expect(mine.getByText(/needs your approval before it can open/i)).toBeTruthy();
-    expect(mine.queryByRole("link")).toBeNull();
-    expect(mine.queryByRole("switch")).toBeNull();
+    const mine = await rowOf(`project/${P}/arc-live`, "Their live arc");
+    expect(mine.getByRole("link", { name: "Open Their live arc" }).getAttribute("href")).toBe(`/apps/project/${P}/arc-live`);
+    expect(mine.queryByText(/approv/i)).toBeNull();
+    // Live arc's pane choice is Arc's own app's: a project's app of the same name is another app.
+    expect(mine.queryByText(/in the side panel/i)).toBeNull();
+    const toggle = mine.getByRole("switch");
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(gateway.request).toHaveBeenCalledWith("apps.place", { ref: { source: "project", projectId: P, name: "arc-live" }, place: "page" }),
+    );
   });
 
   it("shows an app that does not read with its problems and nothing to open or switch", async () => {
