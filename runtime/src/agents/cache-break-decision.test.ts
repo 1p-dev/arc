@@ -53,10 +53,31 @@ describe("a cache break", () => {
     );
   });
 
-  it("still warns for the drop a compaction causes, which the trigger then explains", () => {
-    // A compaction rewrote the history: the next call reads only tools and system.
+  // Review of #344, P3 3: the turn right after a compaction re-writes the cache by design.
+  it("is not the call after a compaction, whose prompt shrank", () => {
     const afterCompaction = call({ promptTokens: 20_000, cacheRead: 12_000, cacheWrite: 7_000 });
-    expect(assessCacheBreak({ previous, current: afterCompaction, anthropic: true }).kind).toBe("break");
+    expect(assessCacheBreak({ previous, current: afterCompaction, anthropic: true }).kind).toBe("none");
+  });
+
+  it("is never on a route that caches nothing (cacheRetention none)", () => {
+    expect(
+      assessCacheBreak({ previous, current: call({ cacheRead: 0 }), anthropic: true, lifetime: "none" }).kind,
+    ).toBe("none");
+  });
+
+  it("follows the route's own cache lifetime: an hour-long cache still breaks after twenty minutes", () => {
+    const later = { startedAt: T0 + 20 * 60_000, endedAt: T0 + 20 * 60_000 + 5_000 };
+    expect(assessCacheBreak({ previous, current: call({ cacheRead: 0, ...later }), anthropic: true }).kind).toBe(
+      "none",
+    );
+    expect(
+      assessCacheBreak({ previous, current: call({ cacheRead: 0, ...later }), anthropic: true, lifetime: 60 * 60_000 })
+        .kind,
+    ).toBe("break");
+    expect(
+      assessCacheBreak({ previous, current: call({ cacheRead: 0, ...later }), anthropic: true, lifetime: "unknown" })
+        .kind,
+    ).toBe("none");
   });
 
   it("is not a call after the cache's five minutes ran out", () => {

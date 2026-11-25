@@ -10,11 +10,12 @@ import { isRedeliveredContextMessage } from "./system-message-context.js";
  * keeps everything that changes between turns out of the cached prefix. When
  * something moves it anyway, the only sign is a call that reads far less from
  * the cache than the previous one sent; this names that call. A compaction
- * rewrites the history and breaks the cache by design, and still warns: the
- * line carries the trigger, which tells the two apart.
+ * rewrites the history and breaks the cache by design, so a prompt that shrank
+ * is not counted (CACHE_BREAK_SHRUNK_PROMPT_RATIO), and neither is a route that
+ * caches nothing; the window is the route's own cache lifetime.
  */
 
-/** Anthropic's default cache lifetime: a longer gap expires it, which is no break. */
+/** Anthropic's default cache lifetime, for a route whose own is unknown: a longer gap expires it, which is no break. */
 export const CACHE_BREAK_WINDOW_MS = 5 * 60 * 1000;
 /**
  * A previous prompt below this never had a cache worth reading: Anthropic
@@ -46,14 +47,29 @@ export type CacheBreakDecision =
       secondsSincePrevious: number;
     };
 
+/**
+ * A prompt that shrank this much since the previous call was compacted or trimmed, which re-writes the cache by design:
+ * every compaction path (in a run, between runs, the cache call) ends there, so this needs no hook of its own. A real
+ * break re-sends a prompt the same size or bigger.
+ */
+export const CACHE_BREAK_SHRUNK_PROMPT_RATIO = 0.6;
+
 export function assessCacheBreak(params: {
   previous: ModelCallUsage | undefined;
   current: ModelCallUsage;
   /** Whether the current call went to Anthropic's Messages API. */
   anthropic: boolean;
+  /**
+   * How long the route keeps a prompt in its cache (`resolvePromptCacheLifetime`): a gap longer than that expired it,
+   * and a route that caches nothing ("none", the operator's `cacheRetention`) never breaks. Unknown: the 5 minutes.
+   */
+  lifetime?: number | "none" | "unknown";
 }): CacheBreakDecision {
   const { previous, current } = params;
-  if (!params.anthropic || !previous) {
+  if (!params.anthropic || !previous || params.lifetime === "none") {
+    return { kind: "none" };
+  }
+  if (current.promptTokens < previous.promptTokens * CACHE_BREAK_SHRUNK_PROMPT_RATIO) {
     return { kind: "none" };
   }
   if (previous.provider !== current.provider || previous.model !== current.model) {
@@ -63,7 +79,8 @@ export function assessCacheBreak(params: {
     return { kind: "none" };
   }
   const gapMs = current.startedAt - previous.endedAt;
-  if (!Number.isFinite(gapMs) || gapMs > CACHE_BREAK_WINDOW_MS) {
+  const windowMs = typeof params.lifetime === "number" && params.lifetime > 0 ? params.lifetime : CACHE_BREAK_WINDOW_MS;
+  if (!Number.isFinite(gapMs) || gapMs > windowMs) {
     return { kind: "none" };
   }
   if (current.cacheRead * 2 >= previous.promptTokens) {

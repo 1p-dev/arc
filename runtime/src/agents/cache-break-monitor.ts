@@ -18,6 +18,8 @@ type SessionCacheState = {
   last?: ModelCallUsage;
   /** The kind of the newest input since the last call. */
   trigger?: string;
+  /** The route's cache lifetime, set by the run (`run/attempt.ts`). */
+  lifetime?: number | "none" | "unknown";
 };
 
 // On a global singleton: the shipped bundle is code-split, and a module
@@ -49,6 +51,14 @@ function touch(sessionKey: string): SessionCacheState {
 }
 
 /** A non-assistant message ended: remember its kind as the next call's trigger. */
+/** The run tells the monitor how long its route keeps a prompt in the cache (`resolvePromptCacheLifetime`). */
+export function noteCacheLifetime(sessionKey: string | undefined, lifetime: number | "none" | "unknown"): void {
+  if (!sessionKey) {
+    return;
+  }
+  touch(sessionKey).lifetime = lifetime;
+}
+
 export function noteCacheBreakInput(sessionKey: string | undefined, message: unknown): void {
   const trigger = sessionKey ? describeCallTrigger(message) : undefined;
   if (!sessionKey || !trigger) {
@@ -101,6 +111,7 @@ export function observeModelCallUsage(params: {
     previous: state.last,
     current,
     anthropic: message.api === "anthropic-messages",
+    ...(state.lifetime !== undefined ? { lifetime: state.lifetime } : {}),
   });
   const trigger = state.trigger ?? "unknown";
   state.last = current;

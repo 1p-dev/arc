@@ -291,6 +291,7 @@ import {
   prepareGuardedFallbackContinuation,
   stripTrailingFailedAssistantMessages,
 } from "./fallback-continuation.js";
+import { noteCacheLifetime } from "../../cache-break-monitor.js";
 import { pruneHistoryImagesForTurn } from "./history-image-prune.js";
 import { detectAndLoadPromptImages, imageReferenceText, inboundImagePaths } from "./images.js";
 import { resolveEngramSessionContextCatalogIdentity } from "./input-system-entry-catalog.js";
@@ -3256,6 +3257,21 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             }),
           ),
       );
+      // The cache-break warning reads the route's own cache lifetime: a longer gap expired it, and a route that caches
+      // nothing never breaks (agents/cache-break-monitor.ts). A diagnostic never fails the run.
+      try {
+        noteCacheLifetime(
+          params.sessionKey,
+          resolvePromptCacheLifetime({
+            provider: params.provider,
+            modelId: params.modelId,
+            api: params.model.api,
+            requestParams,
+          }),
+        );
+      } catch {
+        // ignore
+      }
       // xAI on Responses falls back to Chat Completions for an account the
       // Responses surface refuses before any output (HTTP 403), re-entering the
       // provider stack above so the retry gets every API-specific wrapper (#867).
