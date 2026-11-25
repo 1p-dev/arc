@@ -10,8 +10,8 @@
  * per-account mutes, the cooldown clear with its toast and the service status link are unchanged. The panel is
  * z-[600] so it clears the site-assist panel (z-40) and dialogs (z-50): engram/concepts/projects/header-status-panel.md.
  *
- * The panel's width never depends on how many tiles there are: 34rem on a desktop (the account window's
- * single-column width), the screen less 8px a side on a phone. It grew with the tiles before, so with two accounts it
+ * The panel's width never depends on how many tiles there are: 40.5rem on a desktop, room for six tiles beside the
+ * hidden tiles' menu, the screen less 8px a side on a phone. It grew with the tiles before, so with two accounts it
  * was two tiles wide and a cooldown's sentence stood in a tall column of single words. A strip with more tiles than
  * fit scrolls, with arrows and a menu of the hidden ones.
  *
@@ -48,10 +48,12 @@ import { useProviderStatus } from "./useProviderStatus";
 
 /**
  * The panel's width, fixed (Frank, 2026-11-14: "with less providers in the top this shows a huge vertical column of
- * text where paused is"): the account window's single-column width on a desktop, the screen less the corner's 8px
- * collision padding a side on a phone, where it spans the screen as a sheet would. Never a function of the tiles.
+ * text where paused is"), never a function of the tiles. On a desktop 40.5rem: six 96px tiles beside the hidden tiles'
+ * menu, two more than the 34rem it was, where the arrows took room too (Frank, 2026-11-25: "add another 2 slots to
+ * that max size it goes to, it's too few items"). On a phone the screen less the corner's 8px collision padding a
+ * side, where it spans the screen as a sheet would.
  */
-export const STATUS_PANEL_WIDTH_CLASS = "w-[min(34rem,calc(100vw-1rem))]";
+export const STATUS_PANEL_WIDTH_CLASS = "w-[min(40.5rem,calc(100vw-1rem))]";
 
 export interface ProviderStatusIndicatorProps {
   /**

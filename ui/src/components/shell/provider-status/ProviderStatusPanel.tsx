@@ -41,6 +41,16 @@ const STRIP_EDGE_BUTTON_CLASS =
   "relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors "
   + "hover:bg-accent hover:text-foreground dark:hover:bg-sidebar-primary disabled:pointer-events-none disabled:text-input "
   + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-popover";
+/**
+ * The strip's scroll arrows: laid over the track's ends rather than beside it, so they take none of the tiles' room
+ * (Frank, 25 Nov 2026: "move the left / right icons over the space used for the buttons of the providers (ie, so
+ * they're not taking up space)"), and drawn only when the strip can scroll that way, so the first tile is whole at the
+ * start. On the popover's own surface, with a light shadow to lift them off the tile under them.
+ */
+const STRIP_ARROW_CLASS =
+  "absolute top-1/2 z-10 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-popover text-muted-foreground "
+  + "shadow-[0_1px_2px_rgb(0_0_0/0.12),0_2px_6px_rgb(0_0_0/0.10)] ring-1 ring-border transition-colors hover:text-foreground "
+  + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderStatus; onDismiss: () => void }) {
   const navigate = useNavigate();
@@ -81,98 +91,99 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
           when the tiles overflow. The track's 12px corners are the 9px
           tiles' plus the 3px inset, so a lifted end tile keeps an even
           gap. It snaps each tile's start to that inset, so a scroll
-          never stops with a value cut through its digits. */}
+          never stops with a value cut through its digits. The scroll
+          arrows lie over the track's ends (STRIP_ARROW_CLASS). */}
       <div className="shrink-0 px-2 pt-2">
         <div className="flex items-center gap-0.5">
-          {(tabScroll.canScrollLeft || tabScroll.canScrollRight) && (
-            <button
-              type="button"
-              onClick={() => scrollTabs(-1)}
-              disabled={!tabScroll.canScrollLeft}
-              className={STRIP_EDGE_BUTTON_CLASS}
-              aria-label="Scroll status tabs left"
-              title="Scroll tabs left"
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden />
-              <ShellTouchReach />
-            </button>
-          )}
-          <TabsList
-            ref={tabsListRef}
-            onScroll={updateTabScroll}
-            variant={null}
-            className="min-w-0 flex-1 snap-x snap-mandatory justify-start gap-0.5 rounded-[12px] bg-sidebar p-[3px] scroll-px-[3px]"
-            aria-label="Provider status"
-          >
-            {tabs.map((tab) => {
-              const tabAlertState = alertStates[tab.chip.key] ?? null;
-              const tabMuteMode = getProviderAlertMuteMode(
-                alertMutes,
-                tab.chip.key,
-                tabAlertState,
-              );
-              const selected = activeTab === tab.value;
-              const tileState = tileStates[tab.chip.key] ?? { kind: "idle" };
-              return (
-                <TabsTrigger
-                  key={tab.value}
-                  value={tab.value}
-                  variant={null}
-                  data-status-tab-value={tab.value}
-                  data-tile-state={tileState.kind}
-                  style={tileStyle}
-                  aria-label={`${tab.label}, ${tileStateWords(tileState, nowTick)}${
-                    tabMuteMode === "forever"
-                      ? ", alerts muted"
-                      : tabMuteMode === "state"
-                        ? ", alert seen"
-                        : ""
-                  }`}
-                  title={tab.title}
-                  className={providerStatusTabClassName({ degraded: tabAlertState !== null, selected })}
-                >
-                  <ProviderStatusTileFace
-                    tab={tab}
-                    state={tileState}
-                    now={nowTick}
-                    selected={selected}
-                    alertStateKey={tabAlertState}
-                    muteMode={tabMuteMode}
-                  />
-                </TabsTrigger>
-              );
-            })}
-            <TabsTrigger
-              value={BACKGROUND_STATUS_TAB_VALUE}
+          <div className="relative min-w-0 flex-1">
+            <TabsList
+              ref={tabsListRef}
+              onScroll={updateTabScroll}
               variant={null}
-              data-status-tab-value={BACKGROUND_STATUS_TAB_VALUE}
-              style={tileStyle}
-              aria-label="Background services"
-              title="Background services"
-              className={providerStatusTabClassName({
-                degraded: false,
-                selected: activeTab === BACKGROUND_STATUS_TAB_VALUE,
+              className="w-full min-w-0 snap-x snap-mandatory justify-start gap-0.5 rounded-[12px] bg-sidebar p-[3px] scroll-px-[3px]"
+              aria-label="Provider status"
+            >
+              {tabs.map((tab) => {
+                const tabAlertState = alertStates[tab.chip.key] ?? null;
+                const tabMuteMode = getProviderAlertMuteMode(
+                  alertMutes,
+                  tab.chip.key,
+                  tabAlertState,
+                );
+                const selected = activeTab === tab.value;
+                const tileState = tileStates[tab.chip.key] ?? { kind: "idle" };
+                return (
+                  <TabsTrigger
+                    key={tab.value}
+                    value={tab.value}
+                    variant={null}
+                    data-status-tab-value={tab.value}
+                    data-tile-state={tileState.kind}
+                    style={tileStyle}
+                    aria-label={`${tab.label}, ${tileStateWords(tileState, nowTick)}${
+                      tabMuteMode === "forever"
+                        ? ", alerts muted"
+                        : tabMuteMode === "state"
+                          ? ", alert seen"
+                          : ""
+                    }`}
+                    title={tab.title}
+                    className={providerStatusTabClassName({ degraded: tabAlertState !== null, selected })}
+                  >
+                    <ProviderStatusTileFace
+                      tab={tab}
+                      state={tileState}
+                      now={nowTick}
+                      selected={selected}
+                      alertStateKey={tabAlertState}
+                      muteMode={tabMuteMode}
+                    />
+                  </TabsTrigger>
+                );
               })}
-            >
-              <PassthroughTabLabel
-                clients={backgroundClients}
-                selected={activeTab === BACKGROUND_STATUS_TAB_VALUE}
-              />
-            </TabsTrigger>
-          </TabsList>
-          {(tabScroll.canScrollLeft || tabScroll.canScrollRight) && (
-            <button
-              type="button"
-              onClick={() => scrollTabs(1)}
-              disabled={!tabScroll.canScrollRight}
-              className={STRIP_EDGE_BUTTON_CLASS}
-              aria-label="Scroll status tabs right"
-              title="Scroll tabs right"
-            >
-              <ChevronRight className="h-4 w-4" aria-hidden />
-              <ShellTouchReach />
-            </button>
-          )}
+              <TabsTrigger
+                value={BACKGROUND_STATUS_TAB_VALUE}
+                variant={null}
+                data-status-tab-value={BACKGROUND_STATUS_TAB_VALUE}
+                style={tileStyle}
+                aria-label="Background services"
+                title="Background services"
+                className={providerStatusTabClassName({
+                  degraded: false,
+                  selected: activeTab === BACKGROUND_STATUS_TAB_VALUE,
+                })}
+              >
+                <PassthroughTabLabel
+                  clients={backgroundClients}
+                  selected={activeTab === BACKGROUND_STATUS_TAB_VALUE}
+                />
+              </TabsTrigger>
+            </TabsList>
+            {tabScroll.canScrollLeft && (
+              <button
+                type="button"
+                onClick={() => scrollTabs(-1)}
+                className={cn(STRIP_ARROW_CLASS, "left-1")}
+                aria-label="Scroll status tabs left"
+                title="Scroll tabs left"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden />
+                <ShellTouchReach />
+              </button>
+            )}
+            {tabScroll.canScrollRight && (
+              <button
+                type="button"
+                onClick={() => scrollTabs(1)}
+                className={cn(STRIP_ARROW_CLASS, "right-1")}
+                aria-label="Scroll status tabs right"
+                title="Scroll tabs right"
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden />
+                <ShellTouchReach />
+              </button>
+            )}
+          </div>
           {hiddenTabs.length > 0 && (
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>

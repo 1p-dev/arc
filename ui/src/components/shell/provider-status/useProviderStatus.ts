@@ -67,6 +67,8 @@ export function useProviderStatus() {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [alertMutes, setAlertMutes] = useState<ProviderAlertMutes>(loadProviderAlertMutes);
   const tabsListRef = useRef<HTMLDivElement>(null);
+  // Whether the strip has been put at its start since the panel last opened (see the measure below).
+  const stripStartedRef = useRef(false);
   const [tabScroll, setTabScroll] = useState({ canScrollLeft: false, canScrollRight: false });
   const [hiddenTabValues, setHiddenTabValues] = useState<string[]>([]);
   // Each tile's width when the track is too narrow for them all (null: the
@@ -266,6 +268,14 @@ export function useProviderStatus() {
 
     const measure = () => {
       fitTilesToTrack();
+      // The strip opens at its start, the first tile at the far left, whichever tile is selected (Frank,
+      // 25 Nov 2026: "always start with the item on the far left ... it's often stuck to the current warning
+      // messaged provider"). Once per open, after the popover's focus has landed on the selected tile, which would
+      // otherwise have scrolled it into view; a scroll the operator makes after that stays.
+      if (!stripStartedRef.current) {
+        stripStartedRef.current = true;
+        list.scrollLeft = 0;
+      }
       updateTabScroll();
     };
     const frame = window.requestAnimationFrame(measure);
@@ -327,12 +337,14 @@ export function useProviderStatus() {
     setOpen(nextOpen);
     if (!nextOpen) {
       releaseTileOrder();
+      stripStartedRef.current = false;
       return;
     }
     holdTileOrder();
     refreshLocalProviderStatus();
     const firstDegradedTab = firstDegradedProviderTabValue(tabs, alertStates);
-    if (firstDegradedTab) selectStatusTab(firstDegradedTab);
+    // The account with a warning is still the one shown, but the strip is not scrolled to it: it opens at its start.
+    if (firstDegradedTab) setSelectedTab(firstDegradedTab);
     acknowledgeProviderAlerts();
     setAlertMutes((current) => withProviderAlertsSeen(current, alertStates));
   }, [
@@ -341,7 +353,6 @@ export function useProviderStatus() {
     holdTileOrder,
     refreshLocalProviderStatus,
     releaseTileOrder,
-    selectStatusTab,
     tabs,
   ]);
 
