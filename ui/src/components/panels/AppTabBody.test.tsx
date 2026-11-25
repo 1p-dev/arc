@@ -34,6 +34,9 @@ vi.mock("@/gateway/hooks", async (importOriginal) => ({
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
 vi.mock("@/components/apps/useAppProject", () => ({ useAppProject: () => ({ status: "ready", projectId: "proj-a" }) }));
+/** The pane's opener (`useOpenAppInPanel`), stood in: what the app menu asks the pane to show (A-1126-02). */
+const paneOpen = vi.hoisted(() => vi.fn(async (_name: string, _title: string, _view?: unknown) => true));
+vi.mock("@/components/apps/useOpenAppInPanel", () => ({ useOpenAppInPanel: () => paneOpen }));
 // The page context an app is told (`useAppContext`) reads the picker's project.
 vi.mock("@/contexts/ProjectContext", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/contexts/ProjectContext")>()),
@@ -238,5 +241,42 @@ describe("an app tab's body", () => {
     await settle();
     expect(panels.close).not.toHaveBeenCalled();
     expect(screen.getByTestId("app-frame")).toBeInTheDocument();
+  });
+});
+
+describe("the preview pane's way of showing the app, from the app menu (A-1126-02)", () => {
+  async function chooseInPane(name: string) {
+    fireEvent.keyDown(screen.getByRole("button", { name: /app menu/ }), { key: "Enter" });
+    const sub = await screen.findByRole("menuitem", { name: "In the preview pane" });
+    fireEvent.keyDown(sub, { key: "ArrowRight" });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name }));
+  }
+
+  beforeEach(() => paneOpen.mockClear());
+
+  it("turns the open pane to one tab alone at once, under its own title, and closes this one", async () => {
+    const { panels } = openTab();
+    await chooseInPane("Now alone");
+    await waitFor(() => expect(paneOpen).toHaveBeenCalledWith("arc-live", expect.any(String), { panel: "tab", tab: "now" }));
+    await waitFor(() => expect(panels.close).toHaveBeenCalledWith("tab-app"));
+  });
+
+  it("ticks the way this tab shows the app, and turns a one-tab pane back to the whole app", async () => {
+    const tab = { ...appTab(), source: { appName: "arc-live", query: "tab=now&single=1" } };
+    const { panels } = openTab(tab);
+    fireEvent.keyDown(screen.getByRole("button", { name: /app menu/ }), { key: "Enter" });
+    fireEvent.keyDown(await screen.findByRole("menuitem", { name: "In the preview pane" }), { key: "ArrowRight" });
+    expect(await screen.findByRole("menuitemradio", { name: "Now alone" })).toHaveAttribute("data-state", "checked");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Whole app" }));
+    await waitFor(() => expect(paneOpen).toHaveBeenCalledWith("arc-live", expect.any(String), { panel: "whole" }));
+    await waitFor(() => expect(panels.close).toHaveBeenCalledWith("tab-app"));
+  });
+
+  it("leaves the pane alone when the choice is the way it already shows", async () => {
+    const { panels } = openTab();
+    await chooseInPane("Whole app");
+    await settle();
+    expect(paneOpen).not.toHaveBeenCalled();
+    expect(panels.close).not.toHaveBeenCalled();
   });
 });

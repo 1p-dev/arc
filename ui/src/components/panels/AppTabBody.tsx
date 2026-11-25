@@ -4,6 +4,8 @@ import { AppInProject, AppView } from "@/components/apps/AppView";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { readAppViewQuery } from "@/components/apps/app-view";
 import { useAppProject } from "@/components/apps/useAppProject";
+import { useOpenAppInPanel } from "@/components/apps/useOpenAppInPanel";
+import { appPanelQuery, type AppPanelView } from "@/lib/app-panel-view";
 import { APP_WINDOW_FEATURES, arcAppWindowHref } from "@/lib/app-routes";
 import type { PanelsApi } from "./usePanels";
 import type { PanelTab } from "./types";
@@ -50,6 +52,23 @@ export function AppTabBody({ tab, panels, sessionKey }: { tab: PanelTab; panels:
     if (opened) panels.close(tab.id);
   }, [name, panels, sessionKey, tab.id]);
 
+  // The preview pane's own view of the app (A-1126-02): the whole app, or one of its tabs alone, as this tab was opened.
+  // A choice in the app menu shows the open pane that way at once: the tab for that view opens (or comes forward, if it
+  // is open already) under its own title, and this one closes.
+  const openInPanel = useOpenAppInPanel(sessionKey);
+  const opened = new URLSearchParams(tab.source.query ?? "");
+  const currentPane: AppPanelView =
+    opened.get("single") === "1" && opened.get("tab") ? { panel: "tab", tab: opened.get("tab") as string } : { panel: "whole" };
+  const showPane = useCallback(
+    (next: AppPanelView, appTitle: string) => {
+      if ((appPanelQuery(next) ?? "") === (tab.source.query ?? "")) return;
+      void openInPanel(name, appTitle, next).then((ok) => {
+        if (ok) panels.close(tab.id);
+      });
+    },
+    [name, openInPanel, panels, tab.id, tab.source.query],
+  );
+
   return (
     <>
       <AppInProject project={project}>
@@ -65,6 +84,7 @@ export function AppTabBody({ tab, panels, sessionKey }: { tab: PanelTab; panels:
             onPopout={popOut}
             // The app menu moved it to a page or beside another chat: this tab closes, so it is in one place.
             onLeave={() => panels.close(tab.id)}
+            pane={{ current: currentPane, show: showPane }}
           />
         )}
       </AppInProject>
