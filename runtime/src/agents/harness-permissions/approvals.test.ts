@@ -30,7 +30,7 @@ describe("decideHarnessPermission", () => {
         toolKind: "execute",
         readOnly: false,
       }),
-    ).toEqual({ outcome: "selected", optionId: "no", allowed: false });
+    ).toEqual({ outcome: "selected", optionId: "no", allowed: false, refusal: "no-allow-option" });
   });
 
   it.each(["edit", "delete", "move", "execute", "switch_mode"])(
@@ -40,6 +40,7 @@ describe("decideHarnessPermission", () => {
         outcome: "selected",
         optionId: "no",
         allowed: false,
+        refusal: "read-only",
       });
     },
   );
@@ -55,7 +56,7 @@ describe("decideHarnessPermission", () => {
         toolKind: "edit",
         readOnly: true,
       }),
-    ).toEqual({ outcome: "cancelled", allowed: false });
+    ).toEqual({ outcome: "cancelled", allowed: false, refusal: "read-only" });
   });
 
   // Security review of arc/ha-int 60122f12a3, H3: under approve-all a folder session on a paired computer ran a command
@@ -64,6 +65,12 @@ describe("decideHarnessPermission", () => {
     const FOLDERS = ["/home/sam/.player-one/agents/robin"];
     const decide = (toolKind: string, locations: string[] = []) =>
       decideHarnessPermission({ options: OPTIONS, toolKind, readOnly: false, folders: FOLDERS, locations }).allowed;
+
+    it("says it refused a call for leaving the folder", () => {
+      expect(
+        decideHarnessPermission({ options: OPTIONS, toolKind: "edit", readOnly: false, folders: FOLDERS, locations: ["/etc/passwd"] }),
+      ).toMatchObject({ allowed: false, refusal: "outside-folder" });
+    });
 
     it("refuses a command that leaves the sandbox, and a change of mode", () => {
       expect(decide("execute", ["/home/sam/.player-one/agents/robin/build.sh"])).toBe(false);

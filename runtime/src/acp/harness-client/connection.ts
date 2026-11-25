@@ -15,7 +15,11 @@
  */
 
 import { ndJsonStream, PROTOCOL_VERSION, RequestError } from "@agentclientprotocol/sdk";
-import { decideHarnessPermission, type PermissionOptionView } from "../../agents/harness-permissions/index.js";
+import {
+  type ApprovalRefusal,
+  decideHarnessPermission,
+  type PermissionOptionView,
+} from "../../agents/harness-permissions/index.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { VERSION } from "../../version.js";
@@ -45,6 +49,16 @@ export type SessionListener = {
   update(update: unknown): void;
   /** The connection ended under the session (its process exited or the link dropped). */
   lost(reason: string): void;
+  /** Arc refused one of the session's approval prompts (`approvals.ts`); its lead is told (A-1125-27). */
+  refused?(refusal: RefusedPermission): void;
+};
+
+/** A refused approval prompt: the call as the harness named it, and why Arc refused it. */
+export type RefusedPermission = {
+  toolCallId?: string;
+  title?: string;
+  kind?: string;
+  reason: ApprovalRefusal;
 };
 
 function permissionOptions(value: unknown): PermissionOptionView[] {
@@ -168,6 +182,19 @@ export class HarnessConnection {
       ...(listener?.folders ? { folders: listener.folders } : {}),
       locations: toolLocations(toolCall.locations),
     });
+    if (!decision.allowed) {
+      const refused: RefusedPermission = {
+        ...(typeof toolCall.toolCallId === "string" ? { toolCallId: toolCall.toolCallId } : {}),
+        ...(typeof toolCall.title === "string" ? { title: toolCall.title } : {}),
+        ...(typeof toolCall.kind === "string" ? { kind: toolCall.kind } : {}),
+        reason: decision.refusal,
+      };
+      log.info(
+        `evt=harness-permission-refused label=${this.label} kind=${refused.kind ?? "none"} reason=${refused.reason} ` +
+          `listening=${listener ? "yes" : "no"}`,
+      );
+      listener?.refused?.(refused);
+    }
     return {
       outcome:
         decision.outcome === "selected"

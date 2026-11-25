@@ -45,6 +45,9 @@ import { type HarnessSessionState, sessionStateAfterUpdate, sessionStateFromAnsw
 import { type HarnessSubagentRecorder, HarnessSubagentSessions } from "./subagent-sessions.js";
 import type { AcpChannelKeyFiles, AcpLaunch, AcpTransport } from "./transport.js";
 import { describeHarnessFailure } from "./turn-failure.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notice.js";
+import { ToolCallsInFlight } from "./tool-calls-in-flight.js";
 
 const log = createSubsystemLogger("harness-client");
 
@@ -114,6 +117,8 @@ export class HarnessLiveSession {
   private opened: Opened | undefined;
   private state: HarnessSessionState = { configOptions: [] };
   private sink: TurnSink | undefined;
+  /** The running turn's tool calls that have not finished, for the steer (`steer-cut-note.ts`). */
+  private readonly turnToolCalls = new ToolCallsInFlight();
   /** Turns the harness starts on its own, between Arc's. */
   private readonly ownTurns: HarnessOwnTurns;
   /** The harness's own subagents, as sessions of their own. */
@@ -264,6 +269,11 @@ export class HarnessLiveSession {
     return this.sink !== undefined;
   }
 
+  /** The tool calls of Arc's running turn that have not finished (`tool-calls-in-flight.ts`); 0 between turns. */
+  get toolCallsInFlight(): number {
+    return this.sink ? this.turnToolCalls.count : 0;
+  }
+
   get sessionState(): HarnessSessionState {
     return this.state;
   }
@@ -295,6 +305,7 @@ export class HarnessLiveSession {
     if (sink) {
       this.ownTurns.end("prompt");
     }
+    this.turnToolCalls.clear();
     this.sink = sink;
   }
 
@@ -617,10 +628,24 @@ export class HarnessLiveSession {
         // A message between the parent and a subagent is the parent's step for it.
         const update = (this.opening ? undefined : this.subagents.stepFor(heard)) ?? heard;
         if (this.sink) {
+          this.turnToolCalls.heard(update);
           this.sink.update(update);
         } else if (!this.opening) {
           this.ownTurns.heard(update);
         }
+      },
+      refused: (refusal) => {
+        void tellLeadOfRefusedPermission({
+          sessionKey: this.plan.sessionKey,
+          entry: (() => {
+            try {
+              return loadSessionEntry(this.plan.sessionKey).entry;
+            } catch {
+              return undefined;
+            }
+          })(),
+          refusal,
+        });
       },
       lost: (reason) => {
         this.lostReason = reason;
