@@ -10,10 +10,29 @@ const FAILED_RUNS: ReadonlySet<string> = new Set(["failed", "killed", "timeout"]
 const WAITING_STATUSES: ReadonlySet<string> = new Set(["waiting", "blocked"]);
 const WORST: Record<OrgState, number> = { failed: 3, waiting: 2, running: 1, idle: 0 };
 
-/** A session's name: its title, else its label, and never a machine key. */
-export function nameOf(session: Pick<OrgSession, "title" | "label">): string {
-  const name = session.title || session.label || "";
-  return name && !/^agent:/.test(name) ? name : "Unnamed chat";
+/** Text that can name a chat: trimmed, and empty when it is blank or a machine key (`agent:...`). */
+function shownName(text: string | null | undefined): string {
+  const name = text?.trim() ?? "";
+  return /^agent:/.test(name) ? "" : name;
+}
+
+/**
+ * A session's name: its title, else a label that is not a key, else its description, else the first line of its
+ * first message, else its agent's chat ("record-keeper chat"). A tree session always has an agent, so it is never
+ * "Unnamed chat" (operator, 2026-11-25); the live arc app's `nameOf` gives the same answers (the parity test).
+ */
+export function nameOf(session: Pick<OrgSession, "title" | "label" | "description" | "firstLine" | "agentId">): string {
+  for (const text of [session.title, session.label, session.description, session.firstLine]) {
+    const name = shownName(text);
+    if (name) return name;
+  }
+  const agent = shownName(session.agentId);
+  return agent ? `${agent} chat` : "Unnamed chat";
+}
+
+/** The name of a chat the tree does not hold, from an item's own label: never a key, else "Unnamed chat". */
+function labelName(label: string | null | undefined): string {
+  return shownName(label) || "Unnamed chat";
 }
 
 export function stateOf(session: OrgSession): OrgState {
@@ -122,7 +141,7 @@ export function needOf(item: OrgNeedItem, session: OrgSession | undefined): OrgN
   return {
     id: item.id,
     sessionKey: item.sessionKey,
-    who: session ? nameOf(session) : nameOf({ title: null, label: item.label }),
+    who: session ? nameOf(session) : labelName(item.label),
     division: item.divisionName ?? session?.divisionName ?? null,
     headline,
     note: question.replace(/\s+/g, " ") === headline ? "" : question,
@@ -176,7 +195,7 @@ export function waitingOnOthersOf(snapshot: Pick<OrgSnapshot, "sessions" | "wait
     .map(({ item, session }): OrgWaitingRow => ({
       id: `${item.sessionKey}|${item.taskId}`,
       sessionKey: item.sessionKey,
-      who: session ? nameOf(session) : item.label || "Unnamed chat",
+      who: session ? nameOf(session) : labelName(item.label),
       division: item.divisionName,
       headline: rowHeadline(item.headline, item.note),
       urgency: item.urgency,

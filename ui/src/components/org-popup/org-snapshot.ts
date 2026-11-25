@@ -1,3 +1,4 @@
+import { fallbackHeadline } from "./org-headline";
 import { readNeedItems } from "./org-need-items";
 import { recentFromTree } from "./org-model";
 import { NEEDS_LIMIT, WAITING_LIMIT, type OrgRecent, type OrgSession, type OrgSnapshot, type OrgState, type OrgTreeRead, type OrgWaitingItem } from "./org-types";
@@ -37,6 +38,8 @@ type TeamRow = {
   agentId: string;
   label?: string | null;
   displayName?: string | null;
+  description?: string | null;
+  firstText?: string | null;
   status?: string | null;
   haltedAt?: number | null;
   sessionRole?: string | null;
@@ -53,6 +56,8 @@ function sessionOfTeamRow(row: TeamRow): OrgSession {
     agentId: row.agentId,
     label: row.label ?? null,
     title: row.displayName ?? null,
+    description: row.description?.trim() || null,
+    firstLine: fallbackHeadline(row.firstText ?? ""),
     state: row.status ?? null,
     halted: typeof row.haltedAt === "number",
     role: row.sessionRole ?? null,

@@ -13,6 +13,8 @@ const LEAD = "agent:main:lead";
 const WORKER = "agent:main:worker-1";
 /** A tree whose only journal rows are the runtime's: a harness main started that wrote nothing itself. */
 const QUIET = "agent:main:quiet";
+/** An arc whose top chat has no title and no label: what names it is the first line of its first message. */
+const UNTITLED = "agent:writer:untitled";
 const BRAND = "brand-4c2f9a1b";
 const NOW = Date.parse("2026-11-23T12:00:00Z");
 const MIN = 60_000;
@@ -98,6 +100,10 @@ function fakeGateway(opts: { waiting?: unknown[]; needs?: unknown[]; needsRead?:
       const entries = [{ arc: LEAD, rootKey: LEAD }, { arc: "agent:main:other", rootKey: "agent:main:other" }, { arc: LEAD }];
       // The journal leaves the runtime's own rows out unless a read asks for them.
       return { ok: true, payload: { ok: true, entries: params.runtime === true ? [...entries, { arc: null, rootKey: QUIET, runtime: true }] : entries } };
+    }
+    if (method === "arc.tree" && params.sessionKey === UNTITLED) {
+      const top = { ...TREE.sessions[0], key: UNTITLED, agentId: "writer", title: null, label: UNTITLED, description: null, firstLine: "Draft the launch post" };
+      return { ok: true, payload: { ok: true, rootKey: UNTITLED, divisions: [], sessions: [top] } };
     }
     if (method === "arc.tree" && params.sessionKey === QUIET) {
       return { ok: true, payload: { ok: true, rootKey: QUIET, sessions: [{ ...TREE.sessions[0], key: QUIET, title: "Quiet chat" }] } };
@@ -252,6 +258,12 @@ describe("the live arc app", () => {
     expect([...document.querySelectorAll(".nd-card .ni h3")].map((n) => n.textContent)).toEqual(["Question old?", "Question mid?", "Question new?"]);
     expect(text(".nd-card .count")).toBe("3");
     expect(text(".nd-card .nh .small")).toBe("oldest waiting 30 min");
+  });
+
+  it("names an arc whose top chat has no title by its first line, never by its key or as Unnamed chat", async () => {
+    start(`?chat=${encodeURIComponent(UNTITLED)}`);
+    await settle();
+    expect(text("#arc-title")).toBe("Draft the launch post");
   });
 
   it("names the asker as the tree does, else by the question's own label, else Unnamed chat", async () => {

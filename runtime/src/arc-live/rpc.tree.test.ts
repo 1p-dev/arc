@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ARC_LIVE_METHODS, createArcLiveHandlers } from "./rpc.js";
-import { backendTool, call, DIVISION, KEYS, liveDeps } from "./rpc.test-helpers.js";
+import { backendTool, call, DIVISION, KEYS, liveDeps, ROWS, teamRow } from "./rpc.test-helpers.js";
+import { FIRST_LINE_CHARS, firstLineOf } from "./tree.js";
 
 /**
  * `arc.tree`: the arc's whole tree for a chat in it, each session with its
@@ -70,6 +71,43 @@ describe("arc.tree", () => {
         counts: { sessions: 3, managers: 1, workers: 2, running: 1 },
       },
     ]);
+  });
+
+  it("carries each chat's description and the first line of its first message, so a chat with no title still has a name", async () => {
+    const rows = [
+      ...ROWS,
+      teamRow("agent:record-keeper:subagent:rk2", {
+        agentId: "record-keeper",
+        parentKey: KEYS.main,
+        depth: 1,
+        description: "  Keeps the arc's records.  ",
+        firstText: "\n\n  Write up   the login decision\nand file it under arc-ui",
+      }),
+    ];
+    const { deps } = await liveDeps([], { rows });
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      TREE,
+      { sessionKey: KEYS.main },
+    );
+    const sessions = (answer.payload as { sessions: Array<Record<string, unknown>> }).sessions;
+    expect(sessions.at(-1)).toMatchObject({
+      title: null,
+      label: null,
+      agentId: "record-keeper",
+      description: "Keeps the arc's records.",
+      firstLine: "Write up the login decision",
+    });
+    // A chat nobody described and that has not spoken answers null for both, never a placeholder.
+    expect(sessions[0]).toMatchObject({ description: null, firstLine: null });
+  });
+
+  it("cuts a long first line to a name's length", () => {
+    const line = firstLineOf("word ".repeat(100));
+    expect(Array.from(line ?? "")).toHaveLength(FIRST_LINE_CHARS);
+    expect(line?.endsWith("…")).toBe(true);
+    expect(firstLineOf("   \n\t\n")).toBeNull();
+    expect(firstLineOf(null)).toBeNull();
   });
 
   it("passes the limit on and says when it cut the tree", async () => {

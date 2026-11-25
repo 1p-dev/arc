@@ -146,17 +146,28 @@ describe("the two Needs you views over one gateway", () => {
 });
 
 describe("the helpers each view still holds agree", () => {
-  it("name a chat the same way: its title, else its label, and never a machine key", () => {
+  it("name a chat the same way: title, label, description, first line, then its agent's chat, and never a machine key", () => {
     const { model } = app();
+    const blank = { title: null, label: null, description: null, firstLine: null, agentId: "record-keeper" };
     const named = [
-      { title: "Ship the app", label: "x" },
-      { title: null, label: "ui-manager" },
-      { title: "", label: "" },
-      { title: null, label: "agent:main:subagent:old" },
-      { title: "agent:main:subagent:old", label: "fine" },
+      { ...blank, title: "Ship the app", label: "x", description: "d" },
+      { ...blank, label: "ui-manager", description: "d" },
+      { ...blank, label: "agent:main:subagent:old", description: "Keeps the arc's records." },
+      { ...blank, title: "  ", description: "   ", firstLine: "Write up the login decision" },
+      { ...blank, label: "agent:main:subagent:old", firstLine: "agent:main:subagent:old" },
+      { ...blank, title: "agent:main:subagent:old", label: "fine" },
+      { ...blank, agentId: "" },
     ];
     for (const s of named) expect(model.nameOf(s), JSON.stringify(s)).toBe(nameOf(s));
-    expect(named.map((s) => nameOf(s))).toEqual(["Ship the app", "ui-manager", "Unnamed chat", "Unnamed chat", "Unnamed chat"]);
+    expect(named.map((s) => nameOf(s))).toEqual([
+      "Ship the app",
+      "ui-manager",
+      "Keeps the arc's records.",
+      "Write up the login decision",
+      "record-keeper chat",
+      "fine",
+      "Unnamed chat",
+    ]);
   });
 
   it("list the chats that spoke last the same way, counting a journal entry as speaking, and leaving out one that never did", () => {

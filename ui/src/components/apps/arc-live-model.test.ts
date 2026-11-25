@@ -328,6 +328,19 @@ describe("the lists", () => {
     expect(model.latestChatsOf(tree(), 1).map((c) => c.key)).toEqual(["platform-lead"]);
   });
 
+  it("name a chat with no title by a label that is not a key, else its description, else its first line, else its agent's chat", () => {
+    const untitled = session("agent:record-keeper:subagent:rk", { agentId: "record-keeper", description: null, firstLine: null });
+    expect(model.nameOf({ ...untitled, label: "ui-records", description: "Keeps records" })).toBe("ui-records");
+    expect(model.nameOf({ ...untitled, description: "Keeps the arc's records.", firstLine: "Write it up" })).toBe("Keeps the arc's records.");
+    expect(model.nameOf({ ...untitled, firstLine: "Write up the login decision" })).toBe("Write up the login decision");
+    expect(model.nameOf(untitled)).toBe("record-keeper chat");
+    // A tree session is named by the tree even when its entry's `who` says otherwise.
+    expect(model.nameOf(untitled, { who: "someone else" })).toBe("record-keeper chat");
+    // A chat the tree does not hold: its entry's `who`, never a key.
+    expect(model.nameOf(null, { who: "Release helper" })).toBe("Release helper");
+    expect(model.nameOf(null, { who: "agent:main:gone" })).toBe("Unnamed chat");
+  });
+
   it("name each journal entry's writer and division, and keep to the length asked", () => {
     const feed = model.feedOf(tree(), [entry("designer", 1, "active"), entry("main", 2, "active"), entry("designer", 3, "active")], 2);
     expect(feed.map((f) => [f.who, f.division])).toEqual([
