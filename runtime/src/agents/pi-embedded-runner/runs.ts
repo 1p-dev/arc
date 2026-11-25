@@ -104,6 +104,12 @@ type EmbeddedSteerOptions = {
    * (`outsideMessageRefusedBy`), so it takes a turn of its own, which carries its stamp (T-inside-rule, items 30-34).
    */
   outsideMessage?: boolean;
+  /**
+   * The message's stamp is positively inside (the operator's own word, or an inside agent's stamped one): a run whose
+   * held origin is outside refuses it (`insideMessageRefusedBy`), so it takes a turn of its own, which holds its inside
+   * origin, rather than joining a turn that may not act for the operator (A-1126-08).
+   */
+  insideMessage?: boolean;
 };
 
 type EmbeddedPiQueueHandle = {
@@ -155,6 +161,15 @@ type EmbeddedPiQueueHandle = {
 function outsideMessageRefusedBy(handle: EmbeddedPiQueueHandle): boolean {
   const held = handle.runId ? readHeldRunTurnOrigin(handle.runId) : undefined;
   return held === undefined || turnIsInside(held);
+}
+
+/**
+ * Whether this run refuses a message whose stamp is positively inside: only when the turn the run itself holds is known
+ * and not inside. A run whose origin this process does not hold takes it, as before: nothing shows it is outside.
+ */
+function insideMessageRefusedBy(handle: EmbeddedPiQueueHandle): boolean {
+  const held = handle.runId ? readHeldRunTurnOrigin(handle.runId) : undefined;
+  return held !== undefined && !turnIsInside(held);
 }
 
 export type ActiveEmbeddedRunSnapshot = {
@@ -319,6 +334,11 @@ export function steerEmbeddedPiMessages(
   // ahead of the operator's later steers (the #208 second look, item 16, against #224b).
   if (opts?.outsideMessage && outsideMessageRefusedBy(handle)) {
     return refuse("origin_mismatch", " (outside input, inside or unknown turn)");
+  }
+  // The converse: the operator's own word does not join a turn that may not act for the operator (A-1126-08: Frank's
+  // message joined Mai's contact-held run at 00:36 and every send for him was refused). It takes a turn of its own.
+  if (opts?.insideMessage && insideMessageRefusedBy(handle)) {
+    return refuse("origin_mismatch", " (inside input, outside turn)");
   }
   if (!handle.isStreaming()) {
     return refuse("not_streaming");
