@@ -574,6 +574,47 @@ describe("the live arc app", () => {
   });
 });
 
+// Frank, 25 Nov 2026 15:13: a question asked with a 5 s lifetime timed out at once, but its card stayed on Now. The
+// runtime marks a request timed out only when its sweep runs, so the page drops one past its deadline itself.
+describe("a question that waits no longer", () => {
+  const cards = () => [...document.querySelectorAll(".nd-card .ni h3")].map((h) => h.textContent);
+
+  it("is not shown, nor counted, once its deadline has passed, and leaves on the clock's step when it passes on screen", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("gone", 3, { deadline: NOW - 1_000 }), asking("soon", 2, { deadline: NOW + 10_000 }), asking("open", 1)] }));
+    await settle();
+    expect(cards()).toEqual(["Question soon?", "Question open?"]);
+    expect(text(".nd-card .count")).toBe("2");
+    // The deadline passes while the page is open: the next step of its clock takes the card away.
+    vi.advanceTimersByTime(20_000);
+    await settle();
+    expect(cards()).toEqual(["Question open?"]);
+    expect(text(".nd-card .count")).toBe("1");
+    expect(sent(gw)).toEqual([]);
+  });
+
+  it("leaves at once when its answer is refused as not waiting, after its line is read, and keeps the box for any other refusal", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("late", 2)], answerError: "already_timed_out" }));
+    await settle();
+    write(card(), "Yes");
+    await settle();
+    expect(statusOf(card())).toBe(ANSWER_FAILURE_WORDS["not-waiting"]);
+    vi.advanceTimersByTime(1_500);
+    await settle();
+    expect(cards()).toEqual([]);
+  });
+
+  it("keeps the card and its box when the answer could not be sent for another reason", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("busy", 2)], answerError: "something_new" }));
+    await settle();
+    write(card(), "Yes");
+    await settle();
+    vi.advanceTimersByTime(1_500);
+    await settle();
+    expect(cards()).toEqual(["Question busy?"]);
+    expect((card().querySelector(".ans-input") as HTMLInputElement).disabled).toBe(false);
+  });
+});
+
 describe("answering on Now", () => {
   // Frank, 25 Nov 2026 12:05: titles are the click, not a button. The question's title opens the chat that asked.
   it("opens the asking chat from the question's title, and has no Open the chat button anywhere", async () => {
