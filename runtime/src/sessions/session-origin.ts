@@ -9,7 +9,7 @@ import {
   isVoiceSessionKey,
   parseAgentSessionKey,
 } from "./session-key-utils.js";
-import { leadLinkOf } from "./session-lineage.js";
+import { leadKeyOf, leadLinkOf } from "./session-lineage.js";
 import {
   mergeScheduledJobsCarriers,
   normalizeScheduledJobsCarrier,
@@ -107,6 +107,11 @@ function readSessionRow(sessionKey: string): Record<string, unknown> | undefined
   const cfg = loadConfig();
   const storePath = resolveStorePath(cfg.session?.store, { agentId: parsed.agentId });
   return resolveSessionEntryByKey(storePath, sessionKey)?.entry as Record<string, unknown> | undefined;
+}
+
+/** The session a session's row says it reports to (`leadKeyOf`), or undefined for none. Throws as the store throws. */
+export function readSessionLeadKey(sessionKey: string): string | undefined {
+  return leadKeyOf(readSessionRow(sessionKey) as Parameters<typeof leadKeyOf>[0]) ?? undefined;
 }
 
 /** The origin a session's row records, or undefined for a session with none. */

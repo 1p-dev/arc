@@ -862,6 +862,16 @@ describe("workers message each other anywhere (Frank, 25 Nov 2026, 09:48)", () =
     store.rows.set(CONTACT_DM, { sessionId: "s-c" });
     store.rows.set(SENDER, { sessionId: "s-82d", spawnedBy: CONTACT_DM, messageOrigin: "operator" });
     expect((await sendFrom(fromSession(MAI, "operator"))).send).toBeDefined();
+    // Further up: a harness another harness started, which a helper of the group started.
+    const GROUP_HELPER = "agent:main:subagent:group-helper";
+    const MIDDLE = "agent:arc-coder:acp:middle00-0000-4000-8000-000000000003";
+    store.rows.set(GROUP_HELPER, { sessionId: "s-gh", spawnedBy: TELEGRAM_GROUP, messageOrigin: "operator" });
+    store.rows.set(MIDDLE, { sessionId: "s-mid", spawnedBy: GROUP_HELPER, messageOrigin: "operator" });
+    store.rows.set(SENDER, { sessionId: "s-82d", spawnedBy: MIDDLE, messageOrigin: "operator" });
+    expect((await sendFrom(fromSession(MAI, "operator"))).send).toBeDefined();
+    // The same chain from Mai's chat passes.
+    store.rows.set(GROUP_HELPER, { sessionId: "s-gh", spawnedBy: MAI, messageOrigin: "operator" });
+    expect((await sendFrom(fromSession(MAI, "operator"))).send).toBeUndefined();
     // A sandboxed sender.
     seedHarnesses();
     const turn = readTurnOrigin({ sessionKey: SENDER, ...fromSession(MAI, "operator") });
