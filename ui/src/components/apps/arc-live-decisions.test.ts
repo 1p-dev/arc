@@ -355,7 +355,7 @@ describe("the filed decisions", () => {
   });
 
   it.each([
-    ["the gateway does not know arc.records.list yet", UNKNOWN_METHOD, "From the journal for now: full records once the records feed is live."],
+    ["the gateway does not know arc.records.list yet", UNKNOWN_METHOD, "From the journal for now: full records once the records feed is live. Decisions are filed in the arc's record repo, in its decisions folder."],
     ["no record repo is connected", refusal("no_record_repo"), "This project has no record repo connected, so its filed decisions are not shown."],
     ["the search stopped short", refusal("search_incomplete"), "Arc could not find the record repo in this project's workspaces, so its filed decisions are not shown."],
     ["the repo is in a protected folder", refusal("protected_path"), "The record repo is in a protected folder, so its filed decisions are not shown."],
@@ -366,7 +366,8 @@ describe("the filed decisions", () => {
     await openTab("decisions");
     expect([note().hidden, note().textContent]).toEqual([false, why]);
     expect(panel().querySelectorAll(".rc")).toHaveLength(0);
-    expect((panel().querySelector(".rc-empty") as HTMLElement).hidden).toBe(true);
+    // With no filed decisions to show, the journal's last 7 days are searched, and say so when they hold none.
+    expect((panel().querySelector(".rc-empty") as HTMLElement).textContent).toBe("No decision in the journal's last 7 days.");
     expect(questionTitles()).toEqual([QUESTION.question]);
   });
 });
@@ -380,11 +381,32 @@ describe("the journal's decisions", () => {
     start(fakeGateway({ records: UNKNOWN_METHOD, journal: JOURNAL_DECIDED }));
     await settle();
     await openTab("decisions");
-    expect([note().hidden, note().textContent]).toEqual([false, "From the journal for now: full records once the records feed is live."]);
+    expect([note().hidden, note().textContent]).toEqual([false, "From the journal for now: full records once the records feed is live. Decisions are filed in the arc's record repo, in its decisions folder."]);
     // No record id shows: one the page cannot name reads as "another decision". Both are today's, so they go by title.
     expect(titlesIn("settled")).toEqual(["Decided another decision: the wordmark is the logo.", "Decided: the launch page goes out on Friday."]);
     for (const row of panel().querySelectorAll('.rc-sec[data-section="settled"] .rc')) expect(row.textContent).toContain("from the journal");
     expect(questionTitles()).toEqual([QUESTION.question]);
+  });
+
+  // Arc lead, 25 Nov 2026 15:01: today's decisions say "ruling" or quote Frank, and none began "Decided".
+  it("takes rulings and Frank's quoted decisions from the last 7 days, status lines too, and leaves older ones and plain instructions", async () => {
+    const said = (id: number, minAgo: number, note: string, kind = "event") => ({ ...JOURNAL[0], id, at: NOW - minAgo * MIN, sessionKey: LEAD, who: "Lead chat", kind, note });
+    const week = [
+      said(21, 30, "Ruling: the org view ships tab by tab."),
+      said(22, 60, "Frank 14:23 (direct): agreed, 24 chats a division and the rest behind a group.", "status"),
+      said(23, 90, "Frank 11:26 (direct): check the workers that restarted."),
+      said(24, 6 * 24 * 60, "Ruled that the beta waits for the full org view."),
+      said(25, 8 * 24 * 60, "Ruling: an old one, past the week."),
+      said(26, 120, "Ruling: the org view ships tab by tab."),
+    ];
+    start(fakeGateway({ records: UNKNOWN_METHOD, journal: week }));
+    await settle();
+    await openTab("decisions");
+    expect(titlesIn("settled")).toEqual([
+      "Frank 14:23 (direct): agreed, 24 chats a division and the…",
+      "Ruling: the org view ships tab by tab.",
+      "Ruled that the beta waits for the full org view.",
+    ]);
   });
 
   it("leaves out a journal decision that names a filed one, which is that decision already, and names the filed one by its title", async () => {
