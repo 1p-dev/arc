@@ -585,7 +585,11 @@ describe("teammate start of a harness agent: project", () => {
   it("files the harness chat under the project it names, and keeps the starter as its lead", async () => {
     const { deps, spawned } = setup({ startProject: projectDeps({ [TESTING]: ["main", "claude"] }) });
 
-    const answer = await startHarnessTeammate({ ...START, project: "Harness Testing" }, { ...TURN, agentSessionKey: "agent:main:main" }, deps);
+    const answer = await startHarnessTeammate(
+      { ...START, project: "Harness Testing" },
+      { ...TURN, agentSessionKey: "agent:main:main" },
+      deps,
+    );
 
     expect(answer).toMatchObject({ status: "accepted" });
     expect(spawned).toHaveLength(1);
@@ -604,7 +608,11 @@ describe("teammate start of a harness agent: project", () => {
   it("refuses a project the harness agent is not in, before anything is spawned", async () => {
     const { deps, spawned } = setup({ startProject: projectDeps({ [TESTING]: ["main"] }) });
 
-    const answer = await startHarnessTeammate({ ...START, project: TESTING }, { ...TURN, agentSessionKey: "agent:main:main" }, deps);
+    const answer = await startHarnessTeammate(
+      { ...START, project: TESTING },
+      { ...TURN, agentSessionKey: "agent:main:main" },
+      deps,
+    );
 
     expect(answer).toMatchObject({ status: "forbidden" });
     expect(String(answer.error)).toMatch(/claude/);
@@ -627,7 +635,11 @@ describe("teammate start of a harness agent: project", () => {
       startProject: projectDeps({ [TESTING]: ["main", "claude"] }),
     });
 
-    const answer = await startHarnessTeammate({ ...START, project: TESTING }, { ...TURN, agentSessionKey: "agent:main:main" }, deps);
+    const answer = await startHarnessTeammate(
+      { ...START, project: TESTING },
+      { ...TURN, agentSessionKey: "agent:main:main" },
+      deps,
+    );
 
     expect(answer.status).not.toBe("accepted");
     expect(spawned).toHaveLength(0);

@@ -325,7 +325,11 @@ export function createAgentChatRuntime(
     let startProjectId: string | undefined;
     if (action === "start") {
       // A team and a placement are resolved inside a project, the starter's; refused beside a project of its own.
-      if (args.project !== undefined && args.project !== null && (args.team !== undefined || args.among !== undefined)) {
+      if (
+        args.project !== undefined &&
+        args.project !== null &&
+        (args.team !== undefined || args.among !== undefined)
+      ) {
         return jsonResult({
           status: "error",
           error:

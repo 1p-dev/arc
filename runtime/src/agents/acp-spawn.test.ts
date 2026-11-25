@@ -294,10 +294,7 @@ describe("spawnAcpDirect", () => {
   // A-1125-54: a start that names a project (`teammate` start's `project`, checked by the starter's rules before the
   // spawn) files the harness chat there, not under the starter's.
   it("files the child under the project the start names, and never the starter's", async () => {
-    const result = await spawnAcpDirect(
-      createSpawnRequest({ projectId: "proj-testing" }),
-      createRequesterContext(),
-    );
+    const result = await spawnAcpDirect(createSpawnRequest({ projectId: "proj-testing" }), createRequesterContext());
 
     expect(result).toMatchObject({ status: "accepted" });
     expect(setSessionProjectIdSpy).toHaveBeenCalledTimes(1);
@@ -306,10 +303,7 @@ describe("spawnAcpDirect", () => {
   });
 
   it("still names the starter as the child's lead when it files the child elsewhere", async () => {
-    const result = await spawnAcpDirect(
-      createSpawnRequest({ projectId: "proj-testing" }),
-      createRequesterContext(),
-    );
+    const result = await spawnAcpDirect(createSpawnRequest({ projectId: "proj-testing" }), createRequesterContext());
 
     const patchCalls = gatewayRequests().filter((request) => request.method === "sessions.patch");
     expect(patchCalls[0]?.params).toMatchObject({ key: result.childSessionKey, spawnedBy: STARTER });

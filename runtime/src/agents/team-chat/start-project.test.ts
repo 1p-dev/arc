@@ -23,7 +23,9 @@ const NAMES: Record<string, string> = { [HOME]: "Player One", [TESTING]: "Harnes
 function deps(overrides: Partial<StartProjectDeps> = {}): StartProjectDeps {
   return {
     resolveProject: (value) => {
-      const hit = Object.entries(NAMES).filter(([id, name]) => id === value || name.toLowerCase() === value.toLowerCase());
+      const hit = Object.entries(NAMES).filter(
+        ([id, name]) => id === value || name.toLowerCase() === value.toLowerCase(),
+      );
       if (hit.length === 0) {
         throw new Error("project_not_found");
       }

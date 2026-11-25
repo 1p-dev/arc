@@ -58,7 +58,11 @@ function setup(starterAgent = "main") {
   const inherit = vi.fn(() => HOME);
   const setProject = vi.fn();
   const run = createAgentChatRuntime(
-    { agentSessionKey: starterAgent === "main" ? STARTER : `agent:${starterAgent}:main`, config: config(), callGateway: gateway as never },
+    {
+      agentSessionKey: starterAgent === "main" ? STARTER : `agent:${starterAgent}:main`,
+      config: config(),
+      callGateway: gateway as never,
+    },
     {
       deliverSessionInput: deliver,
       inheritSessionProjectId: inherit,
@@ -84,7 +88,12 @@ describe("a start that names a project files the new chat there", () => {
   it("sets the named project on the new session, and never the starter's", async () => {
     const { run, inherit, setProject, deliver } = setup();
 
-    const result = await run({ action: "start", agentId: "researcher", message: "Probe it", project: "Harness Testing" });
+    const result = await run({
+      action: "start",
+      agentId: "researcher",
+      message: "Probe it",
+      project: "Harness Testing",
+    });
 
     const key = (result.details as { sessionKey: string }).sessionKey;
     expect(result.details).toMatchObject({ status: "accepted" });
@@ -127,7 +136,9 @@ describe("what is refused starts nothing", () => {
     const result = await run({ action: "start", agentId: "claude", message: "Probe it", project: TESTING });
 
     expect(result.details).toMatchObject({ status: "forbidden" });
-    expect(String((result.details as { error?: string }).error)).toMatch(/claude.*Harness Testing|Harness Testing.*claude/s);
+    expect(String((result.details as { error?: string }).error)).toMatch(
+      /claude.*Harness Testing|Harness Testing.*claude/s,
+    );
     expect(gateway).not.toHaveBeenCalled();
     expect(deliver).not.toHaveBeenCalled();
     expect(setProject).not.toHaveBeenCalled();
@@ -165,7 +176,13 @@ describe("what is refused starts nothing", () => {
   ])("%s together with project: they resolve inside a project", async (_name, extra) => {
     const { run, gateway } = setup();
 
-    const result = await run({ action: "start", agentId: "researcher", message: "Probe it", project: TESTING, ...extra });
+    const result = await run({
+      action: "start",
+      agentId: "researcher",
+      message: "Probe it",
+      project: TESTING,
+      ...extra,
+    });
 
     expect(result.details).toMatchObject({ status: "error" });
     expect(String((result.details as { error?: string }).error)).toMatch(/project/);

@@ -25,13 +25,13 @@ import {
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
 import { HARNESS_START_KEEPS_NO_HEADLINE } from "./headline-warnings.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
-import { readStartProject, type StartProjectDeps } from "./start-project.js";
 import {
   recordHarnessKeyStart,
   resolveHarnessStartKeys,
   type HarnessKeyStartRecord,
   type HarnessStartKeys,
 } from "./start-harness-keys.js";
+import { readStartProject, type StartProjectDeps } from "./start-project.js";
 import type { AgentChatRuntimeOptions } from "./target.js";
 
 /**

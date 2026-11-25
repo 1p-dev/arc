@@ -45,8 +45,7 @@ export const DEFAULT_START_PROJECT_DEPS: StartProjectDeps = {
 
 export type StartProjectAnswer =
   /** `projectId` is set only when the chat is filed somewhere other than where the starter is. */
-  | { ok: true; projectId?: string }
-  | { ok: false; status: "error" | "forbidden"; error: string };
+  { ok: true; projectId?: string } | { ok: false; status: "error" | "forbidden"; error: string };
 
 const refuse = (status: "error" | "forbidden", error: string): StartProjectAnswer => ({ ok: false, status, error });
 
@@ -76,7 +75,10 @@ export function readStartProject(
       );
     }
     if (reason === "project_not_found") {
-      return refuse("error", `No project has the id or name "${named}" (project_list shows them). Nothing was started.`);
+      return refuse(
+        "error",
+        `No project has the id or name "${named}" (project_list shows them). Nothing was started.`,
+      );
     }
     return refuse("error", "The project could not be looked up, so nothing was started.");
   }
