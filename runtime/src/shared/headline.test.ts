@@ -75,7 +75,7 @@ describe("fallbackHeadline", () => {
 
   it("cuts a long line at a word boundary with an ellipsis", () => {
     const text =
-      "Starting the headline field on journal and teammate plus answer options on waiting entries in the arc repo";
+      "Starting the headline field on journal and teammate plus a long note about the weekly review in the arc repo";
     const result = fallbackHeadline(text) ?? "";
     expect(result.endsWith("…")).toBe(true);
     expect(headlineLength(result)).toBeLessThanOrEqual(HEADLINE_MAX_CHARS);
@@ -93,6 +93,23 @@ describe("fallbackHeadline", () => {
   it("is null when there is nothing to show", () => {
     expect(fallbackHeadline("")).toBeNull();
     expect(fallbackHeadline(" \n \t ")).toBeNull();
+  });
+
+  it("is null, never a bare ellipsis, when the first character alone is longer than the room", () => {
+    // One letter under more combining marks than a headline holds is a single grapheme that fits nowhere.
+    const heavy = `e${"\u0301".repeat(HEADLINE_MAX_CHARS + 5)}`;
+    expect(headlineLength(heavy)).toBeGreaterThan(HEADLINE_MAX_CHARS);
+    expect(fallbackHeadline(heavy)).toBeNull();
+    // `normalizeHeadline` agrees: the same text is no headline there either.
+    expect(normalizeHeadline(heavy)).toEqual({ headline: null, cut: true });
+    // A heavy character after plain words still leaves the words.
+    expect(fallbackHeadline(`${"a".repeat(HEADLINE_MAX_CHARS - 5)} ${heavy}`)).toBe(
+      `${"a".repeat(HEADLINE_MAX_CHARS - 5)}…`,
+    );
+  });
+
+  it("is null for a run of punctuation too long to show, not a bare ellipsis", () => {
+    expect(fallbackHeadline(".".repeat(HEADLINE_MAX_CHARS + 10))).toBeNull();
   });
 
   it("keeps a short text whole, with no ellipsis", () => {
