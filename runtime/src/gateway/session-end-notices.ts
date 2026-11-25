@@ -1,3 +1,4 @@
+import { isHarnessSessionRow } from "../acp/runtime/session-meta.js";
 import { listRunningSessions } from "../agents/bash-process-registry.js";
 import { listActiveEmbeddedRuns } from "../agents/pi-embedded-runner/runs.js";
 import {
@@ -24,7 +25,6 @@ import { listActiveLockRows } from "../locks/store.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
-import { isAcpSessionKey } from "../routing/session-key.js";
 import { isTeamExcludedSessionKey, leadKeyOf } from "../sessions/session-lineage.js";
 import { listSessionsBelow, MAX_SUBTREE_DEPTH } from "../sessions/session-subtree.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
@@ -131,9 +131,9 @@ async function pendingWorkOf(sessionKey: string, row: SessionEndRow): Promise<re
   });
 }
 
-/** A coding harness: an ACP chat, on whatever machine its CLI runs. */
+/** A coding harness: an ACP chat, on whatever machine its CLI runs, by the one test (`isHarnessSessionRow`). */
 export function isHarnessSession(sessionKey: string, row: SessionEndRow | undefined): boolean {
-  return Boolean(row?.acp) || isAcpSessionKey(sessionKey);
+  return isHarnessSessionRow(sessionKey, row);
 }
 
 /** A `sessions_spawn` run, whose end its announce tells, or a coding harness, whose relay does. */
