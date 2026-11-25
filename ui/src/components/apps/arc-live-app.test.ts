@@ -1095,11 +1095,14 @@ describe("the row of the arc's pages", () => {
   const selected = () => tabs().find((tab) => tab.getAttribute("aria-selected") === "true");
   const panel = (id: string) => document.getElementById(`panel-${id}`) as HTMLElement;
   const press = (key: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-  const withoutOrg = () => arcLiveScripts().filter((name) => name !== "org.js");
+  // The row's own rules are pinned with Now and Organization alone, so they hold as each other page is built.
+  const OTHER_PAGES = /^(activity|chats|records|tasks|decisions)/;
+  const nowAndOrg = () => arcLiveScripts().filter((name) => !OTHER_PAGES.test(name));
+  const withoutOrg = () => nowAndOrg().filter((name) => name !== "org.js" && name !== "org-tree.js");
 
   // Frank, 25 Nov 2026: hide the tabs that are not ready, and ship each page as it is built.
   it("shows Now and Organization, the one page built beside it, as one tab stop, and no tab or Coming soon for a page to come", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`);
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway(), nowAndOrg());
     await settle();
     expect([row().hidden, row().getAttribute("aria-label")]).toEqual([false, "Arc pages"]);
     expect(tabs().map((tab) => [tab.id, tab.firstChild?.textContent])).toEqual([
@@ -1115,6 +1118,16 @@ describe("the row of the arc's pages", () => {
     expect([panel("organization").getAttribute("role"), panel("organization").getAttribute("aria-labelledby")]).toEqual(["tabpanel", "tab-organization"]);
   });
 
+  it("gives every page that is built a tab, in the row's order, each with its own panel", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    const order = ["tab-now", "tab-organization", "tab-activity", "tab-tasks", "tab-decisions", "tab-chats"];
+    const ids = tabs().map((tab) => tab.id);
+    expect(ids.slice(0, 2)).toEqual(["tab-now", "tab-organization"]);
+    expect([...ids].sort((a, b) => order.indexOf(a) - order.indexOf(b))).toEqual(ids);
+    for (const tab of tabs()) expect(document.getElementById(tab.getAttribute("aria-controls") ?? "")?.getAttribute("aria-labelledby")).toBe(tab.id);
+  });
+
   it("has no row when Now is the only page: without the Organization page's script", async () => {
     start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway(), withoutOrg());
     await settle();
@@ -1125,7 +1138,7 @@ describe("the row of the arc's pages", () => {
   });
 
   it("moves between the tabs with the arrow keys, Home and End, showing each as it goes, round from the last to the first", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`);
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway(), nowAndOrg());
     await settle();
     tabs()[0].focus();
     press("ArrowRight");
@@ -1143,13 +1156,13 @@ describe("the row of the arc's pages", () => {
   });
 
   it("opens at the tab its address names, and on Now for a tab it does not know or that is not built", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}&tab=organization`);
+    start(`?chat=${encodeURIComponent(LEAD)}&tab=organization`, fakeGateway(), nowAndOrg());
     await settle();
     expect(selected()?.id).toBe("tab-organization");
     expect([panel("now").hidden, panel("organization").hidden]).toEqual([true, false]);
     for (const tab of ["activity", "admin"]) {
       clearArcLiveGlobals();
-      start(`?chat=${encodeURIComponent(LEAD)}&tab=${tab}`);
+      start(`?chat=${encodeURIComponent(LEAD)}&tab=${tab}`, fakeGateway(), nowAndOrg());
       await settle();
       expect([tab, selected()?.id, panel("now").hidden]).toEqual([tab, "tab-now", false]);
     }
@@ -1157,7 +1170,7 @@ describe("the row of the arc's pages", () => {
 
   // Frank, 25 Nov 2026: both ways. The whole app can be a side panel, with its row, or one page a panel of its own.
   it("shows the page its address names alone, with no row, for single=1", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}&tab=organization&single=1`);
+    start(`?chat=${encodeURIComponent(LEAD)}&tab=organization&single=1`, fakeGateway(), nowAndOrg());
     await settle();
     expect(row().hidden).toBe(true);
     expect(selected()?.id).toBe("tab-organization");
@@ -1165,7 +1178,7 @@ describe("the row of the arc's pages", () => {
   });
 
   it("says its view to the page on each change: the arc's chat, the tab when it is not Now, and single=1 when it is alone", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway(), nowAndOrg());
     await settle();
     expect(gw.setView).not.toHaveBeenCalled();
     tabs()[1].click();
@@ -1178,7 +1191,7 @@ describe("the row of the arc's pages", () => {
 
     // One page alone: another arc chosen there keeps its tab and stays alone when the app opens again.
     clearArcLiveGlobals();
-    const alone = start(`?chat=${encodeURIComponent(LEAD)}&tab=organization&single=1`);
+    const alone = start(`?chat=${encodeURIComponent(LEAD)}&tab=organization&single=1`, fakeGateway(), nowAndOrg());
     await settle();
     const select = document.getElementById("arc-select") as HTMLSelectElement;
     select.value = "agent:main:other";

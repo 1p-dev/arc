@@ -98,3 +98,99 @@
 @media (prefers-reduced-motion: reduce) {
   .org-results, .org-panel { animation-name: org-fade; }
 }
+
+/* ---- Activity (activity-model.js, activity-rows.js, activity.js) ---- */
+/*
+ * The Activity tab of the live arc (activity.js, activity-rows.js): the filters above, then the journal newest first
+ * with a line before each day. Sizes are pulse.css's; urgency is drawn as the Now tab's journal draws it: routine
+ * muted, notable plain, major and emergency raised on a card with a red left edge; the runtime's own rows muted. One
+ * column at every width. In a side panel or on a phone the filters take whole rows and nothing scrolls sideways: a long
+ * name is cut short in its column, and an agent's words wrap. Every tone is opaque; motion is pulse.css's.
+ */
+.act { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; padding-top: 14px; }
+
+/* Filters */
+.act-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.act-search { display: block; width: 100%; max-width: 380px; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--input)); -webkit-appearance: none; appearance: none; }
+.act-search::placeholder { color: hsl(var(--muted-foreground)); }
+.act-search:focus { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 1px; }
+.act-kinds, .act-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+/* A chip keeps one weight chosen or not, so choosing one never moves its neighbours. */
+.act-chip { position: relative; display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; corner-shape: round; font-size: 12px; font-weight: 500; white-space: nowrap; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); transition: background-color 0.12s var(--ease), color 0.12s var(--ease); }
+.act-chip:hover { color: hsl(var(--foreground)); }
+.act-chip[aria-checked="true"], .act-chip[aria-pressed="true"] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+/* A select shows the chosen name cut short; its options are names of any length. */
+.act-sel { flex: 0 1 auto; min-width: 0; max-width: min(220px, 100%); height: 32px; padding: 0 10px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--button-border)); text-overflow: ellipsis; transition: background-color 0.12s var(--ease); }
+.act-sel:hover { background: hsl(var(--button-hover)); }
+@container (max-width: 560px) {
+  .act-search { max-width: none; }
+  .act-picks .act-sel { flex: 1 1 140px; max-width: 100%; }
+}
+
+/* The list */
+.act-body { min-width: 0; }
+.act-state:empty { padding: 0; }
+.act-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
+.act-day { padding: 12px 2px 4px; }
+.act-day:first-child { padding-top: 2px; }
+.act-day h3 { font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+.act-row { position: relative; min-width: 0; border-radius: 12px; transition: background-color 0.15s var(--ease), box-shadow 0.15s var(--ease); }
+/* The title opens the chat; the rest of the row, or its chevron, opens the row in place. */
+.act-h { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "face title more" "face meta meta"; align-items: start; gap: 2px 10px; min-width: 0; padding: 8px 10px; border-radius: 12px; cursor: pointer; transition: background-color 0.12s var(--ease); }
+.act-h > .av { grid-area: face; }
+/* The Hover tone, opaque under the row's text (ui-surfaces), and while the keyboard is on the row; on a card, the step
+   that still reads in dark. */
+.act-h:hover, .act-h:has(:focus-visible) { background: hsl(var(--muted)); }
+.act-row[data-u="major"] .act-h:hover, .act-row[data-u="emergency"] .act-h:hover, .act-row.open .act-h:hover,
+.act-row[data-u="major"] .act-h:has(:focus-visible), .act-row[data-u="emergency"] .act-h:has(:focus-visible), .act-row.open .act-h:has(:focus-visible) { background: hsl(var(--button-hover)); }
+/* A headline is an agent's words, of any length: it wraps, even unbroken, and never leaves the row. */
+.act-t { grid-area: title; justify-self: start; max-width: 100%; font-size: 14px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
+.act-h .xr-more { align-self: start; }
+/* Who · division · time, and the status at the end: a long name or division is cut short, the time never. */
+.act-m { grid-area: meta; display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); }
+.act-who, .act-dv { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-who { font-weight: 500; color: hsl(var(--foreground)); }
+.act-sep, .act-at { flex: none; }
+.act-s { flex: none; display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding-left: 8px; white-space: nowrap; }
+
+/* Urgency */
+.act-row[data-u="routine"] .act-t, .act-row[data-u="runtime"] .act-t { font-weight: 400; color: hsl(var(--muted-foreground)); }
+.act-row[data-u="major"], .act-row[data-u="emergency"] { background: hsl(var(--card)); box-shadow: var(--shadow-surface); }
+.act-row[data-u="major"]::before, .act-row[data-u="emergency"]::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; corner-shape: round; background: hsl(var(--destructive)); }
+.act-row[data-u="major"] .act-t, .act-row[data-u="emergency"] .act-t { font-weight: 600; }
+
+/* A row opened in place: it rises a tier (ui-surfaces), and its body opens by dom.reveal. */
+.act-row.open { background: hsl(var(--card)); box-shadow: var(--shadow-raised); }
+.act-d { display: grid; gap: 8px; min-width: 0; padding: 4px 12px 12px 48px; }
+@container (max-width: 480px) { .act-d { padding-left: 12px; } }
+.act-n { font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.act-now { font-size: 12px; color: hsl(var(--muted-foreground)); }
+.act-k { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.act-l { font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+.act-task { min-width: 0; }
+.act-files { display: grid; gap: 2px; min-width: 0; }
+.act-x { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* A task's history, inside its row: recessed in the page's tone, which sits under the card in both themes. */
+.act-hist { display: grid; gap: 6px; min-width: 0; padding: 8px 10px; border-radius: 8px; background: hsl(var(--page)); }
+.act-hist .quiet { padding: 0; }
+.act-hl { display: grid; gap: 6px; min-width: 0; }
+.act-hi { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0 8px; }
+.act-hi .dot { margin-top: 6px; }
+.act-hb { display: grid; min-width: 0; }
+.act-ht { font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.act-hm { font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+.act-hi[aria-current="true"] .act-ht { font-weight: 600; }
+
+/* Paging */
+.act-foot { display: flex; justify-content: center; padding-top: 6px; }
+.act-foot:has(.act-older[hidden]) { display: none; }
+.act-older-note { text-align: center; }
+
+/* About 44px to touch (ui-responsive): by size where a control can grow, by a hit area on the chips. */
+@media (pointer: coarse) {
+  .act-search, .act-sel { height: 44px; }
+  .act-kinds, .act-picks { gap: 10px 8px; }
+  .act-chip { height: 32px; }
+  .act-chip::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
+}
