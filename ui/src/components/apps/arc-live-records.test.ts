@@ -1,0 +1,289 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { runArcLiveScripts } from "./arc-live.test-helpers";
+
+/**
+ * What the live arc's Tasks and Decisions show, decided from what was read (`runtime/assets/apps/arc-live/
+ * records-model.js`): an answer of `arc.records.list` read once, its refusals in words, the filed tasks merged with the
+ * journal by task id, the decisions settled or not, and nothing named by an id. Pure, so it runs as it is.
+ */
+
+type Who = { name: string; sessionKey: string | null; agentId?: string };
+type Filed = { id: string; title: string; status: string; owner: string; division: string; date: string; summary: string; replaces: string[]; replacedBy: string[]; partOf: string };
+type State = { phase: string; code?: string; items?: Filed[]; truncated?: boolean };
+type TaskRow = {
+  key: string;
+  title: string;
+  section: string;
+  status: string;
+  filed: string;
+  tone: string;
+  chat: string | null;
+  holder: Who | null;
+  owner: Who | null;
+  division: string;
+  movedAt: number | null;
+  date: string;
+  summary: string;
+  said: string;
+  waitsOn: string;
+  blockedBy: string;
+  taskIds: string[];
+  taskName: string;
+  fromJournal: boolean;
+};
+type DecisionRow = { key: string; title: string; status: string; group: string; tone: string; replaced: boolean; chat: string | null; owner: Who | null; division: string; date: string; summary: string; replaces: string[]; replacedBy: string[] };
+type RecordsModel = {
+  answerOf: (res: unknown, kind: string) => State;
+  noteOf: (state: State, kind: string) => string;
+  isDecisionNote: (note: unknown) => boolean;
+  taskRows: (tree: unknown, entries: unknown[], records: Filed[]) => TaskRow[];
+  decisionRows: (tree: unknown, entries: unknown[], records: Filed[]) => DecisionRow[];
+  byMoved: (a: TaskRow, b: TaskRow) => number;
+  newestFirst: (a: DecisionRow, b: DecisionRow) => number;
+};
+
+const LEAD = "agent:main:lead";
+const WORKER = "agent:designer:worker-1";
+const BRAND = "brand-4c2f9a1b0000";
+const OPS = "arc-000000000000";
+const NOW = Date.parse("2026-11-25T12:00:00Z");
+const MIN = 60_000;
+/** Anything that reads as an id: a record's, or a division's. */
+const AN_ID = /\b[TD]-[0-9a-f]{6,}\b|[0-9a-f]{12}/;
+
+const session = (key: string, extra: Record<string, unknown>) => ({ key, parentKey: null, title: null, label: null, description: null, firstLine: null, agentId: key.split(":")[1], role: null, state: "idle", halted: false, divisionId: null, ...extra });
+const TREE = {
+  rootKey: LEAD,
+  divisions: [
+    { id: BRAND, name: "Brand", leadKey: WORKER, managerKeys: [WORKER] },
+    { id: OPS, name: "Operations", leadKey: null, managerKeys: [] },
+  ],
+  sessions: [session(LEAD, { title: "Lead chat" }), session(WORKER, { parentKey: LEAD, label: "designer", divisionId: BRAND })],
+};
+
+const entry = (id: number, minAgo: number, sessionKey: string, status: string, note: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  at: NOW - minAgo * MIN,
+  who: sessionKey === LEAD ? "Lead chat" : "designer",
+  sessionKey,
+  status,
+  taskId: null,
+  note,
+  divisions: sessionKey === WORKER ? [BRAND] : [],
+  runtime: false,
+  ...extra,
+});
+
+/** An item as `arc.records.list` answers it. */
+const item = (id: string, title: string, status: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  kind: id.startsWith("T-") ? "task" : "decision",
+  title,
+  status,
+  owner: null,
+  division: BRAND,
+  date: "2026-11-21",
+  summary: "",
+  file: `${BRAND}/tasks/${id}.md`,
+  url: `https://github.com/acme/records/blob/HEAD/${BRAND}/tasks/${id}.md`,
+  ...extra,
+});
+const ok = (items: unknown[], truncated = false) => ({ ok: true, payload: { ok: true, items, truncated } });
+const refused = (code: string) => ({ ok: true, payload: { ok: false, code, message: "The runtime's own words." } });
+
+let records: RecordsModel;
+beforeAll(() => {
+  runArcLiveScripts(["dom.js", "model.js", "records-model.js"]);
+  records = (window as unknown as { ArcLiveRecordsModel: RecordsModel }).ArcLiveRecordsModel;
+});
+
+const filed = (items: unknown[], kind = "task") => records.answerOf(ok(items), kind).items as Filed[];
+const rowsOf = (items: unknown[], entries: unknown[] = []) => records.taskRows(TREE, entries, filed(items));
+const byTitle = (rows: Array<{ title: string }>, title: string) => rows.find((row) => row.title === title) as TaskRow;
+
+describe("an answer of arc.records.list", () => {
+  it("reads each record of its kind once, its fields as text, its status case-folded", () => {
+    const got = records.answerOf(
+      ok([
+        item("T-aaaa111111", "Write the copy", "In Progress", { owner: "copywriter", waitsOn: "T-bbbb222222" }),
+        item("T-aaaa111111", "A second copy of the same id", "done"),
+        item("D-2222bbbb", "A decision in a list of tasks", "decided"),
+        { id: "T-not-an-id", title: "No record", status: "open" },
+        { id: 7, title: "No id" },
+        null,
+      ]),
+      "task",
+    );
+    expect(got.phase).toBe("ok");
+    expect(got.truncated).toBe(false);
+    expect(got.items?.map((r) => [r.id, r.title, r.status, r.owner])).toEqual([["T-aaaa111111", "Write the copy", "in progress", "copywriter"]]);
+  });
+
+  it("takes what a record replaces and what replaced it as lists of up to ten ids, and nothing else as one", () => {
+    const many = Array.from({ length: 12 }, (_, i) => `D-${String(i).padStart(8, "a")}`);
+    const [one, two, three] = filed(
+      [
+        item("D-1111aaaa", "The wordmark", "decided", { replaces: ["D-2222bbbb", "D-3333cccc", "D-2222bbbb", "not an id", 4], replacedBy: [] }),
+        item("D-4444dddd", "Many", "decided", { replaces: many }),
+        item("D-5555eeee", "As text", "decided", { replaces: "D-2222bbbb", replacedBy: "D-1111aaaa" }),
+      ],
+      "decision",
+    );
+    expect([one.replaces, one.replacedBy]).toEqual([["D-2222bbbb", "D-3333cccc"], []]);
+    expect(two.replaces).toEqual(many.slice(0, 10));
+    expect([three.replaces, three.replacedBy]).toEqual([[], []]);
+  });
+
+  it("says more are filed than shown when the answer is cut short, a file left out included", () => {
+    expect(records.noteOf(records.answerOf(ok([], true), "task"), "task")).toBe("Some filed tasks are not shown here.");
+    expect(records.noteOf(records.answerOf(ok([]), "decision"), "decision")).toBe("");
+    expect(records.noteOf({ phase: "reading" }, "decision")).toBe("Reading the filed decisions…");
+  });
+
+  it.each([
+    ["no_record_repo", "This project has no record repo connected, so its filed tasks are not shown."],
+    ["search_incomplete", "Arc could not find the record repo in this project's workspaces, so its filed tasks are not shown."],
+    ["protected_path", "The record repo is in a protected folder, so its filed tasks are not shown."],
+    ["unknown_session", "This chat is not known here, so its arc's filed tasks are not shown."],
+    ["a_new_code", "The filed tasks could not be read."],
+  ])("says in words why the filed records are not shown when the method refuses with %s", (code, words) => {
+    const state = records.answerOf(refused(code), "task");
+    expect(state).toEqual({ phase: "refused", code });
+    expect(records.noteOf(state, "task")).toBe(words);
+  });
+
+  it("says a search that stopped short could not find the record repo, never that there is none", () => {
+    const words = records.noteOf(records.answerOf(refused("search_incomplete"), "decision"), "decision");
+    expect(words).toContain("could not find the record repo");
+    expect(words).not.toMatch(/no record repo|no repo/i);
+  });
+
+  it("reads a note as a decision when it begins Decided, Decision, Ruling or Ruled, or quotes Frank by the time and says so", () => {
+    const yes = ["Decided: ship it.", "Decision on the logo: the wordmark.", "Ruling: tab by tab.", "ruled that it waits", "Frank 14:21: approved, ship it.", "Frank 9:05 (direct): decided to wait."];
+    const no = ["We decided nothing yet.", "Frank 11:26 (direct): check the workers.", "Frank said yes.", ""];
+    for (const note of yes) expect([note, records.isDecisionNote(note)]).toEqual([note, true]);
+    for (const note of no) expect([note, records.isDecisionNote(note)]).toEqual([note, false]);
+  });
+
+  it("takes an error answer, as a gateway that does not know the method gives, as a records feed not live yet", () => {
+    const unknown = records.answerOf({ ok: false, error: { code: "INVALID_REQUEST", message: "unknown method: arc.records.list" } }, "task");
+    expect(unknown).toEqual({ phase: "unavailable", code: "INVALID_REQUEST" });
+    expect(records.noteOf(unknown, "task")).toBe("From the journal for now: full records once the records feed is live.");
+    const down = records.answerOf({ ok: false, error: { code: "UNAVAILABLE", message: "The record repository could not be read." } }, "decision");
+    expect(records.noteOf(down, "decision")).toBe("The filed decisions could not be read just now.");
+    // An answer that holds no list is a read that failed, never an empty one.
+    expect(records.answerOf({ ok: true, payload: { ok: true } }, "task").phase).toBe("unavailable");
+    expect(records.answerOf(undefined, "task").phase).toBe("unavailable");
+  });
+});
+
+describe("the tasks", () => {
+  const JOURNAL = [
+    entry(9, 4, WORKER, "waiting", "Which logo should the page use?", { taskId: "T-bbbb222222-logo", headline: "Which logo for the page" }),
+    entry(8, 6, WORKER, "active", "Drawing the two logos.", { taskId: "T-bbbb222222-logo", currentStatus: "waiting" }),
+    entry(7, 7, WORKER, "active", "Another task whose id runs on.", { taskId: "T-bbbb2222229" }),
+    entry(6, 9, LEAD, "active", "The run started.", { taskId: "run-1", runtime: true }),
+    entry(5, 30, LEAD, "completed", "Hosting is set up. DNS points at it.", { taskId: "hosting" }),
+  ];
+
+  it("merges each filed task with the latest journal entry that names it, by its id or its id with a part after it", () => {
+    const rows = rowsOf([item("T-bbbb222222", "Pick the logo", "active", { owner: "designer" })], JOURNAL);
+    const logo = byTitle(rows, "Pick the logo");
+    expect([logo.section, logo.status, logo.filed, logo.tone]).toEqual(["waiting", "waiting", "active", "warn"]);
+    expect([logo.holder?.name, logo.holder?.sessionKey, logo.chat, logo.movedAt]).toEqual(["designer", WORKER, WORKER, NOW - 4 * MIN]);
+    expect(logo.taskIds).toEqual(["T-bbbb222222", "T-bbbb222222-logo"]);
+    expect(logo.said).toBe("Which logo should the page use?");
+    expect(logo.fromJournal).toBe(false);
+    // An id that runs on in hex digits is another record's, and the runtime's own rows name no task.
+    expect(rows.map((row) => [row.title, row.fromJournal])).toEqual([
+      ["Pick the logo", false],
+      ["Another task whose id runs on.", true],
+      ["Hosting is set up.", true],
+    ]);
+  });
+
+  it("lists a task only the journal names from the journal, by its headline or first sentence, with its division", () => {
+    const hosting = byTitle(rowsOf([], JOURNAL), "Hosting is set up.");
+    expect([hosting.section, hosting.status, hosting.holder?.name, hosting.division, hosting.taskName]).toEqual(["done", "finished", "Lead chat", "Management chat", "hosting"]);
+    const logo = byTitle(rowsOf([], JOURNAL), "Which logo for the page");
+    expect([logo.section, logo.division, logo.taskName]).toEqual(["waiting", "Brand", ""]);
+  });
+
+  it("puts a filed task the journal has not spoken of by its own status, case-folded, and any other word under Open", () => {
+    const statuses = ["Done", "in progress", "On Hold", "blocked", "Merged, day 2", "planned", ""];
+    const rows = rowsOf(statuses.map((status, i) => item(`T-${String(i).padStart(10, "c")}`, `Task ${i}`, status)));
+    expect(rows.map((row) => [row.section, row.status])).toEqual([
+      ["done", "done"],
+      ["running", "in progress"],
+      ["waiting", "on hold"],
+      ["blocked", "blocked"],
+      ["done", "merged, day 2"],
+      ["open", "planned"],
+      ["open", "open"],
+    ]);
+  });
+
+  it("orders a section by the one that moved last, then the one raised last", () => {
+    const rows = rowsOf(
+      [item("T-aaaa111111", "Raised first", "open", { date: "2026-11-01" }), item("T-aaaa222222", "Raised last", "open", { date: "2026-11-20" }), item("T-aaaa333333", "Moved", "open", { date: "2026-10-01" })],
+      [entry(1, 3, LEAD, "waiting", "Moved.", { taskId: "T-aaaa333333" })],
+    );
+    expect(rows.sort(records.byMoved).map((row) => row.title)).toEqual(["Moved", "Raised last", "Raised first"]);
+  });
+
+  it("names nothing by an id: a record by its title or its summary, a division by its name, an id in words by its title", () => {
+    const rows = rowsOf([
+      item("T-aaaa111111", "Write the launch page copy", "open", { owner: `${OPS} manager`, waitsOn: "T-dddd444444 and T-9999999999", blockedBy: `${BRAND} review` }),
+      item("T-dddd444444", "T-dddd444444", "done", { summary: "Audit the old brand before the launch. Then file it.", division: "arc-000000000000" }),
+      item("T-eeee555555", "Follow up T-aaaa111111", "open"),
+      item("T-abcdef1234", "T-abcdef1234", "open", { summary: "" }),
+      item("T-ffff666666", "Ship it", "open", { owner: "designer", division: OPS }),
+    ]);
+    const copy = byTitle(rows, "Write the launch page copy");
+    expect([copy.owner?.name, copy.waitsOn, copy.blockedBy]).toEqual(["Operations manager", "“Audit the old brand before the launch.” and another task", "Brand review"]);
+    const audit = rows[1];
+    expect([audit.title, audit.division]).toEqual(["Audit the old brand before the launch.", "Arc ui"]);
+    expect(rows[2].title).toBe("Follow up “Write the launch page copy”");
+    expect(rows[3].title).toBe("Untitled task");
+    // An owner the tree knows by that name is that chat, for its face and its way in.
+    const ship = byTitle(rows, "Ship it");
+    expect([ship.owner, ship.division, ship.chat]).toEqual([{ name: "designer", sessionKey: WORKER, agentId: "designer" }, "Operations", WORKER]);
+    for (const row of rows) expect([row.title, row.division, row.owner?.name, row.summary, row.waitsOn, row.blockedBy].join(" ")).not.toMatch(AN_ID);
+  });
+});
+
+describe("the decisions", () => {
+  const DECISIONS = [
+    item("D-2222bbbb", "The monogram is the logo", "superseded", { owner: "designer", date: "2026-11-20", replacedBy: ["D-1111aaaa"] }),
+    item("D-1111aaaa", "The wordmark is the logo", "decided", { owner: "Frank", date: "2026-11-24", summary: "It reads small; D-2222bbbb did not.", replaces: ["D-2222bbbb"] }),
+    item("D-3333cccc", "Which host", "Open", { date: "2026-11-23", division: OPS }),
+    item("D-4444dddd", "Ship on Fridays", "decided", { date: "" }),
+    item("D-5555eeee", "Old rule", "decided", { date: "2026-11-01", replacedBy: ["D-4444dddd"] }),
+  ];
+  const JOURNAL = [entry(3, 5, LEAD, "completed", "Filed D-1111aaaa: the wordmark is the logo."), entry(2, 9, WORKER, "active", "D-1111aaaab is another id.")];
+
+  it("puts each decision as settled or not decided yet, replaced when another took its place, with its replaces as lists", () => {
+    const rows = records.decisionRows(TREE, JOURNAL, filed(DECISIONS, "decision"));
+    expect(rows.map((row) => [row.title, row.group, row.tone, row.replaced])).toEqual([
+      ["The monogram is the logo", "settled", "off", true],
+      ["The wordmark is the logo", "settled", "done", false],
+      ["Which host", "open", "warn", false],
+      ["Ship on Fridays", "settled", "done", false],
+      ["Old rule", "settled", "off", true],
+    ]);
+    const wordmark = rows[1];
+    expect([wordmark.replaces, wordmark.replacedBy, wordmark.owner?.name, wordmark.division]).toEqual([["D-2222bbbb"], [], "Frank", "Brand"]);
+    expect(wordmark.summary).toBe("It reads small; “The monogram is the logo” did not.");
+    expect(rows[2].division).toBe("Operations");
+  });
+
+  it("opens a decision's chat where the journal names it, else its owner's chat, else none", () => {
+    const rows = records.decisionRows(TREE, JOURNAL, filed(DECISIONS, "decision"));
+    expect(rows.map((row) => row.chat)).toEqual([WORKER, LEAD, null, null, null]);
+  });
+
+  it("orders them newest first, one with no date after every dated one", () => {
+    const rows = records.decisionRows(TREE, [], filed(DECISIONS, "decision"));
+    expect(rows.sort(records.newestFirst).map((row) => row.title)).toEqual(["The wordmark is the logo", "Which host", "The monogram is the logo", "Old rule", "Ship on Fridays"]);
+  });
+});

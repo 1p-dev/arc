@@ -8,8 +8,8 @@ import {
   type SessionLastRequest,
   type StoredSessionLastTurn,
 } from "../../../config/sessions.js";
+import { ownScheduledJobsOfRun } from "../../../sessions/input-provenance.js";
 import { isMessageOrigin } from "../../../sessions/message-origin.js";
-import { mergeScheduledJobsCarriers, scheduledJobsStamp } from "../../../sessions/turn-scheduled-jobs.js";
 import { resolveSessionAgentIds } from "../../agent-scope.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
 import { log } from "../logger.js";
@@ -221,7 +221,8 @@ export async function persistSessionTurnStart(
       return;
     }
     const origin = run.inputProvenance?.origin ?? run.messageOrigin;
-    const jobs = scheduledJobsStamp(mergeScheduledJobsCarriers(run.inputProvenance, run));
+    // Its own jobs only, never those a message it took carried: an entry that continues it carries these (A-1125-28).
+    const jobs = ownScheduledJobsOfRun(run);
     const turnStartId = run.turnStartId?.trim();
     const lastTurnStart = {
       sessionId,

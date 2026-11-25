@@ -1,0 +1,479 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
+
+/**
+ * The live arc's Tasks tab (`runtime/assets/apps/arc-live/tasks.js`) against a fake SDK: the filed tasks
+ * (`arc.records.list`) merged with the journal's live state, sections by state with Done folded away, a title that
+ * opens the chat that holds the task, a row that opens in place to its record and its history, the calm line where the
+ * filed tasks cannot be read (a gateway without the method included), faces, no ids, and a list that holds still.
+ */
+
+const LEAD = "agent:main:lead";
+const WORKER = "agent:designer:worker-1";
+const BRAND = "brand-4c2f9a1b0000";
+const OPS = "arc-000000000000";
+const NOW = Date.parse("2026-11-25T12:00:00Z");
+const MIN = 60_000;
+const MARKUP = "<img src=x onerror=alert(1)>";
+const JOURNAL_ONLY = "The list is what the journal says.";
+
+const TREE = {
+  ok: true,
+  rootKey: LEAD,
+  truncated: false,
+  divisions: [
+    { id: BRAND, name: "Brand", leadKey: WORKER, managerKeys: [WORKER], counts: {} },
+    { id: OPS, name: "Operations", leadKey: null, managerKeys: [], counts: {} },
+  ],
+  sessions: [
+    { key: LEAD, parentKey: null, depth: 0, agentId: "main", title: "Lead chat", label: null, role: null, state: "running", halted: false, divisionId: null, statusLine: "Planning", lastActiveAt: new Date(NOW - MIN).toISOString(), latestEntry: null },
+    { key: WORKER, parentKey: LEAD, depth: 1, agentId: "designer", title: null, label: "designer", role: "worker", state: "running", halted: false, divisionId: BRAND, statusLine: "Drawing", lastActiveAt: new Date(NOW - 2 * MIN).toISOString(), latestEntry: null },
+  ],
+};
+
+const entry = (id: number, minAgo: number, sessionKey: string, status: string, note: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  at: NOW - minAgo * MIN,
+  who: sessionKey === LEAD ? "Lead chat" : "designer",
+  sessionKey,
+  rootKey: LEAD,
+  arc: LEAD,
+  kind: "event",
+  scale: "task",
+  urgency: "routine",
+  status,
+  taskId: null,
+  note,
+  divisions: sessionKey === WORKER ? [BRAND] : [],
+  runtime: false,
+  currentStatus: null,
+  ...extra,
+});
+
+/** The arc's journal, newest first. */
+const journal = () => [
+  entry(9, 4, WORKER, "waiting", "Which logo should the page use? I lean to the wordmark.", { taskId: "T-bbbb222222-logo", headline: "Which logo for the page" }),
+  entry(8, 6, WORKER, "active", "Drawing the two logos.", { taskId: "T-bbbb222222-logo", currentStatus: "waiting" }),
+  entry(7, 8, WORKER, "active", `${MARKUP} sketching. More later.`, { taskId: "sketch" }),
+  entry(4, 20, LEAD, "blocked", "Waiting for the registrar to answer.", { taskId: "T-cccc333333" }),
+  entry(3, 30, LEAD, "completed", "Hosting is set up. DNS points at it.", { taskId: "hosting" }),
+  entry(2, 35, LEAD, "active", "The run started.", { taskId: "run-1", runtime: true }),
+];
+
+/** Every entry of each task id, superseded ones included, as `journal.query` with `taskId` and `history` answers. */
+const HISTORY: Record<string, unknown[]> = {
+  "T-bbbb222222-logo": [entry(9, 4, WORKER, "waiting", "Which logo should the page use?", { taskId: "T-bbbb222222-logo" }), entry(101, 90, WORKER, "active", "Started on the logo.", { taskId: "T-bbbb222222-logo" })],
+  "T-bbbb222222": [entry(100, 120, LEAD, "active", "Filed the logo task for the designer.", { taskId: "T-bbbb222222" })],
+};
+
+const record = (id: string, title: string, status: string, owner: string | null, division: string, date: string, extra: Record<string, unknown> = {}) => {
+  const file = `${division}/tasks/${id}.md`;
+  return { id, kind: "task", title, status, owner, division, date, summary: `Why: ${title}.`, file, url: `https://github.com/acme/records/blob/HEAD/${file}`, ...extra };
+};
+
+const TASKS = [
+  record("T-aaaa111111", "Write the launch page copy", "open", "copywriter", BRAND, "2026-11-22", { waitsOn: "T-bbbb222222, and T-dddd444444" }),
+  record("T-bbbb222222", "Pick the logo", "active", "designer", BRAND, "2026-11-21", { partOf: "T-cccc333333", summary: "The page needs one logo before the copy is set." }),
+  record("T-cccc333333", "Launch the site", "Open", "Lead chat", OPS, "2026-11-20"),
+  record("T-dddd444444", "Audit the old brand", "Done", "designer", BRAND, "2026-11-10"),
+  record("T-eeee555555", "<b>Move</b> the domain", "blocked", null, OPS, "2026-11-19", { blockedBy: "T-9999999999 at the registrar" }),
+];
+
+const UNKNOWN_METHOD = { ok: false, error: { code: "INVALID_REQUEST", message: "unknown method: arc.records.list" } };
+const refusal = (code: string) => ({ ok: true, payload: { ok: false, code, message: "The runtime's own words." } });
+
+/** `records` replaces the answer to `arc.records.list`; with `holdRecords` it waits until `release(answer)`. */
+function fakeGateway(opts: { records?: unknown; tasks?: unknown[]; holdRecords?: boolean } = {}) {
+  const events: Record<string, Array<(payload: unknown) => void>> = {};
+  const ok = (payload: unknown) => ({ ok: true, payload });
+  const entries = journal();
+  let release: (answer: unknown) => void = () => {};
+  const request = vi.fn(async (method: string, params: Record<string, unknown>): Promise<unknown> => {
+    if (method === "arc.records.list" && opts.holdRecords) return new Promise((resolve) => (release = resolve));
+    if (method === "arc.records.list") return opts.records ?? ok({ ok: true, items: opts.tasks ?? TASKS, truncated: false });
+    if (method === "journal.query" && typeof params.taskId === "string") return ok({ ok: true, entries: HISTORY[params.taskId] ?? [], nextCursor: null });
+    if (method === "journal.query" && params.sessionKey) return ok({ ok: true, entries, nextCursor: null });
+    if (method === "journal.query") return ok({ ok: true, entries: [{ arc: LEAD, rootKey: LEAD }] });
+    if (method === "arc.tree") return ok(params.limit === 1 ? { ...TREE, sessions: TREE.sessions.slice(0, 1) } : TREE);
+    if (method === "arc.waiting") return ok({ ok: true, rootKey: LEAD, truncated: false, items: [] });
+    if (method === "arc.needs") return ok({ ok: true, rootKey: LEAD, truncated: false, items: [] });
+    return { ok: false, error: { code: "INVALID_REQUEST", message: `unknown method: ${method}` } };
+  });
+  return {
+    request,
+    journal: entries,
+    release: (answer: unknown) => release(answer),
+    openChat: vi.fn(),
+    open: vi.fn(),
+    setView: vi.fn(),
+    status: "connected",
+    on: (event: string, fn: (payload: unknown) => void) => {
+      (events[event] ??= []).push(fn);
+      return () => {};
+    },
+    onStatus: () => () => {},
+    emit: (event: string, payload: unknown) => events[event]?.forEach((fn) => fn(payload)),
+  };
+}
+
+/**
+ * The page's own scripts, in its order, without the other pages beside Now and the org chart the runtime serves
+ * (`__ui/`, not a file of the app): these tests are about Tasks and Decisions alone.
+ */
+const OTHER_PAGES = ["org.js", "activity.js", "chats.js"];
+const scripts = () => arcLiveScripts().filter((name) => !name.startsWith("__ui/") && !OTHER_PAGES.includes(name));
+
+function start(gw = fakeGateway()) {
+  window.history.replaceState(null, "", `/?chat=${encodeURIComponent(LEAD)}`);
+  document.body.innerHTML = new DOMParser().parseFromString(arcLiveFile("index.html"), "text/html").body.innerHTML;
+  (window as unknown as { PlayerOne: unknown }).PlayerOne = { connect: () => Promise.resolve(gw) };
+  runArcLiveScripts(scripts());
+  return gw;
+}
+
+/** Lets the app's promise chains run out: it waits on nothing but the fake gateway's answers. */
+async function settle() {
+  for (let i = 0; i < 100; i += 1) await Promise.resolve();
+}
+
+async function openTab(id: string) {
+  (document.getElementById(`tab-${id}`) as HTMLButtonElement).click();
+  await settle();
+}
+
+/** The arc changes: the app reads it again after its short delay, and hands the read to every page. */
+async function changed(gw: ReturnType<typeof fakeGateway>) {
+  gw.emit("arc.changed", { what: "journal", rootKey: LEAD, sessionKey: WORKER, divisionIds: [], entry: {} });
+  vi.advanceTimersByTime(400);
+  await settle();
+}
+
+const panel = () => document.getElementById("panel-tasks") as HTMLElement;
+const recordReads = (gw: ReturnType<typeof fakeGateway>, kind: string) => gw.request.mock.calls.filter(([method, params]) => method === "arc.records.list" && params.kind === kind).length;
+/** An element's words without the initials of the faces in it (the name is written beside each). */
+const words = (el: Element | null | undefined) => {
+  if (!el) return "";
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll(".av").forEach((face) => face.remove());
+  return copy.textContent ?? "";
+};
+/** The sections shown, in order, each as its heading and its count. */
+const sections = () => [...panel().querySelectorAll<HTMLElement>(".rc-sec:not([hidden])")].map((sec) => [sec.querySelector("h2")?.textContent, sec.querySelector(".rc-n")?.textContent]);
+const titlesIn = (root: Element) => [...root.querySelectorAll(".rc .rc-title")].map((t) => t.textContent);
+const sectionTitles = (id: string) => titlesIn(panel().querySelector(`.rc-sec[data-section="${id}"]`) as HTMLElement);
+const rowOf = (title: string) => [...panel().querySelectorAll<HTMLElement>(".rc")].find((row) => row.querySelector(".rc-title")?.textContent === title) as HTMLElement;
+const lineOf = (row: HTMLElement) => words(row.querySelector(".rc-meta"));
+const fieldsOf = (row: HTMLElement) => [...row.querySelectorAll(".rc-fields dt")].map((dt) => [dt.textContent, words(dt.nextElementSibling)]);
+const note = () => panel().querySelector(".rc-note") as HTMLElement;
+const pad = (n: number) => String(n).padStart(2, "0");
+const clock = (minAgo: number) => {
+  const at = new Date(NOW - minAgo * MIN);
+  return `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  document.body.innerHTML = "";
+  clearArcLiveGlobals();
+  // The pages' own globals too, so one test's app is not the next one's.
+  for (const name of Object.keys(window)) if (name.startsWith("ArcLive")) delete (window as unknown as Record<string, unknown>)[name];
+});
+
+describe("the Tasks tab", () => {
+  it("has its look in the pages' shared stylesheet, and loads the pure model before the page", () => {
+    // The pages beside Now share pages.css (an app holds at most 30 files); Tasks and Decisions have a section of it.
+    expect(arcLiveFile("index.html")).toContain('href="pages.css"');
+    // Read from disk: the app's file list holds its scripts and pages, not its stylesheets.
+    expect(readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pages.css"), "utf8")).toContain("/* ---- Tasks and Decisions");
+    const order = arcLiveScripts();
+    expect(order.indexOf("records-model.js")).toBeGreaterThan(order.indexOf("org.js"));
+    expect(order.indexOf("records-model.js")).toBeLessThan(order.indexOf("tasks.js"));
+    expect(order.indexOf("tasks.js")).toBeLessThan(order.indexOf("app.js"));
+  });
+
+  it("reads the filed tasks once its tab is shown, for the arc's chat and with the method's most, then at most once a minute", async () => {
+    const gw = start();
+    await settle();
+    expect(recordReads(gw, "task")).toBe(0);
+    await openTab("tasks");
+    expect(gw.request).toHaveBeenCalledWith("arc.records.list", { sessionKey: LEAD, kind: "task", limit: 1000 });
+    expect(recordReads(gw, "task")).toBe(1);
+    await changed(gw);
+    expect(recordReads(gw, "task")).toBe(1);
+    vi.advanceTimersByTime(60_000);
+    await changed(gw);
+    expect(recordReads(gw, "task")).toBe(2);
+    expect(recordReads(gw, "decision")).toBe(0);
+  });
+
+  it("lists every task in sections by state, each with its count, and folds Done away behind a button", async () => {
+    start();
+    await settle();
+    await openTab("tasks");
+    expect(sections()).toEqual([
+      ["Running", "1"],
+      ["Waiting", "1"],
+      ["Blocked", "2"],
+      ["Open", "1"],
+      ["Done", "2"],
+    ]);
+    expect(sectionTitles("running")).toEqual([`${MARKUP} sketching.`]);
+    expect(sectionTitles("waiting")).toEqual(["Pick the logo"]);
+    // The one that moved last first, then the one raised last.
+    expect(sectionTitles("blocked")).toEqual(["Launch the site", "<b>Move</b> the domain"]);
+    expect(sectionTitles("open")).toEqual(["Write the launch page copy"]);
+    expect(sectionTitles("done")).toEqual(["Hosting is set up.", "Audit the old brand"]);
+    const fold = panel().querySelector(".rc-fold") as HTMLButtonElement;
+    const rows = document.getElementById(fold.getAttribute("aria-controls") as string) as HTMLElement;
+    expect([fold.textContent, fold.getAttribute("aria-expanded"), rows.hidden]).toEqual(["Show 2 done", "false", true]);
+    fold.click();
+    expect([fold.textContent, fold.getAttribute("aria-expanded"), rows.hidden]).toEqual(["Hide done", "true", false]);
+  });
+
+  it("counts the tasks under way on its tab, quietly, as the page sorts them, and only Decisions turns red", async () => {
+    start();
+    await settle();
+    await openTab("tasks");
+    await settle();
+    // Running 1, Waiting 1 and Blocked 2, from the sections above: open and done tasks are not under way.
+    const count = (id: string) => document.querySelector(`#tab-${id} .count`) as HTMLElement;
+    expect([count("tasks").textContent, count("tasks").hidden, count("tasks").classList.contains("quiet")]).toEqual(["4", false, true]);
+    expect(count("chats")?.classList.contains("quiet") ?? true).toBe(true);
+  });
+
+  it("merges the journal's live state into a record: its latest entry says where it stands and who holds it", async () => {
+    start();
+    await settle();
+    await openTab("tasks");
+    // Filed active; the journal's latest entry of `T-bbbb222222-logo` says it waits.
+    const logo = rowOf("Pick the logo");
+    expect(logo.querySelector(".rc-chip")?.textContent).toBe("waiting");
+    expect(lineOf(logo)).toBe("designer · Brand · moved 4 min ago");
+    // Filed open; the journal says blocked.
+    expect([rowOf("Launch the site").querySelector(".rc-chip")?.textContent, lineOf(rowOf("Launch the site"))]).toEqual(["blocked", "Lead chat · Operations · moved 20 min ago"]);
+    // Nothing in the journal: what the file says, its owner, and when it was raised.
+    expect(lineOf(rowOf("Write the launch page copy"))).toBe("copywriter · Brand · raised 22 Nov 2026");
+    expect(lineOf(rowOf("<b>Move</b> the domain"))).toBe("Operations · raised 19 Nov 2026");
+    // The journal's task ids that name a record are that record, never a row of their own.
+    expect(titlesIn(panel())).not.toContain("Which logo for the page");
+    expect(titlesIn(panel())).not.toContain("Waiting for the registrar to answer.");
+  });
+
+  it("shows the tasks the journal names that have no record, from the journal, and none the runtime's own rows name", async () => {
+    start();
+    await settle();
+    await openTab("tasks");
+    expect(lineOf(rowOf(`${MARKUP} sketching.`))).toBe("designer · Brand · moved 8 min ago · from the journal");
+    expect(lineOf(rowOf("Hosting is set up."))).toBe("Lead chat · Management chat · moved 30 min ago · from the journal");
+    expect(rowOf("Hosting is set up.").querySelector(".rc-chip")?.textContent).toBe("finished");
+    expect(titlesIn(panel())).not.toContain("The run started.");
+  });
+
+  it("shows the journal's tasks, with one calm line, when the gateway does not know arc.records.list yet", async () => {
+    start(fakeGateway({ records: UNKNOWN_METHOD }));
+    await settle();
+    await openTab("tasks");
+    expect([note().hidden, note().textContent]).toEqual([false, "From the journal for now: full records once the records feed is live."]);
+    expect(sections()).toEqual([
+      ["Running", "1"],
+      ["Waiting", "1"],
+      ["Blocked", "1"],
+      ["Done", "1"],
+    ]);
+    expect(sectionTitles("waiting")).toEqual(["Which logo for the page"]);
+    expect(sectionTitles("blocked")).toEqual(["Waiting for the registrar to answer."]);
+    expect([...panel().querySelectorAll<HTMLElement>(".rc")].every((row) => lineOf(row).endsWith("from the journal"))).toBe(true);
+  });
+
+  it.each([
+    ["no_record_repo", "This project has no record repo connected, so its filed tasks are not shown."],
+    ["search_incomplete", "Arc could not find the record repo in this project's workspaces, so its filed tasks are not shown."],
+    ["protected_path", "The record repo is in a protected folder, so its filed tasks are not shown."],
+    ["unknown_session", "This chat is not known here, so its arc's filed tasks are not shown."],
+  ])("says why in one calm line, and shows the journal's tasks, when the method refuses with %s", async (code, why) => {
+    start(fakeGateway({ records: refusal(code) }));
+    await settle();
+    await openTab("tasks");
+    expect(note().textContent).toBe(`${why} ${JOURNAL_ONLY}`);
+    expect(sectionTitles("waiting")).toEqual(["Which logo for the page"]);
+  });
+
+  it("says it is reading the filed tasks until they come, with the journal's meanwhile, and when some are not shown", async () => {
+    const gw = start(fakeGateway({ holdRecords: true }));
+    await settle();
+    await openTab("tasks");
+    expect(note().textContent).toBe("Reading the filed tasks…");
+    expect(panel().textContent).not.toContain("No task is filed");
+    expect(sectionTitles("waiting")).toEqual(["Which logo for the page"]);
+    gw.release({ ok: true, payload: { ok: true, items: TASKS, truncated: true } });
+    await settle();
+    expect(note().textContent).toBe("Some filed tasks are not shown here.");
+    expect(sectionTitles("waiting")).toEqual(["Pick the logo"]);
+  });
+
+  it("says so when nothing is filed and the journal names no task", async () => {
+    const gw = fakeGateway({ tasks: [] });
+    gw.journal.splice(0, gw.journal.length);
+    start(gw);
+    await settle();
+    await openTab("tasks");
+    expect(sections()).toEqual([]);
+    expect((panel().querySelector(".rc-empty") as HTMLElement).textContent).toBe("No task is filed yet, and the journal names none.");
+  });
+
+  // Frank, 25 Nov 2026 12:05: the title is the click, never a separate Open button.
+  it("opens the chat that holds a task from its title, and the rest of the row in place, with no Open button anywhere", async () => {
+    const gw = start();
+    await settle();
+    await openTab("tasks");
+    const logo = rowOf("Pick the logo");
+    const more = logo.querySelector(".rc-more") as HTMLButtonElement;
+    const detail = logo.querySelector(".rc-detail") as HTMLElement;
+    expect([more.getAttribute("aria-controls"), more.getAttribute("aria-expanded"), detail.hidden]).toEqual([detail.id, "false", true]);
+    (logo.querySelector(".rc-title > button.title-link") as HTMLButtonElement).click();
+    expect(gw.openChat.mock.calls).toEqual([[WORKER]]);
+    // The title opened the chat, and not the row.
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    (logo.querySelector(".rc-line") as HTMLElement).click();
+    expect([more.getAttribute("aria-expanded"), detail.hidden]).toEqual(["true", false]);
+    expect(detail.querySelector(".rc-text")?.textContent).toBe("The page needs one logo before the copy is set.");
+    expect(fieldsOf(logo)).toEqual([
+      ["Held by", "designer"],
+      ["Last said", `Which logo should the page use? I lean to the wordmark. · ${clock(4)}`],
+      ["Owner", "designer"],
+      ["Division", "Brand"],
+      ["Filed as", "active"],
+      ["Raised", "21 Nov 2026"],
+      ["Part of", "Launch the site"],
+    ]);
+    // Who holds it is the way into their chat, too.
+    (logo.querySelector(".rc-fields dd .title-link") as HTMLButtonElement).click();
+    expect(gw.openChat).toHaveBeenLastCalledWith(WORKER);
+    // The chevron closes it again.
+    more.click();
+    expect([more.getAttribute("aria-expanded"), detail.hidden]).toEqual(["false", true]);
+    // A task no chat holds has its title as text: a press on it opens the row.
+    const copy = rowOf("Write the launch page copy");
+    expect(copy.querySelector(".rc-title button")).toBeNull();
+    (copy.querySelector(".rc-title") as HTMLElement).click();
+    expect(copy.querySelector(".rc-more")?.getAttribute("aria-expanded")).toBe("true");
+    expect([...panel().querySelectorAll("button")].map((b) => b.textContent ?? "").filter((text) => /\bopen\b/i.test(text))).toEqual([]);
+  });
+
+  it("reads an open task's whole history by each id it goes by, newest first, each entry's writer the way into their chat", async () => {
+    const gw = start();
+    await settle();
+    await openTab("tasks");
+    const logo = rowOf("Pick the logo");
+    (logo.querySelector(".rc-more") as HTMLButtonElement).click();
+    await settle();
+    for (const taskId of ["T-bbbb222222", "T-bbbb222222-logo"]) expect(gw.request).toHaveBeenCalledWith("journal.query", { sessionKey: LEAD, scope: "tree", taskId, history: true, limit: 100 });
+    const history = [...logo.querySelectorAll(".rc-he")].map((li) => [words(li.querySelector(".rc-hm")), li.querySelector(".rc-hn")?.textContent]);
+    expect(history).toEqual([
+      [`designer · ${clock(4)} · waiting`, "Which logo should the page use?"],
+      [`designer · ${clock(90)} · working`, "Started on the logo."],
+      [`Lead chat · ${clock(120)} · working`, "Filed the logo task for the designer."],
+    ]);
+    (logo.querySelectorAll(".rc-he .title-link")[2] as HTMLButtonElement).click();
+    expect(gw.openChat).toHaveBeenLastCalledWith(LEAD);
+  });
+
+  it("opens the task one names from its title, as a link to that row, and brings it into view with focus", async () => {
+    start();
+    await settle();
+    await openTab("tasks");
+    (rowOf("Pick the logo").querySelector(".rc-more") as HTMLButtonElement).click();
+    await settle();
+    (rowOf("Pick the logo").querySelector(".rc-fields .rc-ref") as HTMLButtonElement).click();
+    const launch = rowOf("Launch the site");
+    expect(launch.querySelector(".rc-more")?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(launch.querySelector(".rc-more"));
+  });
+
+  it("filters by division and by a search over titles and names", async () => {
+    start();
+    await settle();
+    await openTab("tasks");
+    const select = panel().querySelector(".rc-pick select") as HTMLSelectElement;
+    const search = panel().querySelector(".rc-search") as HTMLInputElement;
+    expect([...select.options].map((option) => option.textContent)).toEqual(["All divisions", "Brand", "Management chat", "Operations"]);
+    select.value = "Operations";
+    select.dispatchEvent(new Event("change"));
+    expect(sections()).toEqual([["Blocked", "2"]]);
+    select.value = "";
+    select.dispatchEvent(new Event("change"));
+    search.value = "LOGO";
+    search.dispatchEvent(new Event("input"));
+    expect(sections()).toEqual([["Waiting", "1"]]);
+    search.value = "copywriter";
+    search.dispatchEvent(new Event("input"));
+    expect(sectionTitles("open")).toEqual(["Write the launch page copy"]);
+    search.value = "nothing has this title";
+    search.dispatchEvent(new Event("input"));
+    expect([sections(), (panel().querySelector(".rc-empty") as HTMLElement).textContent]).toEqual([[], "No task matches."]);
+  });
+
+  it("names nothing by an id, open rows included: records by their titles, divisions by their names", async () => {
+    start();
+    await settle();
+    await openTab("tasks");
+    (panel().querySelector(".rc-fold") as HTMLButtonElement).click();
+    for (const more of panel().querySelectorAll<HTMLButtonElement>(".rc-more")) more.click();
+    await settle();
+    const text = words(panel());
+    expect(text).not.toMatch(/\b[TD]-[0-9a-f]{6,}\b/);
+    expect(text).not.toContain(BRAND);
+    expect(text).not.toContain(OPS);
+    // What a task waits on and is blocked by is named by its title, or in words when it is not listed.
+    expect(fieldsOf(rowOf("Write the launch page copy")).find(([name]) => name === "Waits on")).toEqual(["Waits on", "“Pick the logo”, and “Audit the old brand”"]);
+    expect(fieldsOf(rowOf("<b>Move</b> the domain")).find(([name]) => name === "Blocked by")).toEqual(["Blocked by", "another task at the registrar"]);
+  });
+
+  // Frank, 25 Nov 2026: the agents' real avatars, not letters.
+  it("puts the face of whoever holds a task beside their name, their agent's own picture", async () => {
+    start();
+    await settle();
+    await openTab("tasks");
+    expect(rowOf("Pick the logo").querySelector(".rc-meta .av img")?.getAttribute("src")).toBe("/__avatars__/designer");
+    expect(rowOf("Launch the site").querySelector(".rc-meta .av img")?.getAttribute("src")).toBe("/__avatars__/main");
+    // An owner the arc has no chat for has the initials of their name, and no picture to ask for.
+    const copywriter = rowOf("Write the launch page copy").querySelector(".rc-meta .av") as HTMLElement;
+    expect([copywriter.querySelector("img"), copywriter.textContent]).toEqual([null, "CO"]);
+  });
+
+  it("writes agents' words as text, never as markup", async () => {
+    start();
+    await settle();
+    await openTab("tasks");
+    for (const more of panel().querySelectorAll<HTMLButtonElement>(".rc-more")) more.click();
+    await settle();
+    expect(panel().querySelector("b, script")).toBeNull();
+    for (const img of panel().querySelectorAll("img")) expect(img.parentElement?.classList.contains("av")).toBe(true);
+    expect(panel().textContent).toContain(MARKUP);
+    expect(panel().textContent).toContain("<b>Move</b> the domain");
+  });
+
+  // Frank, 23 Nov 2026: the screen never moves under someone typing or tapping.
+  it("holds the list while focus is on it, a new task behind a pill, and draws it once focus leaves", async () => {
+    const gw = start();
+    await settle();
+    await openTab("tasks");
+    const more = rowOf("Pick the logo").querySelector(".rc-more") as HTMLButtonElement;
+    more.focus();
+    gw.journal.unshift(entry(20, 0, LEAD, "active", "Writing the press note.", { taskId: "press" }));
+    await changed(gw);
+    expect(titlesIn(panel())).not.toContain("Writing the press note.");
+    const pill = panel().querySelector(".held-pill") as HTMLButtonElement;
+    expect([pill.hidden, pill.textContent]).toEqual([false, "1 new"]);
+    more.blur();
+    vi.advanceTimersByTime(400);
+    expect(sectionTitles("running")).toEqual(["Writing the press note.", `${MARKUP} sketching.`]);
+    expect(pill.hidden).toBe(true);
+  });
+});

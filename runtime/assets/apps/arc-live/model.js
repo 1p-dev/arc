@@ -11,21 +11,53 @@
   var TOP = "";
   var TOP_NAME = "Management chat";
 
-  /** Text that can name a chat: trimmed, and empty when it is blank or a machine key (`agent:...`). */
+  /**
+   * A machine-made name: an agent key (`agent:...`), or text carrying a generated id, a run of 8 or more hex digits
+   * between separators with at least one letter among them (`team-chat-ops-manager-89d554ad`, a division's
+   * `arc-000000000000`), so a date such as `deploy-20261125` still names its chat. Frank's standing rule: nothing that
+   * reaches him shows an id. The org pop-up's `org-model.ts` holds the same rule (the parity test).
+   */
+  var MACHINE_ID = /(^|[-_:./])(?=[0-9]*[a-f])[0-9a-f]{8,}(?=$|[-_:./])/i;
+
+  /** The agent a session key belongs to (`agent:<id>:...`), or "". */
+  function agentOfKey(key) {
+    var m = /^agent:([^:]+):/.exec(typeof key === "string" ? key : "");
+    return m ? m[1] : "";
+  }
+
+  /** Text that can name a chat: trimmed, and empty when it is blank or machine-made. */
   function shownName(text) {
     var name = typeof text === "string" ? text.trim() : "";
-    return /^agent:/.test(name) ? "" : name;
+    return /^agent:/.test(name) || MACHINE_ID.test(name) ? "" : name;
+  }
+
+  /** A label made of a division's id and a role (`arc-000000000000:lead`): the division's name and the role. */
+  var ROLE_LABEL = /^([a-z][a-z0-9-]*?)-([0-9a-f]{12}):([a-z][a-z-]*)$/i;
+
+  /** "Ops lead" for `arc-000000000000:lead`: the division's name from the tree, else its id's readable start. */
+  function roleName(text, divisionNames) {
+    var m = ROLE_LABEL.exec(typeof text === "string" ? text.trim() : "");
+    if (!m) return "";
+    var known = shownName(divisionNames ? divisionNames.get(m[1] + "-" + m[2]) : "");
+    var start = m[1].replace(/-/g, " ");
+    var division = known || start.charAt(0).toUpperCase() + start.slice(1);
+    return division + " " + m[3].replace(/-/g, " ");
   }
 
   /**
-   * A chat's name, as the org pop-up's `nameOf` gives it (the parity test): its title, else a label that is not a key,
-   * else its description, else the first line of its first message, else its agent's chat ("record-keeper chat"). A
-   * chat the tree does not hold is named by its entry's `who`, which a session with no label writes as its key: never
-   * shown, so that one is "Unnamed chat".
+   * A chat's name, as the org pop-up's `nameOf` gives it (the parity test): its title, else a lead's label as its
+   * division and role ("Ops lead"), else a label that is not machine-made, else its description, else the first line
+   * of its first message, else its agent's chat ("record-keeper chat"). A chat the tree does not hold is named by its
+   * entry's `who` the same way, and "Unnamed chat" when that is a key. `divisionNames` (`divisionNamesOf`) names the
+   * divisions a lead's label points at.
    */
-  function nameOf(session, entry) {
+  function nameOf(session, entry, divisionNames) {
     if (session) {
-      var fields = [session.title, session.label, session.description, session.firstLine];
+      var title = shownName(session.title);
+      if (title) return title;
+      var role = roleName(session.label, divisionNames);
+      if (role) return role;
+      var fields = [session.label, session.description, session.firstLine];
       for (var i = 0; i < fields.length; i++) {
         var name = shownName(fields[i]);
         if (name) return name;
@@ -33,7 +65,17 @@
       var agent = shownName(session.agentId);
       if (agent) return agent + " chat";
     }
-    return shownName(entry && entry.who) || "Unnamed chat";
+    var who = entry && entry.who;
+    return roleName(who, divisionNames) || shownName(who) || "Unnamed chat";
+  }
+
+  /** The tree's divisions' names by id, for `nameOf`. */
+  function divisionNamesOf(tree) {
+    var names = new Map();
+    ((tree && tree.divisions) || []).forEach(function (d) {
+      names.set(d.id, d.name);
+    });
+    return names;
   }
 
   /** The tree's sessions by key, and its divisions by id. */
@@ -46,7 +88,7 @@
     ((tree && tree.divisions) || []).forEach(function (d) {
       divisions.set(d.id, d);
     });
-    return { sessions: sessions, divisions: divisions };
+    return { sessions: sessions, divisions: divisions, names: divisionNamesOf(tree) };
   }
 
   /** A session's lane: its division when the tree has it, else the one its entry names, else the management chat's. */
@@ -110,10 +152,15 @@
     });
     return lanes.map(function (lane) {
       var running = [];
+      // Who is working, for their own faces on the lane (`agentId`, the face's picture, and the name it is drawn for).
+      var faces = [];
       index.sessions.forEach(function (s) {
-        if (laneOf(index, s.key) === lane.id && isRunning(s)) running.push(nameOf(s));
+        if (laneOf(index, s.key) !== lane.id || !isRunning(s)) return;
+        var name = nameOf(s, null, index.names);
+        running.push(name);
+        faces.push({ agentId: s.agentId || agentOfKey(s.key), name: name });
       });
-      return Object.assign(lane, { running: running, waits: waits.get(lane.id) || 0 });
+      return Object.assign(lane, { running: running, faces: faces, waits: waits.get(lane.id) || 0 });
     });
   }
 
@@ -132,12 +179,13 @@
         var lane = laneOf(index, item.sessionKey, item.divisionId);
         return {
           id: item.id,
+          sessionKey: item.sessionKey,
           note: item.question,
           context: item.context || "",
           options: (Array.isArray(item.options) ? item.options : []).filter(function (option) {
             return typeof option === "string" && option !== "";
           }),
-          who: nameOf(index.sessions.get(item.sessionKey), { who: item.label }),
+          who: nameOf(index.sessions.get(item.sessionKey), { who: item.label }, index.names),
           division: divisionName(index, lane),
           since: item.since,
           urgent: item.urgency === "critical",
@@ -160,7 +208,7 @@
       if (!isRunning(s)) return;
       list.push({
         key: s.key,
-        name: nameOf(s),
+        name: nameOf(s, null, index.names),
         role: s.role,
         division: divisionName(index, laneOf(index, s.key)),
         line: s.statusLine || (s.latestEntry && s.latestEntry.note) || "",
@@ -174,6 +222,69 @@
     });
   }
 
+  /** An entry's short title: its `headline`, else the first sentence of its note, cut at 60 characters. */
+  function titleOf(entry) {
+    var headline = entry && typeof entry.headline === "string" ? entry.headline.trim() : "";
+    if (headline) return headline;
+    var note = String((entry && entry.note) || "").replace(/\s+/g, " ").trim();
+    var first = (/^(.+?[.!?])(\s|$)/.exec(note) || [null, note])[1];
+    if (first.length <= 60) return first;
+    // Cut at the last word that fits, unless that leaves too little; a word is never cut in half where it can be helped.
+    var cut = first.slice(0, 59);
+    var space = cut.lastIndexOf(" ");
+    return (space >= 40 ? cut.slice(0, space) : cut).replace(/[\s,;:–-]+$/, "") + "\u2026";
+  }
+
+  /**
+   * What is held up in the arc, from `arc.waiting` (the tasks whose latest entry waits or is blocked): the blocked
+   * first, then what is on hold (waiting on someone), each the longest held first.
+   */
+  function holdsOf(tree, waitingItems) {
+    var index = indexTree(tree);
+    var rows = (waitingItems || []).map(function (item) {
+      var session = index.sessions.get(item.sessionKey);
+      return {
+        key: (item.taskId || "") + "|" + item.sessionKey + "|" + item.id,
+        sessionKey: item.sessionKey,
+        taskId: item.taskId || null,
+        blocked: item.status === "blocked",
+        title: titleOf(item),
+        note: String(item.note || ""),
+        who: nameOf(session, { who: item.label }, index.names),
+        division: divisionName(index, laneOf(index, item.sessionKey, item.divisionId)),
+        since: item.since || 0,
+      };
+    });
+    return {
+      blocked: rows.filter(function (r) { return r.blocked; }).sort(function (a, b) { return a.since - b.since; }),
+      onHold: rows.filter(function (r) { return !r.blocked; }).sort(function (a, b) { return a.since - b.since; }),
+    };
+  }
+
+  /** What finished lately: the arc's completed tasks, newest first, once each (its latest entry), at most `limit`. */
+  function doneOf(tree, entries, limit) {
+    var index = indexTree(tree);
+    var seen = new Set();
+    var list = [];
+    (entries || []).forEach(function (e) {
+      if (list.length >= limit || e.runtime || e.status !== "completed" || e.scale === "step") return;
+      var key = e.taskId || "entry:" + e.id;
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push({
+        key: key,
+        sessionKey: e.sessionKey,
+        taskId: e.taskId || null,
+        title: titleOf(e),
+        note: String(e.note || ""),
+        who: nameOf(index.sessions.get(e.sessionKey), e, index.names),
+        division: divisionName(index, laneOf(index, e.sessionKey, (e.divisions || [])[0])),
+        at: e.at,
+      });
+    });
+    return list;
+  }
+
   /** The journal, newest first: who wrote each entry and in which division. */
   function feedOf(tree, entries, limit) {
     var index = indexTree(tree);
@@ -181,7 +292,9 @@
       return {
         id: e.id,
         at: e.at,
-        who: nameOf(index.sessions.get(e.sessionKey), e),
+        // The chat that wrote it: its note opens that chat, and its face is that chat's agent's.
+        sessionKey: e.sessionKey,
+        who: nameOf(index.sessions.get(e.sessionKey), e, index.names),
         division: divisionName(index, laneOf(index, e.sessionKey, (e.divisions || [])[0])),
         status: e.status,
         urgency: e.urgency,
@@ -199,7 +312,7 @@
       // As the organisation pop-up's `activeAt`: when it last spoke, or wrote its latest journal entry, whichever is later.
       var at = Math.max(Date.parse(s.lastActiveAt || "") || 0, (s.latestEntry && s.latestEntry.at) || 0);
       if (!at) return;
-      list.push({ key: s.key, name: nameOf(s), division: divisionName(index, laneOf(index, s.key)), role: s.role, at: at });
+      list.push({ key: s.key, name: nameOf(s, null, index.names), division: divisionName(index, laneOf(index, s.key)), role: s.role, at: at });
     });
     return list
       .sort(function (a, b) {
@@ -211,12 +324,17 @@
   window.ArcLiveModel = Object.freeze({
     TOP: TOP,
     nameOf: nameOf,
+    shownName: shownName,
+    divisionNamesOf: divisionNamesOf,
     indexTree: indexTree,
     laneOf: laneOf,
     lanesOf: lanesOf,
     needsOf: needsOf,
     runningOf: runningOf,
     feedOf: feedOf,
+    titleOf: titleOf,
+    holdsOf: holdsOf,
+    doneOf: doneOf,
     latestChatsOf: latestChatsOf,
   });
 })();

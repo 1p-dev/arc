@@ -8,19 +8,25 @@ import { runArcLiveScripts } from "./arc-live.test-helpers";
 
 type Session = Record<string, unknown> & { key: string };
 type Entry = Record<string, unknown> & { id: number; at: number; sessionKey: string; status: string };
-type Lane = { id: string; name: string; depth: number; gap: boolean; running: string[]; waits: number };
+type Lane = { id: string; name: string; depth: number; gap: boolean; running: string[]; faces: Array<{ agentId: string; name: string }>; waits: number };
 type Thread = { key: string; lane: string; start: number; end: number | null; state: string; before: boolean; slot: number; sessionKey: string };
 type Mark = { id: number; lane: string; kind: string; major: boolean; who: string };
 
 type Card = { id: string; note: string; context: string; options: string[]; who: string; division: string; since: number; urgent: boolean };
+type Row = { key: string; sessionKey: string; title: string; note: string; who: string; division: string };
 type Model = {
   TOP: string;
-  nameOf: (session?: Session | null, entry?: { who?: string } | null) => string;
+  nameOf: (session?: Session | null, entry?: { who?: string } | null, divisionNames?: Map<string, string>) => string;
+  shownName: (text: unknown) => string;
+  divisionNamesOf: (tree: unknown) => Map<string, string>;
   lanesOf: (tree: unknown, waiting?: unknown[]) => Lane[];
   needsOf: (tree: unknown, needItems: unknown[]) => Card[];
   runningOf: (tree: unknown, entries: Entry[]) => Array<{ key: string; since: number | null }>;
   latestChatsOf: (tree: unknown, limit: number) => Array<{ key: string }>;
-  feedOf: (tree: unknown, entries: Entry[], limit: number) => Array<{ id: number; who: string; division: string }>;
+  feedOf: (tree: unknown, entries: Entry[], limit: number) => Array<{ id: number; who: string; division: string; sessionKey: string }>;
+  holdsOf: (tree: unknown, waiting: unknown[]) => { blocked: Array<Row & { since: number }>; onHold: Array<Row & { since: number }> };
+  doneOf: (tree: unknown, entries: Entry[], limit: number) => Array<Row & { at: number }>;
+  titleOf: (entry: { headline?: string | null; note?: string } | null) => string;
 };
 type Timeline = {
   WINDOW_MIN: number;
@@ -107,6 +113,19 @@ describe("the lanes", () => {
     expect(lanes.find((lane) => lane.name === "UI")?.running).toEqual(["UI manager", "Designer"]);
     expect(lanes.find((lane) => lane.name === "Arc")?.running).toEqual([]);
     expect(lanes[0].running).toEqual(["Launch"]);
+  });
+
+  // Frank, 25 Nov 2026: the agents' own faces, not letters. A lane draws each working chat's agent's picture.
+  it("give each chat working on a lane its face: its agent, else its key's agent, and the name it is drawn for", () => {
+    const t = tree();
+    t.sessions[3] = { ...t.sessions[3], agentId: "designer-bot" };
+    t.sessions.push(session("agent:ui-bot:subagent:helper", { parentKey: "ui-lead", divisionId: "ui-0f8684", label: "UI helper", state: "running" }));
+    expect(model.lanesOf(t).find((lane) => lane.name === "UI")?.faces).toEqual([
+      { agentId: "", name: "UI manager" },
+      { agentId: "designer-bot", name: "Designer" },
+      { agentId: "ui-bot", name: "UI helper" },
+    ]);
+    expect(model.lanesOf(t).find((lane) => lane.name === "Arc")?.faces).toEqual([]);
   });
 
   it("count what waits on each, a chat in no division on the management chat's", () => {
@@ -341,12 +360,88 @@ describe("the lists", () => {
     expect(model.nameOf(null, { who: "agent:main:gone" })).toBe("Unnamed chat");
   });
 
-  it("name each journal entry's writer and division, and keep to the length asked", () => {
+  it("name each journal entry's writer and division, keep the chat it opens, and keep to the length asked", () => {
     const feed = model.feedOf(tree(), [entry("designer", 1, "active"), entry("main", 2, "active"), entry("designer", 3, "active")], 2);
-    expect(feed.map((f) => [f.who, f.division])).toEqual([
-      ["Designer", "UI"],
-      ["Launch", "Management chat"],
+    // The key is the entry's own chat: its note opens that chat, and its face is that chat's agent's.
+    expect(feed.map((f) => [f.who, f.division, f.sessionKey])).toEqual([
+      ["Designer", "UI", "designer"],
+      ["Launch", "Management chat", "main"],
     ]);
+  });
+
+  it("put what is blocked apart from what waits on someone, each the longest held first, titled by its first sentence", () => {
+    const holds = model.holdsOf(tree(), [
+      { id: 1, taskId: "font", sessionKey: "designer", status: "waiting", note: "Which font? The brand book has two.", since: NOW - 5 * MIN },
+      { id: 2, taskId: "key", sessionKey: "designer", status: "blocked", note: "No key for the shop", since: NOW - 3 * MIN },
+      { id: 3, taskId: "dns", sessionKey: "platform-lead", status: "waiting", note: "Waiting on DNS.", since: NOW - 30 * MIN },
+      { id: 4, taskId: null, sessionKey: "agent:main:gone", label: "Release helper", divisionId: "platform-9f8e7d", status: "blocked", note: "Release frozen.", since: NOW - 40 * MIN },
+    ]);
+    expect(holds.blocked.map((row) => [row.title, row.who, row.division])).toEqual([
+      ["Release frozen.", "Release helper", "Platform"],
+      ["No key for the shop", "Designer", "UI"],
+    ]);
+    expect(holds.onHold.map((row) => [row.title, row.note])).toEqual([
+      ["Waiting on DNS.", "Waiting on DNS."],
+      ["Which font?", "Which font? The brand book has two."],
+    ]);
+  });
+
+  it("list what finished lately newest first, each task once, leaving out the runtime's rows and single steps", () => {
+    const done = (limit: number) =>
+      model.doneOf(
+        tree(),
+        [
+          entry("designer", 1, "completed", { taskId: "logo", note: "Logo picked. The wordmark is on the page." }),
+          entry("ui-lead", 2, "completed", { runtime: true, note: "Run finished." }),
+          entry("designer", 3, "completed", { taskId: "logo", note: "Logo drafted." }),
+          entry("ui-lead", 4, "completed", { scale: "step", note: "Step done." }),
+          entry("platform-lead", 5, "active", { taskId: "deploy", note: "Deploying." }),
+          entry("platform-lead", 6, "completed", { note: "Deploy done." }),
+          entry("main", 7, "completed", { taskId: "brief", note: "Brief written." }),
+        ],
+        limit,
+      );
+    expect(done(10).map((row) => [row.title, row.who, row.division, row.at])).toEqual([
+      ["Logo picked.", "Designer", "UI", NOW - MIN],
+      ["Deploy done.", "Platform manager", "Platform", NOW - 6 * MIN],
+      ["Brief written.", "Launch", "Management chat", NOW - 7 * MIN],
+    ]);
+    expect(done(2).map((row) => row.title)).toEqual(["Logo picked.", "Deploy done."]);
+  });
+});
+
+describe("the names", () => {
+  // Frank, 25 Nov 2026: nothing that reaches him shows an id. A lead's label is its division's id and its role.
+  it("read a lead's label as its division's name and its role, the tree's name before the id's own start", () => {
+    const names = model.divisionNamesOf({ divisions: [division("brand-4c2f9a1b0000", "Launch design", "x")] });
+    const lead = (label: string) => session("agent:main:lead", { agentId: "main", label });
+    expect(model.nameOf(lead("brand-4c2f9a1b0000:lead"), null, names)).toBe("Launch design lead");
+    expect(model.nameOf(lead("brand-4c2f9a1b0000:manager"), null, names)).toBe("Launch design manager");
+    // A division the tree does not name: the readable start of its id.
+    expect(model.nameOf(lead("team-arc-000000000000:lead"))).toBe("Team ops lead");
+    // A title still comes first; a chat the tree does not hold is read the same way from its entry.
+    expect(model.nameOf({ ...lead("brand-4c2f9a1b0000:lead"), title: "Brand desk" }, null, names)).toBe("Brand desk");
+    expect(model.nameOf(null, { who: "brand-4c2f9a1b0000:lead" }, names)).toBe("Launch design lead");
+  });
+
+  it("never show a generated id: a label with a run of eight or more hex digits gives way to the next name", () => {
+    const team = session("agent:ops:team", { agentId: "ops", label: "team-chat-ops-manager-89d554ad", description: null, firstLine: null });
+    expect(model.nameOf(team)).toBe("ops chat");
+    expect(model.nameOf({ ...team, description: "Ops team chat" })).toBe("Ops team chat");
+    expect(model.nameOf(null, { who: "team-chat-ops-manager-89d554ad" })).toBe("Unnamed chat");
+    // Eight is the line, and an id has a letter in it: a short code, or a date (Ada, 25 Nov 2026), is a name.
+    expect(["arc-000000000000", "run_89d554ad.log", "ui-0f8684", "deploy-20261125", "Q4 plan"].map((text) => model.shownName(text))).toEqual(["", "", "ui-0f8684", "deploy-20261125", "Q4 plan"]);
+  });
+});
+
+describe("a row's short title", () => {
+  it("is the headline, else the note's first sentence, cut at a word near 60 characters, never mid-word", () => {
+    expect(model.titleOf({ headline: " Shipped ", note: "Long note." })).toBe("Shipped");
+    expect(model.titleOf({ note: "Short one. And more after it." })).toBe("Short one.");
+    const long = model.titleOf({ note: "Box whole-tree flakes fixed: cause CPU oversubscription on the runners and the cure" });
+    expect(long).toBe("Box whole-tree flakes fixed: cause CPU oversubscription on…");
+    // One word longer than the room is cut where the room ends.
+    expect(model.titleOf({ note: "a".repeat(80) })).toBe("a".repeat(59) + "…");
   });
 });
 

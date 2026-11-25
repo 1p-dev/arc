@@ -76,9 +76,48 @@
     return (first[0] + second).toUpperCase();
   }
 
+  var AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
   /** A face: the name's initials on its pastel. Decorative: the name is always written beside it. */
   function avatar(name, size) {
     return h("span", { class: "av", "aria-hidden": "true", style: "--s:" + (size || 28) + "px;--h:" + hue(name) }, initials(name));
+  }
+
+  /**
+   * The address of an agent's own picture (`/__avatars__/<agentId>`: the uploaded one, else the face Arc made for it,
+   * readable with no sign-in, and the app's own address under its `img-src 'self'`), or "" for anything that is not an
+   * agent id as the runtime makes them (`routing/session-key.ts`): never a path such as "..". `face` and the org chart's
+   * boxes both ask here.
+   */
+  function faceSrc(agentId) {
+    var id = typeof agentId === "string" ? agentId.trim() : "";
+    return AGENT_ID.test(id) ? "/__avatars__/" + encodeURIComponent(id) : "";
+  }
+
+  /**
+   * An agent's own face, as Arc draws it everywhere (Frank, 25 Nov 2026: the agents' real avatars, not letters): its
+   * picture (`faceSrc`) over the name's initials, which stay only when the picture cannot load. Every page uses this one
+   * helper. Decorative: the name is written beside it.
+   */
+  function face(agentId, name, size) {
+    var box = avatar(name, size);
+    var src = faceSrc(agentId);
+    if (!src) return box;
+    var img = h("img", { src: src, alt: "", decoding: "async", loading: "lazy" });
+    img.addEventListener("load", function () {
+      box.classList.add("has-img");
+    });
+    img.addEventListener("error", function () {
+      img.remove();
+    });
+    box.appendChild(img);
+    return box;
+  }
+
+  /** The agent a session key belongs to (`agent:<id>:...`), or "". */
+  function agentOfKey(sessionKey) {
+    var m = /^agent:([^:]+):/.exec(typeof sessionKey === "string" ? sessionKey : "");
+    return m ? m[1] : "";
   }
 
   function pad(n) {
@@ -173,6 +212,104 @@
     };
   }
 
+  /** How long a list waits after the pointer leaves it, or focus goes, before it takes what it held. */
+  var HOLD_AFTER_MS = 400;
+
+  /**
+   * A list that never moves under the person: while the pointer is over it, or focus is inside it (a row being read, a
+   * field being typed in, a button about to be pressed), what arrives is held, and a pill says how many new rows wait.
+   * It is drawn when they leave (after `HOLD_AFTER_MS`), or at once from the pill (Frank, 23 Nov 2026: the screen never
+   * moves under someone typing or tapping). `draw(items)` is the list's own drawing (a `keyedList`); `key(item)` names a
+   * row, so the pill counts only rows not already shown. Returns `update(items, now)`, and `pill`, to place above the
+   * list; `now` draws at once whatever the pointer or focus, for a change the person asked for (a group they opened).
+   */
+  function held(box, draw, key) {
+    var shown = new Set();
+    var pending = null;
+    var timer = null;
+    var pill = h("button", { type: "button", class: "held-pill", hidden: true });
+    function busy() {
+      return box.matches(":hover") || box.contains(document.activeElement) || typing();
+    }
+    function apply() {
+      timer = null;
+      if (!pending) return;
+      var items = pending;
+      pending = null;
+      pill.hidden = true;
+      shown = new Set(items.map(key));
+      draw(items);
+    }
+    function later() {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(function () {
+        if (busy()) return later();
+        apply();
+      }, HOLD_AFTER_MS);
+    }
+    box.addEventListener("pointerleave", later);
+    box.addEventListener("focusout", later);
+    pill.addEventListener("click", function () {
+      apply();
+      // The pill hides itself: focus goes to the first thing in the list it opened, never lost to the page.
+      var first = box.querySelector("button, input, [tabindex]");
+      if (first) first.focus();
+    });
+    /** Forget a row the person removed themselves (an answered question), so a held read cannot bring it back. */
+    function drop(k) {
+      shown.delete(k);
+      if (!pending) return;
+      pending = pending.filter(function (item) {
+        return key(item) !== k;
+      });
+    }
+    function update(items, now) {
+      if (now || !busy()) {
+        pending = items;
+        return apply();
+      }
+      pending = items;
+      var fresh = items.filter(function (item) {
+        return !shown.has(key(item));
+      }).length;
+      pill.hidden = fresh === 0;
+      pill.textContent = fresh === 1 ? "1 new" : fresh + " new";
+      later();
+    }
+    return { update: update, pill: pill, drop: drop };
+  }
+
+  /**
+   * Whether the person is typing anywhere on the page: then every held list holds, since a list that grows above the
+   * box moves it down (ui-motion: nothing beside or below a change moves).
+   */
+  function typing() {
+    var el = document.activeElement;
+    return !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !el.readOnly));
+  }
+
+  /**
+   * Open or close a part in place, its height moving through the measured content (ui-motion: a disclosure's body
+   * animates its height; under reduced motion it just shows).
+   */
+  function reveal(part, open) {
+    if (part.getAnimations) part.getAnimations().forEach(function (a) {
+      a.cancel();
+    });
+    if (reduce || !part.animate) {
+      part.hidden = !open;
+      return;
+    }
+    part.hidden = false;
+    var height = part.scrollHeight;
+    var frames = [{ height: "0px", opacity: 0 }, { height: height + "px", opacity: 1 }];
+    part.style.overflow = "hidden";
+    part.animate(open ? frames : frames.reverse(), { duration: 180, easing: EASE }).onfinish = function () {
+      part.style.overflow = "";
+      if (!open) part.hidden = true;
+    };
+  }
+
   /** Play a one-off class again (a wash, a ring): remove, reflow, add. */
   function replay(node, className) {
     if (reduce || !node) return;
@@ -186,11 +323,16 @@
     h: h,
     icon: icon,
     avatar: avatar,
+    face: face,
+    faceSrc: faceSrc,
+    agentOfKey: agentOfKey,
     initials: initials,
     clock: clock,
     ago: ago,
     enter: enter,
     keyedList: keyedList,
+    held: held,
+    reveal: reveal,
     replay: replay,
   });
 })();

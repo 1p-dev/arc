@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { harnessEndpointHome } from "../../agents/harnesses/endpoint-home.js";
 import {
   CLAUDE_HARNESS,
@@ -27,6 +27,11 @@ import type { AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from ".
 import { decodeHarnessHandle } from "./handle.js";
 import type { HarnessOwnTurnEnd } from "./own-turn.js";
 import { ArcHarnessRuntime } from "./runtime.js";
+
+const refusedSpy = vi.hoisted(() => ({ tellLeadOfRefusedPermission: vi.fn(async (_params: unknown) => true) }));
+vi.mock("../harness-permission-refused-notice.js", () => ({
+  tellLeadOfRefusedPermission: refusedSpy.tellLeadOfRefusedPermission,
+}));
 
 const FAKE_AGENT = path.join(path.dirname(fileURLToPath(import.meta.url)), "test-fixtures", "fake-acp-agent.mjs");
 const ENDPOINT_KEY = "ehk-session-endpoint-key-fixture"; // secret-scan-ok: a fixture, no real key
@@ -351,6 +356,7 @@ describe("Arc's ACP client as the arc backend", () => {
   });
 
   it("approves a tool call with allow-once and never the always option", async () => {
+    refusedSpy.tellLeadOfRefusedPermission.mockClear();
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
     const handle = await ensureOpen({
       sessionKey: "agent:claude:acp:perm",
@@ -365,9 +371,11 @@ describe("Arc's ACP client as the arc backend", () => {
         text: 'picked {"outcome":{"outcome":"selected","optionId":"once"}}',
       }),
     );
+    expect(refusedSpy.tellLeadOfRefusedPermission).not.toHaveBeenCalled();
   });
 
-  it("refuses an edit in a read-only session", async () => {
+  it("refuses an edit in a read-only session, and its lead is told which call and why (A-1125-27)", async () => {
+    refusedSpy.tellLeadOfRefusedPermission.mockClear();
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
     const handle = await ensureOpen({
       sessionKey: "agent:claude:acp:ro",
@@ -380,6 +388,11 @@ describe("Arc's ACP client as the arc backend", () => {
     expect(events).toContainEqual(
       expect.objectContaining({ text: 'picked {"outcome":{"outcome":"selected","optionId":"no"}}' }),
     );
+    expect(refusedSpy.tellLeadOfRefusedPermission).toHaveBeenCalledTimes(1);
+    expect(refusedSpy.tellLeadOfRefusedPermission.mock.calls[0]?.[0]).toMatchObject({
+      sessionKey: "agent:claude:acp:ro",
+      refusal: { toolCallId: "t1", title: "Write file", kind: "edit", reason: "read-only" },
+    });
   });
 
   it("stops one session's turn and leaves a sibling session in the same adapter running", async () => {
@@ -995,6 +1008,28 @@ describe("a harness's own subagents as sessions", () => {
 // 24 Nov 2026: a message for a harness whose turn runs is steered into that turn (`_session/steering`, `steering.ts`)
 // rather than cancelling it and sending again.
 describe("steering a message into a running turn", () => {
+  /** A turn whose `working` text has reached Arc: the fake sends it after its tool call's updates, so they have too. */
+  function watchedTurn(
+    handle: AcpRuntimeHandle,
+    text: string,
+  ): { working: Promise<void>; done: Promise<AcpRuntimeEvent[]> } {
+    let reached = () => {};
+    const working = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const done = (async () => {
+      const events: AcpRuntimeEvent[] = [];
+      for await (const event of runtime.runTurn({ handle, text, mode: "prompt", requestId: "r" })) {
+        events.push(event);
+        if (event.type === "text_delta" && event.text === "working") {
+          reached();
+        }
+      }
+      return events;
+    })();
+    return { working, done };
+  }
+
   async function untilPrompted(count: number): Promise<void> {
     for (let tries = 0; logged("session/prompt").length < count; tries++) {
       if (tries > 200) {
@@ -1013,12 +1048,13 @@ describe("steering a message into a running turn", () => {
       cwd: dir,
     });
     expect(runtime.offersSteering({ handle })).toBe(true);
-    const running = turn(handle, "#steerable");
-    await untilPrompted(1);
+    // Its tool call has finished, so the message goes as sent.
+    const watched = watchedTurn(handle, "#steerable #tool-done");
+    await watched.working;
 
     expect(await runtime.steer({ handle, text: "also this" })).toBe("injected");
 
-    const events = await running;
+    const events = await watched.done;
     expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", text: "steered: also this" }));
     expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
     expect(logged("session/cancel")).toEqual([]);
@@ -1030,6 +1066,30 @@ describe("steering a message into a running turn", () => {
       },
     ]);
     expect(logged("session/prompt")).toHaveLength(1);
+  });
+
+  // A-1125-27: Claude Code stops a call still running to take a steered message, and answers it with its own
+  // refusal words; Ops' worker read that as an operator stop and halted for 70 minutes.
+  it("tells Claude Code, in the steered message, that a call it stopped for the message was no refusal", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--steering") });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:steer-cut",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    // The turn's tool call (t1) still runs when the message arrives.
+    const watched = watchedTurn(handle, "#steerable");
+    await watched.working;
+
+    expect(await runtime.steer({ handle, text: "From your lead: go on." })).toBe("injected");
+    await watched.done;
+    const sent = logged("_session/steering")[0]?.params as { prompt: Array<{ text: string }> } | undefined;
+    const text = sent?.prompt[0]?.text ?? "";
+    // The fake's call t1 is "Read file".
+    expect(text.startsWith('[Arc, not the operator] Your tool call "Read file" was still running')).toBe(true);
+    expect(text).toContain("It was NOT the operator, nobody refused it");
+    expect(text.endsWith("From your lead: go on.")).toBe(true);
   });
 
   it("waits for a turn that is still opening to send its prompt, then joins it rather than finding no turn", async () => {
@@ -1046,7 +1106,10 @@ describe("steering a message into a running turn", () => {
 
     expect(await steered).toBe("injected");
     const events = await running;
-    expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", text: "steered: early" }));
+    // Whether its tool call had reached Arc by then is a race here, so only the message's end is checked.
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "text_delta", text: expect.stringMatching(/^steered: [\s\S]*early$/) }),
+    );
     expect(logged("session/cancel")).toEqual([]);
   });
 

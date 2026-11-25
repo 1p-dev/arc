@@ -7,6 +7,8 @@ import {
 import {
   type InputProvenance,
   isHarnessSessionReport,
+  isReceivedSessionMessage,
+  ownScheduledJobsOfRun,
   readHttpApiSourceChannel,
 } from "../sessions/input-provenance.js";
 import {
@@ -35,6 +37,7 @@ import {
   type ScheduledJobsCarrier,
   type ScheduledJobsStamp,
   scheduledJobOfEventContext,
+  scheduledJobsStamp,
   timerCallbackScheduledJobs,
 } from "../sessions/turn-scheduled-jobs.js";
 import { readSessionPredatesTurnStarts, readSessionTurnStartIsLatest } from "../sessions/turn-start-transcript.js";
@@ -165,17 +168,31 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   // those the message it takes was sent on behalf of (`sessions/turn-scheduled-jobs.ts`).
   // An entry that continues the session's last turn (a lock's grant, a restart's resume) carries that turn's jobs, as
   // it carries its origin; the session's own jobs, and those of the job it works for, come with every turn.
-  const scheduledJobs = mergeScheduledJobsCarriers(
+  //
+  // A message another session sent carries its sender's jobs: they judge this turn, and go no further (A-1125-28,
+  // the Arc lead's ruling on Frank's rule of 24 Nov). They are kept apart as `receivedScheduledJobs`, which
+  // `scheduledJobsStamp` leaves out of everything this turn sends, starts or records, so a job's mark goes one hop.
+  const received = isReceivedSessionMessage(provenance);
+  const own = mergeScheduledJobsCarriers(
     run,
-    provenance,
+    received ? undefined : provenance,
     ...timerJobsOf(run),
     lastTurn,
     sessionJobs,
     jobJobs,
   );
+  const scheduledJobs = received ? mergeScheduledJobsCarriers(own, provenance) : own;
+  const ownIds = new Set((own.scheduledJobs ?? []).map((id) => id.toLowerCase()));
+  const receivedOnly = (scheduledJobs.scheduledJobs ?? []).filter((id) => !ownIds.has(id.toLowerCase()));
   // A store that would not read: the inside rule refuses the turn outright (`agents/tools/policy/operator-devices.ts`).
   const unreadableMark = unreadable === true ? { unreadable: true as const } : {};
-  return { ...turn, ...scheduledJobs, ...unreadableMark, ...(messageOrigin ? { messageOrigin } : {}) };
+  return {
+    ...turn,
+    ...scheduledJobs,
+    ...(receivedOnly.length > 0 ? { receivedScheduledJobs: receivedOnly } : {}),
+    ...unreadableMark,
+    ...(messageOrigin ? { messageOrigin } : {}),
+  };
 }
 
 /**
@@ -293,7 +310,8 @@ function readLastTurnStamp(sessionKey: string): { origin?: MessageOrigin; record
       ...turnProvenanceStamp({
         origin: last.inputProvenance?.origin ?? last.messageOrigin,
         passedOn: false,
-        ...mergeScheduledJobsCarriers(last.inputProvenance, last),
+        // Its own jobs only: never those a message it took carried (A-1125-28).
+        ...ownScheduledJobsOfRun(last),
       }),
       recorded: true,
     };
@@ -543,7 +561,8 @@ export function reportTurnFor(params: { runId?: string; sessionKey?: string }): 
       ...(run?.sessionRefused ? { sessionRefused: true as const } : {}),
       origin,
       passedOn: true,
-      ...mergeScheduledJobsCarriers(run, session),
+      // The run's own jobs only: never those it received in a message (A-1125-28, the review of #282).
+      ...mergeScheduledJobsCarriers(scheduledJobsStamp(run), session),
     }),
     passedOn: true,
     ...(stamp.kind === "outside" && stamp.unreadable ? { unreadable: true as const } : {}),

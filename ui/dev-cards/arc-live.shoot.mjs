@@ -8,10 +8,18 @@
  *
  * It writes `arc-live-{page,panel,phone}-{light,dark}.png` (page, side panel and phone widths, the mock-up's three),
  * `arc-live-calm-light.png` (no question for the operator), `arc-live-drop-light.png` (a new entry dropping in) and
- * `arc-live-long-panel.png` (a question, context and fifty choices as long as an agent can write them), and prints what
+ * `arc-live-long-panel.png` (a question, context and fifty choices as long as an agent can write them) and
+ * `arc-live-sent-panel.png` (a message and an answer sent under the app's sandbox, which allows no forms), and prints what
  * a person would notice: the layout taken, lanes and marks drawn, the questions on Needs you, sideways scroll, anything
  * on Needs you drawn past its card, and every console error. Meant for a runner (RUN_ON_IMAGE=browser): never on the dev
- * machine.
+ * machine. `SAMPLE`, `CLOCK`, `SHOT_TZ`, `AVATARS_FROM` and `MANY` are described where they are read.
+ *
+ * Then every page beside Now that has a tab in the row (Organization, and each other page once it is built), opened
+ * with `?tab=<id>`: `arc-live-<id>-<width>-<theme>.png` at the page (1440), side panel (420) and phone (390) widths in
+ * light and the page width in dark, and `arc-live-<id>-420-light-single.png`, the page alone as a panel of its own
+ * (`single=1`). Each prints one line of facts: the tab, whether it shows, whether the row does, sideways scroll and the
+ * console errors it raised. `__ui/` files are served from Arc's shipped assets (`runtime/assets/apps/`), as the runtime
+ * serves them. A shot that scrolls sideways or logs an error fails the run.
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -19,8 +27,21 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const appDir = path.resolve(here, "../../runtime/assets/apps/arc-live");
-const sampleFile = path.resolve(here, "arc-live-sample.js");
+// `APP_DIR=<folder>` shoots another copy of the app (an older one, to show what a change fixed).
+const appDir = process.env.APP_DIR ? path.resolve(process.env.APP_DIR) : path.resolve(here, "../../runtime/assets/apps/arc-live");
+// What the runtime serves under `__ui/` in any app folder (`runtime/src/apps/app-ui-assets.ts`): Arc's shipped org chart.
+const shippedDir = path.resolve(here, "../../runtime/assets/apps");
+// `SAMPLE=<file>` shoots over another sample with the same globals (a real arc's journal, kept out of the repo).
+const sampleFile = process.env.SAMPLE ? path.resolve(process.env.SAMPLE) : path.resolve(here, "arc-live-sample.js");
+// Times read as the person reads them: Frank is in Malta (`SHOT_TZ` to change it). `CLOCK=<ISO time>` stands the page's
+// clock there, so a real arc's sample shows its own times rather than ones moved to the moment of the shot.
+const timezoneId = process.env.SHOT_TZ ?? "Europe/Malta";
+const clock = process.env.CLOCK ? new Date(process.env.CLOCK) : null;
+// `AVATARS_FROM=<origin>` answers /__avatars__/ from a live gateway (it needs no sign-in); without it the faces fall back
+// to their initials, as they do when a picture cannot load.
+const avatarsFrom = process.env.AVATARS_FROM ?? "";
+// `MANY=<n>` gives the sample's UI division n more chats, so the Organization shots show a division folded past 24.
+const many = Math.max(0, Math.floor(Number(process.env.MANY) || 0));
 const out = path.resolve(process.argv[2] ?? "arc-live-shots");
 mkdirSync(out, { recursive: true });
 
@@ -43,16 +64,27 @@ const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu"] 
 const errors = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function open({ width, height, theme, calm }) {
-  const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, deviceScaleFactor: 1 });
+/** The app at this size and theme over the sample; `query` adds to its address (`tab=organization&single=1`). */
+async function open({ width, height, theme, calm, query = "" }) {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, deviceScaleFactor: 1, timezoneId });
   const page = await context.newPage();
+  if (clock) await page.clock.setFixedTime(clock);
   page.on("pageerror", (error) => errors.push(`${width}/${theme}: ${String(error).slice(0, 300)}`));
   page.on("console", (message) => {
     if (message.type() === "error" || /Content Security Policy/.test(message.text())) errors.push(`${width}/${theme}: ${message.text().slice(0, 300)}`);
   });
   await page.route(`${ORIGIN}/**`, async (route) => {
     const name = new URL(route.request().url()).pathname.replace(/^\/+/, "") || "index.html";
-    const file = path.join(appDir, path.basename(name));
+    if (name.startsWith("__avatars__/")) {
+      if (!avatarsFrom) return route.fulfill({ status: 404, body: "" });
+      try {
+        const res = await route.fetch({ url: `${avatarsFrom}/${name}` });
+        return route.fulfill({ response: res });
+      } catch {
+        return route.fulfill({ status: 404, body: "" });
+      }
+    }
+    const file = name.startsWith("__ui/") ? path.join(shippedDir, path.basename(name)) : path.join(appDir, path.basename(name));
     try {
       await route.fulfill({ status: 200, body: readFileSync(file), headers: { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Content-Security-Policy": CSP } });
     } catch {
@@ -69,17 +101,31 @@ async function open({ width, height, theme, calm }) {
   await page.addInitScript((opts) => {
     const data = window.__arcLiveSample(Date.now(), opts);
     const gw = window.__arcLiveFakeSdk(data);
-    window.__arcLive = { data, gw };
+    // What the page sends (an answer, a message), kept for the send check and answered as the gateway does.
+    const sent = [];
+    const read = gw.request.bind(gw);
+    gw.request = (method, params) => {
+      if (method === "chat.send" || method === "operator.respondToRequest") {
+        sent.push([method, params]);
+        return Promise.resolve({ ok: true, payload: { ok: true } });
+      }
+      return read(method, params);
+    };
+    window.__arcLive = { data, gw, sent };
     window.PlayerOne = Object.freeze({ instanceId: "shots", connect: () => Promise.resolve(gw) });
-  }, { calm });
-  await page.goto(`${ORIGIN}/index.html?chat=${encodeURIComponent("agent:main:main")}`, { waitUntil: "load" });
-  await page.waitForSelector(".lane", { timeout: 20_000 });
+  }, { calm, many });
+  await page.goto(`${ORIGIN}/index.html?chat=${encodeURIComponent("agent:main:main")}${query ? `&${query}` : ""}`, { waitUntil: "load" });
+  // Drawn once the arc is read, on Now's page whether or not it is the one shown.
+  await page.waitForSelector(".lane", { state: "attached", timeout: 20_000 });
   await sleep(700);
   return { context, page };
 }
 
+/** Shots that scrolled sideways: a page that is wider than its window is a failed shot, as a console error is. */
+const sideways = [];
+
 async function facts(page, shot) {
-  return page.evaluate((name) => ({
+  const found = await page.evaluate((name) => ({
     shot: name,
     layout: document.getElementById("stage").dataset.layout,
     title: document.getElementById("arc-title").textContent,
@@ -92,7 +138,14 @@ async function facts(page, shot) {
     // Every layout the page took since it loaded: more than one change means it flapped.
     layouts: window.__layouts.join(">"),
     sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    // What reaches past the window's right edge, so a sideways shot says where to look.
+    past: (document.documentElement.scrollWidth > document.documentElement.clientWidth ? [...document.querySelectorAll("body *")] : [])
+      .filter((el) => el.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && el.getClientRects().length)
+      .slice(0, 4)
+      .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(" ").join(".")}`),
   }), shot);
+  if (found.sideways) sideways.push(shot);
+  return found;
 }
 
 for (const theme of ["light", "dark"]) {
@@ -148,5 +201,129 @@ for (const theme of ["light", "dark"]) {
   await context.close();
 }
 
+/** The tabs in the row beside Now, by id: each page that is built has one (`tabs.js`). */
+async function tabsBesideNow() {
+  const { context, page } = await open({ width: 1440, height: 900, theme: "light", calm: false });
+  const ids = await page.evaluate(() => [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.id.replace(/^tab-/, "")).filter((id) => id !== "now"));
+  await context.close();
+  return ids;
+}
+
+/** What a page beside Now drew, in one line: the tab shown, the page and the row on screen, sideways, and its errors. */
+async function tabFacts(page, tab, shot, errorsBefore) {
+  const found = await page.evaluate(
+    ({ id, name }) => {
+      const shown = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+      return {
+        shot: name,
+        tab: id,
+        selected: document.querySelector('[role="tab"][aria-selected="true"]')?.id ?? null,
+        shown: shown(document.getElementById(`panel-${id}`)),
+        row: shown(document.querySelector('[role="tablist"]')),
+        sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        past: (document.documentElement.scrollWidth > document.documentElement.clientWidth ? [...document.querySelectorAll("body *")] : [])
+          .filter((el) => el.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && el.getClientRects().length)
+          .slice(0, 4)
+          .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(" ").join(".")}`),
+      };
+    },
+    { id: tab, name: shot },
+  );
+  found.errors = errors.length - errorsBefore;
+  if (found.sideways) sideways.push(shot);
+  return found;
+}
+
+const TAB_SHOTS = [
+  { width: 1440, height: 900, theme: "light", full: true },
+  { width: 420, height: 900, theme: "light", full: false },
+  { width: 390, height: 844, theme: "light", full: false },
+  { width: 1440, height: 900, theme: "dark", full: true },
+  { width: 420, height: 900, theme: "light", full: false, single: true },
+];
+
+// Each page beside Now, as it first draws over the sample. The sleep lets a page that draws in the next frame (the org
+// chart fits itself then) settle before the shot.
+for (const tab of await tabsBesideNow()) {
+  for (const shot of TAB_SHOTS) {
+    const errorsBefore = errors.length;
+    const query = `tab=${encodeURIComponent(tab)}${shot.single ? "&single=1" : ""}`;
+    const { context, page } = await open({ width: shot.width, height: shot.height, theme: shot.theme, calm: false, query });
+    await sleep(900);
+    const file = `arc-live-${tab}-${shot.width}-${shot.theme}${shot.single ? "-single" : ""}.png`;
+    await page.screenshot({ path: path.join(out, file), fullPage: shot.full });
+    console.log(JSON.stringify(await tabFacts(page, tab, file, errorsBefore)));
+    await context.close();
+  }
+}
+
+/*
+ * Sending, as the person does, under the app's own sandbox (the CSP above, as the runtime sends it: no allow-forms,
+ * form-action closed), at the side panel's width. A form here is blocked before its handler runs, as it was for Frank
+ * on 25 Nov 2026 at 14:00, so both Sends must reach the gateway from script: the message's button, and Enter in a
+ * question's box.
+ */
+{
+  const { context, page } = await open({ width: 420, height: 900, theme: "light", calm: false });
+  await page.fill(".msg-card .ans-input", "Hold the launch until the logo is picked.");
+  await page.click(".msg-card .ans-other button");
+  const plain = page.locator(".nd-card .ni:not(.urgent) .ans-input").first();
+  await plain.fill("Friday");
+  await plain.press("Enter");
+  await sleep(1200);
+  const facts = await page.evaluate(() => ({
+    forms: document.querySelectorAll("form").length,
+    sent: window.__arcLive.sent.map(([method]) => method),
+    status: [...document.querySelectorAll(".msg-card .how, .nd-card .how.done")].map((n) => n.textContent),
+  }));
+  await page.screenshot({ path: path.join(out, "arc-live-sent-panel.png"), fullPage: false });
+  const ok = facts.forms === 0 && facts.sent.includes("chat.send") && facts.sent.includes("operator.respondToRequest");
+  console.log(JSON.stringify({ shot: "arc-live-sent-panel.png", ...facts, ok }));
+  if (!ok) errors.push(`sending: ${JSON.stringify(facts)}`);
+  await context.close();
+}
+
+// The Decisions page answers with Now's own answer box: the same check, on its own tab, under the same sandbox.
+if ((await tabsBesideNow()).includes("decisions")) {
+  const { context, page } = await open({ width: 420, height: 900, theme: "light", calm: false, query: "tab=decisions" });
+  await sleep(600);
+  const box = page.locator("#panel-decisions .ans-other").filter({ has: page.locator("button", { hasText: /^Send$/ }) }).first();
+  await box.locator(".ans-input").fill("Friday");
+  await box.locator(".ans-input").press("Enter");
+  await sleep(1200);
+  const facts = await page.evaluate(() => ({
+    forms: document.querySelectorAll("form").length,
+    sent: window.__arcLive.sent.map(([method]) => method),
+  }));
+  await page.screenshot({ path: path.join(out, "arc-live-decisions-sent-panel.png"), fullPage: false });
+  const ok = facts.forms === 0 && facts.sent.includes("operator.respondToRequest");
+  console.log(JSON.stringify({ shot: "arc-live-decisions-sent-panel.png", ...facts, ok }));
+  if (!ok) errors.push(`sending on Decisions: ${JSON.stringify(facts)}`);
+  await context.close();
+}
+
+// A crowded division (MANY=<n>): a press on its group opens it in place with the pointer still on the chart, on the
+// chart this branch ships (runtime/assets/apps/org-chart.js). Mai, 25 Nov 2026 14:40: on mai the press only selected it.
+if (many) {
+  const { context, page } = await open({ width: 1440, height: 900, theme: "light", calm: false, query: "tab=organization" });
+  await sleep(900);
+  const before = await page.locator("[data-org-chart-node]").count();
+  await page.locator('[data-org-chart-node^="more:"]').first().click();
+  await sleep(900);
+  const facts = await page.evaluate(() => ({
+    less: !!document.querySelector('[data-org-chart-node^="less:"]'),
+    boxes: document.querySelectorAll("[data-org-chart-node]").length,
+    detail: !!document.querySelector(".org-panel:not([hidden])"),
+  }));
+  await page.screenshot({ path: path.join(out, "arc-live-organization-opened.png"), fullPage: false });
+  const ok = facts.less && facts.boxes > before && !facts.detail;
+  console.log(JSON.stringify({ shot: "arc-live-organization-opened.png", before, ...facts, ok }));
+  if (!ok) errors.push(`opening a group: ${JSON.stringify({ before, ...facts })}`);
+
+  await context.close();
+}
+
 await browser.close();
 console.log(errors.length ? `ERRORS (${errors.length}):\n${errors.join("\n")}` : "no console errors");
+console.log(sideways.length ? `SIDEWAYS: ${sideways.join(", ")}` : "nothing scrolls sideways");
+if (errors.length || sideways.length) process.exitCode = 1;

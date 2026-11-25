@@ -1,0 +1,475 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
+
+/**
+ * The live arc's Decisions tab (`runtime/assets/apps/arc-live/decisions.js`) against a fake SDK: the questions waiting
+ * on the operator answered with Now's own component (`ArcLiveNeeds.answerBox`), the filed decisions (`arc.records.list`)
+ * settled newest first and those not decided yet, a title that opens the chat holding a decision, a row that opens in
+ * place to what it replaces, the calm line where the filed decisions cannot be read, faces, no ids, and lists that
+ * hold still while the person types.
+ */
+
+const LEAD = "agent:main:lead";
+const WORKER = "agent:designer:worker-1";
+const BRAND = "brand-4c2f9a1b0000";
+const OPS = "arc-000000000000";
+const NOW = Date.parse("2026-11-25T12:00:00Z");
+const MIN = 60_000;
+const SCRIPT = "<script>alert(1)</script> Which host";
+
+const TREE = {
+  ok: true,
+  rootKey: LEAD,
+  truncated: false,
+  divisions: [
+    { id: BRAND, name: "Brand", leadKey: WORKER, managerKeys: [WORKER], counts: {} },
+    { id: OPS, name: "Operations", leadKey: null, managerKeys: [], counts: {} },
+  ],
+  sessions: [
+    { key: LEAD, parentKey: null, depth: 0, agentId: "main", title: "Lead chat", label: null, role: null, state: "running", halted: false, divisionId: null, statusLine: "Planning", lastActiveAt: new Date(NOW - MIN).toISOString(), latestEntry: null },
+    { key: WORKER, parentKey: LEAD, depth: 1, agentId: "designer", title: null, label: "designer", role: "worker", state: "running", halted: false, divisionId: BRAND, statusLine: "Drawing", lastActiveAt: new Date(NOW - 2 * MIN).toISOString(), latestEntry: null },
+  ],
+};
+
+const JOURNAL = [
+  { id: 5, at: NOW - 5 * MIN, who: "Lead chat", sessionKey: LEAD, rootKey: LEAD, arc: LEAD, kind: "event", scale: "task", urgency: "routine", status: "completed", taskId: null, note: "Filed D-1111aaaa: the wordmark is the logo.", divisions: [], runtime: false },
+];
+
+/** What `arc.needs` answers for a question the designer asked the operator. */
+const QUESTION = {
+  id: "req-logo",
+  sessionKey: WORKER,
+  label: "designer",
+  divisionId: BRAND,
+  divisionName: "Brand",
+  question: "Which logo should the launch page use?",
+  context: "I recommend the wordmark. With no answer the placeholder stays.",
+  options: ["Wordmark", "Monogram"],
+  urgency: "critical",
+  since: NOW - 4 * MIN,
+};
+/** The same question, not urgent: a press answers it at once. */
+const ROUTINE = { ...QUESTION, urgency: "normal" };
+const asking = (id: string, minAgo: number) => ({ ...QUESTION, id, question: `Question ${id}?`, context: null, options: [], urgency: "normal", since: NOW - minAgo * MIN });
+
+const record = (id: string, title: string, status: string, owner: string | null, division: string, date: string, extra: Record<string, unknown> = {}) => {
+  const file = `${division}/decisions/${id}.md`;
+  return { id, kind: "decision", title, status, owner, division, date, summary: "", file, url: `https://github.com/acme/records/blob/HEAD/${file}`, ...extra };
+};
+
+const DECISIONS = [
+  record("D-2222bbbb", "The monogram is the logo", "superseded", "designer", BRAND, "2026-11-20", { replacedBy: ["D-1111aaaa"] }),
+  record("D-1111aaaa", "The wordmark is the logo", "decided", "Frank", BRAND, "2026-11-24", { summary: "It reads at small sizes; the monogram did not.", replaces: ["D-2222bbbb", "D-9999eeee"] }),
+  record("D-3333cccc", SCRIPT, "open", null, OPS, "2026-11-23"),
+  record("D-4444dddd", "Ship on Fridays", "decided", null, BRAND, ""),
+];
+
+const UNKNOWN_METHOD = { ok: false, error: { code: "INVALID_REQUEST", message: "unknown method: arc.records.list" } };
+const refusal = (code: string) => ({ ok: true, payload: { ok: false, code, message: "The runtime's own words." } });
+
+/**
+ * `needs` are the questions; `needsRead` replaces the answer to `arc.needs`; `records` the answer to
+ * `arc.records.list`; `answerError` is the runtime's reason for refusing an answer.
+ */
+function fakeGateway(opts: { needs?: unknown[]; needsRead?: unknown; records?: unknown; answerError?: string; journal?: unknown[] } = {}) {
+  const events: Record<string, Array<(payload: unknown) => void>> = {};
+  const ok = (payload: unknown) => ({ ok: true, payload });
+  const needs = [...(opts.needs ?? [QUESTION])];
+  const decisions = [...DECISIONS];
+  const request = vi.fn(async (method: string, params: Record<string, unknown>): Promise<unknown> => {
+    if (method === "arc.records.list") return opts.records ?? ok({ ok: true, items: params.kind === "decision" ? decisions : [], truncated: false });
+    if (method === "journal.query" && params.sessionKey) return ok({ ok: true, entries: opts.journal ?? JOURNAL, nextCursor: null });
+    if (method === "journal.query") return ok({ ok: true, entries: [{ arc: LEAD, rootKey: LEAD }] });
+    if (method === "arc.tree") return ok(params.limit === 1 ? { ...TREE, sessions: TREE.sessions.slice(0, 1) } : TREE);
+    if (method === "arc.waiting") return ok({ ok: true, rootKey: LEAD, truncated: false, items: [] });
+    if (method === "arc.needs") return opts.needsRead ?? ok({ ok: true, rootKey: LEAD, truncated: false, items: needs });
+    // The runtime answers a refused answer with ok false and the reason in the payload (`respondToOperatorRequest`).
+    if (method === "operator.respondToRequest") return opts.answerError ? { ok: false, payload: { ok: false, error: opts.answerError } } : ok({ ok: true });
+    return { ok: false, error: { code: "INVALID_REQUEST", message: `unknown method: ${method}` } };
+  });
+  return {
+    request,
+    needs,
+    decisions,
+    openChat: vi.fn(),
+    open: vi.fn(),
+    setView: vi.fn(),
+    status: "connected",
+    on: (event: string, fn: (payload: unknown) => void) => {
+      (events[event] ??= []).push(fn);
+      return () => {};
+    },
+    onStatus: () => () => {},
+    emit: (event: string, payload: unknown) => events[event]?.forEach((fn) => fn(payload)),
+  };
+}
+
+/**
+ * The page's own scripts, in its order, without the other pages beside Now and the org chart the runtime serves
+ * (`__ui/`, not a file of the app): these tests are about Tasks and Decisions alone.
+ */
+const OTHER_PAGES = ["org.js", "activity.js", "chats.js"];
+const scripts = () => arcLiveScripts().filter((name) => !name.startsWith("__ui/") && !OTHER_PAGES.includes(name));
+
+function start(gw = fakeGateway()) {
+  window.history.replaceState(null, "", `/?chat=${encodeURIComponent(LEAD)}`);
+  document.body.innerHTML = new DOMParser().parseFromString(arcLiveFile("index.html"), "text/html").body.innerHTML;
+  (window as unknown as { PlayerOne: unknown }).PlayerOne = { connect: () => Promise.resolve(gw) };
+  runArcLiveScripts(scripts());
+  return gw;
+}
+
+/** Lets the app's promise chains run out: it waits on nothing but the fake gateway's answers. */
+async function settle() {
+  for (let i = 0; i < 100; i += 1) await Promise.resolve();
+}
+
+async function openTab(id: string) {
+  (document.getElementById(`tab-${id}`) as HTMLButtonElement).click();
+  await settle();
+}
+
+/** A question is asked, answered, cancelled or times out: the app reads the arc again after its short delay. */
+async function asked(gw: ReturnType<typeof fakeGateway>) {
+  gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
+  vi.advanceTimersByTime(400);
+  await settle();
+}
+
+const panel = () => document.getElementById("panel-decisions") as HTMLElement;
+const waiting = () => panel().querySelector(".rc-wait") as HTMLElement;
+const question = (i = 0) => waiting().querySelectorAll(".ni")[i] as HTMLElement;
+const questionTitles = () => [...waiting().querySelectorAll(".ni h3")].map((h3) => h3.textContent);
+const statusOf = (el: Element) => el.querySelector(".how")?.textContent ?? "";
+const controls = (el: Element) => [...el.querySelectorAll<HTMLButtonElement | HTMLInputElement>(".ans-area button, .ans-area input")];
+/** What the page sent that is not one of its reads. */
+const READS = ["arc.tree", "arc.waiting", "arc.needs", "journal.query", "arc.records.list"];
+const sent = (gw: ReturnType<typeof fakeGateway>) => gw.request.mock.calls.filter(([method]) => !READS.includes(method));
+/** Writes in a question's box and presses its Send, as the person does. */
+function write(el: Element, text: string) {
+  (el.querySelector(".ans-input") as HTMLInputElement).value = text;
+  (el.querySelector(".ans-area .ans-other button") as HTMLButtonElement).click();
+}
+/** An element's words without the initials of the faces in it (the name is written beside each). */
+const words = (el: Element | null | undefined) => {
+  if (!el) return "";
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll(".av").forEach((face) => face.remove());
+  return copy.textContent ?? "";
+};
+const titlesIn = (section: string) => [...panel().querySelectorAll(`.rc-sec[data-section="${section}"] .rc .rc-title`)].map((t) => t.textContent);
+const rowOf = (title: string) => [...panel().querySelectorAll<HTMLElement>(".rc")].find((row) => row.querySelector(".rc-title")?.textContent === title) as HTMLElement;
+const lineOf = (row: HTMLElement) => words(row.querySelector(".rc-meta"));
+const fieldsOf = (row: HTMLElement) => [...row.querySelectorAll(".rc-fields dt")].map((dt) => [dt.textContent, words(dt.nextElementSibling)]);
+const note = () => panel().querySelector(".rc-note") as HTMLElement;
+const answerWords = () => (window as unknown as { ArcLiveNeeds: { ANSWER_WORDS: Record<string, string> } }).ArcLiveNeeds.ANSWER_WORDS;
+/** The shape of an element's tree: each element's tag and classes, children in order, text left out. */
+const shape = (el: Element): string => `${el.tagName}.${[...el.classList].sort().join(".")}(${[...el.children].map(shape).join(",")})`;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  document.body.innerHTML = "";
+  clearArcLiveGlobals();
+  // The pages' own globals too, so one test's app is not the next one's.
+  for (const name of Object.keys(window)) if (name.startsWith("ArcLive")) delete (window as unknown as Record<string, unknown>)[name];
+});
+
+describe("what waits on the operator, on Decisions", () => {
+  it("draws each question as Needs you does, with the very same answer component, its title the way into the chat that asked", async () => {
+    const gw = start(fakeGateway({ needs: [ROUTINE] }));
+    await settle();
+    await openTab("decisions");
+    const q = question();
+    expect(waiting().querySelector(".rc-wh .count")?.textContent).toBe("1");
+    expect(q.querySelector(".ctx")?.textContent).toBe(ROUTINE.context);
+    expect(words(q.querySelector(".meta"))).toBe("designer· Brand· 4 min ago");
+    expect(q.querySelector(".meta .av img")?.getAttribute("src")).toBe("/__avatars__/designer");
+    expect([...q.querySelectorAll(".ans-area .opts .opt")].map((b) => b.textContent)).toEqual(["Wordmark", "Monogram"]);
+    expect([(q.querySelector(".ans-input") as HTMLInputElement).placeholder, q.querySelector(".ans-area .ans-other button")?.textContent]).toEqual(["Write an answer", "Send"]);
+    // One component, never a copy: the answer drawn here is Now's own, part for part.
+    const now = document.querySelector(".nd-card .ni .ans-area") as HTMLElement;
+    expect(shape(q.querySelector(".ans-area") as HTMLElement)).toBe(shape(now));
+    // Its own id, beside Now's copy of the same question.
+    expect(q.querySelector("h3")?.id).toBe("dc-need-req-logo");
+    expect(document.querySelectorAll("#need-req-logo")).toHaveLength(1);
+    const title = q.querySelector("h3 > button.title-link") as HTMLButtonElement;
+    expect(title.textContent).toBe(ROUTINE.question);
+    title.click();
+    expect(gw.openChat.mock.calls).toEqual([[WORKER]]);
+    expect(sent(gw)).toEqual([]);
+  });
+
+  it("answers a choice with one press through operator.respondToRequest, and the answered question leaves smoothly", async () => {
+    const gw = start(fakeGateway({ needs: [ROUTINE, asking("plain", 2)] }));
+    await settle();
+    await openTab("decisions");
+    const q = question();
+    (q.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
+    expect(statusOf(q)).toBe("Sending…");
+    expect(controls(q).map((control) => control.disabled)).toEqual([true, true, true, true]);
+    await settle();
+    expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "req-logo", answer: "Wordmark" }]]);
+    expect(statusOf(q)).toBe("Answered: Wordmark");
+    // Its line is read first; then it leaves with the list's exit, before the next read confirms it.
+    vi.advanceTimersByTime(699);
+    expect(questionTitles()).toEqual([ROUTINE.question, "Question plain?"]);
+    vi.advanceTimersByTime(1);
+    expect(questionTitles()).toEqual(["Question plain?"]);
+    expect([waiting().querySelector(".rc-wh .count")?.textContent, waiting().dataset.n]).toEqual(["1", "1"]);
+  });
+
+  it("sends the person's own words from the box, exactly as written, and asks for words when there are none", async () => {
+    const gw = start(fakeGateway({ needs: [ROUTINE] }));
+    await settle();
+    await openTab("decisions");
+    const q = question();
+    write(q, "   ");
+    expect(statusOf(q)).toBe(answerWords().empty);
+    expect(sent(gw)).toEqual([]);
+    write(q, "Wordmark, but smaller");
+    await settle();
+    expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "req-logo", answer: "Wordmark, but smaller" }]]);
+    expect(statusOf(q)).toBe("Answered: Wordmark, but smaller");
+  });
+
+  it("types an urgent question's answer in the asking chat, from a choice or the box, and sends nothing", async () => {
+    const gw = start();
+    await settle();
+    await openTab("decisions");
+    const q = question();
+    expect(statusOf(q)).toBe("Urgent: an answer opens the chat with it typed, for you to send.");
+    (q.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
+    expect(gw.open).toHaveBeenLastCalledWith("chat", WORKER, { draft: `Answer to “${QUESTION.question}”: Wordmark` });
+    write(q, "Neither yet");
+    expect(gw.open).toHaveBeenLastCalledWith("chat", WORKER, { draft: `Answer to “${QUESTION.question}”: Neither yet` });
+    expect(statusOf(q)).toBe("Typed in the chat, for you to send.");
+    expect(sent(gw)).toEqual([]);
+    // Typed is not answered: it stays until the chat answers it.
+    vi.advanceTimersByTime(1_000);
+    expect(questionTitles()).toEqual([QUESTION.question]);
+  });
+
+  it.each([
+    ["already_answered", "already-answered"],
+    ["not_found", "not-waiting"],
+    ["not_a_question", "not-a-question"],
+    ["something_new", "unavailable"],
+  ])("says what the answer component says when the runtime refuses an answer with %s, and keeps the question", async (error, reason) => {
+    start(fakeGateway({ needs: [ROUTINE], answerError: error }));
+    await settle();
+    await openTab("decisions");
+    const q = question();
+    (q.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
+    await settle();
+    expect(statusOf(q)).toBe(answerWords()[reason]);
+    expect(controls(q).every((control) => !control.disabled)).toBe(true);
+    vi.advanceTimersByTime(1_000);
+    expect(questionTitles()).toEqual([ROUTINE.question]);
+  });
+
+  it("goes calm when nothing waits, and never calls it calm when the questions could not be read", async () => {
+    start(fakeGateway({ needs: [] }));
+    await settle();
+    await openTab("decisions");
+    const calm = waiting().querySelector(".rc-calm") as HTMLElement;
+    expect([calm.hidden, calm.textContent, waiting().dataset.n]).toEqual([false, "Nothing waits on you.", "0"]);
+    document.body.innerHTML = "";
+    start(fakeGateway({ needsRead: { ok: false, error: { code: "UNAVAILABLE", message: "The operator inbox is down." } } }));
+    await settle();
+    await openTab("decisions");
+    expect((waiting().querySelector(".rc-calm") as HTMLElement).textContent).toBe("Questions for you could not be read. This is not an all clear: look in the bell.");
+  });
+});
+
+describe("the filed decisions", () => {
+  it("reads them once the tab is shown, with the arc's chat, their kind and the method's most", async () => {
+    const gw = start();
+    await settle();
+    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toHaveLength(0);
+    await openTab("decisions");
+    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toEqual([["arc.records.list", { sessionKey: LEAD, kind: "decision", limit: 1000 }]]);
+  });
+
+  it("lists the settled ones newest first, then those not decided yet, each with who decided, its division and its day", async () => {
+    start();
+    await settle();
+    await openTab("decisions");
+    expect([...panel().querySelectorAll(".rc-sec:not([hidden]) h2")].map((h2) => h2.textContent)).toEqual(["Settled", "Not decided yet"]);
+    expect(titlesIn("settled")).toEqual(["The wordmark is the logo", "The monogram is the logo", "Ship on Fridays"]);
+    expect(titlesIn("open")).toEqual([SCRIPT]);
+    const line = (title: string) => [rowOf(title).querySelector(".rc-chip")?.textContent, lineOf(rowOf(title))];
+    expect(line("The wordmark is the logo")).toEqual(["decided", "Frank · Brand · 24 Nov 2026"]);
+    expect(line("The monogram is the logo")).toEqual(["superseded", "designer · Brand · 20 Nov 2026"]);
+    expect(line("Ship on Fridays")).toEqual(["decided", "Brand"]);
+    expect(line(SCRIPT)).toEqual(["open", "Operations · 23 Nov 2026"]);
+  });
+
+  // Frank, 25 Nov 2026 12:05: the title is the click, never a separate Open button.
+  it("opens the chat that holds a decision from its title, and has no Open button anywhere", async () => {
+    const gw = start();
+    await settle();
+    await openTab("decisions");
+    // The journal names the wordmark's chat; the monogram's owner is a chat of the arc; nothing holds the last.
+    (rowOf("The wordmark is the logo").querySelector(".rc-title > button.title-link") as HTMLButtonElement).click();
+    (rowOf("The monogram is the logo").querySelector(".rc-title > button.title-link") as HTMLButtonElement).click();
+    expect(gw.openChat.mock.calls).toEqual([[LEAD], [WORKER]]);
+    expect(rowOf("Ship on Fridays").querySelector(".rc-title button")).toBeNull();
+    expect([...panel().querySelectorAll("button")].map((b) => b.textContent ?? "").filter((text) => /\bopen\b/i.test(text))).toEqual([]);
+  });
+
+  it("opens a decision in place to why, who decided, when, and what it replaces by title, and follows that to its row", async () => {
+    start();
+    await settle();
+    await openTab("decisions");
+    const wordmark = rowOf("The wordmark is the logo");
+    const more = wordmark.querySelector(".rc-more") as HTMLButtonElement;
+    const detail = wordmark.querySelector(".rc-detail") as HTMLElement;
+    expect([more.getAttribute("aria-controls"), more.getAttribute("aria-expanded"), detail.hidden]).toEqual([detail.id, "false", true]);
+    (wordmark.querySelector(".rc-line") as HTMLElement).click();
+    expect([more.getAttribute("aria-expanded"), detail.hidden]).toEqual(["true", false]);
+    expect(detail.querySelector(".rc-text")?.textContent).toBe("It reads at small sizes; the monogram did not.");
+    expect(fieldsOf(wordmark)).toEqual([
+      ["Decided by", "Frank"],
+      ["Date", "24 Nov 2026"],
+      ["Division", "Brand"],
+      ["Status", "decided"],
+      ["Replaces", "The monogram is the logo, and one not listed here"],
+    ]);
+    (wordmark.querySelector(".rc-fields .rc-ref") as HTMLButtonElement).click();
+    const monogram = rowOf("The monogram is the logo");
+    expect(monogram.querySelector(".rc-more")?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(monogram.querySelector(".rc-more"));
+    expect(fieldsOf(monogram).find(([name]) => name === "Replaced by")).toEqual(["Replaced by", "The wordmark is the logo"]);
+  });
+
+  it("says so when no decision is filed", async () => {
+    start(fakeGateway({ records: { ok: true, payload: { ok: true, items: [], truncated: false } } }));
+    await settle();
+    await openTab("decisions");
+    expect([...panel().querySelectorAll(".rc-sec:not([hidden])")]).toHaveLength(0);
+    expect((panel().querySelector(".rc-empty") as HTMLElement).textContent).toBe("No decisions filed yet.");
+  });
+
+  it.each([
+    ["the gateway does not know arc.records.list yet", UNKNOWN_METHOD, "From the journal for now: full records once the records feed is live. Decisions are filed in the arc's record repo, in its decisions folder."],
+    ["no record repo is connected", refusal("no_record_repo"), "This project has no record repo connected, so its filed decisions are not shown."],
+    ["the search stopped short", refusal("search_incomplete"), "Arc could not find the record repo in this project's workspaces, so its filed decisions are not shown."],
+    ["the repo is in a protected folder", refusal("protected_path"), "The record repo is in a protected folder, so its filed decisions are not shown."],
+    ["the chat is not known", refusal("unknown_session"), "This chat is not known here, so its arc's filed decisions are not shown."],
+  ])("says why in one calm line when %s, with the questions still on top", async (_how, records, why) => {
+    start(fakeGateway({ records }));
+    await settle();
+    await openTab("decisions");
+    expect([note().hidden, note().textContent]).toEqual([false, why]);
+    expect(panel().querySelectorAll(".rc")).toHaveLength(0);
+    // With no filed decisions to show, the journal's last 7 days are searched, and say so when they hold none.
+    expect((panel().querySelector(".rc-empty") as HTMLElement).textContent).toBe("No decision in the journal's last 7 days.");
+    expect(questionTitles()).toEqual([QUESTION.question]);
+  });
+});
+
+// Arc lead, 25 Nov 2026: until the records feed (#191) is live, Decisions shows what the journal says was decided.
+describe("the journal's decisions", () => {
+  const decided = (id: number, sessionKey: string, note: string) => ({ ...JOURNAL[0], id, at: NOW - id * MIN, sessionKey, who: sessionKey === LEAD ? "Lead chat" : "designer", note });
+  const JOURNAL_DECIDED = [...JOURNAL, decided(6, WORKER, "Decided: the launch page goes out on Friday. The copy is ready."), decided(7, LEAD, "Decided D-1111aaaa: the wordmark is the logo.")];
+
+  it("shows each decision the journal records, settled and from the journal, while the records feed is not live", async () => {
+    start(fakeGateway({ records: UNKNOWN_METHOD, journal: JOURNAL_DECIDED }));
+    await settle();
+    await openTab("decisions");
+    expect([note().hidden, note().textContent]).toEqual([false, "From the journal for now: full records once the records feed is live. Decisions are filed in the arc's record repo, in its decisions folder."]);
+    // No record id shows: one the page cannot name reads as "another decision". Both are today's, so they go by title.
+    expect(titlesIn("settled")).toEqual(["Decided another decision: the wordmark is the logo.", "Decided: the launch page goes out on Friday."]);
+    for (const row of panel().querySelectorAll('.rc-sec[data-section="settled"] .rc')) expect(row.textContent).toContain("from the journal");
+    expect(questionTitles()).toEqual([QUESTION.question]);
+  });
+
+  // Arc lead, 25 Nov 2026 15:01: today's decisions say "ruling" or quote Frank, and none began "Decided".
+  it("takes rulings and Frank's quoted decisions from the last 7 days, status lines too, and leaves older ones and plain instructions", async () => {
+    const said = (id: number, minAgo: number, note: string, kind = "event") => ({ ...JOURNAL[0], id, at: NOW - minAgo * MIN, sessionKey: LEAD, who: "Lead chat", kind, note });
+    const week = [
+      said(21, 30, "Ruling: the org view ships tab by tab."),
+      said(22, 60, "Frank 14:23 (direct): agreed, 24 chats a division and the rest behind a group.", "status"),
+      said(23, 90, "Frank 11:26 (direct): check the workers that restarted."),
+      said(24, 6 * 24 * 60, "Ruled that the beta waits for the full org view."),
+      said(25, 8 * 24 * 60, "Ruling: an old one, past the week."),
+      said(26, 120, "Ruling: the org view ships tab by tab."),
+    ];
+    start(fakeGateway({ records: UNKNOWN_METHOD, journal: week }));
+    await settle();
+    await openTab("decisions");
+    expect(titlesIn("settled")).toEqual([
+      "Frank 14:23 (direct): agreed, 24 chats a division and the…",
+      "Ruling: the org view ships tab by tab.",
+      "Ruled that the beta waits for the full org view.",
+    ]);
+  });
+
+  it("leaves out a journal decision that names a filed one, which is that decision already, and names the filed one by its title", async () => {
+    start(fakeGateway({ journal: JOURNAL_DECIDED }));
+    await settle();
+    await openTab("decisions");
+    const titles = titlesIn("settled");
+    expect(titles).toContain("Decided: the launch page goes out on Friday.");
+    expect(titles.filter((t) => /D-1111aaaa/.test(t ?? ""))).toEqual([]);
+  });
+});
+
+describe("the whole Decisions page", () => {
+  it("names nothing by an id, open rows included, and writes everyone's words as text, never as markup", async () => {
+    start();
+    await settle();
+    await openTab("decisions");
+    for (const more of panel().querySelectorAll<HTMLButtonElement>(".rc-more")) more.click();
+    const text = words(panel());
+    expect(text).not.toMatch(/\b[TD]-[0-9a-f]{6,}\b/);
+    expect(text).not.toContain(BRAND);
+    expect(text).not.toContain(OPS);
+    expect(panel().querySelector("script, b")).toBeNull();
+    for (const img of panel().querySelectorAll("img")) expect(img.parentElement?.classList.contains("av")).toBe(true);
+    expect(rowOf(SCRIPT)).toBeTruthy();
+    expect(panel().textContent).toContain(SCRIPT);
+  });
+
+  // Frank, 25 Nov 2026: the agents' real avatars, not letters.
+  it("puts the face of who decided beside their name: an agent's own picture, the initials of a person with none", async () => {
+    start();
+    await settle();
+    await openTab("decisions");
+    expect(rowOf("The monogram is the logo").querySelector(".rc-meta .av img")?.getAttribute("src")).toBe("/__avatars__/designer");
+    const frank = rowOf("The wordmark is the logo").querySelector(".rc-meta .av") as HTMLElement;
+    expect([frank.querySelector("img"), frank.textContent]).toEqual([null, "FR"]);
+  });
+
+  // Frank, 23 Nov 2026: the screen never moves under someone typing or tapping.
+  it("holds both lists still while the person types an answer: a new question and a new decision wait behind pills", async () => {
+    const gw = start(fakeGateway({ needs: [ROUTINE] }));
+    await settle();
+    await openTab("decisions");
+    const field = question().querySelector(".ans-input") as HTMLInputElement;
+    field.focus();
+    field.value = "Wordmark, but smaller";
+    gw.needs.push(asking("asked-later", 0));
+    gw.decisions.push(record("D-5555eeee", "Launch on a Tuesday", "decided", "Frank", BRAND, "2026-11-25"));
+    // The filed decisions are read again on a read of the arc once a minute has passed.
+    vi.advanceTimersByTime(60_000);
+    await asked(gw);
+    expect(questionTitles()).toEqual([ROUTINE.question]);
+    expect(titlesIn("settled")).not.toContain("Launch on a Tuesday");
+    const pills = [...panel().querySelectorAll<HTMLButtonElement>(".held-pill")].map((pill) => [pill.hidden, pill.textContent]);
+    expect(pills).toEqual([
+      [false, "1 new"],
+      [false, "1 new"],
+    ]);
+    // The box being typed in is the same one, with what was typed.
+    expect([question().querySelector(".ans-input"), field.value]).toEqual([field, "Wordmark, but smaller"]);
+    field.blur();
+    vi.advanceTimersByTime(400);
+    expect(questionTitles()).toEqual([ROUTINE.question, "Question asked-later?"]);
+    expect(titlesIn("settled")[0]).toBe("Launch on a Tuesday");
+  });
+});

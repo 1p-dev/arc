@@ -80,7 +80,7 @@ function storedJob(fields: { id: string; makerSessionKey?: string; payload: Reco
 
 const scheduledDeps = {
   readJob: async (jobId: string) => store.jobs.get(jobId) as CronJob | undefined,
-  mayStartHarness: async () => true,
+  makerIsOwnAgent: () => true,
   isSessionSandboxed: async () => false,
 };
 

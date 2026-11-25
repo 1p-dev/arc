@@ -211,7 +211,7 @@
   "routes": ["/webhooks/"],
   "services": ["team-orchestration", "<seam-mocked service>", "<seam-mocked service>"],
   "commands": [],
-  "toolFactories": 31,
+  "toolFactories": 30,
   "toolNames": [
     "contacts_manage",
     "contact_lists_manage",
