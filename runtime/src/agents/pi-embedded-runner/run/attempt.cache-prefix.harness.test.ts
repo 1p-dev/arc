@@ -598,7 +598,15 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
         ] as RunParams["inboundSystemEntries"],
         teamChat,
       });
-      const [second] = await turn(chat, "teammate-start-2", { prompt: "Any update?" });
+      // The second turn is the teammate's next message, as on mai. An operator's message instead would offer the
+      // paired-computer tool (`oc_nodes`) that a teammate's turn does not, which changes the tools for its own reason.
+      const [second] = await turn(chat, "teammate-start-2", {
+        prompt: "Any update?",
+        trigger: "user",
+        messageChannel: "internal",
+        inputProvenance: { kind: "inter_session", sourceSessionKey: lead, sourceTool: "teammate" },
+        teamChat,
+      });
 
       const seen = evidence(chat);
       expect(
