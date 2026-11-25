@@ -50,9 +50,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import(
     join(dirname(fileURLToPath(import.meta.url)), "..", "workspaces", "large-upload-tracker.ts"),
-  )) as PluginSdkWorkspaces;
+  );
 });
 
 afterEach(() => {
