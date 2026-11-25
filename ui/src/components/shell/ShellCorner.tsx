@@ -40,6 +40,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import OperatorInbox from "@/components/OperatorInbox";
+import { setCornerPageSlot } from "./corner-page-slot";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PhoneCorner } from "@/mobile/PhoneCorner";
 import { useSystemResources } from "@/monitors/hooks";
@@ -161,6 +162,8 @@ function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProp
       {icons.map((widget) => (
         <Fragment key={widget.key}>{widget.render(ctx)}</Fragment>
       ))}
+      {/* The page's own control, if it has one (corner-page-slot.ts): an app page's menu, before the bell. */}
+      <div ref={setCornerPageSlot} data-shell-corner-page-slot className="contents" />
       {/* The bell, always, at the right end (B35). */}
       <OperatorInbox />
       {full ? (
