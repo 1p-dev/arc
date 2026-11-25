@@ -36,6 +36,7 @@ import {
   operatorOptionButtons,
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
+import { createDeadlineTimer } from "./deadline-timer.js";
 import { announceQuestionChange } from "./question.js";
 import {
   AGENT_ASK_DEFAULT_TTL_MS,
@@ -323,6 +324,56 @@ const state = resolveGlobalSingleton<OperatorRegistryState>(Symbol.for("player-o
   openChatAgentExists: null,
   inlineWaits: new Set(),
 }));
+
+/**
+ * A pending request is waiting only while its deadline is ahead: every read of
+ * what still waits adds this (with the time now as its parameter), so a
+ * question past its deadline leaves the bell, Now and the channels at once,
+ * even in the moment before it is stamped timed out (25 Nov 2026).
+ */
+const BEFORE_DEADLINE = "(deadline IS NULL OR deadline > ?)";
+const R_BEFORE_DEADLINE = "(r.deadline IS NULL OR r.deadline > ?)";
+
+function nowIsoString(): string {
+  return new Date().toISOString();
+}
+
+/** Does this request still wait: pending, and its deadline not yet passed? */
+function stillWaiting(request: Pick<OperatorRequest, "status" | "deadline">, nowMs = Date.now()): boolean {
+  if (request.status !== "pending") return false;
+  const deadline = request.deadline ? Date.parse(request.deadline) : Number.NaN;
+  return !Number.isFinite(deadline) || deadline > nowMs;
+}
+
+/** The timer that times requests out at their deadline (`deadline-timer.ts`); started with the gateway's sweep. */
+const deadlineTimer = resolveGlobalSingleton(Symbol.for("player-one.operator-channel.deadline-timer"), () =>
+  createDeadlineTimer({
+    nextDeadline: () =>
+      (
+        getDb()
+          .prepare(
+            "SELECT MIN(deadline) AS next FROM operator_requests WHERE status = 'pending' AND deadline IS NOT NULL",
+          )
+          .get() as { next: string | null } | undefined
+      )?.next ?? null,
+    expire: () => timeoutPastDeadline(),
+  }),
+);
+
+/** Start timing requests out at their own deadlines (the gateway's start, `setup.ts`). */
+export function startOperatorDeadlineTimer(): void {
+  deadlineTimer.start();
+}
+
+/** Stop the deadline timer (tests; nothing in the gateway stops the channel). */
+export function stopOperatorDeadlineTimer(): void {
+  deadlineTimer.stop();
+}
+
+/** When the deadline timer fires next, for tests. */
+export function operatorDeadlineTimerFiresAtForTests(): number | null {
+  return deadlineTimer.nextFireAt();
+}
 
 export function setOperatorOutboundSender(sender: OperatorOutboundSender | null): void {
   state.sender = sender;
@@ -751,6 +802,12 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   };
 
   const db = getDb();
+  // A request past its deadline still holds its dedupe key until it is
+  // stamped timed out: time it out first, so a new ask is not folded into a
+  // question nobody can answer any more.
+  if (params.dedupeKey) {
+    await timeoutPastDeadline();
+  }
   const insert = db
     .prepare(
       `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
@@ -798,6 +855,9 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     state.inlineWaits.add(id);
   }
   announceQuestionChange({ source: params.source, action: params.action, expectReply });
+  if (deadline) {
+    deadlineTimer.arm();
+  }
 
   // Fan out to configured channels. In-app always "succeeds" because the
   // inbox UI reads from operator_requests directly; no outbound needed.
@@ -1198,6 +1258,7 @@ export function claimOperatorRequestAction(params: { requestId: string }): Opera
      SET actionClaimToken = ?, actionClaimedAt = ?, actionClaimExpiresAt = ?
      WHERE id = ?
        AND status = 'pending'
+       AND (deadline IS NULL OR deadline > ?)
        AND action IS NOT NULL
        AND (
          actionClaimToken IS NULL
@@ -1205,7 +1266,7 @@ export function claimOperatorRequestAction(params: { requestId: string }): Opera
          OR actionClaimExpiresAt <= ?
        )`,
     )
-    .run(...sqlParams(claimToken, claimedAt, leaseExpiresAt, requestId, claimedAt)).changes;
+    .run(...sqlParams(claimToken, claimedAt, leaseExpiresAt, requestId, claimedAt, claimedAt)).changes;
 
   if (changed > 0) {
     return {
@@ -1382,6 +1443,13 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   }
 
   const existing = rowToRequest(row);
+  // Past its deadline but not yet stamped: time it out now, so the asker is
+  // told at the moment the operator finds it gone, not at the next sweep.
+  if (existing.status === "pending" && !stillWaiting(existing)) {
+    await timeoutPastDeadline();
+    const expired = getOperatorRequest(existing.id) ?? { ...existing, status: "timed_out" as const };
+    return { ok: false, sourceHandled: false, error: `already_${expired.status}`, request: expired };
+  }
   if (existing.status !== "pending") {
     return { ok: false, sourceHandled: false, error: `already_${existing.status}`, request: existing };
   }
@@ -1584,14 +1652,27 @@ export function listOperatorRequests(
           LIMIT ?`,
       )
       .all(...sqlParams(createdAt, createdAt, id, ...(params.status ? [params.status] : []), limit)) as Row[];
-    return rows.map(rowToRequest);
+    return waitingOnly(rows.map(rowToRequest), params.status);
   }
   const rows = params.status
     ? (db
-        .prepare("SELECT * FROM operator_requests WHERE status = ? ORDER BY createdAt DESC LIMIT ?")
-        .all(...sqlParams(params.status, limit)) as Row[])
+        .prepare(
+          `SELECT * FROM operator_requests WHERE status = ?${params.status === "pending" ? ` AND ${BEFORE_DEADLINE}` : ""} ORDER BY createdAt DESC LIMIT ?`,
+        )
+        .all(...sqlParams(params.status, ...(params.status === "pending" ? [nowIsoString()] : []), limit)) as Row[])
     : (db.prepare("SELECT * FROM operator_requests ORDER BY createdAt DESC LIMIT ?").all(...sqlParams(limit)) as Row[]);
   return rows.map(rowToRequest);
+}
+
+/**
+ * A list read for what still waits leaves out what passed its deadline. A
+ * cursor read (a harness catching up) keeps its rows in order and only drops
+ * those, so it never skips one it has not seen.
+ */
+function waitingOnly(requests: OperatorRequest[], status: OperatorRequestStatus | undefined): OperatorRequest[] {
+  if (status !== "pending") return requests;
+  const nowMs = Date.now();
+  return requests.filter((request) => stillWaiting(request, nowMs));
 }
 
 export function getOperatorRequest(requestId: string): OperatorRequest | null {
@@ -1625,6 +1706,7 @@ export function findPendingOperatorRequestForReply(params: {
          AND d.conversationId = ?
          AND d.messageId = ?
          AND r.status = 'pending'
+         AND ${R_BEFORE_DEADLINE}
          AND COALESCE(r.expectsReply, 1) = 1
        ORDER BY d.createdAt DESC
        LIMIT 1`,
@@ -1635,6 +1717,7 @@ export function findPendingOperatorRequestForReply(params: {
         params.accountId?.trim().toLowerCase() ?? "",
         params.conversationId.trim(),
         normaliseProviderMessageId(params.replyToMessageId),
+        nowIsoString(),
       ),
     ) as Row | undefined;
   return row ? rowToRequest(row) : null;
@@ -1679,7 +1762,7 @@ export function findOperatorRequestForNativeReply(params: {
   }
   return {
     request: rowToRequest(row),
-    answers: row.status === "pending" && (row.expectsReply ?? 1) === 1,
+    answers: stillWaiting(rowToRequest(row)) && (row.expectsReply ?? 1) === 1,
   };
 }
 
@@ -1700,12 +1783,13 @@ export function listOpenOperatorQuestionsDeliveredTo(sessionKey: string): Operat
        JOIN operator_requests r ON r.id = d.requestId
        WHERE d.sessionKey = ?
          AND r.status = 'pending'
+         AND ${R_BEFORE_DEADLINE}
          AND COALESCE(r.expectsReply, 1) = 1
          AND (d.expiresAt IS NULL OR d.expiresAt > ?)
        ORDER BY r.createdAt ASC
        LIMIT 20`,
     )
-    .all(...sqlParams(key, new Date().toISOString())) as Row[];
+    .all(...sqlParams(key, nowIsoString(), nowIsoString())) as Row[];
   return rows.map(rowToRequest);
 }
 
@@ -1796,12 +1880,13 @@ export function findSolePendingForChannelTarget(params: {
          AND d.accountId = ?
          AND d.conversationId = ?
          AND r.status = 'pending'
+         AND ${R_BEFORE_DEADLINE}
          AND COALESCE(r.expectsReply, 1) = 1
          AND r.createdAt >= ?
        ORDER BY r.createdAt DESC
        LIMIT 50`,
     )
-    .all(...sqlParams(channel, accountId, conversationId, new Date(ageCutoff).toISOString())) as Row[];
+    .all(...sqlParams(channel, accountId, conversationId, nowIsoString(), new Date(ageCutoff).toISOString())) as Row[];
   const matches = rows.map(rowToRequest);
   return matches.length === 1 ? matches[0] : null;
 }
@@ -1841,8 +1926,8 @@ export function findLatestPendingForChannelTarget(params: {
   const db = getDb();
   const ageCutoff = Date.now() - (params.maxAgeMs ?? 24 * 60 * 60 * 1000);
   const rows = db
-    .prepare("SELECT * FROM operator_requests WHERE status = 'pending' ORDER BY createdAt DESC LIMIT 50")
-    .all() as Row[];
+    .prepare(`SELECT * FROM operator_requests WHERE status = 'pending' AND ${BEFORE_DEADLINE} ORDER BY createdAt DESC LIMIT 50`)
+    .all(...sqlParams(nowIsoString())) as Row[];
 
   for (const row of rows) {
     const req = rowToRequest(row);
@@ -1895,6 +1980,7 @@ export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
     await tellChatOperatorRequestExpired({ request: req, answeredInline: state.inlineWaits.has(req.id) });
   }
   pruneExpiredOperatorDeliveries(now);
+  deadlineTimer.arm();
   return { timedOut: count };
 }
 
