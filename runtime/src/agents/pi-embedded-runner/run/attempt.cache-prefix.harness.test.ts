@@ -63,6 +63,15 @@ import { scaleTestTimeout } from "../../../../test/helpers/timeout-scale.js";
  *
  *        git show 572869a75e^:runtime/src/agents/pi-embedded-runner/live-tool-attach.ts \
  *          > src/agents/pi-embedded-runner/live-tool-attach.ts
+ *
+ *  (c) The team-chat annotator from before A-1125-69's fix, which put the
+ *      header on the first text block of a replayed message even when the
+ *      history had merged a system entry (the model switch) into it: case "a
+ *      teammate-started session's first turn" fails, message 0 first
+ *      differing at byte 298.
+ *
+ *        git show 871ecf496f:runtime/src/agents/pi-embedded-runner/team-chat-model-context.ts \
+ *          > src/agents/pi-embedded-runner/team-chat-model-context.ts
  */
 
 const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "attempt-cache-prefix-"));
@@ -562,6 +571,75 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
       expect((first?.tools ?? []).length, `the request carries tools${seen}`).toBeGreaterThan(0);
       expect(bytes(first?.system).length, `the request carries the system prompt${seen}`).toBeGreaterThan(1_000);
       expectPrefixKept(chat, "ordinary-2 after ordinary-1", first, second);
+    },
+    CASE_BUDGET_MS,
+  );
+
+  it(
+    "a teammate-started session's first turn goes out on its second turn as it was sent",
+    async () => {
+      // The first turn of a session a teammate started (mai, fc14343853, A-1125-69: three such sessions read only the
+      // tools and system prompt on turn 2): its input is a teammate's message, with the delivery's guidance, the
+      // inbound time context and a model switch the starter made, all written during the run. Turn 2 must send turn
+      // 1's messages again exactly as turn 1 sent them, or the whole history is written to the cache again.
+      const chat = session("teammate-start", 5);
+      const lead = `agent:${AGENT_ID}:subagent:a2a-cache-prefix-lead`;
+      const teamChat = {
+        record: {
+          threadId: "thread-cache-prefix-teammate",
+          fromAgentId: AGENT_ID,
+          fromSessionKey: lead,
+          toAgentId: AGENT_ID,
+          toSessionKey: chat.sessionKey,
+          deliveryMode: "wake",
+          direction: "incoming",
+          replyGuidance: true,
+        },
+      } as RunParams["teamChat"];
+      const [first] = await turn(chat, "teammate-start-1", {
+        prompt: "Please look into the failing build and report back.",
+        trigger: "user",
+        messageChannel: "internal",
+        inputProvenance: { kind: "inter_session", sourceSessionKey: lead, sourceTool: "teammate" },
+        inboundSystemContext: "[system] time: 9:54:46pm 25/Nov/2026 Europe/Malta [/system]",
+        inboundSystemEntries: [
+          { type: "system-events", text: `Model switched to ${PROVIDER}/${MODEL} by the agent.` },
+        ] as RunParams["inboundSystemEntries"],
+        teamChat,
+      });
+      // The second turn is the teammate's next message, as on mai. An operator's message instead would offer the
+      // paired-computer tool (`oc_nodes`) that a teammate's turn does not, which changes the tools for its own reason.
+      const [second] = await turn(chat, "teammate-start-2", {
+        prompt: "Any update?",
+        trigger: "user",
+        messageChannel: "internal",
+        inputProvenance: { kind: "inter_session", sourceSessionKey: lead, sourceTool: "teammate" },
+        teamChat,
+      });
+
+      const seen = evidence(chat);
+      expect(
+        (first?.messages ?? []).length,
+        `the first turn sends its teammate message and what came with it${seen}`,
+      ).toBeGreaterThan(0);
+      // Where the two parts first differ, in bytes, so a failure names the byte and not only the shape.
+      const sent = first?.messages ?? [];
+      const replayed = second?.messages ?? [];
+      const at = sent.findIndex((message, index) => bytes(message) !== bytes(replayed[index]));
+      if (at !== -1) {
+        const was = bytes(sent[at]);
+        const now = bytes(replayed[at]);
+        let from = 0;
+        while (from < was.length && was[from] === now[from]) {
+          from += 1;
+        }
+        const window = (text: string) => text.slice(Math.max(0, from - 200), from + 200);
+        console.info(
+          `[cache-prefix] teammate-start message ${at} first differs at byte ${from}\n` +
+            `  turn 1 sent:     ${window(was)}\n  turn 2 replayed: ${window(now)}`,
+        );
+      }
+      expectPrefixKept(chat, "teammate-start-2 after teammate-start-1", first, second);
     },
     CASE_BUDGET_MS,
   );
