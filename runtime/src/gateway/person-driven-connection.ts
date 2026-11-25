@@ -25,7 +25,7 @@
  * agent that can execute shell as the operator IS the operator.
  */
 
-import { isAppClient, type AppMarkedClient } from "../apps/permissions/index.js";
+import { appIsTheOperator, type AppMarkedClient } from "../apps/permissions/index.js";
 import { GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 
 const PERSON_CLIENT_MODES = new Set<string>([GATEWAY_CLIENT_MODES.UI, GATEWAY_CLIENT_MODES.WEBCHAT]);
@@ -39,10 +39,12 @@ export type PersonDrivenClient =
   | undefined;
 
 export function personDrivenConnection(client: PersonDrivenClient): boolean {
-  // An Arc app's connection acts as the person but is not their hand: it never shares, joins, answers a share
+  // An Arc app's connection: this installation's app that an owner's device minted is the person, like the UI (Frank,
+  // 24 Nov 2026, 23:00-23:03), capped by that device's scopes; any other app never shares, joins, answers a share
   // request, pairs a peer or signs a request, whatever mode it declared (the runtime writes `app` over it anyway).
-  if (isAppClient(client)) {
-    return false;
+  const appAsOperator = appIsTheOperator(client);
+  if (appAsOperator !== undefined) {
+    return appAsOperator;
   }
   const mode = client?.connect?.client?.mode;
   // An absent mode is NOT a person. It used to be read as one, for older

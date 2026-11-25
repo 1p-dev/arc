@@ -71,11 +71,13 @@ gw.open("chat", sessionKey, { draft: "..." });               // a chat, session,
 ```
 
 - `open` and `openChat` are the one way an app sends the person anywhere. The page opens only what the person may open in this app's project, and ignores anything else without an answer, so an app cannot tell which chats exist.
+- The frame runs scripts and nothing else that acts: no form submission (the sandbox has no `allow-forms`, and `form-action` is closed), no popups, no `alert` or `confirm`, no top navigation. It is the same frame on a page, in a side panel tab and in a window. So never wrap a box in a `<form>`: send on a button's click or on Enter in your own script, and show the result in the page.
 
 - The app acts as the operator, with read and write access and nothing beyond it: no admin, approvals or pairing. It reaches the paired computers, their browsers and the Trash as the operator's own page does, since the operator or their own agents wrote it. Apps downloaded from someone else will later be outside by default, with per-app permissions; that is not available yet. What it may call is decided by Arc for every call, so an app lists no methods.
 - Read only after the status says `connected`, and read again each time it does, since what changed while it was down was missed.
 - Write the page with `textContent`, never `innerHTML`: what agents wrote reaches the app as text.
-- Never use a `<form>` to send: the app's frame allows no forms (its sandbox has no `allow-forms`, and its policy closes `form-action`), on the page, beside a chat and in a window alike, so a browser blocks the submit before any handler runs. Send from a button's click, and handle Enter in the box in script. `alert`, `confirm`, pop-ups and leaving the page are blocked the same way.
+- `openChat` is the one way an app sends the person anywhere. The page opens the chat only when it is in the person's own chat list and not in the Trash, and ignores anything else without an answer, so an app cannot tell which chats exist. Leaving for the chat closes the app.
+- The frame loads no font from the web: an app that wants Inter, or any face, ships the file in its folder, as the live arc app does.
 
 ## app.json
 

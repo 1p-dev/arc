@@ -243,8 +243,14 @@ describe("an Arc app's text on the agent RPC", () => {
       client: { id: "player-one-app", mode: "app" },
     },
     internal: {
-      app: { source: "arc", name: "arc-live", credential: `appcred_${"a".repeat(32)}`, mintedByOwner: true },
-    }, // secret-scan-ok -- a test mark, not a value
+      app: {
+        source: "arc",
+        name: "arc-live",
+        scopeProjectId: "00000000-0000-0000-0000-000000000000",
+        credential: `appcred_${"a".repeat(32)}`, // secret-scan-ok -- a test mark, not a value
+        mintedByOwner: true,
+      },
+    },
   };
 
   it("reads this installation's app's `/model` as a directive, as the person's own", async () => {

@@ -13,7 +13,12 @@ import type { GatewayClient } from "./server-methods/types.js";
  * and `app` over whatever a frame said, and these must hold on the server-side mark alone, whatever the client claims.
  */
 
-const APP_MARK = { source: "arc" as const, name: "arc-live", credential: `appcred_${"a".repeat(32)}` };
+const APP_MARK = {
+  source: "arc" as const,
+  name: "arc-live",
+  scopeProjectId: "00000000-0000-0000-0000-000000000000",
+  credential: `appcred_${"a".repeat(32)}`,
+};
 
 function client(opts: { app?: boolean; id?: string; mode?: string; scopes?: string[] } = {}): GatewayClient {
   return {
@@ -30,13 +35,13 @@ function client(opts: { app?: boolean; id?: string; mode?: string; scopes?: stri
 
 /** A request as a frame sends it, through the gate every frame takes, which refuses an app's parameters itself. */
 async function call(method: string, params: Record<string, unknown>, who: GatewayClient) {
-  let result: { ok: boolean; payload?: unknown } | undefined;
+  let result: { ok: boolean; payload?: unknown; error?: { details?: unknown } } | undefined;
   await handleGatewayRequest({
     req: { type: "req", id: "1", method, params },
     client: who,
     isWebchatConnect: () => false,
-    respond: (ok: boolean, payload?: unknown) => {
-      result = { ok, payload };
+    respond: (ok: boolean, payload?: unknown, error?: { details?: unknown }) => {
+      result = { ok, payload, error };
     },
     context: { logGateway: { warn: vi.fn(), info: vi.fn() } } as never,
   });
@@ -84,21 +89,18 @@ describe("an Arc app's connection in the operator-only judgements", () => {
     ).toEqual({ isOwner: true, source: "session-stamp" });
   });
 
-  it("cannot make a memory account automatic, confirm one, or start a copy to Fold", async () => {
+  it("cannot make a memory account automatic, confirm one, or start a copy to Fold: the person's own yes, which can bill", async () => {
     const app = liveAppClient();
-    for (const params of [
-      { id: "acct-1", place: "automatic" },
-      { id: "acct-1", place: "when-picked", confirm: true },
-      { id: "acct-1", place: "automatic", confirm: true },
-    ]) {
-      expect(await call("memory_accounts.set_place", params, app), JSON.stringify(params)).toMatchObject({
+    for (const [method, params] of [
+      ["memory_accounts.set_place", { id: "acct-1", place: "automatic" }],
+      ["memory_accounts.set_place", { id: "acct-1", place: "when-picked", confirm: true }],
+      ["memory_accounts.set_place", { id: "acct-1", place: "automatic", confirm: true }],
+      ["memory_accounts.copy_start", { space: "s", account: "a" }],
+    ] as const) {
+      // Refused by the app's parameter table (`operator_only`) or by the handler's operator-only check.
+      expect(await call(method, { ...params }, app), `${method} ${JSON.stringify(params)}`).toMatchObject({
         ok: false,
-        payload: { error: "operator_only" },
       });
     }
-    expect(await call("memory_accounts.copy_start", { space: "s", account: "a" }, app)).toMatchObject({
-      ok: false,
-      payload: { error: "operator_only" },
-    });
   });
 });

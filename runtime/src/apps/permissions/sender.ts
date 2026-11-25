@@ -135,3 +135,13 @@ export function appAnswerer(
   const title = app.title?.trim();
   return { via: ARC_APP_SOURCE_CHANNEL, from: { senderId, displayName: title || app.name } };
 }
+
+/**
+ * Who resolved an approval an app resolved (`exec.approval.resolve`, `permission.request.resolve`): the app by its
+ * title, marked as an Arc app, so the approval's record says which app it came from (Arc lead, 25 Nov 2026, 11:33:
+ * "every answer and approval is marked with the app it came from"). Undefined for any other connection.
+ */
+export function appResolverName(client: AppMarkedClient): string | undefined {
+  const answerer = appAnswerer(client);
+  return answerer ? `${answerer.from.displayName} (Arc app)` : undefined;
+}
