@@ -29,7 +29,8 @@ import {
 } from "../../agents/session-owner-authority.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
-import { appSenderFields } from "../../apps/permissions/index.js";
+import { appCascadeFilter, appSenderFields } from "../../apps/permissions/index.js";
+import { appProjectLookup } from "../app-project-lookup.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { stopSubagentsForRequesterYielding } from "../../auto-reply/reply/abort.js";
@@ -509,6 +510,8 @@ function deferAbortedRunCleanup(params: {
   sessionKey: string;
   runIds: string[];
   cascadeSubagents: boolean;
+  /** The child chats the cascade may stop: an app's call is held to its project (`appCascadeFilter`). */
+  mayReach?: (childSessionKey: string) => boolean;
 }): void {
   if (params.runIds.length === 0) {
     return;
@@ -524,6 +527,7 @@ function deferAbortedRunCleanup(params: {
       void stopSubagentsForRequesterYielding({
         cfg: loadConfig(),
         requesterSessionKey: params.sessionKey,
+        ...(params.mayReach ? { mayReach: params.mayReach } : {}),
       }).catch((error) => {
         params.context.logGateway.warn(
           `chat.abort subagent cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -1104,6 +1108,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         sessionKey: rawSessionKey,
         runIds: res.runIds,
         cascadeSubagents: true,
+        mayReach: appCascadeFilter(client, appProjectLookup),
       });
       return;
     }
@@ -1181,6 +1186,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         sessionKey: rawSessionKey,
         runIds: [runId],
         cascadeSubagents: true,
+        mayReach: appCascadeFilter(client, appProjectLookup),
       });
     }
   },

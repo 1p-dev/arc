@@ -4,9 +4,10 @@
  * what an app may call.
  *
  * An app's token is bound to the person, and each of its calls is held to the project it carries (`apps/permissions/`):
- * a project-scoped method is let through with its declared filter applied; an instance-wide method refuses an app
- * token; and a method that declares nothing refuses an app token too, so a new method is safe by default until it
- * declares a scope. `method-project-scope.test.ts` fails when a registered method has none.
+ * a project-scoped method is let through with its declared filter applied, and an instance-wide or undeclared method
+ * holds nothing to a project: this installation's apps are the operator and reach it as the operator's page does
+ * (Frank, 24 Nov 2026, 23:00-23:03), and only an app that is not this installation's is refused it.
+ * `method-project-scope.test.ts` still fails when a registered method declares nothing, so each says what it is.
  *
  * The declarations are in `method-project-scope-declarations.ts`; the shapes in `project-scope-types.ts`.
  */
@@ -33,7 +34,7 @@ export function projectScopeOf(method: string): ProjectScope | undefined {
   return undefined;
 }
 
-/** Is this method declared project-scoped: the only kind an app token reaches. */
+/** Is this method declared project-scoped: the kind held to the call's project. */
 export function isProjectScopedMethod(method: string): boolean {
   return projectScopeOf(method)?.scope === "project";
 }

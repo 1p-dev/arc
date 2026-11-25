@@ -172,6 +172,29 @@ function isAnotherProjects(id: string, project: string, lookup: AppProjectLookup
 }
 
 /** What an app's call carries beside its request: the project its host stamped on the frame. */
+/**
+ * Which chats a cascade an app's call sets off may reach: stopping a chat's subagents after `chat.abort` walks every
+ * run that chat controls, and a subagent moved to another project is no longer the call's (the #206 delta review,
+ * P3 2). Undefined for any other caller, whose cascade is unchanged. A lookup that throws keeps the child out.
+ */
+export function appCascadeFilter(
+  client: AppMarkedClient,
+  lookup: AppProjectLookup,
+): ((sessionKey: string) => boolean) | undefined {
+  const app = appConnectionOf(client);
+  if (!app) {
+    return undefined;
+  }
+  const project = appCallProject(app);
+  return (sessionKey) => {
+    try {
+      return appSessionInProject(app, sessionKey, lookup, project);
+    } catch {
+      return false;
+    }
+  };
+}
+
 export type AppCall = { project?: unknown };
 
 /**

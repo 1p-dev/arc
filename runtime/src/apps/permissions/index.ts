@@ -91,6 +91,7 @@ export {
   APP_OUTSIDE_PROJECT_CODE,
   APP_PROJECT_PINS,
   appCallProject,
+  appCascadeFilter,
   appHearsPayload,
   appProjectScope,
   appSessionInProject,
