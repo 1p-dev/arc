@@ -42,9 +42,10 @@
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { PanelLeft } from "lucide-react";
+import { MoreHorizontal, PanelLeft } from "lucide-react";
 import "../src/index.css";
 import Thread from "../src/components/assistant-ui/thread";
 import { useIsMobile } from "../src/hooks/use-mobile";
@@ -62,6 +63,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import PhoneMenu from "../src/mobile/PhoneMenu";
 import { PhoneFrame } from "../src/mobile/PhoneFrame";
 import { TopRow } from "../src/mobile/TopRow";
+import { AssistButton } from "../src/mobile/AssistButton";
+import { useCornerPageSlot } from "../src/components/shell/corner-page-slot";
 import { BOTTOM_BAR_ROW_PX } from "../src/mobile/BottomBar";
 import { SidebarToggle } from "../src/components/sidebar/SidebarToggle";
 import { GatewayContext } from "../src/gateway/store";
@@ -84,6 +87,9 @@ const threadParam = params.get("thread");
 const threadKind = threadParam === "short" || threadParam === "new" ? threadParam : "long";
 const withControls = params.get("controls") !== "0";
 const bellView = params.get("bell");
+// `pagecontrol=1`: a page that draws its own control into the corner beside the bell (an app's menu on its page,
+// corner-page-slot.ts), with the page assistant's real button before the corner, as PhoneShell passes it to TopRow.
+const withPageControl = params.get("pagecontrol") === "1";
 const withDrawer = params.get("drawer") === "1";
 const readOnly = params.get("readonly") === "1";
 if (params.get("call") === "1") publishGalleryCall();
@@ -98,6 +104,18 @@ const THREADS = createGalleryThreads({ model: params.get("model"), when: params.
  * corner's readouts as rows. `bell=open` presses the bell once it is drawn, and `bell=providers` then the provider
  * status row, so a shot can catch the sheet and its nested panel.
  */
+/** A page's own control in the corner's slot, drawn as AppView draws the app menu there: one of the round controls. */
+function GalleryPageControl() {
+  const slot = useCornerPageSlot();
+  if (!slot) return null;
+  return createPortal(
+    <button type="button" data-gallery-page-control aria-label="Live arc: app menu" className="shell-float group flex w-8 items-center justify-center text-foreground">
+      <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+    </button>,
+    slot,
+  );
+}
+
 function GalleryCorner() {
   useEffect(() => {
     if (!bellView) return;
@@ -199,10 +217,13 @@ function Shell({ children }: { children: ReactNode }) {
   );
   return (
     <PhoneLaneSlotContext.Provider value={laneSlot}>
+      {withPageControl ? <GalleryPageControl /> : null}
       <div className="text-foreground">
         <PhoneFrame
           headRowsPx={SHELL_PHONE_ROW_PX}
-          topRow={<TopRow toggle={toggle} onLaneSlot={setLaneSlot} corner={<GalleryCorner />} />}
+          topRow={
+            <TopRow toggle={toggle} onLaneSlot={setLaneSlot} assist={withPageControl ? <AssistButton /> : undefined} corner={<GalleryCorner />} />
+          }
           edge={withDrawer ? (
             <DrawerScope>
               <PhoneMenu open={menuOpen} onOpenChange={setMenuOpen} triggerRef={trigger} />
