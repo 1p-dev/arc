@@ -277,9 +277,13 @@ function renderedOrder(): string[] {
   return Array.from(root()!.querySelectorAll<HTMLElement>("[data-testid^='item-']")).map((el) => el.dataset.testid!);
 }
 
-/** The corner's direct children, in order: a stub by its test id, the chevron. */
+/**
+ * The corner's direct children, in order: a stub by its test id, the chevron. The page's slot before the bell
+ * (`corner-page-slot.ts`) is listed only when a page has drawn into it: empty, it is `display: contents` with nothing
+ * in it, and draws nothing.
+ */
 function cornerRow(): string[] {
-  return Array.from(root()!.children).map((el) => {
+  return Array.from(root()!.children).filter((el) => !(el.hasAttribute("data-shell-corner-page-slot") && el.childElementCount === 0)).map((el) => {
     const node = el as HTMLElement;
     if (node.dataset.testid) return node.dataset.testid;
     if (node.hasAttribute("data-shell-corner-chevron")) return "chevron";
@@ -1047,6 +1051,10 @@ describe("ShellCorner", () => {
         renderCorner(gateway, { path });
         await settle(gateway);
         expect(cornerRow(), path).toEqual(["item-bell"]);
+        // The page's slot stands empty just before the bell (an app's page draws its menu there, #341).
+        const slot = root()!.querySelector("[data-shell-corner-page-slot]");
+        expect(slot?.childElementCount, path).toBe(0);
+        expect(slot?.nextElementSibling?.getAttribute("data-testid"), path).toBe("item-bell");
         expect(root()!.dataset.shellCornerMode, path).toBe("bell");
         expect(pill(), path).toBeNull();
         expect(document.querySelector("[data-shell-corner-chevron]"), path).toBeNull();
