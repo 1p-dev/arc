@@ -508,3 +508,41 @@ describe("a halted session's row from someone who cannot resume it", () => {
     expect(harness.deps.runTurn).toHaveBeenCalledTimes(1);
   });
 });
+
+// A-1125-49, the Arc lead: a halted session that is mid-turn (woken by a callback, say) does not take an outsider's
+// message into that turn either. The hold is asked before any steer.
+describe("an outsider's message to a halted session that is mid-turn", () => {
+  it("is held, not steered into the running turn, and starts no turn of its own", async () => {
+    const asked: string[] = [];
+    const guard: SessionInputPreHaltGuard = {
+      heldSessions: () => [],
+      shouldDrop: () => false,
+      holdAfterHalt: async (item) => {
+        asked.push(item.idempotencyKey);
+        return "held";
+      },
+    };
+    // A running turn that would take any steer.
+    const trySteer = vi.fn(() => true);
+    const harness = createHarness({ trySteer }, guard);
+    harnesses.push(harness);
+    harness.service.deliver({
+      sessionKey: WORKER,
+      idempotencyKey: "outsider-mid-turn",
+      input: teammate("status?"),
+      steerMode: "interrupt",
+    });
+
+    for (let i = 0; i < 3; i += 1) {
+      await harness.service.drainNow();
+      await harness.service.waitForIdle();
+    }
+
+    expect(asked).toContain("outsider-mid-turn");
+    expect(trySteer).not.toHaveBeenCalled();
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+    expect(harness.service.deliveryStatus({ sessionKey: WORKER, idempotencyKey: "outsider-mid-turn" }).status).toBe(
+      "processed",
+    );
+  });
+});

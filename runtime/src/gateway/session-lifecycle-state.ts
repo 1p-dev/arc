@@ -326,7 +326,15 @@ export function readSessionHalt(sessionKey: string): { haltedAt: number; started
  * starts is lifted by its lifecycle start instead (`turnFrom` above). A job
  * resume comes here too, for each worker it revives.
  */
-export async function liftSessionHalt(params: { sessionKey: string; from: HaltLiftSender }): Promise<boolean> {
+export async function liftSessionHalt(params: {
+  sessionKey: string;
+  from: HaltLiftSender;
+  /**
+   * Queue what others wrote while it was halted only once this settles: the operator's message is dispatched at
+   * `chat.send`'s door, outside the queue, and the held messages must come after it (A-1125-49).
+   */
+  deliverHeldAfter?: Promise<unknown>;
+}): Promise<boolean> {
   const loaded = loadSessionEntry(params.sessionKey);
   if (typeof loaded.entry?.haltedAt !== "number") {
     return false;
@@ -345,8 +353,9 @@ export async function liftSessionHalt(params: { sessionKey: string; from: HaltLi
         : null;
     },
   });
-  if (lifted) {
+  if (lifted && held?.length) {
     // What others wrote while it was halted, queued behind what resumed it (A-1125-49).
+    await params.deliverHeldAfter?.catch(() => undefined);
     await deliverResumedInputs({ sessionKey: loaded.canonicalKey, held });
   }
   return lifted;

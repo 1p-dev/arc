@@ -1840,6 +1840,9 @@ export const chatHandlers: GatewayRequestHandlers = {
       }
     };
 
+    // Settles when the operator's message that lifted a halt has been dispatched, so what others wrote while the
+    // session was halted is queued after it, never before (A-1125-49, the Arc lead).
+    let releaseHeldInputs: () => void = () => {};
     try {
       // Record this run's terminal lifecycle outcome from the start. The
       // completion below reads it, and a run that fails can fail before anyone
@@ -1939,7 +1942,14 @@ export const chatHandlers: GatewayRequestHandlers = {
       // of the owner-authority rule, which a write-scoped internal caller
       // never reaches. A message steered into a running turn is covered too.
       if (turnOwnerAuthority.source === "connection" && typeof entry?.haltedAt === "number") {
-        void liftSessionHalt({ sessionKey, from: { operator: true } }).catch((error: unknown) => {
+        const operatorTurnDispatched = new Promise<void>((resolve) => {
+          releaseHeldInputs = resolve;
+        });
+        void liftSessionHalt({
+          sessionKey,
+          from: { operator: true },
+          deliverHeldAfter: operatorTurnDispatched,
+        }).catch((error: unknown) => {
           context.logGateway.warn(`halt lift failed for ${sessionKey}: ${formatForLog(error)}`);
         });
       }
@@ -2452,8 +2462,10 @@ export const chatHandlers: GatewayRequestHandlers = {
         })
         .finally(() => {
           context.chatAbortControllers.delete(clientRunId);
+          releaseHeldInputs();
         });
     } catch (err) {
+      releaseHeldInputs();
       const failureMessage = err instanceof Error ? err.message : String(err);
       const error = errorShape(ErrorCodes.UNAVAILABLE, failureMessage);
       const payload = {
