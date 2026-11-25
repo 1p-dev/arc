@@ -114,6 +114,14 @@
   }
 
   /** "Blocked" and "On hold": what is held up in the arc (`ArcLiveModel.holdsOf`), the longest held first. */
+  /**
+   * "Blocked and on hold": the blocked, then what is on hold, each the newest first (`ArcLiveModel.holdsOf`). The first
+   * `HOLDS_SHOWN` show, as Running now shows its first six, and the rest wait behind a counted "N more" that opens them
+   * in place, with "Show fewer" to fold them again (Frank's list rule; the Arc lead, 25 Nov 2026 16:36: on mai all 14
+   * showed and the right column ran twice as long as the left).
+   */
+  var HOLDS_SHOWN = 6;
+
   function mountHolds(openChat) {
     var sec = section("Blocked and on hold");
     var blockedTitle = h("h3", { class: "lh" }, "Blocked");
@@ -144,16 +152,37 @@
     }
     var drawBlocked = rows(blocked, "bad");
     var drawHold = rows(onHold, "warn");
-    sec.el.appendChild(h("div", null, blockedTitle, drawBlocked.pill, blocked, holdTitle, drawHold.pill, onHold, none));
+    var open = false;
+    var last = { blocked: [], onHold: [] };
+    var fold = h("button", { type: "button", class: "btn btn-outline btn-sm xr-fold", hidden: true, "aria-expanded": "false" });
+    fold.addEventListener("click", function () {
+      open = !open;
+      draw();
+    });
+    sec.el.appendChild(h("div", null, blockedTitle, drawBlocked.pill, blocked, holdTitle, drawHold.pill, onHold, none, fold));
+    /** The rows as the fold has them: the first `HOLDS_SHOWN`, the blocked before what is on hold, or all when open. */
+    function draw() {
+      var total = last.blocked.length + last.onHold.length;
+      var cut = !open && total > HOLDS_SHOWN;
+      var shownBlocked = cut ? last.blocked.slice(0, HOLDS_SHOWN) : last.blocked;
+      var shownHold = cut ? last.onHold.slice(0, HOLDS_SHOWN - shownBlocked.length) : last.onHold;
+      blockedTitle.hidden = blocked.hidden = !shownBlocked.length;
+      holdTitle.hidden = onHold.hidden = !shownHold.length;
+      drawBlocked.update(shownBlocked);
+      drawHold.update(shownHold);
+      fold.hidden = total <= HOLDS_SHOWN;
+      fold.textContent = open ? "Show fewer" : total - HOLDS_SHOWN + " more";
+      fold.setAttribute("aria-expanded", String(open));
+    }
     function update(holds, at) {
       now = at;
+      last = holds;
       var count = holds.blocked.length + holds.onHold.length;
       sec.note.textContent = count ? String(count) : "";
       none.hidden = count > 0;
-      blockedTitle.hidden = blocked.hidden = !holds.blocked.length;
-      holdTitle.hidden = onHold.hidden = !holds.onHold.length;
-      drawBlocked.update(holds.blocked);
-      drawHold.update(holds.onHold);
+      // Folded again once nothing is left behind it.
+      if (count <= HOLDS_SHOWN) open = false;
+      draw();
     }
     return { el: sec.el, update: update };
   }
