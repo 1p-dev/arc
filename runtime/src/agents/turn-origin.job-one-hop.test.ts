@@ -137,15 +137,16 @@ function readOpsCallback() {
 
 // The review of #282 (5d06abdb): three more places a turn's jobs travel on.
 describe("what a woken turn makes or reports carries none of the jobs it only received", () => {
-  const woken = () => readTurnOrigin({ sessionKey: ARC_LEAD, ...message(OPS_LEAD, turnProvenanceStamp(readOpsCallback())) });
+  const woken = () =>
+    readTurnOrigin({ sessionKey: ARC_LEAD, ...message(OPS_LEAD, turnProvenanceStamp(readOpsCallback())) });
 
   // P2: a timer the woken turn sets would carry the received job at every callback, one hop later.
   it("gives a timer or job it sets no received job as a parent, and keeps its own", () => {
     expect(woken().scheduledJobs).toEqual([OPS_TIMER]);
     expect(parentLineageOf(woken())).toEqual({});
-    expect(parentLineageOf({ scheduledJobs: ["own-job"], scheduledJobMakers: { "own-job": { writtenBy: "operator" } } })).toEqual(
-      { parentJobs: ["own-job"], parentJobMakers: { "own-job": { writtenBy: "operator" } } },
-    );
+    expect(
+      parentLineageOf({ scheduledJobs: ["own-job"], scheduledJobMakers: { "own-job": { writtenBy: "operator" } } }),
+    ).toEqual({ parentJobs: ["own-job"], parentJobMakers: { "own-job": { writtenBy: "operator" } } });
   });
 
   // P3: a report on the woken turn's work goes to its parent.
