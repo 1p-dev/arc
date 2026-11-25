@@ -356,7 +356,7 @@
   }
 
   /** The calendar day of a moment, `YYYY-MM-DD`, in the viewer's own time, as a record's day is written. */
-  function dayOf(ms) {
+  function dayOfMoment(ms) {
     var d = new Date(ms);
     return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
   }
@@ -386,7 +386,7 @@
         chat: e.sessionKey || null,
         owner: { name: model.nameOf(session, e, index.names), sessionKey: e.sessionKey || null, agentId: str(session && session.agentId) || (agent ? agent[1] : "") },
         division: laneName(index, e),
-        date: dayOf(e.at),
+        date: dayOfMoment(e.at),
         summary: readable(str(e.note), titles, index.names),
         replaces: [],
         replacedBy: [],

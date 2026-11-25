@@ -381,10 +381,9 @@ describe("the journal's decisions", () => {
     await settle();
     await openTab("decisions");
     expect([note().hidden, note().textContent]).toEqual([false, "From the journal for now: full records once the records feed is live."]);
-    // No record id shows: one the page cannot name reads as "another decision".
-    expect(titlesIn("settled")).toEqual(["Decided: the launch page goes out on Friday.", "Decided another decision: the wordmark is the logo."]);
-    const row = panel().querySelector('.rc-sec[data-section="settled"] .rc') as HTMLElement;
-    expect(row.textContent).toContain("from the journal");
+    // No record id shows: one the page cannot name reads as "another decision". Both are today's, so they go by title.
+    expect(titlesIn("settled")).toEqual(["Decided another decision: the wordmark is the logo.", "Decided: the launch page goes out on Friday."]);
+    for (const row of panel().querySelectorAll('.rc-sec[data-section="settled"] .rc')) expect(row.textContent).toContain("from the journal");
     expect(questionTitles()).toEqual([QUESTION.question]);
   });
 
