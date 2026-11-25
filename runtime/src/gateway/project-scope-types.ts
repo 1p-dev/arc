@@ -18,7 +18,12 @@ export type ProjectFilter =
   | { by: "job" }
   | { by: "stamp" };
 
-export type RowsFilter = "tree" | "waiting" | "teamTree" | "members";
+/**
+ * `keys`: the answer is the project's own rows already (one chat's catalogue row, or rows pinned to the project), but
+ * a row names chats by key beside its own (its lead, root, hand-off or manager), and after a chat moves those can be
+ * another project's: every such key is taken out.
+ */
+export type RowsFilter = "tree" | "waiting" | "teamTree" | "members" | "keys";
 
 export type ProjectScope = { scope: "project"; filter: ProjectFilter; rows?: RowsFilter } | { scope: "instance" };
 

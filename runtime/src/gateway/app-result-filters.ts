@@ -144,6 +144,9 @@ export function filterAppRows(rows: RowsFilter, payload: unknown, project: strin
   if (rows === "members") {
     return membersOf(payload);
   }
+  if (rows === "keys") {
+    return scrubKeys(payload, project, lookup);
+  }
   return teamTreeOf(payload, project, lookup);
 }
 
