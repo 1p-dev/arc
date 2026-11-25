@@ -480,6 +480,15 @@ async function createTeamChatSession(params: {
   // A take-over passes a position; a release only frees a label an ended
   // session outside the tree held (`label-outside-tree.ts`).
   const takesOver = takeover.kind === "planned" && takeover.mode === "take-over";
+  // A position passes its todos, wakes, pins and held inputs to the new session: from a session in the starter's
+  // project to one filed in another it would move them across the project line, which no start decided. Refused
+  // before anything exists, with the holder left where it is (A-1125-54).
+  if (takesOver && params.projectId) {
+    throw new LabelHeldError(
+      `The label ${label} is a position another session holds, and a start filed in another project cannot take a position over from this project. Start it in this project, or give it another label. Nothing was started.`,
+      takeover.holderKey,
+    );
+  }
   // A replacement goes where its position is, under the holder's own manager;
   // any other new session goes under its starter.
   const parentKey = takeover.kind === "planned" ? takeover.parentKey : params.oriented.senderSessionKey;

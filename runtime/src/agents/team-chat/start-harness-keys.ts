@@ -22,11 +22,13 @@ export type HarnessStartKeys = (params: {
   harness: string;
   starterKey: string;
   config: Parameters<typeof resolveVaultHarnessId>[0];
+  /** The project the harness chat is filed under, when the start names one other than the starter's. */
+  projectId?: string;
 }) => Promise<{ ok: true; keys: HarnessKeyRef[] } | { ok: false; error: string }>;
 
 const refuse = (error: string) => ({ ok: false as const, error: `${error} Nothing was started.` });
 
-export const resolveHarnessStartKeys: HarnessStartKeys = async ({ keys, harness, starterKey, config }) => {
+export const resolveHarnessStartKeys: HarnessStartKeys = async ({ keys, harness, starterKey, config, projectId: named }) => {
   const parsed = parseHarnessKeyRefs(keys);
   if (!parsed.ok) {
     return refuse(parsed.error);
@@ -41,7 +43,8 @@ export const resolveHarnessStartKeys: HarnessStartKeys = async ({ keys, harness,
   if (!harnessId) {
     return refuse(`The ${harness} harness cannot be given keys: it is not one the operator allows.`);
   }
-  const projectId = getSessionProjectId(starterKey);
+  // The project the harness will work in: the named one, else the starter's.
+  const projectId = named ?? getSessionProjectId(starterKey);
   const context = createVaultHarnessContext({
     harnessId,
     sessionKey: starterKey,
@@ -88,9 +91,11 @@ export type HarnessKeyStartRecord = (params: {
   harness: string;
   cwd: string;
   starterKey: string;
+  /** The project the harness chat is filed under, when the start names one other than the starter's. */
+  projectId?: string;
 }) => Promise<void>;
 
-export const recordHarnessKeyStart: HarnessKeyStartRecord = async ({ keys, harness, cwd, starterKey }) => {
+export const recordHarnessKeyStart: HarnessKeyStartRecord = async ({ keys, harness, cwd, starterKey, projectId }) => {
   const harnessId = resolveVaultHarnessId(undefined, harness);
   if (!harnessId) {
     return;
@@ -98,7 +103,7 @@ export const recordHarnessKeyStart: HarnessKeyStartRecord = async ({ keys, harne
   const context = createVaultHarnessContext({
     harnessId,
     sessionKey: starterKey,
-    projectId: getSessionProjectId(starterKey),
+    projectId: projectId ?? getSessionProjectId(starterKey),
     consumer: "harness-key-file",
     purpose: "record the keys a harness is started with",
   });

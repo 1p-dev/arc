@@ -52,6 +52,7 @@ import {
   type TeamChatSessionPin,
 } from "./runtime-thread.js";
 import { resolveStartPosition } from "./start-position.js";
+import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 import { readStartProject } from "./start-project.js";
 import { resolveStartTeam, START_TEAM_DEPS, type StartTeam } from "./start-team.js";
 import { stoppedTargetFields } from "./stopped-target.js";
@@ -418,23 +419,50 @@ export function createAgentChatRuntime(
       if (position.agentId) {
         args = { ...args, agentId: position.agentId };
       }
+      // Where the new chat is filed, refused before anything exists and before the placement model is asked
+      // (`start-project.ts`). A project names the agent: placement chooses inside the starter's own project.
+      if (args.project !== undefined && args.project !== null) {
+        const named = typeof args.agentId === "string" ? args.agentId.trim() : "";
+        if (!named) {
+          return jsonResult({
+            status: "error",
+            error:
+              "project needs the agent to start: name it with agentId (placement chooses inside the starter's own project). Nothing was started.",
+          });
+        }
+        const filing = readStartProject(
+          {
+            raw: args.project,
+            starterKey: context.requesterSessionKey,
+            targetAgentId: named,
+            viaApp: resolveSenderTurnOrigin({
+              agentSessionKey: context.requesterSessionKey,
+              runId: options.runId,
+              operatorDeviceTurn: options.operatorDeviceTurn,
+            }).viaApp === true,
+          },
+          deps.startProject,
+        );
+        if (!filing.ok) {
+          return jsonResult({ status: filing.status, error: filing.error });
+        }
+        startProjectId = filing.projectId;
+      }
       // The core team the new session works in, and, when the start names no
-      // agent, the one placement chooses, which is then started as if named.
-      const resolvedTeam = await resolveStartTeam({ args, context, deps, options });
+      // agent, the one placement chooses, which is then started as if named. A chat filed in another project joins
+      // no team of the starter's: that team is a team of the starter's project.
+      const resolvedTeam = await resolveStartTeam({
+        args,
+        context,
+        deps,
+        options,
+        ...(startProjectId ? { filedElsewhere: true } : {}),
+      });
       if (!resolvedTeam.ok) {
         return resolvedTeam.result;
       }
       startTeam = resolvedTeam.value;
       args = { ...args, agentId: startTeam.agentId };
-      // Where the new chat is filed, refused before anything exists (`start-project.ts`).
-      const filing = readStartProject(
-        { raw: args.project, starterKey: context.requesterSessionKey, targetAgentId: startTeam.agentId },
-        deps.startProject,
-      );
-      if (!filing.ok) {
-        return jsonResult({ status: filing.status, error: filing.error });
-      }
-      startProjectId = filing.projectId;
     }
 
     const resolved = await resolveTeamChatThread({

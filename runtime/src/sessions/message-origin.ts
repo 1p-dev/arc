@@ -194,6 +194,12 @@ export type TurnOrigin = {
    */
   doorDefault?: true;
   /**
+   * The turn was started by an Arc app's message (`apps/permissions`, `isArcAppProvenance`): what it starts is held to
+   * the app's project. Read from the turn's own provenance and kept on the turn: `turnProvenanceStamp` leaves it out,
+   * so nothing the turn sends or starts carries it.
+   */
+  viaApp?: true;
+  /**
    * Its origin is the operator's, but its session may not pass an inside origin on: the operator's own message in a
    * group or channel chat, or written into a contact's chat (`withSessionPassOnMark`,
    * `agents/tools/policy/inside-session.ts`). The turn is judged as before, its session refused by the inside rule;

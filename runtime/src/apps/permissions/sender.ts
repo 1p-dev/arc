@@ -27,6 +27,18 @@ export function appTurnOrigin(app: AppConnectionMark): "operator" | "api" {
 }
 
 /**
+ * Whether a message's provenance is an Arc app's: an external user's, filed under the app's own channel. The turn it
+ * starts carries `viaApp` (`agents/turn-origin.ts`), which holds what the turn starts to the app's project
+ * (A-1125-54). Only the gateway's app doors stamp it (`appInputProvenance`; an app may not state its own provenance,
+ * `param-rules.ts`); a caller the runtime does not vouch for may state the channel, which can only narrow its own
+ * turn, never widen it.
+ */
+export function isArcAppProvenance(provenance: unknown): boolean {
+  const value = provenance as { kind?: unknown; sourceChannel?: unknown } | null | undefined;
+  return value?.kind === "external_user" && value.sourceChannel === ARC_APP_SOURCE_CHANNEL;
+}
+
+/**
  * The provenance every message an app sends carries: an external user's, filed under the app's own channel, with the
  * app's origin stamped. A row an app queues (`chat.appendMessage` with `startTurn`) runs later on the runtime's
  * synthetic client, where the app's mark is gone, so the row itself says whose it is, and its origin, which no later
