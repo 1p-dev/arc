@@ -213,13 +213,19 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
   it.each([
     ["a line of brackets", (n: number) => `${"[".repeat(n - 2)}](`],
     ["links whose target never closes", (n: number) => `[a](${"b".repeat(n - 4)}`],
-    ["images whose text runs to its bound", (n: number) => `![${"a".repeat(299)}](`.repeat(Math.ceil(n / 304)).slice(0, n)],
-  ])("plainText on %s at its cap: 20 runs in under 50 ms, and twice the length costs under four times", (_what, line) => {
-    expect(twentyRuns(() => plainText(line(M)))).toBeLessThan(50);
-    const half = twentyRuns(() => plainText(line(M / 2)));
-    const whole = twentyRuns(() => plainText(line(M)));
-    expect(whole).toBeLessThan(Math.max(4 * half, 5));
-  });
+    [
+      "images whose text runs to its bound",
+      (n: number) => `![${"a".repeat(299)}](`.repeat(Math.ceil(n / 304)).slice(0, n),
+    ],
+  ])(
+    "plainText on %s at its cap: 20 runs in under 50 ms, and twice the length costs under four times",
+    (_what, line) => {
+      expect(twentyRuns(() => plainText(line(M)))).toBeLessThan(50);
+      const half = twentyRuns(() => plainText(line(M / 2)));
+      const whole = twentyRuns(() => plainText(line(M)));
+      expect(whole).toBeLessThan(Math.max(4 * half, 5));
+    },
+  );
 
   it("unwraps links and images as before, and leaves one past its bound or across a line as written", () => {
     expect(plainText("see [the task](T-1.md) and ![a picture](x.png)")).toBe("see the task and a picture");
@@ -247,7 +253,13 @@ describe("the pattern work of a file, and of a whole parse at the cap, is bounde
   const FILE_CAP = 256 * 1024;
   const file = hostileFile(FILE_CAP);
   const parse = () =>
-    parseRecord({ kind: "task", division: "arc-x", file: "arc-x/tasks/T-0123456789ab.md", name: "T-0123456789ab.md", text: file });
+    parseRecord({
+      kind: "task",
+      division: "arc-x",
+      file: "arc-x/tasks/T-0123456789ab.md",
+      name: "T-0123456789ab.md",
+      text: file,
+    });
 
   it("parses one 256 KiB file of bracket-filled fields in under 20 ms, reading at most HEADER_FIELDS_MAX fields", () => {
     parse();
@@ -268,8 +280,9 @@ describe("the pattern work of a file, and of a whole parse at the cap, is bounde
   it("still reads a real header's fields, all of them", () => {
     const text = ["# Real", "", ...Array.from({ length: 12 }, (_, i) => `**F${i}:** value ${i}`)].join("\n");
     expect(HEADER_FIELDS_MAX).toBeGreaterThanOrEqual(12);
-    expect(parseRecord({ kind: "task", division: "d", file: "d/tasks/T-0123456789ab.md", name: "T-0123456789ab.md", text })?.title).toBe(
-      "Real",
-    );
+    expect(
+      parseRecord({ kind: "task", division: "d", file: "d/tasks/T-0123456789ab.md", name: "T-0123456789ab.md", text })
+        ?.title,
+    ).toBe("Real");
   });
 });
