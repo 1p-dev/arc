@@ -69,7 +69,7 @@ describe("Open full map", () => {
     state.opens = { all: "window", chats: {} };
     expect(await fullMap(CHAT)).toBe("window");
     expect(openAppInPanel).not.toHaveBeenCalled();
-    expect(String(opened[0]?.[0])).toBe(`/apps/window/arc/arc-live?chat=${encodeURIComponent(CHAT)}&Chat=${encodeURIComponent(CHAT)}`);
+    expect(String(opened[0]?.[0])).toBe(`/apps/window/arc/arc-live/?chat=${encodeURIComponent(CHAT)}&Chat=${encodeURIComponent(CHAT)}`);
     opened = [];
     state.opens = { all: "window", chats: { [CHAT]: "browser" } };
     expect(await fullMap(CHAT)).toBe("browser");
