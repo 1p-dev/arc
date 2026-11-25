@@ -1,9 +1,10 @@
 /** @vitest-environment node */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { build } from "vite";
 import { describe, expect, it, vi } from "vitest";
+import tailwind from "../../tailwind.apps-ui.config";
 
 /**
  * The org chart bundle apps load (`runtime/assets/apps/org-chart.js` and `.css`, built by `vite.apps-ui.config.ts`) is
@@ -21,6 +22,9 @@ const read = (file: string) => readFileSync(path.join(assets, file));
  * 2026, asked of the arc UI manager). Raise it only knowing why.
  */
 const BUDGET_GZIP_BYTES = 92_000;
+
+/** The bundle's own source files that Tailwind need not scan, since none carries a class name (a hook, a number, a helper). */
+const CLASS_FREE: string[] = [];
 
 describe("the org chart bundle for apps", () => {
   it("is shipped beside the SDK: a script and its styles", () => {
@@ -57,7 +61,7 @@ describe("the org chart bundle for apps", () => {
     expect(total).toBeLessThanOrEqual(BUDGET_GZIP_BYTES);
   });
 
-  it("is the build of the sources as they are: rebuild with `npm run build:apps-ui` after changing the chart", async () => {
+  it("is the build of the sources as they are, and styles every file that has a class", async () => {
     // Vitest runs with NODE_ENV=test, and a build under it takes React's development build (274 KB, not 258 KB, with the
     // dev warnings in), so it would never match what `npm run build:apps-ui` writes. Build as the command does.
     vi.stubEnv("NODE_ENV", "production");
@@ -71,13 +75,37 @@ describe("the org chart bundle for apps", () => {
     } finally {
       vi.unstubAllEnvs();
     }
-    const outputs = (Array.isArray(result) ? result : [result as { output: Array<{ fileName: string; type: string; code?: string; source?: string | Uint8Array }> }]).flatMap((r) => ("output" in r ? r.output : []));
+    type Output = { fileName: string; type: string; code?: string; source?: string | Uint8Array; modules?: Record<string, unknown> };
+    const outputs = (Array.isArray(result) ? result : [result as { output: Output[] }]).flatMap((r) => ("output" in r ? (r.output as Output[]) : []));
     const built = (name: string) => {
       const out = outputs.find((o) => o.fileName === name);
       if (!out) throw new Error(`the build made no ${name}`);
       return Buffer.from(out.type === "chunk" ? (out.code ?? "") : (out.source as string | Uint8Array));
     };
-    expect(built("org-chart.js").equals(read("org-chart.js"))).toBe(true);
-    expect(built("org-chart.css").equals(read("org-chart.css"))).toBe(true);
+    const stale = "The committed org chart bundle is not the build of the sources. From ui/ run `npm run build:apps-ui` and commit runtime/assets/apps/org-chart.js and org-chart.css.";
+    expect(built("org-chart.js").equals(read("org-chart.js")), stale).toBe(true);
+    expect(built("org-chart.css").equals(read("org-chart.css")), stale).toBe(true);
+
+    // The stylesheet is made from the class names Tailwind finds in `tailwind.apps-ui.config.ts`'s content list, which is
+    // kept by hand: a file the chart comes to import that is in neither list would ship unstyled, and the byte check
+    // above would still pass. So every source file in the bundle is either scanned, or named here as one with no class.
+    const scanned = new Set(
+      (tailwind.content as string[]).flatMap((pattern) => globSync(pattern, { cwd: process.cwd() }).map((file) => path.resolve(process.cwd(), file))),
+    );
+    const src = path.join(process.cwd(), "src") + path.sep;
+    const inBundle = outputs
+      .filter((o) => o.type === "chunk")
+      .flatMap((o) => Object.keys(o.modules ?? {}))
+      .filter((id) => id.startsWith(src))
+      .map((id) => id.split("?")[0]);
+    const unscanned = [...new Set(inBundle)].filter((file) => !scanned.has(file)).map((file) => path.relative(process.cwd(), file));
+    expect(
+      unscanned.filter((file) => !CLASS_FREE.includes(file)),
+      "a file in the bundle that Tailwind does not scan: add it to `content` in tailwind.apps-ui.config.ts if it has class names, or to CLASS_FREE in this test if it has none",
+    ).toEqual([]);
+    expect(
+      CLASS_FREE.filter((file) => !unscanned.includes(file)),
+      "CLASS_FREE names a file that is no longer in the bundle, or is scanned now: drop it",
+    ).toEqual([]);
   }, 120_000);
 });

@@ -10,6 +10,8 @@
  * - `view=box` (default): the chart fills a 22rem by 28rem box, which stands where the Teams page panel did.
  * - `view=inline`: the chart in a chat-like column, in the box the chat gives it (`INLINE_HEIGHT_CLASS`), between two
  *   lines of a reply.
+ * - `wheel=modifier`: only ctrl or cmd + wheel zooms the chart in its card (`wheelZoom="modifier"`, a chart inline in a
+ *   page that scrolls); the inline view has room below it for a plain wheel to scroll the page.
  * - `theme=dark`.
  *
  * A press on a node opens a small dialog naming it (`[data-gallery-opened]`), standing in for what a caller does with
@@ -87,7 +89,15 @@ function Gallery() {
     opener.current = document.activeElement;
     setOpened(node);
   };
-  const chart = <OrgChart nodes={NODES} title={TITLE} onOpenNode={open} assistSurface="Org chart gallery" />;
+  const chart = (
+    <OrgChart
+      nodes={NODES}
+      title={TITLE}
+      onOpenNode={open}
+      assistSurface="Org chart gallery"
+      wheelZoom={params.get("wheel") === "modifier" ? "modifier" : "always"}
+    />
+  );
   return (
     <main className="mx-auto max-w-3xl px-4 py-8">
       {view === "inline" ? (
@@ -95,6 +105,8 @@ function Gallery() {
           <p>Here is how the work is divided.</p>
           <div className={INLINE_HEIGHT_CLASS}>{chart}</div>
           <p>Research has two people under it; the rest are single roles.</p>
+          {/* A page that scrolls, as a chat does: the room for a plain wheel over the chart to scroll it. */}
+          <div data-gallery-spacer style={{ height: "160vh" }} />
         </div>
       ) : (
         // Sized inline: this page is outside the app's Tailwind scan, so an arbitrary class only it uses is never built.

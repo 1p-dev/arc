@@ -3,6 +3,7 @@ import { useMemo, useRef } from "react";
 import { NamePopupGroup } from "@/components/name-popup";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { PanViewport } from "@/components/PanViewport";
+import type { ZoomWheel } from "@/components/usePanZoom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { OrgChartFullPage } from "./OrgChartFullPage";
@@ -31,6 +32,13 @@ export type OrgChartProps = {
   assistSurface?: string;
   /** The chart zooms (wheel at the cursor, pinch, + and − and fit), as the flow canvas does; false leaves its wheel to scroll it. Default true. */
   zoom?: boolean;
+  /**
+   * Which wheel zooms the chart in its card. `"always"` (the default) is a chart with the page to itself: an app's own
+   * tab (`PlayerOneUI.orgChart`), a tab beside the chat. `"modifier"` is a chart drawn inline in a scrolling page, such
+   * as a chat reply: only ctrl or cmd + wheel and a pinch zoom it, a plain wheel and a finger scroll the page past it.
+   * The full page, which fills the window, always takes the plain wheel.
+   */
+  wheelZoom?: ZoomWheel;
   className?: string;
 };
 
@@ -45,7 +53,8 @@ export type OrgChartProps = {
  *   press on a node is the node's own, so a pan never swallows a click.
  * - **It zooms** (Frank, 23 November: "dragged and wheel-zoomed like our other maps"): the wheel zooms at the cursor, two
  *   fingers pinch, and + and − and fit sit in the corner, from the one zoom `PanViewport` shares with the flow canvas.
- *   The chart is drawn at its natural width then, never wrapped to the box, and the wheel no longer scrolls it.
+ *   The chart is drawn at its natural width then, never wrapped to the box, and the wheel no longer scrolls it. Inline in
+ *   a scrolling page (`wheelZoom="modifier"`) only ctrl or cmd + wheel zooms, so a chat reply's chart never traps the page.
  * - **It holds still under a hand** (Frank, 23 November): a new tree is not drawn while the pointer is on the chart or
  *   focus is in it, and when it is, nodes that arrive, go or move are followed by a short fade and glide
  *   (`useLiveNodes`, `motion.ts`), which `prefers-reduced-motion` turns off.
@@ -53,7 +62,7 @@ export type OrgChartProps = {
  * - **On a phone** the panel draws the tree as indented lines, with the tree on the full page.
  * - A node's popup says its whole name after a 200 ms rest, one at a time.
  */
-export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurface = "Org chart", zoom = true, className }: OrgChartProps) {
+export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurface = "Org chart", zoom = true, wheelZoom = "always", className }: OrgChartProps) {
   const isMobile = useIsMobile();
   const linesRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -99,6 +108,7 @@ export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurfa
             focusKey={focus}
             nativeTouch
             zoom={zoom}
+            zoomWheel={wheelZoom}
           >
             <OrgChartTree nodes={nodes} title={title} onOpen={onOpenNode} />
           </PanViewport>

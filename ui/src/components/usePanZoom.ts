@@ -10,6 +10,9 @@ const MAX_PLACE_PASSES = 5;
 
 type Point = { x: number; y: number };
 
+/** Which wheel zooms: every one (a map that has the page to itself), or only ctrl or cmd + wheel (a map inside a page that scrolls). */
+export type ZoomWheel = "always" | "modifier";
+
 /** Room added round the picture on each side, in pixels: scroll range beyond the picture, for a zoom that needs it. */
 type Room = { left: number; top: number; right: number; bottom: number };
 const NO_ROOM: Room = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -26,12 +29,14 @@ const NO_ROOM: Room = { left: 0, top: 0, right: 0, bottom: 0 };
  *   picture gets room round it, as much as the zoom needs and no more (`Room`, drawn by `draw`), and the scroll then
  *   reaches. The room stays, as a margin of the map, until the next zoom works out its own or fit takes it back.
  * - **Wheel** zooms at the cursor (ctrl + wheel, a trackpad pinch, at a finer rate). The page does not scroll under it.
+ *   With `wheel: "modifier"`, for a map inside a page that scrolls, only ctrl or cmd + wheel and a trackpad pinch zoom;
+ *   a plain wheel is left to the page, so the page scroll is never trapped under the map.
  * - **Two fingers** pinch, holding the point between them; one finger pans, as a mouse does.
  * - **Controls** (+, −, fit) zoom about the viewport's middle.
  * - The size and the scroll are written to the DOM directly, in the event, so a wheel at sixty events a second never
  *   waits on a render; `level` follows a frame later, for the readout only.
  */
-export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enabled: boolean) {
+export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enabled: boolean, wheel: ZoomWheel = "always") {
   const sizerRef = useRef<HTMLDivElement | null>(null);
   const layerRef = useRef<HTMLDivElement | null>(null);
   const zoomRef = useRef(1);
@@ -169,13 +174,15 @@ export function usePanZoom(viewportRef: RefObject<HTMLDivElement | null>, enable
     if (!enabled || !viewport) return;
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY === 0) return;
+      // A trackpad pinch arrives as a wheel with ctrlKey set. A plain wheel over a map in a scrolling page is the page's.
+      if (wheel === "modifier" && !event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       const at = local(event.clientX, event.clientY);
       zoomTo(zoomRef.current + wheelZoomStep(event.deltaY, event.deltaMode, event.ctrlKey), at.x, at.y);
     };
     viewport.addEventListener("wheel", onWheel, { passive: false });
     return () => viewport.removeEventListener("wheel", onWheel);
-  }, [enabled, viewportRef, local, zoomTo]);
+  }, [enabled, wheel, viewportRef, local, zoomTo]);
 
   const middle = useCallback((): Point => {
     const viewport = viewportRef.current;

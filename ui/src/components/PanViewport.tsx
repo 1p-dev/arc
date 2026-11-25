@@ -9,7 +9,7 @@ import {
 } from "react";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { PanZoomControls } from "@/components/PanZoomControls";
-import { usePanZoom } from "@/components/usePanZoom";
+import { usePanZoom, type ZoomWheel } from "@/components/usePanZoom";
 import { cn } from "@/lib/utils";
 
 /** A scroll range smaller than this is not worth moving: the content barely
@@ -50,12 +50,19 @@ export type PanViewportProps = {
    * Makes it a map that zooms: the wheel zooms at the cursor (and the page does not scroll under it), two fingers pinch,
    * and +, − and fit controls sit in its corner. The zoom is `pan-zoom.ts`'s, the flow canvas's bounds and arithmetic.
    * Off, the wheel scrolls it, as the helpers map and the team tree have it. On, a finger pans it rather than scrolling
-   * the page past it, since two fingers are the pinch (`nativeTouch` is ignored). Its content is laid out at its own
+   * the page past it, since two fingers are the pinch (`nativeTouch` is ignored unless `zoomWheel` is "modifier"). Its content is laid out at its own
    * natural size, unwrapped by the viewport's width, and drawn scaled.
    */
   zoom?: boolean;
   /** With `zoom`: false leaves the corner controls to the caller. */
   zoomControls?: boolean;
+  /**
+   * With `zoom`: which wheel zooms. `"always"` (the default) is a map that has the page to itself, such as the full page
+   * or an app's own tab. `"modifier"` is a map drawn inside a page that scrolls (a chart in a chat reply): only ctrl or
+   * cmd + wheel and a trackpad pinch zoom, a plain wheel scrolls the page past it, and a finger scrolls the page too
+   * (`nativeTouch` holds), so the map never traps the page. The corner controls and a mouse drag still work.
+   */
+  zoomWheel?: ZoomWheel;
 } & { [data: `data-${string}`]: string | undefined };
 
 /**
@@ -116,11 +123,13 @@ export function PanViewport({
   nativeTouch: nativeTouchProp = false,
   zoom = false,
   zoomControls = true,
+  zoomWheel = "always",
   ...data
 }: PanViewportProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  const nativeTouch = nativeTouchProp && !zoom;
-  const panZoom = usePanZoom(viewportRef, zoom);
+  // A zoom that takes the wheel takes the fingers too (two are the pinch); a modifier-only zoom leaves both to the page.
+  const nativeTouch = nativeTouchProp && (!zoom || zoomWheel === "modifier");
+  const panZoom = usePanZoom(viewportRef, zoom, zoomWheel);
   // The latest finder, read when a centring is due: a new function each
   // render is not a reason to centre again.
   const focusRef = useRef(focus);
@@ -223,7 +232,10 @@ export function PanViewport({
           grabbing ? "cursor-grabbing" : "cursor-grab",
           viewportClassName,
         )}
-        style={viewportStyle}
+        // A zoom reads the scroll back right after it writes it, to see whether the browser let it land: a page that sets
+        // `scroll-behavior: smooth` on the box (an app's own stylesheet) would answer with the old offset, add room that
+        // is not needed and glide the picture under the wheel. Inline, so no rule of the page outranks it.
+        style={zoom ? { ...viewportStyle, scrollBehavior: "auto", overflowAnchor: "none" } : viewportStyle}
       >
         {zoom ? (
           <div ref={panZoom.sizerRef} className="relative m-auto shrink-0">

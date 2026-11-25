@@ -9,7 +9,4 @@ export const NODE_EXIT_MS = 150;
 export const NODE_MOVE_MS = 200;
 export const NODE_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-/** The person asked for less motion. */
-export function prefersReducedMotion(): boolean {
-  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
+export { prefersReducedMotion } from "@/lib/reduced-motion";

@@ -21,9 +21,9 @@ function stubBoxes({ view = [1000, 500], picture = [2000, 400] }: { view?: [numb
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(picture[1]);
 }
 
-function board(zoom: boolean, extra: { scrollLeft?: number; scrollTop?: number; nativeTouch?: boolean } = {}) {
+function board(zoom: boolean, extra: { scrollLeft?: number; scrollTop?: number; nativeTouch?: boolean; zoomWheel?: "always" | "modifier" } = {}) {
   const view = render(
-    <PanViewport data-testid="board" zoom={zoom} nativeTouch={extra.nativeTouch}>
+    <PanViewport data-testid="board" zoom={zoom} nativeTouch={extra.nativeTouch} zoomWheel={extra.zoomWheel}>
       <div>the picture</div>
     </PanViewport>,
   );
@@ -142,5 +142,56 @@ describe("a PanViewport without zoom", () => {
 
   it("keeps a finger scrolling natively where asked", () => {
     expect(board(false, { nativeTouch: true }).el.className).toMatch(/touch-manipulation/);
+  });
+});
+
+describe("a PanViewport whose zoom needs a modifier (a map inside a page that scrolls)", () => {
+  it("leaves a plain wheel to the page: it is not taken, and the zoom does not move", () => {
+    stubBoxes();
+    const { el } = board(true, { zoomWheel: "modifier" });
+    const notCancelled = fireEvent.wheel(el, { deltaY: -100, clientX: 50, clientY: 30 });
+    expect(notCancelled, "the page scrolls past the map").toBe(true);
+    expect(level(el)).toBe("1.00");
+  });
+
+  it("zooms on ctrl + wheel and on cmd + wheel, and a trackpad pinch (a wheel with ctrl set) takes the wheel", () => {
+    stubBoxes();
+    const { el } = board(true, { zoomWheel: "modifier" });
+    expect(fireEvent.wheel(el, { deltaY: -100, ctrlKey: true, clientX: 50, clientY: 30 }), "ctrl + wheel is taken").toBe(false);
+    const afterCtrl = Number(level(el));
+    expect(afterCtrl).toBeGreaterThan(1);
+    expect(fireEvent.wheel(el, { deltaY: -100, metaKey: true, clientX: 50, clientY: 30 }), "cmd + wheel is taken").toBe(false);
+    expect(Number(level(el))).toBeGreaterThan(afterCtrl);
+  });
+
+  it("leaves a finger to the page, as the browser scrolls any box, and still has its corner controls", () => {
+    stubBoxes();
+    const { el } = board(true, { zoomWheel: "modifier", nativeTouch: true });
+    expect(el.className).toMatch(/touch-manipulation/);
+    expect(el.className).not.toMatch(/touch-none/);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(level(el)).toBe("1.15");
+  });
+
+  it("is a map that has the page to itself by default: the plain wheel zooms it", () => {
+    stubBoxes();
+    const { el } = board(true);
+    expect(fireEvent.wheel(el, { deltaY: -100, clientX: 50, clientY: 30 })).toBe(false);
+    expect(level(el)).toBe("1.08");
+  });
+});
+
+describe("a PanViewport with zoom reads its own scroll back", () => {
+  it("scrolls at once and is not anchored, whatever scroll behaviour the page gives the box", () => {
+    stubBoxes();
+    const { el } = board(true);
+    expect(el.style.scrollBehavior).toBe("auto");
+    expect(el.style.overflowAnchor).toBe("none");
+  });
+
+  it("leaves a box that does not zoom to the page's own scroll behaviour", () => {
+    stubBoxes();
+    const { el } = board(false);
+    expect(el.style.scrollBehavior).toBe("");
   });
 });
