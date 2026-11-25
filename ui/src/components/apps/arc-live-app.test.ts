@@ -377,11 +377,18 @@ describe("the live arc app", () => {
     expect(css).toMatch(/\.ni \.opt \{[^}]*height: auto/);
   });
 
-  it("gives a question no answer button, field or link: it points to the bell", async () => {
+  it("gives a question no answer button, field or link: it points to the bell, and opens the chat that asked", async () => {
     const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [QUESTION, asking("plain", 2)] }));
     await settle();
     expect(document.querySelectorAll(".nd-card .ni")).toHaveLength(2);
-    expect(document.querySelector(".nd-card button, .nd-card input, .nd-card textarea, .nd-card select, .nd-card a, .nd-card [role='button'], .nd-card [tabindex]:not(h2)")).toBeNull();
+    // The one control a question carries is "Open the chat" (the SDK's openChat); nothing on the card answers it.
+    const controls = [
+      ...document.querySelectorAll(
+        ".nd-card button, .nd-card input, .nd-card textarea, .nd-card select, .nd-card a, .nd-card [role='button'], .nd-card [tabindex]:not(h2)",
+      ),
+    ];
+    expect(controls.map((control) => control.textContent)).toEqual(["Open the chat", "Open the chat"]);
+    expect(controls.every((control) => control.closest(".ans") !== null)).toBe(true);
     // Nothing the page does answers a request: it calls the reads and nothing else.
     const methods = new Set(gw.request.mock.calls.map(([method]) => method));
     expect([...methods].filter((method) => !["arc.tree", "arc.waiting", "arc.needs", "journal.query"].includes(method))).toEqual([]);
@@ -505,7 +512,9 @@ describe("the way into a chat", () => {
     const open = document.querySelector(".nd-card .ans button") as HTMLButtonElement;
     expect(open.textContent).toBe("Open the chat");
     // Its name says what it does; the note it belongs to describes it.
-    expect(document.getElementById(open.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Which logo?");
+    expect(document.getElementById(open.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Which logo should the launch page use?",
+    );
     open.click();
     (document.querySelector('.lane[data-lane="brand-4c2f9a1b"] .mk') as HTMLButtonElement).click();
     (document.querySelector('.lane[data-lane=""] .mk') as HTMLButtonElement).click();
