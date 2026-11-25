@@ -15,6 +15,7 @@ import {
   PROJECT,
   scpOrigin,
   tempDir,
+  write,
 } from "./records/records.test-helpers.js";
 import type { RecordsSources } from "./records/sources.js";
 import { createArcLiveHandlers } from "./rpc.js";
@@ -54,6 +55,7 @@ describe("arc.records.list, from the RPC to the items", () => {
     expect(answer.ok).toBe(true);
     expect(answer.payload).toEqual({
       ok: true,
+      total: 2,
       truncated: false,
       items: [
         {
@@ -334,5 +336,65 @@ describe("arc.records.list: trust's conditions", () => {
     } finally {
       fs.rmSync(outside, { recursive: true, force: true });
     }
+  });
+});
+
+// A-1125-60 (25 Nov 2026): mai's record repo holds ~3,070 decisions, and the newest 1000 held only 48 of the asking
+// arc's own 174. The arc's own division and those below it come first now, and the page is read a page at a time.
+describe("arc.records.list a page at a time, the asking arc's own first", () => {
+  const OTHER_DIVISION = "arc-000000000000";
+
+  beforeEach(() => {
+    // Newer than every record in the arc's own division, in a division its tree does not hold.
+    for (const [day, slug] of [
+      ["2026-11-25", "newest-elsewhere"],
+      ["2026-11-24", "newer-elsewhere"],
+    ]) {
+      write(
+        path.join(checkout, OTHER_DIVISION, "decisions", `D-${day.replaceAll("-", "")}abcd-${slug}.md`),
+        `# Elsewhere ${slug}\n\n**Date:** ${day}\n`,
+      );
+    }
+  });
+
+  const ids = (answer: { payload: Record<string, unknown> }) =>
+    (answer.payload.items as Array<{ id: string }>).map((item) => item.id);
+
+  it("answers the asking chat's own division first, then the rest, each newest first", async () => {
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    for (const sessionKey of [KEYS.w1, KEYS.main]) {
+      const answer = await call(handlers, RECORDS, { sessionKey, kind: "decision" });
+      expect(ids(answer), sessionKey).toEqual(["D-004d51d6b7c2", "D-20261125abcd", "D-20261124abcd"]);
+      expect(answer.payload).toMatchObject({ ok: true, total: 3, truncated: false });
+    }
+  });
+
+  it("keeps date order when one division is asked for", async () => {
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", division: OTHER_DIVISION });
+    expect(ids(answer)).toEqual(["D-20261125abcd", "D-20261124abcd"]);
+  });
+
+  it("answers a page from offset, with the total and whether more follow", async () => {
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const first = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", limit: 2 });
+    expect(ids(first)).toEqual(["D-004d51d6b7c2", "D-20261125abcd"]);
+    expect(first.payload).toMatchObject({ total: 3, truncated: true });
+    const second = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", limit: 2, offset: 2 });
+    expect(ids(second)).toEqual(["D-20261124abcd"]);
+    expect(second.payload).toMatchObject({ total: 3, truncated: false });
+    const past = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", offset: 3 });
+    expect(past.payload).toMatchObject({ ok: true, items: [], total: 3, truncated: false });
+  });
+
+  it.each([
+    ["a negative offset", -1],
+    ["a fractional offset", 1.5],
+    ["an offset past the ceiling", 100_001],
+    ["an offset that is not a number", "2"],
+  ])("refuses %s", async (_what, offset) => {
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", offset });
+    expect(answer.ok).toBe(false);
   });
 });

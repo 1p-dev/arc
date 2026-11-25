@@ -57,7 +57,7 @@ vi.mock("../../vault/exact-scrub.js", async (importOriginal) => {
   };
 });
 
-const QUERY = { projectId: PROJECT, kind: "task" as const, limit: 200 };
+const QUERY = { projectId: PROJECT, kind: "task" as const, limit: 200, offset: 0 };
 const LONG_AGO = Date.UTC(2026, 0, 1);
 const LATELY = Date.UTC(2026, 10, 1);
 
