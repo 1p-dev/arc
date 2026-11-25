@@ -12,6 +12,13 @@
  * a person would notice: the layout taken, lanes and marks drawn, the questions on Needs you, sideways scroll, anything
  * on Needs you drawn past its card, and every console error. Meant for a runner (RUN_ON_IMAGE=browser): never on the dev
  * machine. `SAMPLE`, `CLOCK`, `SHOT_TZ` and `AVATARS_FROM` are described where they are read.
+ *
+ * Then every page beside Now that has a tab in the row (Organization, and each other page once it is built), opened
+ * with `?tab=<id>`: `arc-live-<id>-<width>-<theme>.png` at the page (1440), side panel (420) and phone (390) widths in
+ * light and the page width in dark, and `arc-live-<id>-420-light-single.png`, the page alone as a panel of its own
+ * (`single=1`). Each prints one line of facts: the tab, whether it shows, whether the row does, sideways scroll and the
+ * console errors it raised. `__ui/` files are served from Arc's shipped assets (`runtime/assets/apps/`), as the runtime
+ * serves them. A shot that scrolls sideways or logs an error fails the run.
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -20,6 +27,8 @@ import { chromium } from "@playwright/test";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, "../../runtime/assets/apps/arc-live");
+// What the runtime serves under `__ui/` in any app folder (`runtime/src/apps/app-ui-assets.ts`): Arc's shipped org chart.
+const shippedDir = path.resolve(here, "../../runtime/assets/apps");
 // `SAMPLE=<file>` shoots over another sample with the same globals (a real arc's journal, kept out of the repo).
 const sampleFile = process.env.SAMPLE ? path.resolve(process.env.SAMPLE) : path.resolve(here, "arc-live-sample.js");
 // Times read as the person reads them: Frank is in Malta (`SHOT_TZ` to change it). `CLOCK=<ISO time>` stands the page's
@@ -51,7 +60,8 @@ const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu"] 
 const errors = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function open({ width, height, theme, calm }) {
+/** The app at this size and theme over the sample; `query` adds to its address (`tab=organization&single=1`). */
+async function open({ width, height, theme, calm, query = "" }) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, deviceScaleFactor: 1, timezoneId });
   const page = await context.newPage();
   if (clock) await page.clock.setFixedTime(clock);
@@ -70,7 +80,7 @@ async function open({ width, height, theme, calm }) {
         return route.fulfill({ status: 404, body: "" });
       }
     }
-    const file = path.join(appDir, path.basename(name));
+    const file = name.startsWith("__ui/") ? path.join(shippedDir, path.basename(name)) : path.join(appDir, path.basename(name));
     try {
       await route.fulfill({ status: 200, body: readFileSync(file), headers: { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Content-Security-Policy": CSP } });
     } catch {
@@ -90,8 +100,9 @@ async function open({ width, height, theme, calm }) {
     window.__arcLive = { data, gw };
     window.PlayerOne = Object.freeze({ instanceId: "shots", connect: () => Promise.resolve(gw) });
   }, { calm });
-  await page.goto(`${ORIGIN}/index.html?chat=${encodeURIComponent("agent:main:main")}`, { waitUntil: "load" });
-  await page.waitForSelector(".lane", { timeout: 20_000 });
+  await page.goto(`${ORIGIN}/index.html?chat=${encodeURIComponent("agent:main:main")}${query ? `&${query}` : ""}`, { waitUntil: "load" });
+  // Drawn once the arc is read, on Now's page whether or not it is the one shown.
+  await page.waitForSelector(".lane", { state: "attached", timeout: 20_000 });
   await sleep(700);
   return { context, page };
 }
@@ -174,6 +185,62 @@ for (const theme of ["light", "dark"]) {
   await page.screenshot({ path: path.join(out, "arc-live-long-panel.png"), fullPage: true });
   console.log(JSON.stringify({ ...(await facts(page, "arc-live-long-panel.png")), pastTheCard: past }));
   await context.close();
+}
+
+/** The tabs in the row beside Now, by id: each page that is built has one (`tabs.js`). */
+async function tabsBesideNow() {
+  const { context, page } = await open({ width: 1440, height: 900, theme: "light", calm: false });
+  const ids = await page.evaluate(() => [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.id.replace(/^tab-/, "")).filter((id) => id !== "now"));
+  await context.close();
+  return ids;
+}
+
+/** What a page beside Now drew, in one line: the tab shown, the page and the row on screen, sideways, and its errors. */
+async function tabFacts(page, tab, shot, errorsBefore) {
+  const found = await page.evaluate(
+    ({ id, name }) => {
+      const shown = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+      return {
+        shot: name,
+        tab: id,
+        selected: document.querySelector('[role="tab"][aria-selected="true"]')?.id ?? null,
+        shown: shown(document.getElementById(`panel-${id}`)),
+        row: shown(document.querySelector('[role="tablist"]')),
+        sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        past: (document.documentElement.scrollWidth > document.documentElement.clientWidth ? [...document.querySelectorAll("body *")] : [])
+          .filter((el) => el.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && el.getClientRects().length)
+          .slice(0, 4)
+          .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(" ").join(".")}`),
+      };
+    },
+    { id: tab, name: shot },
+  );
+  found.errors = errors.length - errorsBefore;
+  if (found.sideways) sideways.push(shot);
+  return found;
+}
+
+const TAB_SHOTS = [
+  { width: 1440, height: 900, theme: "light", full: true },
+  { width: 420, height: 900, theme: "light", full: false },
+  { width: 390, height: 844, theme: "light", full: false },
+  { width: 1440, height: 900, theme: "dark", full: true },
+  { width: 420, height: 900, theme: "light", full: false, single: true },
+];
+
+// Each page beside Now, as it first draws over the sample. The sleep lets a page that draws in the next frame (the org
+// chart fits itself then) settle before the shot.
+for (const tab of await tabsBesideNow()) {
+  for (const shot of TAB_SHOTS) {
+    const errorsBefore = errors.length;
+    const query = `tab=${encodeURIComponent(tab)}${shot.single ? "&single=1" : ""}`;
+    const { context, page } = await open({ width: shot.width, height: shot.height, theme: shot.theme, calm: false, query });
+    await sleep(900);
+    const file = `arc-live-${tab}-${shot.width}-${shot.theme}${shot.single ? "-single" : ""}.png`;
+    await page.screenshot({ path: path.join(out, file), fullPage: shot.full });
+    console.log(JSON.stringify(await tabFacts(page, tab, file, errorsBefore)));
+    await context.close();
+  }
 }
 
 await browser.close();

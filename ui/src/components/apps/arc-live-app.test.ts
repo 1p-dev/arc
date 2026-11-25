@@ -2,14 +2,15 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ANSWER_FAILURE_WORDS } from "@/components/org-popup/answer-need";
-import { arcLiveFile, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
+import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
  * The first app, `runtime/assets/apps/arc-live/` (Pulse), run against a fake SDK: what it asks for, what it draws, that
  * it re-reads only for its own arc, that a new entry drops into its lane, and that Needs you holds the operator's real
  * questions (`arc.needs`) and nothing from the journal. Then Now as Frank set it on 25 Nov 2026: a question answered from
  * its own card, a message to the arc's own chat, titles that open their chat, names that never show an id, the agents'
- * own faces, Blocked and on hold and Recently done, and lists that hold still under the person.
+ * own faces, Blocked and on hold and Recently done, and lists that hold still under the person. Last, the row of the arc's
+ * pages: a tab only for a page that is built, opened at `?tab=` and alone with `single=1`.
  */
 
 const LEAD = "agent:main:lead";
@@ -158,6 +159,8 @@ function fakeGateway(opts: { waiting?: unknown[]; needs?: unknown[]; needsRead?:
     // The SDK's asks to the page (`sdk.js`): open a chat, or open one with words typed in its composer.
     openChat: vi.fn(),
     open: vi.fn(),
+    // The view the app keeps in its place (`gw.setView`): the arc's chat, the tab and single=1, as its address carries them.
+    setView: vi.fn(),
     setNeedsRead: (answer: unknown) => {
       needsRead = answer;
     },
@@ -171,11 +174,12 @@ function fakeGateway(opts: { waiting?: unknown[]; needs?: unknown[]; needsRead?:
   };
 }
 
-function start(search: string, gw = fakeGateway()) {
+/** The app at this address over a fake gateway; `scripts` runs only those of its scripts (all the page loads by default). */
+function start(search: string, gw = fakeGateway(), scripts?: string[]) {
   window.history.replaceState(null, "", `/${search}`);
   document.body.innerHTML = new DOMParser().parseFromString(arcLiveFile("index.html"), "text/html").body.innerHTML;
   (window as unknown as { PlayerOne: unknown }).PlayerOne = { connect: () => Promise.resolve(gw) };
-  runArcLiveScripts();
+  runArcLiveScripts(scripts);
   return gw;
 }
 
@@ -1038,6 +1042,104 @@ describe("an agent's face", () => {
     for (const id of ["..", ".", "a/b", "%2e%2e", "../../api/secrets", "a\\b", "ops?x=1", "ops#x", "agent:main:x", "", "   ", "-ops"]) expect([id, picture(id)]).toEqual([id, null]);
     for (const key of ["agent:../../api/secrets:main", "agent:a/b?c=1#d:main", "agent:..:main", "agent:%2e%2e%2fx:main", "main"]) expect([key, picture(dom.agentOfKey(key))]).toEqual([key, null]);
     expect([picture("ops-2"), picture(dom.agentOfKey("agent:record_keeper:main"))]).toEqual(["/__avatars__/ops-2", "/__avatars__/record_keeper"]);
+  });
+});
+
+describe("the row of the arc's pages", () => {
+  const row = () => document.querySelector('[role="tablist"]') as HTMLElement;
+  const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  const selected = () => tabs().find((tab) => tab.getAttribute("aria-selected") === "true");
+  const panel = (id: string) => document.getElementById(`panel-${id}`) as HTMLElement;
+  const press = (key: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  const withoutOrg = () => arcLiveScripts().filter((name) => name !== "org.js");
+
+  // Frank, 25 Nov 2026: hide the tabs that are not ready, and ship each page as it is built.
+  it("shows Now and Organization, the one page built beside it, as one tab stop, and no tab or Coming soon for a page to come", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    expect([row().hidden, row().getAttribute("aria-label")]).toEqual([false, "Arc pages"]);
+    expect(tabs().map((tab) => [tab.id, tab.firstChild?.textContent])).toEqual([
+      ["tab-now", "Now"],
+      ["tab-organization", "Organization"],
+    ]);
+    for (const id of ["activity", "tasks", "decisions", "chats"]) expect([id, document.getElementById(`tab-${id}`), document.getElementById(`panel-${id}`)]).toEqual([id, null, null]);
+    expect(document.body.textContent).not.toMatch(/coming soon/i);
+    expect(selected()?.id).toBe("tab-now");
+    expect(tabs().map((tab) => tab.tabIndex)).toEqual([0, -1]);
+    expect(panel("now").contains(document.getElementById("stage"))).toBe(true);
+    expect([panel("now").hidden, panel("organization").hidden]).toEqual([false, true]);
+    expect([panel("organization").getAttribute("role"), panel("organization").getAttribute("aria-labelledby")]).toEqual(["tabpanel", "tab-organization"]);
+  });
+
+  it("has no row when Now is the only page: without the Organization page's script", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway(), withoutOrg());
+    await settle();
+    expect(row().hidden).toBe(true);
+    expect(tabs().map((tab) => tab.id)).toEqual(["tab-now"]);
+    expect(document.getElementById("panel-organization")).toBeNull();
+    expect(panel("now").hidden).toBe(false);
+  });
+
+  it("moves between the tabs with the arrow keys, Home and End, showing each as it goes, round from the last to the first", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    tabs()[0].focus();
+    press("ArrowRight");
+    expect([document.activeElement?.id, selected()?.id]).toEqual(["tab-organization", "tab-organization"]);
+    expect([panel("now").hidden, panel("organization").hidden]).toEqual([true, false]);
+    expect(tabs().map((tab) => tab.tabIndex)).toEqual([-1, 0]);
+    press("ArrowRight");
+    expect([document.activeElement?.id, selected()?.id]).toEqual(["tab-now", "tab-now"]);
+    press("ArrowLeft");
+    expect(selected()?.id).toBe("tab-organization");
+    press("Home");
+    expect(selected()?.id).toBe("tab-now");
+    press("End");
+    expect(selected()?.id).toBe("tab-organization");
+  });
+
+  it("opens at the tab its address names, and on Now for a tab it does not know or that is not built", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}&tab=organization`);
+    await settle();
+    expect(selected()?.id).toBe("tab-organization");
+    expect([panel("now").hidden, panel("organization").hidden]).toEqual([true, false]);
+    for (const tab of ["activity", "admin"]) {
+      clearArcLiveGlobals();
+      start(`?chat=${encodeURIComponent(LEAD)}&tab=${tab}`);
+      await settle();
+      expect([tab, selected()?.id, panel("now").hidden]).toEqual([tab, "tab-now", false]);
+    }
+  });
+
+  // Frank, 25 Nov 2026: both ways. The whole app can be a side panel, with its row, or one page a panel of its own.
+  it("shows the page its address names alone, with no row, for single=1", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}&tab=organization&single=1`);
+    await settle();
+    expect(row().hidden).toBe(true);
+    expect(selected()?.id).toBe("tab-organization");
+    expect([panel("now").hidden, panel("organization").hidden]).toEqual([true, false]);
+  });
+
+  it("says its view to the page on each change: the arc's chat, the tab when it is not Now, and single=1 when it is alone", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    expect(gw.setView).not.toHaveBeenCalled();
+    tabs()[1].click();
+    expect(gw.setView.mock.calls).toEqual([[`chat=${encodeURIComponent(LEAD)}&tab=organization`]]);
+    tabs()[0].click();
+    expect(gw.setView.mock.calls.at(-1)).toEqual([`chat=${encodeURIComponent(LEAD)}`]);
+    // A click on the tab already shown is no change.
+    tabs()[0].click();
+    expect(gw.setView).toHaveBeenCalledTimes(2);
+
+    // One page alone: another arc chosen there keeps its tab and stays alone when the app opens again.
+    clearArcLiveGlobals();
+    const alone = start(`?chat=${encodeURIComponent(LEAD)}&tab=organization&single=1`);
+    await settle();
+    const select = document.getElementById("arc-select") as HTMLSelectElement;
+    select.value = "agent:main:other";
+    select.dispatchEvent(new Event("change"));
+    expect(alone.setView.mock.calls.at(-1)).toEqual([`chat=${encodeURIComponent("agent:main:other")}&tab=organization&single=1`]);
   });
 });
 
