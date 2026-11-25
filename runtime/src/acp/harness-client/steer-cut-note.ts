@@ -13,17 +13,21 @@ import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 export function steerTextWithCutNote(params: {
   definition: Pick<HarnessDefinition, "displayName" | "acp">;
   text: string;
-  /** Tool calls of the running turn that had not finished when the message was steered. */
-  toolCallsInFlight: number;
+  /** The titles of the running turn's tool calls that had not finished when the message was steered. */
+  toolCallsInFlight: readonly string[];
 }): string {
   const cuts = params.definition.acp.steerCutsToolCalls;
-  if (!cuts || params.toolCallsInFlight <= 0) {
+  const calls = params.toolCallsInFlight;
+  if (!cuts || calls.length === 0) {
     return params.text;
   }
+  const named = calls.map((title) => `"${title}"`).join(calls.length === 2 ? " and " : ", ");
+  const which = calls.length === 1 ? `Your tool call ${named} was` : `Your tool calls ${named} were`;
   return (
-    `[Arc] A tool call that was still running when this message arrived may have come back with ` +
-    `"${cuts.stoppedWith}" That was ${params.definition.displayName} stopping the call to take this message, ` +
-    `not a refusal: nobody declined it, and nobody asked you to stop. Run that call again if you still need it.\n\n` +
+    `[Arc, not the operator] ${which} still running when this message arrived. If it came back with ` +
+    `"${cuts.stoppedWith}", that was ${params.definition.displayName} stopping it to deliver this message. ` +
+    `It was NOT the operator, nobody refused it, and nobody asked you to stop or wait. ` +
+    `Run it again if you still need it, and carry on.\n\n` +
     params.text
   );
 }

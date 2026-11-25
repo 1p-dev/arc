@@ -6,8 +6,9 @@ describe("the running turn's tool calls that have not finished", () => {
     const calls = new ToolCallsInFlight();
     calls.heard({ sessionUpdate: "tool_call", toolCallId: "a", status: "pending" });
     calls.heard({ sessionUpdate: "tool_call", toolCallId: "b", status: "in_progress" });
-    calls.heard({ sessionUpdate: "tool_call_update", toolCallId: "a", status: "in_progress" });
+    calls.heard({ sessionUpdate: "tool_call_update", toolCallId: "a", status: "in_progress", title: "Read notes.md" });
     expect(calls.count).toBe(2);
+    expect(calls.titles).toEqual(["Read notes.md", "a tool call"]);
     calls.heard({ sessionUpdate: "tool_call_update", toolCallId: "a", status: "completed" });
     calls.heard({ sessionUpdate: "tool_call_update", toolCallId: "b", status: "failed" });
     expect(calls.count).toBe(0);

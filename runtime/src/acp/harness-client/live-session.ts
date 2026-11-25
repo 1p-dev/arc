@@ -269,9 +269,9 @@ export class HarnessLiveSession {
     return this.sink !== undefined;
   }
 
-  /** The tool calls of Arc's running turn that have not finished (`tool-calls-in-flight.ts`); 0 between turns. */
-  get toolCallsInFlight(): number {
-    return this.sink ? this.turnToolCalls.count : 0;
+  /** The titles of the tool calls of Arc's running turn that have not finished (`tool-calls-in-flight.ts`). */
+  get toolCallsInFlight(): string[] {
+    return this.sink ? this.turnToolCalls.titles : [];
   }
 
   get sessionState(): HarnessSessionState {

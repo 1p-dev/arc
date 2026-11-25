@@ -1086,8 +1086,9 @@ describe("steering a message into a running turn", () => {
     await watched.done;
     const sent = logged("_session/steering")[0]?.params as { prompt: Array<{ text: string }> } | undefined;
     const text = sent?.prompt[0]?.text ?? "";
-    expect(text.startsWith("[Arc] A tool call that was still running when this message arrived")).toBe(true);
-    expect(text).toContain("nobody declined it, and nobody asked you to stop");
+    // The fake's call t1 is "Read file".
+    expect(text.startsWith('[Arc, not the operator] Your tool call "Read file" was still running')).toBe(true);
+    expect(text).toContain("It was NOT the operator, nobody refused it");
     expect(text.endsWith("From your lead: go on.")).toBe(true);
   });
 

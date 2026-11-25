@@ -7,7 +7,8 @@
 const ENDED: ReadonlySet<string> = new Set(["completed", "failed"]);
 
 export class ToolCallsInFlight {
-  private readonly running = new Set<string>();
+  /** By call id, the call's title as the harness named it (its tool and what it does); "" when it named none. */
+  private readonly running = new Map<string, string>();
 
   /** Takes one ACP session update; anything that is no tool call is ignored. */
   heard(update: unknown): void {
@@ -20,10 +21,13 @@ export class ToolCallsInFlight {
       return;
     }
     const status = typeof fields.status === "string" ? fields.status : undefined;
+    const title = typeof fields.title === "string" ? fields.title.trim() : undefined;
     if (status && ENDED.has(status)) {
       this.running.delete(id);
     } else if (fields.sessionUpdate === "tool_call") {
-      this.running.add(id);
+      this.running.set(id, title ?? "");
+    } else if (title && this.running.has(id)) {
+      this.running.set(id, title);
     }
   }
 
@@ -34,5 +38,10 @@ export class ToolCallsInFlight {
 
   get count(): number {
     return this.running.size;
+  }
+
+  /** The running calls' titles, in the order they started; an untitled call reads as "a tool call". */
+  get titles(): string[] {
+    return [...this.running.values()].map((title) => title || "a tool call");
   }
 }
