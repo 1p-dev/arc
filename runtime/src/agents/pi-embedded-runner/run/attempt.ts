@@ -70,6 +70,7 @@ import {
   buildBootstrapInjectionStats,
 } from "../../bootstrap-budget.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../../bootstrap-files.js";
+import { noteCacheLifetime } from "../../cache-break-monitor.js";
 import { createCacheTrace } from "../../cache-trace.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../../channel-tools.js";
 import { isMeasuredBasePrompt, readSessionBasePrompt } from "../../compaction-base-prompt.js";
@@ -291,7 +292,6 @@ import {
   prepareGuardedFallbackContinuation,
   stripTrailingFailedAssistantMessages,
 } from "./fallback-continuation.js";
-import { noteCacheLifetime } from "../../cache-break-monitor.js";
 import { pruneHistoryImagesForTurn } from "./history-image-prune.js";
 import { detectAndLoadPromptImages, imageReferenceText, inboundImagePaths } from "./images.js";
 import { resolveEngramSessionContextCatalogIdentity } from "./input-system-entry-catalog.js";
