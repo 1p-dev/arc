@@ -22,9 +22,8 @@ vi.mock("../journal/lifecycle-events.js", () => ({
   writeLifecycleTaskEvent: async () => {},
 }));
 
-const { drainResumedInputs, liftSessionHalt, persistGatewaySessionLifecycleEvent } = await import(
-  "./session-lifecycle-state.js"
-);
+const { drainResumedInputs, liftSessionHalt, persistGatewaySessionLifecycleEvent } =
+  await import("./session-lifecycle-state.js");
 const { loadSessionEntry } = await import("./session-utils.js");
 
 const LEAD = "agent:main:subagent:arc-lead";
