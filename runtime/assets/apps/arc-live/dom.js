@@ -76,6 +76,8 @@
     return (first[0] + second).toUpperCase();
   }
 
+  var AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
   /** A face: the name's initials on its pastel. Decorative: the name is always written beside it. */
   function avatar(name, size) {
     return h("span", { class: "av", "aria-hidden": "true", style: "--s:" + (size || 28) + "px;--h:" + hue(name) }, initials(name));
@@ -90,7 +92,8 @@
   function face(agentId, name, size) {
     var box = avatar(name, size);
     var id = typeof agentId === "string" ? agentId.trim() : "";
-    if (!id || /^agent:/.test(id)) return box;
+    // Only an agent id as the runtime makes them (`routing/session-key.ts`): never a path such as "..".
+    if (!AGENT_ID.test(id)) return box;
     var img = h("img", { src: "/__avatars__/" + encodeURIComponent(id), alt: "", decoding: "async", loading: "lazy" });
     img.addEventListener("load", function () {
       box.classList.add("has-img");
@@ -216,7 +219,7 @@
     var timer = null;
     var pill = h("button", { type: "button", class: "held-pill", hidden: true });
     function busy() {
-      return box.matches(":hover") || box.contains(document.activeElement);
+      return box.matches(":hover") || box.contains(document.activeElement) || typing();
     }
     function apply() {
       timer = null;
@@ -236,7 +239,20 @@
     }
     box.addEventListener("pointerleave", later);
     box.addEventListener("focusout", later);
-    pill.addEventListener("click", apply);
+    pill.addEventListener("click", function () {
+      apply();
+      // The pill hides itself: focus goes to the first thing in the list it opened, never lost to the page.
+      var first = box.querySelector("button, input, [tabindex]");
+      if (first) first.focus();
+    });
+    /** Forget a row the person removed themselves (an answered question), so a held read cannot bring it back. */
+    function drop(k) {
+      shown.delete(k);
+      if (!pending) return;
+      pending = pending.filter(function (item) {
+        return key(item) !== k;
+      });
+    }
     function update(items) {
       if (!busy()) {
         pending = items;
@@ -250,7 +266,38 @@
       pill.textContent = fresh === 1 ? "1 new" : fresh + " new";
       later();
     }
-    return { update: update, pill: pill };
+    return { update: update, pill: pill, drop: drop };
+  }
+
+  /**
+   * Whether the person is typing anywhere on the page: then every held list holds, since a list that grows above the
+   * box moves it down (ui-motion: nothing beside or below a change moves).
+   */
+  function typing() {
+    var el = document.activeElement;
+    return !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !el.readOnly));
+  }
+
+  /**
+   * Open or close a part in place, its height moving through the measured content (ui-motion: a disclosure's body
+   * animates its height; under reduced motion it just shows).
+   */
+  function reveal(part, open) {
+    if (part.getAnimations) part.getAnimations().forEach(function (a) {
+      a.cancel();
+    });
+    if (reduce || !part.animate) {
+      part.hidden = !open;
+      return;
+    }
+    part.hidden = false;
+    var height = part.scrollHeight;
+    var frames = [{ height: "0px", opacity: 0 }, { height: height + "px", opacity: 1 }];
+    part.style.overflow = "hidden";
+    part.animate(open ? frames : frames.reverse(), { duration: 180, easing: EASE }).onfinish = function () {
+      part.style.overflow = "";
+      if (!open) part.hidden = true;
+    };
   }
 
   /** Play a one-off class again (a wash, a ring): remove, reflow, add. */
@@ -274,6 +321,7 @@
     enter: enter,
     keyedList: keyedList,
     held: held,
+    reveal: reveal,
     replay: replay,
   });
 })();

@@ -12,10 +12,11 @@ const WORST: Record<OrgState, number> = { failed: 3, waiting: 2, running: 1, idl
 
 /**
  * A machine-made name: an agent key (`agent:...`), or text carrying a generated id, a run of 8 or more hex digits
- * between separators (`team-chat-ops-manager-89d554ad`, a division's `arc-000000000000`). Frank's standing rule:
- * nothing that reaches him shows an id. The live arc app's `model.js` holds the same rule (the parity test).
+ * between separators with at least one letter among them (`team-chat-ops-manager-89d554ad`, a division's
+ * `arc-000000000000`), so a date such as `deploy-20261125` still names its chat. Frank's standing rule: nothing that
+ * reaches him shows an id. The live arc app's `model.js` holds the same rule (the parity test).
  */
-const MACHINE_ID = /(^|[-_:./])[0-9a-f]{8,}(?=$|[-_:./])/i;
+const MACHINE_ID = /(^|[-_:./])(?=[0-9]*[a-f])[0-9a-f]{8,}(?=$|[-_:./])/i;
 
 /** Text that can name a chat: trimmed, and empty when it is blank or machine-made. */
 function shownName(text: string | null | undefined): string {

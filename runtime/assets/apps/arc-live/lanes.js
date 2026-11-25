@@ -89,8 +89,8 @@
             h(
               "span",
               { class: "faces", title: lane.running.join(", ") },
-              lane.running.slice(0, 3).map(function (name) {
-                return dom.avatar(name, 16);
+              (lane.faces || []).slice(0, 3).map(function (who) {
+                return dom.face(who.agentId, who.name, 16);
               }),
               h("span", { class: "sr" }, ", " + lane.running.length + " working"),
             ),

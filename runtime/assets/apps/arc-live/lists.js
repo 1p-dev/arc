@@ -139,14 +139,16 @@
    * title opens the chat that wrote it; a press anywhere else on the row, or its chevron, shows the whole note. Nothing
    * on it is an id: a task's name shows only when it is a name and not a machine key (`ArcLiveModel.shownName`).
    */
+  var rowCount = 0;
   function openRow(item, when, tone, openChat) {
     var task = window.ArcLiveModel.shownName(item.taskId || "");
-    var detail = h("div", { class: "xr-detail", hidden: true }, h("p", { class: "xr-note" }, item.note), task ? h("p", { class: "quiet" }, "Task " + task) : null);
-    var more = h("button", { type: "button", class: "xr-more", "aria-expanded": "false", "aria-label": "Show the whole note: " + item.title }, dom.icon("arrow", 12));
+    var id = "xr-detail-" + (rowCount += 1);
+    var detail = h("div", { class: "xr-detail", id: id, hidden: true }, h("p", { class: "xr-note" }, item.note), task ? h("p", { class: "quiet" }, "Task " + task) : null);
+    var more = h("button", { type: "button", class: "xr-more", "aria-expanded": "false", "aria-controls": id, "aria-label": "Show the whole note: " + item.title }, dom.icon("arrow", 12));
     function toggle() {
-      var open = detail.hidden;
-      detail.hidden = !open;
+      var open = more.getAttribute("aria-expanded") !== "true";
       more.setAttribute("aria-expanded", open ? "true" : "false");
+      dom.reveal(detail, open);
     }
     more.addEventListener("click", function (event) {
       event.stopPropagation();
@@ -176,13 +178,20 @@
     var onHold = h("ul", { class: "xrows", "aria-label": "On hold" });
     var none = emptyLine("Nothing is blocked or on hold.");
     var now = Date.now();
+    function heldFor(item) {
+      return item.since ? "for " + dom.ago(item.since, now).replace(/ ago$/, "") : "";
+    }
     function rows(box, tone) {
       var draw = dom.keyedList(box, {
         key: function (item) {
           return item.key;
         },
         make: function (item) {
-          return openRow(item, item.since ? "for " + dom.ago(item.since, now).replace(/ ago$/, "") : "", tone, openChat);
+          return openRow(item, heldFor(item), tone, openChat);
+        },
+        // How long it has been held moves on with every read; the row itself stays.
+        update: function (node, item) {
+          node.querySelector(".xr-when").textContent = heldFor(item);
         },
       });
       return dom.held(box, draw, function (item) {

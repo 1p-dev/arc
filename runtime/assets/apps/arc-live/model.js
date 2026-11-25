@@ -13,10 +13,17 @@
 
   /**
    * A machine-made name: an agent key (`agent:...`), or text carrying a generated id, a run of 8 or more hex digits
-   * between separators (`team-chat-ops-manager-89d554ad`, a division's `arc-000000000000`). Frank's standing rule:
-   * nothing that reaches him shows an id. The org pop-up's `org-model.ts` holds the same rule (the parity test).
+   * between separators with at least one letter among them (`team-chat-ops-manager-89d554ad`, a division's
+   * `arc-000000000000`), so a date such as `deploy-20261125` still names its chat. Frank's standing rule: nothing that
+   * reaches him shows an id. The org pop-up's `org-model.ts` holds the same rule (the parity test).
    */
-  var MACHINE_ID = /(^|[-_:./])[0-9a-f]{8,}(?=$|[-_:./])/i;
+  var MACHINE_ID = /(^|[-_:./])(?=[0-9]*[a-f])[0-9a-f]{8,}(?=$|[-_:./])/i;
+
+  /** The agent a session key belongs to (`agent:<id>:...`), or "". */
+  function agentOfKey(key) {
+    var m = /^agent:([^:]+):/.exec(typeof key === "string" ? key : "");
+    return m ? m[1] : "";
+  }
 
   /** Text that can name a chat: trimmed, and empty when it is blank or machine-made. */
   function shownName(text) {
@@ -145,10 +152,15 @@
     });
     return lanes.map(function (lane) {
       var running = [];
+      // Who is working, for their own faces on the lane (`agentId`, the face's picture, and the name it is drawn for).
+      var faces = [];
       index.sessions.forEach(function (s) {
-        if (laneOf(index, s.key) === lane.id && isRunning(s)) running.push(nameOf(s, null, index.names));
+        if (laneOf(index, s.key) !== lane.id || !isRunning(s)) return;
+        var name = nameOf(s, null, index.names);
+        running.push(name);
+        faces.push({ agentId: s.agentId || agentOfKey(s.key), name: name });
       });
-      return Object.assign(lane, { running: running, waits: waits.get(lane.id) || 0 });
+      return Object.assign(lane, { running: running, faces: faces, waits: waits.get(lane.id) || 0 });
     });
   }
 
@@ -276,6 +288,8 @@
       return {
         id: e.id,
         at: e.at,
+        // The chat that wrote it: its note opens that chat, and its face is that chat's agent's.
+        sessionKey: e.sessionKey,
         who: nameOf(index.sessions.get(e.sessionKey), e, index.names),
         division: divisionName(index, laneOf(index, e.sessionKey, (e.divisions || [])[0])),
         status: e.status,

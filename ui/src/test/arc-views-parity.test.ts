@@ -161,6 +161,8 @@ describe("the helpers each view still holds agree", () => {
       { ...blank, label: "arc-000000000000:lead" },
       { ...blank, label: "team-chat-ops-manager-89d554ad", description: "Ops team chat" },
       { ...blank, label: "team-chat-ops-manager-89d554ad" },
+      // A date is not an id: only a run with a letter in it is.
+      { ...blank, label: "deploy-20261125" },
     ];
     for (const s of named) expect(model.nameOf(s), JSON.stringify(s)).toBe(nameOf(s));
     expect(named.map((s) => nameOf(s))).toEqual([
@@ -174,6 +176,7 @@ describe("the helpers each view still holds agree", () => {
       "Ops lead",
       "Ops team chat",
       "record-keeper chat",
+      "deploy-20261125",
     ]);
   });
 
