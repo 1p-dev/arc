@@ -295,3 +295,102 @@
 @media (prefers-reduced-motion: reduce) {
   .ch-row, .ch-main, .ch-chip { transition: none; }
 }
+
+/* ---- Tasks and Decisions (records-model.js, records-read.js, records-rows.js, tasks.js, decisions.js) ---- */
+/*
+ * The live arc's Tasks and Decisions pages (tasks.js, decisions.js, records-rows.js): one column of sections, each a
+ * card of rows that open in place. Arc's tokens and pulse.css's parts only (the dot, chip, button, title link, face,
+ * held pill, and Needs you's question rows); radii 8 for fields and buttons, 12 for rows, 16 for cards. Anything under
+ * text is opaque: a tone is the card mixed with a status colour, never a see-through fill or opacity. Nothing scrolls
+ * sideways at a side panel's 420px or a phone's 390px: every title, note and name is an agent's or a person's words,
+ * of any length, and wraps however long its words are; every grid column can shrink. Motion is the keyed lists' and
+ * dom.reveal's (transform, opacity and a measured height), with pulse.css's reduced-motion rule over every transition.
+ */
+.rc-page { display: grid; gap: 16px; max-width: 960px; min-width: 0; padding-top: 14px; }
+.rc-held { min-width: 0; }
+.rc-lists { display: grid; gap: 18px; min-width: 0; }
+.rc-note { padding: 0 4px; overflow-wrap: anywhere; }
+.rc-empty { padding: 0 4px; }
+
+/* The filters: a search over titles and names, and the division */
+.rc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.rc-search { flex: 1 1 200px; min-width: 0; max-width: 100%; height: 34px; padding: 0 12px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--input)); }
+.rc-search::placeholder { color: hsl(var(--muted-foreground)); }
+.rc-search:focus, .rc-pick select:focus { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 1px; }
+.rc-pick { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; font-size: 12px; color: hsl(var(--muted-foreground)); }
+.rc-pick select { min-width: 0; max-width: 240px; height: 34px; padding: 0 10px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--input)); text-overflow: ellipsis; }
+@media (max-width: 560px) {
+  .rc-pick { flex: 1 1 100%; }
+  .rc-pick select { flex: 1; max-width: none; }
+}
+
+/* Sections: a heading with its count over a card of rows */
+.rc-sec { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.rc-sh { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; padding: 0 4px; }
+.rc-sh h2 { font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+.rc-n { font-size: 11px; font-weight: 600; color: hsl(var(--foreground)); }
+/* A button sizes to its text: held to the row, so it never pushes the page wide. */
+.rc-fold { flex: none; margin-left: auto; max-width: 100%; }
+.rc-list { display: grid; gap: 2px; min-width: 0; padding: 4px; border-radius: 16px; background: hsl(var(--card)); box-shadow: var(--shadow-surface); }
+
+/* A row: the dot, the title (the way into its chat), the chevron, and under them its status and line */
+.rc { display: grid; min-width: 0; }
+.rc-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "dot title more" ". line line"; align-items: center; gap: 2px 10px; min-width: 0; padding: 8px 6px 8px 12px; border-radius: 12px; cursor: pointer; transition: background-color 0.12s var(--ease); }
+/* The Hover tone, opaque under the row's text (ui-surfaces). */
+.rc-row:hover, .rc-row:focus-within { background: hsl(var(--muted)); }
+.rc-row .dot { grid-area: dot; }
+.rc-title { grid-area: title; min-width: 0; font-size: 14px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.rc-title .title-link { max-width: 100%; overflow-wrap: anywhere; }
+.rc-more { grid-area: more; }
+.rc-line { grid-area: line; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: 12px; line-height: 18px; color: hsl(var(--muted-foreground)); }
+.rc-meta { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.rc-person { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; vertical-align: middle; color: hsl(var(--foreground)); }
+.rc-person .rc-name { min-width: 0; overflow-wrap: anywhere; }
+
+/* A status: its words on its own tone, the card mixed with the status colour (opaque under the text) */
+.rc-chip { display: inline-block; max-width: 100%; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-chip[data-tone="running"] { background: color-mix(in srgb, hsl(var(--status-running)) 14%, hsl(var(--card))); color: hsl(var(--tone-info-fg)); }
+.rc-chip[data-tone="warn"] { background: color-mix(in srgb, hsl(var(--status-warn)) 16%, hsl(var(--card))); color: hsl(var(--tone-warning-fg)); }
+.rc-chip[data-tone="bad"] { background: color-mix(in srgb, hsl(var(--destructive)) 14%, hsl(var(--card))); color: hsl(var(--tone-danger-fg)); }
+.rc-chip[data-tone="done"] { background: color-mix(in srgb, hsl(var(--status-done)) 14%, hsl(var(--card))); color: hsl(var(--tone-success-fg)); }
+
+/* An open row */
+.rc-detail { display: grid; gap: 10px; min-width: 0; padding: 2px 12px 12px 30px; }
+.rc-body { display: grid; gap: 8px; min-width: 0; }
+.rc-text { font-size: 13px; line-height: 18px; white-space: pre-line; overflow-wrap: anywhere; }
+.rc-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; min-width: 0; font-size: 13px; line-height: 18px; }
+.rc-fields dt { font-size: 12px; color: hsl(var(--muted-foreground)); }
+.rc-fields dd { margin: 0; min-width: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.rc-at { color: hsl(var(--muted-foreground)); }
+/* A record this one names, by its title: a press that opens its row here, underlined in the line it sits in. */
+.rc-ref { display: inline; text-decoration: underline; text-decoration-color: hsl(var(--muted-foreground)); text-underline-offset: 2px; overflow-wrap: anywhere; }
+
+/* A task's history, newest first */
+.rc-hist { display: grid; gap: 4px; min-width: 0; }
+.rc-hh { margin: 0; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+.rc-hlist { display: grid; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.rc-he { display: grid; gap: 2px; min-width: 0; padding: 6px 0; }
+.rc-he + .rc-he { box-shadow: inset 0 1px 0 hsl(var(--divider)); }
+.rc-hm { min-width: 0; font-size: 12px; line-height: 18px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+.rc-hn { font-size: 13px; line-height: 18px; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* Decisions: what waits on the operator, the card Needs you is (pulse.css draws its question rows, `.ni`) */
+.rc-wait { position: relative; min-width: 0; border-radius: 16px; background: hsl(var(--card)); box-shadow: var(--shadow-raised); overflow: hidden; transition: box-shadow 0.2s var(--ease); }
+.rc-wait::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: hsl(var(--status-warn)); transition: opacity 0.2s var(--ease); }
+.rc-wait[data-n="0"] { box-shadow: var(--shadow-surface); }
+.rc-wait[data-n="0"]::before { opacity: 0; }
+.rc-wh { display: flex; align-items: center; gap: 10px; padding: 14px 16px 4px 20px; }
+.rc-wh h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
+.rc-wh h2:focus { outline: none; }
+.rc-calm { padding: 4px 20px 14px; overflow-wrap: anywhere; }
+
+/* A side panel or a phone: the open row's fields one under another, its detail at the row's own edge. */
+@media (max-width: 440px) {
+  .rc-detail { padding-left: 12px; }
+  .rc-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .rc-fields dd { margin-bottom: 6px; }
+}
+/* About 44px to touch on a phone (ui-responsive); the chevron, the buttons and the title links get theirs in pulse.css. */
+@media (pointer: coarse) {
+  .rc-search, .rc-pick select { height: 44px; }
+}

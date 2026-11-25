@@ -1,0 +1,395 @@
+/*
+ * What the live arc's Tasks and Decisions show, decided from what was read: the arc's filed records (one answer of
+ * `arc.records.list` for each kind, `records-read.js`) and its journal (`read.entries`, newest first). Pure: no DOM and
+ * no clock of its own, so the UI's tests run it as it is. The pages are `tasks.js` and `decisions.js`.
+ *
+ * Nothing it hands a page to show is an id (Frank's standing rule): a record goes by its title, a division by its name,
+ * a chat by `ArcLiveModel.nameOf`, and a record named in someone's words by its title in quotes.
+ */
+(function () {
+  "use strict";
+
+  var model = window.ArcLiveModel;
+
+  /** A record's id, as the record repo names its files (`T-6a4f7e1c4a04`, `D-cb093dd594ac`). */
+  var RECORD_ID = /^[TD]-[0-9a-f]{6,}$/;
+  var RECORD_IDS = /\b([TD])-[0-9a-f]{6,}\b/g;
+  /** A division's id in someone's words: a readable start and twelve hex digits (`arc-000000000000`). */
+  var DIVISION_IDS = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*?-[0-9a-f]{12}\b/g;
+  /** The most ids a record's `replaces` or `replacedBy` holds: the method's own cap. */
+  var LINKED_MAX = 10;
+  var LETTER = { task: "T", decision: "D" };
+  var NOUN = { task: "tasks", decision: "decisions" };
+  var UNTITLED = { task: "Untitled task", decision: "Untitled decision" };
+  /** The lane of a chat in no division, as `model.js` names it. */
+  var TOP_NAME = "Management chat";
+
+  function str(value) {
+    return typeof value === "string" ? value.trim() : "";
+  }
+
+  /** A record's day (`YYYY-MM-DD`) when it is one on the calendar, else "". */
+  function dayOf(value) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(value));
+    if (!m) return "";
+    var d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    return d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]) ? m[0] : "";
+  }
+
+  /** The record ids a list holds, each once, at most ten. Anything that is not a list of ids is no ids. */
+  function idsOf(value) {
+    var out = [];
+    (Array.isArray(value) ? value : []).forEach(function (id) {
+      if (typeof id === "string" && RECORD_ID.test(id) && out.indexOf(id) < 0 && out.length < LINKED_MAX) out.push(id);
+    });
+    return out;
+  }
+
+  /** One filed record as the pages use it, every field text, or null when it is not a record of `kind`. */
+  function recordOf(item, kind) {
+    var id = item && str(item.id);
+    if (!id || !RECORD_ID.test(id) || id.charAt(0) !== LETTER[kind]) return null;
+    if (item.kind && item.kind !== kind) return null;
+    var title = str(item.title);
+    var partOf = str(item.partOf);
+    return {
+      id: id,
+      kind: kind,
+      // A record with no title line is titled by its id by the method: it has no title, then.
+      title: title === id ? "" : title,
+      // A short phrase ("in progress", "Done"): compared case-folded.
+      status: str(item.status).toLowerCase(),
+      owner: str(item.owner),
+      division: str(item.division),
+      date: dayOf(item.date),
+      summary: str(item.summary),
+      partOf: RECORD_ID.test(partOf) ? partOf : "",
+      waitsOn: str(item.waitsOn),
+      blockedBy: str(item.blockedBy),
+      replaces: idsOf(item.replaces),
+      replacedBy: idsOf(item.replacedBy),
+    };
+  }
+
+  /**
+   * What one answer to `arc.records.list` says: `{ phase: "ok", items, truncated }`, a refusal by its code (`refused`:
+   * no_record_repo, protected_path, unknown_session, search_incomplete), or an error answer (`unavailable`, with the
+   * error's code: a gateway that does not know the method yet answers one).
+   */
+  function answerOf(res, kind) {
+    if (!res || res.ok !== true) return { phase: "unavailable", code: res && res.error && typeof res.error.code === "string" ? res.error.code : "" };
+    var payload = res.payload || {};
+    if (payload.ok === false) return { phase: "refused", code: typeof payload.code === "string" ? payload.code : "" };
+    if (!Array.isArray(payload.items)) return { phase: "unavailable", code: "" };
+    var seen = new Set();
+    var items = [];
+    payload.items.forEach(function (item) {
+      var record = recordOf(item, kind);
+      if (!record || seen.has(record.id)) return;
+      seen.add(record.id);
+      items.push(record);
+    });
+    // The method says `truncated` for more than it answers, and for a record file it left out (its size, a second name).
+    return { phase: "ok", items: items, truncated: payload.truncated === true };
+  }
+
+  /** Why the filed records are not shown, by the method's refusal code; `{n}` is "tasks" or "decisions". */
+  var REFUSED = {
+    no_record_repo: "This project has no record repo connected, so its filed {n} are not shown.",
+    search_incomplete: "Arc could not find the record repo in this project's workspaces, so its filed {n} are not shown.",
+    protected_path: "The record repo is in a protected folder, so its filed {n} are not shown.",
+    unknown_session: "This chat is not known here, so its arc's filed {n} are not shown.",
+  };
+
+  /** The one calm line over a page's records: reading, why they are not shown, or that some are not. "" for none. */
+  function noteOf(state, kind) {
+    var words = "";
+    if (state.phase === "reading") words = "Reading the filed {n}…";
+    else if (state.phase === "ok") words = state.truncated ? "Some filed {n} are not shown here." : "";
+    else if (state.phase === "refused") words = REFUSED[state.code] || "The filed {n} could not be read.";
+    else if (state.phase === "unavailable") words = state.code === "UNAVAILABLE" ? "The filed {n} could not be read just now." : "Filed {n} cannot be read here yet.";
+    return words.replace("{n}", NOUN[kind]);
+  }
+
+  /** A division's name: the tree's for an id it knows, else its id's readable start ("Arc ui" for `arc-ui-0f86…`). */
+  function divisionName(names, id) {
+    var key = str(id);
+    if (!key) return "";
+    var known = model.shownName(names ? names.get(key) : "");
+    if (known) return known;
+    var m = /^([a-z][a-z0-9-]*?)-[0-9a-f]{8,}$/i.exec(key);
+    var start = (m ? m[1] : model.shownName(key)).replace(/-/g, " ");
+    return start ? start.charAt(0).toUpperCase() + start.slice(1) : "";
+  }
+
+  /**
+   * Someone's words with the ids in them made readable: a record by its title in quotes ("another task" when this page
+   * does not list it), a division by its name. `titles` is the listed records' titles by id.
+   */
+  function readable(text, titles, names) {
+    return String(text || "")
+      .replace(RECORD_IDS, function (id, letter) {
+        var title = titles ? titles.get(id) : "";
+        return title ? "“" + title + "”" : letter === "T" ? "another task" : "another decision";
+      })
+      .replace(DIVISION_IDS, function (id) {
+        return divisionName(names, id) || id;
+      });
+  }
+
+  /**
+   * Each record's title, by id: its own made readable, else its summary's first sentence, else "Untitled task". A title
+   * that still carries an id after that is no title (`model.shownName`). Records named in a title go by their own.
+   */
+  function titlesOf(records, names, kind) {
+    var plain = new Map();
+    records.forEach(function (r) {
+      plain.set(r.id, model.shownName(r.title));
+    });
+    var titles = new Map();
+    records.forEach(function (r) {
+      var own = model.shownName(readable(r.title, plain, names));
+      var said = r.summary ? model.shownName(model.titleOf({ note: readable(r.summary, plain, names) })) : "";
+      titles.set(r.id, own || said || UNTITLED[kind]);
+    });
+    return titles;
+  }
+
+  /** A record's owner, readable, and the chat of that name when the tree has one (for its face and its chat). */
+  function ownerOf(text, index, titles) {
+    var name = model.shownName(readable(text, titles, index.names));
+    if (!name) return null;
+    var wanted = name.toLowerCase();
+    var chat = null;
+    index.sessions.forEach(function (s) {
+      if (chat) return;
+      var names = [s.agentId, s.label, model.nameOf(s, null, index.names)];
+      if (names.some(function (n) {
+        return typeof n === "string" && n.trim().toLowerCase() === wanted;
+      })) chat = s;
+    });
+    return { name: name, sessionKey: chat ? chat.key : null, agentId: chat ? str(chat.agentId) : "" };
+  }
+
+  /** The division a chat's journal entry sits in, by name: its own, else the one the entry names, else the top lane. */
+  function laneName(index, entry) {
+    var lane = model.laneOf(index, entry.sessionKey, (entry.divisions || [])[0]);
+    return lane === model.TOP ? TOP_NAME : divisionName(index.names, lane);
+  }
+
+  /** Whether a journal task id names this record: the id itself, or the id with a part after it (`T-1a2b3c-review`). */
+  function namesRecord(taskId, id) {
+    return taskId === id || (taskId.indexOf(id) === 0 && /^[^0-9a-f]/i.test(taskId.charAt(id.length)));
+  }
+
+  /** Whether these words name the record, as a whole id. */
+  function mentions(text, id) {
+    var words = String(text || "");
+    for (var at = words.indexOf(id); at >= 0; at = words.indexOf(id, at + 1)) {
+      if (!/[0-9a-z]/i.test(words.charAt(at - 1) || " ") && !/[0-9a-f]/i.test(words.charAt(at + id.length) || " ")) return true;
+    }
+    return false;
+  }
+
+  /** Each task the journal names, by task id: its latest entry. The runtime's own rows are no task's word. */
+  function journalTasks(entries) {
+    var tasks = new Map();
+    (entries || []).forEach(function (e) {
+      if (!e || e.runtime || typeof e.taskId !== "string" || !e.taskId) return;
+      var had = tasks.get(e.taskId);
+      if (!had || e.at > had.at) tasks.set(e.taskId, e);
+    });
+    return tasks;
+  }
+
+  /* Tasks */
+
+  var SECTIONS = ["running", "waiting", "blocked", "open", "done"];
+  /** Where a journal status puts a task: a failure wants a hand, as a block does; a stop is an end, as a finish is. */
+  var LIVE_SECTION = { active: "running", waiting: "waiting", blocked: "blocked", failed: "blocked", completed: "done", stopped: "done" };
+  /** A journal status in words, as Now's lists say it. */
+  var STATUS_WORDS = { active: "working", waiting: "waiting", blocked: "blocked", failed: "failed", completed: "finished", stopped: "stopped" };
+  /** Where a filed status puts a task the journal has not spoken of lately, by its phrase or its first word. */
+  var FILED_SECTION = {
+    "in progress": "running",
+    "in review": "running",
+    active: "running",
+    running: "running",
+    working: "running",
+    started: "running",
+    waiting: "waiting",
+    "on hold": "waiting",
+    paused: "waiting",
+    queued: "waiting",
+    blocked: "blocked",
+    stuck: "blocked",
+    failed: "blocked",
+    done: "done",
+    complete: "done",
+    completed: "done",
+    finished: "done",
+    closed: "done",
+    merged: "done",
+    shipped: "done",
+    landed: "done",
+    resolved: "done",
+    cancelled: "done",
+    canceled: "done",
+    dropped: "done",
+    abandoned: "done",
+    superseded: "done",
+    replaced: "done",
+    withdrawn: "done",
+  };
+  /** A section's tone, as the dots on Now wear them. */
+  var TONE = { running: "running", waiting: "warn", blocked: "bad", open: "", done: "done" };
+
+  /** A status phrase's first word ("merged" of "merged, day 2"). */
+  function firstWord(status) {
+    return (/^[a-z]+/.exec(status) || [""])[0];
+  }
+
+  function filedSection(status) {
+    if (!status) return "open";
+    return FILED_SECTION[status] || FILED_SECTION[firstWord(status)] || "open";
+  }
+
+  function taskRow(index, titles, record, latest, taskIds) {
+    var liveStatus = latest ? str(latest.currentStatus) || str(latest.status) : "";
+    var section = LIVE_SECTION[liveStatus] || (record ? filedSection(record.status) : "open");
+    var holder = latest ? { name: model.nameOf(index.sessions.get(latest.sessionKey), latest, index.names), sessionKey: latest.sessionKey, agentId: "" } : null;
+    var owner = record && record.owner ? ownerOf(record.owner, index, titles) : null;
+    var title = record
+      ? titles.get(record.id)
+      : model.shownName(readable(model.titleOf(latest), titles, index.names)) || model.shownName(taskIds[0]) || UNTITLED.task;
+    return {
+      key: record ? "rec:" + record.id : "jnl:" + taskIds[0],
+      id: record ? record.id : "",
+      // Every task id its history is read by: its record's, and each the journal gave it.
+      taskIds: (record ? [record.id] : []).concat(
+        taskIds.filter(function (id) {
+          return !record || id !== record.id;
+        }),
+      ),
+      title: title,
+      section: section,
+      status: liveStatus ? STATUS_WORDS[liveStatus] || liveStatus : (record && record.status) || "open",
+      filed: record ? record.status : "",
+      tone: TONE[section],
+      chat: (holder && holder.sessionKey) || (owner && owner.sessionKey) || null,
+      holder: holder,
+      owner: owner,
+      division: record ? divisionName(index.names, record.division) : laneName(index, latest),
+      movedAt: latest ? latest.at : null,
+      date: record ? record.date : "",
+      summary: record ? readable(record.summary, titles, index.names) : "",
+      said: latest ? readable(latest.note, titles, index.names) : "",
+      partOf: record ? record.partOf : "",
+      waitsOn: record ? readable(record.waitsOn, titles, index.names) : "",
+      blockedBy: record ? readable(record.blockedBy, titles, index.names) : "",
+      // A journal task's own name, when it is a name and not a machine key.
+      taskName: record ? "" : model.shownName(taskIds[0]),
+      fromJournal: !record,
+    };
+  }
+
+  /**
+   * Every task: each filed one with the latest journal entry that names it (its live state and who holds it now), then
+   * each task the journal names that no record claims, "from the journal".
+   */
+  function taskRows(tree, entries, records) {
+    var index = model.indexTree(tree);
+    var filed = records || [];
+    var titles = titlesOf(filed, index.names, "task");
+    var live = journalTasks(entries);
+    var claimed = new Set();
+    var rows = filed.map(function (record) {
+      var ids = [];
+      var latest = null;
+      live.forEach(function (e, taskId) {
+        if (!namesRecord(taskId, record.id)) return;
+        ids.push(taskId);
+        claimed.add(taskId);
+        if (!latest || e.at > latest.at) latest = e;
+      });
+      return taskRow(index, titles, record, latest, ids);
+    });
+    live.forEach(function (e, taskId) {
+      if (!claimed.has(taskId)) rows.push(taskRow(index, titles, null, e, [taskId]));
+    });
+    return rows;
+  }
+
+  /** In a section: the one that moved last first, then the one raised last, then by title. */
+  function byMoved(a, b) {
+    var moved = (b.movedAt || 0) - (a.movedAt || 0);
+    if (moved) return moved;
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    return a.title.localeCompare(b.title);
+  }
+
+  /* Decisions */
+
+  /** A decision's status that says it is not decided yet, by its phrase or its first word. */
+  var OPEN_DECISION = { open: true, proposed: true, pending: true, draft: true, undecided: true, "not decided": true, "under discussion": true, "in discussion": true };
+  /** A decision's status that says another took its place. */
+  var REPLACED_DECISION = { superseded: true, replaced: true, withdrawn: true, revoked: true, retired: true, reversed: true, overturned: true };
+
+  /** The chat that holds a record, from the journal: the latest entry whose task is the record, or that names it. */
+  function chatNaming(entries, id) {
+    var found = (entries || []).find(function (e) {
+      return e && !e.runtime && ((typeof e.taskId === "string" && namesRecord(e.taskId, id)) || mentions(e.note, id) || mentions(e.headline, id));
+    });
+    return found ? found.sessionKey : null;
+  }
+
+  /** Each filed decision: settled or not decided yet, replaced or not, who decided, and the chat that holds it. */
+  function decisionRows(tree, entries, records) {
+    var index = model.indexTree(tree);
+    var filed = records || [];
+    var titles = titlesOf(filed, index.names, "decision");
+    return filed.map(function (record) {
+      var status = record.status || "decided";
+      var first = firstWord(status);
+      var open = !!(OPEN_DECISION[status] || OPEN_DECISION[first]);
+      var replaced = !open && (!!(REPLACED_DECISION[status] || REPLACED_DECISION[first]) || record.replacedBy.length > 0);
+      var owner = record.owner ? ownerOf(record.owner, index, titles) : null;
+      return {
+        key: "rec:" + record.id,
+        id: record.id,
+        title: titles.get(record.id),
+        status: status,
+        group: open ? "open" : "settled",
+        tone: open ? "warn" : replaced ? "off" : "done",
+        replaced: replaced,
+        chat: chatNaming(entries, record.id) || (owner && owner.sessionKey) || null,
+        owner: owner,
+        division: divisionName(index.names, record.division),
+        date: record.date,
+        summary: readable(record.summary, titles, index.names),
+        replaces: record.replaces,
+        replacedBy: record.replacedBy,
+      };
+    });
+  }
+
+  /** Newest first; one with no date after every dated one; then by title. */
+  function newestFirst(a, b) {
+    if (a.date !== b.date) return !a.date ? 1 : !b.date ? -1 : a.date < b.date ? 1 : -1;
+    return a.title.localeCompare(b.title);
+  }
+
+  window.ArcLiveRecordsModel = Object.freeze({
+    SECTIONS: SECTIONS,
+    STATUS_WORDS: STATUS_WORDS,
+    recordOf: recordOf,
+    answerOf: answerOf,
+    noteOf: noteOf,
+    divisionName: divisionName,
+    readable: readable,
+    taskRows: taskRows,
+    byMoved: byMoved,
+    decisionRows: decisionRows,
+    newestFirst: newestFirst,
+  });
+})();

@@ -67,6 +67,10 @@
       return rootKey || chat;
     },
     openChat: openChat,
+    /** A page drew between reads: the numbers on the row are counted again. */
+    recount: function () {
+      recount();
+    },
     /** Ask the page to open a chat, session, agent or job: it checks the ask before it goes (`sdk.js`, `gw.open`). */
     open: function (kind, ref) {
       if (gw && ref && typeof gw.open === "function") gw.open(kind, ref);
@@ -104,6 +108,17 @@
   /** The project the arc on screen belongs to, as the page last said; a read that began before a switch is not shown. */
   var project = null;
   var epoch = 0;
+
+  /**
+   * The numbers on the row, from the last read and the pages as drawn: Tasks counts the tasks under way as its page
+   * sorts them (filed and journalled), Decisions the questions waiting, Chats the chats. A page that draws between
+   * reads (Tasks, when its filed tasks arrive) asks for this again.
+   */
+  function recount() {
+    if (!last) return;
+    var running = model.runningOf(last.tree, last.entries).length;
+    tabs.counts({ tasks: pages.tasks && pages.tasks.count ? pages.tasks.count() : running, decisions: last.needs ? last.needs.items.length : 0, chats: last.tree.sessions.length });
+  }
 
   /** The view this app shows, as its address would carry it: the arc's chat and the tab. Its place keeps it. */
   function saveView() {
@@ -174,12 +189,12 @@
     running.update(inFlight, RUNNING_LENGTH);
     holds.update(model.holdsOf(tree, items), now);
     done.update(model.doneOf(tree, read.entries, DONE_LENGTH));
-    tabs.counts({ tasks: inFlight.length, decisions: read.needs ? read.needs.items.length : 0, chats: tree.sessions.length });
     feed.update(model.feedOf(tree, read.entries, FEED_LENGTH));
     latest.update(model.latestChatsOf(tree, 4));
     Object.keys(pages).forEach(function (id) {
       pages[id].update(read, now);
     });
+    recount();
     byId("truncated").hidden = !tree.truncated;
     liveText(now);
     checkJump();
