@@ -45,10 +45,11 @@ function AppPageBody({ name, search }: { name: string; search: string }) {
   }, []);
 
   // No header and no box (Frank, 25 Nov 2026, 19:26-19:28): the app fills the page as any page's content does, its
-  // own thin scroll bar at the page's edge, starting under the status corner's row, whose round controls carry the
+  // own thin scroll bar at the page's edge, starting under the status corner's row (on a phone the top row is its own
+  // row already, so nothing more), whose round controls carry the
   // app menu beside the bell (`menuInCorner`). The title stays for screen readers.
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background pt-14" data-app-page={name}>
+    <div className="flex h-full min-h-0 flex-col bg-background md:pt-14" data-app-page={name}>
       <h1 className="sr-only">{app?.title ?? name}</h1>
       <div className="min-h-0 flex-1">
         <AppInProject project={project}>
