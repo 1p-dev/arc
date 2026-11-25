@@ -1835,6 +1835,18 @@ function namesOf(row: CuratedModel): string[] {
  * row (`claude-sonnet-5-20260630` -> `claude-sonnet-5`). The longest
  * matching row id wins so a base row cannot shadow a suffixed variant.
  */
+/**
+ * True when the provider's file names `id` (lowercased) as superseded, or a dated snapshot of such an id: an id the
+ * catalogue names on its own is never a variant of a current row.
+ */
+function namedAsSuperseded(provider: string, lower: string): boolean {
+  const superseded = currentCatalogue().providers.find((entry) => entry.id === provider)?.superseded;
+  return Object.keys(superseded ?? {}).some((key) => {
+    const base = key.toLowerCase();
+    return lower === base || (lower.startsWith(base) && DATED_SNAPSHOT_SUFFIX.test(lower.slice(base.length)));
+  });
+}
+
 function findCuratedRowFuzzy(provider: string, id: string): CuratedModel | undefined {
   const exact = findCuratedRow(provider, id);
   if (exact) {
@@ -1842,6 +1854,12 @@ function findCuratedRowFuzzy(provider: string, id: string): CuratedModel | undef
   }
   const p = provider.trim();
   const m = id.trim().toLowerCase();
+  // The `<row>-` widening is for a snapshot or tag of a row, never for an id the file supersedes: Copilot's
+  // `gpt-4.1-mini` read as its `gpt-4.1` row, so it was "current", took that row's settings, and curatedSuccessor never
+  // repointed it to `gpt-6-luna` (curated-models.superseded.test.ts, red since the row came in on 22 Nov 2026).
+  if (namedAsSuperseded(p, m)) {
+    return undefined;
+  }
   let best: CuratedModel | undefined;
   for (const rows of view().rowGroups) {
     for (const row of rows) {
