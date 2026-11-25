@@ -343,6 +343,8 @@ for (const width of [1440, 420]) {
           tab: chosen,
           scrolls: document.documentElement.scrollHeight > document.documentElement.clientHeight,
           content: [Math.round(main.left), Math.round(main.width), document.documentElement.clientWidth],
+          gutter: getComputedStyle(document.documentElement).scrollbarGutter,
+          row: Math.round(document.querySelector('[role="tablist"]').getBoundingClientRect().width),
           // Each tab's place in the row: the row scrolls itself to show the chosen tab on a narrow page, which is no move.
           tabs: [...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.offsetLeft, Math.round(tab.getBoundingClientRect().width * 10) / 10]),
         };
@@ -352,7 +354,9 @@ for (const width of [1440, 420]) {
   const first = JSON.stringify([seen[0].content, seen[0].tabs]);
   const moved = seen.filter((s) => JSON.stringify([s.content, s.tabs]) !== first).map((s) => s.tab);
   const ok = moved.length === 0;
-  console.log(JSON.stringify({ check: `tabs-${width}`, scrolling: seen.filter((s) => s.scrolls).map((s) => s.tab), still: seen.filter((s) => !s.scrolls).map((s) => s.tab), moved, ok }));
+  // What moved, and by what: the content's edges and the row's width on each tab, and every tab's place in the row.
+  const by = moved.length ? seen.map((s) => [s.tab.replace(/^tab-/, ""), ...s.content, s.row, s.tabs.map((t) => t.join("/")).join(" ")]) : [];
+  console.log(JSON.stringify({ check: `tabs-${width}`, gutter: seen[0].gutter, scrolling: seen.filter((s) => s.scrolls).map((s) => s.tab), still: seen.filter((s) => !s.scrolls).map((s) => s.tab), moved, ok, by }));
   if (!ok) errors.push(`switching tabs at ${width}: ${JSON.stringify(seen)}`);
   await context.close();
 }
