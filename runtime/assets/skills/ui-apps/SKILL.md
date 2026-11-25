@@ -77,7 +77,7 @@ gw.open("chat", sessionKey, { draft: "..." });               // a chat, session,
 - Read only after the status says `connected`, and read again each time it does, since what changed while it was down was missed.
 - Write the page with `textContent`, never `innerHTML`: what agents wrote reaches the app as text.
 - `openChat` is the one way an app sends the person anywhere. The page opens the chat only when it is in the person's own chat list and not in the Trash, and ignores anything else without an answer, so an app cannot tell which chats exist. Leaving for the chat closes the app.
-- An app follows Arc's theme where it is open, not the device's: style dark from `:root[data-theme="dark"]`, which the SDK sets from the page's light or dark and changes when the page does (`gw.onTheme` for script). Never `@media (prefers-color-scheme)`: on a phone whose system is dark and whose Arc is light, the app would be dark.
+- An app follows Arc's theme where it is open, not the device's: style dark from `:root[data-theme="dark"]`, which the SDK sets from the page's light or dark before the app's first paint (the frame is named with it) and changes when the page does, including a change made in another tab (`gw.onTheme` for script). Never `@media (prefers-color-scheme)`: on a phone whose system is dark and whose Arc is light, the app would be dark.
 - The frame loads no font from the web: an app that wants Inter, or any face, ships the file in its folder, as the live arc app does.
 
 ## app.json
