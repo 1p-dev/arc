@@ -496,6 +496,18 @@ describe("teammate action=place, attaching", () => {
     expect(leadKeyOf(row(WORKER))).toBeNull();
   });
 
+  // Frank, 2026-11-25: a lead's position label has a colon (`<division>:lead`)
+  // and was taken for a session key, so `under` by that label found nothing.
+  it("attaches under a lead named by a position label with a colon", async () => {
+    await SessionStore.update(storePath(), B, async () => ({ label: "div-b:lead" }));
+    await place(TOP, { sessionKeys: [WORKER], top: true });
+    const attached = await place(TOP, { sessionKeys: [WORKER], under: "div-b:lead" });
+    expect(attached.results).toEqual([
+      expect.objectContaining({ sessionKey: WORKER, status: "attached", to: { manager: B, division: "div-b" } }),
+    ]);
+    expect(leadKeyOf(row(WORKER))).toBe(B);
+  });
+
   // Mai's ruling on #245's second look (25 Nov 2026): the operator's own chats and a channel's chats are the
   // operator's to move, with arc.move; attach takes only what an agent's work made.
   it("never takes a chat the operator opened, a channel's chat, or a session started from outside", async () => {
