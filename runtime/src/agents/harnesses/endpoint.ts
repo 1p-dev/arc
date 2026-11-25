@@ -17,9 +17,8 @@ import type { EndpointSettingsHome, EndpointSettingsInput, HarnessBehaviour } fr
  *
  * - Claude Code speaks Anthropic Messages to the strict surface, which forwards its requests untouched, and is handed
  *   the ids the endpoint serves in the variables it reads its model and aliases from. The model Arc sets is
- *   translated into Claude Code's alias for it behind a gateway (`harnessEndpointModelValue`: the adapter's `default`
- *   is Sonnet on a sign-in, and Claude Code's own default model behind a gateway), and what it lists is read back
- *   into Arc's names. Proven on a runner with the real Claude Code against a stand-in that serves only the 5.x ids
+ *   translated into Claude Code's alias for it behind a gateway (`harnessEndpointModelValue`), and what it lists is
+ *   read back into Arc's names; its own `default` is the session's model (`slots.mainAlias`, A-1125-17). Proven on a runner with the real Claude Code against a stand-in that serves only the 5.x ids
  *   (2026-11-17). Any id it still names that the endpoint does not serve is served there as the session's model
  *   (`gateway/harness-pool/model-id.ts`).
  * - Codex speaks the Responses API to the OpenAI surface, from a Codex home of Arc's with that provider, the session's
