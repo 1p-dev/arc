@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { APP_CREDENTIAL_TTL_MS } from "./app-credential.js";
 import { APP_CONTENT_SECURITY_POLICY } from "./app-csp.js";
 import { APP_INSTANCE_META_NAME, APP_SDK_FILE } from "./app-head.js";
-import { appServeHarness, FAKE_SDK } from "./app-serve.test-helpers.js";
+import { appServeHarness, FAKE_SDK, FAKE_UI_FILES } from "./app-serve.test-helpers.js";
+import { APP_UI_DIR, appUiFileOf, readShippedUiFile } from "./app-ui-assets.js";
 import { PROJECT_A, tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
 
 let fixture: ReturnType<typeof tempAppRoots>;
@@ -133,5 +134,80 @@ describe("an app instance that is not live", () => {
   it("is never answered by its credential: the credential is not an address", async () => {
     const { credential } = harness.open(LIVE);
     expect(await harness.get(credential, "/")).toBeNull();
+  });
+});
+
+describe("the shipped components an app loads from __ui", () => {
+  it("serves the org chart script and styles in any folder, as the file types they are, under the app headers", async () => {
+    const { instanceId } = harness.open(LIVE);
+    for (const [file, type] of [
+      ["org-chart.js", "text/javascript; charset=utf-8"],
+      ["org-chart.css", "text/css; charset=utf-8"],
+    ] as const) {
+      for (const rest of [`/${APP_UI_DIR}/${file}`, `/help/${APP_UI_DIR}/${file}`]) {
+        const served = await harness.get(instanceId, rest);
+        expect(served?.status, rest).toBe(200);
+        expect(served?.body?.toString(), rest).toBe(FAKE_UI_FILES[file]);
+        expect(served?.headers["Content-Type"], rest).toBe(type);
+        expect(served?.headers["Content-Security-Policy"], rest).toBe(APP_CONTENT_SECURITY_POLICY);
+        expect(served?.headers["X-Content-Type-Options"], rest).toBe("nosniff");
+      }
+    }
+  });
+
+  it("serves the shipped file, never one of the app's own by that name, and answers HEAD without a body", async () => {
+    const dir = path.join(fixture.arc, "arc-live");
+    mkdirSync(path.join(dir, APP_UI_DIR));
+    writeFileSync(path.join(dir, APP_UI_DIR, "org-chart.js"), "stolen()");
+    const { instanceId } = harness.open(LIVE);
+    expect((await harness.get(instanceId, `/${APP_UI_DIR}/org-chart.js`))?.body?.toString()).toBe(FAKE_UI_FILES["org-chart.js"]);
+    const head = await harness.get(instanceId, `/${APP_UI_DIR}/org-chart.js`, "HEAD");
+    expect(head?.status).toBe(200);
+    expect(head?.body).toBeUndefined();
+  });
+
+  it("leaves any other name under __ui to the app's own folder, so an app may keep a folder of that name", async () => {
+    const dir = path.join(fixture.arc, "arc-live");
+    mkdirSync(path.join(dir, APP_UI_DIR));
+    writeFileSync(path.join(dir, APP_UI_DIR, "mine.js"), "mine()");
+    const { instanceId } = harness.open(LIVE);
+    expect((await harness.get(instanceId, `/${APP_UI_DIR}/mine.js`))?.body?.toString()).toBe("mine()");
+    expect((await harness.get(instanceId, `/${APP_UI_DIR}/missing.js`))?.status).toBe(404);
+  });
+
+  it("answers 404 for a build with no such file, and for an instance that is not live, the same as any file", async () => {
+    const bare = appServeHarness(fixture.roots, { readUiFile: async () => null });
+    expect((await bare.get(bare.open(LIVE).instanceId, `/${APP_UI_DIR}/org-chart.js`))?.status).toBe(404);
+    const { instanceId } = harness.open(LIVE);
+    harness.advance(APP_CREDENTIAL_TTL_MS);
+    expect((await harness.get(instanceId, `/${APP_UI_DIR}/org-chart.js`))?.status).toBe(404);
+  });
+
+  it("names a shipped file only by a fixed list: inherited names, other folders, traversal and encodings reach nothing", async () => {
+    for (const rel of [
+      `${APP_UI_DIR}/__proto__`,
+      `${APP_UI_DIR}/constructor`,
+      `${APP_UI_DIR}/toString`,
+      `${APP_UI_DIR}/org-chart.js/`,
+      `${APP_UI_DIR}/ORG-CHART.JS`,
+      `${APP_UI_DIR}/org-chart.js.map`,
+      `ui/org-chart.js`,
+      "org-chart.js",
+      `${APP_UI_DIR}x/org-chart.js`,
+    ]) {
+      expect(appUiFileOf(rel), rel).toBeNull();
+    }
+    expect(appUiFileOf(`${APP_UI_DIR}/org-chart.js`)).toBe("org-chart.js");
+    expect(appUiFileOf(`a/b/${APP_UI_DIR}/org-chart.css`)).toBe("org-chart.css");
+    // The reader takes the same fixed list: a path, a traversal or an inherited name is no file, whatever is on disk.
+    for (const file of ["../sdk.js", "/etc/passwd", "arc-live/app.json", "__proto__", "constructor", "org-chart.js/../sdk.js"]) {
+      expect(await readShippedUiFile(file), file).toBeNull();
+    }
+    const { instanceId } = harness.open(LIVE);
+    for (const rest of [`/${APP_UI_DIR}/..%2fsdk.js`, `/${APP_UI_DIR}/%2e%2e/org-chart.js`, `/%5c${APP_UI_DIR}/org-chart.js`, `/${APP_UI_DIR}//org-chart.js`]) {
+      const served = await harness.get(instanceId, rest);
+      expect(served?.body?.toString() ?? "", rest).not.toBe(FAKE_SDK);
+      expect([400, 404], rest).toContain(served?.status);
+    }
   });
 });

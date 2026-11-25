@@ -23,7 +23,9 @@
  * - `gateway/server-broadcast.ts`: `appHearsEvent`, before an event's scope check.
  * - `gateway/server-methods/chat-append.ts`: `appHostedChatRefusal`, held in the handler because a hosted chat is known
  *   only from the session store, and `appSenderFields(...).queuedInput` on the row it queues.
- * - `gateway/server-methods/chat.ts`: `appSenderFields`, for the owner resolver's connection and the message context.
+ * - `gateway/server-methods/chat.ts`: `appSenderFields`, for the owner resolver's connection and the message context,
+ *   and its owner connection again on the stop doors, so an app the operator opened may stop a coding harness's turn
+ *   (`connectionStopsAsOperator`).
  * - `gateway/server-methods/agent.ts`: `appSenderFields(...).ownerConnection`, for the owner resolver, and `textMayCommand` with `appProvenanceMayCommand`, so an app's text, sent now or queued, is never a command.
  * - `apps/app-credential.ts`: mints every credential with `APP_CREDENTIAL_SCOPES`.
  * - `gateway/app-connections.ts`: `appConnectionOf`, to close an ended credential's sockets.
@@ -42,7 +44,8 @@
  * - `ui-cards/index.ts`: `isOperatorChatConnection` is false (a card's answer, its saved values, a Vault ticket).
  * - `gateway/player-one-registrations/flowRuntimeGateway.ts`: `isAppClient`, so a flow run an app starts carries the
  *   maker origin `api` whatever build it names (T-inside-rule, item 11).
- * - `voice/call-starter-origin.ts`: `isAppClient`, so a Fast voice call an app starts is `api` (T-inside-rule, item 23).
+ * - `voice/call-starter-origin.ts`: `appSenderFields(...).ownerConnection`, so a Fast voice call an app the operator
+ *   opened is the operator's, and any other app's is `api` (T-inside-rule, item 23; A-1125-15).
  *
  * The readers of the fields `appSenderFields` builds:
  *

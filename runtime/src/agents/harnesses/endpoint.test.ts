@@ -15,7 +15,7 @@ const MODELS = {
   main: "claude-opus-5-5",
   served: [
     { id: "claude-opus-5-5", names: { claude: "opus", "claude-cli": "opus" } },
-    { id: "claude-sonnet-5-5", names: { claude: "default", "claude-cli": "sonnet" } },
+    { id: "claude-sonnet-5-5", names: { claude: "sonnet", "claude-cli": "sonnet" } },
     { id: "claude-haiku-5-5", names: { claude: "haiku", "claude-cli": "haiku" } },
     { id: "claude-fable-5-1", names: {} },
   ],
@@ -65,7 +65,8 @@ describe("a routed Claude Code's models", () => {
   });
 
   it("takes the model Arc sets by the name Claude Code knows behind the endpoint", () => {
-    expect(harnessEndpointModelValue("claude", ACCESS, "default")).toBe("sonnet");
+    expect(harnessEndpointModelValue("claude", ACCESS, "sonnet")).toBe("sonnet");
+    expect(harnessEndpointModelValue("claude", ACCESS, "claude-sonnet-5-5")).toBe("sonnet");
     expect(harnessEndpointModelValue("claude", ACCESS, "opus")).toBe("opus");
     expect(harnessEndpointModelValue("claude", ACCESS, "claude-haiku-5-5")).toBe("haiku");
     expect(harnessEndpointModelValue("claude", ACCESS, "claude-fable-5-1")).toBe("claude-fable-5-1");
@@ -73,10 +74,25 @@ describe("a routed Claude Code's models", () => {
 
   it("reads what it lists behind the endpoint back into Arc's names, its 1M variants included", () => {
     expect(harnessEndpointArcModelName("claude", ACCESS, "opus[1m]")).toBe("opus");
-    expect(harnessEndpointArcModelName("claude", ACCESS, "sonnet")).toBe("default");
-    expect(harnessEndpointArcModelName("claude", ACCESS, "sonnet[1m]")).toBe("default");
+    expect(harnessEndpointArcModelName("claude", ACCESS, "sonnet")).toBe("sonnet");
+    expect(harnessEndpointArcModelName("claude", ACCESS, "sonnet[1m]")).toBe("sonnet");
     expect(harnessEndpointArcModelName("claude", ACCESS, "claude-opus-5-5")).toBe("opus");
     expect(harnessEndpointArcModelName("claude", ACCESS, "claude-fable-5[1m]")).toBe("claude-fable-5[1m]");
+  });
+
+  // A-1125-17 (mai, 25 Nov 2026): two Claude Code sessions started fresh reported `default`, Claude Code's name for
+  // whatever ANTHROPIC_MODEL names, and Arc read it as Sonnet while they ran Opus for 37 minutes.
+  it("reads the `default` a fresh session reports as the session's own model, never as a model of that name", () => {
+    expect(harnessEndpointArcModelName("claude", ACCESS, "default")).toBe("opus");
+    const onSonnet = { ...ACCESS, models: { ...MODELS, main: "claude-sonnet-5-5" } };
+    expect(harnessEndpointArcModelName("claude", onSonnet, "default")).toBe("sonnet");
+    // A model Claude Code has no name for is the session's model by its id.
+    const onFable = { ...ACCESS, models: { ...MODELS, main: "claude-fable-5-1" } };
+    expect(harnessEndpointArcModelName("claude", onFable, "default")).toBe("claude-fable-5-1");
+    // With no model handed over, nothing says what it runs: the name is left as reported.
+    expect(harnessEndpointArcModelName("claude", { ...ACCESS, models: { served: MODELS.served } }, "default")).toBe(
+      "default",
+    );
   });
 
   it("runs the session's model for an alias the endpoint serves no row for, never Claude Code's own id", () => {

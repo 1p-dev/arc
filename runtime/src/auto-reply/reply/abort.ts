@@ -13,7 +13,6 @@ import {
 } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
-import { resolveCommandAuthorization } from "../command-auth.js";
 import type { FinalizedMsgContext, MsgContext } from "../templating.js";
 import {
   applyAbortCutoffToSessionEntry,
@@ -28,6 +27,8 @@ import {
   resetAbortMemoryForTest,
   setAbortMemory,
 } from "./abort-primitives.js";
+import { acpSessionStopRefusal } from "./commands-acp/gate.js";
+import { buildCommandContext } from "./commands-context.js";
 import { stripMentions, stripStructuralPrefixes } from "./mentions.js";
 import { clearSessionQueues } from "./queue.js";
 
@@ -236,7 +237,7 @@ export async function stopSubagentsForRequesterYielding(params: {
 export async function tryFastAbortFromMessage(params: {
   ctx: FinalizedMsgContext;
   cfg: PlayerOneConfig;
-}): Promise<{ handled: boolean; aborted: boolean; stoppedSubagents?: number }> {
+}): Promise<{ handled: boolean; aborted: boolean; stoppedSubagents?: number; refusal?: string }> {
   const { ctx, cfg } = params;
   const targetKey = resolveAbortTargetKey(ctx);
   const agentId = resolveSessionAgentId({
@@ -252,11 +253,14 @@ export async function tryFastAbortFromMessage(params: {
     return { handled: false, aborted: false };
   }
 
-  const commandAuthorized = ctx.CommandAuthorized;
-  const auth = resolveCommandAuthorization({
+  // The command context the command layer builds for this message, so the harness gate reads the same sender.
+  const auth = buildCommandContext({
     ctx,
     cfg,
-    commandAuthorized,
+    agentId,
+    isGroup,
+    triggerBodyNormalized: stripped,
+    commandAuthorized: ctx.CommandAuthorized,
   });
   if (!auth.isAuthorizedSender) {
     return { handled: false, aborted: false };
@@ -269,6 +273,16 @@ export async function tryFastAbortFromMessage(params: {
     const storePath = resolveStorePath(cfg.session?.store, { agentId });
     const existing = SessionStore.get(storePath, targetKey);
     const resolvedTargetKey = existing ? normalizeStoreSessionKey(targetKey) : targetKey;
+    // A harness's turn is stopped only by a sender every /acp session action would let act on it (`commands-acp/gate.ts`):
+    // nothing is canceled, cleared or marked, and the refusal says where to stop it instead.
+    const refusal = await acpSessionStopRefusal(
+      { cfg, sessionKey: ctx.SessionKey ?? "", ctx, command: auth },
+      resolvedTargetKey,
+    );
+    if (refusal) {
+      logVerbose(`abort: refused a stop on harness session ${resolvedTargetKey}`);
+      return { handled: true, aborted: false, refusal };
+    }
     const acpManager = abortDeps.getAcpSessionManager();
     const acpResolution = acpManager.resolveSession({
       cfg,

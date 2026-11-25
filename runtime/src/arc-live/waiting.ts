@@ -27,6 +27,8 @@ export type ArcWaitingItem = {
   scale: JournalScale;
   urgency: JournalUrgency;
   note: string;
+  /** The entry's headline; absent when it has none. */
+  headline?: string;
   /** When its latest entry was written (ms). */
   since: number;
 };
@@ -53,6 +55,7 @@ export function buildWaitingItems(params: {
       urgency: entry.urgency,
       note: entry.note,
       since: entry.at,
+      ...(entry.headline ? { headline: entry.headline } : {}),
     };
   });
 }

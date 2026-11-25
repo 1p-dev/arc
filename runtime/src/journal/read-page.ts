@@ -36,6 +36,8 @@ export type JournalEntryView = {
   taskId: string | null;
   files: string[];
   note: string;
+  /** The entry's headline (`shared/headline.ts`); absent when it has none, as on every entry written before headlines. */
+  headline?: string;
   role: ArcRole | null;
   /** Empty for an entry written before teams. */
   teams: string[];
@@ -89,6 +91,7 @@ function view(row: JournalRow, files: string[], currentStatus: JournalStatus | n
     project: row.project,
     currentStatus,
     runtime: row.runtime === 1,
+    ...(row.headline ? { headline: row.headline } : {}),
   };
 }
 

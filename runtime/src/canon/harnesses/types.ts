@@ -71,6 +71,11 @@ export type HarnessModelControlNaming =
 export type HarnessModelSlots = {
   /** The session's model. */
   main: string;
+  /**
+   * The name the harness reports, and takes, for whatever model `main` names: its own "default" behind a gateway. Read
+   * back as the session's model, never as a model of that name in Arc's vocabulary (`harnessEndpointArcModelName`).
+   */
+  mainAlias?: string;
   /** Each alias the harness picks by itself (background work, subagents), and the variable it reads it from. */
   aliases: Readonly<Record<string, string>>;
   /** An older name for the variable of its small fast model, set with the alias named here. */

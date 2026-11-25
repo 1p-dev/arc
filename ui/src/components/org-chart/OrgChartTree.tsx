@@ -25,9 +25,9 @@ function Branch({ node, onOpen }: { node: OrgChartNode; onOpen?: (node: OrgChart
       <OrgChartNodeView node={node} onOpen={press(node)} />
       {below.length > 0 ? <span aria-hidden className={cn("h-4 w-px", LINE)} /> : null}
       {tray ? (
-        // A recessed track on the sidebar tone, four nodes across at most: 24px corners around 12px nodes over 8px
-        // of padding (concentric radii).
-        <ul aria-label={underLabel(node)} className="flex max-w-[25rem] flex-wrap justify-center gap-1 rounded-3xl bg-sidebar p-2">
+        // A recessed track on the sidebar tone, four nodes across at most: 24px corners around 12px nodes over 12px of
+        // padding (concentric radii, ui-tokens), and 8px between the nodes, so no face touches the edge of the track.
+        <ul aria-label={underLabel(node)} className="flex max-w-[32rem] flex-wrap justify-center gap-2 rounded-3xl bg-sidebar p-3">
           {below.map((child) => (
             <li key={child.id}>
               <Branch node={child} onOpen={onOpen} />
@@ -42,7 +42,7 @@ function Branch({ node, onOpen }: { node: OrgChartNode; onOpen?: (node: OrgChart
               className={cn(
                 // The stub up from each node, and the bar joining the row: from the first one's centre to the
                 // last one's.
-                "relative flex flex-col items-center px-1 pt-4",
+                "relative flex flex-col items-center px-2 pt-4",
                 "before:absolute before:left-1/2 before:top-0 before:h-4 before:w-px",
                 "after:absolute after:left-0 after:right-0 after:top-0 after:h-px",
                 "first:after:left-1/2 last:after:right-1/2 only:after:hidden",
@@ -64,7 +64,7 @@ function Branch({ node, onOpen }: { node: OrgChartNode; onOpen?: (node: OrgChart
  */
 export function OrgChartTree({ nodes, title, onOpen }: { nodes: readonly OrgChartNode[]; title: string; onOpen?: (node: OrgChartNode) => void }) {
   return (
-    <ul aria-label={title} className="flex flex-wrap items-start gap-x-4 gap-y-6 [justify-content:safe_center]">
+    <ul aria-label={title} className="flex flex-wrap items-start gap-x-6 gap-y-6 [justify-content:safe_center]">
       {nodes.map((node) => (
         <li key={node.id}>
           <Branch node={node} onOpen={onOpen} />

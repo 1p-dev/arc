@@ -88,7 +88,7 @@ A member added while the view is open grows in, and one removed leaves, so a tea
 
 ## The org chart
 
-The chart of who reports to whom is gone from teams, which have no reporting lines. The org chart is a component of its own now, a tree of nodes with pan, the name popups and **Full page**, kept for an arc's divisions; no page shows it yet. It is dragged by the space between its nodes to bring things into view, wherever it is drawn.
+The chart of who reports to whom is gone from teams, which have no reporting lines. The org chart is a component of its own now, a tree of nodes with pan and zoom, the name popups and **Full page**, kept for an arc's divisions; no page of the web UI shows it, and apps load the same chart (the `ui-apps` skill). It is dragged by the space between its nodes to bring things into view, and the wheel zooms it at the cursor (a pinch does too, and **+**, **−** and **fit** sit in its corner). Drawn inside a page that scrolls, such as a chat reply, only ctrl or cmd and the wheel zooms it, so a plain wheel or a finger still scrolls the page. Each node is a face over a name and a line under it (a role, an age): both wrap to two lines rather than being cut, and a face never touches the edge of the group it sits in. A node is the click, with a hover tone and a keyboard ring; there is no separate Open button.
 
 ## Editing: the two sheets
 

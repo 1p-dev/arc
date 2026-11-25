@@ -274,8 +274,10 @@
       // The short name a config labels this row with and an operator types (`/model sonnet`); it moved here from
       // Sonnet 5 with the tier.
       "alias": "sonnet",
-      // acpx exposes the plain Sonnet tier as `default`; the Claude CLI calls it `sonnet`.
-      "harnessNames": { "claude": "default", "claude-cli": "sonnet" },
+      // Both vocabularies call the Sonnet tier `sonnet`. acpx called it `default`, but claude-agent-acp reports
+      // `default` for whatever model a session's ANTHROPIC_MODEL names, so a catalogue name of `default` read an Opus
+      // session as Sonnet (A-1125-17, 25 Nov 2026).
+      "harnessNames": { "claude": "sonnet", "claude-cli": "sonnet" },
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],

@@ -41,6 +41,8 @@ const APPEND_PARAMS = new Set([
   "taskId",
   "files",
   "idempotencyKey",
+  // Checked with the rest by the one validator (`fields.ts`), as the `journal` tool's is.
+  "headline",
 ]);
 const QUERY_PARAMS = new Set([
   "sessionKey",

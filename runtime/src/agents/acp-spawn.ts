@@ -36,7 +36,6 @@ import { inheritSessionProjectId } from "../projects/store.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { runtimeNoticeInputProvenance, stampInputProvenanceOrigin } from "../sessions/input-provenance.js";
 import { originToRecord } from "../sessions/message-origin.js";
-import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
 import { queueTeamChatChainForNextTurn } from "../sessions/team-chat-turn-chain.js";
@@ -431,10 +430,9 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         messageOrigin: originToRecord(spawningTurnOrigin),
         // And the scheduled jobs it descends from: every later turn of the harness session carries them (G1).
         ...scheduledJobsStamp(spawningTurnOrigin),
-        // The team this chat belongs to, stamped at creation so the
-        // helper-chat surfaces read a whole team with one indexed query
-        // instead of walking the spawn chain (mirrors subagent-spawn).
-        rootSessionKey: resolveRootSessionKey(requesterInternalKey) ?? requesterInternalKey,
+        // Its root is left to the patch's one derivation (`stampEntryLineage`), from the requester's own stored root:
+        // a preset from `resolveRootSessionKey` took a requester whose key is no helper's (a harness chat in an arc)
+        // as its own root (A-1125-13, 25 Nov 2026).
         ...(params.label ? { label: params.label } : {}),
         // Rides the patch that creates the row (mirrors subagent-spawn).
         ...(chatDescription ? { description: chatDescription } : {}),
