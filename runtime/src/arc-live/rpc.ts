@@ -26,8 +26,8 @@ import { invalidRequest, readRequestParams, readSessionKeyParam } from "../gatew
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { defaultArcLiveDeps, NEEDS_SCAN_ROWS, type ArcLiveDeps } from "./deps.js";
 import { readLatestEntries, readWaitingEntries } from "./journal-reads.js";
-import { ARC_RECORDS_LIST_METHOD, createArcRecordsHandler } from "./records/handler.js";
 import { buildNeedItems } from "./needs.js";
+import { ARC_RECORDS_LIST_METHOD, createArcRecordsHandler } from "./records/handler.js";
 import { buildArcTree } from "./tree.js";
 import { buildWaitingItems } from "./waiting.js";
 
