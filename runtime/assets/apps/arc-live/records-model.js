@@ -348,8 +348,20 @@
     return found ? found.sessionKey : null;
   }
 
-  /** A journal event that records a decision: the journal has no field for one, so its note says so ("Decided: …"). */
-  var DECISION_NOTE = /^\s*(decision|decided)\b/i;
+  /**
+   * A journal note that records a decision, until the records feed is live (the journal has no field for one): it
+   * begins "Decided", "Decision", "Ruling" or "Ruled", or it quotes Frank by the time ("Frank 14:21:", "Frank 14:21
+   * (direct):") and says decided, decision, ruling, ruled, approved or agreed. Any kind of entry: a lead's status line
+   * carries rulings too.
+   */
+  var DECISION_NOTE = /^\s*(decision|decided|ruling|ruled)\b/i;
+  var FRANK_QUOTE = /^\s*frank\s+\d{1,2}:\d{2}\b[^:]{0,40}:/i;
+  var DECISION_WORDS = /\b(decid(e|ed|es|ing)|decision|rul(e|ed|es|ing)|approv(e|ed|es)|agreed)\b/i;
+
+  function isDecisionNote(note) {
+    var text = str(note);
+    return DECISION_NOTE.test(text) || (FRANK_QUOTE.test(text) && DECISION_WORDS.test(text));
+  }
 
   function pad2(n) {
     return n < 10 ? "0" + n : String(n);
@@ -367,8 +379,13 @@
    */
   function journalDecisions(index, entries, filed, titles) {
     var rows = [];
+    // The same ruling written twice (a status line, then an event) is one decision.
+    var seen = new Set();
     (entries || []).forEach(function (e) {
-      if (!e || e.runtime || e.kind === "status" || !DECISION_NOTE.test(str(e.note))) return;
+      if (!e || e.runtime || !isDecisionNote(e.note)) return;
+      var said = str(e.note).replace(/\s+/g, " ").trim().toLowerCase();
+      if (seen.has(said)) return;
+      seen.add(said);
       var known = filed.some(function (record) {
         return mentions(e.note, record.id) || mentions(e.headline, record.id) || (typeof e.taskId === "string" && namesRecord(e.taskId, record.id));
       });
@@ -387,6 +404,8 @@
         owner: { name: model.nameOf(session, e, index.names), sessionKey: e.sessionKey || null, agentId: str(session && session.agentId) || (agent ? agent[1] : "") },
         division: laneName(index, e),
         date: dayOfMoment(e.at),
+        // The moment it was written: the page says it as it says every moment, with the exact stamp on hover.
+        at: typeof e.at === "number" && e.at > 0 ? e.at : 0,
         summary: readable(str(e.note), titles, index.names),
         replaces: [],
         replacedBy: [],
@@ -442,6 +461,7 @@
     answerOf: answerOf,
     noteOf: noteOf,
     FEED_LATER: FEED_LATER,
+    isDecisionNote: isDecisionNote,
     divisionName: divisionName,
     readable: readable,
     taskRows: taskRows,

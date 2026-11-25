@@ -35,6 +35,7 @@ type DecisionRow = { key: string; title: string; status: string; group: string; 
 type RecordsModel = {
   answerOf: (res: unknown, kind: string) => State;
   noteOf: (state: State, kind: string) => string;
+  isDecisionNote: (note: unknown) => boolean;
   taskRows: (tree: unknown, entries: unknown[], records: Filed[]) => TaskRow[];
   decisionRows: (tree: unknown, entries: unknown[], records: Filed[]) => DecisionRow[];
   byMoved: (a: TaskRow, b: TaskRow) => number;
@@ -155,6 +156,13 @@ describe("an answer of arc.records.list", () => {
     const words = records.noteOf(records.answerOf(refused("search_incomplete"), "decision"), "decision");
     expect(words).toContain("could not find the record repo");
     expect(words).not.toMatch(/no record repo|no repo/i);
+  });
+
+  it("reads a note as a decision when it begins Decided, Decision, Ruling or Ruled, or quotes Frank by the time and says so", () => {
+    const yes = ["Decided: ship it.", "Decision on the logo: the wordmark.", "Ruling: tab by tab.", "ruled that it waits", "Frank 14:21: approved, ship it.", "Frank 9:05 (direct): decided to wait."];
+    const no = ["We decided nothing yet.", "Frank 11:26 (direct): check the workers.", "Frank said yes.", ""];
+    for (const note of yes) expect([note, records.isDecisionNote(note)]).toEqual([note, true]);
+    for (const note of no) expect([note, records.isDecisionNote(note)]).toEqual([note, false]);
   });
 
   it("takes an error answer, as a gateway that does not know the method gives, as a records feed not live yet", () => {

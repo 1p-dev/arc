@@ -255,8 +255,8 @@ describe("the Tasks tab", () => {
     // Filed open; the journal says blocked.
     expect([rowOf("Launch the site").querySelector(".rc-chip")?.textContent, lineOf(rowOf("Launch the site"))]).toEqual(["blocked", "Lead chat · Operations · moved 20 min ago"]);
     // Nothing in the journal: what the file says, its owner, and when it was raised.
-    expect(lineOf(rowOf("Write the launch page copy"))).toBe("copywriter · Brand · raised 22 Nov 2026");
-    expect(lineOf(rowOf("<b>Move</b> the domain"))).toBe("Operations · raised 19 Nov 2026");
+    expect(lineOf(rowOf("Write the launch page copy"))).toBe("copywriter · Brand · raised Sun 22 Nov");
+    expect(lineOf(rowOf("<b>Move</b> the domain"))).toBe("Operations · raised Thu 19 Nov");
     // The journal's task ids that name a record are that record, never a row of their own.
     expect(titlesIn(panel())).not.toContain("Which logo for the page");
     expect(titlesIn(panel())).not.toContain("Waiting for the registrar to answer.");
@@ -346,7 +346,7 @@ describe("the Tasks tab", () => {
       ["Owner", "designer"],
       ["Division", "Brand"],
       ["Filed as", "active"],
-      ["Raised", "21 Nov 2026"],
+      ["Raised", "Sat 21 Nov"],
       ["Part of", "Launch the site"],
     ]);
     // Who holds it is the way into their chat, too.
