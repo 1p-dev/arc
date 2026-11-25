@@ -675,7 +675,8 @@ describe("answering on Now", () => {
     ["already_answered", "already-answered"],
     ["not_found", "not-waiting"],
   ];
-  it.each(REFUSALS)("says the UI's words when the runtime refuses an answer (%s), offers the card again and keeps it", async (error, reason) => {
+  // Frank, 25 Nov 2026 15:14: a question that waits no longer leaves once its line is read, never offered again.
+  it.each(REFUSALS)("says the UI's words when the runtime refuses an answer (%s), and the card leaves once they are read", async (error, reason) => {
     const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [ROUTINE], answerError: error }));
     await settle();
     const c = card();
@@ -683,10 +684,13 @@ describe("answering on Now", () => {
     await settle();
     expect(gw.request).toHaveBeenCalledWith("operator.respondToRequest", { requestId: "req-logo", answer: "Wordmark" });
     expect(statusOf(c)).toBe(ANSWER_FAILURE_WORDS[reason]);
-    expect(controls(c).some((control) => control.disabled)).toBe(false);
-    // A refused answer is no answer: the card stays until a read says otherwise.
+    // Nothing can be sent again from a card on its way out.
+    expect(controls(c).every((control) => control.disabled)).toBe(true);
     vi.advanceTimersByTime(1_000);
     expect(titles()).toEqual([QUESTION.question]);
+    vi.advanceTimersByTime(500);
+    await settle();
+    expect(titles()).toEqual([]);
   });
 
   // Frank, 23 Nov 2026 21:48: what is hard to undo is typed in the asking chat for him to send, never sent with one tap.
