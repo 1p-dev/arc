@@ -27,6 +27,7 @@ import {
   failWorkspaceAttachmentPreparation,
   prepareWorkspaceAttachmentInput,
 } from "../../media-understanding/workspace-attachment-preprocessor.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/types.js";
 import { isGatewayDraining } from "../../process/command-queue.js";
@@ -35,7 +36,7 @@ import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
 import { turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
-import { openTranscriptSync, readTranscriptFileSync } from "../../sessions/transcript-file.js";
+import { openTranscriptSync } from "../../sessions/transcript-file.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { onHaltFenceLifted } from "../halt-fence.js";
@@ -68,6 +69,18 @@ import {
 } from "./types.js";
 
 const TRANSCRIPT_IDENTITY_TAIL_BYTES = 1024 * 1024;
+/**
+ * How far back the proof that a row is already in its transcript reads, for a row with a queue time. A replay's turn
+ * can write more than the tail before a restart cuts it: on 25 Nov 2026 the Ops lead's turn wrote 1.78 MB after its
+ * prompt, the 1 MiB tail missed the row, and the boot ran the lead's "go" a second time (A-1125-36). So the read goes
+ * back until the transcript is older than the row, which a row cannot precede, up to this cap.
+ */
+const TRANSCRIPT_IDENTITY_MAX_BYTES = 64 * 1024 * 1024;
+/** Clock slack for that floor: a transcript line is stamped when written, a row when queued, by the same host. */
+const TRANSCRIPT_IDENTITY_FLOOR_SLACK_MS = 60_000;
+/** When this process started: a row queued before it crossed a restart, so its turn may have started already. */
+const PROCESS_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
+const gatewaySessionInputLog = createSubsystemLogger("session-input");
 const WAIT_SLICE_MS = 30_000;
 
 type SessionInputSubagentRuntime = Pick<PluginRuntime["subagent"], "waitForRun">;
@@ -106,63 +119,103 @@ function assertSessionInputAgentAvailable(params: {
   return agentId;
 }
 
-function readTranscriptTail(file: string): string {
-  // Synchronous file reads of up to the tail size on the loop: a named holder.
-  return recordLoopHolderAround(
-    () => "fs:session-input:transcript-tail",
-    () => readTranscriptTailSync(file),
-  );
+/** A transcript line's own time, from its `timestamp` (ISO or epoch ms), without parsing the whole line. */
+function transcriptLineTime(line: string): number | undefined {
+  const iso = /"timestamp":"(\d{4}-\d\d-\d\dT[^"]+)"/u.exec(line);
+  if (iso?.[1]) {
+    const at = Date.parse(iso[1]);
+    return Number.isFinite(at) ? at : undefined;
+  }
+  const ms = /"timestamp":(\d{13})\b/u.exec(line);
+  return ms?.[1] ? Number(ms[1]) : undefined;
 }
 
-function readTranscriptTailSync(file: string): string {
-  const size = fs.statSync(file).size;
-  if (size <= TRANSCRIPT_IDENTITY_TAIL_BYTES) {
-    return readTranscriptFileSync(file);
+function matchTranscriptLine(line: string, wanted: ReadonlySet<string>, found: Set<string>): void {
+  if (!line.trim() || ![...wanted].some((key) => !found.has(key) && line.includes(key))) {
+    return;
   }
-  const fd = openTranscriptSync(file);
   try {
-    const buffer = Buffer.allocUnsafe(TRANSCRIPT_IDENTITY_TAIL_BYTES);
-    const bytesRead = fs.readSync(fd, buffer, 0, TRANSCRIPT_IDENTITY_TAIL_BYTES, size - TRANSCRIPT_IDENTITY_TAIL_BYTES);
-    const content = buffer.toString("utf8", 0, bytesRead);
-    const firstNewline = content.indexOf("\n");
-    return firstNewline >= 0 ? content.slice(firstNewline + 1) : "";
-  } finally {
-    fs.closeSync(fd);
+    const parsed = JSON.parse(line) as { message?: unknown };
+    const message = parsed.message;
+    const storedKey =
+      message && typeof message === "object" && !Array.isArray(message)
+        ? (message as { idempotencyKey?: unknown }).idempotencyKey
+        : undefined;
+    for (const candidate of [storedKey, readClientMessageId(message), readMidTurnClientMessageId(parsed)]) {
+      if (typeof candidate === "string" && wanted.has(candidate)) {
+        found.add(candidate);
+      }
+    }
+  } catch {
+    // Ignore malformed or partial transcript lines.
+  }
+}
+
+type TranscriptDeliveryScan = {
+  found: Set<string>;
+  /** The read reached the start of the file, or a line older than `since`: a key not found is not in the transcript. */
+  covered: boolean;
+};
+
+/**
+ * Find the requested delivery identities, newest line first. With `since` (the row's queue time), back until a line
+ * older than it, up to TRANSCRIPT_IDENTITY_MAX_BYTES; without, the last TRANSCRIPT_IDENTITY_TAIL_BYTES.
+ */
+function scanTranscriptSessionInputDeliveries(
+  transcriptPath: string,
+  idempotencyKeys: readonly string[],
+  since?: number,
+  maxBytes = TRANSCRIPT_IDENTITY_MAX_BYTES,
+): TranscriptDeliveryScan {
+  const wanted = new Set(idempotencyKeys);
+  const found = new Set<string>();
+  try {
+    return recordLoopHolderAround(
+      () => "fs:session-input:transcript-tail",
+      () => {
+        const size = fs.statSync(transcriptPath).size;
+        const limit = since === undefined ? TRANSCRIPT_IDENTITY_TAIL_BYTES : maxBytes;
+        const floor = since === undefined ? undefined : since - TRANSCRIPT_IDENTITY_FLOOR_SLACK_MS;
+        const fd = openTranscriptSync(transcriptPath);
+        try {
+          let end = size;
+          let carry = "";
+          while (end > 0 && size - end < limit) {
+            const start = Math.max(0, end - TRANSCRIPT_IDENTITY_TAIL_BYTES, size - limit);
+            const buffer = Buffer.allocUnsafe(end - start);
+            const bytesRead = fs.readSync(fd, buffer, 0, end - start, start);
+            const text = buffer.toString("utf8", 0, bytesRead) + carry;
+            const lines = text.split(/\r?\n/u);
+            // The first piece may be cut mid-line: kept for the next read, or dropped at the start of the file.
+            carry = start > 0 ? (lines.shift() ?? "") : "";
+            for (let index = lines.length - 1; index >= 0; index -= 1) {
+              const line = lines[index] ?? "";
+              matchTranscriptLine(line, wanted, found);
+              if (found.size === wanted.size) {
+                return { found, covered: true };
+              }
+              const at = floor === undefined ? undefined : transcriptLineTime(line);
+              if (at !== undefined && floor !== undefined && at < floor) {
+                return { found, covered: true };
+              }
+            }
+            end = start;
+          }
+          return { found, covered: end === 0 };
+        } finally {
+          fs.closeSync(fd);
+        }
+      },
+    );
+  } catch {
+    // An unreadable transcript cannot prove consumption, nor its absence.
+    return { found, covered: false };
   }
 }
 
 /** Find the requested delivery identities in one bounded transcript-tail scan. */
 function findTranscriptSessionInputDeliveries(transcriptPath: string, idempotencyKeys: readonly string[]): Set<string> {
-  const wanted = new Set(idempotencyKeys);
-  const found = new Set<string>();
-  try {
-    for (const line of readTranscriptTail(transcriptPath).split(/\r?\n/)) {
-      if (!line.trim()) {
-        continue;
-      }
-      try {
-        const parsed = JSON.parse(line) as { message?: unknown };
-        const message = parsed.message;
-        const storedKey =
-          message && typeof message === "object" && !Array.isArray(message)
-            ? (message as { idempotencyKey?: unknown }).idempotencyKey
-            : undefined;
-        for (const candidate of [storedKey, readClientMessageId(message), readMidTurnClientMessageId(parsed)]) {
-          if (typeof candidate === "string" && wanted.has(candidate)) {
-            found.add(candidate);
-          }
-        }
-        if (found.size === wanted.size) {
-          break;
-        }
-      } catch {
-        // Ignore malformed or partial transcript lines.
-      }
-    }
-  } catch {
-    // An unreadable transcript cannot prove consumption.
-  }
-  return found;
+  return scanTranscriptSessionInputDeliveries(transcriptPath, idempotencyKeys).found;
 }
 
 /** Durable proof used before replaying an item after a crash or ambiguous run failure. */
@@ -182,16 +235,40 @@ function requiredTeamChatGuidanceKey(item: QueuedSessionInput): string | undefin
   return `${item.idempotencyKey}:team-chat-guidance`;
 }
 
+/** A row whose turn may have started already: queued before this process (it crossed a restart), or tried and failed. */
+function mayHaveRun(item: QueuedSessionInput, processStartedAt: number): boolean {
+  return item.createdAt < processStartedAt || item.attempts > 0;
+}
+
 async function hasOrRepairPersistedSessionInput(params: {
   item: QueuedSessionInput;
   transcriptPath: string;
+  processStartedAt?: number;
+  log?: { warn: (message: string) => void };
+  /** The read-back's cap, for a test; TRANSCRIPT_IDENTITY_MAX_BYTES otherwise. */
+  maxBytes?: number;
   appendGuidance?: typeof appendSystemEntryInSessionLane;
 }): Promise<boolean> {
   const guidanceKey = requiredTeamChatGuidanceKey(params.item);
   const keys = guidanceKey ? [params.item.idempotencyKey, guidanceKey] : [params.item.idempotencyKey];
-  const found = findTranscriptSessionInputDeliveries(params.transcriptPath, keys);
+  const { found, covered } = scanTranscriptSessionInputDeliveries(
+    params.transcriptPath,
+    keys,
+    params.item.createdAt,
+    params.maxBytes,
+  );
   if (!found.has(params.item.idempotencyKey)) {
-    return false;
+    if (covered || !mayHaveRun(params.item, params.processStartedAt ?? PROCESS_STARTED_AT)) {
+      return false;
+    }
+    // A doubled send is worse than a lost one when it says "go" (the Arc lead, 25 Nov 2026): a row that may have run
+    // and cannot be proved absent is not run again, and says so.
+    (params.log ?? gatewaySessionInputLog).warn(
+      `evt=session-input-replay-skipped deliveryId=${params.item.deliveryId} sessionKey=${params.item.sessionKey} ` +
+        `reason=transcript-not-read-back-to-row queuedAt=${new Date(params.item.createdAt).toISOString()} ` +
+        `readBytes=${params.maxBytes ?? TRANSCRIPT_IDENTITY_MAX_BYTES}`,
+    );
+    return true;
   }
   if (!guidanceKey || found.has(guidanceKey)) {
     return true;
@@ -981,5 +1058,7 @@ export function createGatewaySessionInputDeliveryService(params: {
 
 export const __testing = {
   hasOrRepairPersistedSessionInput,
+  scanTranscriptSessionInputDeliveries,
+  TRANSCRIPT_IDENTITY_MAX_BYTES,
   steerQueuedSessionInputIntoActiveRun,
 };
