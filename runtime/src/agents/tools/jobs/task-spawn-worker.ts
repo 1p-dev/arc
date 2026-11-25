@@ -71,9 +71,11 @@ import { listTasks } from "../../../jobs/store/tasks.js";
 import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "../../../jobs/store/worker-ledger.js";
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
 import type { Job } from "../../../orchestration/types.js";
+import { narrowStatedOrigin, type TurnOrigin, turnProvenanceStamp } from "../../../sessions/message-origin.js";
 import { markWorkerInFlight } from "../../announce-suppression/worker-inflight.js";
 import { autoModelUnavailable } from "../../auto-model/available.js";
 import { resolveNamedEffortChoice } from "../../session-model-authority.js";
+import { readRunTurnOrigin } from "../../turn-origin.js";
 import type { OperatorDeviceTurn } from "../policy/operator-devices.js";
 import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
 
@@ -156,7 +158,7 @@ type SpawnFn = (params: {
     kind: string;
     sourceSessionKey?: string;
     sourceTool?: string;
-  };
+  } & ReturnType<typeof turnProvenanceStamp>;
   teamChat?: {
     record: {
       threadId: string;
@@ -243,6 +245,20 @@ export const TaskSpawnWorkerInput = {
     },
   },
 } as const;
+
+/**
+ * The turn calling the tool, by the spawn's own rule (`agents/subagent-spawn.ts`): the origin its run holds, an origin
+ * the runtime stated for it narrowed by that, never widened. A call with neither is a turn nothing stamped, outside.
+ */
+function spawningTurnOf(callerDeviceTurn: OperatorDeviceTurn | undefined): TurnOrigin {
+  const runId = callerDeviceTurn?.runId?.trim();
+  const stated = callerDeviceTurn?.origin;
+  if (!runId) {
+    return stated ?? { passedOn: true };
+  }
+  const held = readRunTurnOrigin(runId);
+  return stated ? narrowStatedOrigin(stated, held) : held;
+}
 
 export function createTaskSpawnWorkerTool(
   callerAgentId?: string,
@@ -720,6 +736,9 @@ export function createTaskSpawnWorkerTool(
             kind: "inter_session",
             sourceSessionKey: callerSessionKey,
             sourceTool: "task_spawn_worker",
+            // The spawning turn's origin, as its run holds it: a worker of an outside turn stays outside, and one
+            // with no stamp is outside too (`sessions/message-origin.ts`).
+            ...turnProvenanceStamp(spawningTurnOf(callerDeviceTurn)),
           },
           teamChat: {
             record: {

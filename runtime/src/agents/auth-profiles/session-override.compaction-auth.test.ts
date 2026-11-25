@@ -38,7 +38,6 @@ it("clears a manual-compaction profile that belongs to another provider", async 
       sessionStore,
       sessionKey: "agent:main:main",
       storePath: undefined,
-      isNewSession: false,
     });
 
     expect(resolved).toBeUndefined();

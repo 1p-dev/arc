@@ -6,6 +6,7 @@
 // the gates read each other's outcomes in order.
 
 import { randomUUID } from "crypto";
+import { jobNoticeProvenance } from "../../agents/turn-origin.js";
 import { readSessionRunRecord } from "../../gateway/active-runs.js";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job, Task } from "../../orchestration/types.js";
@@ -177,6 +178,8 @@ async function reapZombieRuns(
         message: body,
         deliver: false,
         idempotencyKey: `zombie-run:${run.id}:${randomUUID()}`,
+        // The job's notice, never the chat's door (`bubbleAttentionToCaller`).
+        inputProvenance: jobNoticeProvenance(job.id, callingSession),
       }).catch((err: any) => {
         log.warn(
           { evt: "zombie-run-bubble-failed", job: job.id, run: run.id, calling: callingSession },

@@ -49,12 +49,21 @@ function codeOf(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
 }
 
-const APP_CHECK = /\binternal\??\.app\b|\bisAppClient\(|\bappConnectionOf\(|\bfromApp\b|\bSenderIsApp\b/;
+// `appTurnIsOutside` reads the mark for a door that only needs that one answer (the flow runtime's run stamp).
+const APP_CHECK = /\binternal\??\.app\b|\bisAppClient\(|\bappConnectionOf\(|\bappTurnIsOutside\(|\bfromApp\b|\bSenderIsApp\b/;
 
 /** The `runtime/src`-relative paths `index.ts`'s header names. */
 function listedDoors(): Set<string> {
   const header = fs.readFileSync(INDEX, "utf8").split("*/")[0] ?? "";
-  return new Set([...header.matchAll(/`([a-z0-9-]+(?:\/[a-z0-9.-]+)+\.ts)`/g)].map((match) => match[1]));
+  return new Set([...header.matchAll(/`([a-z0-9-]+(?:\/[A-Za-z0-9.-]+)+\.ts)`/g)].map((match) => match[1]));
+}
+
+/** The files outside the module that make an app check and are not among `doors`. */
+function scatteredAppChecks(doors: Set<string>): string[] {
+  return outside
+    .filter((file) => !isTest(file) && !doors.has(rel(file)))
+    .filter((file) => APP_CHECK.test(codeOf(fs.readFileSync(file, "utf8"))))
+    .map(rel);
 }
 
 describe("apps/permissions is one entry with private parts", () => {
@@ -82,12 +91,17 @@ describe("apps/permissions is one entry with private parts", () => {
   });
 
   it("is the only place an app check is made, beside the doors its header names", () => {
+    expect(scatteredAppChecks(listedDoors())).toEqual([]);
+  });
+
+  it("still bites on a door with a capital letter in its name that the header does not list", () => {
+    // A path class without capitals never registered `flowRuntimeGateway.ts` (review of PR #208): the guard must read
+    // it as listed, and flag it the moment it is not.
+    const FLOW_DOOR = "gateway/player-one-registrations/flowRuntimeGateway.ts";
     const doors = listedDoors();
-    const scattered = outside
-      .filter((file) => !isTest(file) && !doors.has(rel(file)))
-      .filter((file) => APP_CHECK.test(codeOf(fs.readFileSync(file, "utf8"))))
-      .map(rel);
-    expect(scattered).toEqual([]);
+    expect(doors.has(FLOW_DOOR)).toBe(true);
+    doors.delete(FLOW_DOOR);
+    expect(scatteredAppChecks(doors)).toContain(FLOW_DOOR);
   });
 
   it("leaves no handler in gateway/server-methods its own app check, the listed doors included", () => {

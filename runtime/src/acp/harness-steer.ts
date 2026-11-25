@@ -1,0 +1,153 @@
+/**
+ * A message steered into a coding harness's running turn: added to the turn as it runs, without cutting it
+ * (`acp/harness-client/steering.ts`, the adapters' `_session/steering`). The one door for every caller that would
+ * otherwise wait for the turn or cut it (Frank, 24 Nov 2026: a message to a busy harness is added to its running turn):
+ *
+ * - the durable input queue's steer, which a `teammate` message takes (`agents/session-input/gateway.ts`);
+ * - the operator's message sent while the harness works (`chat.send`, `auto-reply/reply/dispatch-acp.ts`);
+ * - `subagents` steer (`agents/subagent-control.ts`).
+ *
+ * The message reads as it would have read as its own turn (`harness-input-text.ts`), and its row is written by the
+ * running turn's writer in place, with the sender's provenance, team-chat record and client id. Anything but
+ * `injected` took nothing, and the caller sends the message its usual way: a queued turn, or cancel and send.
+ *
+ * A steered message joins a turn whose tools were judged by that turn's origin (`harness-turn-origin.ts`), so it joins
+ * only a turn of its own origin: a message whose own turn would be refused (outside), or would be judged differently,
+ * takes a turn of its own as before (`origin-differs`).
+ */
+
+import { buildAgentRequestTimeContext } from "../agents/current-time.js";
+import { harnessTurnOutsideRefusal } from "../agents/harness-permissions/index.js";
+import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
+import { readTurnOrigin } from "../agents/turn-origin.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
+import { applyInputProvenanceToUserMessage, type InputProvenance } from "../sessions/input-provenance.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
+import { advanceTeamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
+import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../sessions/team-chat.js";
+import { readHarnessTurnOrigin } from "./control-plane/harness-turn-origin.js";
+import { getAcpSessionManager } from "./control-plane/manager.js";
+import { buildHarnessInputText } from "./harness-input-text.js";
+import { readAcpSessionEntry } from "./runtime/session-meta.js";
+import type { AcpSteerOutcome } from "./runtime/types.js";
+
+/** `not-harness`: the chat is no harness session; `origin-differs`: see the header. */
+export type HarnessSteerResult = AcpSteerOutcome | "not-harness" | "origin-differs";
+
+export type HarnessSteerInput = {
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+  /** The message as sent: written as the row's text, and built into what the harness reads. */
+  text: string;
+  /** The sender's id for the message, stamped on its row: the chat's delivery proof and the queue's. */
+  clientMessageId?: string;
+  inputProvenance?: InputProvenance;
+  teamChat?: TeamChatRunContext;
+  senderIsOwner?: boolean;
+  /** What else the message's own turn would be judged by (`readTurnOrigin`): set by a door that has them. */
+  ownerAuthoritySource?: string;
+  messageChannel?: string;
+};
+
+/** Whether two turn origins are judged alike: the same origin, from the same scheduled jobs. */
+function sameTurnOrigin(a: TurnOrigin, b: TurnOrigin): boolean {
+  const jobs = (origin: TurnOrigin) => (origin.scheduledJobs ?? []).toSorted().join("\n");
+  return a.origin === b.origin && jobs(a) === jobs(b);
+}
+
+type SteerGate =
+  | { ok: true; sessionKey: string; agentId: string }
+  | { ok: false; result: Exclude<HarnessSteerResult, "injected" | "failed"> };
+
+/** Whether `input` may be steered into the session's running turn now, before anything is built or sent. */
+function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessageId" | "teamChat">): SteerGate {
+  const manager = getAcpSessionManager();
+  const resolution = manager.resolveSession({ cfg: input.cfg, sessionKey: input.sessionKey });
+  if (resolution.kind !== "ready") {
+    return { ok: false, result: "not-harness" };
+  }
+  const sessionKey = resolution.sessionKey;
+  if (!manager.hasRunningTurn(sessionKey)) {
+    return { ok: false, result: "no-turn" };
+  }
+  if (!manager.runningTurnOffersSteering(sessionKey)) {
+    return { ok: false, result: "unsupported" };
+  }
+  const running = readHarnessTurnOrigin(sessionKey);
+  const own = readTurnOrigin({
+    sessionKey,
+    ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+    trigger: "user",
+    ...(input.senderIsOwner !== undefined ? { senderIsOwner: input.senderIsOwner } : {}),
+    ...(input.ownerAuthoritySource ? { ownerAuthoritySource: input.ownerAuthoritySource } : {}),
+    ...(input.messageChannel ? { messageChannel: input.messageChannel } : {}),
+  });
+  // With the driver the runtime stamped on the message (`harnessDriverStamp`), as the delivery door asks it: a steer from
+  // a session that may not drive is refused here too (the #208 second look, item 8).
+  const driver = input.inputProvenance?.driverSessionKey
+    ? { driverSessionKey: input.inputProvenance.driverSessionKey }
+    : {};
+  if (!running.runId || harnessTurnOutsideRefusal(sessionKey, own, driver) || !sameTurnOrigin(own, running.origin)) {
+    return { ok: false, result: "origin-differs" };
+  }
+  return { ok: true, sessionKey, agentId: resolution.meta.agent };
+}
+
+/**
+ * What a sender is told of a message it just sent to a harness: `joins-turn` when its running turn will take it,
+ * `own-turn` when it is busy and cannot (no steering, or a turn of another origin), so the message takes a turn of its
+ * own; undefined for anything else (no harness, or an idle one, which starts a turn on it at once).
+ */
+export function harnessDeliveryOutlook(
+  input: Omit<HarnessSteerInput, "text" | "clientMessageId" | "teamChat">,
+): "joins-turn" | "own-turn" | undefined {
+  const gate = gateHarnessSteer(input);
+  if (gate.ok) {
+    return "joins-turn";
+  }
+  return gate.result === "unsupported" || gate.result === "origin-differs" ? "own-turn" : undefined;
+}
+
+export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<HarnessSteerResult> {
+  const gate = gateHarnessSteer(input);
+  if (!gate.ok) {
+    return gate.result;
+  }
+  const { sessionKey, agentId } = gate;
+  const manager = getAcpSessionManager();
+  const sessionEntry = readAcpSessionEntry({ cfg: input.cfg, sessionKey })?.entry;
+  // Dated as a turn's prompt is (`commands/agent.ts`), so the harness reads when it was sent.
+  const timeLine = buildAgentRequestTimeContext(Date.now(), operatorTimeZoneForTurn({ agentId, sessionKey }));
+  const harnessText = `${timeLine}\n\n${buildHarnessInputText({
+    body: input.text,
+    sessionEntry,
+    sessionAgentId: agentId,
+    ...(input.teamChat ? { teamChat: input.teamChat } : {}),
+    ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+  })}`;
+  const row = applyTeamChatToPersistedMessage(
+    applyInputProvenanceToUserMessage(
+      applyClientMessageIdToUserMessage(
+        {
+          role: "user",
+          content: input.text,
+          timestamp: Date.now(),
+          ...(input.clientMessageId ? { idempotencyKey: input.clientMessageId } : {}),
+        } as never,
+        input.clientMessageId,
+      ),
+      input.inputProvenance,
+    ),
+    input.teamChat,
+  ) as unknown as Record<string, unknown>;
+  const outcome = await manager.steerTurn({ cfg: input.cfg, sessionKey, text: harnessText, row });
+  if (outcome === "injected") {
+    // A teammate's message the turn read counts on its chain, as a steer into an embedded run does (`steering.ts`).
+    const chain =
+      (input.teamChat?.record.direction === "incoming" ? input.teamChat.record.chain : undefined) ??
+      input.inputProvenance?.chain;
+    advanceTeamChatTurnChain(sessionKey, chain);
+  }
+  return outcome;
+}

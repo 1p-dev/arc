@@ -31,7 +31,7 @@ const { createMessageOriginStampsMigration, MESSAGE_ORIGIN_STAMPS_MIGRATION_ID }
 const { preparePlayerOneMigrations, runPlayerOneMigrations } = await import("./index.js");
 const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest, scheduledEventProvenance } =
   await import("../agents/turn-origin.js");
-const { isTurnFromInside } = await import("../agents/pins/turn-from-inside.js");
+const { turnOriginIsOperator } = await import("../agents/pins/turn-origin-is-operator.js");
 const { resolveOperatorDeviceDenial } = await import("../agents/tools/policy/operator-devices.js");
 
 const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
@@ -41,7 +41,8 @@ const LATER_HOOK_CHAT = "agent:main:hook:later";
 
 /** What each creating session's row shows: the operator drove the first; the first hook chat records nothing. */
 const ROWS: Record<string, Record<string, unknown>> = {
-  [OPERATOR_CHAT]: { sessionId: "s-main", ownerAuthority: true },
+  // The operator's: its row records the operator's origin (owner authority alone, or an earlier turn, records none).
+  [OPERATOR_CHAT]: { sessionId: "s-main", ownerAuthority: true, messageOrigin: "operator" },
   [HOOK_CHAT]: { sessionId: "s-hook" },
   [LATER_HOOK_CHAT]: { sessionId: "s-later", lastTurn: { sessionId: "s-later", turn: { messageOrigin: "hook" } } },
 };
@@ -131,8 +132,9 @@ describe("stamping the work an older build left waiting", () => {
       { kind: "internal_system", sourceTool: "timer-callback", origin },
       { inputSystemEntry: { type: "timer-callback" } },
     );
-    expect(isTurnFromInside(callback)).toBe(true);
-    expect(resolveOperatorDeviceDenial({ origin: { origin: "operator", passedOn: false } })).toBeUndefined();
+    expect(turnOriginIsOperator(callback)).toBe(true);
+    // As the timer's callback asks it: its own session and run (one predicate for every device surface, #208).
+    expect(resolveOperatorDeviceDenial({ sessionKey: OPERATOR_CHAT, runId: callback })).toBeUndefined();
   });
 
   it("leaves a timer from a hook's chat that records nothing outside", async () => {
@@ -147,22 +149,25 @@ describe("stamping the work an older build left waiting", () => {
         inputSystemEntry: { type: "timer-callback" },
       },
     );
-    expect(isTurnFromInside(callback)).toBe(false);
+    expect(turnOriginIsOperator(callback)).toBe(false);
   });
 
-  it("stamps a job a hook's turn set to wake the main session, whose heartbeat then cannot reach pins", async () => {
+  // T-inside-rule, item 33: a chat's earlier turn names no maker for the work it creates, so a job set from a chat
+  // whose row only remembers a hook's lastTurn is left unstamped. It runs as a scheduled job's own origin, outside, as
+  // the hook's would have been; nothing becomes inside.
+  it("leaves a job a hook's chat set to wake the main session unstamped, whose heartbeat then cannot reach pins", async () => {
     const wake = job("wake-hook", LATER_HOOK_CHAT, { kind: "systemEvent", text: "check the queue" });
     await saveCronStore(cronStorePath, { version: 1, jobs: [wake] });
 
     await boot();
 
     const origin = (await storedOrigin("wake-hook")) as "hook" | undefined;
-    expect(origin).toBe("hook");
+    expect(origin).toBeUndefined();
     expect(
-      isTurnFromInside(scheduledTurn({ ...scheduledEventProvenance([{ origin }]) }, { trigger: "heartbeat" })),
+      turnOriginIsOperator(scheduledTurn({ ...scheduledEventProvenance([{ origin }]) }, { trigger: "heartbeat" })),
     ).toBe(false);
     // And one with no origin at all is outside too.
-    expect(isTurnFromInside(scheduledTurn({ ...scheduledEventProvenance([{}]) }, { trigger: "heartbeat" }))).toBe(
+    expect(turnOriginIsOperator(scheduledTurn({ ...scheduledEventProvenance([{}]) }, { trigger: "heartbeat" }))).toBe(
       false,
     );
   });

@@ -70,6 +70,12 @@ describe("the owner-only name set is one across the plugin loader's second graph
       "harness_pools",
       "harness_setup",
       "trash",
+      "sessions_delete",
+      "sessions_restore_from_trash",
+      "sessions_batch",
+      "sessions_recover_all",
+      "sessions_repoint",
+      "sessions_adopt",
     ]);
   });
 });

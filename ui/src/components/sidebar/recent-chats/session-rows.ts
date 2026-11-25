@@ -118,6 +118,8 @@ export type SessionIndexListRow = {
   unreadAgentCount?: number;
   kind: string | null; model: string | null; lastText: string | null;
   lastTextAt: string | null; updatedAt: string; createdAt: string;
+  /** The catalogue's classification; `helper` exactly when the row is below a lead. */
+  chatKind?: string | null;
   /** Absent on every chat no other instance is in. */
   room?: "shared" | "team" | null;
 };

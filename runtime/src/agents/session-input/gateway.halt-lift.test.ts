@@ -39,7 +39,8 @@ function queuedInput(input: QueuedSessionInput["payload"]["input"]): QueuedSessi
 const fromLead = queuedInput({
   kind: "user",
   text: "Carry on with the page.",
-  inputProvenance: { kind: "inter_session", sourceSessionKey: LEAD, sourceTool: "teammate" },
+  // Its sender's turn's origin, as the team chat stamps it (`team-chat/runtime.ts`).
+  inputProvenance: { kind: "inter_session", sourceSessionKey: LEAD, sourceTool: "teammate", origin: "operator" },
   teamChat: {
     record: {
       threadId: "thread-1",
@@ -92,7 +93,16 @@ describe("a message steered into a running turn and a halt", () => {
 
   it("asks nothing for an input that names no sender session", () => {
     runningTurn();
-    expect(steer(queuedInput({ kind: "user", text: "a reminder" }))).toBe(true);
+    // Stamped inside, as every steering producer stamps it: an unstamped one is outside and would not join this turn.
+    expect(
+      steer(
+        queuedInput({
+          kind: "user",
+          text: "a reminder",
+          inputProvenance: { kind: "external_user", origin: "operator" },
+        }),
+      ),
+    ).toBe(true);
     expect(liftSessionHalt).not.toHaveBeenCalled();
   });
 });

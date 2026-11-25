@@ -142,3 +142,35 @@ describe("the lane a queued turn is dispatched on", () => {
     expect(await laneOfTurn(WORKER, { kind: "user", text: "Use the shorter title." })).toBeUndefined();
   });
 });
+
+describe("when a queued turn was queued", () => {
+  it("hands its row's createdAt to the run as queuedAt, so a harness turn it starts cuts only an older one", async () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migratePlayerOneDb(db);
+    const store = createSessionInputQueueStore(db);
+    const run = vi.fn(async (..._args: unknown[]) => ({ runId: "run-1" }));
+    const service = createGatewaySessionInputDeliveryService({
+      store,
+      logger: { warn: vi.fn() },
+      subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
+      runFromStoredAuthority: (...args) => run(...args),
+    });
+    const before = Date.now();
+    await service.deliver({
+      sessionKey: TOP,
+      idempotencyKey: "queued-at-1",
+      steerMode: "defer",
+      input: { kind: "user", text: "Use the shorter title." },
+    });
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+    service.stop();
+
+    expect(run).toHaveBeenCalledOnce();
+    const queuedAt = run.mock.calls[0]?.[4];
+    expect(queuedAt).toBeGreaterThanOrEqual(before);
+    expect(queuedAt).toBeLessThanOrEqual(Date.now());
+  });
+});

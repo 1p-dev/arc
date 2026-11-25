@@ -1,7 +1,9 @@
 import { resolveFailoverReasonFromError } from "../../agents/failover-error.js";
+import { TIMER_CALLBACK_LATE_AFTER_MS } from "../../agents/session-input/timer-callback-lateness.js";
 import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { runPeriodicTask } from "../../infra/periodic-tasks.js";
+import { queueEnqueued, queueFinished, queueStarted } from "../../infra/queue-metrics.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
@@ -36,6 +38,9 @@ import { unlinkScheduledTaskFromProjects } from "./project-membership.js";
 import type { CronEvent, CronServiceState } from "./state.js";
 import { ensureLoaded, persist } from "./store.js";
 import { resolveCronJobTimeoutMs, timeoutErrorMessage } from "./timeout-policy.js";
+
+/** Queue-metrics series (infra/queue-metrics.ts): scheduled jobs, due time to start. */
+export const CRON_QUEUE_SERIES = "cron";
 
 export { DEFAULT_JOB_TIMEOUT_MS } from "./timeout-policy.js";
 
@@ -994,18 +999,25 @@ export async function onTimer(state: CronServiceState) {
       });
     }
     const dueJobs = tickPlan.toRun;
+    queueEnqueued(CRON_QUEUE_SERIES, dueJobs.length);
 
     const runDueJob = async (params: { id: string; job: CronJob }): Promise<TimedCronRunOutcome> => {
       const { id, job } = params;
       const startedAt = state.deps.nowMs();
+      // Counters only (infra/queue-metrics.ts): lateness is the job's due time
+      // to this start, which includes its wait behind the jobs ahead of it.
+      const dueAtMs = job.state.nextRunAtMs;
+      queueStarted(CRON_QUEUE_SERIES, typeof dueAtMs === "number" ? startedAt - dueAtMs : 0);
       job.state.runningAtMs = startedAt;
       emit(state, { jobId: job.id, action: "started", runAtMs: startedAt });
       const jobTimeoutMs = resolveCronJobTimeoutMs(job);
 
       try {
         const result = await executeJobCoreWithTimeout(state, job);
+        queueFinished(CRON_QUEUE_SERIES, state.deps.nowMs() - startedAt);
         return { jobId: id, ...result, startedAt, endedAt: state.deps.nowMs() };
       } catch (err) {
+        queueFinished(CRON_QUEUE_SERIES, state.deps.nowMs() - startedAt);
         const errorText = String(err);
         state.deps.log.warn(
           { jobId: id, jobName: job.name, timeoutMs: jobTimeoutMs ?? null },
@@ -1400,6 +1412,18 @@ export async function executeJobCore(
     }
     const occurrence = (job.state.completedRuns ?? 0) + 1;
     const lineage = scheduledJobsOfRun(job);
+    // When it was due: a one-shot's own time, since a load-governor deferral (#138) or a retry moves
+    // nextRunAtMs. The chat is told how late it is when it arrives (`agents/session-input/timer-callback-lateness.ts`).
+    const atMs = job.schedule.kind === "at" ? Date.parse(job.schedule.at) : Number.NaN;
+    const scheduledAtMs = Number.isFinite(atMs) ? atMs : job.state.nextRunAtMs;
+    const firedAtMs = state.deps.nowMs();
+    const deferredReason = job.state.governorDeferredReason;
+    if (typeof scheduledAtMs === "number" && firedAtMs - scheduledAtMs >= TIMER_CALLBACK_LATE_AFTER_MS) {
+      state.deps.log.info(
+        { jobId: job.id, scheduledAtMs, lateMs: firedAtMs - scheduledAtMs, deferredReason: deferredReason ?? null },
+        "cron: timer callback fired late",
+      );
+    }
     const delivery = await deliver({
       sessionKey,
       idempotencyKey: `timer:${job.id}:${occurrence}`,
@@ -1422,8 +1446,9 @@ export async function executeJobCore(
         uiMessage: job.payload.uiMessage,
         occurrence,
         repeatCount: job.payload.maxRuns,
-        scheduledAtMs: job.state.nextRunAtMs,
-        firedAtMs: state.deps.nowMs(),
+        scheduledAtMs,
+        firedAtMs,
+        ...(deferredReason ? { deferredByLoadGovernor: deferredReason } : {}),
       },
     });
     return delivery === "dropped"

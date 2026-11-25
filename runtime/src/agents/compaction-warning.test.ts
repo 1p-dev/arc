@@ -9,6 +9,7 @@ import { estimateCompactionImmutablePromptTokens, type CompactionBoundaries } fr
 import { appendCompactionStatusToLiveSession, readLatestCompletedCompactionMarker } from "./compaction-status.js";
 import {
   buildCompactionWarningGeneration,
+  buildCompactionWarningText,
   createCompactionWarningMonitor,
   emitCompactionWarning,
   resolveCompactionWarningRuntimeState,
@@ -86,6 +87,15 @@ function appendAssistantPromptObservation(params: {
   } as AssistantMessage);
 }
 
+describe("buildCompactionWarningText", () => {
+  it("asks for quick housekeeping as its own paragraph after the opening one", () => {
+    const text = buildCompactionWarningText({ projectedTokens: 171_500, boundaries, remainingTokens: 8_500 });
+    expect(text.split("\n\n")[1]).toBe(
+      "Compaction is coming, so this is a good moment for quick housekeeping: save what you've learnt, trim your notes and lists, and drop the pins, skills and tools you no longer need.",
+    );
+  });
+});
+
 describe("emitCompactionWarning", () => {
   // The emitter loads its passive delivery lazily; load it once here, so a
   // busy runner's first import is not counted against each wait below.
@@ -114,6 +124,8 @@ describe("emitCompactionWarning", () => {
       // compaction starts (180k here, below the 200k window); no tool named.
       text: `[Pre-compaction notice]
 Automatic context compaction is near: your context is 95% full, about 171,500 of 180,000 tokens, the point set for automatic compaction (the model's window is 200,000), and about 8,500 remain before the platform compacts it. It cannot be deferred or cancelled.
+
+Compaction is coming, so this is a good moment for quick housekeeping: save what you've learnt, trim your notes and lists, and drop the pins, skills and tools you no longer need.
 
 If work is active, continue it and leave it in a state that can be resumed from a checkpoint before the trigger is reached. If no work is active, do not start or repeat work solely because of this notice.
 

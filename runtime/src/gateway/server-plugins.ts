@@ -5,16 +5,18 @@ import { isKnownRole } from "../agents/routing/roles.js";
 import { spawnSubagentDirect } from "../agents/subagent-spawn.js";
 import { createAgentChatRuntime } from "../agents/team-chat/runtime.js";
 import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices.js";
-import { reportTurnFor } from "../agents/turn-origin.js";
+import { noticeTurnForSession, reportTurnFor } from "../agents/turn-origin.js";
 import { primeConfiguredBindingRegistry } from "../channels/plugins/binding-registry.js";
 import type { loadConfig } from "../config/config.js";
+import { flowRunHeldTurn } from "../flowdown/builds/maker-origin.js";
 import { resolveGatewayStartupPluginIds } from "../plugins/channel-plugin-ids.js";
 import { normalizePluginsConfig } from "../plugins/config-state.js";
 import { loadPlayerOnePlugins } from "../plugins/loader.js";
 import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { setGatewaySubagentRuntime } from "../plugins/runtime/index.js";
+import { LOADED_PLUGIN_ORIGIN } from "../plugins/runtime/plugin-session-input-origin.js";
 import type { PluginRuntime, SubagentRunParams, SubagentRunResult } from "../plugins/runtime/types.js";
-import type { InputProvenance } from "../sessions/input-provenance.js";
+import { type InputProvenance, readFlowInputSource } from "../sessions/input-provenance.js";
 import { narrowStatedOrigin, turnProvenanceStamp } from "../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { toSubagentWaitResult } from "./agent-wait-result.js";
@@ -270,9 +272,26 @@ function narrowPluginStatedProvenance(provenance: InputProvenance, sessionKey: s
     ...turnProvenanceStamp(
       narrowStatedOrigin(
         { origin: stated, passedOn: true, scheduledJobs: named, scheduledJobMakers: namedMakers },
-        reportTurnFor({ sessionKey }),
+        // A flow's message is held to its run's recorded maker (`flowdown/builds/maker-origin.ts`), never the plugin's word.
+        flowRunHeldTurn(reportTurnFor({ sessionKey }), readFlowInputSource(provenance)?.runId),
       ),
     ),
+  };
+}
+
+/**
+ * The sending turn of a send or post a LOADED plugin makes (`plugins/registry.ts` runs it in the plugin's scope): the
+ * plugin's, outside (`LOADED_PLUGIN_ORIGIN`), or the named sender's own when that is more outside, so a plugin that
+ * names an inside session as its sender carries no inside origin (T-inside-rule, items 8 and 10). Undefined for the
+ * runtime's own callers, whose sender's origin the team-chat runtime reads as before.
+ */
+function loadedPluginSenderTurn(fromSessionKey: string): OperatorDeviceTurn | undefined {
+  if (!getPluginRuntimeGatewayRequestScope()?.pluginId) {
+    return undefined;
+  }
+  return {
+    sessionKey: fromSessionKey,
+    origin: narrowStatedOrigin({ origin: LOADED_PLUGIN_ORIGIN, passedOn: true }, noticeTurnForSession(fromSessionKey)),
   };
 }
 
@@ -524,7 +543,7 @@ function createApiKeyCallerClient(caller: ApiKeyCaller): GatewayRequestOptions["
 }
 
 /** For tests that dispatch through the ambient request scope, as a plugin runtime does. */
-export const __testing = { dispatchGatewayMethod };
+export const __testing = { dispatchGatewayMethod, loadedPluginSenderTurn };
 
 /**
  * Calls one gateway method as a coding harness (private-repo/1p/plans/easy-mcp/PLAN.md,
@@ -605,6 +624,8 @@ function createGatewaySubagentRuntime(options?: {
     runAuthority?: "owner";
     modelOverrideAuthorized?: true;
     ownerTurnAuthorized?: true;
+    /** When the row was queued: a harness turn it starts cuts only an older turn (`AcpRunTurnInput.queuedAt`). */
+    queuedAt?: number;
   };
 }): PluginRuntime["subagent"] {
   const getSessionMessages: PluginRuntime["subagent"]["getSessionMessages"] = async (params) => {
@@ -656,9 +677,11 @@ function createGatewaySubagentRuntime(options?: {
       return { runId: result.runId, childSessionKey: result.childSessionKey };
     },
     async post(params) {
+      const pluginSender = loadedPluginSenderTurn(params.fromSessionKey);
       const execute = createAgentChatRuntime({
         agentSessionKey: params.fromSessionKey,
         teamChatChain: params.teamChatChain,
+        ...(pluginSender ? { operatorDeviceTurn: pluginSender } : {}),
       });
       const result = await execute({
         action: "post",
@@ -693,8 +716,10 @@ function createGatewaySubagentRuntime(options?: {
       };
     },
     async send(params) {
+      const pluginSender = loadedPluginSenderTurn(params.fromSessionKey);
       const execute = createAgentChatRuntime({
         agentSessionKey: params.fromSessionKey,
+        ...(pluginSender ? { operatorDeviceTurn: pluginSender } : {}),
         agentChannel: params.channel,
         agentAccountId: params.accountId,
         agentTo: params.to,
@@ -821,6 +846,7 @@ function createGatewaySubagentRuntime(options?: {
           ...(params.lane && { lane: params.lane }),
           ...(params.idempotencyKey && { idempotencyKey: params.idempotencyKey }),
           ...(params.clientMessageId && { clientMessageId: params.clientMessageId }),
+          ...(options?.sessionInputRow?.queuedAt !== undefined && { queuedAt: options.sessionInputRow.queuedAt }),
           ...(params.routing && { routing: params.routing }),
           ...(params.inputSystemEntry && { inputSystemEntry: params.inputSystemEntry }),
           ...(params.inputSystemEntries && { inputSystemEntries: params.inputSystemEntries }),
@@ -902,11 +928,13 @@ export async function runGatewaySubagentFromSessionInput(
   runAuthority?: "owner",
   modelOverrideAuthorized?: true,
   ownerTurnAuthorized?: true,
+  queuedAt?: number,
 ): Promise<SubagentRunResult> {
   const sessionInputRow = {
     ...(runAuthority ? { runAuthority } : {}),
     ...(modelOverrideAuthorized ? { modelOverrideAuthorized: true as const } : {}),
     ...(ownerTurnAuthorized ? { ownerTurnAuthorized: true as const } : {}),
+    ...(queuedAt !== undefined ? { queuedAt } : {}),
   };
   return await createGatewaySubagentRuntime({ sessionInputRow }).run(params);
 }

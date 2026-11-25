@@ -228,7 +228,21 @@ import { isAgentBrowserExecution } from "../../browser/agent-activity.js";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
 import { CONFIG_DIR } from "../../utils.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
-import { __testing as browserToolTesting, createBrowserTool } from "./browser-tool.js";
+import { __testing as browserToolTesting, createBrowserTool as createBrowserToolUnstated } from "./browser-tool.js";
+
+/**
+ * The tool as the tool set builds it for the operator's own turn: a paired browser asks the inside rule
+ * (T-inside-rule), which reads the turn's held origin, so a tool built with no turn would be refused there. A test that
+ * states its own turn keeps it.
+ */
+const createBrowserTool = (opts?: Parameters<typeof createBrowserToolUnstated>[0]) =>
+  createBrowserToolUnstated({
+    ...opts,
+    operatorDeviceTurn: opts?.operatorDeviceTurn ?? {
+      sessionKey: opts?.agentSessionKey ?? "agent:main:main",
+      origin: { origin: "operator", passedOn: false },
+    },
+  });
 
 function mockSingleBrowserProxyNode() {
   nodesUtilsMocks.listNodes.mockResolvedValue([
@@ -1570,6 +1584,11 @@ const EXTENSION_NODE = {
 
 describe("a node is reached only by its name", () => {
   registerBrowserToolAfterEachReset();
+  // The operator's turn, as the tool set gives it a held run: a paired node's browser asks the inside rule.
+  const OPERATOR_DEVICE_TURN = {
+    sessionKey: "agent:main:main",
+    origin: { origin: "operator" as const, passedOn: false },
+  };
 
   function withNodes(nodes: Array<Record<string, unknown>>, browserPolicy?: Record<string, unknown>) {
     nodesUtilsMocks.listNodes.mockResolvedValue(nodes);
@@ -1582,20 +1601,44 @@ describe("a node is reached only by its name", () => {
   it("lands a call that names no node on no node, whatever is connected", async () => {
     withNodes([EXTENSION_NODE, HEADLESS_NODE]);
 
-    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toBeNull();
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "host" })).resolves.toBeNull();
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "sandbox" })).resolves.toBeNull();
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+        target: "host",
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+        target: "sandbox",
+      }),
+    ).resolves.toBeNull();
   });
 
   it("reaches the person's own browser and a node-hosted one by name, and says which is which", async () => {
     withNodes([EXTENSION_NODE, HEADLESS_NODE]);
 
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows" })).resolves.toEqual({
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+        requestedNode: "Brave on Windows",
+      }),
+    ).resolves.toEqual({
       nodeId: "sidekick-browser-1",
       label: "Brave on Windows",
       personal: true,
     });
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "headless host" })).resolves.toEqual({
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+        requestedNode: "headless host",
+      }),
+    ).resolves.toEqual({
       nodeId: "node-host-1",
       label: "Headless Host",
       personal: false,
@@ -1606,10 +1649,17 @@ describe("a node is reached only by its name", () => {
   it("does not let gateway.nodes.browser.node stand in for a name", async () => {
     withNodes([EXTENSION_NODE], { mode: "auto", node: "sidekick-browser-1" });
 
-    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toBeNull();
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "node" })).rejects.toThrow(
-      'target="node" names no browser',
-    );
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+        target: "node",
+      }),
+    ).rejects.toThrow('target="node" names no browser');
   });
 
   // A second "Brave on Windows" is shown, and named, as "Brave on Windows (2)".
@@ -1621,11 +1671,17 @@ describe("a node is reached only by its name", () => {
     withNodes([first, second]);
 
     await expect(
-      browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows (2)" }),
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+        requestedNode: "Brave on Windows (2)",
+      }),
     ).resolves.toMatchObject({ nodeId: "sidekick-browser-2", label: "Brave on Windows (2)" });
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows" })).rejects.toThrow(
-      '"Brave on Windows" is paired but not connected right now.',
-    );
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+        requestedNode: "Brave on Windows",
+      }),
+    ).rejects.toThrow('"Brave on Windows" is paired but not connected right now.');
   });
 
   // 2026-11-18: an agent copied a browser name from a skill and hit an offline
@@ -1636,39 +1692,64 @@ describe("a node is reached only by its name", () => {
     const studio = { nodeId: "pc-1", displayName: "Studio PC", connected: true, caps: ["screen"], commands: [] };
     withNodes([offline, live, HEADLESS_NODE, studio]);
 
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows" })).rejects.toThrow(
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+        requestedNode: "Brave on Windows",
+      }),
+    ).rejects.toThrow(
       '"Brave on Windows" is paired but not connected right now. Connected browsers: "Brave on Windows dev", "Headless Host".',
     );
 
     withNodes([offline, studio]);
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows" })).rejects.toThrow(
-      '"Brave on Windows" is paired but not connected right now. No browser is connected.',
-    );
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+        requestedNode: "Brave on Windows",
+      }),
+    ).rejects.toThrow('"Brave on Windows" is paired but not connected right now. No browser is connected.');
   });
 
   it("says a named node is not a browser rather than sending it browser calls", async () => {
     withNodes([{ nodeId: "pc-1", displayName: "Studio PC", connected: true, caps: ["screen"], commands: [] }]);
 
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Studio PC" })).rejects.toThrow(
-      '"Studio PC" is not a browser',
-    );
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+        requestedNode: "Studio PC",
+      }),
+    ).rejects.toThrow('"Studio PC" is not a browser');
   });
 
   it("leaves mode=off alone: a named node is refused", async () => {
     withNodes([EXTENSION_NODE], { mode: "off" });
 
-    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toBeNull();
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows" })).rejects.toThrow(
-      "Node browser proxy is disabled",
-    );
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+        requestedNode: "Brave on Windows",
+      }),
+    ).rejects.toThrow("Node browser proxy is disabled");
   });
 
   it("treats mode=manual as auto: only the name decides", async () => {
     withNodes([HEADLESS_NODE], { mode: "manual" });
 
-    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toBeNull();
     await expect(
-      browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Headless Host" }),
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        operatorDeviceTurn: OPERATOR_DEVICE_TURN,
+        requestedNode: "Headless Host",
+      }),
     ).resolves.toMatchObject({ nodeId: "node-host-1" });
   });
 });

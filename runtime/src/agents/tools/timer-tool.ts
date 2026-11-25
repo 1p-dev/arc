@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { parentLineageOf } from "../../cron/scheduled-lineage.js";
+import { originToRecord } from "../../sessions/message-origin.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
@@ -11,6 +12,7 @@ import { jsonResult, readNumberParam, readStringParam, ToolInputError } from "./
 import { callGatewayTool } from "./gateway.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { resolveInternalSessionKey, resolveMainAliasTargetKey, resolveMainSessionAlias } from "./sessions-helpers.js";
+import { describeWaitingCallback, listWaitingCallbacks } from "./timer-waiting-callbacks.js";
 import { PlatformRefusalError } from "./tool-refusal.js";
 
 const MIN_DELAY_SECONDS = 2;
@@ -29,7 +31,7 @@ const TimerToolSchema = Type.Object(
   {
     action: optionalStringEnum(TIMER_ACTIONS, {
       description:
-        '"set" schedules a callback (default). "cancel" removes a pending timer by timer_id before its remaining callbacks fire. "list" returns this chat\'s pending timers.',
+        '"set" schedules a callback (default). "cancel" removes a pending timer by timer_id before its remaining callbacks fire. "list" returns this chat\'s pending timers, with any that has fired and waits for this chat\'s current turn to end.',
     }),
     system_message: Type.Optional(
       Type.String({
@@ -93,7 +95,12 @@ type TimerCronJob = {
   sessionKey?: string;
   schedule?: { kind?: string; everyMs?: number };
   payload?: { kind?: string; maxRuns?: number };
-  state?: { nextRunAtMs?: number; completedRuns?: number };
+  state?: {
+    nextRunAtMs?: number;
+    completedRuns?: number;
+    governorDeferredAtMs?: number;
+    governorDeferredReason?: string;
+  };
 };
 
 function timerName(uiMessage: string): string {
@@ -138,9 +145,13 @@ async function listChatTimers(params: {
 
 function describeTimer(job: TimerCronJob) {
   const everyMs = job.schedule?.kind === "every" ? job.schedule.everyMs : undefined;
+  const deferred = typeof job.state?.governorDeferredAtMs === "number";
   return {
     timerId: job.id,
     name: job.name,
+    // Deferred: the load governor moved its callback to nextCallbackAt (`cron/service/timer.ts`, #138).
+    status: deferred ? ("deferred-by-load-governor" as const) : ("pending" as const),
+    ...(deferred && job.state?.governorDeferredReason ? { deferredReason: job.state.governorDeferredReason } : {}),
     nextCallbackAt:
       typeof job.state?.nextRunAtMs === "number" ? new Date(job.state.nextRunAtMs).toISOString() : undefined,
     completedCallbacks: job.state?.completedRuns ?? 0,
@@ -200,10 +211,32 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
 
       if (action === "list") {
         const timers = await listChatTimers({ callGateway, sessionKey });
+        const waiting = await listWaitingCallbacks({ callGateway, sessionKey });
+        const now = nowMs();
+        const listed: Array<Record<string, unknown>> = timers.map((job) => {
+          const callback = waiting?.find((entry) => entry.timerId === job.id);
+          return {
+            ...describeTimer(job),
+            ...(callback ? { waitingCallback: describeWaitingCallback(callback, now) } : {}),
+          };
+        });
+        for (const callback of waiting ?? []) {
+          if (timers.some((job) => job.id === callback.timerId)) {
+            continue;
+          }
+          listed.push({
+            timerId: callback.timerId,
+            name: timerName(callback.uiMessage ?? ""),
+            ...describeWaitingCallback(callback, now),
+            completedCallbacks: Math.max(0, (callback.occurrence ?? 1) - 1),
+            repeatCount: callback.repeatCount,
+          });
+        }
         return jsonResult({
           status: "ok",
-          count: timers.length,
-          timers: timers.map(describeTimer),
+          count: listed.length,
+          timers: listed,
+          ...(waiting === undefined ? { waitingCallbacksUnknown: true } : {}),
         });
       }
 
@@ -212,6 +245,12 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
         const timers = await listChatTimers({ callGateway, sessionKey });
         const match = timers.find((job) => job.id === timerId);
         if (!match) {
+          const waiting = await listWaitingCallbacks({ callGateway, sessionKey });
+          if (waiting?.some((callback) => callback.timerId === timerId)) {
+            throw new ToolInputError(
+              `timer ${timerId} has already fired: its callback is queued for this chat and arrives when the chat's current turn ends. It cannot be canceled now.`,
+            );
+          }
           throw new ToolInputError(
             `timer ${timerId} was not found among this chat's pending timers; it may have already completed. Use action:"list" to see pending timers.`,
           );
@@ -284,7 +323,8 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
           : undefined;
       const settingTurn =
         options?.operatorDeviceTurn?.origin ?? readRunTurnOrigin(options?.operatorDeviceTurn?.runId ?? undefined);
-      const settingOrigin = settingTurn.origin;
+      // As a job records it (`originToRecord`): a turn the inside rule refuses for its marks records no inside origin.
+      const settingOrigin = originToRecord(settingTurn);
       const created = await callGateway<{
         id?: string;
         state?: { nextRunAtMs?: number };

@@ -2,7 +2,7 @@
  * Arc is experimental (Frank, 2026-11-17: "not for production use yet, still an
  * experimental feature - and remove it from auto-routing"). No search ever
  * offers an Arc skill, and each still loads by name: the operator's own request
- * for an arc, a manager's pinned `arc-manager` and an existing arc's sessions
+ * for an arc, a lead's pinned `arc-lead` and an existing arc's sessions
  * all name theirs.
  *
  * The real Arc SKILL.md files, copied into a temp bundle at the paths they ship
@@ -28,7 +28,7 @@ import {
 } from "./sync.js";
 import { createSkillsLoadTool } from "./tools/load.js";
 
-const EXPERIMENTAL = "Experimental, pre-release: not for production use yet.";
+const EXPERIMENTAL = "Experimental: arcs are not in production use yet.";
 const shipped = resolvePlayerOneBundledContentDir("");
 const log = { info: () => {}, warn: () => {} };
 
@@ -140,10 +140,10 @@ afterEach(() => {
 });
 
 describe("Arc is experimental", () => {
-  it("ships its router, every protocol skill and the harness page as hidden children", () => {
+  it("ships its router and every role skill as hidden children", () => {
     const arc = shippedArcSkills();
     expect(arc.map((skill) => skill.name)).toEqual(
-      expect.arrayContaining(["arc-router", "arc-manager", "arc-common", "arc-harness"]),
+      expect.arrayContaining(["arc-router", "arc-operator-chat", "arc-lead", "arc-worker"]),
     );
     expect(arc.filter((skill) => skill.tree !== "skill-data")).toEqual([]);
   });
@@ -174,7 +174,8 @@ describe("Arc is experimental", () => {
       expect(existsSync(playerOneConfigHomePath("skills", name)), name).toBe(false);
       const out = await load(name);
       expect(out, name).toContain(`# Skill: ${name}`);
-      expect(out, name).toContain(`**${EXPERIMENTAL}**`);
+      // The parked arc-review keeps the older line (it is left as it was by the 24 Nov redesign).
+      expect(out, name).toContain(name === "arc-review" ? "**Experimental, pre-release:" : `**${EXPERIMENTAL}**`);
       expect(out, name).not.toContain("No skill matched");
     }
   });

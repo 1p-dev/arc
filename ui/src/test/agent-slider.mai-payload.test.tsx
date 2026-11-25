@@ -42,6 +42,7 @@ describe("the strip with the payloads mai returned on 2026-09-15", () => {
     const buttons = [...group.querySelectorAll("button")];
     const icon = screen.getByTestId("show-helpers-button");
     expect(buttons[buttons.length - 1]).toBe(icon);
-    expect(icon.getAttribute("aria-label")).toBe("Show helpers");
+    // The strip's own button opens the organisation pop-up, and says so.
+    expect(icon.getAttribute("aria-label")).toBe("Show the organisation");
   });
 });

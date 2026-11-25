@@ -17,7 +17,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("../agent-harness/update-deps.js", () => ({
   defaultHarnessUpdateDeps: (): HarnessUpdateDeps => ({
-    isTurnFromInside: () => true,
+    drives: () => true,
     mayStartHarness: async () => true,
     isSessionSandboxed: () => false,
     config: () => ({ mcp: { servers: {} } }) as unknown as PlayerOneConfig,

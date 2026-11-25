@@ -1,3 +1,4 @@
+import { queueDropped, queueEnqueued, queueFinished, queueStarted } from "../infra/queue-metrics.js";
 import { diagnosticLogger as diag, logLaneDequeue, logLaneEnqueue } from "../logging/diagnostic.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { CommandLane } from "./lanes.js";
@@ -78,10 +79,21 @@ type QueueEntry = {
   onQueued?: (info: LaneQueuedInfo) => void;
   /** Unhooks the withdrawal AbortSignal listener; set only when a signal was passed. */
   detachAbort?: () => void;
+  source?: string;
+  /** The operator's own message: see EnqueueCommandOptions.operator. */
+  operator?: boolean;
 };
 
 export type EnqueueCommandOptions = {
   warnAfterMs?: number;
+  /**
+   * What this task is (`turn`, `compaction`, `cron`, ...), for the lane
+   * snapshot and the lane lines. A shared lane such as `main` otherwise says
+   * only that somebody held it: on 24 Nov 2026 four runs held its slots while
+   * sixteen waited up to 123 s, and the log could not say whose they were.
+   * Never message content: a fixed word, or an id.
+   */
+  source?: string;
   /**
    * Run this task even while the runtime is draining for a restart (#542).
    *
@@ -121,12 +133,24 @@ export type EnqueueCommandOptions = {
    * before queueing.
    */
   signal?: AbortSignal;
+  /**
+   * The operator's own message (the one turn limit, 24 Nov 2026): the task
+   * goes in just after the last operator task waiting in this lane, ahead of
+   * every agent or system task waiting there. Operator tasks keep their own
+   * order. Width is unchanged and a running task is never interrupted: it
+   * takes the next free slot. The caller decides; the runner sets it only
+   * under the one limit, for the operator's own message (#224b,
+   * agents/pi-embedded-runner/operator-run.ts).
+   */
+  operator?: boolean;
 };
 
 type LaneState = {
   lane: string;
   queue: QueueEntry[];
   activeTaskIds: Set<number>;
+  /** When each active task started, and what it is, for `snapshotCommandLanes`. */
+  running: Map<number, { startedAt: number; source?: string }>;
   maxConcurrent: number;
   draining: boolean;
   generation: number;
@@ -199,6 +223,16 @@ function recordLaneActivity(lane: string, durationMs: number, synchronousMs: num
 }
 
 /**
+ * The queue-metrics series a lane reports under: its kind, never the lane
+ * itself, because lanes are per session and the series map is capped
+ * (`infra/queue-metrics.ts`). `session:agent:main:main` is `lane:session`.
+ */
+function laneSeriesName(lane: string): string {
+  const colon = lane.indexOf(":");
+  return `lane:${colon === -1 ? lane : lane.slice(0, colon)}`;
+}
+
+/**
  * The busiest lane since the previous call, and reset. Called once per monitor
  * tick whether or not it warns, so the window is always the last tick and never
  * an unbounded accumulation.
@@ -231,6 +265,7 @@ function getLaneState(lane: string): LaneState {
     lane,
     queue: [],
     activeTaskIds: new Set(),
+    running: new Map(),
     maxConcurrent: 1,
     draining: false,
     generation: 0,
@@ -295,6 +330,7 @@ function completeTask(state: LaneState, taskId: number, taskGeneration: number):
     return false;
   }
   state.activeTaskIds.delete(taskId);
+  state.running.delete(taskId);
   return true;
 }
 
@@ -404,18 +440,22 @@ function drainLane(lane: string) {
         const entry = state.queue.shift() as QueueEntry;
         entry.detachAbort?.(); // started: withdrawal is no longer possible
         const waitedMs = Date.now() - entry.enqueuedAt;
+        queueStarted(laneSeriesName(lane), waitedMs);
         if (waitedMs >= entry.warnAfterMs) {
           try {
             entry.onWait?.(waitedMs, state.queue.length);
           } catch (err) {
             diag.error(`lane onWait callback failed: lane=${lane} error="${String(err)}"`);
           }
-          diag.warn(`lane wait exceeded: lane=${lane} waitedMs=${waitedMs} queueAhead=${state.queue.length}`);
+          diag.warn(
+            `lane wait exceeded: lane=${lane} waitedMs=${waitedMs} queueAhead=${state.queue.length} source=${entry.source ?? "-"}`,
+          );
         }
-        logLaneDequeue(lane, waitedMs, state.queue.length);
+        logLaneDequeue(lane, waitedMs, state.queue.length, entry.source);
         const taskId = queueState.nextTaskId++;
         const taskGeneration = state.generation;
         state.activeTaskIds.add(taskId);
+        state.running.set(taskId, { startedAt: Date.now(), source: entry.source });
         void (async () => {
           const startTime = Date.now();
           // The task's SYNCHRONOUS PREFIX, separately from its wall duration.
@@ -449,10 +489,11 @@ function drainLane(lane: string) {
             const result = await pending;
             const durationMs = Date.now() - startTime;
             recordLaneActivity(lane, durationMs, synchronousMs);
+            queueFinished(laneSeriesName(lane), durationMs);
             const completedCurrentGeneration = completeTask(state, taskId, taskGeneration);
             if (completedCurrentGeneration) {
               diag.debug(
-                `lane task done: lane=${lane} durationMs=${durationMs} active=${state.activeTaskIds.size} queued=${state.queue.length}`,
+                `lane task done: lane=${lane} durationMs=${durationMs} active=${state.activeTaskIds.size} queued=${state.queue.length} source=${entry.source ?? "-"}`,
               );
               repump(state, pump, durationMs);
             }
@@ -460,6 +501,7 @@ function drainLane(lane: string) {
           } catch (err) {
             const durationMs = Date.now() - startTime;
             recordLaneActivity(lane, durationMs, synchronousMs ?? durationMs);
+            queueFinished(laneSeriesName(lane), durationMs);
             const completedCurrentGeneration = completeTask(state, taskId, taskGeneration);
             const isProbeLane = lane.startsWith("auth-probe:") || lane.startsWith("session:probe-");
             if (!isProbeLane) {
@@ -541,6 +583,8 @@ export function enqueueCommandInLane<T>(
       warnAfterMs,
       onWait: opts?.onWait,
       onQueued: opts?.onQueued,
+      source: opts?.source,
+      operator: opts?.operator === true,
     };
     const signal = opts?.signal;
     if (signal) {
@@ -550,6 +594,7 @@ export function enqueueCommandInLane<T>(
           return; // already started (or cleared); in-flight work is the task's own concern
         }
         state.queue.splice(index, 1);
+        queueDropped(laneSeriesName(cleaned));
         entry.detachAbort?.();
         diag.info(`lane task withdrawn: lane=${cleaned} waitedMs=${Date.now() - entry.enqueuedAt}`);
         entry.reject(new CommandLaneWithdrawnError(cleaned));
@@ -557,8 +602,18 @@ export function enqueueCommandInLane<T>(
       signal.addEventListener("abort", onAbort, { once: true });
       entry.detachAbort = () => signal.removeEventListener("abort", onAbort);
     }
-    state.queue.push(entry);
-    logLaneEnqueue(cleaned, getLaneDepth(state));
+    if (entry.operator) {
+      const firstOther = state.queue.findIndex((queued) => !queued.operator);
+      if (firstOther === -1) {
+        state.queue.push(entry);
+      } else {
+        state.queue.splice(firstOther, 0, entry);
+      }
+    } else {
+      state.queue.push(entry);
+    }
+    queueEnqueued(laneSeriesName(cleaned));
+    logLaneEnqueue(cleaned, getLaneDepth(state), entry.source);
     drainLane(cleaned);
     // Fire the live queued signal only if the synchronous drain did not start
     // the task. drainLane pumps synchronously, so "still in the queue here"
@@ -592,6 +647,12 @@ export function getQueueSize(lane: string = CommandLane.Main) {
     return 0;
   }
   return getLaneDepth(state);
+}
+
+/** Whether a task marked `operator` waits in this lane, not yet started: the operator's own message (#224b). */
+export function hasQueuedOperatorCommand(lane: string): boolean {
+  const state = queueState.lanes.get(normalizeLane(lane));
+  return state?.queue.some((entry) => entry.operator === true) ?? false;
 }
 
 export function getQueuedCommandCount(lane: string = CommandLane.Main) {
@@ -628,6 +689,9 @@ export function clearCommandLane(lane: string = CommandLane.Main) {
   }
   const removed = state.queue.length;
   const pending = state.queue.splice(0);
+  if (removed > 0) {
+    queueDropped(laneSeriesName(cleaned), removed);
+  }
   for (const entry of pending) {
     entry.detachAbort?.();
     entry.reject(new CommandLaneClearedError(cleaned));
@@ -655,6 +719,7 @@ export function resetAllLanes(): void {
   for (const state of queueState.lanes.values()) {
     state.generation += 1;
     state.activeTaskIds.clear();
+    state.running.clear();
     state.draining = false;
     if (state.queue.length > 0) {
       lanesToDrain.push(state.lane);
@@ -729,4 +794,49 @@ export function waitForActiveTasks(timeoutMs: number): Promise<{ drained: boolea
     };
     check();
   });
+}
+
+export type CommandLaneSnapshot = {
+  lane: string;
+  queued: number;
+  active: number;
+  maxConcurrent: number;
+  /** Age of the longest-waiting queued task, ms. */
+  oldestWaitMs: number;
+  /** The active tasks, longest running first: what each is and how long it has held the lane. */
+  holders: Array<{ source: string; heldMs: number }>;
+  /** The queued tasks in order, at most five: what each is and how long it has waited. */
+  waiters: Array<{ source: string; waitedMs: number }>;
+};
+
+/**
+ * Who holds each busy lane and who waits on it, now. Read on request and once a
+ * minute, never per task: it walks the lanes with work in them, and each one's
+ * first few waiters only.
+ */
+export function snapshotCommandLanes(limit = 20, nowMs = Date.now()): CommandLaneSnapshot[] {
+  const busy: CommandLaneSnapshot[] = [];
+  for (const state of queueState.lanes.values()) {
+    if (state.queue.length === 0 && state.activeTaskIds.size === 0) {
+      continue;
+    }
+    const holders = [...state.running.values()]
+      .map((r) => ({ source: r.source ?? "-", heldMs: nowMs - r.startedAt }))
+      .toSorted((a, b) => b.heldMs - a.heldMs);
+    const waiters = state.queue.slice(0, 5).map((e) => ({ source: e.source ?? "-", waitedMs: nowMs - e.enqueuedAt }));
+    busy.push({
+      lane: state.lane,
+      queued: state.queue.length,
+      active: state.activeTaskIds.size,
+      maxConcurrent: resolveEffectiveMaxConcurrent(state),
+      oldestWaitMs: waiters[0]?.waitedMs ?? 0,
+      holders,
+      waiters,
+    });
+  }
+  // Deepest first to choose which to keep, then by name so a reader's rows stay put.
+  return busy
+    .toSorted((a, b) => b.queued - a.queued || b.oldestWaitMs - a.oldestWaitMs)
+    .slice(0, limit)
+    .toSorted((a, b) => a.lane.localeCompare(b.lane));
 }

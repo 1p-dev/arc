@@ -3,10 +3,11 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import {
-  ensureSessionAccount,
+  settleSessionAccount,
   placedAccountMovedAtLimit,
   placeSessionAccount,
   readingOf,
+  sessionAccountSource,
   type SessionPlacementDeps,
 } from "./place-session-account.js";
 import { RecentPlacements } from "./placement-recent.js";
@@ -99,10 +100,10 @@ describe("placeSessionAccount", () => {
   });
 });
 
-describe("ensureSessionAccount", () => {
+describe("settleSessionAccount places a session with no account", () => {
   it("places a spawned helper once and it keeps that account turn after turn, whatever the meters do", () => {
     const helper = entry({ spawnedBy: "agent:main:main", compactionCount: 2 });
-    const first = ensureSessionAccount({
+    const first = settleSessionAccount({
       entry: helper,
       store: store(),
       provider: "anthropic",
@@ -117,7 +118,7 @@ describe("ensureSessionAccount", () => {
     });
     // Later turns: d4 fills and another account is emptier, but nothing moves.
     for (let turn = 0; turn < 3; turn += 1) {
-      const again = ensureSessionAccount({
+      const again = settleSessionAccount({
         entry: helper,
         store: store(),
         provider: "anthropic",
@@ -131,7 +132,7 @@ describe("ensureSessionAccount", () => {
 
   it("never replaces an account named on purpose", () => {
     const named = entry({ authProfileOverride: "anthropic:d1", authProfileOverrideSource: "user" });
-    const placed = ensureSessionAccount({
+    const placed = settleSessionAccount({
       entry: named,
       store: store(),
       provider: "anthropic",
@@ -145,9 +146,75 @@ describe("ensureSessionAccount", () => {
   it("writes nothing when there is no account to place", () => {
     const row = entry();
     expect(
-      ensureSessionAccount({ entry: row, store: store(), provider: "openai", now: NOW, deps: deps() }),
+      settleSessionAccount({ entry: row, store: store(), provider: "openai", now: NOW, deps: deps() }),
     ).toBeUndefined();
     expect(row.authProfileOverride).toBeUndefined();
+  });
+});
+
+describe("settleSessionAccount keeps a placed account until it cannot serve", () => {
+  const placedRow = (over: Partial<SessionEntry> = {}) =>
+    entry({
+      authProfileOverride: "anthropic:d2",
+      authProfileOverrideSource: "auto",
+      authProfileOverrideCompactionCount: 0,
+      compactionCount: 0,
+      ...over,
+    });
+
+  it("moves nothing after a compaction, so the new prefix is cached on the account it already uses", () => {
+    const row = placedRow({ compactionCount: 1 });
+    expect(
+      settleSessionAccount({
+        entry: row,
+        store: store(),
+        provider: "anthropic",
+        now: NOW,
+        deps: deps({ "anthropic:d2": 60, "anthropic:d4": 0 }),
+      }),
+    ).toBeUndefined();
+    expect(row).toMatchObject({ authProfileOverride: "anthropic:d2", authProfileOverrideCompactionCount: 0 });
+  });
+
+  it("places the session again when its account is at a usage limit", () => {
+    const row = placedRow({ compactionCount: 4 });
+    const limited = store({ usageStats: { "anthropic:d2": { usageCooldownUntil: NOW + HOUR } } });
+    const moved = settleSessionAccount({ entry: row, store: limited, provider: "anthropic", now: NOW, deps: deps() });
+    expect(moved).toBe("anthropic:d4");
+    expect(row).toMatchObject({
+      authProfileOverride: "anthropic:d4",
+      authProfileOverrideSource: "auto",
+      authProfileOverrideCompactionCount: 4,
+    });
+  });
+
+  it("places the session again when its account is in a failure window", () => {
+    const row = placedRow();
+    const failing = store({ usageStats: { "anthropic:d2": { errorCount: 3, cooldownUntil: NOW + HOUR } } });
+    expect(
+      settleSessionAccount({ entry: row, store: failing, provider: "anthropic", now: NOW, deps: deps() }),
+    ).not.toBe("anthropic:d2");
+    expect(row.authProfileOverride).not.toBe("anthropic:d2");
+  });
+
+  it("keeps an account named on purpose even at a limit", () => {
+    const row = placedRow({ authProfileOverrideSource: "user" });
+    const limited = store({ usageStats: { "anthropic:d2": { usageCooldownUntil: NOW + HOUR } } });
+    expect(
+      settleSessionAccount({ entry: row, store: limited, provider: "anthropic", now: NOW, deps: deps() }),
+    ).toBeUndefined();
+    expect(row.authProfileOverride).toBe("anthropic:d2");
+  });
+
+  it("reads a row from before the source was recorded as placed when it carries the compaction mark", () => {
+    const legacy = placedRow({ authProfileOverrideSource: undefined });
+    expect(sessionAccountSource(legacy)).toBe("auto");
+    expect(
+      sessionAccountSource(
+        placedRow({ authProfileOverrideSource: undefined, authProfileOverrideCompactionCount: undefined }),
+      ),
+    ).toBe("user");
+    expect(sessionAccountSource(entry())).toBeUndefined();
   });
 });
 
@@ -221,7 +288,7 @@ it("writes no account stored under another spelling of the provider, which the a
   }
   const row = entry();
   expect(
-    ensureSessionAccount({ entry: row, store: aliased, provider: "anthropic", now: NOW, deps: deps() }),
+    settleSessionAccount({ entry: row, store: aliased, provider: "anthropic", now: NOW, deps: deps() }),
   ).toBeUndefined();
   expect(row.authProfileOverride).toBeUndefined();
 });

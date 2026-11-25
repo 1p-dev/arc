@@ -1,31 +1,37 @@
 /**
  * The live arc's gateway methods, for a page that shows an arc as it runs
- * (Pulse): `arc.tree`, the arc's whole tree with its divisions and each
- * session's latest journal entry, and `arc.waiting`, what waits in it
- * (`waiting.ts`). Paged journal reads are `journal.query`, and changes arrive
- * as `arc.changed` (`events.ts`). `arc.records.list` is an arc's filed tasks
- * and decisions, from its record repo's checkout (`records/handler.ts`), and
- * answers only the operator's own connection, since it reads files on the host.
+ * (Pulse, the organisation pop-up): `arc.tree`, the arc's whole tree with its
+ * divisions and each session's latest journal entry, `arc.waiting`, what
+ * waits in it as work status (`waiting.ts`), and `arc.needs`, the questions in
+ * it that wait for the operator (`needs.ts`). Paged journal reads are
+ * `journal.query`, and changes arrive as `arc.changed` (`events.ts`).
+ * `arc.records.list` is an arc's filed tasks and decisions, read from its
+ * record repo's checkout (`records/handler.ts`). It reads files on the host,
+ * so it answers only the operator's own connection or an Arc app of the
+ * chat's project (`records/caller.ts`).
  *
- * `arc.tree` and `arc.waiting`: READ scope, for any caller that holds it, an agent's tool and an app
- * included: they combine what `session_team.tree` and `journal.query` already
- * answer the same callers, so they widen nothing. They write nothing. The tree is the chat
- * catalogue's projection (`session_team.tree`), which grants no authority.
- * A chat the catalogue does not hold is an answer
+ * `arc.tree` and `arc.waiting` are READ scope, for any caller that holds it,
+ * an agent's tool and an app included: they combine what `session_team.tree`
+ * and `journal.query` already answer the same callers, so they widen nothing.
+ * `arc.needs` is WRITE scope, as `operator.listRequests` is: it answers from
+ * the operator inbox, which a READ caller does not see, so a new method over
+ * the same data takes the same scope. None writes anything. The tree is the
+ * chat catalogue's projection (`session_team.tree`), which grants no
+ * authority. A chat the catalogue does not hold is an answer
  * `{ ok: false, code: "unknown_session" }`, as `journal.*` answers.
  */
 
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { invalidRequest, readRequestParams, readSessionKeyParam } from "../gateway/server-methods/request-params.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
-import { defaultArcLiveDeps, type ArcLiveDeps } from "./deps.js";
-import { RECORD_KEEPER_SKILL } from "./divisions.js";
+import { defaultArcLiveDeps, NEEDS_SCAN_ROWS, type ArcLiveDeps } from "./deps.js";
 import { readLatestEntries, readWaitingEntries } from "./journal-reads.js";
 import { ARC_RECORDS_LIST_METHOD, createArcRecordsHandler } from "./records/handler.js";
+import { buildNeedItems } from "./needs.js";
 import { buildArcTree } from "./tree.js";
 import { buildWaitingItems } from "./waiting.js";
 
-export const ARC_LIVE_METHODS = { tree: "arc.tree", waiting: "arc.waiting" } as const;
+export const ARC_LIVE_METHODS = { tree: "arc.tree", waiting: "arc.waiting", needs: "arc.needs" } as const;
 
 /** Rows `arc.tree` answers when the caller names no limit, and the most it ever answers. */
 export const ARC_TREE_DEFAULT_LIMIT = 300;
@@ -33,9 +39,13 @@ export const ARC_TREE_MAX_LIMIT = 1_000;
 /** Items `arc.waiting` answers when the caller names no limit, and the most it ever answers. */
 export const ARC_WAITING_DEFAULT_LIMIT = 50;
 export const ARC_WAITING_MAX_LIMIT = 200;
+/** Questions `arc.needs` answers when the caller names no limit, and the most it ever answers. */
+export const ARC_NEEDS_DEFAULT_LIMIT = 50;
+export const ARC_NEEDS_MAX_LIMIT = 200;
 
 const TREE_PARAMS: ReadonlySet<string> = new Set(["sessionKey", "limit"]);
 const WAITING_PARAMS: ReadonlySet<string> = new Set(["sessionKey", "limit"]);
+const NEEDS_PARAMS: ReadonlySet<string> = new Set(["sessionKey", "limit"]);
 
 type Handler = GatewayRequestHandlers[string];
 type Respond = Parameters<Handler>[0]["respond"];
@@ -94,12 +104,7 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
           return unknownSession(respond);
         }
         const keys = tree.rows.map((row) => row.key);
-        const entries = live.loadEntries(keys);
-        const answer = buildArcTree({
-          tree,
-          latest: readLatestEntries(live.journalDb(), keys),
-          isRecordKeeper: (key) => entries[key]?.loadedSkills?.includes(RECORD_KEEPER_SKILL) === true,
-        });
+        const answer = buildArcTree({ tree, latest: readLatestEntries(live.journalDb(), keys) });
         respond(true, { ok: true, ...answer });
       },
       ARC_LIVE_METHODS.tree,
@@ -141,5 +146,35 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
     ),
 
     [ARC_RECORDS_LIST_METHOD]: createArcRecordsHandler(deps),
+    [ARC_LIVE_METHODS.needs]: liveRead(
+      ({ sessionKey, params, respond }) => {
+        const limit = readLimit(params.limit, ARC_NEEDS_DEFAULT_LIMIT, ARC_NEEDS_MAX_LIMIT, ARC_LIVE_METHODS.needs);
+        if (!limit.ok) {
+          return invalidRequest(respond, limit.message);
+        }
+        const live = deps();
+        // Every session the tree answers, so a question asked deep in the arc is not missed.
+        const tree = live.readTree(sessionKey, ARC_TREE_MAX_LIMIT);
+        if (tree.rows.length === 0) {
+          return unknownSession(respond);
+        }
+        const pending = live.pendingRequests(NEEDS_SCAN_ROWS + 1);
+        const needs = buildNeedItems({
+          rows: tree.rows,
+          requests: pending.slice(0, NEEDS_SCAN_ROWS),
+          limit: limit.value,
+          requestsCut: pending.length > NEEDS_SCAN_ROWS,
+        });
+        respond(true, {
+          ok: true,
+          rootKey: tree.rootKey,
+          items: needs.items,
+          // The tree or the list was cut: some of what waits may not be here.
+          truncated: tree.truncated || needs.truncated,
+        });
+      },
+      ARC_LIVE_METHODS.needs,
+      NEEDS_PARAMS,
+    ),
   };
 }

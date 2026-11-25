@@ -6,7 +6,7 @@ import { parentLineageOf } from "../../cron/scheduled-lineage.js";
 import type { CronDelivery, CronJobCreate, CronJobCreatedBy, CronMessageChannel } from "../../cron/types.js";
 import { compareAndUpdateWatchState, resolveCronWatchStatePath } from "../../cron/watch-state.js";
 import { normalizeHttpWebhookUrl } from "../../cron/webhook-url.js";
-import type { TurnOrigin } from "../../sessions/message-origin.js";
+import { originToRecord, type TurnOrigin } from "../../sessions/message-origin.js";
 import { userSpeakerLabel } from "../../sessions/message-speaker.js";
 import { extractCronJobIdFromSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { isSystemEntryKeptInMemory, isTypedSystemEntry, systemEntryLabel } from "../../sessions/system-entry-reader.js";
@@ -630,7 +630,9 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           if (isRecord(job) && isRecord(job.payload)) {
             const { origin: _named, ...payload } = job.payload;
             const settingTurn = settingTurnOf(opts);
-            const settingOrigin = settingTurn.origin;
+            // The operator's origin only from a turn positively inside: one whose origin only its chat's door gave, or
+            // whose records would not read, records none, so the job runs outside (`originToRecord`, T-inside-rule).
+            const settingOrigin = originToRecord(settingTurn);
             job.payload = settingOrigin ? { ...payload, origin: settingOrigin } : payload;
             // And the jobs that turn descends from, with their maker stamps: a job a scheduled turn makes is that
             // turn's work too, and its runs carry them (`cron/scheduled-lineage.ts`). Never the model's: what the

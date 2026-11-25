@@ -63,21 +63,29 @@ function argument(value: unknown): string | undefined {
 type Named = { ok: true; key: string } | { ok: false; status: string; error: string };
 
 /**
- * A session the arguments name: a key (it has a colon), as stored, or a label
- * in the caller's own branch, which only one session there may hold. A key no
- * row has is kept as given, so the rule can say why it refuses.
+ * A session the arguments name: a key, as stored, or a label held by the
+ * caller or by one session in its branch. A label may itself have a colon (an
+ * arc position is `<division>:lead`), so a name with one is a key only when a
+ * row has it; otherwise it is looked up as a label like any other. A name with
+ * a colon that is neither is kept as given, so the rule can say why it refuses.
  */
-function resolveNamed(callerKey: string, named: string): Named {
-  if (named.includes(":")) {
+export function resolveNamed(callerKey: string, named: string): Named {
+  const keyShaped = named.includes(":");
+  if (keyShaped) {
     const row = loadSessionEntry(named);
-    return { ok: true, key: row.entry ? row.canonicalKey : named };
+    if (row.entry) {
+      return { ok: true, key: row.canonicalKey };
+    }
   }
-  const matches: string[] = [];
+  const matches: string[] = loadSessionEntry(callerKey).entry?.label?.trim() === named ? [callerKey] : [];
   for (const page of listEverySessionBelow({ sessionKey: callerKey, maxDepth: MAX_SUBTREE_DEPTH })) {
     matches.push(...page.filter((node) => node.label === named).map((node) => node.key));
   }
   if (matches.length === 1) {
     return { ok: true, key: matches[0] };
+  }
+  if (matches.length === 0 && keyShaped) {
+    return { ok: true, key: named };
   }
   return matches.length === 0
     ? { ok: false, status: "unknown_session", error: `No session labelled "${named}" is below you.` }
@@ -100,7 +108,7 @@ function closedManager(underKey: string, options: AgentChatRuntimeOptions): stri
   return undefined;
 }
 
-function turnRefusalOf(callerKey: string, options: AgentChatRuntimeOptions): string | undefined {
+export function turnRefusalOf(callerKey: string, options: AgentChatRuntimeOptions): string | undefined {
   const refusal = readInsideTurnRefusal({
     sessionKey: callerKey,
     sandboxed: options.sandboxed,
@@ -270,7 +278,7 @@ function alreadyThere(plan: ArcMovePlan): Extract<TeammateMoveResult, { status: 
  * move waited for as long as that turn ran, and every move behind it in the
  * queue with it.
  */
-function tellMovedSession(params: { sessionKey: string; text: string; idempotencyKey: string }): void {
+export function tellMovedSession(params: { sessionKey: string; text: string; idempotencyKey: string }): void {
   void recordPassiveSystemEntry({ ...params, type: "arc-moved" }).catch((error: unknown) => {
     log.warn("a moved session was not told of its move", {
       evt: "arc-moved-notice-failed",

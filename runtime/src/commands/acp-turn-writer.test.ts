@@ -156,3 +156,123 @@ describe("a harness turn's usage on disk", () => {
     expect(own).toEqual([{ sessionKey: "agent:claude:acp:w1", sinceMs: 1_234 }]);
   });
 });
+
+/**
+ * A message steered into a running harness turn (`AcpRunTurnInput.onSteered`) is written in place: after what the turn
+ * said before it, as its own row, and as its own message, never stamped with the turn's client id, provenance or
+ * team-chat record.
+ */
+describe("a message steered into a running turn, on disk", () => {
+  const turnTeamChat = {
+    record: {
+      threadId: "thread-turn",
+      fromAgentId: "lead",
+      fromSessionKey: "agent:lead:main",
+      toAgentId: "claude",
+      deliveryMode: "wake" as const,
+      direction: "incoming" as const,
+    },
+    runId: "run-1",
+  };
+  const steeredTeamChat = {
+    threadId: "thread-steered",
+    fromAgentId: "peer",
+    fromSessionKey: "agent:peer:main",
+    toAgentId: "claude",
+    deliveryMode: "wake",
+    direction: "incoming",
+  };
+
+  async function writeSteeredTurn(): Promise<Array<Record<string, unknown>>> {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "acp-turn-writer-steer-"));
+    dirs.push(dir);
+    const writer = createAcpTurnTranscriptWriter({
+      runId: "run-1",
+      live: false,
+      sessionId: "s1",
+      sessionKey: "agent:claude:acp:w1",
+      sessionEntry: { sessionId: "s1", updatedAt: 1 },
+      storePath: path.join(dir, "sessions.json"),
+      sessionAgentId: "claude",
+      sessionCwd: dir,
+      userText: "Do the work.",
+      clientMessageId: "turn-cmid",
+      inputProvenance: { kind: "inter_session", sourceTool: "teammate", sourceSessionKey: "agent:lead:main" },
+      teamChat: turnTeamChat,
+      secretValues: async () => [STORED],
+      turnUsage: () => undefined,
+    });
+    await writer.start();
+    writer.onEvent({ type: "text_delta", text: "Before.", stream: "output" });
+    await writer.writeSteered({
+      role: "user",
+      content: `Also this, with ${STORED}.`,
+      timestamp: Date.now(),
+      clientMessageId: "steered-cmid",
+      provenance: { kind: "inter_session", sourceTool: "teammate", sourceSessionKey: "agent:peer:main" },
+      teamChat: steeredTeamChat,
+    });
+    writer.onEvent({ type: "text_delta", text: "Middle.", stream: "output" });
+    await writer.writeSteered({ role: "user", content: "And plainly this.", timestamp: Date.now() });
+    writer.onEvent({ type: "text_delta", text: "After.", stream: "output" });
+    await writer.settle({ interrupted: false });
+    const files = (await fs.readdir(dir, { recursive: true })).filter((name) => String(name).endsWith(".jsonl"));
+    const lines = (await Promise.all(files.map((name) => fs.readFile(path.join(dir, String(name)), "utf8"))))
+      .join("\n")
+      .split("\n")
+      .filter(Boolean);
+    return lines
+      .map((line) => JSON.parse(line) as { type?: string; message?: Record<string, unknown> })
+      .filter((entry) => entry.type === "message")
+      .map((entry) => entry.message as Record<string, unknown>);
+  }
+
+  function textOf(row: Record<string, unknown> | undefined): string {
+    if (typeof row?.content === "string") {
+      return row.content;
+    }
+    return ((row?.content ?? []) as Array<{ type?: string; text?: string }>)
+      .filter((block) => block.type === "text")
+      .map((block) => block.text ?? "")
+      .join("");
+  }
+
+  it("is written after the turn's text so far, which is flushed as its own row first", async () => {
+    const rows = await writeSteeredTurn();
+    expect(rows.map((row) => `${String(row.role)}: ${textOf(row)}`)).toEqual([
+      "user: Do the work.",
+      "assistant: Before.",
+      "user: Also this, with [masked].",
+      "assistant: Middle.",
+      "user: And plainly this.",
+      "assistant: After.",
+    ]);
+  });
+
+  it("keeps its own client id, provenance and team-chat record, and is never stamped with the turn's", async () => {
+    const rows = await writeSteeredTurn();
+    const [turnUser, , steered, , plain] = rows;
+    // The turn's own message carries the turn's stamps, so the guard would have had them to give.
+    expect(turnUser).toMatchObject({
+      clientMessageId: "turn-cmid",
+      provenance: { kind: "inter_session", sourceSessionKey: "agent:lead:main" },
+      teamChat: { threadId: "thread-turn" },
+    });
+    expect(steered).toMatchObject({
+      clientMessageId: "steered-cmid",
+      provenance: { kind: "inter_session", sourceSessionKey: "agent:peer:main" },
+      teamChat: { threadId: "thread-steered", fromAgentId: "peer" },
+    });
+    expect(plain).not.toHaveProperty("clientMessageId");
+    expect(plain).not.toHaveProperty("provenance");
+    expect(plain).not.toHaveProperty("teamChat");
+  });
+
+  it("carries the running turn's number, never the next one, as a message steered into an embedded run does", async () => {
+    const rows = await writeSteeredTurn();
+    const [turnUser, , steered, , plain] = rows;
+    expect(turnUser?.playerOneTurn).toEqual(expect.any(Number));
+    expect(steered?.playerOneTurn).toBe(turnUser?.playerOneTurn);
+    expect(plain?.playerOneTurn).toBe(turnUser?.playerOneTurn);
+  });
+});

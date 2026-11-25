@@ -160,7 +160,7 @@ export type MsgContext = {
   UntrustedContext?: string[];
   /** System-attached provenance for the current inbound message. */
   InputProvenance?: InputProvenance;
-  /** Explicit owner allowlist overrides (trusted, configuration-derived). */
+  /** A channel's own allowlist for this message (Discord users). Not owner authority: only `commands.ownerAllowFrom` names the operator (`auto-reply/owner-allow-from.ts`). */
   OwnerAllowFrom?: Array<string | number>;
   SenderName?: string;
   SenderId?: string;

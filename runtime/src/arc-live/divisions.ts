@@ -8,9 +8,6 @@ import { isManagerRole } from "../sessions/session-role.js";
  * prefix, humanised (`arc-000000000000` is "Arc UI").
  */
 
-/** The skill a record keeper is started with, pinned in place of `arc-common` (`arc-record-keeper` skill). */
-export const RECORD_KEEPER_SKILL = "arc-record-keeper";
-
 /** A random part of a division id: 6 or more hex digits, at least one a digit. */
 const isRandomPart = (part: string) => /^[0-9a-f]{6,}$/i.test(part) && /\d/.test(part);
 
@@ -70,8 +67,6 @@ export type ArcDivisionView = {
   leadKey: string | null;
   /** Its lead first, then its co-managers (`arcTeam` and the manager role). */
   managerKeys: string[];
-  /** Sessions in it with the record keeper's skill pinned. */
-  recordKeeperKeys: string[];
   counts: { sessions: number; managers: number; workers: number; running: number };
 };
 
@@ -79,7 +74,6 @@ export type ArcDivisionView = {
 export function summariseDivisions(
   rows: readonly DivisionRow[],
   placed: ReadonlyMap<string, string | null>,
-  isRecordKeeper: (key: string) => boolean,
 ): ArcDivisionView[] {
   const views = new Map<string, ArcDivisionView>();
   const viewOf = (id: string): ArcDivisionView => {
@@ -90,7 +84,6 @@ export function summariseDivisions(
         name: humaniseDivisionId(id),
         leadKey: null,
         managerKeys: [],
-        recordKeeperKeys: [],
         counts: { sessions: 0, managers: 0, workers: 0, running: 0 },
       };
       views.set(id, view);
@@ -111,9 +104,6 @@ export function summariseDivisions(
     const manager = isManagerRole(row.role) || row.arcTeamsLed.includes(id);
     if (manager && !view.managerKeys.includes(row.key)) {
       view.managerKeys.push(row.key);
-    }
-    if (isRecordKeeper(row.key)) {
-      view.recordKeeperKeys.push(row.key);
     }
     view.counts.sessions += 1;
     view.counts[manager ? "managers" : "workers"] += 1;

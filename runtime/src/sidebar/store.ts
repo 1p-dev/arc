@@ -112,6 +112,25 @@ type QueryParts = {
 
 const FOLDER_PREFS_PREFIX = "chatFolders:";
 
+/**
+ * Hidden key fragments that hide a row only while it sits below a lead.
+ *
+ * The other fragments the sidebar sends (`:flowdown:`, `:cron:`, the
+ * passthrough scope) name infrastructure that is never a chat, so they hide by
+ * key shape alone. `:subagent:` names a helper, and whether a row is a helper
+ * is the tree's to say, not the key's: a detached helper (operator ruling, 24
+ * Nov 2026) keeps its `agent:<id>:subagent:<uuid>` key but is re-rooted as a
+ * top-level chat (leadKey NULL, rootKey itself, depth 0), and must show in the
+ * All view like any other top-level chat. `depth` is the column decided on
+ * rather than `leadKey`: it is NOT NULL, the projection writes it with the
+ * lead, and it is the same column `chatKind = 'helper'` and the helper indexes
+ * are derived from, so this hide and the Helpers view cannot disagree. The
+ * wire is unchanged: the client still sends `:subagent:` among its fragments,
+ * and its own row filter mirrors this rule from the row's `chatKind`
+ * (ui/src/lib/sidebarSessions.ts).
+ */
+const HIDDEN_ONLY_BELOW_A_LEAD_KEY_FRAGMENTS: ReadonlySet<string> = new Set([":subagent:"]);
+
 function requiredText(value: string, code: string): string {
   const clean = value.trim();
   if (!clean) {
@@ -269,7 +288,13 @@ function commonQueryParts(options: SidebarChatListOptions, includeUnreadFilter: 
   const askedKinds = cleanTextList(options.kinds);
   const hiddenFragments = askedKinds.length > 0 ? [] : cleanTextList(options.excludeSessionKeyContains);
   if (hiddenFragments.length > 0) {
-    const hidden = hiddenFragments.map(() => "instr(chat.sessionKey, ?) > 0").join(" OR ");
+    const hidden = hiddenFragments
+      .map((fragment) =>
+        HIDDEN_ONLY_BELOW_A_LEAD_KEY_FRAGMENTS.has(fragment)
+          ? "(instr(chat.sessionKey, ?) > 0 AND chat.depth > 0)"
+          : "instr(chat.sessionKey, ?) > 0",
+      )
+      .join(" OR ");
     const allowedFragments = cleanTextList(options.allowSessionKeyContains);
     const allowed =
       allowedFragments.length > 0

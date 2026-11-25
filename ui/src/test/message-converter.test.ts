@@ -2943,3 +2943,67 @@ describe("message-converter channel photos in the sender's bubble", () => {
     expect(JSON.stringify(out)).not.toContain("[media attached");
   });
 });
+
+// An assistant-role row can carry a team-chat record (an outgoing send stored as the sender's own message). The reply
+// merge looked only at the roles, so such a row was folded into the reply before it: it kept that reply's (absent)
+// record, lost its own, and its words drew as one more paragraph of the reply. The thread layout reads `teamChat` to
+// tell a message between agents from the agent's own reply, so the converter has to keep them apart
+// (lib/thread-layout, T-caa759935e8b).
+describe("message-converter keeps a team-chat record apart from the reply around it", () => {
+  const record = (runId: string) => ({
+    threadId: "thread-1",
+    fromAgentId: "main",
+    fromSessionKey: "agent:main:main",
+    toAgentId: "researcher",
+    toSessionKey: "agent:researcher:main",
+    deliveryMode: "wake" as const,
+    direction: "outgoing" as const,
+    runId,
+  });
+  const reply = (text: string, messageId: string, seq: number): RawChatMessage => ({
+    role: "assistant",
+    content: text,
+    messageId,
+    transcriptSeqs: [seq],
+  });
+  const send = (text: string, messageId: string, seq: number, runId: string): RawChatMessage => ({
+    role: "assistant",
+    content: text,
+    messageId,
+    transcriptSeqs: [seq],
+    teamChat: record(runId),
+  });
+
+  it("does not fold an assistant-role record into the reply before it", () => {
+    const rows = convertToThreadMessages([reply("Asking the researcher.", "a1", 1), send("Please research X", "t1", 2, "run-1")]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].metadata?.custom?.teamChat).toBeUndefined();
+    expect(rows[1].metadata?.custom?.teamChat).toMatchObject({ runId: "run-1", direction: "outgoing" });
+    expect(JSON.stringify(rows[0].content)).not.toContain("Please research X");
+  });
+
+  it("does not fold the reply after a record into the record", () => {
+    const rows = convertToThreadMessages([send("Please research X", "t1", 1, "run-1"), reply("Back with the answer.", "a2", 2)]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].metadata?.custom?.teamChat).toMatchObject({ runId: "run-1" });
+    expect(rows[1].metadata?.custom?.teamChat).toBeUndefined();
+    expect(JSON.stringify(rows[0].content)).not.toContain("Back with the answer.");
+  });
+
+  it("keeps two records in a row as two, each with its own exchange", () => {
+    const rows = convertToThreadMessages([
+      send("Please research X", "t1", 1, "run-1"),
+      send("Also check Y", "t2", 2, "run-2"),
+    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => (row.metadata?.custom?.teamChat as { runId?: string } | undefined)?.runId)).toEqual([
+      "run-1",
+      "run-2",
+    ]);
+  });
+
+  it("still folds two replies of one agent into one", () => {
+    const rows = convertToThreadMessages([reply("First half.", "a1", 1), reply("Second half.", "a2", 2)]);
+    expect(rows).toHaveLength(1);
+  });
+});

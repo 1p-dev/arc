@@ -1,7 +1,7 @@
 // User (and system-originated) message rendering: marker cards, attachments,
 // text bubbles, and the action row.
 
-import { memo, useContext, useMemo, useState } from "react";
+import { memo, useContext, useMemo, useState, type ReactNode } from "react";
 import { AudioLines, Plug, Reply, Workflow } from "lucide-react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
@@ -39,6 +39,9 @@ import type { UiTeamChatRecord } from "@/lib/message-converter";
 import { localSourceLabel, type UiLocalSource } from "@/lib/localSources";
 import { remoteAuthorPresentation, type UiTeamChatRemoteAuthor } from "@/lib/remoteAuthorPresentation";
 import { useAgentList } from "@/monitors/hooks";
+import { useThreadRowView } from "@/components/chat/TeamChatRuns";
+import { TeamChatChip } from "@/components/chat/TeamChatChip";
+import type { TeamTally } from "@/lib/thread-layout";
 import { CompactLayoutContext, OutboardAvatarsContext } from "./contexts";
 import { cn } from "@/lib/utils";
 import {
@@ -51,6 +54,7 @@ import {
 } from "./message-helpers";
 import { parseInterruptPrefix } from "./parsing";
 import { isA2AAnnounceStepText } from "./a2a-control";
+import { isModelCommandEcho, isVoiceWarmupDirective } from "./operator-bubble";
 import { isClipboardPasteAttachment } from "./clipboard";
 import {
   MessageCopyButton,
@@ -105,6 +109,30 @@ function LocalSourceMessage({ source, createdAt }: { source: UiLocalSource; crea
   );
 }
 
+/**
+ * The operator's footer row: the time and the actions on the right, and the chip for the messages between agents that
+ * came after this bubble at the left (`TeamChatChip`), out of the flow, in the avatar gutter or at the column's edge. The
+ * row is the column's full width and its own box is the chip's, so the two share one centre line.
+ */
+function OperatorFooterRow({
+  chip,
+  gutter,
+  className,
+  children,
+}: {
+  chip: TeamTally | undefined;
+  gutter: boolean;
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <span data-operator-footer className={cn("relative mt-1 flex items-center justify-end gap-2 self-stretch", className)}>
+      {chip ? <TeamChatChip tally={chip} placement={gutter ? "gutter" : "edge"} /> : null}
+      {children}
+    </span>
+  );
+}
+
 function ReplyIndicator() {
   return (
     <span
@@ -121,6 +149,13 @@ function ReplyIndicator() {
 export const UserMessage = memo(function UserMessage() {
   const message = useMessage();
   const squeezed = useContext(CompactLayoutContext);
+  // What the thread's layout says this row draws (lib/thread-layout): the person's own name is left out where it is
+  // plain who speaks (names.ts); a bubble that follows another of theirs drops its name and avatar and sits closer
+  // (`continues`), the one it follows drops its footer (`footer: "none"`), and the footer row of the last holds the chip
+  // for the messages between agents that came after it.
+  const view = useThreadRowView(message.id);
+  const showName = view.showName !== false;
+  const continues = view.continues === true;
   // Room for the avatar outside the reading column (see OutboardAvatarsContext).
   const outboard = useContext(OutboardAvatarsContext);
   const { agentName } = useChatComposer();
@@ -289,16 +324,14 @@ export const UserMessage = memo(function UserMessage() {
     );
   }
 
-  if (/^\s*\/model(\s+\S+)?\s*$/.test(rawText)) {
+  if (isModelCommandEcho(rawText)) {
     return null;
   }
 
-  // Voice warm-up directive injected when a call is being prepared (loads
-  // the voice skill before the caller speaks). Runtime instruction, not
-  // operator content -- the call-started system card tells the story. The
-  // session-delivery layer may stamp a leading `[<timestamp>] `, so match the
-  // marker after an optional one.
-  if (/^\s*(?:\[[^\]]*\]\s*)?\[\[oc:voice-warmup\]\]/.test(rawText)) {
+  // Voice warm-up directive injected when a call is being prepared: runtime
+  // instruction, not operator content -- the call-started system card tells
+  // the story (`isVoiceWarmupDirective`).
+  if (isVoiceWarmupDirective(rawText)) {
     return null;
   }
 
@@ -509,8 +542,8 @@ export const UserMessage = memo(function UserMessage() {
       draggable={false}
     />
   );
-  const desktopOperatorAvatar = !squeezed && outboard
-    ? renderOperatorAvatar("hidden md:block mt-3 -mr-11")
+  const desktopOperatorAvatar = !squeezed && outboard && !continues
+    ? renderOperatorAvatar(showName ? "hidden md:block mt-3 -mr-11" : "hidden md:block mt-0 -mr-11")
     : null;
   // No extra air under the operator's name: the bubble below carries its own
   // (operator, 2026-09-06: "not so much spacing when it's a bubbled entry").
@@ -521,13 +554,15 @@ export const UserMessage = memo(function UserMessage() {
   // The narrow chat beside the tabs drops the person's own name: it is always
   // the same person and only takes room. The agent's name stays, because with
   // teams it changes (operator, 2026-10-13).
-  const mobileOperatorIdentity = squeezed ? (
+  const mobileOperatorIdentity = squeezed || continues ? (
     <div className="pt-1" />
   ) : (
     <div className={cn("flex items-center justify-end gap-2 pt-3 pb-1 mr-1", outboard && "md:hidden")}>
-      <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">
-        {operatorName}
-      </span>
+      {showName ? (
+        <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">
+          {operatorName}
+        </span>
+      ) : null}
       {renderOperatorAvatar("")}
     </div>
   );
@@ -555,10 +590,12 @@ export const UserMessage = memo(function UserMessage() {
         {desktopOperatorAvatar}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         {mobileOperatorIdentity}
-        <div className={operatorNameClass}>
-          {operatorName}
-        </div>
-        <div className="group/message-copy relative mt-2 text-foreground text-[15px] [&_.prose]:text-[15px] max-w-full">
+        {showName ? (
+          <div className={operatorNameClass}>
+            {operatorName}
+          </div>
+        ) : null}
+        <div className={cn("group/message-copy relative text-foreground text-[15px] [&_.prose]:text-[15px] max-w-full", continues ? "mt-0" : "mt-2")}>
           <MessageCopyButton
             text={textContent}
             className="absolute right-1.5 top-1.5 z-10"
@@ -616,14 +653,16 @@ export const UserMessage = memo(function UserMessage() {
             </div>
           )}
         </div>
-        <span className="flex min-h-[30px] items-center gap-2 mt-1">
-          <span className="text-xs text-muted-foreground">
-            <MessageTime date={message.createdAt} />
-          </span>
-          <MessageEditButton text={textContent} />
-          <MessageReplayButton text={textContent} />
-          <MessageOverflowMenu />
-        </span>
+        {view.footer !== "none" ? (
+          <OperatorFooterRow chip={view.chip} gutter={!squeezed && outboard} className="min-h-[30px]">
+            <span className="text-xs text-muted-foreground">
+              <MessageTime date={message.createdAt} />
+            </span>
+            <MessageEditButton text={textContent} />
+            <MessageReplayButton text={textContent} />
+            <MessageOverflowMenu />
+          </OperatorFooterRow>
+        ) : null}
       </MessagePrimitive.Root>
       </div>
     );
@@ -635,13 +674,15 @@ export const UserMessage = memo(function UserMessage() {
         {desktopOperatorAvatar}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         {mobileOperatorIdentity}
-        <div className={operatorNameClass}>
-          {operatorName}
-        </div>
+        {showName ? (
+          <div className={operatorNameClass}>
+            {operatorName}
+          </div>
+        ) : null}
         {/* w-fit so the bubble hugs the images. Each image sizes to its own
             aspect ratio, so a full-width header would overhang the row and
             leave dead space on the right. */}
-        <div className="group/message-copy relative mt-2 w-fit text-foreground text-[15px] [&_.prose]:text-[15px] max-w-full">
+        <div className={cn("group/message-copy relative w-fit text-foreground text-[15px] [&_.prose]:text-[15px] max-w-full", continues ? "mt-0" : "mt-2")}>
           <MessageCopyButton
             text={textContent}
             className="absolute right-1.5 top-1.5 z-10"
@@ -675,14 +716,16 @@ export const UserMessage = memo(function UserMessage() {
             </div>
           )}
         </div>
-        <span className="flex min-h-[30px] items-center gap-2 mt-1">
-          <span className="text-xs text-muted-foreground">
-            <MessageTime date={message.createdAt} />
-          </span>
-          <MessageEditButton text={textContent} />
-          <MessageReplayButton text={textContent} />
-          <MessageOverflowMenu />
-        </span>
+        {view.footer !== "none" ? (
+          <OperatorFooterRow chip={view.chip} gutter={!squeezed && outboard} className="min-h-[30px]">
+            <span className="text-xs text-muted-foreground">
+              <MessageTime date={message.createdAt} />
+            </span>
+            <MessageEditButton text={textContent} />
+            <MessageReplayButton text={textContent} />
+            <MessageOverflowMenu />
+          </OperatorFooterRow>
+        ) : null}
       </MessagePrimitive.Root>
       </div>
     );
@@ -693,9 +736,11 @@ export const UserMessage = memo(function UserMessage() {
         {desktopOperatorAvatar}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         {mobileOperatorIdentity}
-        <div className={operatorNameClass}>
-          {operatorName}
-        </div>
+        {showName ? (
+          <div className={operatorNameClass}>
+            {operatorName}
+          </div>
+        ) : null}
       {interruptedAt && (
         <div className="mt-1 mb-0.5 flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 pl-2 pr-2.5 py-0.5 max-w-[95vw] sm:max-w-[80%] text-amber-700 dark:text-amber-400">
           <AudioLines className="h-3 w-3 shrink-0" strokeWidth={2.5} />
@@ -706,7 +751,10 @@ export const UserMessage = memo(function UserMessage() {
         </div>
       )}
       <div
-        className="group/message-copy relative mt-2 bg-card text-foreground rounded-lg px-3.5 py-2 text-[15px] [&_.prose]:text-[15px] leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
+        className={cn(
+          "group/message-copy relative bg-card text-foreground rounded-lg px-3.5 py-2 text-[15px] [&_.prose]:text-[15px] leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border",
+          continues ? "mt-0" : "mt-2",
+        )}
       >
         <MessageCopyButton
           text={textContent}
@@ -728,12 +776,14 @@ export const UserMessage = memo(function UserMessage() {
           />
         ))}
       </div>
-      <span className="flex h-[30px] items-center gap-2 mt-1">
-        <span className="text-xs text-muted-foreground">
-          <MessageTime date={message.createdAt} />
-        </span>
-        <MessageOverflowMenu />
-      </span>
+      {view.footer !== "none" ? (
+        <OperatorFooterRow chip={view.chip} gutter={!squeezed && outboard} className="h-[30px]">
+          <span className="text-xs text-muted-foreground">
+            <MessageTime date={message.createdAt} />
+          </span>
+          <MessageOverflowMenu />
+        </OperatorFooterRow>
+      ) : null}
     </MessagePrimitive.Root>
       </div>
   );

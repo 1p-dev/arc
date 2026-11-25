@@ -98,7 +98,13 @@ describe("mcp_servers adds a server for the agent itself", () => {
       change: { kind: "mcp-server", name: "linear", serverKind: "remote", server: KEYED },
       reason: "It files the issues.",
       sessionKey: SESSION,
-      operatorDeviceTurn: { sessionKey: SESSION, runId: "run-1", origin: { origin: "operator", passedOn: false } },
+      // A harness asking for its own access: the inside rule lets that through its session (#208 second look, item 18).
+      operatorDeviceTurn: {
+        sessionKey: SESSION,
+        runId: "run-1",
+        origin: { origin: "operator", passedOn: false },
+        harnessOwnAsk: true,
+      },
     });
     expect(askForAccess.mock.calls[0]?.[0]).not.toHaveProperty("targetId");
     expect(listAgentOwnMcpServers("robin")).toEqual([]);

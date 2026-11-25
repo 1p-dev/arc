@@ -30,7 +30,7 @@ import { createHookRunner } from "../../../plugins/hooks.js";
 import { createMockPluginRegistry } from "../../../plugins/hooks.test-helpers.js";
 import type { PluginHookBeforePromptBuildResult } from "../../../plugins/types.js";
 import type { InputProvenance, InputProvenanceKind } from "../../../sessions/input-provenance.js";
-import { isTurnFromInside } from "../../pins/turn-from-inside.js";
+import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
 import { LEAN_TOOL_KERNEL } from "../../tools/policy/lean-tool-kernel.js";
@@ -277,7 +277,7 @@ describe("a decider that answers with no tool", () => {
       toolsPhaseResult: { toolVisibilityInputs: { agentId: turn.agentId, isSandbox: turn.isSandbox } as never },
       decidedAllow: [],
       failClosed,
-      fromInside: isTurnFromInside(runId),
+      fromInside: turnOriginIsOperator(runId),
     });
     return applyTurnToolsFilter(turn.built, filter).tools.map((tool) => tool.name);
   }

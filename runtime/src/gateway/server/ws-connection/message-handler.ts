@@ -28,6 +28,7 @@ import { sidekickComputerName } from "../../../infra/sidekick-node-prompt.js";
 import { recordRemoteNodeInfo, refreshRemoteNodeBins } from "../../../infra/skills-remote.js";
 import { upsertPresence } from "../../../infra/system-presence.js";
 import { loadVoiceWakeConfig } from "../../../infra/voicewake.js";
+import { logSafeRequestId, recordWsHandler, shouldLogSlowWsCall } from "../../../infra/ws-metrics.js";
 import { rawDataToString } from "../../../infra/ws.js";
 import type { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { getPlayerOneBuildInfo } from "../../../platform/build-info.js";
@@ -153,6 +154,22 @@ function resolvePinnedClientMetadata(params: {
   };
 }
 
+/**
+ * The name a request's timings are kept under: its method when the gateway
+ * serves it, else `unknown`. A client choosing names must not be able to fill
+ * the capped method map and push real methods into `other`. The set is built
+ * once per method list, not per request or per connection.
+ */
+const knownMethodSets = new WeakMap<string[], Set<string>>();
+function knownMethodName(method: string, gatewayMethods: string[], extraHandlers: GatewayRequestHandlers): string {
+  let known = knownMethodSets.get(gatewayMethods);
+  if (!known) {
+    known = new Set(gatewayMethods);
+    knownMethodSets.set(gatewayMethods, known);
+  }
+  return known.has(method) || Object.hasOwn(extraHandlers, method) ? method : "unknown";
+}
+
 export function attachGatewayWsMessageHandler(params: {
   socket: WebSocket;
   upgradeReq: IncomingMessage;
@@ -174,7 +191,8 @@ export function attachGatewayWsMessageHandler(params: {
   events: string[];
   extraHandlers: GatewayRequestHandlers;
   buildRequestContext: () => GatewayRequestContext;
-  send: (obj: unknown) => void;
+  /** `method` marks a response, for its timings (`gateway/ws-metrics.ts`). */
+  send: (obj: unknown, method?: string) => void;
   close: (code?: number, reason?: string) => void;
   isClosed: () => boolean;
   clearHandshakeTimer: () => void;
@@ -283,6 +301,7 @@ export function attachGatewayWsMessageHandler(params: {
     if (isClosed()) {
       return;
     }
+    const receivedAt = performance.now();
 
     const preauthPayloadBytes = !getClient() ? getRawDataByteLength(data) : undefined;
     if (preauthPayloadBytes !== undefined && preauthPayloadBytes > MAX_PREAUTH_PAYLOAD_BYTES) {
@@ -1365,8 +1384,21 @@ export function attachGatewayWsMessageHandler(params: {
       }
       const req = parsed;
       logWs("in", "req", { connId, id: req.id, method: req.method });
+      const metricMethod = knownMethodName(req.method, gatewayMethods, extraHandlers);
       const respond = (ok: boolean, payload?: unknown, error?: ErrorShape, meta?: Record<string, unknown>) => {
-        send({ type: "res", id: req.id, ok, payload, error });
+        // A measurement only: it must never stop the response below.
+        try {
+          const handlerMs = performance.now() - receivedAt;
+          recordWsHandler(metricMethod, handlerMs, ok);
+          if (shouldLogSlowWsCall(handlerMs)) {
+            logGateway.info(
+              `[queues] lvl=info evt=ws-slow-call method=${metricMethod} handlerMs=${Math.round(handlerMs)} ok=${ok} conn=${connId.slice(0, 8)} id=${logSafeRequestId(req.id)}`,
+            );
+          }
+        } catch {
+          /* a measurement only */
+        }
+        send({ type: "res", id: req.id, ok, payload, error }, metricMethod);
         const unauthorizedRoleError = isUnauthorizedRoleError(error);
         let logMeta = meta;
         if (unauthorizedRoleError) {

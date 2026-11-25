@@ -27,7 +27,7 @@ import {
   readNativeMemoryBreakdown,
   type NativeMemoryBreakdown,
 } from "../../infra/resource-native-memory.js";
-import { getTurnBudgetSnapshot } from "../../process/turn-budget.js";
+import { getTurnBudgetSnapshot, summariseTurnBudget } from "../../process/turn-budget.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult } from "./common.js";
 
@@ -39,12 +39,22 @@ import { jsonResult } from "./common.js";
  */
 function turnBudgetPayload(nowMs: number) {
   const snapshot = getTurnBudgetSnapshot();
+  const summary = summariseTurnBudget(snapshot);
   return {
+    mode: summary.mode,
     budget: snapshot.budget,
     budgetNote:
       snapshot.budget === null
         ? "No global turn budget on this box (no CPU limit or large allocation); lane widths are the only bound."
-        : "Concurrently-executing turn loops are capped at this budget; excess work queues FIFO and runs when a slot frees. Queued work is never dropped.",
+        : snapshot.mode === "global"
+          ? "The one turn limit: turns of every kind running at once are capped here. Excess work waits, chat ahead of background work, and runs when a slot frees. Queued work is never dropped."
+          : "Concurrently-executing turn loops are capped at this budget; excess work queues FIFO and runs when a slot frees. Queued work is never dropped.",
+    full: summary.full,
+    waitingCounts: summary.waiting,
+    // What new agent work would wait behind: everything already waiting for a
+    // slot, since an agent's turn never jumps the queue.
+    newWorkWouldWait:
+      snapshot.budget !== null && (summary.waiting.total > 0 || snapshot.executing.total >= snapshot.budget),
     reservedInteractive: snapshot.reservedInteractive,
     executing: snapshot.executing,
     backgroundHeld: snapshot.backgroundHeld,
@@ -60,6 +70,7 @@ function turnBudgetPayload(nowMs: number) {
       runId: waiter.runId,
       waitedMs: nowMs - waiter.enqueuedAtMs,
       priority: waiter.priority,
+      operator: waiter.operator,
     })),
   };
 }

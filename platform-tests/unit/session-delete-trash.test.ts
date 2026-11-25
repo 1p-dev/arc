@@ -20,6 +20,11 @@ vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({
   },
 }));
 
+vi.mock("../../runtime/src/agents/tools/sessions/trash-turn-gate.js", () => ({
+  // The turn gate has its own suite (trash-turn-gate.test.ts); here every call is the operator's own.
+  trashTurnRefusal: () => null,
+}));
+
 vi.mock("../../runtime/src/trash/store.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getTrashItem: catalogue.getTrashItem,
@@ -30,6 +35,10 @@ import {
   createSessionsRestoreFromArchiveTool,
   createSessionsRestoreFromTrashTool,
 } from "../../runtime/src/agents/tools/sessions/session-recovery.js";
+
+
+/** The operator's own chat on main, which the gate (mocked above) lets through. */
+const INSIDE = { agentId: "main", sessionKey: "agent:main:main" };
 
 describe("oc_sessions_delete Trash modes", () => {
   beforeEach(() => {
@@ -50,7 +59,7 @@ describe("oc_sessions_delete Trash modes", () => {
       throw new Error(`Unexpected RPC: ${method}`);
     });
 
-    const result = await createSessionsDeleteTool().execute("trash", {
+    const result = await createSessionsDeleteTool(INSIDE).execute("trash", {
       key: "agent:main:aa:trash-me",
     });
 
@@ -116,7 +125,7 @@ describe("oc_sessions_delete Trash modes", () => {
       throw new Error(`Unexpected RPC: ${method}`);
     });
 
-    const result = await createSessionsDeleteTool().execute("trash", {
+    const result = await createSessionsDeleteTool(INSIDE).execute("trash", {
       key: "agent:main:aa:stale-absent",
     });
 
@@ -163,7 +172,7 @@ describe("oc_sessions_delete Trash modes", () => {
       throw new Error(`Unexpected RPC: ${method}`);
     });
 
-    const result = await createSessionsDeleteTool().execute("trash", { key });
+    const result = await createSessionsDeleteTool(INSIDE).execute("trash", { key });
 
     expect(result).toMatchObject({ status: "ok", mode: "trash", trashed: false, alreadyAbsent: true });
     expect(gateway.request).not.toHaveBeenCalledWith("sessions.delete", expect.anything());
@@ -213,7 +222,7 @@ describe("oc_sessions_delete Trash modes", () => {
       throw new Error(`Unexpected RPC: ${method}`);
     });
 
-    const result = await createSessionsDeleteTool().execute("purge", {
+    const result = await createSessionsDeleteTool(INSIDE).execute("purge", {
       key: "agent:main:aa:purge-me",
       mode: "permanent",
     });
@@ -281,7 +290,7 @@ describe("oc_sessions_delete Trash modes", () => {
       throw new Error(`Unexpected RPC: ${method}`);
     });
 
-    const result = await createSessionsDeleteTool().execute("force-purge", {
+    const result = await createSessionsDeleteTool(INSIDE).execute("force-purge", {
       key: "agent:main:aa:broken-trash",
       mode: "force_permanent",
     });
@@ -313,7 +322,7 @@ describe("oc_sessions_delete Trash modes", () => {
   });
 
   it("rejects unknown modes before making a gateway call", async () => {
-    const result = await createSessionsDeleteTool().execute("invalid", {
+    const result = await createSessionsDeleteTool(INSIDE).execute("invalid", {
       key: "agent:main:aa:keep-me",
       mode: "archive",
     });
@@ -357,7 +366,7 @@ describe("oc_sessions_delete Trash modes", () => {
       throw new Error(`Unexpected RPC: ${method}`);
     });
 
-    const result = await createSessionsDeleteTool().execute("purge", {
+    const result = await createSessionsDeleteTool(INSIDE).execute("purge", {
       key: "agent:main:aa:already-gone",
       mode: "permanent",
     });
@@ -397,7 +406,7 @@ describe("oc_sessions_delete Trash modes", () => {
       throw new Error(`Unexpected RPC: ${method}`);
     });
 
-    const result = await createSessionsDeleteTool().execute("purge", {
+    const result = await createSessionsDeleteTool(INSIDE).execute("purge", {
       key: "agent:main:aa:uncertain",
       mode: "permanent",
     });
@@ -469,7 +478,7 @@ describe("oc_sessions_delete Trash modes", () => {
       throw new Error(`Unexpected RPC: ${method}`);
     });
 
-    const result = await createSessionsRestoreFromTrashTool().execute("restore", {
+    const result = await createSessionsRestoreFromTrashTool(INSIDE).execute("restore", {
       key: "agent:main:aa:parent",
     });
 

@@ -20,6 +20,7 @@ Identify the affected surface, preserve the evidence, and use the narrowest reco
 | Chat identity, transcript generations, sidebar or Trash semantics | `heal-chat-history` |
 | Lost chat, missing child, orphaned row, missing transcript or archive recovery | `heal-chat-recovery` |
 | Stuck reply, vanished run or runtime restart | `active-runs` |
+| Replies wait a long time to start, or arrive out of order (the one turn limit) | `heal-troubleshooting` 5a |
 | An email inbox that went quiet, or a mail account reported as `restart-exhausted` | `heal-troubleshooting` |
 | Model, provider, credential, quota, cache or outage | `heal-models-providers` |
 | A feature that lost its provider in an update (embeddings, decision models), or the re-add notice | `providers-readd` |

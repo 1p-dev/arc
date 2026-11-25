@@ -146,7 +146,8 @@ describe("operator_ask: the tool's contract (B1)", () => {
         },
         context: {
           type: "string",
-          description: "Optional additional context the operator may need to answer.",
+          description:
+            "Context the operator needs to answer: what you recommend, and what happens if nobody answers. It shows under the question in the bell, the organisation pop-up and the live arc's Needs you card.",
         },
         options: {
           type: "array",

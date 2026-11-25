@@ -8,7 +8,9 @@ import {
   APPS_SESSION_RENEW_METHOD,
   createAppSessionHandlers,
 } from "./app-session-rpc.js";
+import { appConnectionMark } from "../gateway/server/ws-connection/app-credential-connect.js";
 import { PROJECT_A } from "./apps.test-helpers.js";
+import { appActsAsOwner, appSenderFields } from "./permissions/index.js";
 import type { AppEntry, AppRef } from "./types.js";
 
 const LIVE: AppRef = { source: "arc", name: "arc-live" };
@@ -79,6 +81,33 @@ describe("apps.session.mint and apps.session.renew", () => {
       instanceId: payload.instanceId,
       mintedByDeviceId: "device-1",
     });
+  });
+
+  // The #208 delta look, R7-1: an app never gets more than the device that opened it. An app on this installation acts
+  // as the owner only when the device that minted its credential itself carries owner authority.
+  it("lets an app act as the owner only when the device that minted it carries owner authority", async () => {
+    const { call, sessions } = setup();
+    const byOwner = (await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" })).payload as {
+      credential: string;
+    };
+    const ownerRecord = sessions.get(byOwner.credential);
+    expect(ownerRecord?.mintedByOwner).toBe(true);
+    expect(ownerRecord && appActsAsOwner(appConnectionMark(ownerRecord))).toBe(true);
+
+    const writeOnly = connection({ deviceId: "device-write" });
+    writeOnly.connect.scopes = ["operator.read", "operator.write"];
+    const byWriter = (await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" }, writeOnly)).payload as {
+      credential: string;
+    };
+    const writerRecord = sessions.get(byWriter.credential);
+    expect(writerRecord?.mintedByOwner).toBeUndefined();
+    const writerMark = writerRecord ? appConnectionMark(writerRecord) : undefined;
+    expect(writerMark && appActsAsOwner(writerMark)).toBe(false);
+    // So its turns are an outside app's: not the owner's, no command, origin api.
+    const fields = appSenderFields({ internal: { app: writerMark } });
+    expect(fields.ownerConnection).toEqual({ fromApp: true });
+    expect(fields.turnProvenance).toMatchObject({ origin: "api" });
+    expect(fields.textMayCommand).toBe(false);
   });
 
   it("opens only Arc's own apps until a project's app can be approved once, and asks the registry nothing", async () => {

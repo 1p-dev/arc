@@ -14,6 +14,10 @@ disable-model-invocation: true
 
 A repository space is a git repository's own memory, its engram folder, which a Fold Community project indexes on each push and `context_search` then finds. Nothing on the instance writes it and no sleep tidies it later: each writer files its own note where the next reader will look, so the space stays in order one note at a time. `save_memory` names it as `the <owner>/<repo> repository's engram`, with the repository and the branch Fold indexes.
 
+## Where save_memory offers it
+
+`save_memory` offers a repository space wherever your project, a project above it or every project links it, as **Use** or as **Use and update**, since you save by pushing to the repository and never through the link. There it is listed in `save_memory({})`, and its ref as `target_slug` gives its save line. A connected memory your project links but `save_memory` cannot offer, such as one whose account waits to be picked, is refused by its ref with `write_access_denied` and the reason. One not linked to your project is answered exactly like a name that is nothing here, and so is every connected memory asked for from a sandbox. Either way nothing routes a note to it: tell whoever asked what you would have saved and where. Changing a link or an account's setting is the operator's choice, never yours. A repository's own rules for notes committed with a code change on your own branch are the repository's, not this route's.
+
 ## Who writes
 
 A writer needs a checkout of the repository and the right to push to it. A coding harness usually has both, so it writes. An agent without a checkout does not clone one to save a note: it files the note to the repository's engram inbox through a harness connected to this instance that has a checkout (the note whole, in the harness's chat), or tells the operator what it would have saved and where. Who may push is the repository's own rule, never this instance's.

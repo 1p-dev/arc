@@ -428,6 +428,13 @@ export type SessionEntry = {
   authProfileOverrideSource?: "auto" | "user";
   authProfileOverrideCompactionCount?: number;
   /**
+   * The session's last move between accounts of one provider (account placement, part 6): the placer's choice when
+   * its account hit a limit (`limit`), when its cache had gone cold on an account past its stop point (`cache_cold`),
+   * or when an overflow compaction could only run on another account (`overflow`). `authProfileOverride` holds the
+   * account it moved to; this says why, and from where.
+   */
+  authProfileMove?: SessionAccountMove;
+  /**
    * A harness session's account on the model endpoint, per provider (lowercased): the account its key was last served
    * on, written by the harness pool (`gateway/harness-pool/session-pin.ts`). On the row, keyed by the session, so it
    * outlives a gateway restart and a renewal of the session's key; the pool's in-memory map is only a cache of it.
@@ -470,6 +477,12 @@ export type SessionEntry = {
    * (agents/pi-embedded-runner/run/session-last-turn-store.ts).
    */
   lastTurn?: StoredSessionLastTurn;
+  /**
+   * The latest turn's origin and scheduled jobs, written as each turn starts, whether or not it ends with a measured
+   * reply (run/session-last-turn-store.ts, `persistSessionTurnStart`). A system entry after a gateway restart
+   * continues it (`sessions/session-origin.ts`, `lastTurnStartOfSessionRow`).
+   */
+  lastTurnStart?: StoredSessionTurnStart;
   /**
    * The provider's count of this session's first request, its system prompt,
    * tools and first message, with the model that measured it: the base a
@@ -1096,6 +1109,12 @@ export type SessionLastRequest = {
   promptTokens: number;
 };
 
+/** Why a session's account last moved (`SessionEntry.authProfileMove`). */
+export type SessionAccountMoveCause = "limit" | "cache_cold" | "compaction";
+
+/** A session's move from one account to another, and when (epoch ms). */
+export type SessionAccountMove = { from: string; to: string; at: number; cause: SessionAccountMoveCause };
+
 /**
  * The account a harness session's key is on, for one provider, and when the pool last wrote it (epoch ms). With
  * `conversation`, the harness's own conversation id the pin was made for (account placement part 5: Claude Code's
@@ -1116,6 +1135,20 @@ export type StoredSessionLastTurn = {
   /** The turn ran on the row's own skills snapshot, which is not stored twice. */
   skillsSnapshotFromRow?: true;
   request: SessionLastRequest;
+};
+
+/** A turn's start as its row stores it: its transcript, and its origin and scheduled jobs, absent when it had none. */
+export type StoredSessionTurnStart = {
+  sessionId: string;
+  /**
+   * The id the run minted as the turn started, stamped on the user-role messages it persists too
+   * (`sessions/turn-start-transcript.ts`): after a restart the row's start counts only when the transcript's latest
+   * turn carries the same id.
+   */
+  turnStartId?: string;
+  origin?: string;
+  scheduledJobs?: string[];
+  scheduledJobMakers?: Record<string, { writtenBy?: "operator"; makerSessionKey?: string; timer?: true }>;
 };
 
 export type SessionSkillSnapshot = {

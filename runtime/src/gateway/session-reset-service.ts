@@ -29,7 +29,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
-import { leadKeyOf } from "../sessions/session-lineage.js";
+import { leadKeyOf, storedPlaceOf } from "../sessions/session-lineage.js";
 import { readTranscriptFile } from "../sessions/transcript-file.js";
 import { CHAT_IN_TRASH_CODE, CHAT_IN_TRASH_RESET_MESSAGE, isChatGenerationInTrash } from "../trash/chat-in-trash.js";
 import { dropIndexBestEffort } from "./chat-history-index.js";
@@ -530,7 +530,7 @@ export async function performGatewaySessionReset(params: {
       label: currentEntry?.label,
       // Who the position reports to, and the depth and root that follow from
       // it: a reset gives the session a new conversation, not a new place.
-      reportsTo: leadKeyOf(currentEntry) ?? undefined,
+      reportsTo: storedPlaceOf(currentEntry),
       spawnDepth: leadKeyOf(currentEntry) ? currentEntry?.spawnDepth : undefined,
       rootSessionKey: leadKeyOf(currentEntry) ? currentEntry?.rootSessionKey : undefined,
       // The position's place in arc's teams and its role, as its label is (`sessions/arc-team.ts`).

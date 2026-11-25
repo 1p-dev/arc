@@ -15,6 +15,7 @@ import type { ConversationRef } from "../infra/outbound/session-binding-service.
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { normalizeAccountId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
+import type { InputProvenance } from "../sessions/input-provenance.js";
 import { type MessageOrigin, turnProvenanceStamp } from "../sessions/message-origin.js";
 import { isCronSessionKey } from "../sessions/session-key-utils.js";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
@@ -736,24 +737,7 @@ async function sendAnnounce(item: AnnounceQueueItem) {
       threadId: requesterIsSubagent ? undefined : threadId,
       deliver: !requesterIsSubagent,
       internalEvents: item.internalEvents,
-      inputProvenance: {
-        kind: "inter_session",
-        sourceSessionKey: item.sourceSessionKey,
-        sourceChannel: item.sourceChannel ?? INTERNAL_MESSAGE_CHANNEL,
-        sourceTool: item.sourceTool ?? "subagent_announce",
-        // The origin of the run it reports on and the jobs it descends from,
-        // else (an item queued by an older build) the announcing session's own.
-        ...turnProvenanceStamp(
-          item.sourceOrigin === undefined
-            ? noticeTurnForSession(item.sourceSessionKey)
-            : {
-                origin: item.sourceOrigin ?? undefined,
-                passedOn: true,
-                scheduledJobs: item.sourceScheduledJobs,
-                scheduledJobMakers: item.sourceScheduledJobMakers,
-              },
-        ),
-      },
+      inputProvenance: announceInputProvenance(item),
       idempotencyKey,
     },
     timeoutMs: announceTimeoutMs,
@@ -796,6 +780,38 @@ function buildAnnounceQueueKey(sessionKey: string, origin?: DeliveryContext): st
   return `${sessionKey}:acct:${accountId}`;
 }
 
+/**
+ * The provenance an announce carries, on every path (queued, steered): from the helper's session, with the origin of
+ * the run it reports on and the jobs it descends from, else (an item queued by an older build) the announcing
+ * session's own. Never "runtime": an announce relays a session's words, so it is judged by that session's origin
+ * (T-inside-rule, item 32).
+ */
+function announceInputProvenance(source: {
+  sourceSessionKey?: string;
+  sourceChannel?: string;
+  sourceTool?: string;
+  sourceOrigin?: MessageOrigin | null;
+  sourceScheduledJobs?: string[];
+  sourceScheduledJobMakers?: ScheduledJobMakers;
+}): InputProvenance {
+  return {
+    kind: "inter_session",
+    sourceSessionKey: source.sourceSessionKey,
+    sourceChannel: source.sourceChannel ?? INTERNAL_MESSAGE_CHANNEL,
+    sourceTool: source.sourceTool ?? "subagent_announce",
+    ...turnProvenanceStamp(
+      source.sourceOrigin === undefined
+        ? noticeTurnForSession(source.sourceSessionKey)
+        : {
+            origin: source.sourceOrigin ?? undefined,
+            passedOn: true,
+            scheduledJobs: source.sourceScheduledJobs,
+            scheduledJobMakers: source.sourceScheduledJobMakers,
+          },
+    ),
+  };
+}
+
 async function maybeQueueSubagentAnnounce(params: {
   requesterSessionKey: string;
   announceId?: string;
@@ -833,7 +849,12 @@ async function maybeQueueSubagentAnnounce(params: {
 
   const shouldSteer = queueSettings.mode === "steer" || queueSettings.mode === "steer-backlog";
   if (shouldSteer) {
-    const steered = steerIntoActiveRun(sessionId, params.steerMessage, { source: "runtime" });
+    // As a message from the helper's session, with its report's origin: a run whose turn is inside refuses one that is
+    // not, and it then takes the queued path below as a turn of its own, with the same stamp (T-inside-rule, item 32).
+    const steered = steerIntoActiveRun(sessionId, params.steerMessage, {
+      source: "inter_session",
+      inputProvenance: announceInputProvenance(params),
+    });
     if (steered) {
       return "steered";
     }
@@ -1663,3 +1684,5 @@ export async function runSubagentAnnounceFlow(params: {
   }
   return didAnnounce;
 }
+
+export const __testing = { maybeQueueSubagentAnnounce };

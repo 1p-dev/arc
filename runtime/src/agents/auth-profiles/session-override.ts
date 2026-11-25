@@ -4,7 +4,9 @@ import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { isProfileInCooldown } from "../auth-profiles/usage.js";
 import { normalizeProviderId } from "../model-selection.js";
-import { placeSessionAccount } from "./place-session-account.js";
+import { sessionCacheColdAt } from "../pi-embedded-runner/run/session-cache-cold.js";
+import { settleSessionAccountForTurn } from "./place-moving-session.js";
+import { sessionAccountSource } from "./place-session-account.js";
 
 let sessionStoreRuntimePromise: Promise<typeof import("../../config/sessions/store.runtime.js")> | undefined;
 
@@ -45,6 +47,13 @@ export async function clearSessionAuthProfileOverride(params: {
   }
 }
 
+/**
+ * The account a chat's turn runs on (an operator's chat, a channel, a cron session, `/compact`, a side question),
+ * settled by the same rule as the `agent` path (`settleSessionAccountForTurn`): placed once, then kept until it cannot
+ * serve, and moved for free when the turn may move and the session's cache has gone cold on a full account.
+ * A row's account that no longer exists, belongs to another provider or is out of the provider's order is cleared
+ * first.
+ */
 export async function resolveSessionAuthProfileOverride(params: {
   cfg: PlayerOneConfig;
   provider: string;
@@ -53,9 +62,14 @@ export async function resolveSessionAuthProfileOverride(params: {
   sessionStore?: Record<string, SessionEntry>;
   sessionKey?: string;
   storePath?: string;
-  isNewSession: boolean;
+  /**
+   * A turn is about to start and no run is active for the session, so a quiet session whose cache has gone cold may
+   * move for free (account placement, part 6). Unset for every other caller: a steer or follow-up while a run is
+   * active (whose requests keep the cache warm though the row's last turn is old), a side question, a manual compact.
+   */
+  coldMove?: { agentId?: string };
 }): Promise<string | undefined> {
-  const { cfg, provider, agentDir, sessionEntry, sessionStore, sessionKey, storePath, isNewSession } = params;
+  const { cfg, provider, agentDir, sessionEntry, sessionStore, sessionKey, storePath } = params;
   if (!sessionEntry || !sessionStore || !sessionKey) {
     return sessionEntry?.authProfileOverride;
   }
@@ -67,12 +81,7 @@ export async function resolveSessionAuthProfileOverride(params: {
   // out of automatic use is not kept as the sticky one -- unless the user named
   // it. An override with no recorded source is read as the user's own, as below.
   const storedOverride = sessionEntry.authProfileOverride?.trim() || undefined;
-  const namedByUser =
-    storedOverride &&
-    (sessionEntry.authProfileOverrideSource ??
-      (typeof sessionEntry.authProfileOverrideCompactionCount === "number" ? "auto" : "user")) === "user"
-      ? storedOverride
-      : undefined;
+  const namedByUser = storedOverride && sessionAccountSource(sessionEntry) === "user" ? storedOverride : undefined;
   const order = resolveAuthProfileOrder({
     cfg,
     store,
@@ -80,100 +89,53 @@ export async function resolveSessionAuthProfileOverride(params: {
     routableFor: "chat",
     ...(namedByUser ? { named: [namedByUser] } : {}),
   });
-  let current = sessionEntry.authProfileOverride?.trim();
-
-  if (current && !store.profiles[current]) {
+  const current = sessionEntry.authProfileOverride?.trim();
+  const unusable =
+    current &&
+    (!store.profiles[current] ||
+      !isProfileForProvider({ provider, profileId: current, store }) ||
+      (order.length > 0 && !order.includes(current)));
+  if (unusable) {
     await clearSessionAuthProfileOverride({
       sessionEntry,
       sessionStore,
       sessionKey,
       storePath,
     });
-    current = undefined;
-  }
-
-  if (current && !isProfileForProvider({ provider, profileId: current, store })) {
-    await clearSessionAuthProfileOverride({
-      sessionEntry,
-      sessionStore,
-      sessionKey,
-      storePath,
-    });
-    current = undefined;
-  }
-
-  if (current && order.length > 0 && !order.includes(current)) {
-    await clearSessionAuthProfileOverride({
-      sessionEntry,
-      sessionStore,
-      sessionKey,
-      storePath,
-    });
-    current = undefined;
   }
 
   if (order.length === 0) {
     return undefined;
   }
 
-  const pickFirstAvailable = () => order.find((profileId) => !isProfileInCooldown(store, profileId)) ?? order[0];
-  const pickNextAvailable = (active: string) => {
-    const startIndex = order.indexOf(active);
-    if (startIndex < 0) {
-      return pickFirstAvailable();
-    }
-    for (let offset = 1; offset <= order.length; offset += 1) {
-      const candidate = order[(startIndex + offset) % order.length];
-      if (!isProfileInCooldown(store, candidate)) {
-        return candidate;
-      }
-    }
-    return order[startIndex] ?? order[0];
-  };
-
-  const compactionCount = sessionEntry.compactionCount ?? 0;
-  const storedCompaction =
-    typeof sessionEntry.authProfileOverrideCompactionCount === "number"
-      ? sessionEntry.authProfileOverrideCompactionCount
-      : compactionCount;
-
-  const source =
-    sessionEntry.authProfileOverrideSource ??
-    (typeof sessionEntry.authProfileOverrideCompactionCount === "number" ? "auto" : current ? "user" : undefined);
-  if (source === "user" && current && !isNewSession) {
-    return current;
-  }
-
-  // A session with no account, or whose account is cooled, is placed (placer.ts):
-  // by default on the account with the most room, not the first in the order.
   // The operator's own chat may take an account kept back under `reserve`.
-  const place = () => placeSessionAccount({ cfg, store, provider, mayUseReserved: true }) ?? pickFirstAvailable();
-  let next = current;
-  if (isNewSession) {
-    next = current ? pickNextAvailable(current) : place();
-  } else if (current && compactionCount > storedCompaction) {
-    next = pickNextAvailable(current);
-  } else if (!current || isProfileInCooldown(store, current)) {
-    next = place();
-  }
-
-  if (!next) {
-    return current;
-  }
-  const shouldPersist =
-    next !== sessionEntry.authProfileOverride ||
-    sessionEntry.authProfileOverrideSource !== "auto" ||
-    sessionEntry.authProfileOverrideCompactionCount !== compactionCount;
-  if (shouldPersist) {
-    sessionEntry.authProfileOverride = next;
+  let written = settleSessionAccountForTurn({
+    entry: sessionEntry,
+    cfg,
+    store,
+    provider,
+    mayUseReserved: true,
+    ...(params.coldMove
+      ? {
+          coldMove: { cacheColdAt: sessionCacheColdAt({ cfg, entry: sessionEntry, agentId: params.coldMove.agentId }) },
+        }
+      : {}),
+  });
+  if (!written && !sessionEntry.authProfileOverride?.trim()) {
+    // Nothing the placer could take (every account cooled, or one stored under a provider alias): the first
+    // available in the order, as the placer's own, so the turn still has an account.
+    written = order.find((profileId) => !isProfileInCooldown(store, profileId)) ?? order[0];
+    sessionEntry.authProfileOverride = written;
     sessionEntry.authProfileOverrideSource = "auto";
-    sessionEntry.authProfileOverrideCompactionCount = compactionCount;
+    sessionEntry.authProfileOverrideCompactionCount = sessionEntry.compactionCount ?? 0;
     sessionEntry.updatedAt = Date.now();
+  }
+  if (written) {
     sessionStore[sessionKey] = sessionEntry;
     if (storePath) {
       await (await loadSessionStoreRuntime()).upsertSessionStoreEntry({ storePath, sessionKey, entry: sessionEntry });
     }
   }
 
-  return next;
+  return sessionEntry.authProfileOverride?.trim() || undefined;
 }

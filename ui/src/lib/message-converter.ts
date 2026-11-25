@@ -17,6 +17,7 @@ import { LEGACY_TRANSCRIPT_KEYS } from "./legacy-transcript-keys";
 import { isAbortNoticeText } from "./abort-notice";
 import { collapseInterruptionNotices, silenceUnreadableFailedFragments } from "./interrupted-turn-rows";
 import { drawsNothingForOperator } from "./system-entry-visibility";
+import { mergeAssistantUsage } from "./thread-layout/merge-usage";
 import { collapseCompactionSettingsNotices } from "./settings-notices";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
 import {
@@ -3113,6 +3114,14 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
       continue;
     }
 
+    // A message between agents is its own row, whatever role the runtime stored it with: the thread draws it as a
+    // card, and the thread layout (lib/thread-layout) tells it from the agent's own reply by its record. Folded in,
+    // an outgoing record kept the reply's record (none) and lost its own, and its words drew as a paragraph of the reply.
+    if (msg.teamChat || prev.teamChat) {
+      result.push(msg);
+      continue;
+    }
+
     // A system entry the runtime stored with the assistant role (a Stop's
     // "[Response interrupted ...]" notice is one) is a notice, not another
     // message of the reply. Merged in, it lost its marker and its own time: the
@@ -3162,36 +3171,6 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
   }
 
   return result;
-}
-
-function mergeAssistantUsage(
-  previous: RawChatMessage["usage"],
-  next: RawChatMessage["usage"],
-): RawChatMessage["usage"] {
-  if (!previous) return next;
-  if (!next) return previous;
-
-  const merged: NonNullable<RawChatMessage["usage"]> = {};
-  for (const key of ["input", "output", "cacheRead", "cacheWrite"] as const) {
-    if (previous[key] !== undefined || next[key] !== undefined) {
-      merged[key] = (previous[key] ?? 0) + (next[key] ?? 0);
-    }
-  }
-  // The count of calls folded in, and the newest call's own buckets: the
-  // footer reads the last prompt from them, the sums say what was paid.
-  merged.calls = (previous.calls ?? 1) + (next.calls ?? 1);
-  // Its own buckets are the last prompt only when the row is one call; a row that sums several (a harness turn's) has
-  // no last call of its own, and none is shown.
-  if (next.last) {
-    merged.last = next.last;
-  } else if (next.calls === undefined) {
-    merged.last = {
-      ...(next.input !== undefined ? { input: next.input } : {}),
-      ...(next.cacheRead !== undefined ? { cacheRead: next.cacheRead } : {}),
-      ...(next.cacheWrite !== undefined ? { cacheWrite: next.cacheWrite } : {}),
-    };
-  }
-  return merged;
 }
 
 /**

@@ -17,6 +17,7 @@ import {
   stripTeamChatModelEnvelopeFromAssistantMessage,
   type TeamChatRunContext,
 } from "../sessions/team-chat.js";
+import { stampTurnStartOnUserMessage } from "../sessions/turn-start-stamp.js";
 import { applyUiResponseStampToUserMessage, type UiResponseStamp } from "../ui-cards/stamp.js";
 import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
 
@@ -39,6 +40,8 @@ export function guardSessionManager(
     agentId?: string;
     sessionKey?: string;
     clientMessageId?: string;
+    /** The run's turn-start id, stamped on every user-role message it persists (`sessions/turn-start-transcript.ts`). */
+    turnStartId?: string;
     /** A card press: persisted on the user message as `uiResponse`, read on the wire as `__playerOne.uiResponse`. */
     uiResponse?: UiResponseStamp;
     replyToMessage?: boolean;
@@ -103,15 +106,18 @@ export function guardSessionManager(
       }
       const transformed = applyTeamChatToPersistedMessage(
         stripTeamChatModelEnvelopeFromAssistantMessage(
-          applyInputProvenanceToUserMessage(
-            applyReplyToMessageFlag(
-              applyUiResponseStampToUserMessage(
-                applyClientMessageIdToUserMessage(message, opts?.clientMessageId),
-                opts?.uiResponse,
+          stampTurnStartOnUserMessage(
+            applyInputProvenanceToUserMessage(
+              applyReplyToMessageFlag(
+                applyUiResponseStampToUserMessage(
+                  applyClientMessageIdToUserMessage(message, opts?.clientMessageId),
+                  opts?.uiResponse,
+                ),
+                opts?.replyToMessage,
               ),
-              opts?.replyToMessage,
+              opts?.inputProvenance,
             ),
-            opts?.inputProvenance,
+            opts?.turnStartId,
           ),
         ),
         opts?.teamChat,

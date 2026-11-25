@@ -163,11 +163,20 @@ export function createGalleryThreads({ model, when }: GalleryThreadOptions = {})
  * The thread's runtime: an assistant-ui external store over the fixture messages, where a sent message is appended
  * and nothing answers, and AgentRuntimeProvider's own provider around the composer's recorder.
  */
-export function GalleryChat({ messages: initial, children }: { messages: ThreadMessageLike[]; children: ReactNode }) {
+export function GalleryChat({
+  messages: initial,
+  running = false,
+  children,
+}: {
+  messages: ThreadMessageLike[];
+  /** The thread's last reply is still being produced (its status says `running`). */
+  running?: boolean;
+  children: ReactNode;
+}) {
   const [messages, setMessages] = useState<ThreadMessageLike[]>(initial);
   const runtime = useExternalStoreRuntime({
     messages,
-    isRunning: false,
+    isRunning: running,
     convertMessage: (m: ThreadMessageLike) => m,
     onNew: async (message) => {
       setMessages((current) => [...current, { ...message, id: `u${current.length + 1}`, createdAt: new Date() } as ThreadMessageLike]);

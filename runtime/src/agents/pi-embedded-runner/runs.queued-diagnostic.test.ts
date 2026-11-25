@@ -48,6 +48,7 @@ const { resetDiagnosticStateForTest } = await import("../../logging/diagnostic.j
 const { __testing, queueEmbeddedPiMessage, setActiveEmbeddedRun, steerCustomEmbeddedPiMessage } =
   await import("./runs.js");
 const { __testing: gatewayTesting } = await import("../session-input/gateway.js");
+const { holdRunTurnOrigin } = await import("../turn-origin.js");
 type QueuedSessionInput = import("../session-input/types.js").QueuedSessionInput;
 
 const SESSION_ID = "364207e5-1874-414d-b894-9d999809077f";
@@ -242,17 +243,45 @@ describe("the steer refusal diagnostic, from the drain that raised it", () => {
     // compares two identified sources; a run with no recorded key and a caller
     // with no origin give it nothing to compare, so the steer goes through
     // exactly as it did before the key was supplied.
+    // The steer that reaches a live run in production: a teammate's message, stamped with its sender's inside origin
+    // (`team-chat/runtime.ts:508`, `turnProvenanceStamp`), into a run whose handle names its run (`attempt.ts`,
+    // `queue-handle.ts`) and holds its inside origin (`run.ts`, `holdRunTurnOrigin`): the push-time check
+    // (T-inside-rule) lets it in. A run with no key still steers.
     const steerCustom = vi.fn((message: unknown) => message as object);
-    setActiveEmbeddedRun(SESSION_ID, { ...streamingHandle(), steerCustom } as never, undefined, "agent-test-1");
+    setActiveEmbeddedRun(
+      SESSION_ID,
+      { ...streamingHandle(), steerCustom, runId: "run-int4-inside" } as never,
+      undefined,
+      "agent-test-1",
+    );
+    const release = holdRunTurnOrigin("run-int4-inside", { origin: "operator", passedOn: false });
+    const item = queuedUserInput();
+    item.payload = {
+      version: 1,
+      input: {
+        kind: "user",
+        text: "second message",
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: "agent:lead:main",
+          sourceTool: "teammate",
+          origin: "operator",
+        },
+      },
+    } as QueuedSessionInput["payload"];
 
-    expect(
-      gatewayTesting.steerQueuedSessionInputIntoActiveRun({
-        sessionId: SESSION_ID,
-        sessionKey: SESSION_KEY,
-        item: queuedUserInput(),
-        callbacks: { onDrained: () => undefined, onLost: () => undefined },
-      }),
-    ).toBe(true);
+    try {
+      expect(
+        gatewayTesting.steerQueuedSessionInputIntoActiveRun({
+          sessionId: SESSION_ID,
+          sessionKey: SESSION_KEY,
+          item,
+          callbacks: { onDrained: () => undefined, onLost: () => undefined },
+        }),
+      ).toBe(true);
+    } finally {
+      release();
+    }
 
     expect(steerCustom).toHaveBeenCalledOnce();
     expect(steerRefusalLines()).toHaveLength(0);

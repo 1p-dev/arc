@@ -7,6 +7,10 @@ import {
   lineageEntryFields,
   lineageUnder,
   lineageFromEntry,
+  isMadeByAgentWork,
+  resolveLineageChain,
+  storedPlaceOf,
+  TOP_LEVEL_MARKER,
 } from "./session-lineage.js";
 
 const LEAD = "agent:main:chat:lead";
@@ -203,5 +207,44 @@ describe("isTeamExcludedSessionKey", () => {
     expect(lineageFromEntry(cron, { spawnedBy: LEAD }).isHelper).toBe(false);
     expect(lineageFromEntry(cron, { spawnedBy: LEAD }).rootKey).toBe(cron);
     expect(lineageUnder({ sessionKey: cron, leadKey: LEAD }).isHelper).toBe(false);
+  });
+});
+
+// teammate action=place, 2026-11-24: a detached session reports to nobody,
+// though who started it is still in spawnedBy.
+describe("the detached mark", () => {
+  const detached = { reportsTo: TOP_LEVEL_MARKER, spawnedBy: LEAD, parentSessionKey: LEAD };
+
+  it("reads as no lead, whatever spawnedBy and parentSessionKey say", () => {
+    expect(leadKeyOf(detached)).toBeNull();
+    expect(leadKeyOf({ ...detached, reportsTo: " !TOP " })).toBeNull();
+    expect(leadLinkOf(detached)).toBeNull();
+  });
+
+  it("makes the session the root of its own chain, and its children its own", () => {
+    const rows: Record<string, object> = { [HELPER]: detached, [LEAD]: {} };
+    expect(resolveLineageChain({ sessionKey: HELPER, read: (key) => rows[key] })).toMatchObject({
+      rootKey: HELPER,
+      depth: 0,
+      proven: true,
+    });
+  });
+
+  it("is written back whole, where a lead would be", () => {
+    expect(storedPlaceOf(detached)).toBe(TOP_LEVEL_MARKER);
+    expect(storedPlaceOf({ spawnedBy: LEAD })).toBe(LEAD);
+    expect(storedPlaceOf({})).toBeUndefined();
+  });
+
+  it("marks a session an agent's work made, and no chat the operator or a channel opened", () => {
+    expect(isMadeByAgentWork(detached)).toBe(true);
+    expect(isMadeByAgentWork({ spawnedBy: LEAD })).toBe(true);
+    expect(isMadeByAgentWork({})).toBe(false);
+    expect(isMadeByAgentWork({ parentSessionKey: LEAD })).toBe(false);
+    expect(isMadeByAgentWork({ spawnedBy: "  " })).toBe(false);
+  });
+
+  it("can never be a session's key: a key has a colon", () => {
+    expect(TOP_LEVEL_MARKER.includes(":")).toBe(false);
   });
 });

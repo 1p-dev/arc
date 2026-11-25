@@ -96,6 +96,7 @@ const ADVERTISED = [
   "arc.move",
   // A live arc for the operator's pages (arc-live/rpc.ts).
   "arc.records.list",
+  "arc.needs",
   "arc.tree",
   "arc.waiting",
   "browser.request",
@@ -150,6 +151,7 @@ const ADVERTISED = [
   "cooldowns.list",
   "cron.add",
   "cron.attempt",
+  "cron.callbacks",
   "cron.list",
   "cron.remove",
   "cron.resetAttempts",
@@ -599,6 +601,7 @@ const ADVERTISED = [
   "surface.presence",
   "system-event",
   "system-presence",
+  "system.queues.status",
   "system.resources.cleanup.request",
   "system.resources.cpuTestOverride.clear",
   "system.resources.cpuTestOverride.set",

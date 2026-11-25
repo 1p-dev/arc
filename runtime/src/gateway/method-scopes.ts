@@ -207,12 +207,16 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "cron.list",
     "cron.status",
     "cron.runs",
+    // The timer callbacks fired into a chat's queue that no turn has taken yet.
+    "cron.callbacks",
     "gateway.identity.get",
     "system-presence",
     "last-sentry",
     "system.resources.status",
     "system.resources.history",
     "system.resources.events",
+    // Queue, websocket and event-loop windows (infra/queue-metrics.ts).
+    "system.queues.status",
     // The Background Tasks page's rows (#69). Its controls are ADMIN below.
     "maintenance.tasks.list",
     "engram.coordinator.status",
@@ -651,6 +655,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "operator.finaliseAction",
     "operator.releaseAction",
     "operator.listRequests",
+    // The questions in a live arc that wait for the operator (arc-live/rpc.ts):
+    // the inbox's pending requests of the chats in an arc, so it takes the
+    // inbox's scope, as `operator.listRequests` does, and not the READ scope
+    // of `arc.tree` and `arc.waiting`. It writes nothing.
+    "arc.needs",
     // The operator read or dismissed notices in the bell (#880).
     "operator.markNoticesRead",
     "operator.getRequest",

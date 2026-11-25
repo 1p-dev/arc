@@ -274,6 +274,12 @@ describe("sidebar chat pages", () => {
     chat("agent:main:subagent:a2a-visible", 4, { unread: 3 });
     chat("agent:main:aa:read", 3);
     chat("agent:main:aa:unread", 2, { unread: 4 });
+    // A `:subagent:` key hides only below a lead, so the hidden helper has one.
+    sessionIndexSetLineage("agent:main:subagent:hidden", {
+      leadKey: "agent:main:aa:read",
+      rootKey: "agent:main:aa:read",
+      depth: 1,
+    });
 
     const page = listSidebarChats({
       projectId: PROJECT_ID,
@@ -315,6 +321,40 @@ describe("sidebar chat pages", () => {
     expect(page.sessions.map((row) => row.sessionKey)).toEqual([
       "agent:passthrough:aa:operator-chat",
       "agent:main:aa:ordinary",
+    ]);
+  });
+
+  // Operator ruling, 24 Nov 2026: a detached helper keeps its `:subagent:` key
+  // but is re-rooted as a top-level chat (no lead, depth 0). The All view hides
+  // a `:subagent:` row only while it sits below a lead; the infrastructure
+  // fragments still hide by key alone, lineage or not.
+  it("hides a :subagent: key only below a lead, so a detached top-level helper shows in All", () => {
+    const lead = "agent:main:aa:lead";
+    const helper = "agent:main:subagent:5a1d0f9e-below-lead";
+    const detached = "agent:main:subagent:0c3b7d2a-detached";
+    const cron = "agent:main:cron:nightly:run:2026-11-24";
+    const flow = "agent:main:flowdown:run-1";
+    chat(lead, 9);
+    chat(helper, 8);
+    chat(detached, 7);
+    chat(cron, 6);
+    chat(flow, 5);
+    sessionIndexSetLineage(helper, { leadKey: lead, rootKey: lead, depth: 1 });
+    sessionIndexSetLineage(detached, { leadKey: null, rootKey: detached, depth: 0 });
+    // Lineage on an infrastructure row must not lift its key hide.
+    sessionIndexSetLineage(cron, { leadKey: null, rootKey: cron, depth: 0 });
+
+    const page = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      excludeAgentIds: [],
+      excludeSessionKeyContains: [":subagent:", ":flowdown:", ":cron:", "agent:passthrough:"],
+      allowSessionKeyContains: [":subagent:a2a-", ":subagent:job-", "agent:passthrough:aa:"],
+    });
+
+    expect(page.sessions.map((row) => [row.sessionKey, row.chatKind])).toEqual([
+      [lead, "chat"],
+      [detached, "chat"],
     ]);
   });
 
@@ -710,25 +750,63 @@ describe("harness chats in the sidebar's agent scope", () => {
     }
   });
 
-  it("lists a harness chat the operator can type into in the agent's default view, with its kind", () => {
-    expect(keysFor(["chat"])).toEqual([LEAD, "agent:claude:acp:typed"].toSorted());
+  it("lists a harness chat the operator can type into under its own agent, with its kind", () => {
+    expect(keysFor(["chat"], "claude")).toEqual(["agent:claude:acp:typed"]);
     const typed = listSidebarChats({
       projectId: PROJECT_ID,
       folder: null,
-      agentId: "main",
+      agentId: "claude",
       kinds: ["chat"],
     }).sessions.find((row) => row.sessionKey === "agent:claude:acp:typed");
     expect(typed?.chatKind).toBe("chat");
   });
 
-  it("keeps a one-shot harness task in the agent's Helpers view and out of the default one", () => {
-    expect(keysFor(["helper"])).toEqual(["agent:claude:acp:once"]);
-    expect(keysFor(["chat"])).not.toContain("agent:claude:acp:once");
+  it("does not list it under the agent whose chat started it", () => {
+    expect(keysFor(["chat"])).toEqual([LEAD]);
   });
 
-  it("holds both in All, and leaves another agent's view alone", () => {
-    expect(keysFor([])).toEqual([LEAD, "agent:claude:acp:once", "agent:claude:acp:typed"].toSorted());
+  it("keeps a one-shot harness task in the starter's Helpers view and out of the default one", () => {
+    expect(keysFor(["helper"])).toEqual(["agent:claude:acp:once"]);
+    expect(keysFor(["chat"], "claude")).not.toContain("agent:claude:acp:once");
+  });
+
+  it("holds both in All under their own agent, and leaves another agent's view alone", () => {
+    expect(keysFor([], "claude")).toEqual(["agent:claude:acp:once", "agent:claude:acp:typed"].toSorted());
+    expect(keysFor([])).toEqual([LEAD]);
     expect(keysFor(["chat"], "coder")).toEqual([]);
+  });
+
+  describe("a harness agent's chat, started by main and moved under a manager", () => {
+    const MANAGER = "agent:manager:subagent:mgr";
+    const TYPED = "agent:arc-coder:acp:typed";
+    const ONCE = "agent:arc-coder:acp:once";
+
+    beforeEach(() => {
+      chat(MANAGER, 7, { agentId: "manager" });
+      sessionIndexSetLineage(MANAGER, { leadKey: LEAD, rootKey: LEAD, depth: 1 });
+      for (const [key, mode, minute, leadKey, depth] of [
+        [TYPED, "persistent", 6, MANAGER, 2],
+        [ONCE, "oneshot", 5, LEAD, 1],
+      ] as const) {
+        chat(key, minute, { agentId: "arc-coder" });
+        sessionIndexSetLineage(key, { leadKey, rootKey: LEAD, depth });
+        sessionIndexSetHarnessMode(key, mode);
+      }
+    });
+
+    it("is listed under its own agent, in the default view and in All", () => {
+      expect(keysFor(["chat"], "arc-coder")).toEqual([TYPED]);
+      expect(keysFor([], "arc-coder")).toEqual([ONCE, TYPED].toSorted());
+    });
+
+    it("is not listed under the agent whose chat started it, whose own chats stay as they were", () => {
+      expect(keysFor(["chat"])).toEqual([LEAD]);
+      expect(keysFor([])).toEqual([LEAD]);
+    });
+
+    it("keeps a one-shot task in the starter's Helpers view", () => {
+      expect(keysFor(["helper"])).toEqual([ONCE, MANAGER, "agent:claude:acp:once"].toSorted());
+    });
   });
 });
 

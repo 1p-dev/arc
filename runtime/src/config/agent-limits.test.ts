@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  TURN_BUDGET_MIN,
-  TURN_BUDGET_PER_CORE,
-  TURN_BUDGET_STATIC_SUM,
-  resolveMaxConcurrentTurns,
-} from "./agent-limits.js";
+import { TURN_BUDGET_STATIC_SUM, resolveMaxConcurrentTurns } from "./agent-limits.js";
+import { TURN_BUDGET_MIN, TURN_BUDGET_PER_CORE } from "./turn-limit-table.js";
 import type { PlayerOneConfig } from "./types.js";
 
 function cfgWith(maxConcurrentTurns?: number): PlayerOneConfig {

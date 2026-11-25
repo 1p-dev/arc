@@ -443,6 +443,8 @@ export async function runFlowBuild(
       specHashes: isPlainObject(params.specHashes) ? (params.specHashes as Record<string, string>) : undefined,
       status,
       entryPointInputSchema: agentEntryPoint ?? resolveEntryPointInputSchema(params, artifact?.cwd),
+      // The flow's maker, from the admission the compiler tool made in-process; never from `params`.
+      makerOrigin: admission.makerOrigin ?? null,
     };
     const persisted =
       status === "built"

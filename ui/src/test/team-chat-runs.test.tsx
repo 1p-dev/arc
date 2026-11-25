@@ -12,7 +12,7 @@
  */
 
 import type { ReactNode } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -92,7 +92,8 @@ vi.mock("@/components/chat/hosted-chat-context", () => ({ useHostedChat: () => n
 vi.mock("@/gateway/useOrchestrationEvents", () => ({ useOrchestrationEvents: () => {} }));
 
 import { OperatorIdentityProvider, useOperatorTeamChatDisplay } from "@/contexts/OperatorIdentityContext";
-import { TeamChatFold, TeamChatRunsProvider } from "@/components/chat/TeamChatRuns";
+import { TeamChatChip } from "@/components/chat/TeamChatChip";
+import { TeamChatFold, TeamChatRunsProvider, useThreadRowView } from "@/components/chat/TeamChatRuns";
 import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
 import { useChatTeamChatDisplay } from "@/hooks/useChatTeamChatDisplay";
 
@@ -130,6 +131,34 @@ const step = (id: string): Row => ({
   content: [{ type: "tool-call", toolName: "teammate", toolCallId: `call-${id}`, args: {} }],
   status: { type: "complete" },
   label: "messaged a teammate",
+});
+
+/** A reply that only loaded tools: steps and no words, which used to cut a run in two. */
+const toolsLoad = (id: string): Row => ({
+  id,
+  role: "assistant",
+  content: [{ type: "tool-call", toolName: "tools_load", toolCallId: `call-${id}`, args: {} }],
+  status: { type: "complete" },
+  label: "loaded tools",
+});
+
+/** A harness's report into the chat (`manager_respond`), as the converter carries it. */
+const harnessCard = (id: string, label: string): Row => ({
+  id,
+  role: "user",
+  content: [{ type: "text", text: label }],
+  metadata: {
+    custom: {
+      remotePeer: {
+        author: {
+          kind: "agent",
+          displayName: "agent:claude:acp:922e5e46-c93d-4921-86b3-7cef62769e45",
+          peerId: "mcp:agent:claude:acp:922e5e46-c93d-4921-86b3-7cef62769e45",
+        },
+      },
+    },
+  },
+  label,
 });
 
 const CHAT: Row[] = [
@@ -170,6 +199,20 @@ function ChatModeChoice({ sessionKey }: { sessionKey: string }) {
   );
 }
 
+/**
+ * A row's stand-in: what the thread's layout told it about its footer and its name, and, as the reply card does, the
+ * chip it draws for its turn's messages between agents.
+ */
+function RowProbe({ row }: { row: Row }) {
+  const view = useThreadRowView(row.id);
+  return (
+    <div data-testid={`row-${row.id}`} data-footer={view.footer} data-name={view.showName === false ? "left-out" : "shown"} className="relative">
+      {row.label}
+      {view.chip ? <TeamChatChip tally={view.chip} placement="gutter" /> : null}
+    </div>
+  );
+}
+
 function Thread({ rows, sessionKey = "agent:main:main" }: { rows: Row[]; sessionKey?: string }) {
   const Provider = h.MessageContext.Provider;
   return (
@@ -180,7 +223,7 @@ function Thread({ rows, sessionKey = "agent:main:main" }: { rows: Row[]; session
         {rows.map((row) => (
           <Provider key={row.id} value={row}>
             <TeamChatFold>
-              <div data-testid={`row-${row.id}`}>{row.label}</div>
+              <RowProbe row={row} />
             </TeamChatFold>
           </Provider>
         ))}
@@ -257,14 +300,18 @@ describe("compact", () => {
       renderChat();
     });
     const line = await screen.findByRole("button", { name: /Show team messages: Mai ↔ Rex, 3 messages/ });
-    expect(line).toHaveTextContent("Mai ↔ Rex·3 messages");
+    // The chip shows the count; the agents' names are in its title and its label.
+    expect(line).toHaveTextContent(/^3$/);
+    expect(line).toHaveAttribute("title", "Mai ↔ Rex · 3 messages");
+    expect(line).toHaveAttribute("data-team-chat-chip", "gutter");
+    expect(screen.queryByText(/Mai ↔ Rex/)).not.toBeInTheDocument();
     expect(line).toHaveAttribute("aria-expanded", "false");
-    // The operator's own words and the agent's answers stay; the run is one line.
+    // The operator's own words and the agent's answers stay; the messages are one chip.
     expect(shown()).toEqual(["u1", "a1", "a2"]);
 
     fireEvent.click(line);
     expect(line).toHaveAttribute("aria-expanded", "true");
-    expect(shown()).toEqual(["u1", "a1", "t1", "t2", "s1", "t3", "a2"]);
+    expect(shown()).toEqual(["u1", "a1", "t1", "t2", "t3", "a2"]);
 
     fireEvent.click(line);
     expect(shown()).toEqual(["u1", "a1", "a2"]);
@@ -287,6 +334,219 @@ describe("compact", () => {
   });
 });
 
+// Frank, 23 Nov: a turn of one agent with a `tools_load` between each pair of messages drew a line (or marker) per
+// message, each reading "1", where it was one exchange.
+describe("a turn with replies that only load tools between its messages", () => {
+  const TURN: Row[] = [
+    operator("u1", "research X for me"),
+    toolsLoad("l0"),
+    card("t1", "outgoing", "please research X"),
+    toolsLoad("l1"),
+    card("t2", "incoming", "first findings"),
+    toolsLoad("l2"),
+    card("t3", "incoming", "more findings"),
+    answer("a2", "Here is what we found."),
+  ];
+
+  it("is one line in compact, and the replies with nothing to read never draw, open or not", async () => {
+    h.mode = "compact";
+    await act(async () => {
+      renderChat(TURN);
+    });
+    const line = await screen.findByRole("button", { name: /Show team messages: Mai ↔ Rex, 3 messages/ });
+    expect(screen.getAllByRole("button", { name: /team messages/ })).toHaveLength(1);
+    expect(shown()).toEqual(["u1", "a2"]);
+    fireEvent.click(line);
+    expect(shown()).toEqual(["u1", "t1", "t2", "t3", "a2"]);
+  });
+
+  // Frank, 25 Nov 09:55: only the replies with nothing to read aggregate; a reply with words keeps its own footer.
+  it("gives each reply with words its own footer, and folds the replies with nothing to read into the next", async () => {
+    h.mode = "compact";
+    const footers = () => Object.fromEntries(screen.queryAllByTestId(/^row-/).map((el) => [el.getAttribute("data-testid")!.slice(4), el.getAttribute("data-footer")]));
+    await act(async () => {
+      renderChat([...TURN.slice(0, 7), answer("a1", "On it."), card("t4", "outgoing", "one more"), answer("a2", "Done.")]);
+    });
+    await screen.findByRole("button", { name: /3 messages/ });
+    // The three tools_load replies are in the first answer's footer; the second answer keeps its own.
+    expect(footers()).toMatchObject({ u1: "own", a1: "turn", a2: "own" });
+    // The words between the two runs make them two chips, each on the footer just above it.
+    expect(within(screen.getByTestId("row-u1")).getByRole("button", { name: /3 messages/ })).toBeInTheDocument();
+    expect(within(screen.getByTestId("row-a1")).getByRole("button", { name: /1 message$/ })).toBeInTheDocument();
+  });
+
+  it("is one marker in hide", async () => {
+    h.mode = "hide";
+    await act(async () => {
+      renderChat(TURN);
+    });
+    await screen.findByRole("button", { name: /Show 3 messages between agents/ });
+    expect(document.querySelectorAll("[data-team-chat-run]")).toHaveLength(1);
+    expect(shown()).toEqual(["u1", "a2"]);
+  });
+
+  it("draws the replies with nothing to read where show always drew them", async () => {
+    await act(async () => {
+      renderChat(TURN);
+    });
+    await settled(undefined);
+    expect(shown()).toEqual(["u1", "l0", "t1", "l1", "t2", "l2", "t3", "a2"]);
+  });
+
+  it("starts a second line at the operator's next message", async () => {
+    h.mode = "compact";
+    const twoTurns = [...TURN, operator("u2", "and Y?"), card("t4", "outgoing", "check Y"), answer("a3", "Y is fine.")];
+    await act(async () => {
+      renderChat(twoTurns);
+    });
+    await screen.findByRole("button", { name: /3 messages/ });
+    expect(await screen.findByRole("button", { name: /Show team messages: Mai ↔ Rex, 1 message$/ })).toBeInTheDocument();
+    expect(shown()).toEqual(["u1", "a2", "u2", "a3"]);
+  });
+});
+
+describe("the chip", () => {
+  it("stands on the footer row just above the messages it opens, and no other", async () => {
+    h.mode = "compact";
+    await act(async () => {
+      renderChat();
+    });
+    const chip = await screen.findByRole("button", { name: /team messages/ });
+    // The run (t1, t2, t3; the teammate step between them draws nothing) arrived after a1: its chip is on a1's footer.
+    expect(screen.getByTestId("row-a1")).toContainElement(chip);
+    expect(screen.getByTestId("row-a2")).not.toContainElement(chip);
+    expect(document.querySelectorAll("[data-team-chat-chip]")).toHaveLength(1);
+    // In the avatar gutter and out of the flow: it adds no height.
+    expect(chip.parentElement).toHaveClass("absolute", "-left-11", "w-8");
+  });
+
+  // Frank, 25 Nov 10:06: the icons are independent of the turns and sit where they reveal; two messages with words
+  // between them show the icon twice, each revealing the messages below it.
+  it("is one per run: words between two runs make two chips, and each opens only its own messages", async () => {
+    h.mode = "compact";
+    await act(async () => {
+      renderChat([
+        operator("u1", "research X for me"),
+        card("t1", "outgoing", "please research X"),
+        answer("a1", "Asked the researcher; while it works, here is what I know."),
+        card("t2", "incoming", "first findings"),
+        card("t3", "incoming", "more findings"),
+        answer("a2", "Here is what we found."),
+      ]);
+    });
+    const first = await screen.findByRole("button", { name: /Mai ↔ Rex, 1 message$/ });
+    const second = screen.getByRole("button", { name: /Mai ↔ Rex, 2 messages/ });
+    expect(screen.getByTestId("row-u1")).toContainElement(first);
+    expect(screen.getByTestId("row-a1")).toContainElement(second);
+    expect(shown()).toEqual(["u1", "a1", "a2"]);
+    fireEvent.click(first);
+    expect(shown()).toEqual(["u1", "t1", "a1", "a2"]);
+    fireEvent.click(second);
+    expect(shown()).toEqual(["u1", "t1", "a1", "t2", "t3", "a2"]);
+    fireEvent.click(first);
+    expect(shown()).toEqual(["u1", "a1", "t2", "t3", "a2"]);
+  });
+
+  it("opens the turn's messages with a fade, each one, and the reply rows around them draw as they were", async () => {
+    h.mode = "compact";
+    await act(async () => {
+      renderChat();
+    });
+    const chip = await screen.findByRole("button", { name: /team messages/ });
+    const fadeOf = (id: string) => screen.getByTestId(`row-${id}`).parentElement;
+    fireEvent.click(chip);
+    for (const id of ["t1", "t2", "t3"]) expect(fadeOf(id)).toHaveClass("animate-in", "fade-in-0", "motion-reduce:animate-none");
+    // The operator's words and the agent's replies are not part of the change.
+    for (const id of ["u1", "a1", "a2"]) expect(fadeOf(id)).not.toHaveClass("animate-in");
+  });
+
+  it("is muted in hide, and the same size", async () => {
+    h.mode = "hide";
+    await act(async () => {
+      renderChat();
+    });
+    const chip = await screen.findByRole("button", { name: /Show 3 messages between agents/ });
+    expect(chip).toHaveClass("text-muted-foreground/70", "h-7");
+    expect(chip).toHaveAttribute("data-team-chat-run", "hide");
+  });
+
+  it("stands on the operator's own footer when the messages came straight after it", async () => {
+    h.mode = "compact";
+    await act(async () => {
+      renderChat([operator("u1", "fix the bug"), harnessCard("h1", "Step 1 done"), harnessCard("h2", "All done")]);
+    });
+    const chip = await screen.findByRole("button", { name: /Show team messages: Mai ↔ Claude Code · e45, 2 messages/ });
+    expect(chip).toHaveAttribute("data-team-chat-chip", "gutter");
+    expect(screen.getByTestId("row-u1")).toContainElement(chip);
+    expect(shown()).toEqual(["u1"]);
+  });
+
+  it("is a line in the flow where no footer row stands above the messages", async () => {
+    h.mode = "compact";
+    await act(async () => {
+      renderChat([harnessCard("h1", "Step 1 done"), harnessCard("h2", "All done"), operator("u1", "thanks")]);
+    });
+    const line = await screen.findByRole("button", { name: /Show team messages: Mai ↔ Claude Code · e45, 2 messages/ });
+    expect(line).not.toHaveAttribute("data-team-chat-chip");
+    expect(line).toHaveTextContent("Mai ↔ Claude Code · e45");
+    // The line stands in the first message's place; the messages themselves wait behind it.
+    expect(shown()).toEqual(["u1"]);
+  });
+});
+
+describe("names", () => {
+  const names = () => Object.fromEntries(screen.queryAllByTestId(/^row-/).map((el) => [el.getAttribute("data-testid")!.slice(4), el.getAttribute("data-name")]));
+
+  it("are left out over the operator's words and the chat's own agent while nobody else takes part, in compact and hide", async () => {
+    for (const mode of ["compact", "hide"]) {
+      h.mode = mode;
+      await act(async () => {
+        renderChat([operator("u1", "hello"), answer("a1", "Hi.")]);
+      });
+      await waitFor(() => expect(names()).toEqual({ u1: "left-out", a1: "left-out" }));
+      cleanup();
+    }
+  });
+
+  it("stay once they have shown in a chat, though the teammate's page is no longer loaded, and are decided afresh in another chat", async () => {
+    h.mode = "compact";
+    let view!: ReturnType<typeof renderChat>;
+    await act(async () => {
+      view = renderChat();
+    });
+    await screen.findByRole("button", { name: /team messages/ });
+    expect(names()).toMatchObject({ u1: "shown", a1: "shown" });
+    // The window slides past the page that held the teammate: the chat is as it was, and so are its names.
+    const later = [operator("u9", "and now?"), answer("a9", "Fine.")];
+    h.messages = later;
+    view.rerender(<Thread rows={later} />);
+    expect(names()).toEqual({ u9: "shown", a9: "shown" });
+    // Another chat starts from what it holds.
+    view.rerender(<Thread rows={later} sessionKey="agent:main:other" />);
+    await waitFor(() => expect(names()).toEqual({ u9: "left-out", a9: "left-out" }));
+  });
+
+  it("all show once a teammate takes part, folded or opened, and in show", async () => {
+    h.mode = "compact";
+    await act(async () => {
+      renderChat();
+    });
+    await screen.findByRole("button", { name: /team messages/ });
+    expect(names()).toMatchObject({ u1: "shown", a1: "shown", a2: "shown" });
+    // Opened, the same: a teammate exchange counts as someone else in the chat (Frank, 23 Nov 21:27).
+    fireEvent.click(screen.getByRole("button", { name: /team messages/ }));
+    expect(shown()).toContain("t1");
+    expect(names()).toMatchObject({ u1: "shown", a1: "shown", a2: "shown" });
+    cleanup();
+    h.mode = undefined;
+    await act(async () => {
+      renderChat([operator("u1", "hello"), answer("a1", "Hi.")]);
+    });
+    await settled(undefined);
+    expect(names()).toEqual({ u1: "shown", a1: "shown" });
+  });
+});
+
 describe("hide", () => {
   it("draws only a small marker with the count, and nothing of the run", async () => {
     h.mode = "hide";
@@ -301,7 +561,7 @@ describe("hide", () => {
 
     // A stuck helper can still be found: the marker opens the run.
     fireEvent.click(marker);
-    expect(shown()).toEqual(["u1", "a1", "t1", "t2", "s1", "t3", "a2"]);
+    expect(shown()).toEqual(["u1", "a1", "t1", "t2", "t3", "a2"]);
   });
 });
 
@@ -343,7 +603,7 @@ describe("a coding harness's reports", () => {
     const line = await screen.findByRole("button", { name: /Show team messages: Mai ↔ Claude Code · e45, 2 messages/ });
     expect(shown()).toEqual(["u1", "a1", "a2"]);
     fireEvent.click(line);
-    expect(shown()).toEqual(["u1", "a1", "s1", "h1", "h2", "a2"]);
+    expect(shown()).toEqual(["u1", "a1", "h1", "h2", "a2"]);
   });
 
   it("leave only the marker in hide, and the operator's words and the agent's answers untouched", async () => {

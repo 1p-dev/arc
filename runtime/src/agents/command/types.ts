@@ -147,6 +147,11 @@ export type AgentCommandOpts = {
   suppressAssistantDisplay?: boolean;
   /** Browser-generated identity persisted as per-message metadata, never message text. */
   clientMessageId?: string;
+  /**
+   * When this turn's message was queued, for a turn the durable input queue delivers: on a coding harness it cuts
+   * only a running turn that started before then, and waits behind a newer one (`AcpRunTurnInput.queuedAt`).
+   */
+  queuedAt?: number;
   /** A card press, persisted as per-message metadata beside it (private-repo/1p/plans/ui-cards/, seam S5). */
   uiResponse?: UiResponseStamp;
   /** True when the inbound user turn used the provider's native Reply action. */

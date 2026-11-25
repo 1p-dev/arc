@@ -29,6 +29,8 @@ import { observeBootLoopLag } from "./boot-cpu-profiler.js";
 import { openLateBootStepNames } from "./boot-profiler.js";
 import { type LoopHolderActivity, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
 import { takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
+import { maybeRollQueueReport, recordLoopBlock } from "./queue-metrics-report.js";
+import { deepestQueue } from "./queue-metrics.js";
 
 /** How often the monitor samples the loop. */
 export const EVENT_LOOP_CHECK_MS = 200;
@@ -65,6 +67,8 @@ type EventLoopMonitorState = {
    * Optional, like the field above, for a state built by an older evaluation.
    */
   recentBlocks?: RecentEventLoopBlock[];
+  /** When the last queue-metrics failure was logged (`guardQueueMetrics`). */
+  lastMetricsFailureLogMs?: number;
 };
 
 const state = resolveGlobalSingleton<EventLoopMonitorState>(
@@ -134,7 +138,7 @@ function describeHolder(holder: LoopHolderActivity | null): string {
   if (!holder) {
     return "";
   }
-  return `; busiest synchronous section: ${holder.name} (${holder.holds} hold(s), ${holder.ms}ms)`;
+  return `; busiest synchronous section: ${holder.name} (${holder.holds} hold(s), ${Math.round(holder.ms)}ms)`;
 }
 
 /**
@@ -178,6 +182,42 @@ function describeLateSteps(names: string[]): string {
   return `; late boot steps open: ${names.join(", ")}`;
 }
 
+/** At most one metrics-failure warning in this long. */
+export const QUEUE_METRICS_FAILURE_LOG_INTERVAL_MS = 10 * 60_000;
+
+/**
+ * Run a piece of the queue metrics inside the monitor's tick, failing open.
+ *
+ * The tick is a timer callback, so a throw here is an uncaughtException and the
+ * process exits (`infra/unhandled-rejections.ts`): a bug in a measurement must
+ * cost a minute's line, never the gateway. The warning is rate-limited, because
+ * a failing recorder fails on every tick.
+ */
+function guardQueueMetrics<T>(log: Pick<PluginLogger, "warn">, nowMs: number, run: () => T, fallback: T): T {
+  try {
+    return run();
+  } catch (error) {
+    const lastAt = state.lastMetricsFailureLogMs;
+    if (lastAt === undefined || nowMs - lastAt >= QUEUE_METRICS_FAILURE_LOG_INTERVAL_MS) {
+      state.lastMetricsFailureLogMs = nowMs;
+      log.warn(`[queues] lvl=warn evt=queue-metrics-failed error="${String(error).slice(0, 200)}"`);
+    }
+    return fallback;
+  }
+}
+
+/**
+ * The queue holding the most items when the loop came back. Context, like the
+ * periodic clause: a deep queue during a block is what the block cost, and the
+ * queue that waited is often what a person saw stall (`infra/queue-metrics.ts`).
+ */
+function describeDeepestQueue(queue: { name: string; depth: number } | null): string {
+  if (!queue) {
+    return "";
+  }
+  return `; deepest queue: ${queue.name} (${queue.depth} waiting)`;
+}
+
 /**
  * How much CPU this process actually burned in the window it blocked in.
  *
@@ -214,7 +254,7 @@ function describeCpu(params: { userMs: number; systemMs: number; windowMs: numbe
  * Start the lag monitor. Idempotent: a second call while one is running is a
  * no-op, so a reload keeps the monitor it already has instead of adding one.
  */
-export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
+export function startEventLoopMonitor(log: Pick<PluginLogger, "warn" | "info">): void {
   if (state.handle) {
     return;
   }
@@ -276,9 +316,18 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
       // for the window to record. Where the window records one, its clause
       // already names every open step, late ones included.
       const late = boot === "" ? describeLateSteps(openLateBootStepNames()) : "";
-      const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${describePeriodic(periodicTasks)}${boot}${late}`;
+      const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${describePeriodic(periodicTasks)}${describeDeepestQueue(guardQueueMetrics(log, now, deepestQueue, null))}${boot}${late}`;
       log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms${suspect})`);
+      guardQueueMetrics(
+        log,
+        now,
+        () => recordLoopBlock({ endedAtMs: now, lagMs: lag, suspect: suspect.replace(/^; /, "") }),
+        undefined,
+      );
     }
+    // The queue and websocket minute (queue-metrics-report.ts): one
+    // subtraction on a tick that is not due.
+    guardQueueMetrics(log, now, () => maybeRollQueueReport(now, log), null);
   }, EVENT_LOOP_CHECK_MS);
   // Never the reason a process stays alive.
   handle.unref?.();
@@ -294,6 +343,7 @@ export function stopEventLoopMonitor(): void {
   state.handle = null;
   state.lastCheckMs = undefined;
   state.recentBlocks = [];
+  state.lastMetricsFailureLogMs = undefined;
 }
 
 /** Whether a monitor is currently running in this process. */

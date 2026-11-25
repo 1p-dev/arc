@@ -104,13 +104,22 @@ function install() {
   };
 }
 
-/** Poll for a real fire-and-forget disk write rather than sleeping a guess. */
-async function settled(until: () => boolean | Promise<boolean>): Promise<void> {
-  for (let i = 0; i < 200; i += 1) {
+/**
+ * Poll for a real fire-and-forget disk write rather than sleeping a guess, for up to `budgetMs` of wall clock. The
+ * budget is generous because a passing wait returns as soon as the write lands: on a loaded runner a write took over a
+ * second, past the old 200 polls of 5 ms, and the case failed with `null` (build box, 25 Nov 2026). A wait that must
+ * see nothing happen passes its own short budget.
+ */
+async function settled(until: () => boolean | Promise<boolean>, budgetMs = 15_000): Promise<void> {
+  const deadline = Date.now() + budgetMs;
+  while (Date.now() < deadline) {
     if (await until()) return;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
+
+/** How long a case waits to see that nothing was written: the old poll's whole budget. */
+const NOTHING_WRITTEN_MS = 1_000;
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "lane09b-llm-capture-"));
@@ -510,7 +519,7 @@ describe("the diagnostics.promptCapture switch on the hook path", () => {
     // Timing is not part of the capture feature and must survive the switch.
     expect(mocks.recordLlmInput).toHaveBeenCalledWith(AGENT, SESSION);
     expect(getLlmInputCache().size).toBe(0);
-    await settled(async () => false);
+    await settled(async () => false, NOTHING_WRITTEN_MS);
     expect(fs.existsSync(promptCaptureDir(AGENT))).toBe(false);
     expect(fs.readdirSync(workspace)).toEqual([]);
   });
@@ -535,7 +544,7 @@ describe("the diagnostics.promptCapture switch on the hook path", () => {
     setRuntimeConfigSnapshot({ diagnostics: { promptCapture: false } } as never);
     hooks.llmOutput({ usage: { input: 3, cacheRead: 4 } }, { agentId: AGENT, sessionKey: SESSION });
     expect(mocks.recordLlmOutput).toHaveBeenCalledWith(AGENT, SESSION);
-    await settled(async () => false);
+    await settled(async () => false, NOTHING_WRITTEN_MS);
     expect(fs.existsSync(promptCaptureDir(AGENT))).toBe(false);
   });
 });
