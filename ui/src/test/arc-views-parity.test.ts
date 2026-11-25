@@ -146,7 +146,7 @@ describe("the two Needs you views over one gateway", () => {
 });
 
 describe("the helpers each view still holds agree", () => {
-  it("name a chat the same way: title, label, description, first line, then its agent's chat, and never a machine key", () => {
+  it("name a chat the same way: title, a lead as its division and role, label, description, first line, then its agent's chat, and never an id", () => {
     const { model } = app();
     const blank = { title: null, label: null, description: null, firstLine: null, agentId: "record-keeper" };
     const named = [
@@ -157,6 +157,10 @@ describe("the helpers each view still holds agree", () => {
       { ...blank, label: "agent:main:subagent:old", firstLine: "agent:main:subagent:old" },
       { ...blank, title: "agent:main:subagent:old", label: "fine" },
       { ...blank, agentId: "" },
+      // Frank, 25 Nov 2026: nothing shows an id. A lead's label reads as its division and role; a generated one never shows.
+      { ...blank, label: "arc-000000000000:lead" },
+      { ...blank, label: "team-chat-ops-manager-89d554ad", description: "Ops team chat" },
+      { ...blank, label: "team-chat-ops-manager-89d554ad" },
     ];
     for (const s of named) expect(model.nameOf(s), JSON.stringify(s)).toBe(nameOf(s));
     expect(named.map((s) => nameOf(s))).toEqual([
@@ -167,6 +171,9 @@ describe("the helpers each view still holds agree", () => {
       "record-keeper chat",
       "fine",
       "Unnamed chat",
+      "Ops lead",
+      "Ops team chat",
+      "record-keeper chat",
     ]);
   });
 

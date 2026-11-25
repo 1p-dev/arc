@@ -10,19 +10,56 @@ const FAILED_RUNS: ReadonlySet<string> = new Set(["failed", "killed", "timeout"]
 const WAITING_STATUSES: ReadonlySet<string> = new Set(["waiting", "blocked"]);
 const WORST: Record<OrgState, number> = { failed: 3, waiting: 2, running: 1, idle: 0 };
 
-/** Text that can name a chat: trimmed, and empty when it is blank or a machine key (`agent:...`). */
+/**
+ * A machine-made name: an agent key (`agent:...`), or text carrying a generated id, a run of 8 or more hex digits
+ * between separators (`team-chat-ops-manager-89d554ad`, a division's `arc-000000000000`). Frank's standing rule:
+ * nothing that reaches him shows an id. The live arc app's `model.js` holds the same rule (the parity test).
+ */
+const MACHINE_ID = /(^|[-_:./])[0-9a-f]{8,}(?=$|[-_:./])/i;
+
+/** Text that can name a chat: trimmed, and empty when it is blank or machine-made. */
 function shownName(text: string | null | undefined): string {
   const name = text?.trim() ?? "";
-  return /^agent:/.test(name) ? "" : name;
+  return /^agent:/.test(name) || MACHINE_ID.test(name) ? "" : name;
+}
+
+/** A label made of a division's id and a role (`arc-000000000000:lead`). */
+const ROLE_LABEL = /^([a-z][a-z0-9-]*?)-([0-9a-f]{12}):([a-z][a-z-]*)$/i;
+
+/** "Ops lead" for `arc-000000000000:lead`: the division's name, else its id's readable start, and the role. */
+function roleName(text: string | null | undefined, divisionNames?: ReadonlyMap<string, string>): string {
+  const m = ROLE_LABEL.exec(text?.trim() ?? "");
+  if (!m) return "";
+  const known = shownName(divisionNames?.get(`${m[1]}-${m[2]}`));
+  const start = m[1].replace(/-/g, " ");
+  const division = known || start.charAt(0).toUpperCase() + start.slice(1);
+  return `${division} ${m[3].replace(/-/g, " ")}`;
+}
+
+/** The divisions' names by id, as the sessions carry them, for `nameOf`. */
+export function divisionNamesOf(sessions: readonly Pick<OrgSession, "divisionId" | "divisionName">[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const session of sessions) {
+    if (session.divisionId && session.divisionName) names.set(session.divisionId, session.divisionName);
+  }
+  return names;
 }
 
 /**
- * A session's name: its title, else a label that is not a key, else its description, else the first line of its
- * first message, else its agent's chat ("record-keeper chat"). A tree session always has an agent, so it is never
- * "Unnamed chat" (operator, 2026-11-25); the live arc app's `nameOf` gives the same answers (the parity test).
+ * A session's name: its title, else a lead's label as its division and role ("Ops lead"), else a label that is not
+ * machine-made, else its description, else the first line of its first message, else its agent's chat ("record-keeper
+ * chat"). A tree session always has an agent, so it is never "Unnamed chat" (operator, 2026-11-25); the live arc
+ * app's `nameOf` gives the same answers (the parity test).
  */
-export function nameOf(session: Pick<OrgSession, "title" | "label" | "description" | "firstLine" | "agentId">): string {
-  for (const text of [session.title, session.label, session.description, session.firstLine]) {
+export function nameOf(
+  session: Pick<OrgSession, "title" | "label" | "description" | "firstLine" | "agentId">,
+  divisionNames?: ReadonlyMap<string, string>,
+): string {
+  const title = shownName(session.title);
+  if (title) return title;
+  const role = roleName(session.label, divisionNames);
+  if (role) return role;
+  for (const text of [session.label, session.description, session.firstLine]) {
     const name = shownName(text);
     if (name) return name;
   }
@@ -30,9 +67,9 @@ export function nameOf(session: Pick<OrgSession, "title" | "label" | "descriptio
   return agent ? `${agent} chat` : "Unnamed chat";
 }
 
-/** The name of a chat the tree does not hold, from an item's own label: never a key, else "Unnamed chat". */
-function labelName(label: string | null | undefined): string {
-  return shownName(label) || "Unnamed chat";
+/** The name of a chat the tree does not hold, from an item's own label: a lead's as its role, never a key. */
+function labelName(label: string | null | undefined, divisionNames?: ReadonlyMap<string, string>): string {
+  return roleName(label, divisionNames) || shownName(label) || "Unnamed chat";
 }
 
 export function stateOf(session: OrgSession): OrgState {
@@ -77,6 +114,7 @@ export type OrgNode = {
 
 /** The tree as nested nodes, roots first. A session whose parent is not in the read is a root; a loop is cut where it closes. */
 export function buildTree(sessions: readonly OrgSession[]): OrgNode[] {
+  const names = divisionNamesOf(sessions);
   const byKey = new Map(sessions.map((session) => [session.key, session] as const));
   const kids = new Map<string, OrgSession[]>();
   const roots: OrgSession[] = [];
@@ -97,7 +135,7 @@ export function buildTree(sessions: readonly OrgSession[]): OrgNode[] {
     return {
       key: session.key,
       session,
-      name: nameOf(session),
+      name: nameOf(session, names),
       state,
       line: lineOf(session),
       at: activeAt(session),
@@ -135,13 +173,13 @@ export type OrgNeed = {
 const filled = (text: string | null | undefined): boolean => typeof text === "string" && text.trim() !== "";
 
 /** One `arc.needs` item as a card. The asking chat's name comes from the tree when it is in the read, else from the item. */
-export function needOf(item: OrgNeedItem, session: OrgSession | undefined): OrgNeed {
+export function needOf(item: OrgNeedItem, session: OrgSession | undefined, names?: ReadonlyMap<string, string>): OrgNeed {
   const question = item.question.trim();
   const headline = rowHeadline(null, question);
   return {
     id: item.id,
     sessionKey: item.sessionKey,
-    who: session ? nameOf(session) : labelName(item.label),
+    who: session ? nameOf(session, names) : labelName(item.label, names),
     division: item.divisionName ?? session?.divisionName ?? null,
     headline,
     note: question.replace(/\s+/g, " ") === headline ? "" : question,
@@ -158,7 +196,8 @@ const sessionsByKey = (sessions: readonly OrgSession[]): Map<string, OrgSession>
 /** What the person is asked, oldest first: every item `arc.needs` answered, and nothing from the journal. */
 export function needsOf(snapshot: Pick<OrgSnapshot, "sessions" | "needs">): OrgNeed[] {
   const byKey = sessionsByKey(snapshot.sessions);
-  return snapshot.needs.map((item) => needOf(item, byKey.get(item.sessionKey))).sort((a, b) => a.since - b.since);
+  const names = divisionNamesOf(snapshot.sessions);
+  return snapshot.needs.map((item) => needOf(item, byKey.get(item.sessionKey), names)).sort((a, b) => a.since - b.since);
 }
 
 /** A run that was stopped for good, or halted by a manager: it will not write again, so nobody can close what it left waiting. */
@@ -189,13 +228,14 @@ export type OrgWaitingRow = {
 /** Every waiting journal entry that is not left out, newest first. */
 export function waitingOnOthersOf(snapshot: Pick<OrgSnapshot, "sessions" | "waiting">): OrgWaitingRow[] {
   const byKey = sessionsByKey(snapshot.sessions);
+  const names = divisionNamesOf(snapshot.sessions);
   return snapshot.waiting
     .map((item) => ({ item, session: byKey.get(item.sessionKey) }))
     .filter(({ item, session }) => !isLeftOut(item, session))
     .map(({ item, session }): OrgWaitingRow => ({
       id: `${item.sessionKey}|${item.taskId}`,
       sessionKey: item.sessionKey,
-      who: session ? nameOf(session) : labelName(item.label),
+      who: session ? nameOf(session, names) : labelName(item.label, names),
       division: item.divisionName,
       headline: rowHeadline(item.headline, item.note),
       urgency: item.urgency,
@@ -207,6 +247,7 @@ export function waitingOnOthersOf(snapshot: Pick<OrgSnapshot, "sessions" | "wait
 
 /** The chats that spoke last, from the tree: the jump list inside an arc. */
 export function recentFromTree(sessions: readonly OrgSession[], limit: number): OrgRecent[] {
+  const names = divisionNamesOf(sessions);
   return sessions
     .filter((session) => activeAt(session) > 0)
     .sort((a, b) => activeAt(b) - activeAt(a))
@@ -214,7 +255,7 @@ export function recentFromTree(sessions: readonly OrgSession[], limit: number): 
     .map((session) => ({
       key: session.key,
       agentId: session.agentId,
-      title: nameOf(session),
+      title: nameOf(session, names),
       sub: [roleWord(session), session.divisionName].filter(Boolean).join(" · "),
       state: stateOf(session),
       at: activeAt(session),
