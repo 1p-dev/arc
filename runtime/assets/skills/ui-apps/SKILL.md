@@ -35,6 +35,12 @@ Each of Arc's own apps placed as a Page has a row on the menu under its title, o
 - The app holds a short-lived session of its own while the page is open and closes when the page is left. If its session ends (Arc restarted, the app was removed) the page says so with **Open the app again**, which starts a new one.
 - An app that tries to leave its page or to reconnect a second time is closed, and the page says why with the same button.
 
+## Beside a chat, and in a window
+
+An app made for a side panel opens as a tab beside the chat, live and in its own frame; **Open full map** in the Organisation pop-up opens Live arc there. A side panel asked to show an app's page (`/apps/arc/<name>`, as a link or a preview) shows the app's tab instead, since Arc's own pages never sit in a frame. The tab's pop-out moves the app to a window of its own (`/apps/window/arc/<name>`) that the person can drag to any screen, still live. Live arc is on the menu from the start, until the operator takes it off.
+
+**Answers from an app are the operator's.** An app that answers or cancels a question the operator was asked does so as the operator, and the request records it as from that app by its title (Alerts shows "App · Live arc", and the agent reads that the operator answered from the Live arc app).
+
 **Only the operator opens an app** (a stated boundary): opening one gives it Arc as the operator, so it happens because they opened the page, never for an agent. Send them the link instead.
 
 ## Arc's own apps
@@ -50,7 +56,11 @@ const gw = await PlayerOne.connect();
 const res = await gw.request("arc.tree", { sessionKey });   // { ok, payload, error }
 const off = gw.on("arc.changed", (change) => { /* read again */ });
 gw.onStatus((status) => { /* "connecting", "connected" or "disconnected" */ });
+gw.openChat(sessionKey);                                     // asks the page to open that chat; no answer
+gw.open("chat", sessionKey, { draft: "..." });               // a chat, session, agent or job; a draft is never sent
 ```
+
+- `open` and `openChat` are the one way an app sends the person anywhere. The page opens only what the person may open in this app's project, and ignores anything else without an answer, so an app cannot tell which chats exist.
 
 - The app acts as the operator, with read and write access and nothing beyond it: no admin, approvals or pairing. It reaches the paired computers, their browsers and the Trash as the operator's own page does, since the operator or their own agents wrote it. Apps downloaded from someone else will later be outside by default, with per-app permissions; that is not available yet. What it may call is decided by Arc for every call, so an app lists no methods.
 - Read only after the status says `connected`, and read again each time it does, since what changed while it was down was missed.
