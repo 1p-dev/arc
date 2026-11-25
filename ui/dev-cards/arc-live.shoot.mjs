@@ -96,8 +96,11 @@ async function open({ width, height, theme, calm }) {
   return { context, page };
 }
 
+/** Shots that scrolled sideways: a page that is wider than its window is a failed shot, as a console error is. */
+const sideways = [];
+
 async function facts(page, shot) {
-  return page.evaluate((name) => ({
+  const found = await page.evaluate((name) => ({
     shot: name,
     layout: document.getElementById("stage").dataset.layout,
     title: document.getElementById("arc-title").textContent,
@@ -110,7 +113,14 @@ async function facts(page, shot) {
     // Every layout the page took since it loaded: more than one change means it flapped.
     layouts: window.__layouts.join(">"),
     sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    // What reaches past the window's right edge, so a sideways shot says where to look.
+    past: (document.documentElement.scrollWidth > document.documentElement.clientWidth ? [...document.querySelectorAll("body *")] : [])
+      .filter((el) => el.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && el.getClientRects().length)
+      .slice(0, 4)
+      .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(" ").join(".")}`),
   }), shot);
+  if (found.sideways) sideways.push(shot);
+  return found;
 }
 
 for (const theme of ["light", "dark"]) {
@@ -168,3 +178,5 @@ for (const theme of ["light", "dark"]) {
 
 await browser.close();
 console.log(errors.length ? `ERRORS (${errors.length}):\n${errors.join("\n")}` : "no console errors");
+console.log(sideways.length ? `SIDEWAYS: ${sideways.join(", ")}` : "nothing scrolls sideways");
+if (errors.length || sideways.length) process.exitCode = 1;

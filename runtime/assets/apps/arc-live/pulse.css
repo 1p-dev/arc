@@ -156,8 +156,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 /* Running now */
 .rows { display: grid; gap: 6px; align-items: start; }
 @container (min-width: 340px) { .rows2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.rr { display: grid; gap: 5px; min-width: 0; padding: 10px 12px; border-radius: 14px; background: hsl(var(--card)); box-shadow: var(--shadow-surface); }
-.rr .t { display: flex; align-items: center; gap: 8px; }
+.rr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0; padding: 10px 12px; border-radius: 14px; background: hsl(var(--card)); box-shadow: var(--shadow-surface); }
+.rr .t { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .rr h3 { flex: 1; min-width: 0; font-size: 13px; line-height: 18px; font-weight: 600; }
 /* The name cuts short on the button itself, so its focus ring is never clipped. */
 .rr h3 .title-link { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -186,7 +186,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .lt { display: grid; gap: 2px; }
 .lr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 12px; font-size: 13px; }
 .lr .tt { min-width: 0; }
-.lr .n, .lr small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A button sizes to its text, so a long name is held to its column and cut short there. */
+.lr .n, .lr small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lr small, .lr .tm { font-size: 11px; color: hsl(var(--muted-foreground)); }
 
 /* The popover over a mark or a thread */
