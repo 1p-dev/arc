@@ -11,7 +11,7 @@
  * `arc-live-long-panel.png` (a question, context and fifty choices as long as an agent can write them), and prints what
  * a person would notice: the layout taken, lanes and marks drawn, the questions on Needs you, sideways scroll, anything
  * on Needs you drawn past its card, and every console error. Meant for a runner (RUN_ON_IMAGE=browser): never on the dev
- * machine.
+ * machine. `SAMPLE`, `CLOCK`, `SHOT_TZ` and `AVATARS_FROM` are described where they are read.
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -20,7 +20,15 @@ import { chromium } from "@playwright/test";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, "../../runtime/assets/apps/arc-live");
-const sampleFile = path.resolve(here, "arc-live-sample.js");
+// `SAMPLE=<file>` shoots over another sample with the same globals (a real arc's journal, kept out of the repo).
+const sampleFile = process.env.SAMPLE ? path.resolve(process.env.SAMPLE) : path.resolve(here, "arc-live-sample.js");
+// Times read as the person reads them: Frank is in Malta (`SHOT_TZ` to change it). `CLOCK=<ISO time>` stands the page's
+// clock there, so a real arc's sample shows its own times rather than ones moved to the moment of the shot.
+const timezoneId = process.env.SHOT_TZ ?? "Europe/Malta";
+const clock = process.env.CLOCK ? new Date(process.env.CLOCK) : null;
+// `AVATARS_FROM=<origin>` answers /__avatars__/ from a live gateway (it needs no sign-in); without it the faces fall back
+// to their initials, as they do when a picture cannot load.
+const avatarsFrom = process.env.AVATARS_FROM ?? "";
 const out = path.resolve(process.argv[2] ?? "arc-live-shots");
 mkdirSync(out, { recursive: true });
 
@@ -44,14 +52,24 @@ const errors = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function open({ width, height, theme, calm }) {
-  const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, deviceScaleFactor: 1 });
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, deviceScaleFactor: 1, timezoneId });
   const page = await context.newPage();
+  if (clock) await page.clock.setFixedTime(clock);
   page.on("pageerror", (error) => errors.push(`${width}/${theme}: ${String(error).slice(0, 300)}`));
   page.on("console", (message) => {
     if (message.type() === "error" || /Content Security Policy/.test(message.text())) errors.push(`${width}/${theme}: ${message.text().slice(0, 300)}`);
   });
   await page.route(`${ORIGIN}/**`, async (route) => {
     const name = new URL(route.request().url()).pathname.replace(/^\/+/, "") || "index.html";
+    if (name.startsWith("__avatars__/")) {
+      if (!avatarsFrom) return route.fulfill({ status: 404, body: "" });
+      try {
+        const res = await route.fetch({ url: `${avatarsFrom}/${name}` });
+        return route.fulfill({ response: res });
+      } catch {
+        return route.fulfill({ status: 404, body: "" });
+      }
+    }
     const file = path.join(appDir, path.basename(name));
     try {
       await route.fulfill({ status: 200, body: readFileSync(file), headers: { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Content-Security-Policy": CSP } });
