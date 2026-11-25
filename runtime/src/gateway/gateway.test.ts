@@ -364,7 +364,9 @@ describe("gateway e2e", () => {
     // The first start's turn limit seed is a boot job; the wizard starts once it has written, so the two never race.
     const seeded = async () => {
       try {
-        return Boolean(JSON.parse(await fs.readFile(resolveConfigPath(), "utf8"))?.agents?.defaults?.maxConcurrentTurns);
+        return Boolean(
+          JSON.parse(await fs.readFile(resolveConfigPath(), "utf8"))?.agents?.defaults?.maxConcurrentTurns,
+        );
       } catch {
         return false;
       }
