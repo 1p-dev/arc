@@ -113,9 +113,11 @@ export function OrgChart({ nodes: given, title, focusId, onOpenNode, assistSurfa
   const onFocus = useMemo(() => (viewport: HTMLElement) => nodeElement(viewport, focus), [focus]);
   // As many nodes across a tray as the box suits: wide rows in a page, fewer in a side panel (Frank, 25 Nov 2026).
   const columns = useMemo(() => trayColumns(nodes, frame), [nodes, frame]);
-  // A fit on open is done again once the trays take the box's width: the first draw, before the box is measured, has
-  // the default width. A change of the box's shape lays the chart out anew, and fits it anew.
-  const fitKey = fitNonce ? `${fitNonce}:${columns}` : undefined;
+  // A fit on open is done again once the box is measured, since the first draw has the trays' default width, and when
+  // the box changes size, which lays the chart out anew. Never for a new tree in the same box: a group the person
+  // opens widens its tray under their hand, and the view stays where they have it (Frank, 23 Nov: nothing moves under
+  // the pointer).
+  const fitKey = fitNonce ? `${fitNonce}:${frame ? `${frame.width}x${frame.height}` : "unmeasured"}` : undefined;
   if (countNodes(nodes) === 0) return null;
 
   return (
