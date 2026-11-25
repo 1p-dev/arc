@@ -235,7 +235,7 @@ describe("a harness agent's session on its paired computer", () => {
   it("sets Claude Code's reporting opt-outs and stops its claude.ai connectors there by default", async () => {
     const handle = await onComputer("agent:robin:acp:quiet");
     await turn(handle, "hello");
-    const opened = logged("session/new")[0] as Logged;
+    const opened = logged("session/new")[0];
     const env = (opened.params._meta as { claudeCode: { options: { env: Record<string, string> } } }).claudeCode.options
       .env;
     expect(env).toMatchObject({
