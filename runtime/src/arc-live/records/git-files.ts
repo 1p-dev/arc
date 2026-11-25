@@ -14,6 +14,7 @@ import {
   type OwnerRepo,
   originUrlOfConfig,
   readHead,
+  REFS_HEADS,
   shaInPackedRefs,
   shaOfRefFile,
 } from "./git-facts.js";
@@ -23,7 +24,6 @@ export const GIT_CONFIG_MAX_BYTES = 64 * 1024;
 /** `.git/HEAD` and a loose ref are one line. */
 export const GIT_HEAD_MAX_BYTES = 1024;
 const PACKED_REFS_MAX_BYTES = 1024 * 1024;
-const REFS_HEADS = "refs/heads/";
 
 /** What may still be read; every git file read takes its length from it. */
 export type ByteBudget = { bytes: number };

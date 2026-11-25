@@ -7,8 +7,9 @@
 
 import { createHash } from "node:crypto";
 import { MASKED_VALUE } from "../../browser/secret-fields.js";
+import { AgentProtectedPathError } from "../../infra/agent-protected-path.js";
 import type { RepositoryFacts } from "../../memory-providers/repository-facts.js";
-import { scrubExactValues } from "../../vault/exact-scrub.js";
+import { orderScrubValues, scrubOrderedValues } from "../../vault/exact-scrub.js";
 import { type PinnedDirectory, pinContainedDirectorySync } from "../../workspaces/pinned-fs.js";
 import type { TreeFolder } from "../../workspaces/pinned-tree-folders.js";
 import { holdPinnedFolder } from "../../workspaces/pinned-tree.js";
@@ -21,12 +22,13 @@ import {
   type Parsed,
   singleFlight,
   UNREADABLE_HEAD_TTL_MS,
+  UNSETTLED_TTL_MS,
 } from "./cache.js";
 import type { RecordsAnswer } from "./list.js";
 import { dedupeById } from "./order.js";
 import { type ParsedRecord, parseRecord } from "./parse.js";
 import type { RecordsSources } from "./sources.js";
-import { findCheckout, freshSearchBudget, readRecordFiles } from "./walk.js";
+import { findCheckout, freshSearchBudget, readCheckoutFacts, readRecordFiles } from "./walk.js";
 
 export type Located =
   | { parsed: Parsed; repo: RepositoryFacts }
@@ -41,16 +43,18 @@ export type Located =
  * marks (`_`, `*`, backticks) and cuts long lines, either of which would hide
  * a secret from an exact match afterwards. One record to an id (`order.ts`).
  */
-async function parseCheckout(folder: TreeFolder, values: readonly string[]): Promise<Parsed> {
+async function parseCheckout(folder: TreeFolder, values: readonly string[]): Promise<Parsed & { unsettled: boolean }> {
   const records: ParsedRecord[] = [];
-  const { truncated } = await readRecordFiles(folder, (file) => {
-    const text = values.length > 0 ? scrubExactValues(file.text, values, MASKED_VALUE).text : file.text;
+  // Ordered once for the checkout, not once a file.
+  const patterns = orderScrubValues(values);
+  const { truncated, unsettled } = await readRecordFiles(folder, (file) => {
+    const text = patterns.length > 0 ? scrubOrderedValues(file.text, patterns, MASKED_VALUE).text : file.text;
     const record = parseRecord({ ...file, text });
     if (record) {
       records.push(record);
     }
   });
-  return { records: dedupeById(records), truncated };
+  return { records: dedupeById(records), truncated, unsettled };
 }
 
 /** Which stored secrets a parsed list was masked for, so a list kept from before a secret was stored is not reused. */
@@ -92,18 +96,40 @@ async function readHeld(
     return budget.exhausted ? { incomplete: true } : null;
   }
   try {
-    keepLocation(where, found.segments, now + LOCATION_TTL_MS);
+    // The place is kept for a minute from the search that found it: a hint that was only proven again does not
+    // extend it, or a call every 30 seconds would keep a decoy or an old clone chosen for ever.
+    if (!found.viaHint) {
+      keepLocation(where, found.segments, now + LOCATION_TTL_MS);
+    }
     try {
       await sources.protectedPaths().assertFolderHoldsNoProtectedPath({ path: found.path, operation: "read" });
-    } catch {
-      return PROTECTED;
+    } catch (error) {
+      // Only the policy's own refusal is "protected"; a check that could not run (the checkout was renamed since
+      // it was found) fails the call, as any other read failure does.
+      if (error instanceof AgentProtectedPathError) {
+        return PROTECTED;
+      }
+      throw error;
     }
     const key = `${found.path}\0${found.facts.head ?? "unreadable"}\0${secretsKey(values)}`;
     const kept = keptParsed(key, now);
-    const parsed = kept ?? (await parseCheckout(found.folder, values));
-    if (!kept) {
-      keepParsed(key, parsed, found.facts.head ? Infinity : now + UNREADABLE_HEAD_TTL_MS);
+    if (kept) {
+      return { parsed: kept, repo: found.wanted };
     }
+    const { unsettled, ...parsed } = await parseCheckout(found.folder, values);
+    // HEAD is read again: a pull that moved it while the files were read left a list that belongs to neither sha.
+    const after = found.facts.head ? await readCheckoutFacts(found.folder) : null;
+    if (found.facts.head && after?.head !== found.facts.head) {
+      return { parsed, repo: found.wanted };
+    }
+    // A list read while a file went or was swapped is kept for seconds, not for as long as HEAD stands: a reset or
+    // a checkout that puts the files back moves no HEAD.
+    const until = unsettled
+      ? now + UNSETTLED_TTL_MS
+      : found.facts.head
+        ? Infinity
+        : now + UNREADABLE_HEAD_TTL_MS;
+    keepParsed(key, parsed, until);
     return { parsed, repo: found.wanted };
   } finally {
     if (found.folder !== root) {

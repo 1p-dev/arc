@@ -23,7 +23,7 @@
 import path from "node:path";
 import { MASKED_VALUE } from "../../browser/secret-fields.js";
 import type { RepositoryFacts } from "../../memory-providers/repository-facts.js";
-import { scrubExactValues } from "../../vault/exact-scrub.js";
+import { orderScrubValues, scrubOrderedValues } from "../../vault/exact-scrub.js";
 import { __testing as cacheTesting } from "./cache.js";
 import { byDateThenId } from "./order.js";
 import type { ParsedRecord, RecordKind } from "./parse.js";
@@ -33,7 +33,8 @@ import { readWorkspace } from "./workspace.js";
 export type RecordItem = ParsedRecord & { url: string };
 
 export type RecordsQuery = {
-  sessionKey: string;
+  /** The project the chat is in, read once by the caller (it has already checked the caller may read it). */
+  projectId: string;
   kind: RecordKind;
   division?: string;
   status?: string;
@@ -69,32 +70,34 @@ export function recordUrl(repo: RepositoryFacts, file: string): string {
   return `https://github.com/${repo.owner}/${repo.repo}/blob/${encodeURIComponent(repo.branch ?? "HEAD")}/${encoded}`;
 }
 
-function maskItem(item: RecordItem, values: readonly string[]): RecordItem {
-  if (values.length === 0) {
+/** `patterns` are the stored secrets in the order `orderScrubValues` gives, made once for the call. */
+function maskItem(item: RecordItem, patterns: readonly string[]): RecordItem {
+  if (patterns.length === 0) {
     return item;
   }
   const masked: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(item)) {
-    masked[key] = maskValue(value, values);
+    masked[key] = maskValue(value, patterns);
   }
   return masked as RecordItem;
 }
 
 /** A string masked, a list of strings masked string by string (the ids a record replaces); any other value as it is. */
-function maskValue(value: unknown, values: readonly string[]): unknown {
+function maskValue(value: unknown, patterns: readonly string[]): unknown {
   if (typeof value === "string") {
-    return scrubExactValues(value, values, MASKED_VALUE).text;
+    return scrubOrderedValues(value, patterns, MASKED_VALUE).text;
   }
-  return Array.isArray(value) ? value.map((entry) => maskValue(entry, values)) : value;
+  return Array.isArray(value) ? value.map((entry) => maskValue(entry, patterns)) : value;
 }
 
 export async function listRecords(query: RecordsQuery, sources: RecordsSources): Promise<RecordsAnswer> {
-  const projectId = sources.projectOf(query.sessionKey);
+  const { projectId } = query;
   const repos = sources.repositoriesOf(projectId);
   if (repos.length === 0) {
     return NO_REPO;
   }
   const values = (await sources.secrets()).map((secret) => secret.value);
+  const patterns = orderScrubValues(values);
   let incomplete = false;
   for (const workspace of await sources.workspacesOf(projectId)) {
     const located = await readWorkspace(path.resolve(workspace), repos, sources, values);
@@ -119,7 +122,7 @@ export async function listRecords(query: RecordsQuery, sources: RecordsSources):
     // Masked again on the way out: the url and file are built after parsing.
     const items = matching
       .slice(0, query.limit)
-      .map((record) => maskItem({ ...record, url: recordUrl(located.repo, record.file) }, values));
+      .map((record) => maskItem({ ...record, url: recordUrl(located.repo, record.file) }, patterns));
     return { ok: true, items, truncated: located.parsed.truncated || matching.length > query.limit };
   }
   return incomplete ? SEARCH_INCOMPLETE : NO_REPO;

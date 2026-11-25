@@ -39,6 +39,11 @@ export const CHECKOUT_SEARCH_FOLDERS = 2_000;
 export const CHECKOUT_SEARCH_BYTES = 4 * 1024 * 1024;
 /** How many matching checkouts the search holds open to choose between. */
 export const CHECKOUT_CANDIDATES_MAX = 8;
+/**
+ * How many names of one folder are looked at: a folder an agent filled with millions of names is listed by the
+ * system whole, but only this many are decoded, filtered and sorted, and the answer says the rest was left out.
+ */
+export const LIST_NAMES_MAX = 50_000;
 
 /** A record folder's name is plain: no space, control or bidi character, and nothing an object holds already. */
 const DIVISION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -79,8 +84,24 @@ export async function readCheckoutFacts(
 /** What the memory space says of the repository: its owner and name, and the branch Fold indexes. */
 export type WantedRepo = OwnerRepo & { branch?: string | null };
 
+/** The plain names in `folder` that `keep` accepts, in name order, and whether the folder held more than `LIST_NAMES_MAX`. */
+async function namesIn(
+  folder: TreeFolder,
+  keep: (name: string) => boolean,
+): Promise<{ names: string[]; capped: boolean }> {
+  const listed = await folder.list();
+  const capped = listed.length > LIST_NAMES_MAX;
+  const names = (capped ? listed.slice(0, LIST_NAMES_MAX) : listed)
+    .map(nameText)
+    .filter((name): name is string => name !== null && keep(name))
+    .toSorted();
+  return { names, capped };
+}
+
 export type FoundCheckout<R extends WantedRepo> = Candidate & {
   folder: TreeFolder;
+  /** Whether the checkout was opened from the `hint` rather than found by a search. */
+  viaHint: boolean;
   /** The checkout's path, built from `rootPath` and the names the walk opened (none of them a link). */
   path: string;
   /** The folder names from the root to the checkout, to open it directly next time. */
@@ -133,13 +154,13 @@ export async function findCheckout<R extends WantedRepo>(
   const pathOf = (segments: readonly string[]) => [rootPath, ...segments].join("/");
   const found: Array<FoundCheckout<R>> = [];
 
-  const consider = async (folder: TreeFolder, segments: readonly string[]): Promise<boolean> => {
+  const consider = async (folder: TreeFolder, segments: readonly string[], viaHint = false): Promise<boolean> => {
     const facts = await readCheckoutFacts(folder, budget, wants);
     const match = facts ? matchOf(facts.origin) : undefined;
     if (!facts || !match || found.length >= CHECKOUT_CANDIDATES_MAX) {
       return false;
     }
-    found.push({ folder, path: pathOf(segments), segments, facts, wanted: match });
+    found.push({ folder, viaHint, path: pathOf(segments), segments, facts, wanted: match });
     return true;
   };
 
@@ -147,7 +168,7 @@ export async function findCheckout<R extends WantedRepo>(
     const folder = await openAlong(root, options.hint);
     let kept = false;
     try {
-      kept = folder !== null && (await consider(folder, options.hint));
+      kept = folder !== null && (await consider(folder, options.hint, true));
     } finally {
       if (folder && folder !== root && !kept) {
         await folder.close();
@@ -166,10 +187,13 @@ export async function findCheckout<R extends WantedRepo>(
     if (segments.length >= CHECKOUT_SEARCH_DEPTH) {
       return false;
     }
-    const names = (await folder.list())
-      .map(nameText)
-      .filter((name): name is string => name !== null && !name.startsWith(".") && !SKIPPED_FOLDERS.has(name))
-      .toSorted();
+    const { names, capped } = await namesIn(
+      folder,
+      (name) => !name.startsWith(".") && !SKIPPED_FOLDERS.has(name),
+    );
+    if (capped) {
+      budget.exhausted = true;
+    }
     for (const name of names) {
       if (budget.folders <= 0 || budget.bytes <= 0) {
         budget.exhausted = true;
@@ -191,11 +215,16 @@ export async function findCheckout<R extends WantedRepo>(
     }
     return false;
   };
-  await search(root, []);
-  const best = chooseCheckout(found);
-  for (const candidate of found) {
-    if (candidate !== best && candidate.folder !== root) {
-      await candidate.folder.close();
+  let best: FoundCheckout<R> | null = null;
+  try {
+    await search(root, []);
+    best = chooseCheckout(found);
+  } finally {
+    // Every candidate but the one answered is closed, also when the search threw: each is a descriptor.
+    for (const candidate of found) {
+      if (candidate !== best && candidate.folder !== root) {
+        await candidate.folder.close().catch(() => undefined);
+      }
     }
   }
   return best;
@@ -208,55 +237,76 @@ export type RecordFile = { kind: RecordKind; division: string; name: string; fil
  * (`<division>/tasks/T-*.md` and `<division>/decisions/D-*.md`), so only what
  * the caller keeps of a file stays in memory. Answers `truncated` when the
  * list may be missing a record: it stopped at `RECORD_FILES_MAX` files or
- * `RECORD_BYTES_MAX` bytes, or left out a file that was over the cap, had a
- * second name or was swapped under the read. A division folder whose name is
- * not plain (`DIVISION_NAME`) is not a division.
+ * `RECORD_BYTES_MAX` bytes, listed more than `LIST_NAMES_MAX` names in a
+ * folder, left out a file that was over the cap, had a second name, was not a
+ * plain file, could not be opened or was swapped under the read, or skipped a
+ * folder that was a link, could not be opened or was swapped. A division
+ * folder whose name is not plain (`DIVISION_NAME`) is not a division.
+ *
+ * `unsettled` is set when the checkout was changing under the read: a listed
+ * file was gone by the time it was looked at, or was swapped. Such a list is
+ * not one HEAD vouches for (`workspace.ts` keeps it only briefly).
  */
 export async function readRecordFiles(
   repo: TreeFolder,
   onFile: (file: RecordFile) => void,
-): Promise<{ files: number; truncated: boolean }> {
+): Promise<{ files: number; truncated: boolean; unsettled: boolean }> {
   let files = 0;
   let bytes = 0;
   let truncated = false;
+  let unsettled = false;
   let full = false;
-  const divisions = (await repo.list())
-    .map(nameText)
-    .filter((name): name is string => name !== null && DIVISION_NAME.test(name) && !(name in Object.prototype))
-    .toSorted();
-  for (const division of divisions) {
-    await withSubfolder(repo, division, async (folder) => {
-      for (const { folder: kindFolder, kind } of RECORD_FOLDERS) {
-        await withSubfolder(folder, kindFolder, async (records) => {
-          const names = (await records.list())
-            .map(nameText)
-            .filter((name): name is string => name !== null && recordIdOfFile(kind, name) !== null)
-            .toSorted();
-          for (const name of names) {
-            if (files >= RECORD_FILES_MAX || bytes >= RECORD_BYTES_MAX) {
-              truncated = true;
-              full = true;
-              return;
-            }
-            const read = await readPlain(records, name, RECORD_FILE_MAX_BYTES);
-            if (read.kind === "left-out") {
-              truncated = true;
-            } else if (read.kind === "text") {
-              files += 1;
-              bytes += read.bytes.length;
-              const file = `${division}/${kindFolder}/${name}`;
-              onFile({ kind, division, name, file, text: read.bytes.toString("utf8") });
-            }
+  const left = () => {
+    truncated = true;
+  };
+  const divisions = await namesIn(repo, (name) => DIVISION_NAME.test(name) && !(name in Object.prototype));
+  truncated = divisions.capped;
+  for (const division of divisions.names) {
+    await withSubfolder(
+      repo,
+      division,
+      async (folder) => {
+        for (const { folder: kindFolder, kind } of RECORD_FOLDERS) {
+          await withSubfolder(
+            folder,
+            kindFolder,
+            async (records) => {
+              const listed = await namesIn(records, (name) => recordIdOfFile(kind, name) !== null);
+              if (listed.capped) {
+                truncated = true;
+              }
+              for (const name of listed.names) {
+                if (files >= RECORD_FILES_MAX || bytes >= RECORD_BYTES_MAX) {
+                  truncated = true;
+                  full = true;
+                  return;
+                }
+                const read = await readPlain(records, name, RECORD_FILE_MAX_BYTES);
+                if (read.kind === "left-out") {
+                  truncated = true;
+                  unsettled ||= read.why === "changed";
+                } else if (read.kind === "none") {
+                  unsettled ||= read.gone;
+                } else {
+                  files += 1;
+                  bytes += read.bytes.length;
+                  const file = `${division}/${kindFolder}/${name}`;
+                  onFile({ kind, division, name, file, text: read.bytes.toString("utf8") });
+                }
+              }
+            },
+            left,
+          );
+          if (full) {
+            return;
           }
-        });
-        if (full) {
-          return;
         }
-      }
-    });
+      },
+      left,
+    );
     if (full) {
       break;
     }
   }
-  return { files, truncated };
+  return { files, truncated, unsettled };
 }

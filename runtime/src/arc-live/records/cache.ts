@@ -4,9 +4,10 @@
  * overlap do the work once:
  *
  * - the parsed list of a checkout, by its path, HEAD sha and the set of stored
- *   secrets it was masked for; four at most, since a project has one record
- *   repo or two. A checkout whose HEAD cannot be read is kept for a short time
- *   instead, so it is not reparsed on every call;
+ *   secrets it was masked for; four at most, and `PARSED_RECORDS_MAX` records
+ *   between them, since one list can hold 20,000. A checkout whose HEAD cannot
+ *   be read, or that was changing while it was parsed, is kept for a short
+ *   time instead, so it is not reparsed on every call;
  * - where the checkout was found in a workspace, for a minute, so the next
  *   call opens it directly (and proves it is still the checkout) rather than
  *   searching the workspace's folders again;
@@ -21,9 +22,13 @@ import type { ParsedRecord } from "./parse.js";
 export type Parsed = { records: ParsedRecord[]; truncated: boolean };
 
 const PARSED_ENTRIES = 4;
+/** The most records the kept lists hold between them (about 1.5 KB each); the oldest lists go first, the newest always stays. */
+export const PARSED_RECORDS_MAX = 30_000;
 const LOCATION_ENTRIES = 16;
 /** How long a list kept for a checkout whose HEAD cannot be read is answered again. */
 export const UNREADABLE_HEAD_TTL_MS = 30_000;
+/** How long a list parsed while the checkout was changing (a pull under way) is answered again. */
+export const UNSETTLED_TTL_MS = 5_000;
 /** How long the place a checkout was found is tried first. */
 export const LOCATION_TTL_MS = 60_000;
 
@@ -56,6 +61,17 @@ export function keptParsed(key: string, now: number): Parsed | undefined {
 /** Keeps a parsed list until `until` (`Infinity` for a list keyed by HEAD, which changes when the list can). */
 export function keepParsed(key: string, parsed: Parsed, until: number): void {
   keep(parsedLists, key, { parsed, until }, PARSED_ENTRIES);
+  while (parsedLists.size > 1 && recordsKept() > PARSED_RECORDS_MAX) {
+    parsedLists.delete(parsedLists.keys().next().value as string);
+  }
+}
+
+function recordsKept(): number {
+  let total = 0;
+  for (const entry of parsedLists.values()) {
+    total += entry.parsed.records.length;
+  }
+  return total;
 }
 
 /** The folder names from a workspace's root to the checkout found there, when found lately. */
@@ -86,5 +102,6 @@ export const __testing = {
     locations.clear();
   },
   parsedSize: () => parsedLists.size,
+  parsedRecords: recordsKept,
   inFlightSize: () => inFlight.size,
 };

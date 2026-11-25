@@ -17,17 +17,29 @@ export function nameText(name: Buffer): string | null {
   return Buffer.from(text).equals(name) ? text : null;
 }
 
-/** Why a file that is there was not read: bigger than the cap, a second name for a file, or swapped under the read. */
-export type LeftOut = "too-large" | "hard-linked" | "changed";
+/**
+ * Why a file that is there was not read: bigger than the cap, a second name for a file, swapped under the read, not
+ * a plain file (a link, a pipe, a device, a folder), or one the host will not let the gateway look at or open.
+ */
+export type LeftOut = "too-large" | "hard-linked" | "changed" | "not-plain" | "unreadable";
 
 export type PlainRead =
   | { kind: "text"; bytes: Buffer; mtimeMs: number }
   | { kind: "left-out"; why: LeftOut }
-  /** Not there (or deleted since it was listed), or not a plain file at all (a link, a folder, a device). */
-  | { kind: "none" };
+  /** Not there: it was never there, or it was deleted since it was listed (`gone`: a pull removes files as this reads). */
+  | { kind: "none"; gone: boolean };
 
-const NONE: PlainRead = { kind: "none" };
+const NONE: PlainRead = { kind: "none", gone: false };
+const GONE: PlainRead = { kind: "none", gone: true };
 const leftOut = (why: LeftOut): PlainRead => ({ kind: "left-out", why });
+
+/** Errors that mean "the host will not let this be looked at or opened as it is", where a read leaves the entry out. */
+const UNREADABLE = new Set(["EACCES", "EPERM", "ENOTDIR", "ELOOP", "ENAMETOOLONG"]);
+
+function unreadable(error: unknown): boolean {
+  const code = errorCode(error);
+  return code !== undefined && UNREADABLE.has(code);
+}
 
 /**
  * The file `name` in `folder` when it is a regular file of one name only, not a link, at most `max` bytes. It is
@@ -36,9 +48,20 @@ const leftOut = (why: LeftOut): PlainRead => ({ kind: "left-out", why });
  * file in that gap is left out as changed.
  */
 export async function readPlain(folder: TreeFolder, name: string, max: number): Promise<PlainRead> {
-  const seen = await look(folder, enc(name));
-  if (!seen || !seen.isFile()) {
-    return NONE;
+  let seen: Stats | null;
+  try {
+    seen = await look(folder, enc(name));
+  } catch (error) {
+    if (unreadable(error)) {
+      return leftOut("unreadable");
+    }
+    throw error;
+  }
+  if (!seen) {
+    return GONE;
+  }
+  if (!seen.isFile()) {
+    return leftOut("not-plain");
   }
   if (seen.nlink > 1) {
     return leftOut("hard-linked");
@@ -51,10 +74,13 @@ export async function readPlain(folder: TreeFolder, name: string, max: number): 
     opened = await folder.openFile(enc(name), seen);
   } catch (error) {
     if (errorCode(error) === "ENOENT") {
-      return NONE;
+      return GONE;
     }
     if ((error as Error | undefined)?.message === TREE_CHANGED) {
       return leftOut("changed");
+    }
+    if (unreadable(error)) {
+      return leftOut("unreadable");
     }
     throw error;
   }
@@ -71,45 +97,67 @@ export async function readPlain(folder: TreeFolder, name: string, max: number): 
   }
 }
 
-/** The folder `name` in `folder`, held, or null when it is not a folder (a link to one included). */
-async function openSubfolder(folder: TreeFolder, name: string, seen?: Stats | null): Promise<TreeFolder | null> {
-  const stat = seen === undefined ? await look(folder, enc(name)) : seen;
-  return stat?.isDirectory() ? await folder.open(enc(name), stat) : null;
-}
+/**
+ * What opening the subfolder `name` came to: the folder, held; or why there is none. `unread` is set when something
+ * that may hold records was there and was not opened: a link (never followed), a folder the host will not open, or
+ * one swapped under the open. A name that is not there, or is a plain file, left nothing unread.
+ */
+export type Subfolder = { folder: TreeFolder; unread: false } | { folder: null; unread: boolean };
 
-/** Errors that mean "this folder cannot be read as it is", where the walk skips the folder rather than failing. */
-const SKIPPABLE = new Set(["EACCES", "EPERM", "ENOTDIR", "ELOOP", "ENOENT"]);
+const absent: Subfolder = { folder: null, unread: false };
+const unread: Subfolder = { folder: null, unread: true };
 
 function skippable(error: unknown): boolean {
   const code = errorCode(error);
-  return (error as Error | undefined)?.message === TREE_CHANGED || (code !== undefined && SKIPPABLE.has(code));
+  return (error as Error | undefined)?.message === TREE_CHANGED || code === "ENOENT" || unreadable(error);
 }
 
-/** `openSubfolder`, with a folder that cannot be opened (no permission, gone, or changed under the walk) as none. */
-export async function openSubfolderOrSkip(folder: TreeFolder, name: string): Promise<TreeFolder | null> {
+/** The folder `name` in `folder`, held, or why not: a link to a folder is never opened. */
+export async function openSubfolderReporting(folder: TreeFolder, name: string): Promise<Subfolder> {
   try {
-    return await openSubfolder(folder, name);
-  } catch (error) {
-    if (skippable(error)) {
-      return null;
+    const stat = await look(folder, enc(name));
+    if (!stat) {
+      return absent;
     }
-    throw error;
+    if (stat.isSymbolicLink()) {
+      return unread;
+    }
+    const sub = stat.isDirectory() ? await folder.open(enc(name), stat) : null;
+    return sub ? { folder: sub, unread: false } : absent;
+  } catch (error) {
+    if (!skippable(error)) {
+      throw error;
+    }
+    // Gone between the look and the open, or no permission, or swapped: the first is not an omission, the rest are.
+    return errorCode(error) === "ENOENT" ? absent : unread;
   }
 }
 
-/** Runs `use` on the subfolder `name`, closed afterwards; null when the folder cannot be opened. */
+/** `openSubfolderReporting`, for a caller that only wants the folder (a search for a checkout). */
+export async function openSubfolderOrSkip(folder: TreeFolder, name: string): Promise<TreeFolder | null> {
+  return (await openSubfolderReporting(folder, name)).folder;
+}
+
+/**
+ * Runs `use` on the subfolder `name`, closed afterwards; null when the folder cannot be opened, with `onUnread`
+ * called first when something was there that was not opened (see `Subfolder`).
+ */
 export async function withSubfolder<T>(
   folder: TreeFolder,
   name: string,
   use: (sub: TreeFolder) => Promise<T>,
+  onUnread?: () => void,
 ): Promise<T | null> {
-  const sub = await openSubfolderOrSkip(folder, name);
-  if (!sub) {
+  const opened = await openSubfolderReporting(folder, name);
+  if (!opened.folder) {
+    if (opened.unread) {
+      onUnread?.();
+    }
     return null;
   }
   try {
-    return await use(sub);
+    return await use(opened.folder);
   } finally {
-    await sub.close();
+    await opened.folder.close();
   }
 }

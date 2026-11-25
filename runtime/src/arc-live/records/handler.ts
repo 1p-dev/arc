@@ -78,9 +78,12 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
     }
     try {
       const live = deps();
-      const known = live.readTree(sessionKey.value, 1).rows.length > 0;
+      // One point read whether the chat is known or not: a range read for a known chat and a point read for an
+      // unknown one would tell a caller which chats exist by how long the answer takes.
+      const known = live.chatKnown(sessionKey.value);
       const sources = await live.records();
-      const access = chatAccess(caller, { known, projectId: sources.projectOf(sessionKey.value) });
+      const projectId = sources.projectOf(sessionKey.value);
+      const access = chatAccess(caller, { known, projectId });
       if (access === "refused") {
         return respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, RECORDS_APP_OTHER_PROJECT));
       }
@@ -89,7 +92,7 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
       }
       const answer = await listRecords(
         {
-          sessionKey: sessionKey.value,
+          projectId,
           kind: kind as "task" | "decision",
           division: divisionParam.value,
           status: statusParam.value,
