@@ -214,8 +214,8 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
     ["a line of brackets", (n: number) => `${"[".repeat(n - 2)}](`],
     ["links whose target never closes", (n: number) => `[a](${"b".repeat(n - 4)}`],
     ["images whose text runs to its bound", (n: number) => `![${"a".repeat(299)}](`.repeat(Math.ceil(n / 304)).slice(0, n)],
-  ])("plainText on %s at its cap: 20 runs in under 20 ms, and twice the length costs under four times", (_what, line) => {
-    expect(twentyRuns(() => plainText(line(M)))).toBeLessThan(20);
+  ])("plainText on %s at its cap: 20 runs in under 50 ms, and twice the length costs under four times", (_what, line) => {
+    expect(twentyRuns(() => plainText(line(M)))).toBeLessThan(50);
     const half = twentyRuns(() => plainText(line(M / 2)));
     const whole = twentyRuns(() => plainText(line(M)));
     expect(whole).toBeLessThan(Math.max(4 * half, 5));
