@@ -12,7 +12,7 @@
  */
 
 import type { ReactNode } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -360,15 +360,19 @@ describe("a turn with replies that only load tools between its messages", () => 
     expect(shown()).toEqual(["u1", "t1", "t2", "t3", "a2"]);
   });
 
-  it("gives the turn's one footer to its last reply with something to read", async () => {
+  // Frank, 25 Nov 09:55: only the replies with nothing to read aggregate; a reply with words keeps its own footer.
+  it("gives each reply with words its own footer, and folds the replies with nothing to read into the next", async () => {
     h.mode = "compact";
     const footers = () => Object.fromEntries(screen.queryAllByTestId(/^row-/).map((el) => [el.getAttribute("data-testid")!.slice(4), el.getAttribute("data-footer")]));
     await act(async () => {
       renderChat([...TURN.slice(0, 7), answer("a1", "On it."), card("t4", "outgoing", "one more"), answer("a2", "Done.")]);
     });
-    await screen.findByRole("button", { name: /team messages/ });
-    // The first answer's footer is in the second's.
-    expect(footers()).toMatchObject({ u1: "own", a1: "none", a2: "turn" });
+    await screen.findByRole("button", { name: /3 messages/ });
+    // The three tools_load replies are in the first answer's footer; the second answer keeps its own.
+    expect(footers()).toMatchObject({ u1: "own", a1: "turn", a2: "own" });
+    // The words between the two runs make them two chips, each on the footer just above it.
+    expect(within(screen.getByTestId("row-u1")).getByRole("button", { name: /3 messages/ })).toBeInTheDocument();
+    expect(within(screen.getByTestId("row-a1")).getByRole("button", { name: /1 message$/ })).toBeInTheDocument();
   });
 
   it("is one marker in hide", async () => {
@@ -402,17 +406,45 @@ describe("a turn with replies that only load tools between its messages", () => 
 });
 
 describe("the chip", () => {
-  it("stands beside the footer of the turn: the row that draws it, and no other", async () => {
+  it("stands on the footer row just above the messages it opens, and no other", async () => {
     h.mode = "compact";
     await act(async () => {
       renderChat();
     });
     const chip = await screen.findByRole("button", { name: /team messages/ });
-    expect(screen.getByTestId("row-a2")).toContainElement(chip);
-    expect(screen.getByTestId("row-a1")).not.toContainElement(chip);
+    // The run (t1, t2, t3; the teammate step between them draws nothing) arrived after a1: its chip is on a1's footer.
+    expect(screen.getByTestId("row-a1")).toContainElement(chip);
+    expect(screen.getByTestId("row-a2")).not.toContainElement(chip);
     expect(document.querySelectorAll("[data-team-chat-chip]")).toHaveLength(1);
     // In the avatar gutter and out of the flow: it adds no height.
     expect(chip.parentElement).toHaveClass("absolute", "-left-11", "w-8");
+  });
+
+  // Frank, 25 Nov 10:06: the icons are independent of the turns and sit where they reveal; two messages with words
+  // between them show the icon twice, each revealing the messages below it.
+  it("is one per run: words between two runs make two chips, and each opens only its own messages", async () => {
+    h.mode = "compact";
+    await act(async () => {
+      renderChat([
+        operator("u1", "research X for me"),
+        card("t1", "outgoing", "please research X"),
+        answer("a1", "Asked the researcher; while it works, here is what I know."),
+        card("t2", "incoming", "first findings"),
+        card("t3", "incoming", "more findings"),
+        answer("a2", "Here is what we found."),
+      ]);
+    });
+    const first = await screen.findByRole("button", { name: /Mai ↔ Rex, 1 message$/ });
+    const second = screen.getByRole("button", { name: /Mai ↔ Rex, 2 messages/ });
+    expect(screen.getByTestId("row-u1")).toContainElement(first);
+    expect(screen.getByTestId("row-a1")).toContainElement(second);
+    expect(shown()).toEqual(["u1", "a1", "a2"]);
+    fireEvent.click(first);
+    expect(shown()).toEqual(["u1", "t1", "a1", "a2"]);
+    fireEvent.click(second);
+    expect(shown()).toEqual(["u1", "t1", "a1", "t2", "t3", "a2"]);
+    fireEvent.click(first);
+    expect(shown()).toEqual(["u1", "a1", "t2", "t3", "a2"]);
   });
 
   it("opens the turn's messages with a fade, each one, and the reply rows around them draw as they were", async () => {
@@ -438,14 +470,26 @@ describe("the chip", () => {
     expect(chip).toHaveAttribute("data-team-chat-run", "hide");
   });
 
-  it("is a line in the flow for a turn with no footer to stand beside", async () => {
+  it("stands on the operator's own footer when the messages came straight after it", async () => {
     h.mode = "compact";
     await act(async () => {
       renderChat([operator("u1", "fix the bug"), harnessCard("h1", "Step 1 done"), harnessCard("h2", "All done")]);
     });
+    const chip = await screen.findByRole("button", { name: /Show team messages: Mai ↔ Claude Code · e45, 2 messages/ });
+    expect(chip).toHaveAttribute("data-team-chat-chip", "gutter");
+    expect(screen.getByTestId("row-u1")).toContainElement(chip);
+    expect(shown()).toEqual(["u1"]);
+  });
+
+  it("is a line in the flow where no footer row stands above the messages", async () => {
+    h.mode = "compact";
+    await act(async () => {
+      renderChat([harnessCard("h1", "Step 1 done"), harnessCard("h2", "All done"), operator("u1", "thanks")]);
+    });
     const line = await screen.findByRole("button", { name: /Show team messages: Mai ↔ Claude Code · e45, 2 messages/ });
     expect(line).not.toHaveAttribute("data-team-chat-chip");
     expect(line).toHaveTextContent("Mai ↔ Claude Code · e45");
+    // The line stands in the first message's place; the messages themselves wait behind it.
     expect(shown()).toEqual(["u1"]);
   });
 });

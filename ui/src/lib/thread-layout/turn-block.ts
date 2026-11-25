@@ -1,104 +1,72 @@
-/** A turn drawn from the rows it gathered: its pieces, its one footer, its tally, and what each row draws. */
+/** A turn drawn from the rows it gathered: its pieces, its footers, and what each of its replies draws. */
 import type { RowClass } from "./classify-row";
+import type { Slot } from "./turn-footer-owners";
 import { sumTurnFooter } from "./turn-footer";
-import type { LayoutRow, RowPlan, TeamTally, ThreadBlock, TurnFooter, TurnPiece } from "./types";
+import type { LayoutRow, RowPlan, ThreadBlock, TurnFooter, TurnPiece } from "./types";
 
 export type DraftPiece = { row: LayoutRow; cls: RowClass };
 
 export type TurnBlock = Extract<ThreadBlock, { kind: "turn" }>;
 
-function pieceOf({ row, cls }: DraftPiece): TurnPiece {
-  if (cls.kind === "team") return { kind: "team", rowId: row.id };
-  if (cls.kind === "quiet") return { kind: "quiet", rowId: row.id };
-  return { kind: cls.kind === "reply" && cls.hasBody && !cls.teammateStep ? "body" : "steps", rowId: row.id };
+/** What a row is to the footers (`turn-footer-owners.ts`): a reply's by what it has to read, anything not a reply drawn. */
+export function slotOf({ row, cls }: DraftPiece): Slot {
+  if (cls.kind === "team") return "team";
+  if (cls.kind === "quiet") return "quiet";
+  if (cls.kind !== "reply") return "break";
+  if (cls.hasBody && !cls.teammateStep) return "body";
+  return row.isRunning === true ? "starting" : "silent";
 }
 
-/** The messages between agents in a turn, or null for a turn that holds none (the agent's own steps are no exchange). */
-function tallyOf(
-  id: string,
-  pieces: readonly DraftPiece[],
-  ownAgentId: string | null | undefined,
-  open: boolean,
-): TeamTally | null {
-  const cards = pieces.filter((piece) => piece.cls.kind === "team");
-  if (cards.length === 0) return null;
-  const agents: string[] = [];
-  const names: string[] = [];
-  for (const { cls } of pieces) {
-    if (cls.kind === "team") {
-      agents.push(...cls.agentIds);
-      // An agent from outside speaks to the chat's own agent.
-      if (cls.names.length > 0) {
-        names.push(...cls.names);
-        if (ownAgentId) agents.push(ownAgentId);
-      }
-    } else if (cls.kind === "reply" && cls.teammateStep && ownAgentId) {
-      agents.push(ownAgentId);
-    }
-  }
-  const unique = [...new Set(agents)];
-  return {
-    turnId: id,
-    count: cards.length,
-    agentIds: ownAgentId && unique.includes(ownAgentId) ? [ownAgentId, ...unique.filter((a) => a !== ownAgentId)] : unique,
-    names: [...new Set(names)],
-    open,
-    lineRowId: cards[0].row.id,
-  };
+function pieceOf(piece: DraftPiece, slot: Slot): TurnPiece {
+  const rowId = piece.row.id;
+  if (slot === "team") return { kind: "team", rowId };
+  if (slot === "quiet") return { kind: "quiet", rowId };
+  return { kind: slot === "body" ? "body" : "steps", rowId };
 }
 
 /**
- * The turn's block and what each of its rows draws.
- *
- * The footer is drawn by the last reply with something to read; a turn with none has its last reply draw it alone.
- * A reply with nothing to read is folded into the footer, unless it is the reply being produced now: its progress line
- * is what the operator watches. A message between agents draws as its card once the turn is open, and a closed turn
- * holds them behind its tally: a chip beside the footer, or, where the turn has no footer to hold one, a line before
- * its first message.
+ * The turn's block and what each of its replies draws, by the footers the thread's replies draw (`owners`,
+ * `turn-footer-owners.ts`, laid out over the whole thread, since a fold crosses the messages between agents that end a
+ * turn): a reply with something to read draws its own footer; a reply with nothing to read gives up its row, and its
+ * steps and usage go into a footer beside it, or, where there is none to join, into one row shared with the replies like
+ * it next to it. While a reply is running it draws its progress line in the footer's place. A row drawn as nothing draws
+ * nothing. The messages between agents are the thread's to lay out (`team-runs.ts`): where they arrived, not by turn.
  */
 export function drawTurn(
   draft: readonly DraftPiece[],
   authorId: string,
   ownAgentId: string | null | undefined,
-  { open, namesNeeded }: { open: boolean; namesNeeded: boolean },
+  namesNeeded: boolean,
+  owners: ReadonlyMap<string, readonly LayoutRow[]>,
 ): { block: TurnBlock; plans: Map<string, RowPlan> } {
-  const id = draft[0].row.id;
-  const pieces = draft.map(pieceOf);
-  const replies = draft.filter((piece) => piece.cls.kind === "reply").map((piece) => piece.row);
-  const kindOf = (rowId: string) => pieces.find((piece) => piece.rowId === rowId)?.kind;
-  const bearer = [...replies].reverse().find((row) => kindOf(row.id) === "body") ?? replies[replies.length - 1];
-  const footer: TurnFooter | null = bearer ? sumTurnFooter(replies, bearer.id) : null;
-  const team = tallyOf(id, draft, ownAgentId, open);
-  const merged = replies.length > 1;
-  // The chip stands beside the footer's row, which has no footer to stand beside while the reply is only starting (its
-  // progress line is all there is, `AssistantMessage`'s `starting` branch): the line in the flow stands for the
-  // messages until it has words, and the chip, then, with its footer.
-  const starting = bearer !== undefined && bearer.isRunning === true && kindOf(bearer.id) === "steps";
-  const chipRowId = bearer && !starting ? bearer.id : undefined;
+  const slots = draft.map(slotOf);
+  const pieces = draft.map((piece, index) => pieceOf(piece, slots[index]));
+  // The footers this turn's replies draw, whichever turn the replies folded into them came from.
+  const footers: TurnFooter[] = draft.flatMap(({ row }) => {
+    const rows = owners.get(row.id);
+    return rows ? [sumTurnFooter(rows, row.id)] : [];
+  });
+  const footerOf = new Map(footers.map((footer) => [footer.rowId, footer]));
   // The chat's own agent is plain; a failed attempt is its too.
   const plain = authorId === `agent:${ownAgentId ?? ""}` || authorId.startsWith("failed:");
   const showName = namesNeeded || !plain;
 
   const plans = new Map<string, RowPlan>();
-  for (const { row, cls } of draft) {
-    let plan: RowPlan;
-    if (cls.kind === "reply") {
-      const bears = row.id === bearer?.id;
-      const footerKind = bears ? (merged ? "turn" : "own") : "none";
-      const drawn = kindOf(row.id) === "body" || bears || row.isRunning === true;
-      plan = {
-        draw: drawn ? "row" : "none",
-        footer: footerKind,
-        ...(bears && merged && footer ? { turn: footer } : {}),
-        ...(row.id === chipRowId && team ? { chip: team } : {}),
-        ...(showName ? {} : { showName: false as const }),
-      };
-    } else {
-      // A message between agents, or a row drawn as nothing, sits behind the tally while the turn is closed.
-      plan = { draw: team && !open ? "none" : "row", footer: "none", ...(team && open ? { reveal: true as const } : {}) };
-      if (team && !chipRowId && row.id === team.lineRowId) plan = { ...plan, line: team };
+  draft.forEach(({ row }, index) => {
+    const slot = slots[index];
+    if (slot === "team") return;
+    if (slot === "quiet") {
+      plans.set(row.id, { draw: "none", footer: "none" });
+      return;
     }
-    plans.set(row.id, plan);
-  }
-  return { block: { kind: "turn", id, authorId, showName, pieces, footer, team }, plans };
+    const carried = owners.get(row.id);
+    const folded = carried !== undefined && carried.length > 1;
+    plans.set(row.id, {
+      draw: carried ? "row" : "none",
+      footer: carried ? (folded ? "turn" : "own") : "none",
+      ...(folded ? { turn: footerOf.get(row.id) } : {}),
+      ...(showName ? {} : { showName: false as const }),
+    });
+  });
+  return { block: { kind: "turn", id: draft[0].row.id, authorId, showName, pieces, footers }, plans };
 }
