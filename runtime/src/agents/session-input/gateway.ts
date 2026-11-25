@@ -1,8 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRemoteSpeakerResolver } from "../../a2a/conversation/speaker-label.js";
-import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
-import { steerIntoHarnessTurnWhenItStarts } from "../../acp/harness-steer.js";
+import { harnessTurnIsComing, steerIntoHarnessTurnWhenItStarts } from "../../acp/harness-steer.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveSessionFilePath } from "../../config/sessions.js";
 import {
@@ -40,7 +39,7 @@ import { openTranscriptSync, readTranscriptFileSync } from "../../sessions/trans
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { onHaltFenceLifted } from "../halt-fence.js";
-import { beginPendingSessionTurn, hasPendingSessionTurn } from "../pi-embedded-runner/runs.js";
+import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { cancelArmedSteer } from "../steering-armed.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun, withdrawMidTurnSteer } from "../steering.js";
@@ -296,11 +295,7 @@ function liftHaltForSteeredInput(sessionKey: string, input: Parameters<typeof re
  * harness's message falls back at once, as before.
  */
 function harnessTurnComing(store: SessionInputQueueStore, sessionKey: string): boolean {
-  return (
-    getAcpSessionManager().hasLiveTurn(sessionKey) ||
-    hasPendingSessionTurn(sessionKey) ||
-    store.countQueued(sessionKey) > 1
-  );
+  return harnessTurnIsComing(sessionKey) || store.countQueued(sessionKey) > 1;
 }
 
 /**

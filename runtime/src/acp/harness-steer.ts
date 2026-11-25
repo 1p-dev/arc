@@ -18,6 +18,7 @@
 
 import { buildAgentRequestTimeContext } from "../agents/current-time.js";
 import { harnessTurnOutsideRefusal } from "../agents/harness-permissions/index.js";
+import { hasPendingSessionTurn } from "../agents/pi-embedded-runner/runs.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { readTurnOrigin } from "../agents/turn-origin.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -62,6 +63,11 @@ type SteerGate =
   | { ok: false; result: Exclude<HarnessSteerResult, "injected" | "failed"> };
 
 /** Whether `input` may be steered into the session's running turn now, before anything is built or sent. */
+/** A turn of the session is about to start: the ACP manager holds one, or the input queue dispatched one. */
+export function harnessTurnIsComing(sessionKey: string): boolean {
+  return getAcpSessionManager().hasLiveTurn(sessionKey) || hasPendingSessionTurn(sessionKey);
+}
+
 function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessageId" | "teamChat">): SteerGate {
   const manager = getAcpSessionManager();
   const resolution = manager.resolveSession({ cfg: input.cfg, sessionKey: input.sessionKey });
@@ -98,12 +104,18 @@ function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessage
 /**
  * What a sender is told of a message it just sent to a harness: `joins-turn` when its running turn will take it,
  * `own-turn` when it is busy and cannot (no steering, or a turn of another origin), so the message takes a turn of its
- * own; undefined for anything else (no harness, or an idle one, which starts a turn on it at once).
+ * own; `next-turn` when it is between turns, with one about to start (held by the manager or dispatched by the input
+ * queue), which the armed steer joins (`steerIntoHarnessTurnWhenItStarts`); undefined for anything else (no harness, or
+ * an idle one, which starts a turn on it at once). A send always says what will happen to it: the 11:07 send of 25 Nov
+ * 2026, between two turns, said nothing and looked lost.
  */
 export function harnessDeliveryOutlook(
   input: Omit<HarnessSteerInput, "text" | "clientMessageId" | "teamChat">,
-): "joins-turn" | "own-turn" | undefined {
+): "joins-turn" | "next-turn" | "own-turn" | undefined {
   const gate = gateHarnessSteer(input);
+  if (!gate.ok && gate.result === "no-turn" && harnessTurnIsComing(input.sessionKey)) {
+    return isGatewayDraining() ? "own-turn" : "next-turn";
+  }
   // A draining gateway joins no turn: the send waits in the queue for the next process (25 Nov 2026, a send at 11:06
   // said it joined the running turn and was delivered 87 s later, after the restart).
   if (gate.ok && isGatewayDraining()) {

@@ -14,12 +14,14 @@ const hoisted = vi.hoisted(() => {
   const hasRunningTurn = vi.fn();
   const runningTurnOffersSteering = vi.fn();
   const steerTurn = vi.fn();
+  const hasLiveTurn = vi.fn(() => false);
   return {
+    hasLiveTurn,
     resolveSession,
     hasRunningTurn,
     runningTurnOffersSteering,
     steerTurn,
-    manager: { resolveSession, hasRunningTurn, runningTurnOffersSteering, steerTurn },
+    manager: { resolveSession, hasRunningTurn, hasLiveTurn, runningTurnOffersSteering, steerTurn },
     readTurnOrigin: vi.fn(),
     readHarnessTurnOrigin: vi.fn(),
     harnessTurnOutsideRefusal: vi.fn(),
@@ -80,6 +82,7 @@ function readyHarness(): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  hoisted.hasLiveTurn.mockReturnValue(false);
   hoisted.readAcpSessionEntry.mockReturnValue(undefined);
   readyHarness();
 });
@@ -351,6 +354,14 @@ describe("harnessDeliveryOutlook", () => {
   });
 
   it("a draining gateway means a turn of its own: the send waits for the next process", () => {
+    hoisted.isGatewayDraining.mockReturnValueOnce(true);
+    expect(outlook()).toBe("own-turn");
+  });
+
+  it("a harness between turns, with one about to start, says the message joins the next turn", () => {
+    hoisted.hasRunningTurn.mockReturnValue(false);
+    hoisted.hasLiveTurn.mockReturnValue(true);
+    expect(outlook()).toBe("next-turn");
     hoisted.isGatewayDraining.mockReturnValueOnce(true);
     expect(outlook()).toBe("own-turn");
   });
