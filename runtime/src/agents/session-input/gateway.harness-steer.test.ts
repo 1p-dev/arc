@@ -26,7 +26,9 @@ const hoisted = vi.hoisted(() => ({
   armDeps: undefined as { turnComing: (sessionKey: string) => boolean } | undefined,
 }));
 
-vi.mock("../../acp/harness-steer.js", () => ({
+vi.mock("../../acp/harness-steer.js", async () => ({
+  // No ACP manager here: a coming turn is the input queue's own pending mark.
+  harnessTurnIsComing: (await import("../pi-embedded-runner/runs.js")).hasPendingSessionTurn,
   // The arming is `harness-steer.test.ts`'s; here, what the gateway does with the outcome.
   steerIntoHarnessTurnWhenItStarts: (input: unknown, deps: unknown) => {
     hoisted.armDeps = deps as { turnComing: (sessionKey: string) => boolean };
