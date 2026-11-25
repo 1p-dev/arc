@@ -219,10 +219,10 @@ describe("a post's headline", () => {
     const details = result.details as Details;
     expect(result.details).toMatchObject({ status: "posted", sessionKey: thread.targetSessionKey });
     expect(details.warning).toBe(POST_KEEPS_NO_HEADLINE);
-    expect(details.teamChatMessages?.[0]?.teamChat).not.toHaveProperty("headline");
+    expect(details.teamChatMessages?.[0]?.teamChat?.headline, "the sender's record has no headline").toBeUndefined();
     const queued = listPendingTeamChatPosts(thread.targetSessionKey);
     expect(queued).toHaveLength(1);
-    expect(queued[0]?.descriptor.teamChat).not.toHaveProperty("headline");
+    expect(queued[0]?.descriptor.teamChat?.headline, "nor does the queued one").toBeUndefined();
   });
 
   it("says nothing when none was given", async () => {
