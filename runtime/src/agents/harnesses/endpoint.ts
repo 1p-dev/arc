@@ -173,7 +173,9 @@ const CONTEXT_VARIANT_SUFFIX = /\[1m\]$/u;
 
 /**
  * The reverse of `harnessEndpointModelValue`, for what a routed session's harness lists: its name for a model behind
- * the endpoint (`sonnet`, `opus[1m]`) as Arc names it (`default`, `opus`). Unchanged when there is no such name.
+ * the endpoint (`sonnet`, `opus[1m]`) as Arc names it (`sonnet`, `opus`). The harness's name for its own main slot
+ * (`slots.mainAlias`, Claude Code's `default`) is the session's model, whatever that is. Unchanged when there is no
+ * such name.
  */
 export function harnessEndpointArcModelName(
   agent: string | undefined,
@@ -188,6 +190,15 @@ export function harnessEndpointArcModelName(
   }
   const base = listed.replace(CONTEXT_VARIANT_SUFFIX, "");
   const provider = access?.models?.provider;
+  const main = access?.models?.main;
+  const mainAlias = routed?.endpoint.slots?.mainAlias;
+  if (mainAlias !== undefined && base === mainAlias) {
+    // Never left as the name it is: in Arc's vocabulary the same word may be another model.
+    const runs = served.find(
+      (candidate) => candidate.id === main && (candidate.provider === undefined || candidate.provider === provider),
+    );
+    return (runs && names.arc(runs)) ?? main ?? listed;
+  }
   const model = served.find(
     (candidate) => names.harness(candidate, candidate.provider ?? provider) === base || candidate.id === base,
   );

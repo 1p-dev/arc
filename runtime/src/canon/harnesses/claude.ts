@@ -73,6 +73,10 @@ export const CLAUDE_HARNESS = {
     models: { kind: "catalogue-names", key: "claude-cli" },
     slots: {
       main: "ANTHROPIC_MODEL",
+      // A fresh session Arc sets no model on reports `default` (claude-agent-acp 0.109.0, `DEFAULT_MODEL_ID`), which
+      // behind the endpoint runs `ANTHROPIC_MODEL`; a resumed one reports its transcript's model id instead. Read as
+      // Sonnet, it put Sonnet on two Opus sessions' records for 37 minutes on mai (A-1125-17, 25 Nov 2026).
+      mainAlias: "default",
       aliases: {
         opus: "ANTHROPIC_DEFAULT_OPUS_MODEL",
         sonnet: "ANTHROPIC_DEFAULT_SONNET_MODEL",

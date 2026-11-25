@@ -79,6 +79,21 @@ describe("a routed Claude Code's models", () => {
     expect(harnessEndpointArcModelName("claude", ACCESS, "claude-fable-5[1m]")).toBe("claude-fable-5[1m]");
   });
 
+  // A-1125-17 (mai, 25 Nov 2026): two Claude Code sessions started fresh reported `default`, Claude Code's name for
+  // whatever ANTHROPIC_MODEL names, and Arc read it as Sonnet while they ran Opus for 37 minutes.
+  it("reads the `default` a fresh session reports as the session's own model, never as a model of that name", () => {
+    expect(harnessEndpointArcModelName("claude", ACCESS, "default")).toBe("opus");
+    const onHaiku = { ...ACCESS, models: { ...MODELS, main: "claude-haiku-5-5" } };
+    expect(harnessEndpointArcModelName("claude", onHaiku, "default")).toBe("haiku");
+    // A model Claude Code has no name for is the session's model by its id.
+    const onFable = { ...ACCESS, models: { ...MODELS, main: "claude-fable-5-1" } };
+    expect(harnessEndpointArcModelName("claude", onFable, "default")).toBe("claude-fable-5-1");
+    // With no model handed over, nothing says what it runs: the name is left as reported.
+    expect(harnessEndpointArcModelName("claude", { ...ACCESS, models: { served: MODELS.served } }, "default")).toBe(
+      "default",
+    );
+  });
+
   it("runs the session's model for an alias the endpoint serves no row for, never Claude Code's own id", () => {
     const onlyOpus = { ...ACCESS, models: { main: "claude-opus-5-5", served: [MODELS.served[0]] } };
     expect(harnessEndpointSpawn("claude", onlyOpus)?.environment).toMatchObject({
