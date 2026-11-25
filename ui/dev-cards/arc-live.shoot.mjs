@@ -281,6 +281,25 @@ for (const tab of await tabsBesideNow()) {
   await context.close();
 }
 
+// The Decisions page answers with Now's own answer box: the same check, on its own tab, under the same sandbox.
+if ((await tabsBesideNow()).includes("decisions")) {
+  const { context, page } = await open({ width: 420, height: 900, theme: "light", calm: false, query: "tab=decisions" });
+  await sleep(600);
+  const box = page.locator("#panel-decisions .ans-other").filter({ has: page.locator("button", { hasText: /^Send$/ }) }).first();
+  await box.locator(".ans-input").fill("Friday");
+  await box.locator(".ans-input").press("Enter");
+  await sleep(1200);
+  const facts = await page.evaluate(() => ({
+    forms: document.querySelectorAll("form").length,
+    sent: window.__arcLive.sent.map(([method]) => method),
+  }));
+  await page.screenshot({ path: path.join(out, "arc-live-decisions-sent-panel.png"), fullPage: false });
+  const ok = facts.forms === 0 && facts.sent.includes("operator.respondToRequest");
+  console.log(JSON.stringify({ shot: "arc-live-decisions-sent-panel.png", ...facts, ok }));
+  if (!ok) errors.push(`sending on Decisions: ${JSON.stringify(facts)}`);
+  await context.close();
+}
+
 await browser.close();
 console.log(errors.length ? `ERRORS (${errors.length}):\n${errors.join("\n")}` : "no console errors");
 console.log(sideways.length ? `SIDEWAYS: ${sideways.join(", ")}` : "nothing scrolls sideways");
