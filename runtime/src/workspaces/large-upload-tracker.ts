@@ -1,7 +1,7 @@
 /**
  * Tracks recent large / archive uploads per workspace so the prompt builder
- * can warn the agent -- and force-load the `attachment` skill -- the
- * next time it builds a prompt for that workspace.
+ * can warn the agent, in the uncached tail, and point it at the `attachment`
+ * skill the next time it builds a prompt for that workspace.
  *
  * Why a tracker and not a tool-result hint: uploads arrive via the
  * `workspace.files.upload` / `job.workspace.upload` runtime RPCs (the UI
@@ -219,15 +219,18 @@ function formatBytes(n: number): string {
  * Kept short and stable for the TTL window so it does not churn the prompt
  * cache turn to turn. Mirrors the PENDING_FLOW_ASKS section shape.
  */
-export function renderLargeUploadSection(items: LargeUploadItem[]): string {
+export function renderLargeUploadSection(items: LargeUploadItem[], opts?: { sandboxed?: boolean }): string {
   if (!items || items.length === 0) {
     return "";
   }
+  // A sandboxed agent loads skills with its own tool and may not list this skill, so the steps that matter are said
+  // here whichever way it goes (review of #344: a visitor's upload to a public agent lost them).
+  const loader = opts?.sandboxed ? "sandbox_skills_load" : "skills_load";
   const lines: string[] = [
     "# UPLOADED_FILES",
     "",
     "Someone just uploaded the file(s) below. This is the start of a task, not",
-    "noise. Follow the `attachment` skill (force-loaded for you this turn):",
+    `noise. If the \`attachment\` skill is in your list, load it with \`${loader}\` and follow it. Either way:`,
     "size it up first (do NOT blindly unpack a big archive), then work out what",
     "they want -- build a memory space / knowledge base from it, organise it,",
     "process or analyse it, or just store it. If the intent isn't already obvious",

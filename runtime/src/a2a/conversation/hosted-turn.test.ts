@@ -134,7 +134,6 @@ async function skillsPromptFor(agentId: string, sessionKey: string): Promise<{ c
     promptSource: "channel",
     gatewayChannel: undefined,
     event: { messages: [] },
-    pendingLargeUploads: [],
   });
   return { cachedShared: sections.shared, rest: [sections.roleSpecific, sections.agentSpecific].join("\n\n") };
 }
