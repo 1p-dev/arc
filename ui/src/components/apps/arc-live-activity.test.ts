@@ -241,7 +241,7 @@ describe("the live arc's Activity tab", () => {
   it("draws every entry newest first: its writer's own face, a short title, who · division · time, and its status as a dot and a word", async () => {
     await shown();
     // The headline, else the note's first sentence, cut at 60 characters (`ArcLiveModel.titleOf`).
-    expect(titles()).toEqual(["Asks which logo to use", "Copied the press kit into the shared folder and checked eve…", "Drawing the logo.", "Run started", "Waiting on the brand brief"]);
+    expect(titles()).toEqual(["Asks which logo to use", "Copied the press kit into the shared folder and checked…", "Drawing the logo.", "Run started", "Waiting on the brand brief"]);
     for (const title of titles()) expect(Array.from(title ?? "").length).toBeLessThanOrEqual(60);
     expect(rows().map(meta)).toEqual([
       `designer · Brand · ${clock(NOW - 2 * MIN)}`,
@@ -380,12 +380,12 @@ describe("the live arc's Activity tab", () => {
     choose("Person", "Helper");
     await settle();
     expect(lastRead(sdk)).toEqual({ ...BASE, who: HELPER });
-    expect(titles()).toEqual(["Copied the press kit into the shared folder and checked eve…"]);
+    expect(titles()).toEqual(["Copied the press kit into the shared folder and checked…"]);
     choose("Person", "Everyone");
     choose("Kind", "Events");
     await settle();
     expect(lastRead(sdk)).toEqual({ ...BASE, kind: "event" });
-    expect(titles()).toEqual(["Copied the press kit into the shared folder and checked eve…"]);
+    expect(titles()).toEqual(["Copied the press kit into the shared folder and checked…"]);
     choose("Kind", "All kinds");
     const urgent = document.querySelector(".act-urg") as HTMLButtonElement;
     expect(urgent.textContent).toBe("Notable and above");
@@ -404,7 +404,7 @@ describe("the live arc's Activity tab", () => {
     choose("Division", "Management chat");
     await settle();
     expect(sdk.reads).toEqual([BASE, BASE]);
-    expect(titles()).toEqual(["Copied the press kit into the shared folder and checked eve…", "Run started", "Waiting on the brand brief"]);
+    expect(titles()).toEqual(["Copied the press kit into the shared folder and checked…", "Run started", "Waiting on the brand brief"]);
   });
 
   it("searches the notes once typing pauses, or at Enter, and draws what it found while the person is still in the box", async () => {
