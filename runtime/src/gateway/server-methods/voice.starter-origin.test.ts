@@ -100,20 +100,19 @@ beforeEach(() => {
 
 describe("who started a call, at voice.session.start", () => {
   it("ignores a startedByOrigin in the params: a write-only device's call is api", async () => {
-    const { started } = await startFrom({ connect: { scopes: ["operator.write"] } }, { startedByOrigin: "operator" });
+    const { result, started } = await startFrom(
+      { connect: { scopes: ["operator.write"] } },
+      { startedByOrigin: "operator" },
+    );
 
-    // Refused outright, or started from the connection's own answer: never as the operator.
-    expect(started?.startedByOrigin ?? "not started").not.toBe("operator");
-    if (started) {
-      expect(started.startedByOrigin).toBe("api");
-    }
+    expect(result.error).toBeUndefined();
+    expect(started?.startedByOrigin).toBe("api");
   });
 
   it("ignores a startedByOrigin in the params the other way too: the operator's device stays the operator", async () => {
-    const { started } = await startFrom({ connect: { scopes: ["operator.admin"] } }, { startedByOrigin: "api" });
+    const { result, started } = await startFrom({ connect: { scopes: ["operator.admin"] } }, { startedByOrigin: "api" });
 
-    if (started) {
-      expect(started.startedByOrigin).toBe("operator");
-    }
+    expect(result.error).toBeUndefined();
+    expect(started?.startedByOrigin).toBe("operator");
   });
 });
