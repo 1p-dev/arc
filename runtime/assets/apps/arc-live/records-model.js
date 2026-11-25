@@ -486,6 +486,8 @@
         owner: owner,
         division: divisionName(index.names, record.division),
         date: record.date,
+        // The time of day its "Decided by" line gives, in minutes, for the order within its day; -1 with none.
+        minute: minuteOf(record.owner),
         summary: readable(record.summary, titles, index.names),
         replaces: record.replaces,
         replacedBy: record.replacedBy,
@@ -493,11 +495,30 @@
     }).concat(journalDecisions(index, entries, filed, titles, !!feedLive));
   }
 
-  /** Newest first; one with no date after every dated one; on one day a filed decision before the journal's; then by title. */
+  /**
+   * The first time of day a "Decided by" line gives ("Frank (15:16 and 15:31, through Mai)" is 15:16), in minutes
+   * after midnight; -1 with none. A file has a date only, and most of the arc's own decisions say when in that line.
+   * Read from the line's first 300 characters, by one anchored-by-digit pattern of fixed width: linear.
+   */
+  var TIME_OF_DAY = /(?:^|[^0-9:])([01]?[0-9]|2[0-3]):([0-5][0-9])(?![0-9])/;
+  function minuteOf(owner) {
+    var m = TIME_OF_DAY.exec(str(owner).slice(0, 300));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
+  }
+
+  /**
+   * Newest first; one with no date after every dated one. On one day a filed decision leads the journal's (the Arc
+   * lead, 25 Nov 2026), the filed ones by the time their "Decided by" line gives, newest first, those with none after
+   * them. Then by title.
+   */
   function newestFirst(a, b) {
     if (a.date !== b.date) return !a.date ? 1 : !b.date ? -1 : a.date < b.date ? 1 : -1;
-    // The same day: a filed decision leads the journal's, so the record comes first (the Arc lead, 25 Nov 2026).
     if (!a.fromJournal !== !b.fromJournal) return a.fromJournal ? 1 : -1;
+    if (!a.fromJournal) {
+      var am = typeof a.minute === "number" ? a.minute : -1;
+      var bm = typeof b.minute === "number" ? b.minute : -1;
+      if (am !== bm) return bm - am;
+    }
     return a.title.localeCompare(b.title);
   }
 
