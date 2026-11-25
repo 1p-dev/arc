@@ -11,9 +11,15 @@
 
   var model = window.ArcLiveModel;
 
-  /** A record's id, as the record repo names its files (`T-6a4f7e1c4a04`, `D-cb093dd594ac`). */
-  var RECORD_ID = /^[TD]-[0-9a-f]{6,}$/;
-  var RECORD_IDS = /\b([TD])-[0-9a-f]{6,}\b/g;
+  // A record's id as the method answers it (`arc-live/records/parse.ts`): a task's `T-<hex>`, a decision's `D-<hex>`,
+  // or, for a decision named in prose (`D-1125-arc-skills-plan-approved.md`), its whole name (A-1125-60: the page
+  // dropped every one of those). Anchored, each part one bounded class: linear on any line, timed in
+  // `arc-live-record-ids.test.ts`.
+  var RECORD_ID = /^(?:[TD]-[0-9a-f]{6,64}|D-[0-9A-Za-z][0-9A-Za-z._-]{0,249})$/;
+  /** A hex id, from the start of a token, ending where the token does or at a `-` or `_` before its slug. */
+  var HEX_ID = /^[TD]-[0-9a-f]{6,64}(?![0-9A-Za-z])/;
+  /** An id as someone writes it in words: one bounded run of name characters after the letter, each start tried once. */
+  var RECORD_IDS = /\b([TD])-[0-9A-Za-z][0-9A-Za-z_-]{0,250}/g;
   /** A division's id in someone's words: a readable start and twelve hex digits (`arc-000000000000`). */
   var DIVISION_IDS = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*?-[0-9a-f]{12}\b/g;
   /** The most ids a record's `replaces` or `replacedBy` holds: the method's own cap. */
@@ -131,9 +137,17 @@
    */
   function readable(text, titles, names) {
     return String(text || "")
-      .replace(RECORD_IDS, function (id, letter) {
-        var title = titles ? titles.get(id) : "";
-        return title ? "“" + title + "”" : letter === "T" ? "another task" : "another decision";
+      .replace(RECORD_IDS, function (token, letter) {
+        // A trailing `-` or `_` is the sentence's. A listed record by its whole id (a prose-named decision), else by
+        // the hex id it starts with; an unlisted hex id is "another task"; any other word starting `D-` is a word.
+        var id = token.replace(/[-_]+$/, "");
+        var rest = token.slice(id.length);
+        var whole = titles ? titles.get(id) : "";
+        if (whole) return "“" + whole + "”" + rest;
+        var hex = HEX_ID.exec(id);
+        if (!hex) return token;
+        var title = titles ? titles.get(hex[0]) : "";
+        return (title ? "“" + title + "”" : letter === "T" ? "another task" : "another decision") + token.slice(hex[0].length);
       })
       .replace(DIVISION_IDS, function (id) {
         return divisionName(names, id) || id;
@@ -197,11 +211,12 @@
     return taskId === id || (taskId.indexOf(id) === 0 && /^[^0-9a-f]/i.test(taskId.charAt(id.length)));
   }
 
-  /** Whether these words name the record, as a whole id. */
+  /** Whether these words name the record, as a whole id. A whole-name id ends at a character no name holds. */
   function mentions(text, id) {
     var words = String(text || "");
+    var after = HEX_ID.test(id) && HEX_ID.exec(id)[0] === id ? /[0-9a-f]/i : /[0-9A-Za-z_-]/;
     for (var at = words.indexOf(id); at >= 0; at = words.indexOf(id, at + 1)) {
-      if (!/[0-9a-z]/i.test(words.charAt(at - 1) || " ") && !/[0-9a-f]/i.test(words.charAt(at + id.length) || " ")) return true;
+      if (!/[0-9a-z]/i.test(words.charAt(at - 1) || " ") && !after.test(words.charAt(at + id.length) || " ")) return true;
     }
     return false;
   }
@@ -478,9 +493,11 @@
     }).concat(journalDecisions(index, entries, filed, titles, !!feedLive));
   }
 
-  /** Newest first; one with no date after every dated one; then by title. */
+  /** Newest first; one with no date after every dated one; on one day a filed decision before the journal's; then by title. */
   function newestFirst(a, b) {
     if (a.date !== b.date) return !a.date ? 1 : !b.date ? -1 : a.date < b.date ? 1 : -1;
+    // The same day: a filed decision leads the journal's, so the record comes first (the Arc lead, 25 Nov 2026).
+    if (!a.fromJournal !== !b.fromJournal) return a.fromJournal ? 1 : -1;
     return a.title.localeCompare(b.title);
   }
 
