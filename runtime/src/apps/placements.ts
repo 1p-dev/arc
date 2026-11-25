@@ -28,6 +28,18 @@ export type AppPlacements = { v: 1 } & Record<AppPlace, AppRef[]>;
 /** Nothing placed. Never mutated: every change here makes a new value. */
 export const EMPTY_APP_PLACEMENTS: AppPlacements = { v: 1, ...emptyPlaceLists<AppRef>() };
 
+/**
+ * What an installation shows before the operator has placed or unplaced anything: Live arc on the menu as a page, as
+ * Frank's shape for the org view has it ("on the menu as an app", 23 Nov 2026, 21:34). Once the operator changes the
+ * placements, their stored value is the one read, so an app they take off the menu stays off.
+ */
+export const DEFAULT_APP_PLACEMENTS: AppPlacements = { ...EMPTY_APP_PLACEMENTS, page: [{ source: "arc", name: "arc-live" }] };
+
+/** The stored placements, or the defaults while nothing was ever stored. */
+function storedOrDefault(stored: unknown): AppPlacements {
+  return stored === undefined ? DEFAULT_APP_PLACEMENTS : parseAppPlacements(stored);
+}
+
 /** A ref from outside (a stored value, an RPC frame, a tool call), or null. */
 export function readAppRef(value: unknown): AppRef | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -133,7 +145,7 @@ export function placesOf(current: AppPlacements, ref: AppRef): AppPlace[] {
 }
 
 export function readAppPlacements(db: DatabaseSync = getPlayerOneDb()): AppPlacements {
-  return parseAppPlacements(readUiPrefs(db)[APP_PLACEMENTS_PREFS_KEY]);
+  return storedOrDefault(readUiPrefs(db)[APP_PLACEMENTS_PREFS_KEY]);
 }
 
 /**
@@ -148,7 +160,7 @@ export function updateAppPlacements<R extends { ok: boolean; placements?: AppPla
   updateUiPref(
     APP_PLACEMENTS_PREFS_KEY,
     (stored) => {
-      const current = parseAppPlacements(stored);
+      const current = storedOrDefault(stored);
       result = change(current);
       return result.ok && result.placements ? result.placements : current;
     },
