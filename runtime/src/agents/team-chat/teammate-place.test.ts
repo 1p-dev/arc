@@ -163,7 +163,11 @@ beforeEach(async () => {
       ...(lead && !fields.reportsTo ? { reportsTo: lead, rootSessionKey: rootOf(key) } : {}),
     } as SessionEntry);
     const placed = fields.reportsTo ? null : (lead ?? null);
-    sessionIndexSetLineage(key, { leadKey: placed, rootKey: placed ? rootOf(key) : key, depth: fields.spawnDepth ?? 0 });
+    sessionIndexSetLineage(key, {
+      leadKey: placed,
+      rootKey: placed ? rootOf(key) : key,
+      depth: fields.spawnDepth ?? 0,
+    });
     sessionIndexOnMessage({ sessionKey: key, text: `the chat called ${key.split(":").at(-1)}`, role: "user" });
   }
   await SessionStore.update(storePath(), A, async () => ({ childSessionKeys: [WORKER] }));
