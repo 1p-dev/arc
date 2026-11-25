@@ -689,10 +689,11 @@ export function createExecTool(
       // is refused here, before a node is listed, whether it named the node or
       // the configured host sends every command there.
       if (host === "node") {
+        // Exec on the paired computer is one of the calls the inside rule decides (`insideTurnDrives`).
         const deviceRefusal = resolveOperatorDeviceRefusal(
-          defaults?.operatorDeviceTurn ?? {
-            sessionKey: defaults?.sessionKey,
-            agentId: defaults?.agentId,
+          {
+            ...(defaults?.operatorDeviceTurn ?? { sessionKey: defaults?.sessionKey, agentId: defaults?.agentId }),
+            turnAct: true,
           },
           "computer",
         );

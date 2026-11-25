@@ -3,7 +3,7 @@ import type { CompactionBoundaries } from "./compaction-boundaries.js";
 import type { CompactionGenerationScan } from "./compaction-generation.js";
 import { readLatestCompletedCompactionMarker } from "./compaction-status.js";
 import { compactionPoint, describeContextFill, formatTokens } from "./compaction-warning.js";
-import { isTurnFromInside } from "./pins/turn-from-inside.js";
+import { turnOriginIsOperator } from "./pins/turn-origin-is-operator.js";
 import type { PassiveEntryDeps } from "./session-input/passive-entry.js";
 
 /**
@@ -103,11 +103,11 @@ export type ContextNoticeActions = { compact: boolean; save: boolean; pin: boole
 
 /**
  * Whether `pins` acts on this turn, so the notice may suggest it: the pins
- * rule itself (`agents/pins/turn-from-inside.ts`), on the origin the turn's
+ * rule itself (`agents/pins/turn-origin-is-operator.ts`), on the origin the turn's
  * run holds.
  */
 export function turnMayPin(turn: { runId?: string }): boolean {
-  return isTurnFromInside(turn.runId);
+  return turnOriginIsOperator(turn.runId);
 }
 
 /**

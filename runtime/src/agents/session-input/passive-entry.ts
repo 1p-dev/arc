@@ -1,5 +1,6 @@
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane, type AppendSystemEntryParams } from "../../gateway/system-entry.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { steerSystemEntryIntoActiveRun } from "../steering.js";
 
 /**
@@ -42,6 +43,11 @@ function defaultResolveSessionId(sessionKey: string): { sessionId: string | null
 export async function deliverPassiveSystemEntry(
   params: AppendSystemEntryParams & { idempotencyKey: string },
   deps: PassiveEntryDeps = {},
+  /**
+   * Where the entry's words come from, when not from this installation (a share notice: `remote`). The steer check
+   * reads it, so an outside entry never joins an inside turn and is appended instead (item 39).
+   */
+  stamp: { messageOrigin?: MessageOrigin } = {},
 ): Promise<PassiveEntryOutcome> {
   const steer = deps.steer ?? steerSystemEntryIntoActiveRun;
   const append = deps.append ?? appendSystemEntryInSessionLane;
@@ -71,7 +77,12 @@ export async function deliverPassiveSystemEntry(
       ...(params.data ? { data: params.data } : {}),
       idempotencyKey: params.idempotencyKey,
     },
-    { sessionKey: canonicalKey, onLost: fallBack, onRejected: fallBack },
+    {
+      sessionKey: canonicalKey,
+      onLost: fallBack,
+      onRejected: fallBack,
+      ...(stamp.messageOrigin ? { messageOrigin: stamp.messageOrigin } : {}),
+    },
   );
   if (steered) {
     return "steered";

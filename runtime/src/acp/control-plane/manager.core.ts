@@ -42,6 +42,7 @@ import type {
   AcpRuntimeHandle,
   AcpRuntimeSessionMode,
   AcpRuntimeStatus,
+  AcpSteerOutcome,
 } from "../runtime/types.js";
 import { routeHarnessSession } from "./harness-endpoint.js";
 import {
@@ -233,6 +234,12 @@ export class AcpSessionManager {
     return ended;
   }
 
+  /** Is a turn of this harness session running now (not one already cancelled)? */
+  hasActiveTurn(sessionKey: string): boolean {
+    const activeTurn = this.activeTurnBySession.get(normalizeActorKey(sessionKey));
+    return Boolean(activeTurn && !activeTurn.abortController.signal.aborted);
+  }
+
   /**
    * A stop from a session above it (arc): the session's running turn is cut,
    * as a new prompt cuts it (`cancelTurnForNewPrompt`), and the harness keeps
@@ -337,6 +344,23 @@ export class AcpSessionManager {
         ].map(normalizeActorKey),
       ),
     ];
+  }
+
+  /** Whether a turn of the session runs now and has not been cut: one a message may be steered into (`steerTurn`). */
+  hasRunningTurn(sessionKey: string): boolean {
+    const activeTurn = this.activeTurnBySession.get(normalizeActorKey(sessionKey));
+    return activeTurn !== undefined && !activeTurn.abortController.signal.aborted;
+  }
+
+  /** Whether the session's running turn can take a steered message: its harness offers steering. */
+  runningTurnOffersSteering(sessionKey: string): boolean {
+    const activeTurn = this.activeTurnBySession.get(normalizeActorKey(sessionKey));
+    return Boolean(
+      activeTurn &&
+      !activeTurn.abortController.signal.aborted &&
+      activeTurn.runtime.steer &&
+      activeTurn.runtime.offersSteering?.({ handle: activeTurn.handle }),
+    );
   }
 
   /**
@@ -1163,7 +1187,7 @@ export class AcpSessionManager {
     const stillWanted = () => this.workEndCount(actorKey) === workEnds;
     await this.evictIdleRuntimeHandles({ cfg: input.cfg });
     if (input.mode === "prompt" && !input.signal?.aborted) {
-      this.cancelTurnForNewPrompt(input.cfg, sessionKey, input.sentBy);
+      this.cancelTurnForNewPrompt(input.cfg, sessionKey, input.sentBy, input.queuedAt);
     }
     await this.withSessionActor(
       sessionKey,
@@ -1302,6 +1326,8 @@ export class AcpSessionManager {
         handle,
         abortController: internalAbortController,
         cancelState,
+        startedAt: Date.now(),
+        ...(input.onSteered ? { onSteered: input.onSteered } : {}),
       };
       this.activeTurnBySession.set(actorKey, activeTurn);
       activeTurnStarted = true;
@@ -1730,9 +1756,16 @@ export class AcpSessionManager {
    * task who cut it (`commands/agent.ts`). Only the first cut counts: a turn
    * already aborted is not cut again.
    */
-  private cancelTurnForNewPrompt(cfg: PlayerOneConfig, sessionKey: string, sentBy?: string): void {
+  private cancelTurnForNewPrompt(cfg: PlayerOneConfig, sessionKey: string, sentBy?: string, queuedAt?: number): void {
     const activeTurn = this.activeTurnBySession.get(normalizeActorKey(sessionKey));
     if (!activeTurn || activeTurn.abortController.signal.aborted) {
+      return;
+    }
+    // A queued message never cuts a turn newer than itself: the operator's or a steer's turn that started while it
+    // waited is not the turn it was sent to cut (24 Nov 2026, Frank: queued teammate messages cut his own message's
+    // turn seconds after it started). It waits for that turn on the actor queue instead.
+    if (queuedAt !== undefined && activeTurn.startedAt > queuedAt) {
+      log.info(`evt=acp-queued-prompt-waits session=${sessionKey} reason=newer-turn`);
       return;
     }
     const resolution = this.resolveSession({ cfg, sessionKey });
@@ -1747,6 +1780,40 @@ export class AcpSessionManager {
       }
     }
     activeTurn.abortController.abort(makeAbortReason("superseded"));
+  }
+
+  /**
+   * Adds a message to the session's running turn without cutting it, where its harness offers steering
+   * (`AcpRuntime.steer`, `harness-client/steering.ts`), and has the turn write `row` for it in place
+   * (`AcpRunTurnInput.onSteered`). Anything but `injected` took nothing: the caller sends the message its usual way.
+   */
+  async steerTurn(params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+    text: string;
+    row: Record<string, unknown>;
+  }): Promise<AcpSteerOutcome> {
+    const sessionKey = canonicalizeAcpSessionKey({ cfg: params.cfg, sessionKey: params.sessionKey });
+    const activeTurn = sessionKey ? this.activeTurnBySession.get(normalizeActorKey(sessionKey)) : undefined;
+    if (!sessionKey || !activeTurn || activeTurn.abortController.signal.aborted) {
+      return "no-turn";
+    }
+    if (!activeTurn.runtime.steer) {
+      return "unsupported";
+    }
+    const outcome = await activeTurn.runtime.steer({ handle: activeTurn.handle, text: params.text });
+    log.info(`evt=acp-steer session=${sessionKey} outcome=${outcome}`);
+    if (outcome === "injected") {
+      try {
+        await activeTurn.onSteered?.(params.row);
+      } catch (error) {
+        // The harness has the message: a row that cannot be written costs the chat its line, never the delivery.
+        log.warn(
+          `evt=acp-steer-row-failed session=${sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+        );
+      }
+    }
+    return outcome;
   }
 
   async cancelSession(params: { cfg: PlayerOneConfig; sessionKey: string; reason?: string }): Promise<void> {
@@ -2689,9 +2756,10 @@ export class AcpSessionManager {
   }
 
   /**
-   * The arc's basics for a harness, carried on its first prompt: a connected harness whose tree is an arc's, the
-   * management chat's own included. One outside any arc, or without the connection, is told what it was. A
-   * lookup or a load that fails leaves the old prompt: the skill is a help, never a reason to fail the turn.
+   * A harness worker's role skill (`arc-worker`), carried on its first prompt: a connected harness whose tree is an
+   * arc's. Only one with a lead is given it (`withHarnessFirstPromptBrief`): the operator's own chat is no worker. One
+   * outside any arc, or without the connection, is told what it was. A lookup or a load that fails leaves the old
+   * prompt: the skill is a help, never a reason to fail the turn.
    */
   private async harnessArcSkillOf(
     sessionKey: string,
@@ -2704,7 +2772,7 @@ export class AcpSessionManager {
       if (!(await this.deps.isInArc(sessionKey))) {
         return {};
       }
-      const arcSkill = await this.deps.loadArcHarnessSkill(sessionKey);
+      const arcSkill = await this.deps.loadArcWorkerSkill(sessionKey);
       return arcSkill ? { arcSkill } : {};
     } catch (error) {
       log.warn(

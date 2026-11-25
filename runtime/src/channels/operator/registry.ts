@@ -36,6 +36,7 @@ import {
   operatorOptionButtons,
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
+import { announceQuestionChange } from "./question.js";
 import {
   AGENT_ASK_DEFAULT_TTL_MS,
   noteOperatorRequestSent,
@@ -796,6 +797,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   if (params.inlineWait) {
     state.inlineWaits.add(id);
   }
+  announceQuestionChange({ source: params.source, action: params.action, expectReply });
 
   // Fan out to configured channels. In-app always "succeeds" because the
   // inbox UI reads from operator_requests directly; no outbound needed.
@@ -1402,6 +1404,7 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   ).run(
     ...sqlParams(params.answer, answeredAt, params.via, params.from ? JSON.stringify(params.from) : null, existing.id),
   );
+  announceQuestionChange(existing);
   // Read in the same synchronous step as the write. An `operator_ask` still
   // waiting now is certain to read this answer (its next poll or its final
   // read after it stops waiting); one no longer waiting has already read the
@@ -1469,6 +1472,7 @@ export async function cancelOperatorRequest(params: {
      WHERE id = ?`,
   ).run(...sqlParams(new Date().toISOString(), params.reason, params.requestId));
 
+  announceQuestionChange(rowToRequest(row));
   await runCancelAdapters(rowToRequest(row), "cancelled");
   return { ok: true };
 }
@@ -1882,6 +1886,7 @@ export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
     if (changes > 0) {
       count++;
       timedOut.push(rowToRequest(row));
+      announceQuestionChange(rowToRequest(row));
     }
   }
   for (const req of timedOut) {

@@ -62,6 +62,20 @@ describe("the route a run that only compacts runs on", () => {
     ).toEqual({ compacted: false, reason: "route_unavailable", detail: "account_unavailable" });
   });
 
+  it("refuses, held to its route, when no account was asked for but the run chose one", () => {
+    const { authProfileId: _none, ...unknown } = asked;
+    expect(
+      decideCompactOnlyRoute({ onlyRoute: true, asked: unknown, resolved: asked, engineOwnsCompaction: false }),
+    ).toEqual({ compacted: false, reason: "route_unavailable", detail: "account_unknown" });
+  });
+
+  it("goes on, held to its route, on a route with no accounts at all", () => {
+    const { authProfileId: _none, ...keyed } = asked;
+    expect(
+      decideCompactOnlyRoute({ onlyRoute: true, asked: keyed, resolved: keyed, engineOwnsCompaction: false }),
+    ).toBeUndefined();
+  });
+
   it("goes on with another account of the same model when not held to its route", () => {
     expect(
       decideCompactOnlyRoute({

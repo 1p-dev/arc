@@ -29,6 +29,17 @@ vi.mock("./tools/nodes-utils.js", async (importOriginal) => ({
 }));
 
 const { createExecTool } = await import("./bash-tools.exec.js");
+const { holdRunTurnOrigin } = await import("./turn-origin.js");
+
+/**
+ * The real caller: a turn of the operator's own dashboard chat. Production builds exec with the run's session and run
+ * id (`pi-tools.ts:442-448`, from `attempt.ts:1979-1981`) and holds the run's origin (`run.ts:505`), so exec
+ * host=node passes the inside rule and meets the node registry.
+ */
+function operatorTurn(): { sessionKey: string; runId: string } {
+  holdRunTurnOrigin("run-node-host-operator", { origin: "operator", passedOn: false }, "agent:main:main");
+  return { sessionKey: "agent:main:main", runId: "run-node-host-operator" };
+}
 
 beforeEach(() => {
   listNodes.mockClear();
@@ -37,7 +48,7 @@ beforeEach(() => {
 
 describe("exec host=node with no computer attached", () => {
   it("refuses, naming the policy and the empty registry, and says the gateway did not run it", async () => {
-    const tool = createExecTool({ security: "full", ask: "off" });
+    const tool = createExecTool({ security: "full", ask: "off", operatorDeviceTurn: operatorTurn() });
 
     await expect(
       tool.execute("node-host-unavailable", { command: "echo shake197-hostcheck", host: "node" }),
@@ -67,6 +78,7 @@ describe("exec host=node with no computer attached", () => {
       security: "full",
       ask: "off",
       elevated: { enabled: true, allowed: true, defaultLevel: "on" },
+      operatorDeviceTurn: operatorTurn(),
     });
 
     await expect(

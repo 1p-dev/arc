@@ -26,6 +26,7 @@ vi.mock("./tools/nodes-utils.js", async (importOriginal) => ({
 import { resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import { createExecTool } from "./bash-tools.exec.js";
+import { holdRunTurnOrigin } from "./turn-origin.js";
 
 const HEADLESS = {
   nodeId: "mac-host",
@@ -159,7 +160,16 @@ describe("a Vault reference in env, through the exec tool", () => {
 
   it("refuses verbatim for a headless node host", async () => {
     mocks.listNodes.mockResolvedValue([HEADLESS]);
-    const tool = createExecTool({ host: "node", security: "full", ask: "off", agentId: "main" });
+    // The real caller: the operator's dashboard turn, whose run production holds (`run.ts:505`) and hands the exec
+    // tool with its session (`pi-tools.ts:442-448`).
+    holdRunTurnOrigin("run-node-env-operator", { origin: "operator", passedOn: false }, "agent:main:main");
+    const tool = createExecTool({
+      host: "node",
+      security: "full",
+      ask: "off",
+      agentId: "main",
+      operatorDeviceTurn: { sessionKey: "agent:main:main", runId: "run-node-env-operator" },
+    });
 
     await expect(
       tool.execute("call-node-env-vault", {

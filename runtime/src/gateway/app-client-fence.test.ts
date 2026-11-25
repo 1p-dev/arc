@@ -69,9 +69,11 @@ describe("an Arc app's connection at the method gate", () => {
     for (const [method, params] of [
       ["arc.tree", { sessionKey: chat }],
       ["arc.waiting", { sessionKey: chat }],
+      ["arc.needs", { sessionKey: chat }],
       ["chat.history", { sessionKey: chat }],
       ["chat.send", { sessionKey: chat }],
       ["sessions.send", { key: chat }],
+      ["apps.list", {}],
     ] as const) {
       expect(await call(method, client, { ...params }), method).toMatchObject({ ok: true, reached: true });
     }
@@ -138,6 +140,30 @@ describe("an Arc app's connection at the method gate", () => {
       const result = await call(method, client);
       expect(result.reached, method).toBe(false);
       expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+    }
+  });
+
+  it("reaches the paired computer, its browser and the Trash's writes, as the operator's own page does", async () => {
+    // Frank, 24 Nov 2026, 23:02: the operator's own apps are the operator. Downloaded third-party apps will be outside
+    // by default, with per-app permissions; until then nothing here refuses an app these methods.
+    const { client } = appClient();
+    for (const [method, params] of [
+      [
+        "node.invoke",
+        { nodeId: "sidekick-1", command: "system.run", params: { command: ["id"] }, idempotencyKey: "k" },
+      ],
+      ["browser.request", { method: "GET", path: "/tabs" }],
+      ["node.pending.enqueue", { nodeId: "sidekick-1", type: "location.request" }],
+      ["trash.move", { type: "chat", key: "agent:main:main" }],
+      ["trash.restore", { type: "chat", key: "agent:main:main" }],
+      ["trash.purge", { type: "chat", key: "agent:main:main" }],
+      ["trash.cleanupAbsent", { type: "chat", key: "agent:main:main" }],
+      ["trash.list", undefined],
+    ] as const) {
+      expect(await call(method, client, params ? { ...params } : undefined), method).toMatchObject({
+        ok: true,
+        reached: true,
+      });
     }
   });
 
@@ -217,70 +243,38 @@ describe("an Arc app's parameters at the gate", () => {
     agent: { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
     "panels.open": { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
     "chat.send": { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
+    "memory_accounts.set_place": { payload: { error: "operator_only" } },
   };
 
-  it("lists the agent's words, a turn's system prompt and session overrides, where a turn runs, and an app opening an app", () => {
+  it("lists the agent's words, a turn's system prompt, session overrides and provenance, where a turn runs, a memory account's billing yes, and an app opening an app", () => {
     const listed = Object.fromEntries(
       Object.entries(APP_REFUSED_PARAMS).map(([method, rule]) => [method, rule.refused]),
     );
     expect(listed).toEqual({
       "chat.appendMessage": { role: ["assistant"], extraSystemPrompt: "any", sessionOverrides: "any" },
-      agent: {
-        extraSystemPrompt: "any",
-        sessionOverrides: "any",
-        sessionId: "any",
-        // Every field that says where the reply goes, or whether it leaves the chat.
-        to: "any",
-        replyTo: "any",
-        channel: "any",
-        replyChannel: "any",
-        accountId: "any",
-        replyAccountId: "any",
-        threadId: "any",
-        groupId: "any",
-        groupChannel: "any",
-        groupSpace: "any",
-        deliver: "any",
-        bestEffortDeliver: "any",
-      },
-      "chat.send": { deliver: "any" },
+      agent: { extraSystemPrompt: "any", sessionOverrides: "any", inputProvenance: "any", sessionId: "any" },
+      "chat.send": { systemInputProvenance: "any", systemProvenanceReceipt: "any" },
+      "memory_accounts.set_place": { confirm: [true], place: ["automatic"] },
       "panels.open": { kind: ["app"] },
     });
   });
 
-  it("refuses every delivery field on agent and chat.send: the person's agent is never made to reply outside the chat", async () => {
+  it("reaches agent and chat.send with delivery fields: this installation's app is the operator, whose page may deliver", async () => {
+    // Frank, 24 Nov 2026, 23:02: an app's message is the operator talking. The PR 195 review's refusal of these
+    // fields took that reach away, so it went with the rule; a downloaded app's permissions are later work.
     const { client } = appClient();
     const sessionKey = "agent:main:main";
     for (const params of [
-      // The review's three cases: replyTo is read before to, and the route comes from replyChannel or channel.
       { deliver: true, replyChannel: "telegram", replyTo: "+15550100" },
-      { deliver: true, channel: "whatsapp", replyTo: "+15550100" },
-      { deliver: true, replyChannel: "telegram", replyAccountId: "work", replyTo: "@someone" },
       { channel: "telegram", to: "+15550100" },
-      { replyTo: "+15550100" },
-      { replyChannel: "telegram" },
-      { accountId: "work" },
       { replyAccountId: "work" },
-      { threadId: "t-1" },
-      { groupId: "g-1" },
-      { groupChannel: "telegram" },
-      { groupSpace: "s-1" },
-      { deliver: true },
-      { deliver: false },
       { bestEffortDeliver: true },
     ]) {
       const result = await call("agent", client, { message: "hi", sessionKey, ...params });
-      expect(result.reached, `agent ${JSON.stringify(params)}`).toBe(false);
-      expect(result.error?.details, `agent ${JSON.stringify(params)}`).toEqual({ code: APP_METHOD_REFUSED_CODE });
+      expect(result.reached, `agent ${JSON.stringify(params)}`).toBe(true);
     }
-    // The message to a chat of its own, with no delivery field, still reaches the handler.
-    expect((await call("agent", client, { message: "hi", sessionKey })).reached).toBe(true);
-    for (const deliver of [true, false]) {
-      const sent = await call("chat.send", client, { sessionKey, message: "hi", idempotencyKey: "i-1", deliver });
-      expect(sent.reached, `chat.send deliver ${deliver}`).toBe(false);
-      expect(sent.error?.details).toEqual({ code: APP_METHOD_REFUSED_CODE });
-    }
-    expect((await call("chat.send", client, { sessionKey, message: "hi", idempotencyKey: "i-1" })).reached).toBe(true);
+    const sent = await call("chat.send", client, { sessionKey, message: "hi", idempotencyKey: "i-1", deliver: true });
+    expect(sent.reached).toBe(true);
   });
 
   it("refuses each listed parameter before the handler, with the method's own answer", async () => {
@@ -310,6 +304,8 @@ describe("an Arc app's parameters at the gate", () => {
     for (const [method, params] of [
       ["chat.appendMessage", { role: "user", message: "hi", sessionKey: "agent:main:main" }],
       ["agent", { message: "hi", sessionKey: "agent:main:main" }],
+      ["chat.send", { sessionKey: "agent:main:main", message: "hi", idempotencyKey: "app-hi" }],
+      ["memory_accounts.set_place", { id: "acct-1", place: "when-picked", confirm: false }],
     ] as const) {
       expect((await call(method, client, { ...params })).reached, method).toBe(true);
     }

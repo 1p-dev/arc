@@ -616,7 +616,6 @@ export async function runCronIsolatedAgentTurn(params: {
     sessionStore: { [agentSessionKey]: cronSession.sessionEntry },
     sessionKey: agentSessionKey,
     storePath: cronSession.storePath,
-    isNewSession: cronSession.isNewSession,
   });
   const authProfileIdSource = cronSession.sessionEntry.authProfileOverrideSource;
   const resolveCronCandidateAuthProfile = (candidateProvider: string) =>

@@ -1,6 +1,6 @@
 /*
- * A sample arc shaped exactly as the gateway answers `arc.tree`, `arc.waiting` and `journal.query`, for shots of the
- * live arc app (`runtime/assets/apps/arc-live/`) without a gateway. A plain script for the page: it defines
+ * A sample arc shaped exactly as the gateway answers `arc.tree`, `arc.waiting`, `arc.needs` and `journal.query`, for
+ * shots of the live arc app (`runtime/assets/apps/arc-live/`) without a gateway. A plain script for the page: it defines
  * `window.__arcLiveSample(now, { calm })` and `window.__arcLiveFakeSdk(sample)`, the SDK's shape over the sample.
  * Times are minutes before `now`, so the lanes are full whenever it runs. Names are neutral examples.
  */
@@ -38,7 +38,7 @@
       s("fold", "main", 1, "Fold", "Fold manager", "manager", D.fold, "done", 80, { leads: [D.fold] }),
     ];
     var div = function (id, name, lead) {
-      return { id: id, name: name, leadKey: "agent:main:" + lead, managerKeys: ["agent:main:" + lead], recordKeeperKeys: [], counts: { sessions: 1, managers: 1, workers: 0, running: 0 } };
+      return { id: id, name: name, leadKey: "agent:main:" + lead, managerKeys: ["agent:main:" + lead], counts: { sessions: 1, managers: 1, workers: 0, running: 0 } };
     };
     var divisions = [div(D.company, "Company", "company"), div(D.platform, "Platform", "platform"), div(D.arc, "Arc", "arc"), div(D.runtime, "Runtime", "runtime"), div(D.ui, "UI", "ui"), div(D.memory, "Memory", "memory"), div(D.orch, "Orchestration", "orch"), div(D.fold, "Fold", "fold")];
     sessions.forEach(function (x) {
@@ -106,10 +106,40 @@
             });
             return { id: x.id, taskId: x.taskId, sessionKey: x.sessionKey, label: session.label, divisionId: session.divisionId, divisionName: session.divisionName, status: x.status, kind: x.kind, scale: x.scale, urgency: x.urgency, note: x.note, since: x.at };
           });
-    return { tree: { ok: true, rootKey: ROOT, sessions: sessions, divisions: divisions, truncated: false }, waiting: { ok: true, rootKey: ROOT, items: waitingItems, truncated: false }, entries: entries };
+    // What agents asked the operator through the inbox: the journal's waits above are work status and are not these.
+    var need = function (who, id, minAgo, question, extra) {
+      var session = sessions.find(function (x) {
+        return x.key === "agent:main:" + who;
+      });
+      return Object.assign({ id: id, sessionKey: session.key, label: session.label, divisionId: session.divisionId, divisionName: session.divisionName, question: question, context: null, options: [], urgency: "normal", since: at(minAgo), deadline: null }, extra || {});
+    };
+    var needItems = calm
+      ? []
+      : [
+          need("orch", "req-3c91d4", 29, "What budget should the coding harness get for the first real test task?", {
+            context: "I suggest 20 USD. With no answer the task waits and nothing is spent.",
+          }),
+          need("ui", "req-7a20e8", 16, "Which page should the launch site build first?", {
+            context: "I recommend the home page: the other two link from it. With no answer I start on it in 30 minutes.",
+            options: ["Home page", "Pricing page", "Docs"],
+            deadline: at(-30),
+          }),
+          need("platform", "req-b5f0c2", 5, "The build host is out of disk. Delete the 40 GB of old images now?", {
+            context: "I recommend deleting them: builds have failed for the last 20 minutes. With no answer the builds stay stopped and the disk keeps filling.",
+            options: ["Delete now", "Keep them and add disk"],
+            urgency: "critical",
+            deadline: at(-20),
+          }),
+        ];
+    return {
+      tree: { ok: true, rootKey: ROOT, sessions: sessions, divisions: divisions, truncated: false },
+      waiting: { ok: true, rootKey: ROOT, items: waitingItems, truncated: false },
+      needs: { ok: true, rootKey: ROOT, items: needItems, truncated: false },
+      entries: entries,
+    };
   }
 
-  /** The SDK's gateway over a sample: the three reads, `arc.changed`, the status and `openChat`, as `sdk.js` gives them. */
+  /** The SDK's gateway over a sample: the four reads, `arc.changed`, the status and `openChat`, as `sdk.js` gives them. */
   function fakeSdk(data) {
     var events = {};
     var gw = {
@@ -120,6 +150,7 @@
         };
         if (method === "arc.tree") return ok(params.limit === 1 ? Object.assign({}, data.tree, { sessions: data.tree.sessions.slice(0, 1) }) : data.tree);
         if (method === "arc.waiting") return ok(data.waiting);
+        if (method === "arc.needs") return ok(data.needs);
         if (method === "journal.query") return ok({ ok: true, scope: "tree", project: null, entries: data.entries.slice(0, params.limit || 20), nextCursor: null, next: null, scanned: data.entries.length });
         return Promise.resolve({ ok: false, error: { code: "UNKNOWN", message: "unknown method " + method } });
       },

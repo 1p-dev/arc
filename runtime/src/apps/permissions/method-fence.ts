@@ -22,6 +22,11 @@
  *   the voice bot's; `webhook.register` and `webhook.setEnabled`, like `webhook.create`, open a public endpoint.
  * - Any method nobody has classified: those default to the write scope (`method-scopes.ts`), so every plugin
  *   method would reach an app unreviewed (`voicecall.initiate` spends money). An app is deny-by-default for them.
+ *
+ * The paired computer, its browser and the Trash's writes (`node.invoke`, `browser.request`, `node.pending.enqueue`,
+ * `trash.*`) are NOT on this list: an app is written by the operator or the operator's own agents, so it is the
+ * operator, as their page is (Frank, 24 Nov 2026, 23:02). Downloaded third-party apps will be outside by default, with
+ * per-app permissions for these; that is not built.
  */
 
 import { isProjectScopedMethod } from "../../gateway/method-project-scope.js";

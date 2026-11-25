@@ -7,12 +7,13 @@
  *
  * - `identity.ts`: is this connection an app's (`isAppClient`, `appConnectionOf`, `appCallerKey`), from the server-side
  *   mark the connect handler sets (`gateway/server/ws-connection/message-handler.ts`, `appConnectionMark`).
- * - `access.ts`: the scopes an app credential carries (`APP_CREDENTIAL_SCOPES`), and `appActsAsOwner`, false in
- *   layer 1. Layer 3's full-access permission is read there and nowhere else: it will turn on the owner's turns, admin
- *   and the approvals and pairing groups together. `APP_ACT_METHODS` names the methods that start agent work, which
- *   layer 3's access levels gate; in layer 1 every app holds act.
- * - `method-fence.ts`: the methods an app is refused whatever its scopes, the methods the registry declares instance-wide
- *   or not at all (`gateway/method-project-scope.ts`), and its credential live on every call. There is no allow-list.
+ * - `access.ts`: the scopes an app credential carries (`APP_CREDENTIAL_SCOPES`), and `appActsAsOwner`: yes for this
+ *   installation's own apps (`appIsThisInstallations`, the seam where a downloaded app will answer no), whose turns are
+ *   the operator's, inside, as the UI's are (Frank, 24 Nov 2026). Layer 3's full-access permission is read there and
+ *   nowhere else: it will turn on admin and the approvals and pairing groups together. `APP_ACT_METHODS` names the
+ *   methods that start agent work, which layer 3's access levels gate; in layer 1 every app holds act.
+ * - `method-fence.ts`: the methods an app is refused whatever its scopes, and its credential live on every call. There
+ *   is no allow-list.
  * - `param-rules.ts`: the parameters an app is refused on a method it may call, as a table (`APP_REFUSED_PARAMS`).
  * - `event-fence.ts`: the broadcast events an app hears.
  * - `project-fence.ts`: project scope (decision D-eb4868af24c2, 23 Nov 2026). Whatever method it calls, every session,
@@ -48,6 +49,9 @@
  *   `memory_accounts.copy_start`).
  * - `gateway/person-driven-connection.ts`: `personDrivenConnection` is false (sharing, joining, peer pairing, signing).
  * - `ui-cards/index.ts`: `isOperatorChatConnection` is false (a card's answer, its saved values, a Vault ticket).
+ * - `gateway/player-one-registrations/flowRuntimeGateway.ts`: `isAppClient`, so a flow run an app starts carries the
+ *   maker origin `api` whatever build it names (T-inside-rule, item 11).
+ * - `voice/call-starter-origin.ts`: `isAppClient`, so a Fast voice call an app starts is `api` (T-inside-rule, item 23).
  *
  * The readers of the fields `appSenderFields` builds:
  *
@@ -60,7 +64,7 @@
  * mark, `isAppClient`, `fromApp`, `SenderIsApp`) in any file this header does not name.
  */
 
-export { APP_ACT_METHODS, APP_CREDENTIAL_SCOPES, appActsAsOwner } from "./access.js";
+export { APP_ACT_METHODS, APP_CREDENTIAL_SCOPES, appActsAsOwner, appIsThisInstallations } from "./access.js";
 export { appHearsEvent } from "./event-fence.js";
 export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
 export {
@@ -91,9 +95,11 @@ export {
   type AppProjectScope,
 } from "./project-fence.js";
 export {
-  ARC_APP_INPUT_PROVENANCE,
   ARC_APP_SOURCE_CHANNEL,
+  appInputProvenance,
   appProvenanceMayCommand,
   appSenderFields,
   type AppSenderFields,
+  appTurnIsOutside,
+  appTurnOrigin,
 } from "./sender.js";

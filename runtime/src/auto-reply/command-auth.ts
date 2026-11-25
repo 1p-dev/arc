@@ -9,6 +9,7 @@ import {
   isInternalMessageChannel,
   normalizeMessageChannel,
 } from "../utils/message-channel.js";
+import { configuredMessagingChannels, ownerAllowFromConfigured, ownerEntriesForChannel } from "./owner-allow-from.js";
 import type { MsgContext } from "./templating.js";
 
 export type CommandAuthorization = {
@@ -183,48 +184,6 @@ function describeAllowFromResolutionError(err: unknown): string {
     return name || "Error";
   }
   return "unknown_error";
-}
-
-function resolveOwnerAllowFromList(params: {
-  plugin?: ChannelPlugin;
-  cfg: PlayerOneConfig;
-  accountId?: string | null;
-  providerId?: ChannelId;
-  allowFrom?: Array<string | number>;
-}): string[] {
-  const raw = params.allowFrom ?? params.cfg.commands?.ownerAllowFrom;
-  if (!Array.isArray(raw) || raw.length === 0) {
-    return [];
-  }
-  const filtered: string[] = [];
-  for (const entry of raw) {
-    const trimmed = String(entry ?? "").trim();
-    if (!trimmed) {
-      continue;
-    }
-    const separatorIndex = trimmed.indexOf(":");
-    if (separatorIndex > 0) {
-      const prefix = trimmed.slice(0, separatorIndex);
-      const channel = normalizeAnyChannelId(prefix);
-      if (channel) {
-        if (params.providerId && channel !== params.providerId) {
-          continue;
-        }
-        const remainder = trimmed.slice(separatorIndex + 1).trim();
-        if (remainder) {
-          filtered.push(remainder);
-        }
-        continue;
-      }
-    }
-    filtered.push(trimmed);
-  }
-  return formatAllowFromList({
-    plugin: params.plugin,
-    cfg: params.cfg,
-    accountId: params.accountId,
-    allowFrom: filtered,
-  });
 }
 
 /**
@@ -468,20 +427,23 @@ export function resolveCommandAuthorization(params: {
     accountId: ctx.AccountId,
     allowFrom: resolvedAllowFrom.allowFrom,
   });
-  const configOwnerAllowFromList = resolveOwnerAllowFromList({
-    plugin,
-    cfg,
-    accountId: ctx.AccountId,
-    providerId,
-    allowFrom: cfg.commands?.ownerAllowFrom,
-  });
-  const contextOwnerAllowFromList = resolveOwnerAllowFromList({
-    plugin,
-    cfg,
-    accountId: ctx.AccountId,
-    providerId,
-    allowFrom: ctx.OwnerAllowFrom,
-  });
+  // The operator's ids on this channel: explicit `commands.ownerAllowFrom` entries only, for this channel
+  // (`owner-allow-from.ts`). No wildcard, and no fallback to who may send here (T-inside-rule, item 21). The channel
+  // count reads this process's env, as the channel plugins that loaded did.
+  const ownerList = Array.from(
+    new Set(
+      formatAllowFromList({
+        plugin,
+        cfg,
+        accountId: ctx.AccountId,
+        allowFrom: ownerEntriesForChannel({
+          raw: cfg.commands?.ownerAllowFrom,
+          providerId,
+          configuredChannels: configuredMessagingChannels(cfg, process.env),
+        }),
+      }),
+    ),
+  );
   const allowAll =
     !resolvedAllowFrom.hadResolutionError &&
     (allowFromList.length === 0 || allowFromList.some((entry) => entry.trim() === "*"));
@@ -498,21 +460,6 @@ export function resolveCommandAuthorization(params: {
       ownerCandidatesForCommands.push(...normalizedTo);
     }
   }
-  const ownerAllowAll = configOwnerAllowFromList.some((entry) => entry.trim() === "*");
-  const explicitOwners = configOwnerAllowFromList.filter((entry) => entry !== "*");
-  const explicitOverrides = contextOwnerAllowFromList.filter((entry) => entry !== "*");
-  const ownerList = Array.from(
-    new Set(
-      explicitOwners.length > 0
-        ? explicitOwners
-        : ownerAllowAll
-          ? []
-          : explicitOverrides.length > 0
-            ? explicitOverrides
-            : ownerCandidatesForCommands,
-    ),
-  );
-
   const senderCandidates = resolveSenderCandidates({
     plugin,
     providerId,
@@ -542,7 +489,9 @@ export function resolveCommandAuthorization(params: {
   );
   const senderIsOwnerByIdentity = Boolean(matchedSender);
   const senderIsOwnerByTrustedRunAuthority = ctx.Provider === "cron-event" && ctx.TrustedRunAuthority === "owner";
-  const ownerAllowlistConfigured = ownerAllowAll || explicitOwners.length > 0;
+  // Any owner list at all gates owner-only commands, on a channel it names nobody on too: there the sender is not the
+  // owner, and the commands never fall back to the channel's own senders (the #208 second look, item 14).
+  const ownerAllowlistConfigured = ownerAllowFromConfigured(cfg.commands?.ownerAllowFrom);
   // The one owner-authority resolver, for the channel path and for chat.send
   // alike (`agents/session-owner-authority.ts`). Its connection arm is this
   // tenant's existing verdict -- the owner allow-list identity match, its
@@ -559,7 +508,7 @@ export function resolveCommandAuthorization(params: {
     ...(ctx.InputProvenance ? { senderProvenanceKind: ctx.InputProvenance.kind } : {}),
     connection: {
       scopes: isInternalMessageChannel(ctx.Provider) ? ctx.GatewayClientScopes : undefined,
-      senderIsOwner: senderIsOwnerByIdentity || ownerAllowAll,
+      senderIsOwner: senderIsOwnerByIdentity,
       trustedRunAuthority: senderIsOwnerByTrustedRunAuthority,
       // An Arc app's message is never the owner's, a wildcard owner list included (`apps/permissions/`).
       fromApp: ctx.SenderIsApp === true,
@@ -572,11 +521,9 @@ export function resolveCommandAuthorization(params: {
       ? false
       : !requireOwner
         ? true
-        : ownerAllowAll
-          ? true
-          : ownerAllowlistConfigured
-            ? senderIsOwner
-            : allowAll || ownerCandidatesForCommands.length === 0 || Boolean(matchedCommandOwner);
+        : ownerAllowlistConfigured
+          ? senderIsOwner
+          : allowAll || ownerCandidatesForCommands.length === 0 || Boolean(matchedCommandOwner);
 
   // If commands.allowFrom is configured, use it for command authorization
   // Otherwise, fall back to existing behavior (channel allowFrom + owner checks)

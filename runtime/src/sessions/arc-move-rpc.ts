@@ -14,7 +14,6 @@
  * `{ ok: false, code, message }`, as `arc.approve` gives them.
  */
 
-import { resolveSandboxRuntimeStatus } from "../agents/sandbox/runtime-status.js";
 import { followArcMove } from "../agents/team-chat/teammate-move.js";
 import { loadConfig } from "../config/config.js";
 import { SessionStore } from "../config/sessions.js";
@@ -25,12 +24,11 @@ import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js"
 import { resolveGatewaySessionStoreTargets } from "../gateway/session-utils.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { closedManager, notAdoptable } from "./arc-adopt-closed.js";
 import { adoptArcSession } from "./arc-adopt-store.js";
 import { chooseDivisionManager, hasArcSessionEnded } from "./arc-division-managers.js";
 import { runArcMoveSerially } from "./arc-move-store.js";
 import { listArcCoManagersInTree } from "./arc-team-store.js";
-import { isA2aSessionKeyShape } from "./session-key-utils.js";
-import { isTeamExcludedSessionKey } from "./session-lineage.js";
 import { isManagerRole } from "./session-role.js";
 
 export const ARC_MOVE_METHOD = "arc.move";
@@ -41,34 +39,6 @@ const log = createSubsystemLogger("arc");
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
-/** Why the division's lead may not manage a chat of the operator's. */
-function closedManager(underKey: string | undefined): string | undefined {
-  if (!underKey) {
-    return undefined;
-  }
-  if (isA2aSessionKeyShape(underKey)) {
-    return "The division is led by a chat another instance opened, which cannot manage a chat of yours.";
-  }
-  if (resolveSandboxRuntimeStatus({ cfg: loadConfig(), sessionKey: underKey }).sandboxed) {
-    return "The division is led by a sandboxed session, which cannot manage a chat outside its sandbox.";
-  }
-  return undefined;
-}
-
-/** Why a chat is not one to bring into an arc, when it is not. */
-function notAdoptable(sessionKey: string): string | undefined {
-  if (isTeamExcludedSessionKey(sessionKey)) {
-    return "A scheduled run, a flow's run or a chat an app opened on the API is not brought into an arc.";
-  }
-  if (isA2aSessionKeyShape(sessionKey)) {
-    return "A chat another instance opened is not brought into an arc.";
-  }
-  if (resolveSandboxRuntimeStatus({ cfg: loadConfig(), sessionKey }).sandboxed) {
-    return "A sandboxed chat is not brought into an arc.";
-  }
-  return undefined;
 }
 
 /**

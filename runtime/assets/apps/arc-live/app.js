@@ -1,14 +1,15 @@
 /*
- * The live arc, Pulse: one arc's divisions as lanes with time flowing through them, what waits on the operator, what
- * runs, and the journal as it is written, as the Now tab of a row of the arc's pages (`tabs.js`). Needs you and the
- * marks open their chat through the SDK's `openChat`, which the page checks before it leaves for it.
+ * The live arc, Pulse: one arc's divisions as lanes with time flowing through them, the questions agents asked the
+ * operator, what runs, and the journal as it is written, as the Now tab of a row of the arc's pages (`tabs.js`). Needs
+ * you and the marks open their chat through the SDK's `openChat`, which the page checks before it leaves for it.
  *
- * It reads `arc.tree`, `arc.waiting` and `journal.query` (the arc's whole tree, superseded entries and the runtime's own
- * start and finish rows included), and reads again when the arc changes (`arc.changed`). The arc is the one the page
- * was opened with (`?chat=<sessionKey>`, any chat in it), else the chat the page is on (`PlayerOne.context()`), else the
- * one that wrote to the journal last; the others that wrote recently are offered as a choice (`reads.js`). When the
- * person switches project (`PlayerOne.onContextChange`) the arc on screen is the old project's and goes: it reads the
- * new project's.
+ * It reads `arc.tree`, `arc.waiting` (the lanes' wait counts and marks), `arc.needs` (Needs you) and `journal.query`
+ * (the arc's whole tree, superseded entries and the runtime's own start and finish rows included), and reads again when
+ * the arc changes (`arc.changed`; a question asked, answered, cancelled or timed out arrives as a change of the asking
+ * chat's session). The arc is the one the page was opened with (`?chat=<sessionKey>`, any chat in it), else the chat the
+ * page is on (`PlayerOne.context()`), else the one that wrote to the journal last; the others that wrote recently are
+ * offered as a choice (`reads.js`). When the person switches project (`PlayerOne.onContextChange`) the arc on screen is
+ * the old project's and goes: it reads the new project's.
  *
  * It reaches Arc only through the SDK (`PlayerOne.connect()`), as the operator, on the app's own connection.
  */
@@ -110,8 +111,8 @@
     }));
     var top = tree.sessions[0];
     byId("arc-title").textContent = model.nameOf(top);
-    var waits = model.needsOf(tree, items);
-    needs.update(waits, read.waiting.truncated, now, now);
+    // A needs read that failed is null: the card says it could not be read, and never claims all clear.
+    needs.update(read.needs ? model.needsOf(tree, read.needs.items) : null, read.needs ? read.needs.truncated : false, now, now);
     var picture = timeline.timelineOf({ tree: tree, waitingItems: items, entries: read.entries, from: now - (timeline.WINDOW_MIN + 5) * MINUTE, now: now });
     lanes.update({ lanes: model.lanesOf(tree, items), marks: picture.marks, threads: picture.threads, fresh: fresh, now: now });
     var inFlight = model.runningOf(tree, read.entries);

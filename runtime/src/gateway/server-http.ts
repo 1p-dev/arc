@@ -23,6 +23,7 @@ import {
   recordEndpointFireByName,
   resolveEndpoint,
   type WebhookEndpoint,
+  revokeEndpoint,
 } from "../infra/webhook-endpoints.js";
 import type { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveHookExternalContentSource as resolveHookExternalContentSourceFromSession } from "../security/external-content.js";
@@ -571,7 +572,7 @@ export function createHooksRequestHandler(
     endpoint: WebhookEndpoint,
     requestName: string,
     url: URL,
-    hooksConfig: HooksConfigResolved,
+    hooksConfig: HooksConfigResolved | null,
   ): Promise<boolean> => {
     let rawText: string;
     try {
@@ -610,6 +611,12 @@ export function createHooksRequestHandler(
         hooksConfig,
         dispatchNotify: dispatchNotifyHook,
         dispatchAgent: dispatchAgentHook,
+        // A run's report into the session that minted it (`run-notice/`), through the durable queue.
+        deliverSessionNotice: async (delivery) =>
+          (await import("../agents/session-input/system-delivery.js")).deliverSystemSessionInput(delivery),
+        spendEndpoint: (id) => {
+          revokeEndpoint(id, "one_shot_fired");
+        },
         replay: {
           check: (key) => resolveCachedHookRunId(key, now),
           remember: (key, runId) => rememberHookRunId(key, runId, now),
@@ -640,10 +647,36 @@ export function createHooksRequestHandler(
     return true;
   };
 
+  // With the inbound hooks off, the one thing this route still answers: a POST to an active session_notice endpoint on
+  // the public prefix. Every other request goes on to the plugin's ingress untouched, as it did.
+  const serveSessionNoticeWithoutHooks = async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (!url.pathname.startsWith(`${PUBLIC_HOOKS_PREFIX}/`)) {
+      return false;
+    }
+    const name = decodeHookSubPath(url.pathname.slice(PUBLIC_HOOKS_PREFIX.length).replace(/^\/+/, ""));
+    const lookup = name ? lookupGatewayRegistryEndpoint(name) : null;
+    if (lookup?.kind !== "active" || lookup.endpoint.kind !== "session_notice") {
+      return false;
+    }
+    if (url.searchParams.has("token") || req.method !== "POST") {
+      res.statusCode = req.method !== "POST" ? 405 : 400;
+      if (req.method !== "POST") {
+        res.setHeader("Allow", "POST");
+      }
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.end(req.method !== "POST" ? "Method Not Allowed" : "Query parameters are not allowed.");
+      return true;
+    }
+    return await handleRegistryEndpoint(req, res, lookup.endpoint, name, url, null);
+  };
+
   return async (req, res) => {
     const hooksConfig = getHooksConfig();
     if (!hooksConfig) {
-      return false;
+      // A session's run-notice URL is served with the hooks off too (`run-notice/mint.ts`): it is the session's own
+      // and needs none of the hooks' targets. Anything else on the prefix stays the plugin's.
+      return await serveSessionNoticeWithoutHooks(req, res);
     }
     // Only pathname/search are used here; keep the base host fixed so bind-host
     // representation (e.g. IPv6 wildcards) cannot break request parsing.

@@ -1193,3 +1193,98 @@ describe("the receipt prune on the maintenance scheduler", () => {
     expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual(["session-input-receipt-prune"]);
   });
 });
+
+// Frank, 24 Nov 2026, 12:54: dispatch follows the one turn limit instead of a
+// fixed 2. Each input below holds its dispatch slot (it never reaches its
+// turn's dispatch), so the number started at once IS the dispatch width.
+describe("session input dispatch follows the one turn limit", () => {
+  async function startedAtOnce(maxConcurrent: number | (() => number | null), sessions = 8) {
+    const gate = deferred();
+    const harness = createHarness({
+      maxConcurrent,
+      runTurn: vi.fn(async (_item, _signal, onDispatchStart) => {
+        await gate.promise;
+        onDispatchStart();
+      }) as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+    for (let index = 0; index < sessions; index += 1) {
+      harness.service.deliver({
+        sessionKey: `agent:manager-${index}:main`,
+        idempotencyKey: `width-${index}`,
+        input: { kind: "user" as const, text: "go" },
+      });
+    }
+    await harness.service.drainNow();
+    await new Promise((resolve) => setImmediate(resolve));
+    const count = vi.mocked(harness.deps.runTurn).mock.calls.length;
+    gate.resolve();
+    await harness.service.waitForIdle();
+    return { count, harness };
+  }
+
+  it("dispatches more than 2 at once when the limit allows, and keeps 2 under lanes (null)", async () => {
+    expect((await startedAtOnce(() => 6)).count).toBe(6);
+    expect((await startedAtOnce(() => null)).count).toBe(2);
+  });
+
+  it("reads the width at every drain, so a hot-reloaded limit applies at once", async () => {
+    let width: number | null = 3;
+    const gate = deferred();
+    const harness = createHarness({
+      maxConcurrent: () => width,
+      runTurn: vi.fn(async (_item, _signal, onDispatchStart) => {
+        await gate.promise;
+        onDispatchStart();
+      }) as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+    for (let index = 0; index < 8; index += 1) {
+      harness.service.deliver({
+        sessionKey: `agent:reload-${index}:main`,
+        idempotencyKey: `reload-${index}`,
+        input: { kind: "user" as const, text: "go" },
+      });
+    }
+    await harness.service.drainNow();
+    await vi.waitFor(() => expect(harness.deps.runTurn).toHaveBeenCalledTimes(3));
+    width = 5;
+    await harness.service.drainNow();
+    await vi.waitFor(() => expect(harness.deps.runTurn).toHaveBeenCalledTimes(5));
+    gate.resolve();
+    await harness.service.waitForIdle();
+  });
+
+  it("dispatches nothing to a halted session, however wide, and keeps each session's order", async () => {
+    const order: string[] = [];
+    const harness = createHarness({
+      maxConcurrent: () => 16,
+      preHalt: { heldSessions: () => ["agent:halted:main"], shouldDrop: () => false },
+      runTurn: vi.fn(
+        async (item: { sessionKey: string; payload: { input: { text?: string } } }, _signal, onDispatchStart) => {
+          onDispatchStart();
+          order.push(`${item.sessionKey}:${item.payload.input.text}`);
+        },
+      ) as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+    for (const text of ["1", "2", "3"]) {
+      harness.service.deliver({
+        sessionKey: "agent:halted:main",
+        idempotencyKey: `h-${text}`,
+        input: { kind: "user" as const, text },
+      });
+      harness.service.deliver({
+        sessionKey: "agent:open:main",
+        idempotencyKey: `o-${text}`,
+        input: { kind: "user" as const, text },
+      });
+    }
+    for (let pass = 0; pass < 4; pass += 1) {
+      await harness.service.drainNow();
+      await harness.service.waitForIdle();
+    }
+    expect(order.filter((entry) => entry.startsWith("agent:halted"))).toEqual([]);
+    expect(order).toEqual(["agent:open:main:1", "agent:open:main:2", "agent:open:main:3"]);
+  });
+});

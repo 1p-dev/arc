@@ -12,6 +12,7 @@ import { OrgSearchResults } from "./OrgSearchResults";
 import { OrgTreeRows } from "./OrgTreeRows";
 import { RecentRows } from "./RecentRows";
 import { WaitingOnOthers } from "./WaitingOnOthers";
+import { rememberAnswer, withAnswered, type AnsweredNeeds } from "./answered-needs";
 import { fullMapPath } from "./org-links";
 import { buildTree, needsOf, searchSnapshot, summaryLine, waitingOnOthersOf } from "./org-model";
 import { flattenOpen, initiallyOpen } from "./org-tree";
@@ -22,9 +23,10 @@ import { useOrgSnapshot } from "./useOrgSnapshot";
 const isField = (target: EventTarget | null): boolean => target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 
 /**
- * The organisation pop-up: what needs you (with answer buttons), the chats that
- * spoke last, and the organisation as an outline whose rows show the latest and
- * open down. It opens from the last snapshot with no spinner and refreshes behind it.
+ * The organisation pop-up: the questions agents asked you through the operator
+ * inbox (with answer buttons), the chats that spoke last, and the organisation
+ * as an outline whose rows show the latest and open down. It opens from the last
+ * snapshot with no spinner and refreshes behind it.
  *
  * The screen never moves under input (operator, 21:51): while a text field has focus
  * or the pointer is over the rows, a live update waits and applies when the
@@ -40,6 +42,8 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
   const [typing, setTyping] = useState(false);
   const [over, setOver] = useState(false);
   const [openKeys, setOpenKeys] = useState<Set<string> | null>(null);
+  // What was answered here stays on its card until the pop-up closes (`answered-needs.ts`).
+  const [answered, setAnswered] = useState<AnsweredNeeds>(() => new Map());
   const { value: shown, pending } = useHeldValue(snapshot, typing || over);
   const rootRef = useRef<HTMLDivElement>(null);
   // A focused box that leaves the page (its card says Answered) sends no blur. A hold is only ever tested against a
@@ -55,12 +59,16 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
     [agents],
   );
   const tree = useMemo(() => buildTree(shown?.sessions ?? []), [shown]);
-  const needs = useMemo(() => (shown ? needsOf(shown) : []), [shown]);
+  const needs = useMemo(() => withAnswered(shown ? needsOf(shown) : [], answered), [shown, answered]);
+  const unanswered = needs.filter((need) => !answered.has(need.id)).length;
   const others = useMemo(() => (shown ? waitingOnOthersOf(shown) : []), [shown]);
   const open = useMemo(() => openKeys ?? initiallyOpen(tree, sessionKey), [openKeys, tree, sessionKey]);
   const rows = useMemo(() => flattenOpen(tree, open), [tree, open]);
   const q = query.trim();
   const results = useMemo(() => (shown && q ? searchSnapshot(shown, q) : null), [shown, q]);
+  const summary = shown
+    ? summaryLine(shown.sessions, { needs: unanswered, needsMore: shown.needsTruncated, others: others.length, othersMore: shown.waitingTruncated })
+    : "";
   const now = Date.now();
 
   const toggle = (key: string) => {
@@ -131,11 +139,19 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
           <>
             {needs.length > 0 ? (
               <section aria-label="Needs you">
-                <h3 className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Needs you · {needs.length}</h3>
+                <h3 className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  {unanswered > 0 ? `Needs you · ${unanswered}${shown.needsTruncated ? "+" : ""}` : "Needs you"}
+                </h3>
                 <OrgRows className="grid grid-cols-[minmax(0,1fr)] gap-2">
                   {needs.map((need) => (
                     <OrgRow key={need.id} id={`need:${need.id}`}>
-                      <NeedCard need={need} now={now} actions={actions} />
+                      <NeedCard
+                        need={need}
+                        now={now}
+                        actions={actions}
+                        answered={answered.get(need.id)?.answer ?? null}
+                        onAnswered={(item, answer) => setAnswered((previous) => rememberAnswer(previous, item, answer))}
+                      />
                     </OrgRow>
                   ))}
                 </OrgRows>
@@ -157,7 +173,7 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
 
       <div className="flex shrink-0 items-center gap-2.5 border-t border-[hsl(var(--divider))] px-3 py-2.5">
         <span data-testid="org-popup-summary" className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground">
-          {pending ? "New activity, shown when you finish" : shown ? summaryLine(shown.sessions, needs.length, others.length, shown.waitingTruncated) : ""}
+          {pending ? "New activity, shown when you finish" : summary}
         </span>
         <Button type="button" size="sm" className="h-8 shrink-0 px-3 text-[13px]" onClick={fullMap}>
           <Layers aria-hidden /> Open full map

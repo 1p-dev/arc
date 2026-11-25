@@ -36,6 +36,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { flowProjectEntityId } from "../../projects/store.js";
+import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { type AcceptanceSmokeResult } from "../builds/acceptance.js";
 import {
   assertFlowBuildArtifactIntegrity,
@@ -45,6 +46,7 @@ import {
   stageFlowBuildArtifact,
 } from "../builds/artifacts.js";
 import { commitAcceptedFlowBuild } from "../builds/commit.js";
+import { flowBuildMakerOriginOfTurn, patchedFlowMakerOrigin } from "../builds/maker-origin.js";
 import { computeFlowSourceHash, createFlowBuild, getLatestSuccessfulFlowBuild } from "../builds/registry.js";
 import { type FlowTriggerSubscription } from "../store/trigger-registry.js";
 import { runAcceptanceSmokeSuite } from "./acceptance-smoke.js";
@@ -90,6 +92,8 @@ export async function runFlowPatchConfig(params: {
   set: Record<string, unknown>;
   note?: string;
   smokeTimeoutMs?: number;
+  /** The turn asking for the patch, as its run holds it; with the flow's maker, the new build's (`patchedFlowMakerOrigin`). */
+  patchingTurn?: TurnOrigin;
 }): Promise<{
   patched: string[];
   bindingsPath: string;
@@ -265,6 +269,7 @@ export async function runFlowPatchConfig(params: {
           specHashes: prior.specHashes,
           status: "built",
           entryPointInputSchema: prior.entryPointInputSchema ?? null,
+          makerOrigin: patchedFlowMakerOrigin(prior.makerOrigin, flowBuildMakerOriginOfTurn(params.patchingTurn)),
         },
         triggers: {
           workspaceId,
@@ -404,6 +409,8 @@ export async function runFlowInstantiate(params: {
   bindings?: Record<string, unknown>;
   note?: string;
   smokeTimeoutMs?: number;
+  /** The turn asking for the new flow, as its run holds it; with the source flow's maker, the new build's. */
+  patchingTurn?: TurnOrigin;
 }): Promise<{
   build: ReturnType<typeof createFlowBuild>;
   acceptance: AcceptanceSmokeResult;
@@ -646,6 +653,7 @@ export async function runFlowInstantiate(params: {
         specHashes: prior.specHashes,
         status: "built",
         entryPointInputSchema: prior.entryPointInputSchema ?? null,
+        makerOrigin: patchedFlowMakerOrigin(prior.makerOrigin, flowBuildMakerOriginOfTurn(params.patchingTurn)),
       },
       triggers: {
         workspaceId,

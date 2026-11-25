@@ -1,0 +1,94 @@
+/** The rows the thread-layout tests lay out (`thread-layout.test.ts`, `thread-layout-runs.test.ts`), as small as the layout reads them. */
+import type { LayoutContext, LayoutRow } from "@/lib/thread-layout";
+
+export const record = (from: string, to: string, direction: "incoming" | "outgoing") => ({
+  threadId: "t-1",
+  fromAgentId: from,
+  fromSessionKey: `agent:${from}:main`,
+  toAgentId: to,
+  deliveryMode: "wake",
+  direction,
+});
+
+export type Meta = Record<string, unknown>;
+export const text = (value: string) => [{ type: "text", text: value }];
+
+export const operator = (id: string, words = "ask"): LayoutRow => ({ id, role: "user", content: text(words) });
+export const reply = (id: string, custom: Meta = {}, extra: Partial<LayoutRow> = {}): LayoutRow => ({
+  id,
+  role: "assistant",
+  content: text(`reply ${id}`),
+  status: { type: "complete" },
+  metadata: { custom },
+  ...extra,
+});
+/** A reply with nothing to read: a `tools_load` and no words. */
+export const stepsOnly = (id: string, custom: Meta = {}, extra: Partial<LayoutRow> = {}): LayoutRow => ({
+  id,
+  role: "assistant",
+  content: [{ type: "tool-call", toolName: "tools_load", toolCallId: `call-${id}`, args: {} }],
+  status: { type: "complete" },
+  metadata: { custom },
+  ...extra,
+});
+/** The chat's own agent messaging a teammate and saying nothing else. */
+export const teammateStep = (id: string): LayoutRow => ({
+  id,
+  role: "assistant",
+  content: [{ type: "tool-call", toolName: "teammate", toolCallId: `call-${id}`, args: {} }],
+  status: { type: "complete" },
+});
+export const card = (id: string, direction: "incoming" | "outgoing" = "incoming", other = "researcher"): LayoutRow => ({
+  id,
+  role: "user",
+  content: text(`card ${id}`),
+  metadata: {
+    custom: { teamChat: direction === "incoming" ? record(other, "main", direction) : record("main", other, direction) },
+  },
+});
+/** The turn the runtime stamps on the operator's row and on an incoming message between agents, and on no reply. */
+export const stamp = (row: LayoutRow, turnNo: number): LayoutRow => ({
+  ...row,
+  metadata: { ...row.metadata, custom: { ...row.metadata?.custom, entryLocators: [{ entryId: `entry-${row.id}`, turnNo }] } },
+});
+export const harnessReport = (id: string): LayoutRow => ({
+  id,
+  role: "user",
+  content: text("report"),
+  metadata: {
+    custom: { remotePeer: { author: { kind: "agent", displayName: "agent:claude:acp:922e5e46-c93d-4921-86b3-7cef62769e45", peerId: "mcp:agent:claude:acp:922e5e46-c93d-4921-86b3-7cef62769e45" } } },
+  },
+});
+export const noReply = (id: string): LayoutRow => ({ id, role: "assistant", content: text("NO_REPLY"), status: { type: "complete" } });
+/** A notice the converter folded onto the row, drawn after it (a timer's wake). */
+export const withNotice = (row: LayoutRow): LayoutRow => ({
+  ...row,
+  metadata: { ...row.metadata, custom: { ...row.metadata?.custom, timelineAfter: [{ id: `n-${row.id}`, content: "Cache test: timer wake" }] } },
+});
+
+export const ctx = (mode: LayoutContext["mode"], extra: Partial<LayoutContext> = {}): LayoutContext => ({
+  mode,
+  exempt: false,
+  ownAgentId: "main",
+  ...extra,
+});
+
+export const usage = (input: number, output: number, cacheRead = 0, calls?: number) => ({
+  input,
+  output,
+  cacheRead,
+  ...(calls ? { calls } : {}),
+});
+
+/** A turn of 23 Nov: asks, then the agent works, writes to a teammate and gets answers back. */
+export const EXCHANGE: LayoutRow[] = [
+  operator("u1", "research X"),
+  stepsOnly("s0"),
+  reply("a1", { model: "opus-4.6", usage: usage(1000, 100, 4000) }),
+  card("t1", "outgoing"),
+  stepsOnly("s1"),
+  card("t2", "incoming"),
+  stepsOnly("s2"),
+  card("t3", "incoming"),
+  reply("a2", { model: "opus-4.6", usage: usage(500, 130, 2000) }),
+];

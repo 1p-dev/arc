@@ -96,6 +96,7 @@ const ADVERTISED = [
   "arc.approve",
   "arc.move",
   // A live arc for the operator's pages (arc-live/rpc.ts).
+  "arc.needs",
   "arc.tree",
   "arc.waiting",
   "browser.request",

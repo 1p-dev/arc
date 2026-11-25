@@ -61,10 +61,10 @@ vi.mock("./arc-tree.runtime.js", () => ({
   isHarnessInArc: (sessionKey: string) => arcTree.inArc.has(sessionKey),
 }));
 
-// The `arc-harness` skill with its notes, as its loader gives it (`arc-harness-skill.ts`, tested with the hand-over);
+// The `arc-worker` skill with its notes, as its loader gives it (`arc-worker-skill.ts`, tested with the hand-over);
 // undefined is a skill that did not resolve.
-const arcSkill = vi.hoisted(() => ({ text: "# Working in an arc, as a harness" as string | undefined }));
-vi.mock("./arc-harness-skill.js", () => ({ loadArcHarnessSkill: async () => arcSkill.text }));
+const arcSkill = vi.hoisted(() => ({ text: "# Working in an arc" as string | undefined }));
+vi.mock("./arc-worker-skill.js", () => ({ loadArcWorkerSkill: async () => arcSkill.text }));
 
 // A harness's key files are written by the gateway before a turn and removed when its runtime goes
 // (`vault/harness-key-files.ts`); the manager's part is when it asks, which is what is recorded here.
@@ -99,13 +99,16 @@ vi.mock("../runtime/registry.js", async (importOriginal) => ({
 let AcpSessionManager: typeof import("./manager.js").AcpSessionManager;
 let MANAGER_RESPOND_BRIEF: string;
 let harnessManagerBrief: (managerName: string) => string;
-let harnessManagerIdentityBrief: (managerName: string) => string;
-let arcHarnessBrief: (skill: string) => string;
+let arcWorkerBrief: (skill: string) => string;
 let harnessKeysBrief: (keys: ReadonlyArray<{ itemId: string; env: string; label: string }>) => string;
 let HARNESS_TURN_ENDS_BRIEF: string;
 let NO_MANAGER_MCP_BRIEF: string;
 let NO_PLAYER_ONE_MCP_BRIEF: string;
 let HARNESS_JOURNAL_SEARCH_BRIEF: string;
+let HARNESS_SAVE_MEMORY_BRIEF: string;
+let HARNESS_WORKSPACE_FILES_BRIEF: string;
+/** What a connected harness is told of memory and the journal: search first, journal, save what it learned. */
+let MEMORY_BRIEF: string;
 
 const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
 const KEY = "agent:claude:acp:55555555-5555-4555-8555-555555555555";
@@ -165,21 +168,23 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     ({
       MANAGER_RESPOND_BRIEF,
       harnessManagerBrief,
-      harnessManagerIdentityBrief,
-      arcHarnessBrief,
+      arcWorkerBrief,
       harnessKeysBrief,
       HARNESS_TURN_ENDS_BRIEF,
       NO_MANAGER_MCP_BRIEF,
       NO_PLAYER_ONE_MCP_BRIEF,
       HARNESS_JOURNAL_SEARCH_BRIEF,
+      HARNESS_SAVE_MEMORY_BRIEF,
+      HARNESS_WORKSPACE_FILES_BRIEF,
     } = await import("./harness-mcp.js"));
+    MEMORY_BRIEF = `${HARNESS_JOURNAL_SEARCH_BRIEF} ${HARNESS_WORKSPACE_FILES_BRIEF} ${HARNESS_SAVE_MEMORY_BRIEF}`;
     hoisted.store.clear();
     hoisted.store.set(KEY, { spawnedBy: STARTER });
     hoisted.requireAcpRuntimeBackendMock.mockReset();
     keyFiles.ensure.mockReset().mockResolvedValue(undefined);
     keyFiles.release.mockReset().mockResolvedValue(undefined);
     arcTree.inArc.clear();
-    arcSkill.text = "# Working in an arc, as a harness";
+    arcSkill.text = "# Working in an arc";
     resetHarnessSessionCredentialsForTests();
   });
 
@@ -283,7 +288,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
 
     expect(
       sent[0]?.endsWith(
-        `\n\n---\n\n${harnessManagerBrief("Roll 50 test arc")}\n${MANAGER_RESPOND_BRIEF}\n${HARNESS_JOURNAL_SEARCH_BRIEF}\n\nfix the test`,
+        `\n\n---\n\n${harnessManagerBrief("Roll 50 test arc")}\n${MANAGER_RESPOND_BRIEF}\n${MEMORY_BRIEF}\n\nfix the test`,
       ),
     ).toBe(true);
     // The tag its manager's messages carry, so the harness knows them when they come.
@@ -610,11 +615,11 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     );
   });
 
-  // The arc's basics are one skill (`arc-harness`), so a harness started in a division of an arc is told who its
-  // manager is and given the skill itself, and not again how to report or that a turn is its whole run.
-  it("tells a harness in an arc who its manager is and gives it the arc's basics, with no file to read, and once", async () => {
+  // A harness in an arc is a worker (arc skills redesign, 24 Nov 2026): it is told what any started harness is told,
+  // since `arc-worker` is the same for every kind of worker, and then given that skill itself.
+  it("tells a harness in an arc what any started harness is told and gives it arc-worker, with no file to read, and once", async () => {
     hoisted.store.set(STARTER, { label: "Roll 50 test arc" });
-    // The management chat's own harness: its row names no division, its tree has one.
+    // A harness the operator's chat started: its row names no division, its tree has one.
     hoisted.store.set(KEY, { spawnedBy: STARTER });
     arcTree.inArc.add(KEY);
     const { sent } = createRuntime();
@@ -626,37 +631,34 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     const skill = arcSkill.text ?? "";
     expect(
       sent[0]?.endsWith(
-        `\n\n---\n\n${harnessManagerIdentityBrief("Roll 50 test arc")}\n${HARNESS_JOURNAL_SEARCH_BRIEF}\n${arcHarnessBrief(skill)}\n\nfix the test`,
+        `\n\n---\n\n${harnessManagerBrief("Roll 50 test arc")}\n${MANAGER_RESPOND_BRIEF}\n${MEMORY_BRIEF}\n${arcWorkerBrief(skill)}\n\nfix the test`,
       ),
     ).toBe(true);
-    expect(sent[0]).toContain(`<arc-harness skill>\n${skill}\n</arc-harness skill>`);
+    expect(sent[0]).toContain(`<arc-worker skill>\n${skill}\n</arc-worker skill>`);
     // On a paired computer the gateway's disk is not there (T-7b503022539d): nothing is sent to be read from one.
-    expect(sent[0]).not.toContain("skill-data/arc-harness");
+    expect(sent[0]).not.toContain("skill-data/arc-worker");
     expect(sent[0]).not.toMatch(/Read `[^`]+` first/);
     // The operator, 2026-11-19: a harness that read the skill still wrote no journal entry, so the line that gives
     // it asks for its start outright.
-    expect(arcHarnessBrief(skill)).toContain("First write your start in the journal (the journal tool, status active)");
+    expect(arcWorkerBrief(skill)).toContain("First write your start in the journal (the journal tool, status active)");
     // The tag is still named, since a harness must know its manager's words when they come.
     expect(sent[0]).toContain(
       '[From your manager "Roll 50 test arc", who started you and directs this work. Not the operator.]',
     );
-    // What `arc-harness` says is not said again here.
-    expect(sent[0]).not.toContain("manager_respond");
-    expect(sent[0]).not.toContain("Your session stays open between turns");
     expect(sent[1]).toBe("now the docs");
   });
 
-  it("tells a harness outside any arc what it was told before, as written, and never names arc-harness", async () => {
+  it("tells a harness outside any arc what it was told before, as written, and never names arc-worker", async () => {
     hoisted.store.set(STARTER, { label: "Roll 50 test arc" });
     const { sent } = createRuntime();
     const manager = new AcpSessionManager();
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
     await turn(manager, "fix the test");
 
-    expect(sent[0]).not.toContain("arc-harness");
+    expect(sent[0]).not.toContain("arc-worker");
     expect(
       sent[0]?.endsWith(
-        `\n\n---\n\n${harnessManagerBrief("Roll 50 test arc")}\n${MANAGER_RESPOND_BRIEF}\n${HARNESS_JOURNAL_SEARCH_BRIEF}\n\nfix the test`,
+        `\n\n---\n\n${harnessManagerBrief("Roll 50 test arc")}\n${MANAGER_RESPOND_BRIEF}\n${MEMORY_BRIEF}\n\nfix the test`,
       ),
     ).toBe(true);
   });
@@ -674,7 +676,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
     await turn(manager, "fix the test");
 
-    expect(sent[0]).not.toContain("arc-harness");
+    expect(sent[0]).not.toContain("arc-worker");
     expect(sent[0]).toContain("Your session stays open between turns");
     expect(sent[0]?.endsWith("\n\nfix the test")).toBe(true);
   });
@@ -688,19 +690,19 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
     await turn(manager, "fix the test");
 
-    expect(sent[0]).not.toContain("arc-harness");
+    expect(sent[0]).not.toContain("arc-worker");
     expect(
       sent[0]?.endsWith(
-        `\n\n---\n\n${harnessManagerBrief("Roll 50 test arc")}\n${MANAGER_RESPOND_BRIEF}\n${HARNESS_JOURNAL_SEARCH_BRIEF}\n\nfix the test`,
+        `\n\n---\n\n${harnessManagerBrief("Roll 50 test arc")}\n${MANAGER_RESPOND_BRIEF}\n${MEMORY_BRIEF}\n\nfix the test`,
       ),
     ).toBe(true);
   });
 
-  it("ships the arc's basics, so the loader has a skill to give", () => {
-    expect(existsSync(join(resolvePlayerOneBundledContentDir(""), "skill-data", "arc-harness", "SKILL.md"))).toBe(true);
+  it("ships arc-worker, so the loader has a skill to give", () => {
+    expect(existsSync(join(resolvePlayerOneBundledContentDir(""), "skill-data", "arc-worker", "SKILL.md"))).toBe(true);
   });
 
-  it("puts the keys a harness in an arc was started with between who its manager is and the arc's basics", async () => {
+  it("puts the keys a harness in an arc was started with between who its manager is and its role skill", async () => {
     hoisted.store.set(KEY, {
       spawnedBy: STARTER,
       harnessKeys: [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }],
@@ -713,7 +715,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
 
     const text = sent[0] ?? "";
     expect(text.indexOf("Your manager is")).toBeLessThan(text.indexOf("P1_KEY_FILE_DEPLOY_TOKEN"));
-    expect(text.indexOf("P1_KEY_FILE_DEPLOY_TOKEN")).toBeLessThan(text.indexOf("<arc-harness skill>"));
+    expect(text.indexOf("P1_KEY_FILE_DEPLOY_TOKEN")).toBeLessThan(text.indexOf("<arc-worker skill>"));
   });
 
   it("tells a harness in an arc that is not connected what any harness is told, for the skill speaks of the connection's tools", async () => {
@@ -724,7 +726,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
     await turn(manager, "fix the test");
 
-    expect(sent[0]).not.toContain("arc-harness");
+    expect(sent[0]).not.toContain("arc-worker");
     expect(
       sent[0]?.endsWith(`\n\n---\n\n${harnessManagerBrief("main")}\n${NO_PLAYER_ONE_MCP_BRIEF}\n\nfix the test`),
     ).toBe(true);
@@ -768,7 +770,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(sent[0]).not.toContain("manager_respond");
     expect(
       sent[0]?.endsWith(
-        `\n\n---\n\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n${HARNESS_JOURNAL_SEARCH_BRIEF}\n\nfix the test`,
+        `\n\n---\n\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n${MEMORY_BRIEF}\n\nfix the test`,
       ),
     ).toBe(true);
   });

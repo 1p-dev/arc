@@ -293,6 +293,12 @@ describe("runReplyAgent deferred webchat steering", () => {
         sessionId,
         sessionKey: "agent:main:main",
         messageProvider: "webchat",
+        // The operator's own dashboard turn, as get-reply-run.ts:526-527 carries it from the owner check
+        // (session-owner-authority.ts:216): agent-runner stamps its steer operator, so it joins the running turn. An
+        // app's turn carries no owner authority (an app is outside), so it gets none here either.
+        ...(sessionCtxOverrides.SenderIsApp
+          ? {}
+          : { senderIsOwner: true, ownerAuthoritySource: "connection" as const }),
         sessionFile: "/tmp/session.jsonl",
         workspaceDir: "/tmp",
         config: {},

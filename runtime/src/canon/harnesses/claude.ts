@@ -47,6 +47,9 @@ export const CLAUDE_HARNESS = {
       stripTags: ["tools-used-before-summary"],
     },
     subagentSessions: { form: "rfd", seen: "claude-agent-acp 0.109.0, live, 21 Nov 2026" },
+    // A Bash step with `run_in_background: true` and a Monitor step keep running after the step returns, and report
+    // back as a turn Claude Code starts itself; both die with its process (Arc's transcript on mai, 24 Nov 2026).
+    backgroundWork: { inputFlag: "run_in_background", titles: ["Monitor"] },
     // A turn Claude Code starts itself ends at its result's usage, which alone carries a cost; the result's origin
     // (a peer session's message, a task's notification) rides that update (claude-agent-acp 0.109.0, `acp-agent.js`).
     ownTurns: { endsOn: "usage-with-cost", originMeta: "_claude/origin" },

@@ -1,0 +1,114 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlayerOneConfig } from "../config/config.js";
+
+/**
+ * `subagents` steer on a coding harness: the message joins the harness's running turn over ACP
+ * (`acp/harness-steer.ts`), and the run goes on, never cut and restarted. A harness that cannot take it is restarted on
+ * it, as before.
+ */
+
+const hoisted = vi.hoisted(() => ({
+  steerIntoHarnessTurn: vi.fn(),
+  abortEmbeddedPiRun: vi.fn((_sessionId?: string) => true),
+}));
+
+vi.mock("../acp/harness-steer.js", () => ({
+  steerIntoHarnessTurn: hoisted.steerIntoHarnessTurn,
+}));
+vi.mock("./pi-embedded.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./pi-embedded.js")>()),
+  abortEmbeddedPiRun: hoisted.abortEmbeddedPiRun,
+}));
+
+const { __testing: subagentControlTesting, steerControlledSubagentRun } = await import("./subagent-control.js");
+const { resetSubagentRegistryForTests } = await import("./subagent-registry.js");
+
+const LEAD = "agent:main:subagent:lead";
+const HARNESS = "agent:claude:acp:11111111-1111-1111-1111-111111111111";
+const controller = {
+  controllerSessionKey: LEAD,
+  callerSessionKey: LEAD,
+  callerIsSubagent: true,
+  controlScope: "children" as const,
+};
+const entry = {
+  runId: "run-harness",
+  childSessionKey: HARNESS,
+  requesterSessionKey: LEAD,
+  requesterDisplayKey: "lead",
+  controllerSessionKey: LEAD,
+  task: "fix the build",
+  label: "builder",
+  cleanup: "keep" as const,
+  createdAt: 1,
+  startedAt: 1,
+};
+
+let directory = "";
+let cfg: PlayerOneConfig;
+const calls: Array<{ method?: string; params?: Record<string, unknown> }> = [];
+
+beforeEach(() => {
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-control-harness-steer-"));
+  const storePath = path.join(directory, "sessions.json");
+  fs.writeFileSync(storePath, JSON.stringify({ [HARNESS]: { sessionId: "sess-harness", updatedAt: 1 } }), "utf-8");
+  cfg = { session: { mainKey: "main", store: storePath } } as PlayerOneConfig;
+  calls.length = 0;
+  hoisted.steerIntoHarnessTurn.mockReset();
+  hoisted.abortEmbeddedPiRun.mockClear();
+  subagentControlTesting.setDepsForTest({
+    callGateway: (async (opts: { method?: string; params?: Record<string, unknown> }) => {
+      calls.push(opts);
+      return opts.method === "agent" ? { runId: "run-next" } : { status: "ok" };
+    }) as never,
+  });
+});
+
+afterEach(() => {
+  subagentControlTesting.setDepsForTest();
+  resetSubagentRegistryForTests({ persist: false });
+  fs.rmSync(directory, { recursive: true, force: true });
+});
+
+describe("a steer of a coding harness", () => {
+  it("joins its running turn when the harness takes it: the run is neither cut nor started again", async () => {
+    hoisted.steerIntoHarnessTurn.mockResolvedValue("injected");
+
+    const result = await steerControlledSubagentRun({ cfg, controller, entry, message: "also run the linter" });
+
+    expect(result).toMatchObject({ status: "accepted", runId: "run-harness", sessionKey: HARNESS, mode: "joined" });
+    expect(hoisted.steerIntoHarnessTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: HARNESS,
+        text: "also run the linter",
+        clientMessageId: expect.stringMatching(/^steer:/),
+        // With the controller as the harness's driver, which the delivery door's inside rule checks (#208).
+        inputProvenance: expect.objectContaining({
+          kind: "inter_session",
+          sourceSessionKey: LEAD,
+          driverSessionKey: LEAD,
+        }),
+      }),
+    );
+    expect(hoisted.abortEmbeddedPiRun).not.toHaveBeenCalled();
+    expect(calls.map((call) => call.method)).not.toContain("agent");
+    expect(calls.map((call) => call.method)).not.toContain("agent.wait");
+  });
+
+  it.each(["not-harness", "no-turn", "unsupported", "failed", "origin-differs"])(
+    "is restarted on the message as before when the steer comes back %s",
+    async (outcome) => {
+      hoisted.steerIntoHarnessTurn.mockResolvedValue(outcome);
+
+      const result = await steerControlledSubagentRun({ cfg, controller, entry, message: "also run the linter" });
+
+      expect(result).toMatchObject({ status: "accepted", mode: "restart", runId: "run-next" });
+      expect(hoisted.abortEmbeddedPiRun).toHaveBeenCalledWith("sess-harness");
+      const agentCall = calls.find((call) => call.method === "agent");
+      expect(agentCall?.params?.message).toBe("also run the linter");
+    },
+  );
+});

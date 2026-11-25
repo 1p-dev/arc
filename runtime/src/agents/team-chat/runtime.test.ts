@@ -742,9 +742,15 @@ describe("agent chat runtime", () => {
         direction: input.teamChat?.record.direction,
       };
     };
-    // Identical payload structure for both target kinds: same top-level keys,
-    // same input shape, same provenance, same team-chat record fields.
-    expect(normalize(acpDelivery)).toEqual(normalize(embeddedDelivery));
+    // The one difference: a message to a coding harness names its sender as the
+    // driver, for the delivering door's operator-tree rule (`harnessDriverStamp`).
+    const acpShape = normalize(acpDelivery);
+    expect(acpShape?.provenance?.driverSessionKey).toBe("agent:main:main");
+    expect(normalize(embeddedDelivery)?.provenance).not.toHaveProperty("driverSessionKey");
+    const { driverSessionKey: _driver, ...acpProvenance } = acpShape?.provenance ?? { kind: "inter_session" };
+    // Otherwise identical payload structure for both target kinds: same top-level
+    // keys, same input shape, same provenance, same team-chat record fields.
+    expect({ ...acpShape, provenance: acpProvenance }).toEqual(normalize(embeddedDelivery));
   });
 
   it("keeps explicit diagnostic waits status-only and caps them at 30 seconds", async () => {

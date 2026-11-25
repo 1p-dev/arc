@@ -124,6 +124,9 @@ export const SESSION_MCP_SERVERS_TOOL = defineMcpSessionTool({
         sessionKey: actor.sessionKey,
         ...(turn.runId ? { runId: turn.runId } : {}),
         origin: turn.origin,
+        // A harness may ask for a key it needs: the inside rule refuses its session everything else (#208 second look,
+        // item 18).
+        harnessOwnAsk: true,
       },
     });
     if (!asked.ok) {

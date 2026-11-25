@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
+import { configureTurnBudget, resetTurnBudgetForTests } from "../process/turn-budget.js";
 import {
   checkGovernor,
   getGovernorPosture,
@@ -249,6 +250,26 @@ describe("enforce mode", () => {
     expect(governLaneWidth("subagent", 8)).toBe(1);
     // Width-1 lanes are never narrowed to 0.
     expect(governLaneWidth("cron", 1)).toBe(1);
+  });
+
+  it("narrows the opened-up subagent lane from the one limit's background share, not its nominal width", () => {
+    configureTurnBudget({
+      budget: 12,
+      reservedInteractive: 2,
+      reservedOperator: 2,
+      mode: "global",
+      operatorFirst: true,
+    });
+    try {
+      start({ mode: "enforce" });
+      setResourceMonitorSnapshotForTests(snapshot("elevated"));
+      // 12 less 2 for the operator and 2 for chat leaves 8 background; conserve halves it.
+      expect(governLaneWidth("subagent", 1024)).toBe(4);
+      setResourceMonitorSnapshotForTests(snapshot("high"));
+      expect(governLaneWidth("subagent", 1024)).toBe(1);
+    } finally {
+      resetTurnBudgetForTests();
+    }
   });
 });
 

@@ -9,14 +9,12 @@ import { loadConfig } from "../../config/config.js";
 import { readMachine } from "../../machines/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { sessionMayStartHarness } from "../harness-permissions/index.js";
-import { isTurnFromInside } from "../pins/turn-from-inside.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { readRoutingProfile } from "../routing/profiles.js";
 import type { HarnessCreationDeps } from "./creation.js";
 
 export function defaultHarnessCreationDeps(): HarnessCreationDeps {
   return {
-    isTurnFromInside,
     mayStartHarness: sessionMayStartHarness,
     // A jailed agent, by its own block or the instance's default jail, fails closed while unreadable.
     isSessionSandboxed: (sessionKey) => isAgentJailed(resolveAgentIdFromSessionKey(sessionKey)),

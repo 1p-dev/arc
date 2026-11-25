@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearPromptCaptureCache } from "@/hooks/usePromptCaptureEnabled";
 
 /**
- * Admin › Runtime (`/admin/gateway`), its own page since 2026-11-15: Connection, Versions, Restart and caches, and
- * Advanced, each under its own heading. Every control does what it did as a branch of Settings.tsx: the restart asks
+ * Admin › Runtime (`/admin/gateway`), its own page since 2026-11-15: Connection, Versions, Restart and caches, Turns
+ * and Advanced, each under its own heading. Every control does what it did as a branch of Settings.tsx: the restart asks
  * first, the flush does not, the switches are this browser's, and the versions are read on arrival.
  */
 
@@ -40,6 +40,7 @@ function answer(versions: unknown = { gateway: "4.0.31", fold: "0.5.14", search:
     }
     if (method === "job.ping") return { ok: true, payload: { ok: true, jobCount: 0, build: { commit: "aab5b449c0", builtAt: "2026-11-15T12:00:00Z" } } };
     if (method === "observe.enabled") return { ok: true, payload: { enabled: false } };
+    if (method === "config.get") return { ok: true, payload: { hash: "h1", config: { agents: { defaults: { maxConcurrentTurns: 16 } } } } };
     return { ok: true, payload: {} };
   });
 }
@@ -69,10 +70,10 @@ afterEach(() => {
 });
 
 describe("Admin › Runtime", () => {
-  it("has its four sections under their own headings", async () => {
+  it("has its five sections under their own headings", async () => {
     renderPage();
     expect(screen.getByRole("heading", { level: 1, name: "Runtime" })).toBeTruthy();
-    for (const name of ["Connection", "Versions", "Restart and caches", "Advanced"]) {
+    for (const name of ["Connection", "Versions", "Restart and caches", "Turns", "Advanced"]) {
       expect(screen.getByRole("heading", { level: 2, name })).toBeTruthy();
     }
     await waitFor(() => expect(calls("platform.versions")).toHaveLength(1));
@@ -134,6 +135,61 @@ describe("Admin › Runtime", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Advanced" }));
     expect(await screen.findByRole("switch", { name: "Prompt capture" })).toBeTruthy();
     expect(document.cookie).toContain("aa-dev-mode=1");
+  });
+
+  it("saves the turn limit through config.patch, and only a whole number of one or more", async () => {
+    renderPage();
+    const box = await screen.findByRole("spinbutton", { name: "Turn limit" });
+    await waitFor(() => expect(box).toHaveValue(16));
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+
+    fireEvent.change(box, { target: { value: "0" } });
+    expect(save).toBeDisabled();
+    fireEvent.change(box, { target: { value: "2.5" } });
+    expect(save).toBeDisabled();
+
+    fireEvent.change(box, { target: { value: "24" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(calls("config.patch")).toHaveLength(1));
+    const params = calls("config.patch")[0][1] as { raw: string; baseHash?: string };
+    expect(JSON.parse(params.raw)).toEqual({ agents: { defaults: { maxConcurrentTurns: 24 } } });
+    expect(params.baseHash).toBe("h1");
+  });
+
+  it("switches the one turn limit off to lanes, and back on by clearing the key", async () => {
+    renderPage();
+    const toggle = screen.getByRole("switch", { name: "One turn limit" });
+    await waitFor(() => expect(toggle).not.toBeDisabled());
+    expect(toggle).toBeChecked();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(calls("config.patch")).toHaveLength(1));
+    expect(JSON.parse((calls("config.patch")[0][1] as { raw: string }).raw)).toEqual({
+      agents: { defaults: { turnLimitMode: "lanes" } },
+    });
+    await waitFor(() => expect(toggle).not.toBeDisabled());
+    expect(toggle).not.toBeChecked();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(calls("config.patch")).toHaveLength(2));
+    expect(JSON.parse((calls("config.patch")[1][1] as { raw: string }).raw)).toEqual({
+      agents: { defaults: { turnLimitMode: null } },
+    });
+  });
+
+  it("puts the limit back and says so when the save is refused", async () => {
+    const base = state.request.getMockImplementation()!;
+    state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) =>
+      method === "config.patch" ? { ok: false, error: { message: "refused" } } : base(method, params),
+    );
+    renderPage();
+    const box = await screen.findByRole("spinbutton", { name: "Turn limit" });
+    await waitFor(() => expect(box).toHaveValue(16));
+    fireEvent.change(box, { target: { value: "8" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("The change was not saved.")).toBeTruthy();
+    await waitFor(() => expect(box).toHaveValue(16));
   });
 
   it("keeps the session key and language in this browser", async () => {

@@ -54,7 +54,6 @@ import {
   writeComposerDraft,
   type ComposerDraftScheduler,
 } from "@/lib/composer-drafts";
-import { COMPOSER_PREFILL_EVENT, COMPOSER_PREFILL_MAX_CHARS, type ComposerPrefillDetail } from "@/lib/composer-prefill";
 import { takePendingChatPrompt } from "@/lib/pendingChatPrompt";
 import { useOfferedDraft } from "@/lib/useOfferedDraft";
 import { ChatAudioPlaybackEventsContext } from "@/lib/chat-audio-autoplay";
@@ -738,18 +737,6 @@ const ComposerDraftPersister = ({
     const saved = readComposerDraft(draftId) ?? "";
     lastPersistedTextRef.current = saved;
     if (aui.composer().getState().text !== saved) aui.composer().setText(saved);
-  }, [aui, draftId]);
-
-  // "Answer in the chat" from the organisation pop-up on the chat that is already open: it types the answer
-  // here for the person to read and send. It never sends.
-  useEffect(() => {
-    const onPrefill = (event: Event) => {
-      const detail = (event as CustomEvent<ComposerPrefillDetail>).detail;
-      if (!detail || detail.sessionKey !== draftId || typeof detail.text !== "string") return;
-      aui.composer().setText(detail.text.slice(0, COMPOSER_PREFILL_MAX_CHARS));
-    };
-    window.addEventListener(COMPOSER_PREFILL_EVENT, onPrefill);
-    return () => window.removeEventListener(COMPOSER_PREFILL_EVENT, onPrefill);
   }, [aui, draftId]);
 
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { spawnSubagentDirect } from "../../../agents/subagent-spawn.js";
+import { withSessionPassOnMark } from "../../../agents/tools/policy/inside-session.js";
 import { readTurnOrigin } from "../../../agents/turn-origin.js";
 import type { CommandHandlerResult } from "../commands-types.js";
 import { type SubagentsCommandContext, stopWithText } from "./shared.js";
@@ -48,12 +49,16 @@ export async function handleSubagentsSpawnAction(ctx: SubagentsCommandContext): 
       // (`agents/turn-origin.ts`).
       operatorDeviceTurn: {
         sessionKey: requesterKey,
-        origin: readTurnOrigin({
-          sessionKey: requesterKey,
-          senderIsOwner: params.command.senderIsOwner,
-          ownerAuthoritySource: params.command.ownerAuthoritySource,
-          messageChannel: params.ctx.OriginatingChannel ?? params.command.channel,
-        }),
+        // Marked when its chat may not pass an inside origin on (a group, a contact's chat): `withSessionPassOnMark`.
+        origin: withSessionPassOnMark(
+          readTurnOrigin({
+            sessionKey: requesterKey,
+            senderIsOwner: params.command.senderIsOwner,
+            ownerAuthoritySource: params.command.ownerAuthoritySource,
+            messageChannel: params.ctx.OriginatingChannel ?? params.command.channel,
+          }),
+          requesterKey,
+        ),
       },
       agentChannel: params.ctx.OriginatingChannel ?? params.command.channel,
       agentAccountId: params.ctx.AccountId,

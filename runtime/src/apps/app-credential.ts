@@ -54,6 +54,11 @@ export type AppConnectionMark = {
    */
   currentProjectId?: string;
   credential: string;
+  /**
+   * The device that minted the credential carried owner authority (`AppCredentialRecord.mintedByOwner`). An app never
+   * gets more than the device that opened it: only then may it act as the owner (`apps/permissions/access.ts`).
+   */
+  mintedByOwner?: true;
 };
 
 export type AppCredentialRecord = {
@@ -65,6 +70,8 @@ export type AppCredentialRecord = {
   scopeProjectId: string;
   scopes: readonly string[];
   mintedByDeviceId?: string;
+  /** The minting connection carried owner authority (`connectionCarriesOwnerAuthority`), read once, at mint. */
+  mintedByOwner?: true;
   mintedAt: number;
   expiresAt: number;
 };
@@ -84,7 +91,13 @@ export type AppCredentialDeps = {
 
 export type AppCredentialStore = {
   /** `scopeProjectId` is read for an Arc app only (the Default Project when absent); a project's app is its own. */
-  mint: (input: { ref: AppRef; title: string; mintedByDeviceId?: string; scopeProjectId?: string }) => AppCredentialRecord;
+  mint: (input: {
+    ref: AppRef;
+    title: string;
+    mintedByDeviceId?: string;
+    mintedByOwner?: boolean;
+    scopeProjectId?: string;
+  }) => AppCredentialRecord;
   /** Extends a live credential by a whole lifetime; null when it is unknown or has ended. */
   renew: (credential: string) => AppCredentialRecord | null;
   /** The live record, or undefined when the value is not a credential, is unknown, or has ended. */
@@ -202,7 +215,7 @@ export function createAppCredentialStore(deps: AppCredentialDeps = {}): AppCrede
   }
 
   return {
-    mint({ ref, title, mintedByDeviceId, scopeProjectId }) {
+    mint({ ref, title, mintedByDeviceId, mintedByOwner, scopeProjectId }) {
       const at = now();
       if (!Number.isFinite(at)) {
         throw new Error("app credential clock is not a number");
@@ -215,6 +228,7 @@ export function createAppCredentialStore(deps: AppCredentialDeps = {}): AppCrede
         scopeProjectId: ref.source === "project" ? ref.projectId : (scopeProjectId ?? DEFAULT_PROJECT_ID),
         scopes: [...APP_CREDENTIAL_SCOPES],
         ...(mintedByDeviceId ? { mintedByDeviceId } : {}),
+        ...(mintedByOwner === true ? { mintedByOwner: true as const } : {}),
         mintedAt: at,
         expiresAt: at + ttlMs,
       };

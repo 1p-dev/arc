@@ -81,6 +81,7 @@ import {
   incrementRunCompactionCount,
   persistRunSessionUsage,
 } from "./session-run-accounting.js";
+import { stampSteerProvenance } from "./steer-origin.js";
 import { createTypingSignaler } from "./typing-mode.js";
 import type { TypingController } from "./typing.js";
 
@@ -325,6 +326,8 @@ export async function runReplyAgent(params: {
       steerHooks && steerRunId
         ? () => rejectSteerSettlement?.(new QueuedFollowupCancelledError(steerRunId, "cancelled"))
         : undefined;
+    // The origin its door gives the message, which the steer check reads: a contact's never joins an inside turn.
+    const steerProvenance = stampSteerProvenance(followupRun.run);
     const steered = steerIntoActiveRun(
       followupRun.run.sessionId,
       // The steered copy is hidden, so fold the system-provided request context
@@ -346,6 +349,7 @@ export async function runReplyAgent(params: {
             replyToMessage: followupRun.run.replyToMessage,
             displayText: followupRun.summaryLine,
             origin: steerOrigin,
+            inputProvenance: steerProvenance,
             sessionKey: steerHooks?.sessionKey,
             onRejected: steerHooks?.onRejected,
             onDrained: steerHooks ? () => settleSteer(async () => await steerHooks.onDrained?.()) : undefined,
@@ -390,6 +394,7 @@ export async function runReplyAgent(params: {
             replyToMessage: followupRun.run.replyToMessage,
             displayText: followupRun.summaryLine,
             origin: steerOrigin,
+            inputProvenance: steerProvenance,
           },
     );
     if (steered && pureSteer) {

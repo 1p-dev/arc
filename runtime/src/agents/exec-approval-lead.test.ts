@@ -85,7 +85,7 @@ function startTeammate(lead = LEAD, agent = "general"): string {
     targetSessionKey: teammate,
     createdBy: lead,
   });
-  rows.set(teammate, { spawnedBy: lead });
+  rows.set(teammate, { spawnedBy: lead, messageOrigin: "operator" });
   return teammate;
 }
 

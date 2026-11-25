@@ -2,7 +2,11 @@ import { HARNESS_STEP_INPUT_MAX_CHARS, HARNESS_STEP_OUTPUT_MAX_CHARS } from "../
 import type { AcpHarnessNotice, AcpRuntimeEvent } from "../acp/runtime/types.js";
 import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
 import { createHarnessTextStream } from "../agents/tool-result-mask/harness-text-stream.js";
-import { scrubAndCapHarnessText, scrubHarnessText } from "../agents/tool-result-mask/harness-text.js";
+import {
+  scrubAndCapHarnessStepInput,
+  scrubAndCapHarnessText,
+  scrubHarnessText,
+} from "../agents/tool-result-mask/harness-text.js";
 import { harnessTurnUsageField, NO_HARNESS_ROW_USAGE, type HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 
@@ -295,7 +299,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     // The input often comes with the call and the output with its end; either may come in any update.
     // Masked, exact values first and then shapes, and only then capped (`harness-text.ts`).
     if (event.input) {
-      tool.input = scrubAndCapHarnessText(event.input, values(), HARNESS_STEP_INPUT_MAX_CHARS);
+      tool.input = scrubAndCapHarnessStepInput(event.input, values(), HARNESS_STEP_INPUT_MAX_CHARS);
     }
     if (event.output) {
       tool.output = scrubAndCapHarnessText(event.output, values(), HARNESS_STEP_OUTPUT_MAX_CHARS);
@@ -372,6 +376,15 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
       if (userMessage) {
         sink.append(userMessage);
       }
+    },
+    /**
+     * End the turn's message so far, as a call ends it, for a message steered into the running turn
+     * (`AcpSessionManager.steerTurn`): the steered message is written next, between what the harness said before it
+     * and after it.
+     */
+    endMessage(): void {
+      flushSegment();
+      wholeTurn.markBoundary();
     },
     onEvent(event: AcpRuntimeEvent): void {
       if (event.type === "text_delta") {

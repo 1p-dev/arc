@@ -148,6 +148,11 @@ export type RunEmbeddedPiAgentParams = {
   suppressAssistantDisplay?: boolean;
   /** Browser-generated identity attached only to the persisted user-message copy. */
   clientMessageId?: string;
+  /**
+   * The id this run minted as its turn started (`run.ts`), never a caller's: written on the session row's
+   * `lastTurnStart` and stamped on every user-role message the run persists (`sessions/turn-start-transcript.ts`).
+   */
+  turnStartId?: string;
   /** A card press, attached only to the persisted user-message copy (private-repo/1p/plans/ui-cards/). */
   uiResponse?: UiResponseStamp;
   /** Provider-native Reply marker attached only to the persisted user-message copy. */

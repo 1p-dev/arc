@@ -86,7 +86,45 @@ export function leadKeyOf(entry: LineageFields | null | undefined): string | nul
   if (!entry) {
     return null;
   }
-  return trimmed(entry.reportsTo) ?? trimmed(entry.spawnedBy) ?? trimmed(entry.parentSessionKey);
+  const reportsTo = trimmed(entry.reportsTo);
+  if (reportsTo !== null && isTopLevelMarker(reportsTo)) {
+    return null;
+  }
+  return reportsTo ?? trimmed(entry.spawnedBy) ?? trimmed(entry.parentSessionKey);
+}
+
+/**
+ * The place of a session detached from its lead (`teammate action=place`,
+ * `sessions/arc-place.ts`): stored in `reportsTo`, it says the session reports
+ * to nobody, so `leadKeyOf` reads no lead although `spawnedBy` still names who
+ * started it. A key always has a colon and this has none, so no row is ever
+ * its child: `LEAD_SQL` reads it as a lead no row has, with no index change,
+ * and the canonicaliser keeps it as it is (`canonicalizeSpawnedByForAgent`).
+ */
+export const TOP_LEVEL_MARKER = "!top";
+
+/** Is a stored lead the detached session's mark, not a session's key? */
+export function isTopLevelMarker(value: string | null | undefined): boolean {
+  return typeof value === "string" && value.trim().toLowerCase() === TOP_LEVEL_MARKER;
+}
+
+/**
+ * Did an agent's work make this session: was it detached from a tree (it carries
+ * the mark) or started by another session (`spawnedBy`)? A chat the operator
+ * opened, or a channel's chat, is neither: attach leaves those to the
+ * operator's own `arc.move` (`sessions/arc-place.ts`).
+ */
+export function isMadeByAgentWork(entry: LineageFields | null | undefined): boolean {
+  return isTopLevelMarker(entry?.reportsTo) || trimmed(entry?.spawnedBy) !== null;
+}
+
+/**
+ * The place to write back when a row is written again whole (a reset): the
+ * lead, or the detached mark, which must survive the rewrite or `spawnedBy`
+ * would put the session back under who started it.
+ */
+export function storedPlaceOf(entry: LineageFields | null | undefined): string | undefined {
+  return isTopLevelMarker(entry?.reportsTo) ? TOP_LEVEL_MARKER : (leadKeyOf(entry) ?? undefined);
 }
 
 /**

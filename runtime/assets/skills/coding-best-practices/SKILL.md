@@ -15,10 +15,13 @@ Agents who never saw your conversation will read and change this code, so write 
 
 ## Before you start
 
-- [ ] Read the repository's rules (AGENTS.md, CLAUDE.md, README, CONTRIBUTING), at its root and where you work?
+**Before any work, get up to speed with the repository. No exceptions, whatever your brief says.** (1) Memory first (Fold, or memory spaces): find every memory space or memory system that has indexed this repository, and any planning repository for it such as its arc repo, and search them from at least three angles: how the repository works, and what already does what you are asked. (2) Then the repository: read its AGENTS.md, CLAUDE.md and files of that kind in full, and follow them; then decide carefully what else the work needs read (READMEs, the docs your searches point to, the code with `git grep`), not everything. (3) Before you write any code or plan, tell whoever started you, in a line, what already exists for this (file and name, or none, with the searches you ran) and whether you will reuse it, extend it or build new, and why.
+
+- [ ] Memory searched first, every space that indexes the repository and its planning repository, from three angles?
+- [ ] Its AGENTS.md, CLAUDE.md and files of that kind read in full, at its root and where you work?
 - [ ] Know which repository and branch you are in? If you were asked to build something sizeable outside any repository, tell whoever started you before writing much.
 - [ ] Is a memory or code-search source connected to it (`context_search({ action: "sources" })` lists this project's Fold sources; look for the repository's)? Search it before reading files cold. If a source you were told to use errors or finds nothing it should, stop and tell whoever started you, and go on only when they say so in so many words: never code blind.
-- [ ] Searched for code that already does this?
+- [ ] What already exists named, in a line, to whoever started you, before any code: reuse, extend or new, and why?
 - [ ] Know how it builds and tests, and where tests should run (its runners or CI, not always this machine)?
 - [ ] Up to date with the remote, in your own branch or worktree, and know who else works in this area (your team, other coders), so you don't collide?
 - [ ] Clear on what done means, and who reviews it?

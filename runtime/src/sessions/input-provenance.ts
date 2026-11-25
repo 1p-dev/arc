@@ -114,6 +114,13 @@ export type InputProvenance = {
    */
   scheduledJobMakers?: ScheduledJobMakers;
   /**
+   * The session that sent a teammate message or a steer to a coding harness, as the runtime vouches for it: the door
+   * that delivers the harness's prompt lets it in only when that session may drive too, by the inside rule
+   * (`agents/tools/policy/operator-devices.ts`, `insideSessionMayDrive`). Only the runtime states it: the `agent` and
+   * `chat.send` methods refuse it from any other caller, as they refuse an origin.
+   */
+  driverSessionKey?: string;
+  /**
    * The team-chat chain a harness session's report to its starter continues
    * (`sessions/team-chat-turn-chain.ts`): the harness turn's own, one hop on.
    * The turn the report starts, or the running turn it joins, counts its sends
@@ -178,6 +185,50 @@ function isInputProvenanceKind(value: unknown): value is InputProvenanceKind {
   return typeof value === "string" && (INPUT_PROVENANCE_KIND_VALUES as readonly string[]).includes(value);
 }
 
+/** The refusal for a caller that says its message came from another session (`kind: "inter_session"`). */
+export const INTER_SESSION_NOT_STATED = "A message from another session is sent by the runtime, not by this caller.";
+
+/** The refusal for a caller that states a harness driver (`InputProvenance.driverSessionKey`). */
+export const HARNESS_DRIVER_NOT_STATED = "A message's harness driver is stamped by the runtime, not by this caller.";
+
+/**
+ * The fields a caller the runtime does not vouch for may state of its message's provenance: an external user's, with
+ * the session, channel and tool it came through, and nothing else (T-inside-rule, item 13). Every other kind (another
+ * session's, the runtime's own entry, a peer's) and every other field (an origin, scheduled jobs and their makers, a
+ * harness driver, an author, a flow, an app, a chain, a continuation) is the runtime's to stamp.
+ */
+const CLIENT_STATED_PROVENANCE_FIELDS: ReadonlySet<string> = new Set([
+  "kind",
+  "originSessionId",
+  "sourceChannel",
+  "sourceTool",
+]);
+
+/**
+ * Pure. Why a provenance a caller the runtime does not vouch for states is refused, or undefined when it may state it:
+ * none at all, or an external user's of the allowed fields. The one rule every door a client reaches asks
+ * (`agent`, `chat.send`); the peer doors hold their own shape (`gateway/session-input-runtime.ts`).
+ */
+export function clientStatedProvenanceRefusal(provenance: unknown): string | undefined {
+  if (provenance === undefined) {
+    return undefined;
+  }
+  if (!provenance || typeof provenance !== "object" || Array.isArray(provenance)) {
+    return "a message's provenance must be an object.";
+  }
+  const record = provenance as Record<string, unknown>;
+  const extra = Object.keys(record).filter(
+    (key) => record[key] !== undefined && !CLIENT_STATED_PROVENANCE_FIELDS.has(key),
+  );
+  if (extra.length > 0) {
+    return `a caller states only an external user's kind, session, channel and tool; ${extra.toSorted().join(", ")} are the runtime's to stamp.`;
+  }
+  if (record.kind !== "external_user") {
+    return "a caller's message is an external user's; any other kind of provenance is the runtime's to stamp.";
+  }
+  return undefined;
+}
+
 export function normalizeInputProvenance(value: unknown): InputProvenance | undefined {
   if (!value || typeof value !== "object") {
     return undefined;
@@ -207,6 +258,9 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
         : undefined,
     ...(isMessageOrigin(record.origin) ? { origin: record.origin } : {}),
     ...normalizeScheduledJobsCarrier(record),
+    ...(record.kind === "inter_session" && normalizeOptionalString(record.driverSessionKey)
+      ? { driverSessionKey: normalizeOptionalString(record.driverSessionKey) }
+      : {}),
     ...chainStamp(record.kind === "remote_peer" ? normalizeTeamChatCausalChain(record.chain) : undefined),
   };
 }

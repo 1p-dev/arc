@@ -18,7 +18,7 @@ export type AppRefusedParam = "any" | readonly (string | boolean)[];
 
 /**
  * How the method answers the refusal, kept as each method answered it before the table: in the payload, the way
- * `chat.appendMessage` answers every refusal, or as a request error.
+ * `chat.appendMessage` and `memory_accounts.*` answer every refusal, or as a request error.
  */
 export type AppRefusalAnswer = { in: "payload"; code: string; message: string } | { in: "error"; message: string };
 
@@ -38,54 +38,41 @@ const CHAT_APPEND_ANSWER: AppRefusalAnswer = {
   message: "An app adds the person's own message to an ordinary chat, and nothing else.",
 };
 
-/**
- * Every field of `agent` that says where its reply goes or whether it leaves the chat (`agent.ts`, the delivery
- * plan): `replyTo` is read before `to`, the route comes from `replyChannel` or `channel` and `replyAccountId` or
- * `accountId`, and `deliver` turns it on. The PR 195 delta review found `replyTo` open beside the refused `to`, which
- * let an app make the person's agent reply to any outside recipient, so an app sets none of them.
- */
-const DELIVERY_FIELDS = [
-  "to",
-  "replyTo",
-  "channel",
-  "replyChannel",
-  "accountId",
-  "replyAccountId",
-  "threadId",
-  "groupId",
-  "groupChannel",
-  "groupSpace",
-  "deliver",
-  "bestEffortDeliver",
-] as const;
-const DELIVERY_REFUSED: Record<(typeof DELIVERY_FIELDS)[number], "any"> = Object.fromEntries(
-  DELIVERY_FIELDS.map((name) => [name, "any" as const]),
-) as Record<(typeof DELIVERY_FIELDS)[number], "any">;
-
 export const APP_REFUSED_PARAMS: Readonly<Record<string, AppParamRule>> = {
   // The agent's words, the turn's system prompt and its session's overrides.
   "chat.appendMessage": {
     refused: { role: ["assistant"], extraSystemPrompt: "any", sessionOverrides: "any" },
     answer: CHAT_APPEND_ANSWER,
   },
-  // The same two, as `chat.appendMessage` refuses them. And the two other ways to name where the turn runs: a session
-  // id, which is no session key the project fence can place, and every delivery field (`DELIVERY_FIELDS`). The
-  // session must be named by key (`project-fence.ts`).
+  // The same two, as `chat.appendMessage` refuses them, and any provenance: where a message came from is the
+  // runtime's to stamp, and an app's is always the app's (`sender.ts`, `appInputProvenance`). And a session id,
+  // which is no session key the project fence can place: the session is named by key (`project-fence.ts`). Where
+  // the reply goes is not refused: this installation's apps are the operator, and the operator's page may deliver
+  // (Frank, 24 Nov 2026, 23:02).
   agent: {
-    refused: { extraSystemPrompt: "any", sessionOverrides: "any", sessionId: "any", ...DELIVERY_REFUSED },
+    refused: { extraSystemPrompt: "any", sessionOverrides: "any", inputProvenance: "any", sessionId: "any" },
     answer: {
       in: "error",
-      message:
-        "an app sends a message to a session it names by key, never a system prompt, session overrides, a session id or a delivery field",
+      message: "an app sends a message to a session it names by key, never a system prompt, session overrides, a session id or provenance",
     },
   },
-  // `deliver` is the only delivery field `chat.send` takes: it sends the reply out of the chat by the session's own route.
+  // The ACP bridge's provenance and receipt: an app is never the bridge, whatever its connect frame says.
   "chat.send": {
-    refused: { deliver: "any" },
-    answer: { in: "error", message: "an app's message stays in its chat: an app sets no delivery field" },
+    refused: { systemInputProvenance: "any", systemProvenanceReceipt: "any" },
+    answer: { in: "error", message: "an app sends a message, never a bridge's provenance" },
+  },
+  // Making an account's memories automatic can bill, and `confirm` is the page's yes to that: the person's own (the
+  // design review of 21 Nov 2026). An app may still move an account to when-picked.
+  "memory_accounts.set_place": {
+    refused: { confirm: [true], place: ["automatic"] },
+    answer: {
+      in: "payload",
+      code: "operator_only",
+      message: "Only the operator makes a memory account automatic or confirms it, on the Accounts page.",
+    },
   },
   // An app tab is opened by the person or their agent; an app opening another app (or itself again) would mint a
-  // session the person never asked for.
+  // session the person never asked for, as `apps.session.*` is refused to an app.
   "panels.open": {
     refused: { kind: ["app"] },
     answer: { in: "error", message: "an app does not open an app; the person opens it, or their agent" },

@@ -62,7 +62,7 @@ import { CRON_JOB_WRITTEN_BY_OPERATOR } from "../../cron/written-by.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
-import { isInsideOrigin, type TurnOrigin } from "../../sessions/message-origin.js";
+import { type TurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
 import type { SystemEntryType } from "../../sessions/system-entry.js";
 import {
   mergeScheduledJobsCarriers,
@@ -221,7 +221,7 @@ async function makerRefusal(
   if (maker?.kind === "operator") {
     return undefined;
   }
-  if (!isInsideOrigin(turn.origin.origin)) {
+  if (!turnIsInside(turn.origin)) {
     return refuse("outside", turn, jobId);
   }
   if (!maker) {

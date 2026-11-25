@@ -4,6 +4,7 @@
 // first-class flow (its own dir, own build, own scenarios), the source is
 // untouched. See `runFlowInstantiate` in flowRuntimeGateway.ts for the contract.
 
+import { readRunTurnOrigin } from "../../../agents/turn-origin.js";
 import { runFlowInstantiate } from "../flowRuntimeGateway.js";
 
 type ToolResult = { status: "ok"; [k: string]: unknown } | { status: "error"; error: string; message: string };
@@ -15,7 +16,8 @@ function err(code: string, message: string): ToolResult {
   return { status: "error", error: code, message };
 }
 
-export function createFlowInstantiateTool() {
+/** `runId`: the run this tool set serves, whose origin the new build records as its maker's (`flowdown/builds/maker-origin.ts`). */
+export function createFlowInstantiateTool(runId?: string) {
   return {
     name: "flow_instantiate",
     label: "Instantiate Flow Variant",
@@ -78,6 +80,7 @@ export function createFlowInstantiateTool() {
           : undefined;
       try {
         const result = await runFlowInstantiate({
+          patchingTurn: readRunTurnOrigin(runId),
           workspaceId: ws,
           sourceFlowName,
           newFlowName,

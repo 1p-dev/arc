@@ -137,6 +137,12 @@ export type SessionOwnerAuthorityConnection = {
    * cannot reach the owner-only tools or `/approve`, `/config`, `/exec` (the design review of 21 Nov 2026).
    */
   fromApp?: boolean;
+  /**
+   * The connection is an Arc app's that acts as the owner (`appActsAsOwner`, `apps/permissions/access.ts`): this
+   * installation's own apps, whose chat is the operator talking, as their UI is (Frank, 24 Nov 2026). It carries owner
+   * authority as the UI connection does. Set only from the connection's server-side mark (`appSenderFields`).
+   */
+  ownerApp?: boolean;
 };
 
 /**
@@ -148,7 +154,12 @@ export function connectionCarriesOwnerAuthority(connection?: SessionOwnerAuthori
     return false;
   }
   const scopes = Array.isArray(connection.scopes) ? connection.scopes : [];
-  return scopes.includes(ADMIN_SCOPE) || connection.senderIsOwner === true || connection.trustedRunAuthority === true;
+  return (
+    scopes.includes(ADMIN_SCOPE) ||
+    connection.ownerApp === true ||
+    connection.senderIsOwner === true ||
+    connection.trustedRunAuthority === true
+  );
 }
 
 /**

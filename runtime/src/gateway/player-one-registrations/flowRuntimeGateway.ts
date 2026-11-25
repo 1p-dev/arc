@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { createJobListTool } from "../../agents/tools/jobs/job-list.js";
 import { createJobStatusTool } from "../../agents/tools/jobs/job-status.js";
 import { createWorkerListTool } from "../../agents/tools/jobs/workers.js";
+import { type AppMarkedClient, appTurnIsOutside } from "../../apps/permissions/index.js";
 import {
   claimConversationForRun,
   clearAllConversationLocks,
@@ -17,6 +18,11 @@ import {
   FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
 } from "../../flowdown/builds/acceptance.js";
 import { cleanupFlowBuildArtifacts } from "../../flowdown/builds/artifact-cleanup.js";
+import {
+  flowMakerOriginStamp,
+  readFlowRunMakerOrigin,
+  readFlowRunStarterOrigin,
+} from "../../flowdown/builds/maker-origin.js";
 import {
   getFlowBuild,
   getLatestSuccessfulFlowBuild,
@@ -58,6 +64,7 @@ import {
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { projectMembershipSet } from "../../projects/store.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { FLOW_SOURCE_CHANNEL } from "../../sessions/remote-author.js";
 /**
  * The half of the Flowdown runtime gateway that needs the plugin api:
@@ -94,6 +101,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
   respond: (ok: boolean, payload?: unknown) => void;
+  /** The calling connection, which says whether an app started the run (`gatewayRuntimeParams`). */
+  client?: AppMarkedClient | null;
 }) => Promise<void> | void;
 type JsonSchema = Record<string, unknown>;
 type ValidationResult = { valid: true; errors: [] } | { valid: false; errors: string[] };
@@ -370,6 +379,11 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
     const workspaceId = requiredString(params.workspaceId, "workspaceId");
     const flowName = requiredString(params.flowName, "flowName");
     const explicitBuildId = typeof params.buildId === "string" && params.buildId.trim() ? params.buildId.trim() : null;
+    // A build names whose maker the run is judged by, so it is never paired with a caller's own artifact: that would
+    // run the caller's code under the build's maker (T-inside-rule).
+    if (explicitBuildId && params.artifact !== undefined && params.artifact !== null) {
+      throw new Error("buildId_with_artifact: name a build or give an artifact, not both.");
+    }
     const build = explicitBuildId
       ? getFlowBuild(explicitBuildId)
       : params.artifact
@@ -428,6 +442,8 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
           : undefined,
       buildId: build?.id,
       sourceHash: build?.sourceHash,
+      // An app's start is outside whatever build it names; a child run keeps its parent's cap.
+      starterOrigin: flowRunStarterOrigin(params),
       onRuntimeError: (failure) => requestFlowRunHealing(failure),
     });
     return { run, build: build ?? null };
@@ -988,8 +1004,8 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
   });
 
   handlers.set("flow.runtime.callAgent", async (params) => {
-    validateRuntimeGrantIfPresent("flow.runtime.callAgent", params);
-    return callAgent(api, params);
+    const provedRun = validateRuntimeGrantIfPresent("flow.runtime.callAgent", params);
+    return callAgent(api, params, { provedRun });
   });
 
   // Inject a message into another agent session and wake it. The shared durable
@@ -997,7 +1013,7 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
   // steering and bounded failure handling. The flow only needs to supply a
   // stable callback identity and the user entry to deliver.
   handlers.set("flow.runtime.injectIntoSession", async (params) => {
-    validateRuntimeGrantIfPresent("flow.runtime.injectIntoSession", params);
+    const provedRun = validateRuntimeGrantIfPresent("flow.runtime.injectIntoSession", params);
     const run = requireRun(params);
     const sessionKey = requiredString(params.sessionKey, "sessionKey");
     const message = requiredString(params.message, "message");
@@ -1011,6 +1027,7 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
       sessionKey,
       message,
       idempotencyKey,
+      ...flowMakerOriginStamp(readFlowRunMakerOrigin(run.id), provedRun),
     });
   });
 
@@ -1037,17 +1054,40 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
  * flow's tag and the chat draws it under the flow's name. Without it the
  * `agent` method classified the row as the operator typing in the chat.
  */
-function flowInputProvenance(args: { runId: string; flowName: string }): InputProvenance {
+function flowInputProvenance(args: { runId: string; flowName: string; origin?: "operator" }): InputProvenance {
   return {
     kind: "internal_system",
     sourceChannel: FLOW_SOURCE_CHANNEL,
     flow: { name: args.flowName, runId: args.runId },
+    // Only a run the operator's turn built, on a call that proved it is the run (`flowdown/builds/maker-origin.ts`).
+    ...(args.origin === "operator" ? { origin: "operator" as const } : {}),
   };
+}
+
+/**
+ * The provenance of a flow run's message: the flow's, with the operator's origin only for a run of a build the
+ * operator's turn made (`flow_builds.makerOrigin`), on a call that proved it is that run. Never from the trigger, the
+ * call's params or the artifact: a webhook or an email that fires the flow is its input.
+ */
+export function flowRunInputProvenance(run: Pick<FlowRun, "id" | "flowName">, provedRun: boolean): InputProvenance {
+  return flowInputProvenance({
+    runId: run.id,
+    flowName: run.flowName,
+    ...flowMakerOriginStamp(readFlowRunMakerOrigin(run.id), provedRun),
+  });
 }
 
 export async function injectMessageIntoSession(
   api: PlayerOnePluginApi,
-  args: { runId: string; flowName: string; sessionKey: string; message: string; idempotencyKey: string },
+  args: {
+    runId: string;
+    flowName: string;
+    sessionKey: string;
+    message: string;
+    idempotencyKey: string;
+    /** The run's maker stamp (`flowMakerOriginStamp`); absent, the message is outside. */
+    origin?: "operator";
+  },
 ): Promise<{
   ok: true;
   deliveredRunId: null;
@@ -1130,10 +1170,36 @@ function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unkn
 function parseUrgency(value: unknown): Urgency {
   return value === "critical" || value === "fyi" || value === "normal" ? value : "normal";
 }
+/**
+ * A gateway caller's params, without what only the local bridge may say: `__grantValidated` marks a call whose runtime
+ * grant the bridge checked against the run (`flowdown/runtime/local-bridge.ts`), and it earns that run's maker stamp
+ * (`flowRunInputProvenance`). A gateway caller states it for nothing.
+ */
+export function gatewayRuntimeParams(
+  params: Record<string, unknown> | undefined,
+  client?: AppMarkedClient,
+): Record<string, unknown> {
+  const { __grantValidated: _bridgeOnly, __startedByApp: _runtimeOnly, ...rest } = params ?? {};
+  // An app whose turns are outside (`appTurnIsOutside`), as the connect handler marked it (`client.internal.app`), never
+  // as the caller says. This installation's own apps act as the owner, so their runs start as the operator's do.
+  return appTurnIsOutside(client) ? { ...rest, __startedByApp: true } : rest;
+}
+
+/**
+ * The origin that caps a run's build maker (`flow_runs.starterOrigin`): `api` for a run an outside app starts, the parent's
+ * cap for a child run, none otherwise.
+ */
+export function flowRunStarterOrigin(params: Record<string, unknown>): MessageOrigin | null {
+  if (params.__startedByApp === true) {
+    return "api";
+  }
+  const parent = typeof params.parentRunId === "string" ? params.parentRunId : undefined;
+  return (parent ? readFlowRunStarterOrigin(parent) : undefined) ?? null;
+}
 function register(api: PlayerOnePluginApi, method: string, handler: FlowRuntimeMethodHandler): void {
-  api.registerGatewayMethod(method, (async ({ params, respond }) => {
+  api.registerGatewayMethod(method, (async ({ params, respond, client }) => {
     try {
-      const payload = await handler(params ?? {});
+      const payload = await handler(gatewayRuntimeParams(params, client ?? undefined));
       respond(true, payload);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -1141,22 +1207,30 @@ function register(api: PlayerOnePluginApi, method: string, handler: FlowRuntimeM
     }
   }) as GatewayHandler);
 }
-function validateRuntimeGrantIfPresent(method: string, params: Record<string, unknown>): void {
+/** Checks a runtime grant the call carries; true when the call proved it is its run (a grant bound to the run id). */
+function validateRuntimeGrantIfPresent(method: string, params: Record<string, unknown>): boolean {
   if (params.__grantValidated === true) {
-    return;
+    return true;
   }
   const grantId =
     typeof params.capabilityGrant === "string" && params.capabilityGrant.trim() ? params.capabilityGrant.trim() : null;
   if (!grantId) {
-    return;
+    return false;
   }
   const result = validateFlowRuntimeGrant({ grantId, method, payload: params });
   if (!result.ok) {
     throw new Error(result.message);
   }
+  return true;
 }
-export async function callAgent(api: PlayerOnePluginApi, params: Record<string, unknown>) {
+/** `provedRun`: the call carried a runtime grant bound to the run, so its messages may carry the run's maker stamp. */
+export async function callAgent(
+  api: PlayerOnePluginApi,
+  params: Record<string, unknown>,
+  opts: { provedRun?: boolean } = {},
+) {
   const run = requireRun(params);
+  const inputProvenance = flowRunInputProvenance(run, opts.provedRun === true);
   const callId = `call_${newId()}`;
   const agentId =
     typeof params.agentId === "string" && params.agentId.trim() ? params.agentId.trim() : DEFAULT_RAW_LLM_AGENT_ID;
@@ -1298,6 +1372,7 @@ export async function callAgent(api: PlayerOnePluginApi, params: Record<string, 
         message,
         deliver: false,
         agentId,
+        inputProvenance,
         idempotencyKey: `${callId}:${attempt}:${randomUUID()}`,
       };
       let started;

@@ -11,10 +11,10 @@
 // operator-engaged for ten minutes.
 
 import { randomUUID } from "node:crypto";
+import { noticeOriginFor } from "../../agents/turn-origin.js";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job, TaskResumeNudge } from "../../orchestration/types.js";
 import { runtimeNoticeInputProvenance } from "../../sessions/input-provenance.js";
-import { noticeOriginForSession } from "../../sessions/session-origin.js";
 import { type StandingWorkerStop, standingWorkerStop } from "../lifecycle/worker-stop-state.js";
 import type { SubagentRun } from "./timings.js";
 
@@ -87,11 +87,7 @@ export async function sendTaskResumeNudges(
         deliver: false,
         idempotencyKey: randomUUID(),
         // No sender session: a manager's message would lift the worker's halt.
-        inputProvenance: runtimeNoticeInputProvenance(
-          "gateway_restart",
-          undefined,
-          noticeOriginForSession(nudge.sessionKey),
-        ),
+        inputProvenance: runtimeNoticeInputProvenance("gateway_restart", undefined, noticeOriginFor(nudge.sessionKey)),
       });
       log.info(
         { evt: "task-resume-nudge-sent", job: job.id, task: nudge.taskId, session: nudge.sessionKey },

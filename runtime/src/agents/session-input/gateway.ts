@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRemoteSpeakerResolver } from "../../a2a/conversation/speaker-label.js";
+import { steerIntoHarnessTurn } from "../../acp/harness-steer.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveSessionFilePath } from "../../config/sessions.js";
 import {
   preflightEngramRunAdmission,
@@ -28,6 +30,7 @@ import {
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/types.js";
 import { isGatewayDraining } from "../../process/command-queue.js";
+import { oneLimitWidth } from "../../process/turn-budget.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
 import { turnProvenanceStamp } from "../../sessions/message-origin.js";
@@ -74,6 +77,8 @@ type RunSessionInputTurnFromStoredAuthority = (
   runAuthority?: SessionInputRunAuthority,
   modelOverrideAuthorized?: true,
   ownerTurnAuthorized?: true,
+  /** When the row was queued (`AcpRunTurnInput.queuedAt`): its harness turn never cuts a newer one. */
+  queuedAt?: number,
 ) => ReturnType<RunSessionInputTurn>;
 
 type Logger = {
@@ -223,7 +228,8 @@ async function hasOrRepairPersistedSessionInput(params: {
   return true;
 }
 
-function resolveTranscriptPath(sessionKey: string): string | undefined {
+/** A chat's transcript file, by its key; undefined when it has none. Also read at boot (`gateway/harness-work-lost.ts`). */
+export function resolveTranscriptPath(sessionKey: string): string | undefined {
   const loaded = loadSessionEntry(sessionKey);
   const sessionId = loaded.entry?.sessionId;
   if (!sessionId) {
@@ -281,6 +287,47 @@ function liftHaltForSteeredInput(sessionKey: string, input: Parameters<typeof re
   if (from) {
     void liftSessionHalt({ sessionKey, from: { sessionKey: from } }).catch(() => undefined);
   }
+}
+
+/**
+ * A person's or a teammate's words for a coding harness's running turn, over ACP (`steerIntoHarnessTurn`). Typed system
+ * input, input with attachments and input bound to a channel origin are not steered: a notice waits for the turn as it
+ * always has (`commands/agent.ts`), and the others take a turn of their own.
+ */
+function steerQueuedSessionInputIntoHarnessTurn(params: {
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+  item: QueuedSessionInput;
+  callbacks: SessionInputSteerCallbacks;
+}): boolean {
+  const { item, callbacks } = params;
+  const input = item.payload.input;
+  if (input.kind !== "user" || input.attachments?.length || item.payload.origin || !callbacks.onArmed) {
+    return false;
+  }
+  const fallBack = callbacks.onExpired ?? (() => callbacks.onLost("ended"));
+  callbacks.onArmed();
+  void steerIntoHarnessTurn({
+    cfg: params.cfg,
+    sessionKey: params.sessionKey,
+    text: input.text,
+    clientMessageId: item.idempotencyKey,
+    ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+    ...(input.teamChat ? { teamChat: input.teamChat } : {}),
+    senderIsOwner: hasTrustedOwnerTurnAuthorization(item.payload),
+    // Judged by the channel its own queued turn would name (`commands/agent.ts`, `replyChannel ?? channel`).
+    ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
+  })
+    .then((outcome) => {
+      if (outcome !== "injected") {
+        fallBack();
+        return;
+      }
+      liftHaltForSteeredInput(params.sessionKey, input);
+      callbacks.onDrained();
+    })
+    .catch(() => fallBack());
+  return true;
 }
 
 function steerQueuedSessionInputIntoActiveRun(params: {
@@ -359,6 +406,8 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     ...(item.payload.origin ? { origin: item.payload.origin } : {}),
     ...(params.onSteerRejected ? { onRejected: params.onSteerRejected } : {}),
     ...(nextRun ? { nextRun } : {}),
+    // Its own origin, which the steer check reads (`steerSystemEntryIntoActiveRun`).
+    ...(input.origin ? { messageOrigin: input.origin } : {}),
   });
   if (steered && timed.late) {
     logTimerCallbackLate(params.sessionKey, timed.late);
@@ -424,6 +473,8 @@ export function createGatewaySessionInputDeliveryService(params: {
   const service = createSessionInputDeliveryService({
     store,
     logger: params.logger,
+    // As wide as the one turn limit, read at every drain; 2 under "lanes".
+    maxConcurrent: oneLimitWidth,
     isGatewayDraining,
     preHalt: createGatewayPreHaltGuard(),
     hasPersisted: async (item) => {
@@ -461,6 +512,17 @@ export function createGatewaySessionInputDeliveryService(params: {
       const sessionId = loaded.entry?.sessionId;
       if (!sessionId) {
         return false;
+      }
+      // A coding harness has no embedded run to steer: its running turn takes the message over ACP instead
+      // (`acp/harness-steer.ts`), never cut. Held as an armed steer while the harness answers, so it stays cancellable
+      // and dispatches nothing; anything but `injected` falls back exactly as a refused steer does.
+      if (loaded.entry?.acp) {
+        return steerQueuedSessionInputIntoHarnessTurn({
+          cfg: loaded.cfg,
+          sessionKey: loaded.canonicalKey,
+          item,
+          callbacks,
+        });
       }
       const guardedCallbacks = admission
         ? {
@@ -655,6 +717,7 @@ export function createGatewaySessionInputDeliveryService(params: {
           item.payload.runAuthority,
           item.payload.modelOverrideAuthorized,
           item.payload.ownerTurnAuthorized,
+          item.createdAt,
         );
         const started = await abortable(startedPromise, signal);
         if (prepared) {

@@ -27,6 +27,8 @@ import { createAcpTurnTranscriptWriter } from "../commands/acp-turn-writer.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
+import { type MessageOrigin, moreOutsideOrigin, turnProvenanceStamp } from "../sessions/message-origin.js";
+import { originOfSessionRow, readSessionOrigin } from "../sessions/session-origin.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 
@@ -40,6 +42,8 @@ export function harnessOwnTurnLead(params: {
   harnessName: string;
   cause?: HarnessOwnTurnCause;
   runId: string;
+  /** The origin a peer's message carries (`peerMessageOrigin`); none leaves it unstamped, which is outside. */
+  origin?: MessageOrigin;
 }): { userText: string; inputProvenance: InputProvenance } | { systemEntry: InputSystemEntry } {
   const { cause, harnessName } = params;
   if (cause?.kind === "peer") {
@@ -52,6 +56,8 @@ export function harnessOwnTurnLead(params: {
         kind: "inter_session",
         ...(cause.fromSessionKey ? { sourceSessionKey: cause.fromSessionKey } : {}),
         sourceTool: HARNESS_PEER_SOURCE_TOOL,
+        // The origin travels as a turn stamp does (`turnProvenanceStamp`); a peer message carries no scheduled jobs.
+        ...turnProvenanceStamp(params.origin ? { origin: params.origin, passedOn: true } : undefined),
       },
     };
   }
@@ -73,12 +79,42 @@ export function harnessOwnTurnLead(params: {
   };
 }
 
+/**
+ * The origin a peer's message to a harness carries: the origin the harness session's row explicitly records, never a
+ * default (`originOfSessionRow`), and when the message names the Arc chat that sent it, the more outside of that and
+ * the sender's recorded origin. None when either records none or the sender's row will not read: the message is then
+ * unstamped, which is outside. A peer is another session of the same harness on the same machine, so its message is
+ * as inside as the sessions it passed between, and no wider.
+ */
+export function peerMessageOrigin(params: {
+  harnessOrigin: MessageOrigin | undefined;
+  fromSessionKey?: string;
+  readOrigin: (sessionKey: string) => MessageOrigin | undefined;
+}): MessageOrigin | undefined {
+  if (params.harnessOrigin === undefined) {
+    return undefined;
+  }
+  const from = params.fromSessionKey?.trim();
+  if (!from) {
+    return params.harnessOrigin;
+  }
+  let senderOrigin: MessageOrigin | undefined;
+  try {
+    senderOrigin = params.readOrigin(from);
+  } catch {
+    return undefined;
+  }
+  return senderOrigin === undefined ? undefined : moreOutsideOrigin(params.harnessOrigin, senderOrigin);
+}
+
 export type HarnessOwnTurnDeps = {
   readEntry: typeof readAcpSessionEntry;
   trashed: (sessionKey: string, sessionId: string) => boolean;
   newRunId: () => string;
   /** The model the harness ran the turn on, for its reply rows (`harnessTurnModel`); absent, the rows name none. */
   turnModel?: typeof harnessTurnModel;
+  /** A session's explicitly recorded origin (`readSessionOrigin`), for a peer's message; absent, it is that reader. */
+  readOrigin?: (sessionKey: string) => MessageOrigin | undefined;
 };
 
 const DEFAULT_DEPS: HarnessOwnTurnDeps = {
@@ -86,6 +122,7 @@ const DEFAULT_DEPS: HarnessOwnTurnDeps = {
   trashed: isChatGenerationTrashed,
   newRunId: () => `harness-own-turn:${crypto.randomUUID()}`,
   turnModel: harnessTurnModel,
+  readOrigin: readSessionOrigin,
 };
 
 /** The record of one own turn of `sessionKey`'s harness, or none for a chat that cannot have one now. */
@@ -110,7 +147,15 @@ export function recordHarnessOwnTurn(
   let ended = false;
 
   const write = async (cause: HarnessOwnTurnCause | undefined, interrupted: boolean) => {
-    const lead = harnessOwnTurnLead({ harnessName, runId, ...(cause ? { cause } : {}) });
+    const origin =
+      cause?.kind === "peer"
+        ? peerMessageOrigin({
+            harnessOrigin: originOfSessionRow(sessionKey, entry as Parameters<typeof originOfSessionRow>[1]),
+            ...(cause.fromSessionKey ? { fromSessionKey: cause.fromSessionKey } : {}),
+            readOrigin: deps.readOrigin ?? readSessionOrigin,
+          })
+        : undefined;
+    const lead = harnessOwnTurnLead({ harnessName, runId, ...(cause ? { cause } : {}), ...(origin ? { origin } : {}) });
     const writer = createAcpTurnTranscriptWriter({
       runId,
       live: false,

@@ -196,20 +196,22 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
 }
 
 describe("a harness session's short list", () => {
-  it("lists its session tools, the three that reach the rest and its agent's one messaging tool, and nothing else", async () => {
+  // save_memory is listed from the start, so a harness saves what it learned without a search first (arc skills
+  // redesign, 24 Nov 2026: `HARNESS_TOOL_KERNEL`).
+  it("lists its session tools, the three that reach the rest, its agent's one messaging tool and save_memory, and nothing else", async () => {
     const client = await connect();
     const names = await listed(client);
     await client.close();
 
-    expect(names).toEqual([
+    expect(names.slice(0, 6)).toEqual([
       "manager_respond",
       "journal",
       "context_search",
       "tools_search",
       "tools_load",
       "tools_call",
-      "teammate",
     ]);
+    expect(names.slice(6).toSorted()).toEqual(["save_memory", "teammate"]);
   });
 
   it("lists lock and mcp_servers once the session loads them", async () => {

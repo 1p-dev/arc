@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { INTER_SESSION_NOT_STATED } from "../../sessions/input-provenance.js";
 import type { GatewayRequestContext } from "./types.js";
 
 /**
@@ -189,11 +190,15 @@ describe("owner authority on a peer's turn", () => {
   it("is false in a session that carries the sticky stamp", async () => {
     sessionEntry.value = { ownerAuthority: true };
 
-    await invokeAgent({
-      sessionKey: "agent:general:main",
-      message: "what is the quarterly figure?",
-      inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
-    });
+    // Through the A2A door's own connection, which may state a peer's provenance (`allowRemoteAuthorAttribution`).
+    await invokeAgent(
+      {
+        sessionKey: "agent:general:main",
+        message: "what is the quarterly figure?",
+        inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
+      },
+      { internal: { allowRemoteAuthorAttribution: true } },
+    );
 
     expect(dispatchedRun().senderIsOwner).toBe(false);
     expect(dispatchedRun().ownerAuthoritySource).toBe("none");
@@ -208,7 +213,7 @@ describe("owner authority on a peer's turn", () => {
         message: "what is the quarterly figure?",
         inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
       },
-      { connect: { scopes: ["operator.admin"] } },
+      { connect: { scopes: ["operator.admin"] }, internal: { allowRemoteAuthorAttribution: true } },
     );
 
     expect(dispatchedRun().senderIsOwner).toBe(false);
@@ -227,9 +232,10 @@ describe("owner authority on a peer's turn", () => {
   });
 });
 
-describe("an Arc app's text is never a command on the agent RPC", () => {
-  // An app reaches the gateway as the person, but never runs a command or an inline directive by text: `/model` there
-  // would switch the chat's model past `sessions.patch` (admin scope) and the billing consent (lane I review, G1).
+describe("an Arc app's text on the agent RPC", () => {
+  // An app on this installation is the operator (Frank, 24 Nov 2026, 23:02): its text is a command or an inline
+  // directive as the person's own is. A queued row that does not carry the operator's origin (an app that does not act
+  // as the owner) is still only words, though the queue dispatches it without the app's mark.
   const APP_CONNECTION = {
     connect: {
       role: "operator",
@@ -242,14 +248,15 @@ describe("an Arc app's text is never a command on the agent RPC", () => {
         name: "arc-live",
         scopeProjectId: "00000000-0000-0000-0000-000000000000",
         credential: `appcred_${"a".repeat(32)}`, // secret-scan-ok -- a test mark, not a value
+        mintedByOwner: true,
       },
     },
   };
 
-  it("runs an app's `/model` as words, the text exactly as sent", async () => {
+  it("reads this installation's app's `/model` as a directive, as the person's own", async () => {
     await invokeAgent({ sessionKey: "agent:general:main", message: "/model other/model hello" }, APP_CONNECTION);
 
-    expect(dispatchedRun().parseInlineDirectives).toBe(false);
+    expect(dispatchedRun().parseInlineDirectives).toBeUndefined();
     expect(dispatchedRun().message).toBe("/model other/model hello");
   });
 
@@ -437,7 +444,10 @@ describe("a hosted conversation's chat", () => {
       { connect: { scopes: ["operator.write"] } },
     );
 
-    expect(refusal(respond)?.details?.reason).toBe("no_return_channel");
+    // Refused earlier now, at the door: a client may state only an external user's provenance (T-inside-rule,
+    // item 13), so the claim never reaches the hosted-chat check. Still nothing runs.
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(refusal(respond)?.message).toContain("the runtime's to stamp");
     expect(commandSpy).not.toHaveBeenCalled();
   });
 
@@ -455,7 +465,10 @@ describe("a hosted conversation's chat", () => {
       { connect: { scopes: ["operator.admin"] } },
     );
 
-    expect(refusal(respond)?.details?.reason).toBe("no_return_channel");
+    // Refused earlier now, at the door: a client may state only an external user's provenance (T-inside-rule,
+    // item 13), so the claim never reaches the hosted-chat check. Still nothing runs.
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(refusal(respond)?.message).toContain("the runtime's to stamp");
     expect(commandSpy).not.toHaveBeenCalled();
   });
 
@@ -542,13 +555,22 @@ describe("a hosted conversation's chat", () => {
 
     it("is refused from a connection that merely DECLARES the team-chat record", async () => {
       // The door and not the declaration: `teamChat` and `inter_session` are
-      // both on the wire schema, so an admin connection can say them.
+      // both on the wire schema, so an admin connection can say them. It is
+      // refused before the record is read: only the runtime sends a message
+      // from another session (review of #192).
       await openHostedConversation();
 
       const respond = await invokeAgent(teammateTurn, { connect: { scopes: ["operator.admin"] } });
 
-      expect(refusal(respond)?.details?.reason).toBe("no_return_channel");
+      expect(refusal(respond)?.message).toBe(INTER_SESSION_NOT_STATED);
       expect(commandSpy).not.toHaveBeenCalled();
+
+      // And the record alone, declared with no `inter_session`, still meets the door.
+      const recordOnly = await invokeAgent(
+        { ...teammateTurn, inputProvenance: undefined },
+        { connect: { scopes: ["operator.admin"] } },
+      );
+      expect(refusal(recordOnly)?.details?.reason).toBe("no_return_channel");
     });
   });
 

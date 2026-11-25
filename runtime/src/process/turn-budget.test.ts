@@ -283,3 +283,75 @@ describe("resetTurnBudgetRuntime (#223 in-process restart)", () => {
     second();
   });
 });
+
+describe("the one turn limit: the operator first", () => {
+  beforeEach(() => {
+    resetTurnBudgetForTests();
+  });
+  afterEach(() => {
+    resetTurnBudgetForTests();
+  });
+
+  it("keeps two slots for operator messages and queues them ahead of every other waiter, in their own order", async () => {
+    configureTurnBudget({
+      budget: 4,
+      reservedInteractive: 2,
+      reservedOperator: 2,
+      mode: "global",
+      operatorFirst: true,
+    });
+    const agents = await Promise.all([
+      acquireTurnSlot({ class: "interactive" }),
+      acquireTurnSlot({ class: "interactive" }),
+    ]);
+    // The third agent turn waits: the last two slots are the operator's.
+    let thirdStarted = false;
+    const third = acquireTurnSlot({ class: "interactive", runId: "agent-3" }).then((release) => {
+      thirdStarted = true;
+      return release;
+    });
+    await tick();
+    expect(thirdStarted).toBe(false);
+    const ops = await Promise.all([
+      acquireTurnSlot({ class: "interactive", operator: true }),
+      acquireTurnSlot({ class: "interactive", operator: true }),
+    ]);
+    expect(getTurnBudgetSnapshot().executing.total).toBe(4);
+    // Full: two more operator messages wait, in order, ahead of agent-3.
+    const order: string[] = [];
+    const op3 = acquireTurnSlot({ class: "interactive", operator: true, runId: "op-3" }).then((r) => {
+      order.push("op-3");
+      return r;
+    });
+    const op4 = acquireTurnSlot({ class: "background", operator: true, runId: "op-4" }).then((r) => {
+      order.push("op-4");
+      return r;
+    });
+    expect(getTurnBudgetSnapshot().waiting.map((w) => w.runId)).toEqual(["op-3", "op-4", "agent-3"]);
+    agents[0]();
+    await tick();
+    agents[1]();
+    await tick();
+    expect(order).toEqual(["op-3", "op-4"]);
+    expect(thirdStarted).toBe(false);
+    for (const release of [...ops, await op3, await op4]) {
+      release();
+    }
+    (await third)();
+  });
+
+  it('ignores the operator flag under "lanes": no reservation, no jump', async () => {
+    configureTurnBudget({ budget: 2, reservedOperator: 2, mode: "lanes", operatorFirst: false });
+    expect(getTurnBudgetSnapshot().reservedOperator).toBe(0);
+    const held = await Promise.all([
+      acquireTurnSlot({ class: "interactive" }),
+      acquireTurnSlot({ class: "interactive" }),
+    ]);
+    void acquireTurnSlot({ class: "interactive", runId: "agent" });
+    void acquireTurnSlot({ class: "interactive", operator: true, runId: "op" });
+    expect(getTurnBudgetSnapshot().waiting.map((w) => w.runId)).toEqual(["agent", "op"]);
+    for (const release of held) {
+      release();
+    }
+  });
+});

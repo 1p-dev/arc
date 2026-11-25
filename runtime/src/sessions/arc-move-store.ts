@@ -196,17 +196,22 @@ export async function writeArcMove(params: {
 /** The managers' forward lists of the sessions below them (`childSessionKeys`) follow the move. */
 async function moveChildLink(params: { from: string | null; to: string; child: string }): Promise<void> {
   if (params.from && params.from !== params.to) {
-    const old = loadSessionEntry(params.from);
-    await SessionStore.update(old.storePath, old.canonicalKey, async (entry) =>
-      entry.childSessionKeys?.includes(params.child)
-        ? { childSessionKeys: entry.childSessionKeys.filter((key) => key !== params.child) }
-        : null,
-    );
+    await dropChildLink(params.from, params.child);
   }
   const next = loadSessionEntry(params.to);
   await SessionStore.update(next.storePath, next.canonicalKey, async (entry) =>
     entry.childSessionKeys?.includes(params.child)
       ? null
       : { childSessionKeys: [...(entry.childSessionKeys ?? []), params.child] },
+  );
+}
+
+/** Take a session off its old manager's forward list (`childSessionKeys`), when it is there. */
+export async function dropChildLink(managerKey: string, child: string): Promise<void> {
+  const old = loadSessionEntry(managerKey);
+  await SessionStore.update(old.storePath, old.canonicalKey, async (entry) =>
+    entry.childSessionKeys?.includes(child)
+      ? { childSessionKeys: entry.childSessionKeys.filter((key) => key !== child) }
+      : null,
   );
 }

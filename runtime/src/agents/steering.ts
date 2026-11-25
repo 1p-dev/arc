@@ -5,6 +5,7 @@ import {
   type InputProvenance,
   readFlowInputSource,
 } from "../sessions/input-provenance.js";
+import { type MessageOrigin, turnIsInside } from "../sessions/message-origin.js";
 import {
   buildFlowModelMarker,
   buildRemoteAuthorModelMarker,
@@ -394,6 +395,10 @@ export function steerIntoActiveRun(
     // A harness session's report, steered into the owner's running turn, would
     // be read by a model holding the owner's tools: it takes a turn of its own.
     ...(source === "remote_peer" && isHarnessSessionPeerId(remoteAuthor?.peerId) ? { refuseOwnerTurn: true } : {}),
+    // And a message whose stamp is not positively inside never joins an inside turn: it takes a turn of its own.
+    // The run that would take it decides at push, from its own held turn (`steerEmbeddedPiMessages`), on every
+    // attempt the armed queue makes too.
+    ...(steerInputIsOutside(source, opts?.inputProvenance) ? { outsideMessage: true } : {}),
   };
   const steerId = source !== "runtime" ? (opts?.steerId ?? generateSecureUuid()) : undefined;
   const guidance = buildTeamChatGuidanceSystemEntry({
@@ -453,6 +458,20 @@ export function withdrawMidTurnSteer(steerId: string): MidTurnSteerWithdrawal {
 }
 
 /**
+ * Pure. Whether a steered message's stamp is not positively inside (T-inside-rule): any message, from a person, a
+ * flow, another session or another instance, that does not carry the operator's origin. A message with no stamp is
+ * outside too (PR #208 review P1, item 20): the channel and dashboard path stamps every steer with the origin its door
+ * gives it (`auto-reply/reply/steer-origin.ts`), so only a door that stamps nothing sends one unstamped. The runtime's
+ * own notes are its own.
+ */
+export function steerInputIsOutside(source: MidTurnSteerSource, provenance: InputProvenance | undefined): boolean {
+  if (source === "runtime") {
+    return false;
+  }
+  return !(provenance?.origin !== undefined && turnIsInside({ origin: provenance.origin, passedOn: true }));
+}
+
+/**
  * Inject a canonical typed system entry into an active run and track it until
  * pi drains it into the live context. Unlike legacy runtime custom messages,
  * this preserves the same transcript and UI shape used by an idle system turn.
@@ -473,9 +492,19 @@ export function steerSystemEntryIntoActiveRun(
     onRejected?: (reason: string) => void;
     /** Hold the steer for the next run rather than refusing it between turns. */
     nextRun?: SteerNextRunOptions;
+    /**
+     * The origin the entry carries (a timer's callback carries its setter's turn's). One that is not positively
+     * inside, and a timer's callback that carries none, never joins an inside turn (T-inside-rule).
+     */
+    messageOrigin?: MessageOrigin;
   } = {},
 ): boolean {
   const entry = buildSystemEntryMessage(input);
+  const outsideEntry =
+    opts.messageOrigin !== undefined
+      ? !turnIsInside({ origin: opts.messageOrigin, passedOn: true })
+      : input.type === "timer-callback";
+  const outsideMessage = outsideEntry ? { outsideMessage: true as const } : {};
   return pushOrArmSteer({
     sessionId,
     messages: [{ kind: "agent", message: entry }],
@@ -483,6 +512,7 @@ export function steerSystemEntryIntoActiveRun(
       ...(opts.origin ? { origin: opts.origin } : {}),
       ...(opts.sessionKey ? { sessionKey: opts.sessionKey } : {}),
       ...(opts.onRejected ? { onRejected: opts.onRejected } : {}),
+      ...outsideMessage,
     },
     steerId: opts.steerId ?? generateSecureUuid(),
     ...(opts.onQueued ? { onQueued: opts.onQueued } : {}),

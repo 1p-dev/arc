@@ -185,6 +185,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `run_complete` | Mark a run as done with a summary and report downstream runs unblocked by completion. | deferred | `coordinator-control`, `job-runs` | coordinator, main | - |
 | `run_create` | Create a planned run for a job without starting execution. | deferred | `job-runs` | coordinator, main | - |
 | `run_start` | Start a planned or pending run. | deferred | `job-runs` | coordinator, main | - |
+| `run_notice` | Get a one-use URL that a long run on another machine (a test runner, a build) posts its result to when it ends; the result then arrives in this chat as a notice and wakes it, even if your turn was cut short or ended. | deferred | - | coordinator, main, worker | - |
 | `sandbox_agent_edit` | Single writer for a sandboxed agent's content from its owner: replace ROLE.md or AGENTS.md, add or remove KNOWLEDGE/*.md files, and stop sharing workspaces. | deferred | - | main | - |
 | `sandbox_memory_search` | Semantic search across the memory systems / knowledge bases you have been granted read access to. | deferred | - | sandbox | floor |
 | `sandbox_search` | Search YOUR OWN workspace for text in file names and file contents. | deferred | - | sandbox | floor |
@@ -226,7 +227,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `team_admin` | Make, change and remove teams and their members. | deferred | `team-admin-set` | coordinator, main, worker | - |
 | `team_chat_display` | Read or set how messages between agents show in the operator's chats, for the whole instance: show (every card), compact (each run folds into one line) or hide (a small marker). | deferred | - | coordinator, main, sandbox, support, worker | floor |
 | `team_list` | List the teams in this chat's project with their members: each member's role, title, notes, and whether it is in the project (if not, a warning says how to add it). | deferred | `team-admin-set`, `team-set` | coordinator, main, worker | - |
-| `teammate` | Start a chat with an agent, message an exact session, move a running session to another manager, or reparent a division. | core | `arc`, `job-admin`, `sessions`, `teammates` | coordinator, main, worker | - |
+| `teammate` | Start a chat with an agent, message an exact session, move a running session to another manager, reparent a division, or place finished sessions off the tree as top-level chats. | core | `arc`, `job-admin`, `sessions`, `teammates` | coordinator, main, worker | - |
 | `teammate_inbox` | Legacy audit view of job messages. | deferred | `teammates` | coordinator, main, worker | - |
 | `teammate_send` | Send a message to an exact existing agent session by sessionKey or label, to an agent on a connected instance by agentId, or in a shared chat by to. | core | `arc` | - | - |
 | `timer` | Schedule a bounded, restart-safe callback into the current chat, list the chat's pending timers, or cancel one early; one-shot timers auto-delete after the final run. | core | `arc` | coordinator, main, support, worker | - |

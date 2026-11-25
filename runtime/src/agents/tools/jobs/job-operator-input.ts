@@ -41,7 +41,9 @@ import type {
   Job,
 } from "../../../orchestration/types.js";
 import { listProjectsForEntity } from "../../../projects/store.js";
+import type { InputProvenance } from "../../../sessions/input-provenance.js";
 import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
+import { jobNoticeProvenance } from "../../turn-origin.js";
 import { JobCreateInput } from "../registry/tool-schemas.js";
 
 /**
@@ -79,6 +81,7 @@ type SubagentRunFn = (params: {
   message: string;
   deliver: boolean;
   idempotencyKey?: string;
+  inputProvenance?: InputProvenance;
 }) => Promise<{ runId?: string }>;
 
 // Operator-facing notification (the `[[e:*]]` marker family) -- this is the
@@ -252,6 +255,8 @@ export function createJobRequestInputTool(subagentRun?: SubagentRunFn, caller: J
           message: body,
           deliver: false,
           idempotencyKey: `job-needs-input:${jobId}:${randomUUID()}`,
+          // The job's notice, never the chat's door: a job an outside turn created starts no inside turn here.
+          inputProvenance: jobNoticeProvenance(jobId, callingSession),
         }).catch((e) => {
           log.warn(
             { evt: "job-pending-review-deliver-failed", job: jobId, calling: callingSession },

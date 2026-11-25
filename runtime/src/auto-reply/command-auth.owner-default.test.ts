@@ -6,10 +6,13 @@ import { installDiscordRegistryHooks } from "./test-helpers/command-auth-registr
 
 installDiscordRegistryHooks();
 
+// Each config sets Discord up with a key besides `enabled`: the channel count an unprefixed owner entry reads is the
+// channel resolver's, which does not count a stub block (`owner-allow-from.ts`).
+
 describe("senderIsOwner only reflects explicit owner authorization", () => {
   it("does not treat direct-message senders as owners when no ownerAllowFrom is configured", () => {
     const cfg = {
-      channels: { discord: {} },
+      channels: { discord: { name: "Discord" } },
     } as PlayerOneConfig;
 
     const ctx = {
@@ -32,7 +35,7 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
 
   it("does not treat group-chat senders as owners when no ownerAllowFrom is configured", () => {
     const cfg = {
-      channels: { discord: {} },
+      channels: { discord: { name: "Discord" } },
     } as PlayerOneConfig;
 
     const ctx = {
@@ -55,7 +58,7 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
 
   it("senderIsOwner is false when ownerAllowFrom is configured and sender does not match", () => {
     const cfg = {
-      channels: { discord: {} },
+      channels: { discord: { name: "Discord" } },
       commands: { ownerAllowFrom: ["456"] },
     } as PlayerOneConfig;
 
@@ -77,7 +80,7 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
 
   it("senderIsOwner is true when ownerAllowFrom matches sender", () => {
     const cfg = {
-      channels: { discord: {} },
+      channels: { discord: { name: "Discord" } },
       commands: { ownerAllowFrom: ["456"] },
     } as PlayerOneConfig;
 
@@ -97,9 +100,10 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
     expect(auth.senderIsOwner).toBe(true);
   });
 
-  it("senderIsOwner is true when ownerAllowFrom is wildcard (*)", () => {
+  // T-inside-rule, item 21: "*" names nobody (the setting's help has always said it is ignored).
+  it("senderIsOwner is false when ownerAllowFrom is wildcard (*)", () => {
     const cfg = {
-      channels: { discord: {} },
+      channels: { discord: { name: "Discord" } },
       commands: { ownerAllowFrom: ["*"] },
     } as PlayerOneConfig;
 
@@ -116,7 +120,7 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
       commandAuthorized: true,
     });
 
-    expect(auth.senderIsOwner).toBe(true);
+    expect(auth.senderIsOwner).toBe(false);
   });
 
   it("senderIsOwner is true for internal operator.admin sessions", () => {
@@ -256,7 +260,7 @@ describe("owner authority is a property of the session", () => {
 
 describe("a sender the ingress could not verify", () => {
   const cfg = {
-    channels: { discord: {} },
+    channels: { discord: { name: "Discord" } },
     commands: { ownerAllowFrom: ["456"] },
   } as PlayerOneConfig;
   const ownerCtx = (extra: Partial<MsgContext> = {}) =>
@@ -296,7 +300,7 @@ describe("a sender the ingress could not verify", () => {
 describe("commands.allowFrom and a sender the ingress could not verify", () => {
   it("does not authorise commands by a matching identity it could not verify", () => {
     const cfg = {
-      channels: { discord: {} },
+      channels: { discord: { name: "Discord" } },
       commands: { allowFrom: { discord: ["456"] } },
     } as unknown as PlayerOneConfig;
     const ctx = (extra: Partial<MsgContext> = {}) =>
