@@ -69,6 +69,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
     updateTabScroll,
     scrollTabs,
     hiddenTabs,
+    backgroundHidden,
     selectStatusTab,
     backgroundClients,
     cooldowns,
@@ -184,7 +185,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
               </button>
             )}
           </div>
-          {hiddenTabs.length > 0 && (
+          {(hiddenTabs.length > 0 || backgroundHidden) && (
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
                 <button
@@ -243,6 +244,11 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                     </DropdownMenuItem>
                   );
                 })}
+                {backgroundHidden && (
+                  <DropdownMenuItem onSelect={() => selectStatusTab(BACKGROUND_STATUS_TAB_VALUE)} className="gap-[9px]">
+                    <span className="min-w-0 flex-1 truncate">Background services</span>
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}

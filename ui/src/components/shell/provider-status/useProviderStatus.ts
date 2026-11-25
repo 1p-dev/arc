@@ -309,6 +309,10 @@ export function useProviderStatus() {
   }, []);
 
   const hiddenTabs = tabs.filter((tab) => hiddenTabValues.includes(tab.value));
+  // Background services out of view counts as hidden too: the menu then shows whenever the strip has tiles out of
+  // view, so the strip keeps one width as it scrolls. When the menu came only for hidden accounts, it appeared at the
+  // first scroll on a strip whose only hidden tile was Background, and the strip narrowed under the operator.
+  const backgroundHidden = hiddenTabValues.includes(BACKGROUND_STATUS_TAB_VALUE);
   const tileStyle = tileBasis === null ? undefined : { flexBasis: tileBasis };
   const refreshLocalProviderStatus = useCallback(() => {
     refetchCooldowns();
@@ -387,6 +391,7 @@ export function useProviderStatus() {
     updateTabScroll,
     scrollTabs,
     hiddenTabs,
+    backgroundHidden,
     selectStatusTab,
     backgroundClients,
     cooldowns,
