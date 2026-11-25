@@ -32,9 +32,9 @@ import { type PluginServicesHandle, startPluginServices } from "../plugins/servi
 import { repairCatalogueLineage } from "../sessions/catalogue-lineage-repair.js";
 import { repairHarnessSubagentRoots } from "../sessions/harness-subagent-root-repair.js";
 import { resolveLineageBackfillStorePaths, runLineageBackfill } from "../sessions/session-lineage-backfill.js";
-import { endHarnessSubagentsLeftRunning } from "./harness-subagent-boot-sweep.js";
 import { installGatewayVoiceRuntime } from "../voice/gateway-install.js";
 import type { BootJobs } from "./boot-jobs.js";
+import { endHarnessSubagentsLeftRunning } from "./harness-subagent-boot-sweep.js";
 import { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { scheduleRestartSentinelWake, shouldWakeFromRestartSentinel } from "./server-restart-sentinel.js";
 
@@ -288,9 +288,7 @@ export async function startGatewaySidecars(params: {
         storePaths: resolveLineageBackfillStorePaths(params.cfg),
         signal,
       });
-      (params.log.info ?? params.log.warn)(
-        `evt=harness-subagents-ended-at-boot ended=${ended} left-live=${live}`,
-      );
+      (params.log.info ?? params.log.warn)(`evt=harness-subagents-ended-at-boot ended=${ended} left-live=${live}`);
     } catch (err) {
       if (signal.aborted) {
         throw err;

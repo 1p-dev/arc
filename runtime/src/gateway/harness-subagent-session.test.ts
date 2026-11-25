@@ -181,7 +181,10 @@ describe("a harness subagent's session", () => {
     const { deps } = world();
     const key = harnessSubagentSessionKey(PARENT, "task-live") as string;
     expect(isHarnessSubagentLive(key)).toBe(false);
-    const sink = recordHarnessSubagentSession({ parentSessionKey: PARENT, harness: "claude", childSessionId: "task-live" }, deps);
+    const sink = recordHarnessSubagentSession(
+      { parentSessionKey: PARENT, harness: "claude", childSessionId: "task-live" },
+      deps,
+    );
     expect(isHarnessSubagentLive(key)).toBe(true);
     sink?.status("done");
     expect(isHarnessSubagentLive(key)).toBe(false);

@@ -4,11 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearConfigCache, writeConfigFile, type PlayerOneConfig } from "../config/config.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
-import {
-  getManySessionEntries,
-  listSessionKeysMatching,
-  updateSessionStoreEntry,
-} from "../config/sessions/store.js";
+import { getManySessionEntries, listSessionKeysMatching, updateSessionStoreEntry } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { endHarnessSubagentsLeftRunning, type HarnessSubagentSweepDeps } from "./harness-subagent-boot-sweep.js";
 
@@ -90,8 +86,7 @@ const deps = (live: readonly string[] = []): HarnessSubagentSweepDeps => ({
   now: () => BOOT,
 });
 
-const rows = () =>
-  getManySessionEntries(storePath, [PARENT, LEFT_A, LEFT_B, LIVE, FINISHED, LOOKALIKE, OTHER_RUNNING]);
+const rows = () => getManySessionEntries(storePath, [PARENT, LEFT_A, LEFT_B, LIVE, FINISHED, LOOKALIKE, OTHER_RUNNING]);
 
 describe("the boot sweep of harness subagents left running", () => {
   it("ends each, as finished at boot, and leaves a live one, a finished one and every other row alone", async () => {
@@ -110,13 +105,19 @@ describe("the boot sweep of harness subagents left running", () => {
 
   it("does nothing more on a second run", async () => {
     await endHarnessSubagentsLeftRunning({ storePaths: [storePath] }, deps([LIVE]));
-    expect(await endHarnessSubagentsLeftRunning({ storePaths: [storePath] }, deps([LIVE]))).toEqual({ ended: 0, live: 1 });
+    expect(await endHarnessSubagentsLeftRunning({ storePaths: [storePath] }, deps([LIVE]))).toEqual({
+      ended: 0,
+      live: 1,
+    });
   });
 
   it("leaves a row that went live between the read and its write", async () => {
     let checks = 0;
     // Not live when the rows are read, live by the time the row is written, under the store's lock.
-    const late: HarnessSubagentSweepDeps = { ...deps(), isLive: (key) => key === LEFT_A && checks++ > 0 };
+    const late: HarnessSubagentSweepDeps = {
+      ...deps(),
+      isLive: (key) => key === LIVE || (key === LEFT_A && checks++ > 0),
+    };
     const result = await endHarnessSubagentsLeftRunning({ storePaths: [storePath] }, late);
     expect(rows().get(LEFT_A)?.status).toBe("running");
     expect(result.ended).toBe(1);

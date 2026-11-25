@@ -12,11 +12,7 @@
  * already recording (`isHarnessSubagentLive`) is left alone; none can be at boot, and the check makes sure.
  */
 
-import {
-  getManySessionEntries,
-  listSessionKeysMatching,
-  updateSessionStoreEntry,
-} from "../config/sessions/store.js";
+import { getManySessionEntries, listSessionKeysMatching, updateSessionStoreEntry } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { isHarnessSubagentLive } from "./harness-subagent-session.js";
 
