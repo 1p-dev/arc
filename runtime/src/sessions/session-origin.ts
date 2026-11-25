@@ -223,7 +223,11 @@ export function preTurnStartLastTurnOrigin(entry: Record<string, unknown> | unde
   const stored = entry?.lastTurn as
     | {
         sessionId?: unknown;
-        turn?: { inputProvenance?: { kind?: unknown; origin?: unknown }; messageOrigin?: unknown; telephonyTurn?: unknown };
+        turn?: {
+          inputProvenance?: { kind?: unknown; origin?: unknown };
+          messageOrigin?: unknown;
+          telephonyTurn?: unknown;
+        };
       }
     | undefined;
   if (!stored || stored.sessionId !== entry?.sessionId || stored.turn?.telephonyTurn === true) {
