@@ -3,9 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { harnessSystemEntryRefusal } from "../acp/harness-system-notice.js";
-import { hasControlOrInvisibleCharacter } from "../shared/text/control-characters.js";
 import { resolveSystemEntryToolDisable } from "../engram/runtime-policy.js";
 import { SYSTEM_ENTRY_TYPE_VALUES } from "../sessions/system-entry.js";
+import { hasControlOrInvisibleCharacter } from "../shared/text/control-characters.js";
 import { markReleased, markResumed, notePause, readPause } from "./restart-pause-store.js";
 import { MAX_RELEASE_REASON_CHARS, type ReleaseDeps, releaseRestartPause } from "./restart-release.js";
 
