@@ -109,8 +109,14 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
               onScroll={updateTabScroll}
               variant={null}
               className="w-full min-w-0 snap-x snap-mandatory justify-start gap-0.5 rounded-[12px] bg-sidebar p-[3px]"
-              // While the left arrow shows, a scroll comes to rest with a whole tile just past it, never under it.
-              style={{ scrollPaddingLeft: tabScroll.canScrollLeft ? STRIP_ARROW_ROOM_PX : 3, scrollPaddingRight: 3 }}
+              // On a strip that scrolls, a scroll comes to rest with a whole tile just past the left arrow's room, never
+              // under the arrow. Held for the whole scroll, not switched as the arrow appears, so the snap that ends
+              // the first page already knows it; at the start the strip cannot scroll left of 0, so the first tile
+              // still sits at the edge.
+              style={{
+                scrollPaddingLeft: tabScroll.canScrollLeft || tabScroll.canScrollRight ? STRIP_ARROW_ROOM_PX : 3,
+                scrollPaddingRight: 3,
+              }}
               aria-label="Provider status"
             >
               {tabs.map((tab) => {
