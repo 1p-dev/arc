@@ -17,7 +17,7 @@ The runtime fires `before_prompt_build` twice per turn, and one callback handles
 5. For the configured default agent only, the update-gate directive and, when the safeguard is active, the low-disk directive with its skill body, which rides the model tail rather than the cached prefix.
 6. The registered primary Memory Space's `READ.md` is loaded.
 7. `basePrompt.customText`, if set, short-circuits the rest: the update directive and that text as the prompt, the operator's time zone line and the memory section as the terminal block, and the open todo count, the open operator questions and the low-disk safeguard on the model tail.
-8. Skills resolve into force-loaded, hinted and discoverable tiers, then split into shared, role and agent scopes. Forge, flow-editor, channel and large-attachment injections are added here.
+8. Skills resolve into force-loaded, hinted and discoverable tiers, then split into shared, role and agent scopes. Forge, flow-editor and channel injections are added here. A large upload adds none: its `UPLOADED_FILES` tail block tells the agent to load the `attachment` skill, so the cached prompt does not move when an upload lands or expires.
 9. Tool visibility resolves and the hint tables render, empty for a sandboxed agent, which cannot load what they advertise.
 10. Bootstrap files are read through a stat-validated cache; the three instruction scopes are read fresh, in one concurrent batch.
 11. Turn-scoped blocks are collected for the model tail, then a sandboxed agent's `KNOWLEDGE/*.md` and an orchestration agent's job context.

@@ -85,7 +85,8 @@
  *   a steer to a harness, for the inside rule at the delivering door.
  * - `gateway/harness-heartbeat.ts`: the dispatch switch.
  * - `acp/harness-client/connection.ts`: `decideHarnessPermission`.
- * - `acp/harness-client/computer-session.ts`: `checkHarnessComputer`.
+ * - `acp/harness-client/computer-session.ts`: `checkHarnessComputer`, at a session's open; and
+ *   `acp/harness-client/runtime.ts`, at its `ensureSession`, so a start is refused before anything exists.
  * - `mcp-server/tools/session-agent-tools.ts`: `harnessSessionHasPolicy`,
  *   `harnessToolDoorLimits`, `harnessToolServed`.
  * - `acp/harness-client/delivery.ts`: `harnessReachModeApplies`,

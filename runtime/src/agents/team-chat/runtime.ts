@@ -1,5 +1,6 @@
 import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import { harnessDeliveryOutlook } from "../../acp/harness-steer.js";
+import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
 import { callGateway } from "../../gateway/call.js";
 import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
@@ -202,6 +203,7 @@ export function createAgentChatRuntime(
     inheritSessionProjectId: overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
     setSessionProjectId: overrides?.setSessionProjectId ?? setSessionProjectId,
     ...(overrides?.startProject ? { startProject: overrides.startProject } : {}),
+    projectOf: overrides?.projectOf ?? ((sessionKey) => sessionIndexGet(sessionKey)?.projectId),
     resolveAgentProjectScope: overrides?.resolveAgentProjectScope ?? agentProjectScopeResolver,
     applySessionHandOver: overrides?.applySessionHandOver ?? applySessionHandOver,
     labelTakeover: overrides?.labelTakeover ?? {

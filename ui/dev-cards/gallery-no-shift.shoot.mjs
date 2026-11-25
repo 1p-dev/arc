@@ -1,8 +1,9 @@
 /**
  * Shots and measurements of the "nothing shifts" gallery (gallery-no-shift.tsx), light and dark, for the operator's UI
  * principles of 25 Nov 2026: how far the underline tabs move when another is selected, the expander's height frame by
- * frame as it opens (a jump at its end is the snap), and how much room the card tab's scroll bar takes. Starts its own
- * vite (no HTTPS) with the chat's card mount stood in for, so it runs the same on a branch and on main:
+ * frame as it opens (a jump at its end is the snap), and how much room the card tab's and a file tab's scroll bars
+ * take. Starts its own vite (no HTTPS) with the chat's card mount stood in for, so it runs the same on a branch and on
+ * main:
  *
  *   cd ui && npx playwright install chromium && node dev-cards/gallery-no-shift.shoot.mjs .local/no-shift
  *
@@ -100,6 +101,32 @@ for (const theme of THEMES) {
   });
   await page.screenshot({ path: `${OUT}/collapse-open-${theme}.png`, clip: await clip(page, '[data-section="collapse"]') });
 
+  // A Radix collapsible: its body's height each frame as it opens and as it closes, and the largest one-frame step.
+  // Opening all at once is one step from 0 to the full height.
+  const radixFrames = () =>
+    page.evaluate(async () => {
+      const wrap = document.querySelector("[data-radix-box]");
+      const below = document.querySelector("[data-radix-below]");
+      const frames = [];
+      document.querySelector("[data-radix-toggle]").click();
+      const start = performance.now();
+      await new Promise((resolve) => {
+        const tick = () => {
+          frames.push({ t: Math.round(performance.now() - start), h: Math.round(wrap.getBoundingClientRect().height * 100) / 100, below: Math.round(below.getBoundingClientRect().top) });
+          if (performance.now() - start < 500) requestAnimationFrame(tick);
+          else resolve();
+        };
+        requestAnimationFrame(tick);
+      });
+      const steps = frames.slice(1).map((f, i) => Math.abs(f.h - frames[i].h));
+      return { finalHeight: frames[frames.length - 1].h, largestStep: Math.round(Math.max(0, ...steps) * 100) / 100, framesMoving: steps.filter((d) => d > 0).length, frames: frames.filter((f, i) => i === 0 || f.h !== frames[i - 1].h) };
+    });
+  if (await page.locator("[data-radix-toggle]").count()) {
+    measure.radixOpen = await radixFrames();
+    await page.screenshot({ path: `${OUT}/radix-open-${theme}.png`, clip: await clip(page, '[data-section="radix"]') });
+    measure.radixClose = await radixFrames();
+  }
+
   // Card tab: the room its scroll bar takes (offsetWidth less clientWidth), and the card's width, then a shot while
   // scrolled so an overlay bar shows.
   measure.cardTab = await page.$eval("[data-card-tab]", (el) => ({ offsetWidth: el.offsetWidth, clientWidth: el.clientWidth, barRoom: el.offsetWidth - el.clientWidth, scrolls: el.scrollHeight > el.clientHeight, card: Math.round(document.querySelector("[data-card]").getBoundingClientRect().width * 100) / 100 }));
@@ -107,6 +134,15 @@ for (const theme of THEMES) {
   await page.mouse.wheel(0, 160);
   await sleep(200);
   await page.screenshot({ path: `${OUT}/card-tab-${theme}.png`, clip: await clip(page, '[data-section="card-tab"]') });
+
+  // File tab: the same, for the viewer's own scroller (the one marked as the reading place's).
+  if (await page.locator("[data-file-box] [data-anchor-scroller]").count()) {
+    measure.fileTab = await page.$eval("[data-file-box] [data-anchor-scroller]", (el) => ({ offsetWidth: el.offsetWidth, clientWidth: el.clientWidth, barRoom: el.offsetWidth - el.clientWidth, scrolls: el.scrollHeight > el.clientHeight }));
+    await page.hover("[data-file-box] [data-anchor-scroller]");
+    await page.mouse.wheel(0, 160);
+    await sleep(200);
+    await page.screenshot({ path: `${OUT}/file-tab-${theme}.png`, clip: await clip(page, '[data-section="file-tab"]') });
+  }
 
   console.log(`MEASURE ${JSON.stringify(measure)}`);
   await page.close();

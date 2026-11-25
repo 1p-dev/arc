@@ -18,6 +18,7 @@ import {
   type UseChatFolders,
 } from "@/hooks/useChatFolders";
 import { SIDEBAR_ROW_DOTS_FOCUS } from "./list-classes";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 
 // Recursive folder tree for the sidebar: nestable folders with a collapse
 // toggle, an inline name editor shared by "new folder" and "rename", and a
@@ -590,30 +591,32 @@ function FolderTreeInner<Row>(
             )}
           </div>
         </RowActionsContextMenu>
-        {!f.collapsed && (
-          <div>
-            {onFolderVisible && !page.loaded ? (
-              <FolderPageTrigger
-                loading={page.loading}
-                quiet
-                onVisible={() => onFolderVisible(f.id)}
-              />
-            ) : null}
-            {isAddingSub && (
-              <div className="pr-2 py-0.5" style={{ paddingLeft: rowPad + 10 }}>
-                {nameInput("New subfolder name")}
-              </div>
-            )}
-            {children.map((c) => renderNode(c, depth + 1, nextSeen))}
-            {items.map((row) => renderChatRow(row, rowPad))}
-            {onLoadMore && page.loaded && page.hasMore ? (
-              <FolderPageTrigger
-                loading={page.loading}
-                onVisible={() => onLoadMore(f.id)}
-              />
-            ) : null}
-          </div>
-        )}
+        <Collapsible open={!f.collapsed}>
+          <CollapsibleContent>
+            <div>
+              {onFolderVisible && !page.loaded ? (
+                <FolderPageTrigger
+                  loading={page.loading}
+                  quiet
+                  onVisible={() => onFolderVisible(f.id)}
+                />
+              ) : null}
+              {isAddingSub && (
+                <div className="pr-2 py-0.5" style={{ paddingLeft: rowPad + 10 }}>
+                  {nameInput("New subfolder name")}
+                </div>
+              )}
+              {children.map((c) => renderNode(c, depth + 1, nextSeen))}
+              {items.map((row) => renderChatRow(row, rowPad))}
+              {onLoadMore && page.loaded && page.hasMore ? (
+                <FolderPageTrigger
+                  loading={page.loading}
+                  onVisible={() => onLoadMore(f.id)}
+                />
+              ) : null}
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
       </div>
     );
   };

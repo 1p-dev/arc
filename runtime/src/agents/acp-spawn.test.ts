@@ -573,6 +573,25 @@ describe("spawnAcpDirect", () => {
     });
   });
 
+  // A-1125-48: the harness runtime refuses a session its computer cannot run at the ensure, so a start answers with that
+  // sentence and leaves nothing; before, the start was "accepted" and its first turn refused.
+  it("answers a computer's refusal at the ensure as its own error, and removes the session it made", async () => {
+    const refusal =
+      "robin may change only its folder, and Claude Code has no sandbox on Sam's server that could hold it to its folder, so it was not started there.";
+    hoisted.initializeSessionMock.mockRejectedValueOnce(new Error(refusal));
+
+    const result = await spawnAcpDirect(createSpawnRequest(), createRequesterContext());
+
+    expect(result).toMatchObject({ status: "error", error: expect.stringContaining("so it was not started there") });
+    const created = gatewayRequests().find(
+      (request) => request.method === "sessions.patch" && typeof request.params?.spawnedBy === "string",
+    );
+    expect(gatewayRequests().find((request) => request.method === "sessions.delete")?.params).toMatchObject({
+      key: created?.params?.key,
+    });
+    expect(findAgentGatewayCall()).toBeUndefined();
+  });
+
   it("removes the session, and starts no harness, when its place in the tree cannot be recorded", async () => {
     const afterCreate = vi.fn(async () => {
       throw new Error("The harness's team could not be recorded: the session store has no row for it.");

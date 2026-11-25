@@ -668,7 +668,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       );
       emitWorkspaceFilesUpdated(workspaceId, { action: "upload", origin: "user", path });
       // Flag oversized / archive uploads so the prompt builder can warn the
-      // agent and force-load the attachment skill on its next turn.
+      // agent, and point it at the attachment skill, on its next turn.
       try {
         maybeRecordUpload({
           workspaceId,

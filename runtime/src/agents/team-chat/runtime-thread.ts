@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import type { callGateway } from "../../gateway/call.js";
 import { stampReportToLead } from "../../gateway/session-report-stamp.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
@@ -24,6 +25,7 @@ import {
   type TurnOrigin,
 } from "../../sessions/message-origin.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
+import { leadKeyOf, starterKeyOf } from "../../sessions/session-lineage.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
 import { type ScheduledJobsCarrier, scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
@@ -58,6 +60,7 @@ import {
   enqueueTeamChatPost,
   getTeamChatPost,
   getTeamChatThread,
+  hasTeamChatThreadFrom,
   openTeamChatThread,
   recordTeamChatRun,
   type TeamChatThread,
@@ -74,6 +77,8 @@ export type TeamChatRuntimeDeps = {
   setSessionProjectId: typeof setSessionProjectId;
   /** What the start's `project` is read against; the project store's when left out. */
   startProject?: StartProjectDeps;
+  /** The project the catalogue holds for a session, or undefined when it holds none (`sessionIndexGet`). */
+  projectOf: (sessionKey: string) => string | undefined;
   resolveAgentProjectScope: typeof resolveAgentProjectScope;
   /** Pins and kept skills `start` hands the session it creates (`session-hand-over-apply.ts`). */
   applySessionHandOver: ApplySessionHandOver;
@@ -120,9 +125,66 @@ type OrientedThread = {
   firstContact: boolean;
 };
 
+/**
+ * Whether sending to `targetSessionKey` is an answer to it: the session wrote to this one (it opened a team chat thread
+ * to it) and could still write to it, or it is this session's lead. The project rule is for first contact: an answer
+ * reaches only a session that already reached this one, whatever project it sits in, so a chat in a project that
+ * links neither of its senders' agents can still answer them (A-1125-63). A thread is no standing licence: the first
+ * contact's own rule is asked again at each answer, so a session whose project has since stopped linking this one's
+ * agent is no longer answered, as it could no longer write. The lead covers what opens no thread: a harness start and
+ * the `manager_respond` relay. A lead the session's starter chose answers whatever project it sits in; a manager a
+ * move gave it is answered only inside one project the catalogue knows for both, as a move itself requires
+ * (`decideArcMove`), since a move is not the session's own placement.
+ */
+function answersSender(params: {
+  targetSessionKey?: string;
+  context: AgentChatToolContext;
+  deps: TeamChatRuntimeDeps;
+}): boolean {
+  const target = params.targetSessionKey?.trim();
+  const mine = params.context.requesterSessionKey;
+  if (!target) {
+    return false;
+  }
+  const entry = params.context.loadSessionEntry(mine).entry;
+  if (hasTeamChatThreadFrom(target, mine) && couldStillWriteToMe({ target, mine, entry, ...params })) {
+    return true;
+  }
+  if (leadKeyOf(entry) !== target) {
+    return false;
+  }
+  if (starterKeyOf(entry) === target) {
+    return true;
+  }
+  const mineProject = params.deps.projectOf(mine);
+  return mineProject !== undefined && mineProject === params.deps.projectOf(target);
+}
+
+/** The first contact's own rule, from the other side: would `target`'s project still link this session's agent. */
+function couldStillWriteToMe(params: {
+  target: string;
+  mine: string;
+  entry: SessionEntry | undefined;
+  context: AgentChatToolContext;
+  deps: TeamChatRuntimeDeps;
+}): boolean {
+  // A coding harness chat is reachable as such (`isAuthorizedAcpSession`), as `rejectUnavailableProjectAgent` has it.
+  if (isAcpSessionKey(params.mine) && isAuthorizedAcpSession(params.mine, params.entry)) {
+    return true;
+  }
+  const scope = params.deps.resolveAgentProjectScope({
+    cfg: params.context.cfg,
+    requesterSessionKey: params.target,
+    requesterAgentId: resolveAgentIdFromSessionKey(params.target),
+  });
+  return scope.agentIds.has(params.context.requesterAgentId);
+}
+
 function rejectUnavailableProjectAgent(params: {
   targetAgentId: string;
   targetSessionKey?: string;
+  /** A first message (a start) is never an answer, whatever the target wrote before. */
+  firstContact?: boolean;
   context: AgentChatToolContext;
   deps: TeamChatRuntimeDeps;
 }): ReturnType<typeof jsonResult> | undefined {
@@ -131,6 +193,9 @@ function rejectUnavailableProjectAgent(params: {
     if (isAuthorizedAcpSession(loaded.canonicalKey, loaded.entry)) {
       return undefined;
     }
+  }
+  if (!params.firstContact && answersSender(params)) {
+    return undefined;
   }
   const scope = params.deps.resolveAgentProjectScope({
     cfg: params.context.cfg,
@@ -256,6 +321,7 @@ export async function resolveTeamChatThread(params: {
       : rejectUnavailableProjectAgent({
           targetAgentId: target.target.targetAgentId,
           targetSessionKey: target.target.targetSessionKey,
+          firstContact: true,
           context: params.context,
           deps: params.deps,
         });

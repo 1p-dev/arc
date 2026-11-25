@@ -30,7 +30,7 @@ You hold one division's intent. Intent is what people want and why, in their own
 ## Your division's record
 
 - **The list:** each item in the asker's words, with its owner and status (open, active, done). One line is enough. An item gets a file of its own only when it needs room, and a file never moves.
-- **Decisions:** one line each, with who decided and when, written once where they bind. A decision that needs something done also goes on the list as an item; confirm to whoever sent it that it is there. One that touches another division: tell its lead in a line. One for the whole arc goes to the operator's chat.
+- **Decisions:** one file each, as `arc-router` lays out the record, with who decided and when, written once where they bind. A decision that needs something done also goes on the list as an item; confirm to whoever sent it that it is there. One that touches another division: tell its lead in a line. One for the whole arc goes to the operator's chat.
 - **Work for another division** goes to its lead, never to its workers.
 - **Where other teams share the arc's repos,** load `arc-team-room` and write what applies to your division into its directive.
 - **Workers write the record** (their task's status and outcome, decisions they were given). You check, and you write what only you know: new items and the goal.
@@ -55,7 +55,7 @@ Work moves in rounds, so it stays in batches and doesn't spiral.
 
 - **Pinned:** this skill, your directive, the division's goal, the operator's rules for leads, and your working note. Nothing else.
 - **Your working note:** one page, live state only, with an end date on anything temporary.
-- **Tidy at natural breaks, at every save-memory reminder and before each compaction:** archive done items, cut replaced decisions, check the memory list, trim your note, and drop pins, skills and tools you no longer use. Trim only your own pins.
+- **Tidy at natural breaks, at every save-memory reminder and before each compaction:** archive done items, mark replaced decisions with what replaced them, check the memory list, trim your note, and drop pins, skills and tools you no longer use. Trim only your own pins.
 - **The journal:** write what you decide, what you hand on and what you wait on. Set no reminder timers; you are told when a worker finishes. One deadline per item you hand out, cancelled when it lands. Read the journal when you need to know where work stands, not to watch it.
 
 ## Checklists

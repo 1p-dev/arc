@@ -13,6 +13,8 @@
  * footer above, never beside the progress line), and `?thread=starting` the same with a reply that has no words yet.
  * `?squeezed=1` is the narrow chat beside the tabs: 480 px, no avatar gutter. `?thread=guided` is Frank's 25 Nov 11:28
  * shot: two empty replies with a folded message and its unseen guidance line between them, one footer for both.
+ * `?thread=long` is thirty exchanges, many screens tall, for the scroll bar: whether it takes room, and dragging it
+ * with a mouse (`gallery-thread-layout.scroll.mjs`).
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, type ReactNode } from "react";
@@ -176,10 +178,18 @@ const GUIDED: ThreadMessageLike[] = [
   assistant(3, "a2", loadStep("a2"), usage(320, 30, 13_000)),
 ];
 
+/** Thirty exchanges of a few lines each: many screens of chat, so the stream scrolls a long way. */
+const LONG: ThreadMessageLike[] = Array.from({ length: 30 }, (_, n) => [
+  operator(n * 2, n + 1, `l${n}u`, `Question ${n + 1}: how does part ${n + 1} of the build fit with the rest?`),
+  assistant(n * 2 + 1, `l${n}a`, [{ type: "text", text: `Part ${n + 1} reads its settings at start, checks them against the schema, and hands the rest of the build a frozen copy. Nothing after that point can change them, so a later step that needs a different value asks for a new build instead. That keeps every step of the build seeing the same settings, which is what made the earlier failures hard to reproduce.` }], usage(400, 90, 12_000)),
+]).flat();
+
 const thread = params.get("thread") ?? "steps";
 const running = thread === "running" || thread === "starting";
 const MESSAGES: ThreadMessageLike[] =
-  thread === "guided"
+  thread === "long"
+    ? LONG
+    : thread === "guided"
     ? GUIDED
     : thread === "frank"
     ? FRANK

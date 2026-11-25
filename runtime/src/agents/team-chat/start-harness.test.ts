@@ -263,6 +263,19 @@ describe("teammate start of a harness agent", () => {
     });
   });
 
+  // A-1125-48: a computer the harness cannot run on is refused at the spawn's ensure, which removes the session it made:
+  // the start's own answer carries the sentence and no session key, never "accepted".
+  it("answers a computer's refusal with its sentence and no session key, even when the spawn named one", async () => {
+    const refusal =
+      "robin may change only its folder, and Claude Code has no sandbox on Sam's server that could hold it to its folder, so it was not started there.";
+    const { deps } = setup({
+      spawn: vi.fn(async () => ({ status: "error" as const, error: refusal, childSessionKey: "agent:robin:acp:gone" })),
+    });
+    const answer = await startHarnessTeammate(START, TURN, deps);
+    expect(answer).toEqual({ status: "error", error: refusal });
+    expect(answer).not.toHaveProperty("sessionKey");
+  });
+
   it("runs the harness on a model the one rule lets run, and starts nothing on one the operator has not allowed", async () => {
     const allowed = setup();
     await startHarnessTeammate({ ...START, model: "anthropic/claude-opus-4-6" }, TURN, allowed.deps);

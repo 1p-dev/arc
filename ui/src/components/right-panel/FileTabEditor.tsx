@@ -3,6 +3,7 @@ import { AutoGrowTextarea, ModeToggle } from "@/components/md-editor-controls";
 import CodeEditor from "@/components/workspace/CodeEditor";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { isCodeFile, isMarkdownFile } from "@/lib/file-edit";
+import { QuietScroller } from "@/components/QuietScroller";
 import { anchorScroller } from "@/lib/reading-anchor/dom";
 import type { MarkdownAssets } from "@/components/markdown/plugins";
 import { useTextEditorAnchor } from "./text-editor-anchor";
@@ -61,13 +62,13 @@ export function FileTabEditor({
     return (
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex h-11 shrink-0 items-center justify-end gap-2 border-b border-border px-3">{toggle}</div>
-        <TextEditorScroller className="min-h-0 flex-1 overflow-y-auto px-6 py-6">{plain}</TextEditorScroller>
+        <TextEditorScroller frameClassName="flex-1" className="overflow-y-auto px-6 py-6">{plain}</TextEditorScroller>
       </div>
     );
   }
 
   return (
-    <TextEditorScroller className="h-full min-h-0 overflow-y-auto px-4 py-4">
+    <TextEditorScroller frameClassName="h-full" className="overflow-y-auto px-4 py-4">
       {isCodeFile(fileName, mimeType) ? (
         <CodeEditor value={value} onChange={onChange} mimeType={mimeType} fileName={fileName} placeholder="Edit file..." className="w-full" />
       ) : (
@@ -78,12 +79,12 @@ export function FileTabEditor({
 }
 
 /** The scroller a text box editor sits in, opened at the reader's place. */
-function TextEditorScroller({ className, children }: { className: string; children: ReactNode }) {
+function TextEditorScroller({ frameClassName, className, children }: { frameClassName: string; className: string; children: ReactNode }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   useTextEditorAnchor(scrollerRef);
   return (
-    <div ref={scrollerRef} className={className} {...anchorScroller}>
+    <QuietScroller ref={scrollerRef} frameClassName={frameClassName} className={className} {...anchorScroller}>
       {children}
-    </div>
+    </QuietScroller>
   );
 }
