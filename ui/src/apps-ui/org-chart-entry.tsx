@@ -13,6 +13,7 @@
  * image address (`data:` or the app's own file), where the web UI's node takes any element. The tokens are the app's
  * own `tokens.css` (the web UI's, copied), and the type is the app's: the bundle sets no colour and loads no font.
  */
+import { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import { OrgChart } from "@/components/org-chart/OrgChart";
@@ -61,12 +62,18 @@ export type AppOrgChart = {
   destroy: () => void;
 };
 
-/** The web UI's node from an app's: the face an address becomes an image. */
+/** A node's face from an address: the picture, and the name's first letter in its place when the picture will not load. */
+function FaceImage({ src, letter }: { src: string; letter: string }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? <>{letter}</> : <img alt="" src={src} draggable={false} onError={() => setFailed(true)} />;
+}
+
+/** The web UI's node from an app's: the face an address becomes an image, or the letter if it fails. */
 function toNode(node: AppOrgNode): OrgChartNode {
   const { face, children, ...rest } = node;
   return {
     ...rest,
-    ...(face ? { face: <img alt="" src={face} draggable={false} /> } : {}),
+    ...(face ? { face: <FaceImage key={face} src={face} letter={node.label.trim().charAt(0).toUpperCase()} /> } : {}),
     ...(children ? { children: children.map(toNode) } : {}),
   };
 }

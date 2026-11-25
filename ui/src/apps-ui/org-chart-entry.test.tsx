@@ -93,3 +93,17 @@ describe("the chart's fit", () => {
     expect(answers).toEqual([false, false, false]);
   });
 });
+
+describe("a node's face", () => {
+  it("is the picture at the address it was given, and the name's first letter in its place when the picture will not load", () => {
+    const { element } = mount({ nodes: [{ id: "ada", label: "Ada 09c5c458", face: "/__avatars__/ada" }] });
+    const node = () => element.querySelector('[data-org-chart-node="ada"]') as HTMLElement;
+    const img = node().querySelector("img") as HTMLImageElement;
+    expect(img.getAttribute("src")).toBe("/__avatars__/ada");
+    act(() => {
+      img.dispatchEvent(new Event("error"));
+    });
+    expect(node().querySelector("img")).toBeNull();
+    expect(node().textContent).toContain("A");
+  });
+});

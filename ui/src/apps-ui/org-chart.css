@@ -8,6 +8,25 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Every corner is a squircle, as the web UI's `index.css` makes it (dev-skills/ui-tokens: "Every corner is an Apple-style
+ * squircle"), so the radii the chart's classes set draw continuous curvature, never a plain arc. In the components layer,
+ * before the utilities, so a circle that opts out (`[corner-shape:round]`, a face) keeps its round shape: ui-surfaces,
+ * "circles stay circles".
+ */
+@layer components {
+  .pou,
+  .pou *,
+  .pou *::before,
+  .pou *::after,
+  [data-player-one-modal-layer],
+  [data-player-one-modal-layer] *,
+  [data-player-one-modal-layer] *::before,
+  [data-player-one-modal-layer] *::after {
+    corner-shape: squircle;
+  }
+}
+
 .pou,
 .pou *,
 .pou *::before,

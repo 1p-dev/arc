@@ -64,6 +64,18 @@ describe("the org chart bundle for apps", () => {
     expect(css).not.toMatch(/url\(\s*["']?https?:/);
   });
 
+  it("draws every corner as a squircle, and leaves a circle a circle (dev-skills/ui-tokens, ui-surfaces)", () => {
+    const css = read("org-chart.css").toString("utf8");
+    const squircle = css.indexOf("corner-shape:squircle");
+    const round = css.indexOf("corner-shape:round");
+    expect(squircle, "the squircle rule is in the stylesheet").toBeGreaterThan(-1);
+    expect(round, "the faces' round opt-out is too").toBeGreaterThan(-1);
+    // The utilities come after the base rule, so a face that says round wins over the squircle.
+    expect(squircle).toBeLessThan(round);
+    // Under the chart's root and the modal layer the full page lives in, for every element and pseudo-element.
+    expect(css).toMatch(/\.pou\s*\*\s*,[^{]*\[data-player-one-modal-layer\][^{]*\{[^}]*corner-shape:squircle/);
+  });
+
   it("stays inside its size budget, JS and CSS gzipped together", () => {
     const total = gzipSync(read("org-chart.js"), { level: 9 }).length + gzipSync(read("org-chart.css"), { level: 9 }).length;
     expect(total).toBeLessThanOrEqual(BUDGET_GZIP_BYTES);
