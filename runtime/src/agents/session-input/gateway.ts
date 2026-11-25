@@ -316,15 +316,15 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
   // Armed: a turn about to start (the next queued one, or one the manager holds) takes it when it starts.
   void steerIntoHarnessTurnWhenItStarts(
     {
-    cfg: params.cfg,
-    sessionKey: params.sessionKey,
-    text: input.text,
-    clientMessageId: item.idempotencyKey,
-    ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
-    ...(input.teamChat ? { teamChat: input.teamChat } : {}),
-    senderIsOwner: hasTrustedOwnerTurnAuthorization(item.payload),
-    // Judged by the channel its own queued turn would name (`commands/agent.ts`, `replyChannel ?? channel`).
-    ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      text: input.text,
+      clientMessageId: item.idempotencyKey,
+      ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+      ...(input.teamChat ? { teamChat: input.teamChat } : {}),
+      senderIsOwner: hasTrustedOwnerTurnAuthorization(item.payload),
+      // Judged by the channel its own queued turn would name (`commands/agent.ts`, `replyChannel ?? channel`).
+      ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
     },
     { turnComing: harnessTurnComing },
   )

@@ -394,18 +394,18 @@ describe("steerIntoHarnessTurnWhenItStarts", () => {
 
   it("joins a running turn at once, without waiting", async () => {
     const time = clock();
-    await expect(
-      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time }),
-    ).resolves.toBe("injected");
+    await expect(steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time })).resolves.toBe(
+      "injected",
+    );
     expect(time.slept).toEqual([]);
   });
 
   it("waits for a coming turn to start, then joins it", async () => {
     const time = clock();
     hoisted.hasRunningTurn.mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValueOnce(false);
-    await expect(
-      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => true, ...time }),
-    ).resolves.toBe("injected");
+    await expect(steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => true, ...time })).resolves.toBe(
+      "injected",
+    );
     expect(time.slept.length).toBe(3);
     expect(hoisted.steerTurn).toHaveBeenCalledTimes(1);
   });
@@ -413,17 +413,17 @@ describe("steerIntoHarnessTurnWhenItStarts", () => {
   it("covers the gap between two turns even before anything says a turn is coming", async () => {
     const time = clock();
     hoisted.hasRunningTurn.mockReturnValueOnce(false);
-    await expect(
-      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time }),
-    ).resolves.toBe("injected");
+    await expect(steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time })).resolves.toBe(
+      "injected",
+    );
   });
 
   it("answers no-turn once the gap has passed and nothing is coming", async () => {
     const time = clock();
     hoisted.hasRunningTurn.mockReturnValue(false);
-    await expect(
-      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time }),
-    ).resolves.toBe("no-turn");
+    await expect(steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => false, ...time })).resolves.toBe(
+      "no-turn",
+    );
     expect(time.now()).toBeGreaterThanOrEqual(HARNESS_STEER_GAP_MS);
     expect(time.now()).toBeLessThan(HARNESS_STEER_GAP_MS + 1_000);
     expect(hoisted.steerTurn).not.toHaveBeenCalled();
@@ -432,9 +432,9 @@ describe("steerIntoHarnessTurnWhenItStarts", () => {
   it("gives up on a coming turn that never starts, at the arm's bound", async () => {
     const time = clock();
     hoisted.hasRunningTurn.mockReturnValue(false);
-    await expect(
-      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => true, ...time }),
-    ).resolves.toBe("no-turn");
+    await expect(steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => true, ...time })).resolves.toBe(
+      "no-turn",
+    );
     expect(time.now()).toBeGreaterThanOrEqual(HARNESS_STEER_ARM_MAX_MS);
     expect(time.now()).toBeLessThan(HARNESS_STEER_ARM_MAX_MS + 1_000);
   });
@@ -442,9 +442,9 @@ describe("steerIntoHarnessTurnWhenItStarts", () => {
   it("does not wait on a refusal: only a missing turn is waited out", async () => {
     const time = clock();
     hoisted.runningTurnOffersSteering.mockReturnValue(false);
-    await expect(
-      steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => true, ...time }),
-    ).resolves.toBe("unsupported");
+    await expect(steerIntoHarnessTurnWhenItStarts(steerInput(), { turnComing: () => true, ...time })).resolves.toBe(
+      "unsupported",
+    );
     expect(time.slept).toEqual([]);
   });
 });

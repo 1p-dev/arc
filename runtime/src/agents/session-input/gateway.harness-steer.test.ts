@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
-import type { SessionInputSteerCallbacks } from "./service.js";
 import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
+import type { SessionInputSteerCallbacks } from "./service.js";
 import { createSessionInputQueueStore } from "./store.js";
 import type { QueuedSessionInput } from "./types.js";
 
