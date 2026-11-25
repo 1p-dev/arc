@@ -545,3 +545,46 @@ describe("the whole Decisions page", () => {
     expect(titlesIn("settled")[0]).toBe("Launch on a Tuesday");
   });
 });
+
+// A-1125-66 (the Arc lead, 25 Nov 2026): while the filed decisions were read (~5 s on mai), the page showed the
+// journal's, then swapped them for the files: a flash and a shift. Nothing shows while the feed reads; the journal's
+// stand in only once it has answered that it is refused or not there.
+describe("Decisions while the filed decisions are read", () => {
+  const decidedNow = (id: number, note: string) => ({ ...JOURNAL[0], id, at: NOW - id * MIN, note });
+  const journal = [...JOURNAL, decidedNow(41, "Decided: the launch page goes out on Friday.")];
+  const settledRows = () => [...panel().querySelectorAll('.rc-sec[data-section="settled"] .rc')];
+  const emptyLine = () => (panel().querySelector(".rc-empty") as HTMLElement | null)?.textContent ?? "";
+
+  async function slowFeed() {
+    let answer!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      answer = resolve;
+    });
+    start(fakeGateway({ records: pending, journal }));
+    await settle();
+    await openTab("decisions");
+    return answer;
+  }
+
+  it("shows the loading line alone, no journal row and no empty line, then the filed decisions in their place", async () => {
+    const answer = await slowFeed();
+    expect([note().hidden, note().textContent]).toEqual([false, "Reading the filed decisions…"]);
+    expect(settledRows()).toEqual([]);
+    expect(emptyLine()).toBe("");
+
+    answer({ ok: true, payload: { ok: true, items: DECISIONS, truncated: false } });
+    await settle();
+    expect(settledRows().length).toBeGreaterThan(0);
+    expect(settledRows().some((row) => row.textContent?.includes("from the journal"))).toBe(false);
+  });
+
+  it("shows the journal's only once the feed answers that it is not there", async () => {
+    const answer = await slowFeed();
+    expect(settledRows()).toEqual([]);
+
+    answer(UNKNOWN_METHOD);
+    await settle();
+    expect(titlesIn("settled")).toContain("The launch page goes out on Friday.");
+    for (const row of settledRows()) expect(row.textContent).toContain("from the journal");
+  });
+});
