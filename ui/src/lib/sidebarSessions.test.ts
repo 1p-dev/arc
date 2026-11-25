@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isSidebarSessionVisible, SIDEBAR_HIDDEN_AGENTS, sidebarRowVisibility } from "./sidebarSessions";
+import {
+  isSidebarSessionVisible,
+  SIDEBAR_HIDDEN_AGENTS,
+  SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+  sidebarRowVisibility,
+} from "./sidebarSessions";
 
 /**
  * The gateway lifts the standing key hiding for an explicit kinds ask; the
@@ -35,5 +40,39 @@ describe("sidebarRowVisibility", () => {
     } finally {
       SIDEBAR_HIDDEN_AGENTS.pop();
     }
+  });
+});
+
+/**
+ * Operator ruling, 24 Nov 2026: a detached helper keeps its `:subagent:` key
+ * but is a top-level chat, so the All view shows it. The gateway decides by the
+ * catalogue's depth; the client must not re-hide the row it returns, and reads
+ * the same fact from the row's `chatKind`.
+ */
+describe("the All view hides a :subagent: key only below a lead", () => {
+  const all = sidebarRowVisibility(undefined);
+  const detached = "agent:main:subagent:0c3b7d2a-detached";
+
+  it("shows a top-level :subagent: row", () => {
+    expect(all(detached, "main", "chat")).toBe(true);
+  });
+
+  it("keeps a :subagent: row below a lead hidden, and one whose kind is unknown", () => {
+    expect(all(detached, "main", "helper")).toBe(false);
+    expect(all(detached, "main", undefined)).toBe(false);
+    expect(all(detached, "main", null)).toBe(false);
+    expect(all(detached, "main")).toBe(false);
+  });
+
+  it("leaves cron, flowdown and passthrough hidden by key whatever the row's kind", () => {
+    for (const kind of ["chat", "scheduled", "flow", "api", undefined]) {
+      expect(all("agent:main:cron:nightly", "main", kind)).toBe(false);
+      expect(all("agent:main:flowdown:run-1", "main", kind)).toBe(false);
+      expect(all("agent:passthrough:openai:summary", "passthrough", kind)).toBe(false);
+    }
+  });
+
+  it("still sends the gateway every fragment, in the order Trash and its runtime parity copy expect", () => {
+    expect(SIDEBAR_HIDDEN_KEY_FRAGMENTS).toEqual([":subagent:", ":flowdown:", ":cron:", "agent:passthrough:"]);
   });
 });
