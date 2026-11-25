@@ -244,7 +244,8 @@ async function check(thread, mode, view, open) {
     const namesLeftOut = folding && thread === "solo";
     const operatorShown = !namesLeftOut && view !== "beside";
     expect(operatorShown ? "the operator's name shows" : "the operator's name is left out", facts.names.includes("Sam") === operatorShown);
-    expect(namesLeftOut ? "the agent's name is left out" : "the agent's name shows", facts.agentNameShown === !namesLeftOut);
+    // The agent's name stands over a reply with words: a thread with none (`guided`: two empty replies) shows no name.
+    if (thread !== "guided") expect(namesLeftOut ? "the agent's name is left out" : "the agent's name shows", facts.agentNameShown === !namesLeftOut);
   }
   await page.screenshot({ path: path.join(out, `${label}-${key}.png`) });
   const { text: _text, cardTops: _tops, ...rest } = facts;
