@@ -96,8 +96,12 @@ export const TREE = {
   ],
 };
 
-/** The journal of the last hour: the designer's entry carries a headline, the coder's does not. */
+/**
+ * The journal of the last hour: the designer's entry carries a headline, the coder's does not. The runtime's own row
+ * says the designer started work again after it finished its mockup, so it is at work (`ArcLiveModel.isAtWork`).
+ */
 export const ENTRIES = [
+  { id: 10, at: NOW - MIN, who: "Designer", sessionKey: DESIGNER, rootKey: ROOT, arc: ROOT, kind: "status", scale: "task", urgency: "routine", status: "active", taskId: null, note: "Run started", divisions: [UI], runtime: true, currentStatus: null },
   { id: 9, at: NOW - 2 * MIN, who: "Designer", sessionKey: DESIGNER, rootKey: ROOT, arc: ROOT, kind: "status", scale: "task", urgency: "routine", status: "completed", taskId: "mock-b", note: DESIGNER_NOTE, headline: "Mockup B open", divisions: [UI], runtime: false, currentStatus: null },
   { id: 7, at: NOW - 3 * MIN, who: "<b>Coder</b>", sessionKey: CODER, rootKey: ROOT, arc: ROOT, kind: "event", scale: "task", urgency: "routine", status: "blocked", taskId: "t7", note: CODER_NOTE, divisions: [UI], runtime: false, currentStatus: null },
 ];
