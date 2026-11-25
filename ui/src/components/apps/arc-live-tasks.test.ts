@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 
@@ -187,7 +189,8 @@ describe("the Tasks tab", () => {
   it("has its look in the pages' shared stylesheet, and loads the pure model before the page", () => {
     // The pages beside Now share pages.css (an app holds at most 30 files); Tasks and Decisions have a section of it.
     expect(arcLiveFile("index.html")).toContain('href="pages.css"');
-    expect(arcLiveFile("pages.css")).toContain("/* ---- Tasks and Decisions");
+    // Read from disk: the app's file list holds its scripts and pages, not its stylesheets.
+    expect(readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pages.css"), "utf8")).toContain("/* ---- Tasks and Decisions");
     const order = arcLiveScripts();
     expect(order.indexOf("records-model.js")).toBeGreaterThan(order.indexOf("org.js"));
     expect(order.indexOf("records-model.js")).toBeLessThan(order.indexOf("tasks.js"));
