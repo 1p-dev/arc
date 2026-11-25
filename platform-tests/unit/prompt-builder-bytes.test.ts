@@ -1460,7 +1460,7 @@ describe("channels and voice", () => {
     expect(warns).toEqual([]);
     expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-matrix");
     expect(result.appendFinalSystemContext).toContain(
-      joinFiles(
+      `${joinFiles(
         skillBlock("nano-worker-responsibilities", "# Worker Responsibilities"),
         skillBlock("heal-diskspace", "# Configured duplicate of heal-diskspace"),
       )}\n\n## Additional Skills`,
