@@ -5,8 +5,9 @@
  *
  *   const chart = PlayerOneUI.orgChart(element, { nodes, focusId, onOpenNode, zoom: true });
  *   chart.update(nodes);   // a new tree; the chart holds it while the pointer is on it or a node has focus
+ *   chart.update(nodes, { now: true });   // the same, shown at once: a change the person asked for (a group opened)
  *   chart.focus(id);       // bring that node into view, as the chart's own centring does; false for an id it does not hold
- *   chart.fit();           // fit the whole chart in the box, as the corner's fit button does; or `fit: true` to do it on open
+ *   chart.fit();           // fit the chart in the box, never below a legible zoom (the rest by panning); or `fit: true` on open
  *   chart.destroy();
  *
  * `element` needs a height: the chart fills it, as it fills any box. A node is plain data (`AppOrgNode`); `face` is an
@@ -28,6 +29,12 @@ export type AppOrgNode = {
   warning?: boolean;
   /** An image address for the node's face; without one the node wears its name's first letter. */
   face?: string;
+  /** "division": a division mark, not a face. "more": the group of the boxes left out, with `count` in its face. */
+  kind?: "division" | "more";
+  /** On a "more" node: how many boxes it stands for. */
+  count?: number;
+  /** A few letters on the face's corner, telling apart boxes that share one face. */
+  badge?: string;
   children?: AppOrgNode[];
 };
 
@@ -41,21 +48,27 @@ export type AppOrgChartOptions = {
   onOpenNode?: (node: AppOrgNode) => void;
   /** Wheel zoom at the cursor, pinch, and the + and − and fit controls. Default true. */
   zoom?: boolean;
-  /** Fit the whole chart in the box when it opens, as the corner's fit button does, rather than life size. Default false. */
+  /**
+   * Fit the chart in the box when it opens, rather than life size: the whole of it, or, for a chart too big to read
+   * whole, at the least legible zoom with its top in view and the rest reached by panning. Default false.
+   */
   fit?: boolean;
 };
 
 export type AppOrgChart = {
-  /** Draws a new tree. The chart keeps the one it shows while the pointer is on it or focus is inside, then catches up. */
-  update: (nodes: AppOrgNode[]) => void;
+  /**
+   * Draws a new tree. The chart keeps the one it shows while the pointer is on it or focus is inside, then catches up;
+   * with `now`, it shows it at once: for a change the person asked for, such as a press that opens a group of boxes.
+   */
+  update: (nodes: AppOrgNode[], options?: { now?: boolean }) => void;
   /**
    * Centres on the node, each time it is called, even for the one already centred and after the person has panned away:
    * a press on a search result in the app's own list. Returns false, and moves nothing, for an id the chart does not hold.
    */
   focus: (id: string) => boolean;
   /**
-   * Fits the whole chart in the box, as the corner's fit button does, each time it is called (an app calls it after
-   * it replaces the tree with another arc's). True when there is a chart to fit; false, moving nothing, when it has
+   * Fits the chart in the box as it opens (`fit`), each time it is called (an app calls it after it replaces the tree
+   * with another arc's). True when there is a chart to fit; false, moving nothing, when it has
    * no nodes, does not zoom (there is no fit then) or is gone. The picture is fitted in the next frame.
    */
   fit: () => boolean;
@@ -95,6 +108,7 @@ function orgChart(element: HTMLElement, options: AppOrgChartOptions): AppOrgChar
   let focusId = options.focusId;
   let focusNonce = 0;
   let fitNonce = options.fit ? 1 : 0;
+  let applyNonce = 0;
   const draw = () => {
     if (!live) return;
     root.render(
@@ -105,6 +119,7 @@ function orgChart(element: HTMLElement, options: AppOrgChartOptions): AppOrgChar
           focusId={focusId}
           focusNonce={focusNonce}
           fitNonce={fitNonce || undefined}
+          applyNonce={applyNonce || undefined}
           zoom={options.zoom ?? true}
           onOpenNode={options.onOpenNode ? (node) => {
             const own = byId.get(node.id);
@@ -116,9 +131,10 @@ function orgChart(element: HTMLElement, options: AppOrgChartOptions): AppOrgChar
   };
   draw();
   return {
-    update(next) {
+    update(next, updateOptions) {
       nodes = next;
       byId = indexById(next);
+      if (updateOptions?.now) applyNonce += 1;
       draw();
     },
     focus(id) {

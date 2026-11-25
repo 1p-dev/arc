@@ -8,7 +8,7 @@
  * version is `ui/e2e/org-chart-zoom-edges.spec.ts`.
  *
  * jsdom has no layout, so the boxes and the scroll range are modelled here: the scroll is clamped to the content, and the
- * zoom sizer sits centred by its auto margins while it is smaller than the box, or at the start where it has none.
+ * zoom sizer sits at the start of the box, half the box of room round the picture inside it.
  */
 import { fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -96,7 +96,8 @@ describe("a PanViewport with zoom, at the edges of its scroll range", () => {
   ])("holds the point under the cursor zooming %s at the scroll maximum, across and down", (_way, deltaY) => {
     const board = modelled();
     board.scrollTo(board.reach("x"), board.reach("y"));
-    expect([board.el.scrollLeft, board.el.scrollTop], "at the far corner").toEqual([1000, 700]);
+    // Half the box of room each side (Frank, 25 Nov: room to drag any part to the middle): 3000 by 1700 in a 1000 by 500 box.
+    expect([board.el.scrollLeft, board.el.scrollTop], "at the far corner").toEqual([2000, 1200]);
     const before = board.pointUnder();
     wheel(board.el, deltaY);
     expect(board.zoom(), "the wheel zoomed").not.toBe(1);
@@ -122,16 +123,22 @@ describe("a PanViewport with zoom, at the edges of its scroll range", () => {
     expect(board.zoom()).toBe(2);
   });
 
-  it("leaves no room round a picture that was not zoomed, and takes none back to a fitted view", () => {
+  // Frank, 25 Nov 2026, 15:04: "there should always be some allowed room for people to drag something to the center".
+  it("keeps half the box of room round the picture at every zoom, and fit brings it back to that, centred", () => {
     const board = modelled();
     const layer = board.sizer.firstElementChild as HTMLElement;
-    expect([layer.style.left, layer.style.top], "no room before a zoom").toEqual(["", ""]);
+    expect([px(layer.style.left), px(layer.style.top)], "half the box before a zoom").toEqual([500, 250]);
+    board.scrollTo(0, 0);
     wheel(board.el, 100);
-    expect(px(layer.style.left) + px(layer.style.top), "a zoom out at the top left made room above and to the left").toBeGreaterThan(0);
+    expect(px(layer.style.left), "at least half the box after a zoom out at the corner").toBeGreaterThanOrEqual(500);
+    expect(px(layer.style.top)).toBeGreaterThanOrEqual(250);
     fireEvent.click(board.getByRole("button", { name: "Fit to the view" }));
-    expect([px(layer.style.left), px(layer.style.top)], "fit puts the picture back at the start").toEqual([0, 0]);
-    expect(board.sizer.style.marginLeft, "and gives the centring back to the auto margins").toBe("auto");
-    expect([board.el.scrollLeft, board.el.scrollTop]).toEqual([0, 0]);
+    expect([px(layer.style.left), px(layer.style.top)], "fit puts back half the box").toEqual([500, 250]);
+    const width = PICTURE.width * board.zoom();
+    const height = PICTURE.height * board.zoom();
+    // Centred in the box: the middle of the picture at the middle of the view.
+    expect(board.el.scrollLeft).toBeCloseTo(500 + width / 2 - VIEW.width / 2, 0);
+    expect(board.el.scrollTop).toBeCloseTo(250 + height / 2 - VIEW.height / 2, 0);
   });
 
   it("holds the point under the cursor through a seeded storm of wheels, scrolls, buttons and fits", () => {
