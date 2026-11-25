@@ -51,9 +51,10 @@ describe("a PanViewport with zoom", () => {
     stubBoxes();
     const { el } = board(true);
     const sizer = el.firstElementChild as HTMLElement;
-    expect([sizer.style.width, sizer.style.height]).toEqual(["2000px", "400px"]);
+    // The picture and half the box (1000 by 500) of room on each side.
+    expect([sizer.style.width, sizer.style.height]).toEqual(["3000px", "900px"]);
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-    expect([sizer.style.width, sizer.style.height]).toEqual(["2300px", "460px"]);
+    expect([sizer.style.width, sizer.style.height]).toEqual(["3300px", "960px"]);
   });
 
   it("zooms at the cursor on the wheel: the picture point under it stays under it, and the page does not scroll", () => {
@@ -62,9 +63,10 @@ describe("a PanViewport with zoom", () => {
     const notCancelled = fireEvent.wheel(el, { deltaY: -100, clientX: 50, clientY: 30 });
     expect(notCancelled, "the wheel was taken").toBe(false);
     expect(level(el)).toBe("1.08");
-    // The picture point under (50, 30) was ((100 + 50) / 1, (40 + 30) / 1); after the zoom it is under the same place.
-    expect(el.scrollLeft).toBeCloseTo(150 * 1.08 - 50, 6);
-    expect(el.scrollTop).toBeCloseTo(70 * 1.08 - 30, 6);
+    // The picture point under (50, 30) was (100 + 50 - 500, 40 + 30 - 250), past the room of half the box; after the zoom
+    // it is under the same place.
+    expect(el.scrollLeft).toBeCloseTo((150 - 500) * 1.08 + 500 - 50, 6);
+    expect(el.scrollTop).toBeCloseTo((70 - 250) * 1.08 + 250 - 30, 6);
     fireEvent.wheel(el, { deltaY: 100, clientX: 50, clientY: 30 });
     expect(level(el)).toBe("1.00");
     expect(el.scrollLeft).toBeCloseTo(100, 6);
@@ -97,9 +99,9 @@ describe("a PanViewport with zoom", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
     expect(level(el)).toBe("0.85");
     fireEvent.click(screen.getByRole("button", { name: "Fit to the view" }));
-    // 2000 wide in 1000 with 24px each side: 952 / 2000.
+    // 2000 wide in 1000 with 24px each side: 952 / 2000, centred in the box inside its room of half the box.
     expect(level(el)).toBe("0.48");
-    expect(el.scrollLeft).toBe(0);
+    expect(el.scrollLeft).toBeCloseTo(500 + 952 / 2 - 500, 6);
   });
 
   it("fits a picture that already fits at life size, and not larger", () => {
@@ -257,9 +259,10 @@ describe("a PanViewport asked to fit", () => {
     const el = view.getByTestId("board");
     const sizer = el.firstElementChild as HTMLElement;
     expect(level(el)).toBe("0.48");
-    // The picture, 960 by 192 at 0.48, with 500 either side across and 250 above and below.
-    expect(sizer.style.width).toBe(`${500 + Math.ceil(2000 * 0.48) + 500}px`);
-    expect(sizer.style.height).toBe(`${250 + Math.ceil(400 * 0.48) + 250}px`);
+    // The picture at (1000 - 48) / 2000, with 500 either side across and 250 above and below.
+    const fit = (1000 - 48) / 2000;
+    expect(sizer.style.width).toBe(`${500 + Math.ceil(2000 * fit) + 500}px`);
+    expect(sizer.style.height).toBe(`${250 + Math.ceil(400 * fit) + 250}px`);
     const layer = sizer.firstElementChild as HTMLElement;
     expect(layer.style.left).toBe("500px");
     expect(layer.style.top).toBe("250px");

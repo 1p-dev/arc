@@ -316,7 +316,15 @@ async function orgZooms(page, base) {
   await page.screenshot({ path: path.join(out, `${base}-fitall.png`), fullPage: false });
   console.log(JSON.stringify({ shot: `${base}-fitall.png`, chart: await orgFacts(page) }));
   // The most and the least zoom, the most seen dragged to its far corner (Frank 15:04: "at 164% ... only empty canvas").
-  for (let i = 0; i < 20 && !(await button("Zoom in").isDisabled()); i += 1) await button("Zoom in").click();
+  // One step at a time: a button turns disabled a frame after its bound is reached, so each click waits a beat.
+  const stepTo = async (name, most) => {
+    for (let i = 0; i < most; i += 1) {
+      if (await button(name).isDisabled()) return;
+      await button(name).click({ timeout: 2000 }).catch(() => {});
+      await sleep(80);
+    }
+  };
+  await stepTo("Zoom in", 20);
   await sleep(200);
   await page.evaluate(() => {
     const box = document.querySelector('[data-org-chart="tree"]');
@@ -325,7 +333,7 @@ async function orgZooms(page, base) {
   await sleep(300);
   await page.screenshot({ path: path.join(out, `${base}-max-corner.png`), fullPage: false });
   console.log(JSON.stringify({ shot: `${base}-max-corner.png`, chart: await orgFacts(page) }));
-  for (let i = 0; i < 40 && !(await button("Zoom out").isDisabled()); i += 1) await button("Zoom out").click();
+  await stepTo("Zoom out", 40);
   await sleep(300);
   await page.screenshot({ path: path.join(out, `${base}-min.png`), fullPage: false });
   console.log(JSON.stringify({ shot: `${base}-min.png`, chart: await orgFacts(page) }));
