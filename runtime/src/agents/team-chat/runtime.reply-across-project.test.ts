@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
-import { ANSWER_WINDOW_MS } from "./runtime-thread.js";
 import { createAgentChatRuntime } from "./runtime.js";
 import { closeTeamChatThreadStore, openTeamChatThread, setTeamChatDbPathForTests } from "./thread-store.js";
 
@@ -95,9 +94,9 @@ function sendFrom(senderKey: string, linked: string[] = ["main", "coder"], proje
     {
       deliverSessionInput: deliver,
       projectOf: (key) => projects[key],
-      resolveAgentProjectScope: ({ requesterAgentId }) => ({
+      resolveAgentProjectScope: ({ requesterSessionKey, requesterAgentId }) => ({
         projectId: "harness-testing",
-        agentIds: new Set([requesterAgentId, ...linked]),
+        agentIds: new Set([requesterAgentId, ...(scopes[requesterSessionKey] ?? linked)]),
       }),
     },
   );
@@ -266,23 +265,42 @@ describe("a lead a move gave a session is answered inside one known project only
   });
 });
 
-describe("a thread answers for a while, not for good", () => {
-  it("answers a session that wrote lately", async () => {
-    wroteTo(LEAD, "arc-manager", THREADED, "main", Date.now() - ANSWER_WINDOW_MS + 60_000);
-    const { run } = sendFrom(THREADED);
+describe("a thread is no standing licence: the first contact's rule is asked again at each answer", () => {
+  it("answers a session whose project still links this session's agent", async () => {
+    wroteTo(LEAD, "arc-manager", THREADED, "main");
+    const { run } = sendFrom(THREADED, undefined, {}, { [LEAD]: ["main"] });
 
     expect((await run({ action: "send", sessionKey: LEAD, message: "Back at you." })).details).toMatchObject({
       status: "accepted",
     });
   });
 
-  it("refuses a session whose latest send to this one is older than the window", async () => {
-    wroteTo(LEAD, "arc-manager", THREADED, "main", Date.now() - ANSWER_WINDOW_MS - 60_000);
-    const { run, deliver } = sendFrom(THREADED);
+  it("stops answering a session whose project no longer links this session's agent, though it wrote before", async () => {
+    wroteTo(LEAD, "arc-manager", THREADED, "main");
+    // The lead's project was relinked: it links researcher now, not main, so it could no longer write to THREADED.
+    const { run, deliver } = sendFrom(THREADED, undefined, {}, { [LEAD]: ["researcher"] });
 
     const result = await run({ action: "send", sessionKey: LEAD, message: "Long after." });
 
     expect(result.details).toMatchObject({ status: "forbidden" });
+    expect(String((result.details as { error?: string }).error)).toMatch(/is not available in this Project/);
     expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("answers a thread's writer however old the thread is: age is not the rule", async () => {
+    wroteTo(LEAD, "arc-manager", THREADED, "main", Date.now() - 400 * 24 * 60 * 60 * 1000);
+    const { run } = sendFrom(THREADED, undefined, {}, { [LEAD]: ["main"] });
+
+    expect((await run({ action: "send", sessionKey: LEAD, message: "A year on." })).details).toMatchObject({
+      status: "accepted",
+    });
+  });
+
+  it("answers the session that started it whatever its project links: that is its placement, not a thread", async () => {
+    const { run } = sendFrom(STARTED, undefined, {}, { [LEAD]: ["researcher"] });
+
+    expect((await run({ action: "send", sessionKey: LEAD, message: "Running." })).details).toMatchObject({
+      status: "accepted",
+    });
   });
 });
