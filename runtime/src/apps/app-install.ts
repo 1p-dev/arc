@@ -91,6 +91,7 @@ export function createAppInstallHttpHandler(readApp: AppReader = readArcApp) {
     res: ServerResponse,
   ): Promise<boolean> {
     const url = new URL(req.url ?? "/", "http://localhost");
+    // path-comparison-allow: URL route match on a request pathname, not file-system containment
     if (url.pathname !== APP_INSTALL_ROUTE && !url.pathname.startsWith(`${APP_INSTALL_ROUTE}/`)) {
       return false;
     }
