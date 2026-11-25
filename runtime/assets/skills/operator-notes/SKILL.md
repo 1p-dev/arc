@@ -1,6 +1,6 @@
 ---
 name: operator-notes
-description: "Keeping the operator's lasting profile on their contact card (notes, name, time zone, language, Gravatar) with the `operator_notes` tool. For any non-sandboxed agent when the operator shares something lasting about themselves or how to address them, or their time zone or language is wrong."
+description: "Keeping the operator's lasting profile on their contact card (notes, name, time zone, language) with the `operator_notes` tool. For any non-sandboxed agent when the operator shares something lasting about themselves or how to address them, or their time zone or language is wrong."
 tier: deferred
 tags: [operator, notes, profile, preferences, name, call-me, timezone, time-zone, language, voice-notes, transcription, about-me, user, notes-for-agents, remember, forget, user-md]
 metadata: { "player-one": { "emoji": "🪪" } }
@@ -20,7 +20,6 @@ The notes live on the operator's own contact card, once for the whole instance, 
 - `set_name`: `name`, what they asked to be called, as their card should show it.
 - `set_timezone`: `timezone`, a canonical IANA name such as `Europe/Malta`.
 - `set_language`: `language`, a two-letter ISO 639-1 code such as `en` or `mt`.
-- `set_gravatar`: `on`, true or false. Whether the app shows the operator's picture from gravatar.com when their name is their email. It is off unless they ask for it: each fetch tells Gravatar a hash of their email. `read` shows it as `gravatar`.
 
 `replace_section` and `append` need the `revision` from your last read. A `revision_conflict` means someone changed the notes since: read again and redo your change on what is there now. `notes_too_long` means the result would pass the cap: tighten what is there rather than dropping the new fact.
 

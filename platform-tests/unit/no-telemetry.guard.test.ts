@@ -10,6 +10,13 @@
  *   back on;
  * - `ui/index.html` names an outside host it does not already have.
  *
+ * Its limits (review of #303, 25 Nov 2026): it is a denylist of names, so it
+ * misses a telemetry SDK under a name it does not know, a package that phones
+ * home without being an analytics SDK, and an outside host a script or a
+ * component reaches at run time rather than one named in `ui/index.html`. A
+ * stronger guard (an allowlist of outside hosts, or a scan of what the
+ * lockfiles' packages reach) is the follow-up after the beta (A-1125-56).
+ *
  * The audit behind it, one line per thing that can send: Websites workspace
  * `arc/work/telemetry-audit/packages.md`, and
  * `engram/concepts/decisions/third-party-telemetry-opt-out.md`.
