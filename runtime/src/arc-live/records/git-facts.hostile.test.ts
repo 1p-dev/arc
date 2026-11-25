@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { remoteOwnerRepo } from "./git-facts.js";
+import { originUrlOfConfig, readHead, remoteOwnerRepo, shaInPackedRefs } from "./git-facts.js";
 import { ARC_ARC, makeCheckout, scpOrigin, tempDir, timed, withRoot, write } from "./records.test-helpers.js";
 import { findCheckout, readCheckoutFacts } from "./walk.js";
 
@@ -98,5 +98,103 @@ describe("only a GitHub remote names the repository an item links to", () => {
       return hit?.path;
     });
     expect(found).toBe(checkout);
+  });
+});
+
+describe("no line of an agent-written git file is matched by a pattern that backtracks", () => {
+  // `url =`, a long run of the character a pattern would backtrack over, then a character that stops `.` (a lone
+  // CR, or U+2028 / U+2029) so that the line never matches: the shape that made `/^url\s*=\s*(.+)$/` quadratic.
+  const stops = [
+    ["a lone carriage return", "\r"],
+    ["a line separator", "\u2028"],
+    ["a paragraph separator", "\u2029"],
+  ] as const;
+
+  it.each(stops)("a url line padded with 60,000 spaces and %s is read in under 100 ms", async (_what, stop) => {
+    const text = `[remote "origin"]\n\turl =${" ".repeat(60_000)}x${stop}y\n`;
+    expect(text.length).toBeLessThan(64 * 1024);
+    const { value, ms } = await timed(() => originUrlOfConfig(text));
+    expect(value).toBeNull();
+    expect(ms).toBeLessThan(100);
+  });
+
+  it.each(stops)("the same line reaches the search as %s and costs it under 100 ms", async (_what, stop) => {
+    write(path.join(checkout, ".git", "config"), `[remote "origin"]\n\turl =${" ".repeat(60_000)}x${stop}y\n`);
+    const { value, ms } = await timed(() => withRoot(root, (folder) => findCheckout(folder, [ARC_ARC], root)));
+    expect(value).toBeNull();
+    expect(ms).toBeLessThan(100);
+  });
+
+  it("a section header padded with 60,000 spaces is read in under 100 ms and is not the origin", async () => {
+    const text = `[${" ".repeat(60_000)}remote "origin"${" ".repeat(1_000)}x]\n\turl = https://github.com/a/b\n`;
+    const { value, ms } = await timed(() => originUrlOfConfig(text));
+    expect(value).toBeNull();
+    expect(ms).toBeLessThan(100);
+  });
+
+  it("a url value of 60,000 equals signs and quotes is read in under 100 ms", async () => {
+    const text = `[remote "origin"]\n\turl = "${'="'.repeat(30_000)}\r\n`;
+    const { ms } = await timed(() => originUrlOfConfig(text));
+    expect(ms).toBeLessThan(100);
+  });
+
+  it("a packed-refs line of 900,000 spaces is read in under 100 ms", async () => {
+    const text = `${"b".repeat(40)}${" ".repeat(900_000)}x\n${"c".repeat(40)} refs/heads/main\n`;
+    const { value, ms } = await timed(() => shaInPackedRefs(text, "refs/heads/main"));
+    expect(value).toBe("c".repeat(40));
+    expect(ms).toBeLessThan(100);
+  });
+
+  it("a HEAD line of 1,000 spaces after ref: is read in under 100 ms", async () => {
+    const { value, ms } = await timed(() => readHead(`ref:${" ".repeat(1_000)}x\r`));
+    expect(value).toBeNull();
+    expect(ms).toBeLessThan(100);
+  });
+});
+
+describe("the config reader answers what it did before, for every ordinary config", () => {
+  const origin = "https://github.com/example-org/private-repo.git";
+  it.each([
+    ["no spaces around the equals sign", `[remote "origin"]\nurl=${origin}\n`, origin],
+    ["tabs", `[remote "origin"]\n\turl\t=\t${origin}\n`, origin],
+    ["a quoted value", `[remote "origin"]\n\turl = "${origin}"\n`, origin],
+    ["windows line ends", `[remote "origin"]\r\n\turl = ${origin}\r\n`, origin],
+    ["a spaced section header", `[ remote  "origin" ]\n\turl = ${origin}\n`, origin],
+    ["a later section", `[core]\n\tbare = false\n[remote "origin"]\n\tfetch = +refs/*:refs/*\n\turl = ${origin}\n`, origin],
+    ["a url equal sign in the value", `[remote "origin"]\n\turl = ${origin}?a=b\n`, `${origin}?a=b`],
+    ["an empty url", `[remote "origin"]\n\turl =\n`, null],
+    ["a key that only starts with url", `[remote "origin"]\n\turls = ${origin}\n`, null],
+    ["a url in another section", `[remote "upstream"]\n\turl = ${origin}\n`, null],
+    ["a url before the section", `url = ${origin}\n[remote "origin"]\n`, null],
+    ["a comment after the header", `[remote "origin"] ; note\n\turl = ${origin}\n`, null],
+    ["a url line that is a comment", `[remote "origin"]\n\t# url = ${origin}\n`, null],
+  ])("%s", (_what, text, expected) => {
+    expect(originUrlOfConfig(text)).toBe(expected);
+  });
+
+  it("skips a url line of more than 2,100 characters and reads the next", () => {
+    const text = `[remote "origin"]\n\turl = https://github.com/${"a".repeat(3_000)}/x\n\turl = ${origin}\n`;
+    expect(originUrlOfConfig(text)).toBe(origin);
+  });
+
+  it("a long header line ends the origin section", () => {
+    const text = `[remote "origin"]\n[remote "${"x".repeat(3_000)}"]\n\turl = ${origin}\n`;
+    expect(originUrlOfConfig(text)).toBeNull();
+  });
+});
+
+describe("a ref's folder names are bounded before the walk opens them", () => {
+  it("refuses a ref segment of more than 255 bytes, and takes one of 255", () => {
+    expect(readHead(`ref: refs/heads/${"a".repeat(256)}\n`)).toBeNull();
+    expect(readHead(`ref: refs/heads/${"a".repeat(255)}\n`)).toEqual({ ref: `refs/heads/${"a".repeat(255)}` });
+    // 128 two-byte characters are 256 bytes.
+    expect(readHead(`ref: refs/heads/${"\u00e9".repeat(128)}\n`)).toBeNull();
+  });
+
+  it("a HEAD naming a 300-character ref gives no sha, and the read still answers", async () => {
+    fs.writeFileSync(path.join(checkout, ".git", "HEAD"), `ref: refs/heads/${"a".repeat(300)}\n`);
+    const facts = await withRoot(checkout, (folder) => readCheckoutFacts(folder));
+    expect(facts?.origin).toEqual({ owner: "1p-dev", repo: "arc-arc" });
+    expect(facts?.head).toBeNull();
   });
 });

@@ -112,3 +112,22 @@ describe("a failed read logs the error's class and code, never its message", () 
     expect(JSON.stringify(logged.warn.mock.calls)).not.toContain("/srv/x");
   });
 });
+
+describe("a chat's existence is one point read and its project one lookup", () => {
+  it("never reads a team tree to tell whether a chat exists, for a known chat or an unknown one", async () => {
+    const { deps, asked } = await liveDeps();
+    const sources = fakeSources({ workspaces: { [PROJECT]: [workspace] } });
+    const handlers = createArcLiveHandlers(() => ({ ...deps, records: async () => sources }));
+    await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
+    await call(handlers, RECORDS, { sessionKey: UNKNOWN_CHAT, kind: "task" });
+    expect(asked).toEqual([]);
+  });
+
+  it("looks the chat's project up once for a call", async () => {
+    const projectOf = vi.fn(() => PROJECT);
+    const sources = { ...fakeSources({ workspaces: { [PROJECT]: [workspace] } }), projectOf };
+    const answer = await call(await handlersWith(sources), RECORDS, { sessionKey: KEYS.main, kind: "task" });
+    expect(answer.ok).toBe(true);
+    expect(projectOf).toHaveBeenCalledTimes(1);
+  });
+});

@@ -102,6 +102,7 @@ export async function liveDeps(
         ? { rootKey: KEYS.main, rows, truncated: options.truncated ?? false }
         : { rootKey: sessionKey, rows: [], truncated: false };
     },
+    chatKnown: (sessionKey) => rows.some((row) => row.key === sessionKey),
     journalDb: () => db,
     records: () => Promise.reject(new Error("this test reads no record repo")),
     pendingRequests: (limit) => {

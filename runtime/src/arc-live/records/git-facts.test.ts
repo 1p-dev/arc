@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { originUrlOfConfig, readHead, remoteOwnerRepo, sameRepository, shaInPackedRefs } from "./git-facts.js";
+import {
+  githubOwnerRepo,
+  originUrlOfConfig,
+  readHead,
+  remoteOwnerRepo,
+  sameRepository,
+  shaInPackedRefs,
+} from "./git-facts.js";
 import { fakeCredential, scpOrigin } from "./records.test-helpers.js";
 import { ownWorkspaceIds, repositoriesOfConnections } from "./sources.js";
 
@@ -21,6 +28,32 @@ describe("remoteOwnerRepo: an origin to its owner and repo, never more", () => {
     ["not a url", null],
   ])("%s", (url, expected) => {
     expect(remoteOwnerRepo(url)).toEqual(expected);
+  });
+
+  // What the plain-string reader answers is what the pattern it replaced answered, for every shape of remote.
+  it.each([
+    ["no .git", scpOrigin("example-org/private-repo"), { owner: "1p-dev", repo: "arc-arc" }],
+    ["an upper-case .GIT", scpOrigin("example-org/private-repo.GIT"), { owner: "1p-dev", repo: "arc-arc" }],
+    ["a nested owner", scpOrigin("1p-dev/sub/arc-arc.git"), { owner: "1p-dev/sub", repo: "arc-arc" }],
+    ["a slash straight after the colon", scpOrigin("/example-org/private-repo.git"), null],
+    ["an empty path", scpOrigin(""), null],
+    ["an empty host", ["git", ":example-org/private-repo.git"].join("@"), null],
+    ["a space in the path", scpOrigin("1p dev/arc-arc.git"), null],
+    ["a trailing slash", "https://github.com/example-org/private-repo.git/", { owner: "1p-dev", repo: "arc-arc" }],
+    ["an encoded slash", "https://github.com/1p-dev%2Farc-arc", { owner: "1p-dev", repo: "arc-arc" }],
+    ["a port", "ssh://git@github.com:22/example-org/private-repo.git", { owner: "1p-dev", repo: "arc-arc" }], // pii-ok -- a git remote URL in a fixture, not an address
+    ["an upper-case host", "HTTPS://GITHUB.COM/example-org/private-repo", { owner: "1p-dev", repo: "arc-arc" }],
+    ["no user, so not scp", "github.com:example-org/private-repo", { owner: "1p-dev", repo: "arc-arc" }],
+    ["a dot-dot owner", "https://github.com/../arc-arc", null],
+    ["a dot repo", "https://github.com/1p-dev/.", null],
+  ])("%s", (_what, url, expected) => {
+    expect(remoteOwnerRepo(url)).toEqual(expected);
+  });
+
+  it("names GitHub only for a GitHub host, whatever the user part holds", () => {
+    expect(githubOwnerRepo(scpOrigin("example-org/private-repo.git"))).toEqual({ owner: "1p-dev", repo: "arc-arc" });
+    expect(githubOwnerRepo(scpOrigin("example-org/private-repo.git", "a@b"))).toBeNull();
+    expect(githubOwnerRepo(scpOrigin("example-org/private-repo.git", "git", "gitlab.com"))).toBeNull();
   });
 
   it("compares owner and repo without case", () => {
