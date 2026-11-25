@@ -28,10 +28,11 @@
  * session-input stack into it. Nothing installed is a no-op by design.
  */
 
+import { ARC_APP_SOURCE_CHANNEL } from "../../apps/permissions/index.js";
 import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
 import type { SystemSeverity } from "../../sessions/system-entry.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import type { OperatorRequest, OperatorRequestSource } from "./registry.js";
+import type { OperatorAnswerSender, OperatorRequest, OperatorRequestSource } from "./registry.js";
 
 export const OPERATOR_REQUEST_ENTRY_TYPE = "operator-request";
 
@@ -225,9 +226,12 @@ function answerer(request: OperatorRequest): { model: string; ui: string } {
   return { model: "The operator", ui: "The operator" };
 }
 
-function viaLabel(via: string | undefined): string {
+function viaLabel(via: string | undefined, from?: OperatorAnswerSender): string {
   if (!via || via === "in-app") {
     return "in the Arc app";
+  }
+  if (via === ARC_APP_SOURCE_CHANNEL) {
+    return `from the ${from?.displayName?.trim() || "Arc"} app`;
   }
   if (via === MCP_CHANNEL_ID) {
     return "over MCP";
@@ -344,7 +348,7 @@ export async function returnOperatorAnswerToChat(
   }
   const who = answerer(request);
   const text = [
-    `${who.model} answered your question (operator request ${request.id}) ${viaLabel(request.answeredVia)}.`,
+    `${who.model} answered your question (operator request ${request.id}) ${viaLabel(request.answeredVia, request.answeredFrom)}.`,
     `Question: ${bounded(request.question, MAX_QUESTION)}`,
     `Answer: ${bounded(request.answer, MAX_ANSWER)}`,
     "Carry on with the work that was waiting for this answer, then tell the operator the outcome. This answer settles request " +
@@ -368,7 +372,7 @@ export async function returnOperatorAnswerToChat(
           kind: "ask",
           bridge,
           via: request.answeredVia,
-          uiMessage: `${who.ui} answered ${viaLabel(request.answeredVia)}`,
+          uiMessage: `${who.ui} answered ${viaLabel(request.answeredVia, request.answeredFrom)}`,
         }),
       },
     }),

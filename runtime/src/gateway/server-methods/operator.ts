@@ -1,3 +1,4 @@
+import { appAnswerer } from "../../apps/permissions/index.js";
 import {
   askOperator,
   cancelOperatorRequest,
@@ -103,14 +104,21 @@ function isUrgency(value: unknown): value is Urgency {
 /**
  * Who answered, as the request records it. A harness is its key's contact and
  * name, on `via: "mcp"`, whatever the params say: the answer is its word, not
- * the operator's, and the params are the harness's to write. Every other
- * caller answers as before, the channel it names or `in-app`. The same rule
+ * the operator's, and the params are the harness's to write. An Arc app is the
+ * operator answering from that app, on `via: "arc-app"` with the app's key and
+ * title, whatever the params say. Every other caller answers as before, the
+ * channel it names or `in-app`. The same rule
  * exec approvals follow (`exec-approval.ts`): the resolver is the client.
  */
 function resolveAnswerer(
   client: GatewayRequestHandlerOptions["client"],
   params: Record<string, any>,
 ): { via: string; from?: OperatorAnswerSender } {
+  // An app's answer is the operator's, from that app: the gateway marks it from the connection (`appAnswerer`).
+  const answeredInApp = appAnswerer(client);
+  if (answeredInApp) {
+    return answeredInApp;
+  }
   const identity = resolveCallerIdentity(client);
   if (identity.kind === "api-key") {
     return {

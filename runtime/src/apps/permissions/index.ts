@@ -27,6 +27,8 @@
  * - `gateway/server-methods/agent.ts`: `appSenderFields(...).ownerConnection`, for the owner resolver, and `textMayCommand` with `appProvenanceMayCommand`, so an app's text, sent now or queued, is never a command.
  * - `apps/app-credential.ts`: mints every credential with `APP_CREDENTIAL_SCOPES`.
  * - `gateway/app-connections.ts`: `appConnectionOf`, to close an ended credential's sockets.
+ * - `gateway/server-methods/operator.ts`: `appAnswerer`, so an answer an app gives an operator request is recorded as
+ *   the operator's from that app (`via: "arc-app"`, its key and title), never as the channel the params name.
  * - `gateway/server-methods/onboard-copilot-sign-in.ts`: `appCallerKey`, so an app's "Sign in with GitHub" is its
  *   own starter: it holds its own cap of pending sign-ins and reads only its own, never the operator's or an agent's
  *   (security review of lane O3, finding 3).
@@ -57,6 +59,7 @@ export { APP_CREDENTIAL_SCOPES, appActsAsOwner, appIsThisInstallations } from ".
 export { appHearsEvent } from "./event-fence.js";
 export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
 export {
+  APP_ANSWER_METHODS,
   APP_METHOD_REFUSED_CODE,
   APP_REFUSED_METHODS,
   APP_REFUSED_PREFIXES,
@@ -74,6 +77,7 @@ export {
 } from "./param-rules.js";
 export {
   ARC_APP_SOURCE_CHANNEL,
+  appAnswerer,
   appInputProvenance,
   appProvenanceMayCommand,
   appSenderFields,

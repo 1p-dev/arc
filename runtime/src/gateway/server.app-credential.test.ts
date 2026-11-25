@@ -84,7 +84,6 @@ describe("an Arc app's own connection", () => {
       for (const method of [
         "exec.approval.list",
         "device.pair.list",
-        "operator.respondToRequest",
         "apps.session.mint",
         "job.approvePlan",
         "flow.providers.setState",
