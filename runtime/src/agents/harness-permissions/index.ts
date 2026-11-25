@@ -77,7 +77,8 @@
  * - `auto-reply/reply/commands-acp/lifecycle.ts`: the dispatch switch, for
  *   `/acp steer`.
  * - `auto-reply/reply/commands-acp/gate.ts`: `harnessTargetRefusal`, for
- *   every `/acp` action that names a session.
+ *   every `/acp` action that names a session, and `isHarnessSession`, for
+ *   `/stop` and the abort words on a harness's turn.
  * - `agents/team-chat/target.ts`: `harnessTargetRefusal`, for every send.
  * - `agents/team-chat/runtime.ts`, `agents/team-chat/runtime-thread.ts`,
  *   `agents/subagent-control.ts`: `harnessDriverStamp`, on a teammate message or
@@ -135,6 +136,7 @@ export {
   type HarnessTargetSender,
   harnessTargetRefusal,
   harnessTurnOutsideRefusal,
+  isHarnessSession,
 } from "./drive.js";
 export {
   mayHaveOwnMcpServers,

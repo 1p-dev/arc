@@ -493,7 +493,7 @@ export async function dispatchReplyFromConfig(params: {
     const fastAbort = await abortRuntime.tryFastAbortFromMessage({ ctx, cfg });
     if (fastAbort.handled) {
       const payload = {
-        text: abortRuntime.formatAbortReplyText(fastAbort.stoppedSubagents),
+        text: fastAbort.refusal ?? abortRuntime.formatAbortReplyText(fastAbort.stoppedSubagents),
       } satisfies ReplyPayload;
       let queuedFinal = false;
       let routedFinalCount = 0;
@@ -522,7 +522,7 @@ export async function dispatchReplyFromConfig(params: {
       }
       const counts = dispatcher.getQueuedCounts();
       counts.final += routedFinalCount;
-      recordProcessed("completed", { reason: "fast_abort" });
+      recordProcessed("completed", { reason: fastAbort.refusal ? "fast_abort_refused" : "fast_abort" });
       markIdle("message_completed");
       return { queuedFinal, counts };
     }
