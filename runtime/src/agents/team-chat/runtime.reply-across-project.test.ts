@@ -53,7 +53,9 @@ afterEach(() => {
 
 function config(): PlayerOneConfig {
   return {
-    agents: { list: [{ id: "main" }, { id: "arc-manager" }, { id: "ops-manager" }, { id: "researcher" }, { id: "coder" }] },
+    agents: {
+      list: [{ id: "main" }, { id: "arc-manager" }, { id: "ops-manager" }, { id: "researcher" }, { id: "coder" }],
+    },
     tools: { sessions: { visibility: "all" } },
     session: { agentToAgent: { maxPingPongTurns: 7 } },
   } as PlayerOneConfig;
