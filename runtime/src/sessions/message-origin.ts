@@ -180,6 +180,11 @@ export type TurnOrigin = {
   scheduledJobs?: readonly string[];
   /** And by id, the maker the runtime stamped on each as it fired; absent for a job an older build carried. */
   scheduledJobMakers?: ScheduledJobMakers;
+  /**
+   * Of `scheduledJobs`, those the turn only received in the message that woke it (`isReceivedSessionMessage`): they
+   * judge this turn, and nothing it sends, starts or records carries them on (`scheduledJobsStamp`; A-1125-28).
+   */
+  receivedScheduledJobs?: readonly string[];
   /** The session or job record would not read, so nothing can show the turn is inside. */
   unreadable?: true;
   /**

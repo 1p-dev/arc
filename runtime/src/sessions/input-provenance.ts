@@ -18,7 +18,13 @@ import {
   type TeamChatRemoteAuthor,
 } from "./remote-author.js";
 import { normalizeTeamChatCausalChain, type TeamChatCausalChain } from "./team-chat-causal-chain.js";
-import { normalizeScheduledJobsCarrier, type ScheduledJobMakers } from "./turn-scheduled-jobs.js";
+import {
+  mergeScheduledJobsCarriers,
+  normalizeScheduledJobsCarrier,
+  type ScheduledJobMakers,
+  type ScheduledJobsCarrier,
+  type ScheduledJobsStamp,
+} from "./turn-scheduled-jobs.js";
 
 /**
  * Where a turn's input came from, as the one vocabulary every reader compares
@@ -142,6 +148,28 @@ export type InputProvenance = {
  */
 export function isHarnessSessionReport(provenance: InputProvenance | undefined): boolean {
   return provenance?.origin !== undefined && isHarnessSessionInput(provenance);
+}
+
+/**
+ * Whether a turn's input is a message another session sent: a `teammate` or session send, or a harness session's
+ * report. The scheduled jobs it carries are its sender's: they judge the turn it wakes, and go no further (A-1125-28).
+ */
+export function isReceivedSessionMessage(provenance: InputProvenance | undefined): boolean {
+  return provenance?.kind === "inter_session" || isHarnessSessionReport(provenance);
+}
+
+/**
+ * The scheduled jobs a run carries of its own: its job's run, a timer's or a scheduled event's entry, never those of a
+ * message another session sent it (`isReceivedSessionMessage`). What a turn records of itself, for an entry that
+ * continues it, is this (A-1125-28).
+ */
+export function ownScheduledJobsOfRun(
+  run: ScheduledJobsCarrier & { inputProvenance?: InputProvenance },
+): ScheduledJobsStamp {
+  return mergeScheduledJobsCarriers(
+    isReceivedSessionMessage(run.inputProvenance) ? undefined : run.inputProvenance,
+    { scheduledJobs: run.scheduledJobs, scheduledJobMakers: run.scheduledJobMakers },
+  );
 }
 
 /**

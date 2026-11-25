@@ -188,7 +188,11 @@ export async function harnessTargetRefusal(
   const stamp = turnProvenanceStamp(sender.origin);
   const target = deps.readTarget(params.targetSessionKey);
   const targetJobs = "unreadable" in target ? undefined : target.jobs;
-  const jobs = mergeScheduledJobsCarriers(stamp, targetJobs);
+  // The sending turn is judged with every job it carries, those it only received in the message that woke it too,
+  // though its stamp passes none of those on (A-1125-28): the send is refused here rather than at a delivery that
+  // would no longer see them.
+  const senderJobs = { scheduledJobs: sender.origin.scheduledJobs, scheduledJobMakers: sender.origin.scheduledJobMakers };
+  const jobs = mergeScheduledJobsCarriers(stamp, senderJobs, targetJobs);
   const deliveredTurn: TurnOrigin =
     "unreadable" in target
       ? { passedOn: true }
