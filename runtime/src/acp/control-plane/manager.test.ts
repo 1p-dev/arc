@@ -976,114 +976,125 @@ describe("AcpSessionManager", () => {
 
   // 25 Nov 2026: a restart's resume met the harness's computer not connected, fell back to a fresh session, and the next
   // message ran on it, writing its id over the stored one. Frank: fail, hold it, resume it on its original session.
-  it("holds a session whose stored id cannot be resumed: the turn fails, nothing fresh is opened, the stored id stays", async () => {
-    const runtimeState = createRuntime();
-    runtimeState.ensureSession.mockImplementation(async (inputUnknown: unknown) => {
-      const input = inputUnknown as {
-        sessionKey: string;
-        agent: string;
-        mode: "persistent" | "oneshot";
-        resumeSessionId?: string;
-      };
-      if (input.resumeSessionId) {
-        throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "failed to resume persisted ACP session");
-      }
-      return {
-        sessionKey: input.sessionKey,
-        backend: "acpx",
-        runtimeSessionName: `${input.sessionKey}:${input.mode}:runtime`,
-        backendSessionId: "acpx-sid-fresh",
-      };
-    });
-    runtimeState.getStatus.mockResolvedValue({
-      summary: "status=alive",
-      backendSessionId: "acpx-sid-fresh",
-      details: { status: "alive" },
-    });
-    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
-      id: "acpx",
-      runtime: runtimeState.runtime,
-    });
-    const sessionKey = "agent:codex:acp:binding:discord:default:retry-fresh";
-    let currentMeta: SessionAcpMeta = {
-      ...readySessionMeta(),
-      runtimeSessionName: sessionKey,
-      identity: {
-        state: "resolved",
-        source: "status",
-        acpxSessionId: "acpx-sid-stale",
-        lastUpdatedAt: Date.now(),
-      },
-    };
-    hoisted.readAcpSessionEntryMock.mockImplementation((paramsUnknown: unknown) => {
-      const key = (paramsUnknown as { sessionKey?: string }).sessionKey ?? sessionKey;
-      return {
-        sessionKey: key,
-        storeSessionKey: key,
-        acp: currentMeta,
-      };
-    });
-    hoisted.upsertAcpSessionMetaMock.mockImplementation(async (paramsUnknown: unknown) => {
-      const params = paramsUnknown as {
-        mutate: (
-          current: SessionAcpMeta | undefined,
-          entry: { acp?: SessionAcpMeta } | undefined,
-        ) => SessionAcpMeta | null | undefined;
-      };
-      const next = params.mutate(currentMeta, { acp: currentMeta });
-      if (next) {
-        currentMeta = next;
-      }
-      return {
-        sessionId: "session-1",
-        updatedAt: Date.now(),
-        acp: currentMeta,
-      };
-    });
-
-    const manager = new AcpSessionManager();
-    const turn = () =>
-      manager.runTurn({
-        cfg: baseCfg,
-        sessionKey,
-        text: "after restart",
-        mode: "prompt",
-        requestId: "r-binding-held",
+  it.each([
+    ["the adapter fails to resume it", "failed to resume persisted ACP session"],
+    // The case both of that day's failed resumes hit (10:29:14 Malta, 09:29:14Z): the harness's computer was away for
+    // a few seconds at the boot resume. The text is `checkHarnessComputer`'s, as `computer-session.ts` throws it.
+    [
+      "its computer is not connected",
+      "host.example.com-wsl is not connected now, so Claude Code cannot start there. Open Sidekick on it, then send again.",
+    ],
+  ])(
+    "holds a session whose stored id cannot be resumed (%s): the turn fails, nothing fresh is opened, the stored id stays",
+    async (_case, reason) => {
+      const runtimeState = createRuntime();
+      runtimeState.ensureSession.mockImplementation(async (inputUnknown: unknown) => {
+        const input = inputUnknown as {
+          sessionKey: string;
+          agent: string;
+          mode: "persistent" | "oneshot";
+          resumeSessionId?: string;
+        };
+        if (input.resumeSessionId) {
+          throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", reason);
+        }
+        return {
+          sessionKey: input.sessionKey,
+          backend: "acpx",
+          runtimeSessionName: `${input.sessionKey}:${input.mode}:runtime`,
+          backendSessionId: "acpx-sid-fresh",
+        };
       });
-    await expect(turn()).rejects.toMatchObject({
-      code: "ACP_SESSION_INIT_FAILED",
-      message: expect.stringContaining("could not be resumed: failed to resume persisted ACP session. It is held"),
-    });
-
-    // Only the stored session was asked for, never one in its place, and its id is as it was.
-    expect(runtimeState.ensureSession).toHaveBeenCalledTimes(1);
-    expect(runtimeState.ensureSession.mock.calls[0]?.[0]).toMatchObject({
-      sessionKey,
-      agent: "codex",
-      resumeSessionId: "acpx-sid-stale",
-    });
-    expect(currentMeta.identity?.acpxSessionId).toBe("acpx-sid-stale");
-
-    // The next message asks for the same stored session again, and resumes it once it can be.
-    runtimeState.ensureSession.mockImplementation(async (inputUnknown: unknown) => {
-      const input = inputUnknown as { sessionKey: string; mode: "persistent" | "oneshot"; resumeSessionId?: string };
-      return {
-        sessionKey: input.sessionKey,
-        backend: "acpx",
-        runtimeSessionName: `${input.sessionKey}:${input.mode}:runtime`,
-        backendSessionId: input.resumeSessionId ?? "acpx-sid-new",
+      runtimeState.getStatus.mockResolvedValue({
+        summary: "status=alive",
+        backendSessionId: "acpx-sid-fresh",
+        details: { status: "alive" },
+      });
+      hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+        id: "acpx",
+        runtime: runtimeState.runtime,
+      });
+      const sessionKey = "agent:codex:acp:binding:discord:default:retry-fresh";
+      let currentMeta: SessionAcpMeta = {
+        ...readySessionMeta(),
+        runtimeSessionName: sessionKey,
+        identity: {
+          state: "resolved",
+          source: "status",
+          acpxSessionId: "acpx-sid-stale",
+          lastUpdatedAt: Date.now(),
+        },
       };
-    });
-    runtimeState.getStatus.mockResolvedValue({
-      summary: "status=alive",
-      backendSessionId: "acpx-sid-stale",
-      details: { status: "alive" },
-    });
-    await turn();
-    expect(runtimeState.ensureSession).toHaveBeenCalledTimes(2);
-    expect(runtimeState.ensureSession.mock.calls[1]?.[0]).toMatchObject({ resumeSessionId: "acpx-sid-stale" });
-    expect(currentMeta.identity?.acpxSessionId).toBe("acpx-sid-stale");
-  });
+      hoisted.readAcpSessionEntryMock.mockImplementation((paramsUnknown: unknown) => {
+        const key = (paramsUnknown as { sessionKey?: string }).sessionKey ?? sessionKey;
+        return {
+          sessionKey: key,
+          storeSessionKey: key,
+          acp: currentMeta,
+        };
+      });
+      hoisted.upsertAcpSessionMetaMock.mockImplementation(async (paramsUnknown: unknown) => {
+        const params = paramsUnknown as {
+          mutate: (
+            current: SessionAcpMeta | undefined,
+            entry: { acp?: SessionAcpMeta } | undefined,
+          ) => SessionAcpMeta | null | undefined;
+        };
+        const next = params.mutate(currentMeta, { acp: currentMeta });
+        if (next) {
+          currentMeta = next;
+        }
+        return {
+          sessionId: "session-1",
+          updatedAt: Date.now(),
+          acp: currentMeta,
+        };
+      });
+
+      const manager = new AcpSessionManager();
+      const turn = () =>
+        manager.runTurn({
+          cfg: baseCfg,
+          sessionKey,
+          text: "after restart",
+          mode: "prompt",
+          requestId: "r-binding-held",
+        });
+      await expect(turn()).rejects.toMatchObject({
+        code: "ACP_SESSION_INIT_FAILED",
+        message: expect.stringContaining(`could not be resumed: ${reason.replace(/\.$/u, "")}. It is held`),
+      });
+
+      // Only the stored session was asked for, never one in its place, and its id is as it was.
+      expect(runtimeState.ensureSession).toHaveBeenCalledTimes(1);
+      expect(runtimeState.ensureSession.mock.calls[0]?.[0]).toMatchObject({
+        sessionKey,
+        agent: "codex",
+        resumeSessionId: "acpx-sid-stale",
+      });
+      expect(currentMeta.identity?.acpxSessionId).toBe("acpx-sid-stale");
+
+      // The next message asks for the same stored session again, and resumes it once it can be.
+      runtimeState.ensureSession.mockImplementation(async (inputUnknown: unknown) => {
+        const input = inputUnknown as { sessionKey: string; mode: "persistent" | "oneshot"; resumeSessionId?: string };
+        return {
+          sessionKey: input.sessionKey,
+          backend: "acpx",
+          runtimeSessionName: `${input.sessionKey}:${input.mode}:runtime`,
+          backendSessionId: input.resumeSessionId ?? "acpx-sid-new",
+        };
+      });
+      runtimeState.getStatus.mockResolvedValue({
+        summary: "status=alive",
+        backendSessionId: "acpx-sid-stale",
+        details: { status: "alive" },
+      });
+      await turn();
+      expect(runtimeState.ensureSession).toHaveBeenCalledTimes(2);
+      expect(runtimeState.ensureSession.mock.calls[1]?.[0]).toMatchObject({ resumeSessionId: "acpx-sid-stale" });
+      expect(currentMeta.identity?.acpxSessionId).toBe("acpx-sid-stale");
+    },
+  );
 
   it("enforces acp.maxConcurrentSessions when opening new runtime handles", async () => {
     const runtimeState = createRuntime();

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
+import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import type { SessionInputSteerCallbacks } from "./service.js";
 import { createSessionInputQueueStore } from "./store.js";
 import type { QueuedSessionInput } from "./types.js";
@@ -21,10 +22,18 @@ const hoisted = vi.hoisted(() => ({
   liftSessionHalt: vi.fn(async () => true),
   steerIntoActiveRun: vi.fn(() => false),
   trySteer: undefined as TrySteer | undefined,
+  store: undefined as ReturnType<typeof createSessionInputQueueStore> | undefined,
+  armDeps: undefined as { turnComing: (sessionKey: string) => boolean } | undefined,
 }));
 
-vi.mock("../../acp/harness-steer.js", () => ({
-  steerIntoHarnessTurn: hoisted.steerIntoHarnessTurn,
+vi.mock("../../acp/harness-steer.js", async () => ({
+  // No ACP manager here: a coming turn is the input queue's own pending mark.
+  harnessTurnIsComing: (await import("../pi-embedded-runner/runs.js")).hasPendingSessionTurn,
+  // The arming is `harness-steer.test.ts`'s; here, what the gateway does with the outcome.
+  steerIntoHarnessTurnWhenItStarts: (input: unknown, deps: unknown) => {
+    hoisted.armDeps = deps as { turnComing: (sessionKey: string) => boolean };
+    return hoisted.steerIntoHarnessTurn(input);
+  },
 }));
 vi.mock("../../gateway/session-utils.js", () => ({
   loadSessionEntry: (sessionKey: string) => ({
@@ -66,8 +75,9 @@ function gatewayTrySteer(): TrySteer {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
   databases.push(db);
   migratePlayerOneDb(db);
+  hoisted.store = createSessionInputQueueStore(db);
   createGatewaySessionInputDeliveryService({
-    store: createSessionInputQueueStore(db),
+    store: hoisted.store,
     logger: { warn: vi.fn() },
     subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
     runFromStoredAuthority: vi.fn(async () => ({ runId: "run-1" })),
@@ -214,5 +224,27 @@ describe("a queued message for a working harness", () => {
     expect(gatewayTrySteer()(bound, cb)).toBe(false);
     expect(hoisted.steerIntoHarnessTurn).not.toHaveBeenCalled();
     expect(cb.onArmed).not.toHaveBeenCalled();
+  });
+});
+
+describe("a harness steer armed for the next turn", () => {
+  it("counts a dispatched turn not yet started, or another row of the session still queued, as coming", async () => {
+    const trySteer = gatewayTrySteer();
+    hoisted.steerIntoHarnessTurn.mockResolvedValue("injected");
+    expect(trySteer(fromLead, callbacks())).toBe(true);
+    await settle();
+    const turnComing = hoisted.armDeps?.turnComing;
+    expect(turnComing?.(HARNESS)).toBe(false);
+    const release = beginPendingSessionTurn(HARNESS);
+    try {
+      expect(turnComing?.(HARNESS)).toBe(true);
+    } finally {
+      release();
+    }
+    expect(turnComing?.(HARNESS)).toBe(false);
+    for (const key of ["row-1", "row-2"]) {
+      hoisted.store?.enqueue({ sessionKey: HARNESS, idempotencyKey: key, input: fromLead.payload.input }, { now: 0 });
+    }
+    expect(turnComing?.(HARNESS)).toBe(true);
   });
 });
