@@ -268,7 +268,7 @@ describe("a PanViewport asked to fit", () => {
     expect(layer.style.top).toBe("250px");
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     expect(sizer.style.width, "the room stays round the picture at every zoom").toMatch(/px$/);
-    expect(parseInt(sizer.style.width, 10)).toBeGreaterThanOrEqual(1000 + Math.ceil(2000 * 0.63));
+    expect(parseInt(sizer.style.width, 10)).toBeGreaterThanOrEqual(1000 + Math.ceil(2000 * (fit + 0.15)));
   });
 
   it("fits nothing in a box that does not zoom", () => {
