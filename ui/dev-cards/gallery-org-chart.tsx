@@ -7,6 +7,8 @@
  * Query parameters:
  * - `tree=platform` (default): sixteen nodes six levels deep under Morgan, a chart wider and taller than its box.
  * - `tree=arc`: an arc, three divisions and the roles under them, a small tree.
+ * - `tree=real`: an arc as the live arc app draws it: long names (`arc-000000000000`, `Unnamed chat`), a role and an age under
+ *   each, and two groups of leaves (the trays). `wide=1` gives the box 60rem by 34rem, room for all of it.
  * - `view=box` (default): the chart fills a 22rem by 28rem box, which stands where the Teams page panel did.
  * - `view=inline`: the chart in a chat-like column, in the box the chat gives it (`INLINE_HEIGHT_CLASS`), between two
  *   lines of a reply.
@@ -26,7 +28,7 @@ import type { OrgChartNode } from "../src/components/org-chart/types";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../src/components/ui/dialog";
 
 const params = new URLSearchParams(window.location.search);
-const tree = params.get("tree") === "arc" ? "arc" : "platform";
+const tree = params.get("tree") === "arc" ? "arc" : params.get("tree") === "real" ? "real" : "platform";
 const view = params.get("view") === "inline" ? "inline" : "box";
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 document.body.classList.add("bg-background", "text-foreground");
@@ -49,6 +51,23 @@ const PLATFORM: Array<[string, string, string, string?]> = [
   ["sage", "Sage", "Specialist", "bramble"],
   ["rowan", "Rowan", "Engineer", "sage"],
   ["wren", "Wren", "Engineer", "rowan"],
+];
+
+/** An arc as the live arc app draws it: long machine-looking names, a role and an age in the line under each, and groups of leaves. */
+const REAL: Array<[string, string, string, string?]> = [
+  ["main", "Mai", "Main · 1 min ago"],
+  ["lead", "arc-000000000000", "Manager · 2 min ago", "main"],
+  ["a1", "Ada 09c5c458", "Worker · 1 min ago", "lead"],
+  ["a2", "Ada 7729766c", "Worker · 4 min ago", "lead"],
+  ["a3", "Unnamed chat", "Worker · 1 min ago", "lead"],
+  ["a4", "Hawk", "Reviewer · 3 min ago", "lead"],
+  ["a5", "arc-000000000000-review", "Worker · 12 min ago", "lead"],
+  ["a6", "Planner", "Specialist · 1 hour ago", "lead"],
+  ["u", "UI manager", "Manager · 6 min ago", "main"],
+  ["u1", "Designer", "Worker · 10 min ago", "u"],
+  ["u2", "Records", "Worker · 2 hours ago", "u"],
+  ["u3", "Unnamed chat", "Worker · 1 day ago", "u"],
+  ["u4", "Mockups", "Worker · 1 min ago", "u"],
 ];
 
 const ARC: Array<[string, string, string, string?]> = [
@@ -77,7 +96,7 @@ function treeOf(rows: Array<[string, string, string, string?]>): OrgChartNode[] 
   return roots;
 }
 
-const NODES = treeOf(tree === "arc" ? ARC : PLATFORM);
+const NODES = treeOf(tree === "arc" ? ARC : tree === "real" ? REAL : PLATFORM);
 const TITLE = tree === "arc" ? "Launch the product" : "Platform";
 
 function Gallery() {
@@ -110,7 +129,7 @@ function Gallery() {
         </div>
       ) : (
         // Sized inline: this page is outside the app's Tailwind scan, so an arbitrary class only it uses is never built.
-        <div data-section="box" style={{ height: "28rem", width: "22rem" }}>
+        <div data-section="box" style={{ height: params.get("wide") === "1" ? "34rem" : "28rem", width: params.get("wide") === "1" ? "60rem" : "22rem" }}>
           {chart}
         </div>
       )}
