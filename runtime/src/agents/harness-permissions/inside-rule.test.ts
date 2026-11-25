@@ -792,6 +792,49 @@ describe("the operator's own webchat chat, on every kind of wake (the 25 Nov rol
     await expectAllowed(WEBCHAT, fromSession("agent:arc-coder:acp:7f1f312c-15ce-46f8-a7a5-a2a580b6fc08", "operator"));
   });
 
+  it("a row the build before wrote, whose last turn was a teammate message, continues it too", async () => {
+    store.rows.set(WEBCHAT, {
+      sessionId: "s-web",
+      ownerAuthority: true,
+      lastTurn: {
+        sessionId: "s-web",
+        turn: { inputProvenance: { kind: "inter_session", sourceTool: "teammate", origin: "operator" } },
+      },
+    });
+    unstampedTranscript("s-web");
+    await expectAllowed(WEBCHAT, EXEC_DONE);
+  });
+
+  // The #248 delta look, #248-1: the build before gave `operator` where #208 does not. Only a message's verdict
+  // continues; a call's (the operator's own number included) and a system entry's (a door default) stay outside.
+  it("control: a row the build before wrote, whose last turn was a call from the operator's own number, stays outside", async () => {
+    store.rows.set(WEBCHAT, {
+      sessionId: "s-web",
+      ownerAuthority: true,
+      lastTurn: { sessionId: "s-web", turn: { ...OPERATOR_TURN, telephonyTurn: true } },
+    });
+    unstampedTranscript("s-web");
+    await expectRefused(WEBCHAT, EXEC_DONE);
+  });
+
+  it("control: a voice call's session the build before wrote stays outside, whatever its last turn records", async () => {
+    const VOICE = "agent:main:voice:11111111-2222-4333-8444-555555555555";
+    store.rows.set(VOICE, { sessionId: "s-voice", lastTurn: { sessionId: "s-voice", turn: OPERATOR_TURN } });
+    unstampedTranscript("s-voice");
+    await expectRefused(VOICE, EXEC_DONE);
+  });
+
+  it("control: a row the build before wrote, whose last turn was a system entry, stays outside", async () => {
+    for (const turn of [
+      { inputProvenance: { kind: "internal_system", origin: "operator" } },
+      { messageOrigin: "operator", inputSystemEntry: { type: "lock-granted" } },
+    ]) {
+      store.rows.set(WEBCHAT, { sessionId: "s-web", ownerAuthority: true, lastTurn: { sessionId: "s-web", turn } });
+      unstampedTranscript("s-web");
+      await expectRefused(WEBCHAT, EXEC_DONE);
+    }
+  });
+
   it("control: a row the build before wrote, whose last turn was a contact's, stays outside", async () => {
     store.rows.set(WEBCHAT, {
       sessionId: "s-web",

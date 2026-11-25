@@ -21,7 +21,7 @@ import { isAcpSessionKey, isSubagentSessionKey } from "../sessions/session-key-u
 import {
   readSessionAgentCreated,
   readSessionCreatorOrigin,
-  readSessionEndedLastTurn,
+  readSessionPreTurnStartLastTurn,
   readSessionLastTurnOrigin,
   readSessionLastTurnRecorded,
   readSessionLastTurnScheduledJobs,
@@ -310,7 +310,7 @@ function readLastTurnStamp(sessionKey: string): { origin?: MessageOrigin; record
       // is the one its row's `lastTurn` records, as before turn starts existed. Never when a turn start is on the row or
       // stamped in the transcript: then a turn ran that the row may not show, and the entry is outside.
       if (readSessionPredatesTurnStarts(sessionKey)) {
-        const ended = readSessionEndedLastTurn(sessionKey);
+        const ended = readSessionPreTurnStartLastTurn(sessionKey);
         return { ...turnProvenanceStamp({ ...ended, passedOn: false }), recorded: true };
       }
       return { recorded: true };
