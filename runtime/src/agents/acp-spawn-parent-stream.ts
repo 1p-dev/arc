@@ -1,5 +1,6 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
+import { RESUME_HELD_LEAD } from "../acp/runtime/resume-held.js";
 import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../config/sessions/paths.js";
 import { isCutShortLifecycleEnd, onAgentEvent } from "../infra/agent-events.js";
@@ -311,10 +312,13 @@ export function startAcpSpawnParentStreamRelay(params: {
     if (phase === "error") {
       const errorText = toTrimmedString((event.data as { error?: unknown } | undefined)?.error);
       if (params.afterGatewayRestart) {
+        // A held session says itself what is kept and how it resumes (`acp/runtime/resume-held.ts`). Any other failure
+        // came after its session resumed, so its chat and its work are kept, and saying so is true.
+        const held = errorText?.startsWith(RESUME_HELD_LEAD) === true;
         emit(
           `A gateway restart cut ${relayLabel}'s turn short, and resuming it failed` +
-            `${errorText ? `: ${errorText.replace(/\.+$/, "")}` : ""}. ` +
-            "Its chat and its work so far are kept: send it a message to have it carry on.",
+            `${errorText ? `: ${errorText.replace(/\.+$/, "")}` : ""}.` +
+            (held ? "" : " Its chat and its work so far are kept: send it a message to have it carry on."),
           `${contextPrefix}:error`,
           "error",
         );

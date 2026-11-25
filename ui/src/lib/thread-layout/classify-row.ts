@@ -3,6 +3,7 @@
  * what the layout needs beyond them: who wrote a reply, and whether it has anything to read.
  */
 import { classifyTeamChatRow } from "@/lib/team-chat-display";
+import { drawsNothingForOperator } from "@/lib/system-entry-visibility";
 import type { LayoutRow } from "./types";
 
 export type RowClass =
@@ -70,23 +71,36 @@ export function classifyRow(row: LayoutRow, ownAgentId: string | null | undefine
 }
 
 /**
+ * Whether the chat draws this notice the converter folded onto a row. An entry the chat draws nothing for (a team chat's
+ * guidance line to the agent, a surface's presence, the types with no card: `drawsNothingForOperator`) stands between
+ * nothing, so it never parts what is on either side of it (Frank, 25 Nov 2026 11:28: two empty replies with a folded
+ * message and its unseen guidance line between them drew two footers). An entry with no `system` facts is a divider (a
+ * model or effort switch, a compaction, an omission) and is drawn.
+ */
+function drawsNotice(entry: unknown): boolean {
+  const system = (entry as { custom?: { system?: unknown } } | null)?.custom?.system as { type?: unknown; data?: Record<string, unknown> } | undefined;
+  if (!system || typeof system.type !== "string") return true;
+  return !drawsNothingForOperator({ type: system.type, data: system.data });
+}
+
+/**
  * Whether the thread draws something right after the row that is not a row of its own: a notice the converter folded
- * onto it (`timelineAfter`: a timer's wake, a restart). It stands between the row and whatever follows, so what the
- * row's footer says does not carry across it.
+ * onto it (`timelineAfter`: a timer's wake, a restart) that the chat shows. It stands between the row and whatever
+ * follows, so what the row's footer says does not carry across it.
  */
 export function hasNoticeAfter(row: LayoutRow): boolean {
   const notices = custom(row).timelineAfter;
-  return Array.isArray(notices) && notices.length > 0;
+  return Array.isArray(notices) && notices.some(drawsNotice);
 }
 
 /**
  * Whether the thread draws a notice right before the row: the converter folds the notices that come before an
- * operator's row onto it (`timelineBefore`), and only a user row draws them.
+ * operator's row onto it (`timelineBefore`), only a user row draws them, and only one the chat shows counts.
  */
 export function hasNoticeBefore(row: LayoutRow): boolean {
   if (row.role !== "user") return false;
   const notices = custom(row).timelineBefore;
-  return Array.isArray(notices) && notices.length > 0;
+  return Array.isArray(notices) && notices.some(drawsNotice);
 }
 
 /** The turns the transcript stamped on a row (`entryLocators[].turnNo`); none where it did not. */

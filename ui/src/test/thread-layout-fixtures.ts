@@ -61,6 +61,17 @@ export const harnessReport = (id: string): LayoutRow => ({
 });
 export const noReply = (id: string): LayoutRow => ({ id, role: "assistant", content: text("NO_REPLY"), status: { type: "complete" } });
 /** A notice the converter folded onto the row, drawn after it (a timer's wake). */
+/**
+ * A system entry of this type the converter folded onto the row, drawn after it as the converter carries it
+ * (`custom.system`). `team-chat-guidance`, the line a team chat writes to the agent, is one the chat draws nothing for.
+ */
+export const withSystemEntry = (row: LayoutRow, type: string, at: "after" | "before" = "after"): LayoutRow => ({
+  ...row,
+  metadata: {
+    ...row.metadata,
+    custom: { ...row.metadata?.custom, [at === "after" ? "timelineAfter" : "timelineBefore"]: [{ id: `s-${row.id}`, content: "", custom: { system: { type, severity: "info" } } }] },
+  },
+});
 export const withNotice = (row: LayoutRow): LayoutRow => ({
   ...row,
   metadata: { ...row.metadata, custom: { ...row.metadata?.custom, timelineAfter: [{ id: `n-${row.id}`, content: "Cache test: timer wake" }] } },
