@@ -39,9 +39,9 @@
    * false), it shows the first `max` (24 unless given) and hides the rest; open, it shows them all. `chats` is every
    * one in that order, `opened` says the group is one that folds and is open now.
    */
-  function foldChats(sessions, open, max, leadKey, waitingKeys) {
+  function foldChats(sessions, open, max, leadKey, waitingKeys, starts) {
     var limit = typeof max === "number" && max > 0 ? max : MAX_PER_DIVISION;
-    var chats = model.orderChats(sessions, waitingKeys, leadKey);
+    var chats = model.orderChats(sessions, waitingKeys, leadKey, starts);
     var folds = chats.length > limit;
     var cut = folds && !open;
     return { chats: chats, shown: cut ? chats.slice(0, limit) : chats, hidden: cut ? chats.slice(limit) : [], opened: folds && !!open };
@@ -86,6 +86,8 @@
     var root = index.sessions.get(tree.rootKey) || sessions[0];
     if (!root) return { nodes: [], info: info, order: order, rootKey: null };
     var waitingKeys = model.waitingKeysOf(read);
+    // A harness chat whose work finished is not ordered as running (`ArcLiveModel.isAtWork`).
+    var starts = model.runStartsOf(read && read.entries);
     var written = new Map();
     ((read && read.entries) || []).forEach(function (e) {
       if (!written.has(e.id)) written.set(e.id, e);
@@ -152,7 +154,7 @@
 
     /** A group's chats in their order (`foldChats`), folded unless the person opened it. */
     function foldOf(group, list, leadKey) {
-      return foldChats(list, !!(open && open.has(group)), MAX_PER_DIVISION, leadKey, waitingKeys);
+      return foldChats(list, !!(open && open.has(group)), MAX_PER_DIVISION, leadKey, waitingKeys, starts);
     }
 
     /**
