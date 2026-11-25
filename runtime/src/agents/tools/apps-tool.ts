@@ -38,7 +38,17 @@ import { AppsInput } from "./registry/tool-schemas.js";
 
 export const APPS_TOOL_NAME = "apps";
 
-export const APPS_TOOL_ACTIONS = ["list", "get", "add", "copy", "remove", "place", "unplace", "placements", "prefer"] as const;
+export const APPS_TOOL_ACTIONS = [
+  "list",
+  "get",
+  "add",
+  "copy",
+  "remove",
+  "place",
+  "unplace",
+  "placements",
+  "prefer",
+] as const;
 
 /** What a coding agent may do with apps. */
 export const CODING_APPS_ACTIONS: readonly string[] = ["list", "get", "add", "copy"];
@@ -199,7 +209,10 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
         }
         const view = preferredView(params);
         if (!view) {
-          return err("invalid_view", "panel must be whole, or tab with tab set to one of the app's tabs (such as now or decisions).");
+          return err(
+            "invalid_view",
+            "panel must be whole, or tab with tab set to one of the app's tabs (such as now or decisions).",
+          );
         }
         const refused = placeRefusal();
         if (refused) {

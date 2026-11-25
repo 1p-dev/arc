@@ -1241,11 +1241,13 @@ export const AppsInput = {
     panel: {
       type: "string",
       enum: ["whole", "tab"],
-      description: "prefer only: whole (the whole app, its own tabs inside) or tab (one of its tabs alone, named in tab).",
+      description:
+        "prefer only: whole (the whole app, its own tabs inside) or tab (one of its tabs alone, named in tab).",
     },
     tab: {
       type: "string",
-      description: "prefer with panel tab: the app's own name for the tab, such as now, organization or decisions for arc-live.",
+      description:
+        "prefer with panel tab: the app's own name for the tab, such as now, organization or decisions for arc-live.",
     },
     place: {
       type: "string",

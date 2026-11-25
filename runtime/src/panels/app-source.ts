@@ -24,7 +24,8 @@ function refuse(code: string, message: string): PanelRefusal {
 }
 
 /** A view's query: name=value pairs of plain words, at most 512 characters, as an app reads its own view. */
-const APP_QUERY = /^(?:[a-z][a-zA-Z0-9_-]{0,31}=[^&=\s\u0000-\u001f\u007f]{0,200})(?:&[a-z][a-zA-Z0-9_-]{0,31}=[^&=\s\u0000-\u001f\u007f]{0,200}){0,15}$/;
+const APP_QUERY =
+  /^(?:[a-z][a-zA-Z0-9_-]{0,31}=[^&=\s\u0000-\u001f\u007f]{0,200})(?:&[a-z][a-zA-Z0-9_-]{0,31}=[^&=\s\u0000-\u001f\u007f]{0,200}){0,15}$/;
 
 /**
  * The shape: `{ appName, query? }`, an app's name as its manifest allows it, and the view to open at: one of its tabs
@@ -41,7 +42,10 @@ export function parseAppTabSource(raw: Record<string, unknown>): { ok: true; sou
     return { ok: true, source: { appName } };
   }
   if (typeof query !== "string" || query.length > 512 || !APP_QUERY.test(query)) {
-    return refuse("invalid_source", "An app tab's query is name=value pairs joined by &, such as tab=decisions&single=1.");
+    return refuse(
+      "invalid_source",
+      "An app tab's query is name=value pairs joined by &, such as tab=decisions&single=1.",
+    );
   }
   return { ok: true, source: { appName, query } };
 }

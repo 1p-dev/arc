@@ -21,7 +21,11 @@ describe("the app tab a URL stands for", () => {
       appName: "arc-live",
       query: "chat=agent:main:main",
     });
-    for (const url of ["/apps/arc/arc-live?a%00=1", "/apps/arc/arc-live?=x", `/apps/arc/arc-live?q=${"x".repeat(600)}`]) {
+    for (const url of [
+      "/apps/arc/arc-live?a%00=1",
+      "/apps/arc/arc-live?=x",
+      `/apps/arc/arc-live?q=${"x".repeat(600)}`,
+    ]) {
       expect(appTabForUrl(url), url).toEqual({ appName: "arc-live" });
     }
   });
@@ -54,10 +58,15 @@ describe("an app tab's view", () => {
       ok: true,
       source: { appName: "arc-live", query: "tab=decisions&single=1" },
     });
-    expect(parseAppTabSource({ appName: "arc-live", query: "" })).toEqual({ ok: true, source: { appName: "arc-live" } });
+    expect(parseAppTabSource({ appName: "arc-live", query: "" })).toEqual({
+      ok: true,
+      source: { appName: "arc-live" },
+    });
     for (const query of ["tab", "=x", "tab=a b", "tab=x\u0000", 7, `q=${"x".repeat(600)}`, "Tab=x"]) {
-      expect(parseAppTabSource({ appName: "arc-live", query }), String(query)).toMatchObject({ ok: false, code: "invalid_source" });
+      expect(parseAppTabSource({ appName: "arc-live", query }), String(query)).toMatchObject({
+        ok: false,
+        code: "invalid_source",
+      });
     }
   });
 });
-

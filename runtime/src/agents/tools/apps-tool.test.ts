@@ -213,13 +213,27 @@ describe("the apps tool", () => {
   it("sets how an app opens in the side panel on the operator's own turn: the whole app, or one tab", async () => {
     const setPanelView = vi.fn((_ref: unknown, view: unknown) => view);
     const prefer = (params: Record<string, unknown>) =>
-      tool(undefined, { setPanelView: setPanelView as never }).execute("c", { action: "prefer", source: "arc", name: "arc-live", ...params });
+      tool(undefined, { setPanelView: setPanelView as never }).execute("c", {
+        action: "prefer",
+        source: "arc",
+        name: "arc-live",
+        ...params,
+      });
     expect(payload(await prefer({ panel: "tab", tab: "decisions" }))).toMatchObject({
       panelView: { panel: "tab", tab: "decisions" },
     });
-    expect(setPanelView).toHaveBeenLastCalledWith({ source: "arc", name: "arc-live" }, { panel: "tab", tab: "decisions" });
+    expect(setPanelView).toHaveBeenLastCalledWith(
+      { source: "arc", name: "arc-live" },
+      { panel: "tab", tab: "decisions" },
+    );
     expect(payload(await prefer({ panel: "whole" }))).toMatchObject({ panelView: { panel: "whole" } });
-    for (const bad of [{}, { panel: "tab" }, { panel: "tab", tab: "../x" }, { panel: "tab", tab: "Decisions" }, { panel: "side" }]) {
+    for (const bad of [
+      {},
+      { panel: "tab" },
+      { panel: "tab", tab: "../x" },
+      { panel: "tab", tab: "Decisions" },
+      { panel: "side" },
+    ]) {
       expect(payload(await prefer(bad)), JSON.stringify(bad)).toMatchObject({ error: "invalid_view" });
     }
     expect(setPanelView).toHaveBeenCalledTimes(2);
@@ -243,4 +257,3 @@ describe("the apps tool", () => {
     expect(setPanelView).not.toHaveBeenCalled();
   });
 });
-
