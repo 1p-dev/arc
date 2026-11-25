@@ -101,7 +101,7 @@
     function drawNote() {
       var state = reader.state();
       var words = records.noteOf(state, "task");
-      if (state.phase === "refused" || state.phase === "unavailable") words += " " + JOURNAL_ONLY;
+      if ((state.phase === "refused" || state.phase === "unavailable") && words !== records.FEED_LATER) words += " " + JOURNAL_ONLY;
       // A status line says it again only when it changed.
       if (note.textContent !== words) note.textContent = words;
       note.hidden = !words;

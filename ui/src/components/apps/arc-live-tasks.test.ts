@@ -279,7 +279,7 @@ describe("the Tasks tab", () => {
     start(fakeGateway({ records: UNKNOWN_METHOD }));
     await settle();
     await openTab("tasks");
-    expect([note().hidden, note().textContent]).toEqual([false, `Filed tasks cannot be read here yet. ${JOURNAL_ONLY}`]);
+    expect([note().hidden, note().textContent]).toEqual([false, "From the journal for now: full records once the records feed is live."]);
     expect(sections()).toEqual([
       ["Running", "1"],
       ["Waiting", "1"],
